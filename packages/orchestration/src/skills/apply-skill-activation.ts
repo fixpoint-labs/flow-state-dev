@@ -9,11 +9,8 @@
  * there keeps the array clean.
  *
  * Each entry carries the activation `source` (slash / keyword /
- * classifier). Since fork/pattern modes were removed, every
- * activated skill is inline, so the entry `mode` is stamped `"inline"`
- * unconditionally — never read from a possibly-stale persisted
- * `contextMode`, which the binding reader would then skip if it still
- * said `"pattern"`/`"fork"` on a pre-migration manifest.
+ * classifier). Inline is the only skill mode, so the entry `mode` is
+ * stamped `"inline"`.
  */
 
 import { z } from "zod";
@@ -75,10 +72,6 @@ export function createApplySkillActivation(options: ApplySkillActivationOptions 
       // No matches → classifier was the last tier to run.
       const activationSource = skills[0]?.source ?? "classifier";
 
-      // Inline is the only mode after FIX-918, so stamp it directly rather
-      // than reading a possibly-stale persisted `contextMode` (a pre-migration
-      // manifest could still say `"pattern"`/`"fork"`, which the binding reader
-      // would then skip — dropping the migrated skill's body).
       const activeSkillEntries = skills.map((s) => ({
         name: s.name,
         mode: "inline" as const,

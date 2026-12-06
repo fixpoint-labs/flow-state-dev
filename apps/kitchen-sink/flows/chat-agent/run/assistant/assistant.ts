@@ -55,8 +55,7 @@ export const assistantGenerator = generator({
   maxIterations: 20,
   outputSchema: z.string(),
 
-  // Sessions saved with a retired mode use the default prompt.
-  prompt: (input, ctx) => (modePrompts[ctx.session.state.mode] ?? modePrompts.ask).prompt(input, ctx),
+  prompt: (input, ctx) => modePrompts[ctx.session.state.mode].prompt(input, ctx),
 
   itemVisibility: { client: true, history: true },
   // Coalesce at read time so a stale/removed catalog id falls back to the

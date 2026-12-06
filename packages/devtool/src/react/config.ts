@@ -130,29 +130,6 @@ export function writeSessionHint(scope: SessionHintScope, sessionId: string | nu
   }
 }
 
-/**
- * A hint written by an earlier panel, which keyed on the flow kind alone.
- *
- * Offered ONLY for a singleton, whose id and kind are the same string and which
- * therefore has exactly one possible owner. A collection member must never read
- * one: its kind names a family, so the saved session could belong to any peer,
- * and handing it over is exactly the "guess a copy" this design refuses.
- *
- * Like any hint it is revalidated before installation and dropped when that
- * fails. Nothing here migrates a key — it just stops offering one it has proven
- * useless.
- */
-export function readLegacySingletonSessionHint(kind: string): string | null {
-  if (!hasWindow()) return null;
-  return window.localStorage.getItem(ACTIVE_SESSION_PREFIX + kind) || null;
-}
-
-/** Forget a legacy kind-keyed hint that failed revalidation. */
-export function clearLegacySingletonSessionHint(kind: string): void {
-  if (!hasWindow()) return;
-  window.localStorage.removeItem(ACTIVE_SESSION_PREFIX + kind);
-}
-
 /** Last action dispatched against this exact instance id. */
 export function readLastAction(flowId: string): string | null {
   if (!hasWindow()) return null;

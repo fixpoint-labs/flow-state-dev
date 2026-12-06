@@ -20,17 +20,13 @@ import {
   ChevronDownIcon,
 } from "lucide-react";
 import type { z } from "zod";
-import type { featuresSchema } from "@/flows/chat-agent/shared/schemas";
+import { featuresSchema } from "@/flows/chat-agent/shared/features-schema";
 
 /** The `run` action's feature toggles, as the flow's schema parses them. */
 export type Features = z.infer<typeof featuresSchema>;
 
-export const DEFAULT_FEATURES: Features = {
-  biasCheck: false,
-  search: true,
-  fetch: true,
-  crawl: true,
-};
+/** The toggles a session starts with: the flow schema's own defaults. */
+export const DEFAULT_FEATURES: Features = featuresSchema.parse(undefined);
 
 interface FeatureOption {
   key: keyof Features;

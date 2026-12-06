@@ -21,19 +21,16 @@
  * field somebody remembered to write — is a second source that can be absent,
  * stale, or disagree, and the failure when it is absent is silent: the retry
  * starts from an empty directory instead of the work the last attempt left,
- * which is exactly the carry-forward the retry budget is priced on.
- *
- * This argument used to lean on the run record being session-scoped while the
- * board was not. **That difference is gone** — the run record is `user`-scoped
- * now (see `./run-record`) — and the derivation is unchanged, because it never
- * depended on the gap. A record readable from everywhere is still a record.
+ * which is exactly the carry-forward the retry budget is priced on. The run
+ * record is `user`-scoped (see `./run-record`), and a record readable from
+ * everywhere is still a record.
  *
  * The alternative worth naming: moving the association onto the durable task as
- * a typed top-level field. That is designed separately, and this lab is
- * explicitly not allowed to stand in for it.
+ * a typed top-level field. That is designed separately, and this module does
+ * not stand in for it.
  *
  * The run record still RECORDS the path, exactly as it records the harness
- * session id: a copy conductor reads to say where a run was, never the source
+ * session id: a copy a reader uses to say where a run was, never the source
  * anything resolves from.
  *
  * ## A run's name
@@ -41,9 +38,8 @@
  * The branch is `<prefix><name>` and the folder `<root>/<name>`, where the
  * name is a slug of the task's title and 6 hex of everything that keeps one
  * run apart from another (`runName`). The principal and the board are in the
- * hex rather than spelled out, so the ref stays short whatever the identity:
- * the long shape put three full digests in it and passed GitHub's 255-byte
- * limit. Six hex can collide, so a new run takes the first spelling the host
+ * hex rather than spelled out, so the ref stays short whatever the identity,
+ * under GitHub's 255-byte limit. Six hex can collide, so a new run takes the first spelling the host
  * reserves for it, one no other run holds and no worktree or branch already has
  * (`freeRunLocation`), and a run its record
  * names a branch for is found from that branch (`locationFor`). That is the
@@ -310,9 +306,7 @@ export interface RunPrincipal {
  */
 function principalSegments(location: RunLocation): string[] {
   const { principal } = location;
-  return location.orgless === true
-    ? [tenantSegment(principal.tenantId), encodeSegment(principal.userId)]
-    : [tenantSegment(principal.tenantId), encodeSegment(principal.orgId), encodeSegment(principal.userId)];
+  return [tenantSegment(principal.tenantId), encodeSegment(principal.orgId), encodeSegment(principal.userId)];
 }
 
 // The checkout encoder (`encodeSegment`, `tenantSegment`) is workspace's, imported
@@ -342,15 +336,6 @@ export interface RunLocation {
   epic: string;
   issue: string;
   phase: string;
-  /**
-   * Derive the place and branch without the organization, as they were
-   * derived before it was part of them. **Only for a run whose record already
-   * names that branch** ({@link locationFor} decides), so a run under way when
-   * the derivation changed keeps its tree, its commits and its uncommitted
-   * work. Never set it for a new run: it is the shape in which two
-   * organizations share one checkout.
-   */
-  orgless?: true;
   /**
    * The tracker issue the run's task names, on a board read from the claim,
    * where {@link issue} is the row's own id. It leads the branch's leaf so the
@@ -382,20 +367,6 @@ export interface RunLocation {
    * identity: two runs that differ only here are the same run.
    */
   branchPrefix?: string;
-  /**
-   * Derive the place and branch in the long shape every run had before runs
-   * were named: the principal, board and issue-phase as nested segments, with
-   * full digests. **Only for a run whose record already names that branch**
-   * ({@link locationFor} decides), so a run under way keeps its tree. Implied
-   * by {@link orgless}. Never set it for a new run: its ref can pass GitHub's
-   * 255-byte limit, and the push is refused.
-   */
-  nested?: true;
-}
-
-/** The long shape: {@link RunLocation.nested}, or the older {@link RunLocation.orgless}. */
-function isNested(location: RunLocation): boolean {
-  return location.nested === true || location.orgless === true;
 }
 
 /** How long a run name's slug may be. */
@@ -406,9 +377,6 @@ const NAME_HASH_LENGTH = 6;
 
 /** What a run's branch starts with when its app names no prefix of its own. */
 const DEFAULT_BRANCH_PREFIX = "fsd/";
-
-/** What the long shape's branches start with, kept so a run recorded on one finds it. */
-const LONG_SHAPE_BRANCH_PREFIX = "conductor/";
 
 /** How long a branch prefix may be, so a run's ref stays short. */
 const MAX_BRANCH_PREFIX = 32;
@@ -452,11 +420,11 @@ function slugOf(text: string): string {
 }
 
 /**
- * The hex that keeps two runs' names apart: a digest of every segment the
- * long shape spelled out in full (tenant, organization, user, board with its
- * partition, issue, phase, and the tracker issue), so two runs that the long
- * shape kept apart differ here too, but for a 6-hex collision, which
- * {@link freeRunLocation} turns into a bump rather than a shared tree.
+ * The hex that keeps two runs' names apart: a digest of every segment that
+ * isolates a run (tenant, organization, user, board with its partition, issue,
+ * phase, and the tracker issue), so two runs differ here but for a 6-hex
+ * collision, which {@link freeRunLocation} turns into a bump rather than a
+ * shared tree.
  */
 function nameHash(location: RunLocation): string {
   return runIdentityKey(location).slice(0, NAME_HASH_LENGTH);
@@ -470,7 +438,7 @@ function nameHash(location: RunLocation): string {
  */
 export function runIdentityKey(location: RunLocation): string {
   const identity = [
-    ...locationSegments({ ...location, orgless: undefined }),
+    ...locationSegments(location),
     issuePhaseSegment(location),
     location.trackerIssue === undefined ? "i0" : `i1${assertSafeSegment("issue", location.trackerIssue)}`,
   ];
@@ -491,15 +459,6 @@ export function runName(location: RunLocation): string {
     location.slug ?? (location.trackerIssue === undefined ? subject : slugOf(`${location.trackerIssue}-${subject}`));
   const bump = location.bump === undefined || location.bump < 1 ? "" : `-${location.bump + 1}`;
   return `${slug}-${nameHash(location)}${bump}`;
-}
-
-/**
- * The name a run's worktree carries in the `worktrees` resource: the run's own
- * name, so the entry, the branch and the folder read alike. `undefined` for a
- * run on the long shape, whose entry keeps the name the host gives it.
- */
-export function worktreeNameFor(location: RunLocation): string | undefined {
-  return isNested(location) ? undefined : runName(location);
 }
 
 /** How many spellings {@link freeRunLocation} tries before it refuses. */
@@ -528,10 +487,10 @@ export async function freeRunLocation(
 }
 
 /**
- * The segments that partition one run's state from every other run's.
- *
- * Principal first, then epic, then the issue-phase. **All three derivations use
- * this**, so a discriminator can never reach one and miss another.
+ * The segments that partition one run's state from every other run's:
+ * principal first, then epic. {@link runIdentityKey} adds the issue-phase, and
+ * the name, branch, folder and host reservation all read that key, so a
+ * discriminator can never reach one and miss another.
  */
 function locationSegments(location: RunLocation): string[] {
   return [
@@ -544,26 +503,20 @@ function locationSegments(location: RunLocation): string[] {
 }
 
 /**
- * The location a run works at, given the branch its run record already names.
- *
- * A run first opened before the organization was part of the derivation has
- * that older branch on its record, and keeps it: deriving afresh would cut a
- * new tree from the base and leave the run's work behind. Every other run,
- * a new one included, derives with the organization.
+ * The location a run works at, given the branch its run record already names:
+ * the record's own spelling, bump and prefix, so a retitle or an app's new
+ * prefix never moves the tree. A recorded branch that is not a run's name is
+ * not read; the run derives afresh.
  *
  * Reading the record here is safe as an isolation matter because the record
  * is user-scoped, which the framework keeps per user AND organization: another
- * organization's run never reads this one's record, so it never inherits the
- * older place through it.
+ * organization's run never reads this one's record.
  */
 export function locationFor(
-  location: Omit<RunLocation, "orgless" | "nested" | "bump" | "slug">,
+  location: Omit<RunLocation, "bump" | "slug">,
   recordedBranch: string | null | undefined,
 ): RunLocation {
   if (recordedBranch == null) return location;
-  // A run that already has a short name keeps it: the record's own spelling,
-  // bump and prefix included, so a retitle or an app's new prefix never moves
-  // the tree. A run cut as `conductor/<name>` keeps that branch.
   const cut = recordedBranch.lastIndexOf("/") + 1;
   const named = cut > 0 ? RUN_NAME.exec(recordedBranch.slice(cut)) : null;
   if (named !== null) {
@@ -579,15 +532,6 @@ export function locationFor(
     const { trackerIssue: _tracked, ...untracked } = kept;
     if (location.trackerIssue !== undefined && branchFor(untracked) === recordedBranch) return untracked;
   }
-  // A run recorded in the long shape keeps it: with the tracker issue leading
-  // its leaf, without it, or from before the organization was a segment.
-  const { trackerIssue: _issue, ...unlabelled } = location;
-  if (location.trackerIssue !== undefined && recordedBranch === branchFor({ ...location, nested: true })) {
-    return { ...location, nested: true };
-  }
-  if (recordedBranch === branchFor({ ...unlabelled, nested: true })) return { ...unlabelled, nested: true };
-  const orgless: RunLocation = { ...unlabelled, orgless: true };
-  if (recordedBranch === branchFor(orgless)) return orgless;
   return location;
 }
 
@@ -615,15 +559,13 @@ export function checkoutPathFor(root: string, location: RunLocation): string {
   // Resolved here rather than at each call because this is the one derivation
   // every consumer goes through.
   //
-  // The root must be absolute, and that is now REFUSED at `conductorFlow`
-  // rather than asked for here. `resolve` reads `process.cwd()`, so a relative
-  // root makes this derivation a function of where the process happens to be
+  // The root must be absolute, and that is REFUSED at construction rather
+  // than asked for here. `resolve` reads `process.cwd()`, so a relative root
+  // makes this derivation a function of where the process happens to be
   // standing: a long-lived host that changes directory between attempts derives
   // a second checkout for the same durable task, and the retry inherits an empty
   // tree instead of the uncommitted work its own prompt tells it to continue
-  // from. This comment used to say a host "should" pass an absolute one and call
-  // the rest unguarded — which is the unenforced convention every other guard at
-  // that door exists to replace.
+  // from.
   return resolve(root, ...placeFor(location));
 }
 
@@ -721,8 +663,7 @@ export function runBoardSegment(ledgerId: string, session: string | undefined): 
 
 /**
  * This issue-phase's branch, for this principal: `<prefix><name>`
- * ({@link RunLocation.branchPrefix}, {@link runName}), or the long shape,
- * under `conductor/`, for a run recorded on it.
+ * ({@link RunLocation.branchPrefix}, {@link runName}).
  *
  * Carries the principal (in the name's hex) for the same reason the path
  * does, and it is the half that is easier to miss: two users could be given separate directories and
@@ -731,24 +672,14 @@ export function runBoardSegment(ledgerId: string, session: string | undefined): 
  * check. Separate trees pushing one ref is not isolation.
  */
 export function branchFor(location: RunLocation): string {
-  if (!isNested(location)) return `${location.branchPrefix ?? DEFAULT_BRANCH_PREFIX}${runName(location)}`;
-  const scope = locationSegments(location).join("/");
-  // The same leaf the checkout path uses. It was spelled with a SINGLE dash
-  // here while the path used `--`, so the branch aliased on inputs the path
-  // kept apart — the identity rule broken in one of the two places that had to
-  // agree, which is the whole reason the leaf is now derived in one function.
-  const leaf = issuePhaseSegment(location);
-  return location.trackerIssue === undefined
-    ? `${LONG_SHAPE_BRANCH_PREFIX}${scope}/${leaf}`
-    : `${LONG_SHAPE_BRANCH_PREFIX}${scope}/${joinIdentity(assertSafeSegment("issue", location.trackerIssue), leaf)}`;
+  return `${location.branchPrefix ?? DEFAULT_BRANCH_PREFIX}${runName(location)}`;
 }
 /**
  * The place segments of a run, under whatever root its host keeps: the run's
- * name alone ({@link runName}), or the nested segments of the long shape for a
- * run recorded on it. {@link checkoutPathFor} resolves the same segments.
+ * name alone ({@link runName}). {@link checkoutPathFor} resolves the same segments.
  */
 export function placeFor(location: RunLocation): string[] {
-  return isNested(location) ? [...locationSegments(location), issuePhaseSegment(location)] : [runName(location)];
+  return [runName(location)];
 }
 
 /**

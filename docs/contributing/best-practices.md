@@ -126,7 +126,7 @@ Update policy:
 
 ### BP-030: Tolerate the old shape when you change a persisted or in-flight field
 
-- Status: Superseded (2026-12-02) by BP-034 (old shapes) and BP-043 (answering findings). No dual-read, no alias, no nullable-for-compat field.
+- Status: Superseded (2026-12-02) by BP-034 (old shapes) and BP-043 (answering findings). Its tolerance rule is retired: no dual-read, no alias, no nullable-for-compat field. Before 1.0 an old stored shape is abandoned or refused by name; after 1.0 it gets a migration path (BP-034).
 - Date: 2026-06-27
 
 ### BP-031: Never make authorization or control-flow decisions from caller-controllable input
@@ -148,7 +148,7 @@ Update policy:
 - Rule:
   - A move that compiles isn't done. Update what the move invalidated: file-header comments naming the old home, architecture/dependency diagrams, and doc examples / cross-link anchors.
   - Re-export moved public types from every documented import path, including subpath barrels (`@flow-state-dev/core/types`), not just the package root. A moved *published* export breaks: the old path goes with no alias, and the changeset names the new home.
-  - Changing a stored or config shape: no dual-read and no alias. An old record is abandoned, or refused by name where it is read; a dead config key is refused by name, never silently ignored.
+  - Changing a stored or config shape: no dual-read and no alias. Before 1.0 an old record carries no weight: it is abandoned, or refused by name where a refusal already exists, with no migration and no tolerance code; a dead config key is refused by name, never silently ignored. After 1.0, a changed stored shape ships with a migration path.
 - Why: The compiler verifies the code, not the prose, diagrams, or subpath barrels — those are the move's blind spots.
 
 ### BP-035: Walk the second-path checklist before declaring a change done
