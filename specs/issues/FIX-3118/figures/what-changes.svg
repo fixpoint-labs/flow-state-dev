@@ -1,0 +1,95 @@
+<svg viewBox="0 0 940 470" role="img" aria-label="Today and after, side by side, each split by a line into what lives in process memory, lost on a restart, and what lives in the store, which survives. Today the Lab's own code creates the reporter, binds a host and drains it; a failure goes through an in-memory queue, retry timers and a started set before any run; only the report rows are in the store. After, the app lists the errorReporter kit; the failure's delivery is a recorded debt in the store, the engine's sweeper fires it as a wake, and the reporter's runs start through the dispatch seam as the operator; nothing the reporter owes lives in memory."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .panel { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .mem   { fill:var(--prose-soft); }
+    .store { fill:var(--code-soft); }
+    .fence { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:6 4; }
+    .gone  { fill:var(--surface); stroke:var(--gone); stroke-width:1.4; }
+    .keep  { fill:var(--surface); stroke:var(--code); stroke-width:1.4; }
+    .app   { fill:var(--surface); stroke:var(--accent); stroke-width:1.4; }
+    .arrow { stroke:var(--ink-3); stroke-width:1.2; fill:none; marker-end:url(#tip); }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-h   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:12px; }
+    .t-s   { fill:var(--ink-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; }
+    .t-red { fill:var(--gone); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .tipf  { fill:var(--ink-3); }
+  </style>
+  <defs>
+    <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="tipf" d="M0,0 L8,4 L0,8 z"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="940" height="470"/>
+
+  <g id="today">
+    <rect class="panel" x="16" y="16" width="446" height="438" rx="6"/>
+    <text class="t-lbl" x="32" y="38">TODAY</text>
+    <rect class="app" x="32" y="50" width="414" height="58" rx="5"/>
+    <text class="t-b" x="44" y="70">The Lab's own code, about 200 lines</text>
+    <text class="t-s" x="44" y="86">createErrorReporter · errorCapture: reporter.capture</text>
+    <text class="t-s" x="44" y="100">reporter.bind(reporterHost(…)) · drainReporter on dispose</text>
+    <rect class="mem" x="32" y="124" width="414" height="170" rx="4"/>
+    <text class="t-lbl" x="44" y="142">PROCESS MEMORY</text>
+    <rect class="gone" x="44" y="152" width="186" height="60" rx="4"/>
+    <text class="t-b" x="56" y="172">Arrivals</text>
+    <text class="t-s" x="56" y="188">early[] before the bind</text>
+    <text class="t-s" x="56" y="202">intake queue · 4 retries</text>
+    <rect class="gone" x="248" y="152" width="186" height="60" rx="4"/>
+    <text class="t-b" x="260" y="172">Owed runs</text>
+    <text class="t-s" x="260" y="188">run chain · started set</text>
+    <text class="t-s" x="260" y="202">5-minute retry timers</text>
+    <rect class="gone" x="44" y="222" width="390" height="58" rx="4"/>
+    <text class="t-b" x="56" y="242">host.run(…) as the operator</text>
+    <text class="t-s" x="56" y="258">the hand-wired host starts every intake, report and comment run</text>
+    <text class="t-s" x="56" y="272">and reads sessions and requests for the dossier</text>
+    <line class="fence" x1="24" y1="310" x2="454" y2="310"/>
+    <text class="t-red" x="32" y="326">A RESTART LOSES EVERYTHING ABOVE THIS LINE</text>
+    <rect class="store" x="32" y="338" width="414" height="100" rx="4"/>
+    <text class="t-lbl" x="44" y="356">THE STORE</text>
+    <rect class="keep" x="44" y="366" width="390" height="58" rx="4"/>
+    <text class="t-b" x="56" y="386">Report rows</text>
+    <text class="t-s" x="56" y="402">re-scanned by bind() at the next start, if the Lab binds again</text>
+    <text class="t-s" x="56" y="416">a failure not yet taken has no row: it is gone</text>
+  </g>
+
+  <g id="after">
+    <rect class="panel" x="478" y="16" width="446" height="438" rx="6"/>
+    <text class="t-lbl" x="494" y="38">AFTER</text>
+    <rect class="app" x="494" y="50" width="414" height="58" rx="5"/>
+    <text class="t-b" x="506" y="70">The app lists one kit</text>
+    <text class="t-s" x="506" y="86">kits: [workforce(…), errorReporter({ operator, tracker })]</text>
+    <text class="t-s" x="506" y="100">no host, no capture line, no drain</text>
+    <rect class="mem" x="494" y="124" width="414" height="170" rx="4"/>
+    <text class="t-lbl" x="506" y="142">PROCESS MEMORY</text>
+    <text class="t-b" x="506" y="176">Nothing the reporter owes</text>
+    <text class="t-s" x="506" y="194">runs in flight only; a run cut off is owed again below</text>
+    <rect class="app" x="506" y="214" width="390" height="66" rx="4"/>
+    <text class="t-b" x="518" y="234">The dispatch seam, as the operator</text>
+    <text class="t-s" x="518" y="250">the durability sweeper fires each due debt as a run</text>
+    <text class="t-s" x="518" y="264">intake · report · comment · filing retry</text>
+    <line class="fence" x1="486" y1="310" x2="916" y2="310"/>
+    <text class="t-red" x="494" y="326">A RESTART LOSES NOTHING ABOVE THIS LINE</text>
+    <rect class="store" x="494" y="338" width="414" height="100" rx="4"/>
+    <text class="t-lbl" x="506" y="356">THE STORE</text>
+    <rect class="keep" x="506" y="366" width="186" height="58" rx="4"/>
+    <text class="t-b" x="518" y="386">Owed deliveries</text>
+    <text class="t-s" x="518" y="402">recorded with the failure</text>
+    <text class="t-s" x="518" y="416">a due time each (a wake)</text>
+    <rect class="keep" x="710" y="366" width="186" height="58" rx="4"/>
+    <text class="t-b" x="722" y="386">Report rows</text>
+    <text class="t-s" x="722" y="402">each owed run a wake</text>
+    <text class="t-s" x="722" y="416">in its report's session</text>
+    <path class="arrow" d="M600,366 C600,330 640,300 640,282"/>
+    <path class="arrow" d="M803,366 C803,330 780,300 780,282"/>
+  </g>
+</svg>
