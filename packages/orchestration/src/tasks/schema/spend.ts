@@ -1,4 +1,3 @@
-// FIX-2288; BP-023.
 /**
  * `Task.spend`: what a task's runs spent, as the row stores it.
  *
@@ -74,7 +73,6 @@ export const taskSpendViewSchema = z.object({
   inputTokens: z.number().nullable(),
   /** Output tokens likewise. */
   outputTokens: z.number().nullable(),
-  // FIX-2398 D3.
   /**
    * What the vendors billed, in US dollars: the sum of every charge a source
    * reported (an API-key harness run), or `null` when none reported one. A

@@ -1,4 +1,3 @@
-// FIX-817.
 /**
  * The skills manifest source — the skills domain's projection into
  * the discovery door.

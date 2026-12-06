@@ -1,4 +1,3 @@
-// FIX-1451.
 /**
  * Shared renderer for an active-skill body block.
  *
@@ -38,7 +37,6 @@ import { skillManifestKey, type SkillsCollectionState } from "./collection";
 import { substitute } from "./skill-md";
 import { splitFrontmatter } from "../shared/frontmatter";
 
-// FIX-1451.
 /**
  * The `allowed-tools` note, in one place so a test can assert the exact text
  * rather than approximate it with patterns. Two files were each
@@ -94,7 +92,7 @@ export async function renderActiveSkillBody(
   });
   // `allowed-tools` is the skill author's INTENT, and this function has no way
   // to learn the consuming generator's actual tool list — so the note describes
-  // the skill and says nothing about the generator's access (FIX-1451). See the
+  // the skill and says nothing about the generator's access. See the
   // module docstring for why the honest phrasing is load-bearing, not fussy.
   const intent =
     state.allowedTools && state.allowedTools.length > 0

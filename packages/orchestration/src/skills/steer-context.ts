@@ -1,4 +1,3 @@
-// FIX-2086.
 /**
  * How a running request takes a steer: a context entry re-read
  * before every model call. Nothing is stopped, no attempt is used, and
@@ -26,11 +25,10 @@ function senderOf(from: ShownSteer["from"]): string {
   return from === "user" ? "the user" : "whoever assigned you the task";
 }
 
-// FIX-2133.
 /** One steer's line: who sent it, and the question it answers when it answers one. */
 function steerLine(steer: ShownSteer): string {
   const words = steer.message.split("\n").join("\n  ");
-  // Outside words (FIX-2578): quoted, with their sender's handle, never as the user's own.
+  // Outside words: quoted, with their sender's handle, never as the user's own.
   if (steer.from === "service") return `- From ${steer.by ?? "a sender"} (${senderOf(steer.from)}), quoted: "${words}"`;
   if (steer.question === undefined) return `- From ${senderOf(steer.from)}: ${words}`;
   const question = steer.question.split("\n").join(" ");
@@ -50,7 +48,6 @@ export function renderSteers(steers: readonly ShownSteer[], lead: string): strin
   return [lead, ...steers.map(steerLine)].join("\n");
 }
 
-// FIX-2086; FIX-2574.
 /**
  * Show steers a request just took as lines in its session, each from its
  * sender. A person's (sent from a screen, or a review's request for
@@ -72,7 +69,7 @@ export async function showTakenSteers(
 ): Promise<void> {
   for (const steer of steers) {
     if (steer.id.startsWith("line:")) continue;
-    // A delivered message (FIX-2578) landed in the session as itself when it was delivered.
+    // A delivered message landed in the session as itself when it was delivered.
     if (steer.from === "service") continue;
     if (steer.from === "user") {
       const agentName = steer.by ?? "user";
@@ -160,7 +157,6 @@ export async function takeRunningSteers(
 
 /** {@link createSteerContext}'s options: where it reads the row the request holds. */
 export interface SteerContextOptions {
-  // BP-031.
   /**
    * The ledger the running request's task is on, read from server-set state
    * (the session's birth fields, say), never from input.

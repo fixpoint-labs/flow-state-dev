@@ -46,7 +46,6 @@ export async function requestStates(
   return states;
 }
 
-// FIX-2123.
 /**
  * Whether a request of this session has stopped running, as the
  * engine records it ({@link requestStates}). A host that keeps no such record
@@ -57,7 +56,6 @@ export async function hasEnded(ctx: BlockContext, requestId: string): Promise<bo
   return states === undefined || states[requestId] === "ended";
 }
 
-// FIX-2123, FIX-2240.
 /**
  * What a request may do with a delivery another request may have taken:
  * take it as its own, leave it to a taker still

@@ -1,4 +1,3 @@
-// FIX-914.
 /**
  * The model-facing **load tool** for a per-generator skill binding.
  *
@@ -61,7 +60,6 @@ export interface LoadSkillToolOptions {
    * generator, so it sees the same flow config the binding reader does.
    */
   initialSkills?: InitialSkillsSource;
-  // FIX-817.
   /**
    * Whether the ambient catalog listing reaches this generator's prompt —
    * the binding's `catalogContext` preset, which ships on.

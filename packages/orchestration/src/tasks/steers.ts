@@ -1,4 +1,3 @@
-// FIX-2086.
 /**
  * A task's steers: words sent into an open task, kept on the task.
  *
@@ -23,14 +22,12 @@ export interface SteerInput {
   readonly key?: string;
 }
 
-// FIX-2133.
 /** One steer as a worker is shown it: the words, who sent them, and the question they answer when they answer one. */
 export interface ShownSteer {
   readonly message: string;
   readonly from: TaskSteer["from"];
   /** The question or confirm this steer answers, as it was asked. Absent on an external wait's answer, which answers no question. */
   readonly question?: string;
-  // FIX-2578.
   /** A `"service"` steer's sender: its words are quoted as theirs, never the person's. */
   readonly by?: string;
 }
@@ -53,7 +50,6 @@ export function untakenSteers(task: Pick<Task, "steers" | "attempts">): TaskStee
   return (task.steers ?? []).filter((steer) => steer.takenBy !== task.attempts);
 }
 
-// FIX-2899.
 /**
  * Whether request `requestId` took `steer` on `task`'s current attempt: its
  * recorded `takenFor`. A steer that records no request was taken by none.
@@ -90,7 +86,6 @@ export function steersTakenIn(task: Pick<Task, "steers" | "attempts">, takenIn: 
   return (task.steers ?? []).filter((steer) => steer.takenBy === task.attempts && steer.takenIn === takenIn);
 }
 
-// FIX-2133; FIX-2578.
 /**
  * What a `steer` writes on `task`, decided inside the write: the patch, or
  * `"unchanged"` for a key already kept, or `"limit"` past {@link MAX_STEERS}.
@@ -98,7 +93,7 @@ export function steersTakenIn(task: Pick<Task, "steers" | "attempts">, takenIn: 
  * own hold is always answerable: an ordinary steer is refused once the
  * steers and the open questions reach it.
  * A task running nothing while it waits on work it filed now waits on the
- * steer instead: a turn is owed for it (D2).
+ * steer instead: a turn is owed for it.
  * A running task's open external wait is answered by the steer, as
  * a line answers it: the steer wakes the wait and the same attempt is owed its
  * turn, in this write. Its answer has its place kept, so the cap never refuses it.
@@ -124,7 +119,7 @@ export function steerWrite(
   return {
     patch: {
       steers: [...steers, steer],
-      // The turn owed for it is marked on the row (FIX-2133 D3), so the claim can take it when no wake does.
+      // The turn owed for it is marked on the row, so the claim can take it when no wake does.
       ...(task.status === "in_progress" && task.keptOpenBy === "filed" ? { keptOpenBy: "steer" as const, turnOwed: true as const } : {}),
       ...(wait !== undefined ? { turnOwed: true as const } : {}),
     },
@@ -139,7 +134,7 @@ export function steerWrite(
  */
 export function takeSteersPatch(task: Task, takenIn: string, requestId: string): Partial<Task> | undefined {
   // A held row's steers, and the answers that released it (`turnOwed`), are
-  // the next turn's (FIX-2133): the turn that asked takes none of them.
+  // the next turn's: the turn that asked takes none of them.
   if (hasOpenHold(task) || task.turnOwed === true) return undefined;
   const steers = task.steers ?? [];
   if (!steers.some((steer) => steer.takenBy !== task.attempts)) return undefined;
@@ -172,7 +167,6 @@ export const LINE_STEER_REFUSALS: Readonly<Record<LineSteerRefusal, string>> = {
   "not-supported": "This task's board takes no message.",
 };
 
-// FIX-2133.
 /**
  * The board a line steers: its `steer` verb, which a board that keeps no
  * steers lacks, and its row as stored with the answer a question takes,
@@ -185,7 +179,6 @@ interface LineSteerLedger {
   readonly getCommitted?: (id: string) => Promise<Pick<Task, "status" | "holds" | "steers"> | undefined>;
 }
 
-// FIX-2578.
 /**
  * The oldest open hold on `taskId` a line answers, as stored: a question, or
  * an external wait, which any line ends. Never a confirm, which a
@@ -199,14 +192,12 @@ async function oldestOpenQuestion(ledger: LineSteerLedger, taskId: string, key: 
   return openOwnHolds(row).find((hold) => hold.ask.kind === "question" || hold.ask.kind === "external")?.id;
 }
 
-// BP-031.
 /** The request a line arrived on: its verified user and its id, never its input. */
 interface LineRequest {
   readonly user?: { readonly identity?: { readonly userId?: string } };
   readonly request: { readonly identity: { readonly id: string } };
 }
 
-// FIX-2133; FIX-2578; BP-031.
 /**
  * Write a person's line, typed in an open task's session, as a steer on
  * `taskId`: from the user the request was verified as, keyed by the request

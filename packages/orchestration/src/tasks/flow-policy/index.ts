@@ -1,21 +1,9 @@
 /**
- * Task flow policy.
- *
- * The Task Board substrate maintains an *observation ledger* for each
- * run: an append-only list of every tool call (and its result/error)
- * any worker made during the run. Before dispatching a task, the board
- * consults the configured `TaskFlowPolicy` to pick which observations
- * to surface on the new worker's `TaskWorkerInput.priorWork` slot.
- *
- * Two halves:
- *
- * 1. **Ledger** — `createObservationLedger` (in-memory store +
- *    `ObservationLedgerView`). The board wires its own per-run ledger.
- *
- * 2. **Policies** — `flowPolicy.none()`, `declaredDepsOnly()`,
- *    `ancestors()`, `recentTrajectory()`, `allCompleted()`, `compact()`,
- *    `custom(fn)`. All return a `TaskFlowPolicy` shape the board calls
- *    once per dispatch.
+ * Task flow policy. The board keeps a per-run observation ledger of every tool call (and its
+ * result or error) any worker made; before dispatching a task, the configured `TaskFlowPolicy`
+ * picks which observations go on the worker's `TaskWorkerInput.priorWork`. Ledger:
+ * `createObservationLedger`. Policies: `flowPolicy.none()`, `declaredDepsOnly()`, `ancestors()`,
+ * `recentTrajectory()`, `allCompleted()`, `compact()`, `custom(fn)`.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { Task } from "../schema/task";
@@ -71,11 +59,7 @@ export interface ObservationLedgerView {
   ): Observation[];
   /** Observations from tasks the collection currently marks `"completed"`. */
   fromCompleted(collection: TaskCollectionRef): Observation[];
-  /**
-   * Token-bounded slice of the supplied observations. Uses a simple
-   * character-count heuristic (~4 chars/token) — the spec calls for a
-   * pluggable token counter in a future revision.
-   */
+  /** Token-bounded slice of the supplied observations, by a ~4 chars/token heuristic. */
   bounded(observations: Observation[], maxTokens: number): Observation[];
 }
 
@@ -139,9 +123,7 @@ export function createObservationLedger(opts: {
         let used = 0;
         for (let i = observations.length - 1; i >= 0; i--) {
           const o = observations[i]!;
-          // safeStringify so circular references or non-JSON values
-          // in args/result don't crash the policy — `formatPriorWork`
-          // already uses the same guard for the same reason.
+          // safeStringify, so circular or non-JSON values don't crash the policy.
           const approx = Math.ceil(
             (safeStringify(o.args).length +
               safeStringify(o.result ?? o.error ?? "").length) /
@@ -178,10 +160,8 @@ export function createObservationLedger(opts: {
 // ---------------------------------------------------------------------------
 
 /**
- * Structured value the board stamps on `TaskWorkerInput.priorWork`.
- * Workers can either consume `observations` directly or use the
- * pre-rendered `narrative` (when a policy produced one) as a context
- * blob.
+ * What the board stamps on `TaskWorkerInput.priorWork`: the observations, and a pre-rendered
+ * `narrative` when a policy produced one.
  */
 export interface TaskPriorWork {
   observations: ReadonlyArray<{
@@ -205,9 +185,8 @@ export interface TaskPriorWork {
 }
 
 /**
- * A flow policy decides which observations a soon-to-dispatch worker
- * sees on its `priorWork` slot. The board calls `select` once per task
- * dispatch with the live ledger view and the task about to run.
+ * Decides which observations a soon-to-dispatch worker sees on `priorWork`; `select` runs once per
+ * dispatch with the live ledger view and the task.
  */
 export interface TaskFlowPolicy {
   /** Human-readable label stamped on `priorWork.meta.policy`. */
@@ -301,10 +280,8 @@ function allCompleted(opts: { maxTokens?: number } = {}): TaskFlowPolicy {
 }
 
 /**
- * v1 stub — keeps verbatim recent N and drops older ones. Future
- * iteration will route the older observations through a summarizer
- * block. The signature is forward-compatible so callers can switch in
- * a real summarizer when one ships.
+ * Keeps the most recent N observations verbatim and drops older ones. `summarizer` is accepted
+ * for forward compatibility and not yet used.
  */
 function compact(opts: { recentN: number; summarizer?: unknown }): TaskFlowPolicy {
   return {
@@ -324,11 +301,7 @@ function custom(
   return { name: label, select: selectFn };
 }
 
-/**
- * Built-in flow policies. Import as `flowPolicy` and call as
- * `flowPolicy.recentTrajectory({ n: 8 })`. The naming follows the
- * `[domain]Verb` capability-helper convention.
- */
+/** Built-in flow policies, e.g. `flowPolicy.recentTrajectory({ n: 8 })`. */
 export const flowPolicy = {
   none,
   declaredDepsOnly,
@@ -344,11 +317,8 @@ export const flowPolicy = {
 // ---------------------------------------------------------------------------
 
 /**
- * Pretty-print prior-work observations for a worker prompt. Workers
- * that don't want to interpret the structured shape can call this
- * directly to get a Markdown-ish list. The default rendering is
- * `[#seq] toolName(args) → result | error` plus a header noting which
- * task the observation came from.
+ * Render prior-work observations for a worker prompt as a Markdown-ish list:
+ * `[#seq] toolName(args) → result | error`, under a header naming the source task.
  */
 export function formatPriorWork(priorWork: TaskPriorWork): string {
   if (priorWork.observations.length === 0) return "";

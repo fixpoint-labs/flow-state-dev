@@ -1,4 +1,3 @@
-// FIX-2080 D2.
 /**
  * The two cascades, and how a board pays one.
  *
@@ -30,7 +29,6 @@ import type { TaskEnding } from "./ending";
 /** The label a cascade's cancel carries, which pattern outputs read as `"skipped"`. */
 export const SKIPPED_LABEL = "skipped";
 
-// FIX-2080 D2.
 /**
  * A board's payer for the tasks a task filed: which endings owe
  * it, and how it pays. Declared on the board (`defineTaskCollection({
@@ -142,7 +140,6 @@ export async function payCascadeAfterWrite(writes: CascadeWrites, row: Task | un
   }
 }
 
-// FIX-2136.
 /**
  * A touch of the board, its second half: cancel every unstarted row (pending
  * or held) whose dependency has failed or been cancelled. An ending records
