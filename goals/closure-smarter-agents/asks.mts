@@ -28,7 +28,7 @@ export interface Turn {
   /** Wall clock at the ask and at the last reply, read by the driver at run time. */
   askedAt: Date;
   answeredAt: Date;
-  /** The coder leg only: the run record's `checks`, or the turn's when the app uses `verify`, through {@link checksFrom}. `null` is no record. */
+  /** The coder leg only: the run record's `checks`, through {@link checksFrom}. `null` is no record. */
   checks?: { command: string; ok: boolean }[] | null;
   /** The coder leg only: why the coding run the turn filed was not settled when the record was read. Set, the coder ask fails on it. */
   unsettled?: string;
@@ -296,9 +296,12 @@ export const RUNS = 3;
  * fold runs in the two labs only (epic Q1). The Claude Code-style lab has no
  * fold to switch on, so on the control and the cut run the fold counts on
  * Teammates alone; that lab runs it at the wrap, where the default must carry
- * it (the open fork in FIX-2541's DECISIONS, as the owner decided it).
+ * it (the open fork in FIX-2541's DECISIONS, as the owner decided it). The
+ * coder ask does not run in Kitchen Sink: its Claude Code mode is off as root,
+ * and the hosts the closure runs on are root (owner decision, 2026-12-06).
  */
 export function cellsFor(pass: Pass, ask: Ask): readonly App[] {
+  if (ask === "coder") return ALL_APPS.filter((app) => app !== "kitchen-sink");
   if (ask !== "fold") return ALL_APPS;
   return pass === "wrap" ? ["claude-code-style", "teammates"] : ["teammates"];
 }
