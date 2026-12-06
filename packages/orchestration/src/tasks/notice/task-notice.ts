@@ -520,15 +520,14 @@ export function deferredNoticePatch(
   return { [`${DEFERRED_PREFIX}${notice.attempt}:${notice.ending}`]: { at: now, ...(whileRunning !== undefined ? { whileRunning } : {}) } };
 }
 
-// FIX-2149; BP-030.
+// FIX-2149.
 /**
  * The request `notice` was last turned away for: the filing
  * request, which was running then, when no copy has been sent again since.
  * Once that request parks or ends, the notice is due at once, past its
  * backoff: its backoff grew only while that request held it. `undefined` for
  * a notice `row` no longer owes, one a busy session turned away
- * (`taskSettledEntry`'s `defer`), one sent again since, and a record an older
- * version wrote.
+ * (`taskSettledEntry`'s `defer`), one sent again since, and a malformed record.
  */
 export function heldWhileRunning(row: Task, notice: Pick<TaskNotice, "attempt" | "ending">): string | undefined {
   const key = markerKey(notice.attempt, notice.ending);
@@ -548,7 +547,6 @@ export function resentRecord(row: Task, notice: Pick<TaskNotice, "attempt" | "en
   return { [`${RESENT_PREFIX}${notice.attempt}:${notice.ending}`]: { at: now, n } };
 }
 
-// BP-030.
 /**
  * The dependents `row`'s ending cancelled that share its filer, by id, all
  * the way down: the rows whose cascaded cancel names it (`causedBy`), filed by
@@ -557,8 +555,7 @@ export function resentRecord(row: Task, notice: Pick<TaskNotice, "attempt" | "en
  *
  * @param filerOf Who filed a row, by the same rule the cascade decided "shares
  *   the filer" by, when it owed the dependent no notice of its own: the board's
- *   delivery resolver, which reads a row filed before `Task.filer` by its
- *   legacy filer. Default: `Task.filer` alone.
+ *   delivery resolver. Default: `Task.filer` alone.
  */
 export function cancelledDependents(
   row: Task,
@@ -722,18 +719,6 @@ export function noticeMetadata(
   };
 }
 
-// BP-030.
-/**
- * {@link noticeText}'s words, read back: what a line stored before its item
- * carried {@link noticeMetadata} says. Kept beside the function that
- * writes them, and tested against it, so the two change together.
- */
-const NOTICE_LINE =
-  /^Task "([\s\S]+?)" \(([^)\s]+)\) (completed by [^:]+|failed for good with [^:]+|failed with [^:]+ and runs again|was cancelled)(?:[:;] ([\s\S]*))?$/;
-
-/** How {@link noticeText} names a failure's or a cancel's cancelled dependents. */
-const CASCADE = "it cancelled the tasks that depended on it: ";
-
 const ENDINGS: readonly NoticeEnding[] = ["completed", "errored", "retried", "cancelled"];
 
 function lineOf(value: unknown): NoticeLine | undefined {
@@ -752,37 +737,12 @@ function lineOf(value: unknown): NoticeLine | undefined {
   };
 }
 
-/** A line stored before {@link noticeMetadata}: its words, as {@link noticeText} wrote them. */
-function lineFromText(text: string): NoticeLine | undefined {
-  const match = NOTICE_LINE.exec(text);
-  if (match === null) return undefined;
-  const [, title, taskId, how, rest] = match;
-  const ending: NoticeEnding = how!.startsWith("completed")
-    ? "completed"
-    : how!.startsWith("failed for good")
-      ? "errored"
-      : how!.startsWith("failed")
-        ? "retried"
-        : "cancelled";
-  // A failure's or a cancel's cascade comes last: "; it cancelled the tasks that depended on it: a, b".
-  const cascadeAt = rest === undefined || ending === "completed" ? -1 : rest.lastIndexOf(CASCADE);
-  const said = cascadeAt === -1 ? rest : rest!.slice(0, cascadeAt).replace(/; $/, "");
-  const cancelled = cascadeAt === -1 ? [] : rest!.slice(cascadeAt + CASCADE.length).split(", ").filter((id) => id !== "");
-  const detail = ending === "cancelled" || said === undefined || said === "" ? undefined : said;
-  return {
-    taskId: taskId!,
-    ending,
-    title: title!,
-    ...(detail !== undefined ? { detail } : {}),
-    ...(cancelled.length > 0 ? { cancelled } : {})
-  };
-}
-
 /**
  * The notice a message item is the line of, or `undefined` for any other
- * item: read off the `metadata` {@link noticeMetadata} put on it, or, for a
- * line stored before that, off its words. A client reads which task ended and
- * how from this, never by matching {@link noticeText}'s wording itself.
+ * item: read off the `metadata` {@link noticeMetadata} put on it. A line with
+ * no metadata is no notice, whatever its words. A client reads which task
+ * ended and how from this, never by matching {@link noticeText}'s wording
+ * itself.
  *
  * @param item A stored or streamed item: a message's `metadata` and `content`.
  */
@@ -794,11 +754,9 @@ export function parseNotice(item: {
 }): NoticeLine | undefined {
   if (item.type !== undefined && item.type !== "message") return undefined;
   if (item.role === "user") return undefined;
-  // A line that carries any data says what it is; only an unmarked line
-  // (stored before markers existed) is read off its words.
-  if (item.metadata !== undefined) return lineOf(item.metadata[NOTICE_ITEM_KEY]);
-  const text = (item.content ?? []).map((part) => part.text ?? "").join("");
-  return lineFromText(text);
+  // A line says what it is in its data, never in its words.
+  if (item.metadata === undefined) return undefined;
+  return lineOf(item.metadata[NOTICE_ITEM_KEY]);
 }
 
 /** The metadata key a notice settled undeliverable is recorded under, on its row. */

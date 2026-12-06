@@ -1,4 +1,4 @@
-// FIX-2288; BP-023, BP-030.
+// FIX-2288; BP-023.
 /**
  * `Task.spend`: what a task's runs spent, as the row stores it.
  *
@@ -9,7 +9,7 @@
  * also keeps the harness and model its request last reported. The fold a
  * reader shows is `taskSpendView` (`../spend.ts`).
  *
- * Every field defaults, so a partial or older row parses.
+ * Every field defaults (BP-023), so a partial row parses.
  */
 import { z } from "zod";
 

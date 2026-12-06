@@ -56,7 +56,7 @@ export const taskSchema = z.object({
    * single-attempt — `fail()` transitions straight to `errored`.
    */
   maxAttempts: z.number().int().positive().optional(),
-  // FIX-948; BP-030.
+  // FIX-948.
   /**
    * This task's record against the collection's cumulative retry budget
    * (`maxTotalRetries`). Written only by `fail()`, inside the same
@@ -77,8 +77,8 @@ export const taskSchema = z.object({
    * last grant and then succeed while an unrelated task fails normally, leaving
    * the count at the limit with nothing ever refused.
    *
-   * **Absent on any task persisted by an older version**, and on any task that has
-   * never failed. Read it through one `== null` guard on the object —
+   * **Absent** on any task that has never failed. Read it through one
+   * `== null` guard on the object —
    * absent means "no counted history": zero granted, not denied. It is
    * deliberately not backfilled from `attempts`; see the "counting begins at
    * upgrade" section in `tasks/collection/task-caps.ts`.
@@ -93,7 +93,7 @@ export const taskSchema = z.object({
     })
     .optional(),
 
-  // FIX-1005; BP-031; BP-030.
+  // FIX-1005; BP-031.
   /**
    * How many times this task's work was abandoned — claimed by a worker that
    * then stopped renewing its lease — and handed back out.
@@ -118,15 +118,11 @@ export const taskSchema = z.object({
    * The typed write surface reaches no top-level field, so this placement
    * needs no per-seam guard.
    *
-   * **Absent reads as zero** — a task persisted by an older version, one
-   * that has never been abandoned, or one whose counter an older writer
-   * normalized away. That direction is deliberate: a stripped counter costs
-   * *recovery bounding*, which is in policy, while the opposite reading would
-   * withhold recovery, which is the bug this exists to fix.
+   * **Absent reads as zero**: a task that has never been abandoned.
    */
   abandonments: z.number().int().nonnegative().optional(),
 
-  // FIX-2086; BP-030.
+  // FIX-2086.
   /**
    * Words sent into this task while it was open: `updateTask`'s
    * `message`, or a line typed in its session. Server-written by the
@@ -137,7 +133,7 @@ export const taskSchema = z.object({
    */
   steers: z.array(taskSteerSchema).optional(),
 
-  // FIX-1817; BP-030.
+  // FIX-1817.
   /**
    * The finished task this one follows up: its root, never another
    * follow-up, so a chain of follow-ups names one task. A follow-up runs in
@@ -147,7 +143,7 @@ export const taskSchema = z.object({
    */
   followUpOf: z.string().optional(),
 
-  // FIX-2081; BP-030.
+  // FIX-2081.
   /**
    * The task whose request filed this one: a piece of that task,
    * or a step it planned. Server-written at filing from the filer's own
@@ -157,7 +153,7 @@ export const taskSchema = z.object({
    */
   filedByTask: z.string().optional(),
 
-  // FIX-2080; BP-030.
+  // FIX-2080.
   /**
    * Where the task runs (a filing setting): `"new"`, a session of
    * its own (the default for a delegated task), or `"ongoing"`, the
@@ -167,7 +163,7 @@ export const taskSchema = z.object({
    */
   session: z.enum(["new", "ongoing"]).optional(),
 
-  // FIX-2080; BP-030.
+  // FIX-2080.
   /**
    * Who hears the task's result (a filing setting): `"filer"`, the
    * one that filed it (the default), or `"conversation"`, the conversation
@@ -185,7 +181,7 @@ export const taskSchema = z.object({
    */
   target: z.string().optional(),
 
-  // FIX-2083; BP-031; BP-030.
+  // FIX-2083; BP-031.
   /**
    * The session `target` resolved to when the task was filed: the
    * workstream's session, where a task filed `session: "ongoing"` runs.
@@ -199,7 +195,7 @@ export const taskSchema = z.object({
   deps: z.array(z.string()).optional(),
   priority: z.number().optional(),
   leaseUntil: z.number().optional(),
-  // FIX-1305; BP-030.
+  // FIX-1305.
   /**
    * The lease duration the current claim committed to, in milliseconds.
    * Written by `applyClaimToTask` from the duration the claim was
@@ -216,16 +212,15 @@ export const taskSchema = z.object({
    * coordinator relabelling a running task would silently shorten one and
    * refuse the other.
    *
-   * **Absent on any task persisted by an older version**, and on any task never
-   * claimed. Read it through {@link committedLeaseSpan}, which falls back to
-   * the old subtraction rather than treating absence as "no lease".
+   * **Absent** on any task never claimed. Read it through
+   * {@link committedLeaseSpan}, which reports no committed span without it.
    *
    * Server-set, like `leaseUntil` and `claimedBy`: it is absent from
    * `TaskInit`, so no caller and no model writes it.
    */
   leaseDurationMs: z.number().optional(),
 
-  // FIX-1005; BP-030.
+  // FIX-1005.
   /**
    * Where the current attempt is running — the execution coordinate the
    * substrate stamps inside the claim write. A fact ("attempt N ran
@@ -244,9 +239,8 @@ export const taskSchema = z.object({
    * **Server-only, never sent to a client.** See `SERVER_ONLY_TASK_FIELDS` in
    * `collection/change-event.ts`, canonical for the redaction and its shape.
    *
-   * **Absent on any task persisted by an older version**, on any task never
-   * claimed, and on any row an older writer normalized. Read it through one
-   * `== null` guard; the next claim re-stamps it.
+   * **Absent** on any task never claimed. Read it through one `== null`
+   * guard; the next claim re-stamps it.
    */
   claimedBy: z
     .object({
@@ -259,7 +253,7 @@ export const taskSchema = z.object({
     })
     .optional(),
 
-  // FIX-1668; BP-030.
+  // FIX-1668.
   /**
    * Which run is working this task, or last worked it — the
    * session a dispatched attempt executes in, that attempt's request there,
@@ -284,8 +278,8 @@ export const taskSchema = z.object({
    * since an assignee may dispatch to another flow than the board's.
    *
    * Server-set: absent from `TaskInit` and every patch surface. **Absent on
-   * rows stored before this shipped, on inline boards, and between a claim and
-   * its run's start** — one `== null` guard, nothing inferred.
+   * inline boards, and between a claim and its run's start** — one `== null`
+   * guard, nothing inferred.
    */
   run: z
     .object({
@@ -295,18 +289,18 @@ export const taskSchema = z.object({
       requestId: z.string(),
       /** The attempt that started the run — equal to `attempts` while it is the latest. */
       attempt: z.number().int().nonnegative(),
-      // FIX-2077; BP-030.
+      // FIX-2077.
       /**
        * When this attempt's first run started, in ms: what "during
        * this attempt" is measured from. A resume or a lapsed lease taken back
-       * relinks the same attempt and keeps it. **Absent** on links written
-       * before it was.
+       * relinks the same attempt and keeps it. **Absent** on a link that
+       * recorded none.
        */
       startedAt: z.number().optional(),
     })
     .optional(),
 
-  // FIX-2288; BP-030.
+  // FIX-2288.
   /**
    * What the task's runs spent: per request admitted for the task,
    * the spend its endings settled and what it has spent so far while it runs,
@@ -321,14 +315,14 @@ export const taskSchema = z.object({
    * board's `listTasks` action, and kept out of its model-facing tool. Kept
    * across attempts: a retry adds to it.
    *
-   * **Absent** on rows stored before it, and on a task that never ran in a
-   * request of its own: one `== null` guard.
+   * **Absent** on a task that never ran in a request of its own: one
+   * `== null` guard.
    */
   spend: taskSpendSchema.nullable().optional(),
 
   input: z.unknown().optional(),
   output: z.unknown().optional(),
-  // FIX-2081; BP-030.
+  // FIX-2081.
   /**
    * `output` is a checkpoint its worker reported while it ran (`reportProgress`), not a result handed back at the end. The latest
    * checkpoint is the task's output: completing the task keeps it, and the
@@ -358,7 +352,7 @@ export const taskSchema = z.object({
   labels: z.array(z.string()).optional(),
   metadata: z.record(z.unknown()).optional(),
 
-  // FIX-989; BP-030.
+  // FIX-989.
   /**
    * Committed-write counter, bumped by **every** write that changed this task,
    * whoever made it.
@@ -369,8 +363,8 @@ export const taskSchema = z.object({
    * perfectly on the two in-memory backings and vanish on the one that
    * persists.
    *
-   * **Absent on any task persisted by an older version**, and on any task written by
-   * a hand-written `TaskCollectionRef` that maintains no provenance. Read it
+   * **Absent** on any task written by a hand-written `TaskCollectionRef`
+   * that maintains no provenance. Read it
    * through `didWriteLand`, which `== null`-guards it and answers "cannot tell"
    * — never treat an absent revision as "nothing has happened".
    */
@@ -415,7 +409,7 @@ export const taskSchema = z.object({
    * substrate wrote. Absent means legacy or a non-provenance ref.
    */
   writeLogTruncated: z.boolean().optional(),
-  // FIX-989 follow-up; BP-030.
+  // FIX-989 follow-up.
   /**
    * A per-incarnation identity nonce, minted once when the task is created and
    * never touched again.
@@ -434,25 +428,23 @@ export const taskSchema = z.object({
    * way to the store, and a Zod object schema strips keys it does not
    * declare.
    *
-   * **Absent on any task persisted before this shipped**, and on any task
-   * written by a hand-written `TaskCollectionRef` that maintains no
-   * provenance. Read it only through `didWriteLand`'s incarnation arm, which
+   * **Absent** on any task written by a hand-written `TaskCollectionRef` that
+   * maintains no provenance. Read it only through `didWriteLand`'s incarnation arm, which
    * withholds rather than guessing when either side lacks it.
    */
   incarnationId: z.string().optional(),
-  // BP-031; BP-030.
+  // BP-031.
   /**
    * The user whose request added this task, stamped by the substrate from the
    * running session when the task is built and never patched. Not a field a
    * caller supplies (`TaskInit` has none), so a hand-over can resolve "the
    * filer's own" worker against it. Absent on a task added with no
-   * user in the session, and on any task persisted before it shipped: read it
-   * as "filer unknown", never as a match. Server-only: never emitted
+   * user in the session: read it as "filer unknown", never as a match. Server-only: never emitted
    * to a client (`SERVER_ONLY_TASK_FIELDS`).
    */
   createdBy: z.string().optional(),
 
-  // FIX-2082; FIX-1816; BP-030.
+  // FIX-2082; FIX-1816.
   /**
    * The row's **wait slot**: a request is waiting on this row's ending
    * (one wait per row). `gateId` names the gate the
@@ -467,8 +459,7 @@ export const taskSchema = z.object({
    * read of the row is its delivery (`releaseWait` hands one it never read to
    * the filer's notice). Never a model-facing field.
    *
-   * **Absent** on every row nobody waits on. A slot an older
-   * version's filing wrote has no `requestId` and reads as live, as it did.
+   * **Absent** on every row nobody waits on.
    */
   wait: z
     .object({
@@ -480,20 +471,18 @@ export const taskSchema = z.object({
       // FIX-2082.
       /** The deadline passed with the row still open: nobody is parked on it now. */
       lapsed: z.literal(true).optional(),
-      // BP-030.
       /**
        * The waiting request is a plan's drain, on a row it handed to another
        * session: written by the drain's own wait, never from
        * input, and kept while the slot is lapsed, so `getTask`'s wait refuses
        * the row (`wait_on_plan_step`) rather than take the slot the drain
-       * waits with. **Absent** on every other slot, and on a drain's slot
-       * written before it, which its next round marks.
+       * waits with. **Absent** on every other slot.
        */
       drain: z.literal(true).optional(),
     })
     .optional(),
 
-  // FIX-1816; BP-031; BP-030.
+  // FIX-1816; BP-031.
   /**
    * The waiting turn is owed its answer: written in the same write that ends a
    * waited-on row (`wait` set), whoever ends it, and cleared once the turn has its
@@ -507,7 +496,7 @@ export const taskSchema = z.object({
    */
   resumeOwed: z.boolean().optional(),
 
-  // FIX-2080; FIX-2077 D1; FIX-2086 D2; BP-030.
+  // FIX-2080; FIX-2077 D1; FIX-2086 D2.
   /**
    * What keeps this running task open while no worker holds it:
    * `"suspended"`, its own request is suspended (a `suspendForUser` stop,
@@ -575,7 +564,7 @@ export const taskSchema = z.object({
    */
   askedInTurn: z.number().int().nonnegative().optional(),
 
-  // FIX-2383; BP-030.
+  // FIX-2383.
   /**
    * Reopened by a user's retry and not claimed since: the row
    * waits like a newly filed one, so it holds no session its last attempt ran
@@ -594,7 +583,7 @@ export const taskSchema = z.object({
    */
   filedUnder: z.object({ tenantId: z.string().optional(), orgId: z.string().optional() }).optional(),
 
-  // FIX-1844; BP-031; BP-030.
+  // FIX-1844; BP-031.
   /**
    * The wait on this row is over (its turn was stopped, or it timed out) but
    * the cancel that should have ended the row failed. A touch of
@@ -606,7 +595,7 @@ export const taskSchema = z.object({
    */
   cancelOwed: z.boolean().optional(),
 
-  // FIX-2080 D2; BP-031; BP-030.
+  // FIX-2080 D2; BP-031.
   /**
    * A cascade is owed for this row's ending: written in the
    * same write as the ending, so a crash between the ending and the cascade
@@ -635,25 +624,26 @@ export const taskSchema = z.object({
     })
     .optional(),
 
-  // FIX-2078; BP-031; BP-030; FIX-2123.
+  // FIX-2078; BP-031; FIX-2123.
   /**
    * Who filed this row: the session whose request filed it, stamped
    * at filing from the request's server-set identity, never from caller input.
    * A follow-up copies its root's, so the filer is the one that
    * filed the work, not the session a follow-up was typed in. Where its ending
    * is delivered. Its flow is read from the session's own record when needed.
-   * **Absent** on a row filed before it: a composing layer may name a
-   * fallback, and with none its notice is settled undeliverable.
+   * **Absent** on a row filed with no filer stamped (a ledger that delivers
+   * nothing): a composing layer may name a fallback, and with none its notice
+   * is settled undeliverable.
    *
    * `requestId` is the request that filed it, when that request runs in the
    * filer's session, from the engine's request identity: the row's
    * notice waits until that request ends, so a wait in it reads the ending
-   * first. Absent on a row filed before it, and on a follow-up filed outside
-   * the filer's session: its notice is admitted at once, as before.
+   * first. Absent on a follow-up filed outside the filer's session: its
+   * notice is admitted at once.
    */
   filer: z.object({ sessionId: z.string(), requestId: z.string().optional() }).optional(),
 
-  // FIX-2080; BP-030.
+  // FIX-2080.
   /**
    * The task whose ending cancelled this row: set by a cascade's
    * cancel, server-written, so whatever reports the cancel names its cause.
@@ -661,7 +651,7 @@ export const taskSchema = z.object({
    */
   causedBy: z.string().optional(),
 
-  // BP-031; BP-030.
+  // BP-031.
   /**
    * A payload the code that filed the row wrote with it, for whatever runs the
    * row: which entry and session it goes to, and what that entry reads. Written

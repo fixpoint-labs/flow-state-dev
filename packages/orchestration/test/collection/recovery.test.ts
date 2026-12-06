@@ -204,10 +204,8 @@ describe.each(BACKINGS)("recovery — disposition and the allowance (%s)", (_nam
   it("counts each recovery, and a row missing the counter reads as zero", async () => {
     const backing = await makeBacking();
     await backing.collection.createTask({ id: "t", goal: "t" });
-    // BP-030, and the direction is the assertion: a task persisted before the
-    // upgrade carries no counter, and absent must read as zero rather than as
-    // exhausted — the second reading would strand exactly the rows this
-    // mechanism exists to rescue.
+    // The direction is the assertion: a task never abandoned carries no
+    // counter, and absent must read as zero rather than as exhausted.
     expect(backing.collection.get("t")?.abandonments).toBeUndefined();
 
     // First claim: the row was `pending`, so nothing was abandoned.
