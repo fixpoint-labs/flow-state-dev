@@ -4,12 +4,13 @@
  * for the DevTool TaskCollections panel, plus
  * the derivation that folds a session's item stream back into boards.
  *
- * Inlined rather than imported from `@flow-state-dev/orchestration` to keep the
- * DevTool app dep surface narrow — the panel only needs the wire shape, not
- * the runtime mutation API. Update in lockstep with
- * `packages/tasks/src/schema/task.ts` and the substrate emission sites in
- * `packages/tasks/src/collection/get-or-create.ts` and
- * `packages/patterns/src/task-board/blocks/board-meta.ts`.
+ * The types are mirrored here rather than imported from
+ * `@flow-state-dev/orchestration` to keep the DevTool app dep surface narrow:
+ * the panel only needs the wire shape, not the runtime mutation API. The two
+ * data-type strings come from `@flow-state-dev/contracts`. Update the types in
+ * lockstep with `packages/orchestration/src/tasks/schema/task.ts` and the
+ * emission sites in `packages/orchestration/src/tasks/collection/get-or-create.ts`
+ * and `packages/orchestration/src/task-board/blocks/board-meta.ts`.
  *
  * {@link groupCollections} lived in `components/workspace/task-collections-view`
  * until the ChildSessions panel needed the same boards. It is a pure
