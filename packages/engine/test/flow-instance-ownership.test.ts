@@ -29,32 +29,30 @@ import { createCheckpointDurabilityProvider } from "../src/durability/checkpoint
 type Router = ReturnType<typeof createFlowApiRouter>;
 
 /**
- * A collection definition whose instances each write their own marker into
- * session state — the observable that says WHICH copy ran.
+ * A collection definition whose instances each write their own marker (from
+ * the copy's config bag) into session state — the observable that says WHICH
+ * copy ran.
  */
 const reviewDefinition = defineFlow({
   kind: "review",
   cardinality: "collection",
+  configSchema: z.object({ marker: z.string() }),
   actions: {
-    run: handler({ name: "review-run", inputSchema: z.object({}), execute: () => ({}) })
+    run: handler({
+      name: "review-run",
+      inputSchema: z.object({}),
+      flowConfigSchema: z.object({ marker: z.string() }),
+      execute: async (_input, ctx) => {
+        await ctx.session.patchState({ marker: ctx.flow.config.marker });
+        return {};
+      }
+    })
   },
   session: { stateSchema: z.object({ marker: z.string().nullable().default(null) }) }
 });
 
 function review(options: { id: string }): FlowInstance {
-  return reviewDefinition({
-    id: options.id,
-    actions: {
-      run: handler({
-          name: `review-run-${options.id}`,
-          inputSchema: z.object({}),
-          execute: async (_input, ctx) => {
-            await ctx.session.patchState({ marker: options.id });
-            return {};
-          }
-        })
-    }
-  }) as unknown as FlowInstance;
+  return reviewDefinition({ id: options.id, config: { marker: options.id } }) as unknown as FlowInstance;
 }
 
 /** A collection whose runs queue per session, so a dispatch materializes its request stub before the run starts. */

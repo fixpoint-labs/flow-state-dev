@@ -531,7 +531,7 @@ export type FlowDefinition<
   description?: string;
   /**
    * Instance cardinality — see {@link FlowCardinality}. Omitted means
-   * `"singleton"`. Definition-only: `rejectDefinitionOnlyOptions` refuses it
+   * `"singleton"`. Definition-only: `rejectNonInstanceOptions` refuses it
    * as an instance option.
    */
   cardinality?: FlowCardinality;
@@ -711,17 +711,16 @@ export interface InstanceOwnerPin {
   userId?: string;
 }
 
+/**
+ * What a copy is minted with: its address, its settings and its own resources.
+ * Everything else is the definition's, and the mint refuses any other key by
+ * name (`rejectNonInstanceOptions` in `flow/defineFlow.ts`).
+ */
 export type FlowInstanceOptions<
-  TActions extends Record<string, ActionConfig> = Record<string, ActionConfig>,
-  TSession extends SessionConfig | undefined = SessionConfig | undefined,
-  TRequest extends RequestConfig | undefined = RequestConfig | undefined,
-  TUser extends UserConfig | undefined = UserConfig | undefined,
-  TOrg extends OrgConfig | undefined = OrgConfig | undefined,
   TResources extends Record<string, DeclaredResourceEntry> = Record<string, DeclaredResourceEntry>,
   TConfigSchema extends ZodTypeAny | undefined = undefined
 > = {
   id?: string;
-  kind?: string;
   // FIX-1331.
   /**
    * The settings this copy is created with, parsed against the definition's
@@ -730,36 +729,8 @@ export type FlowInstanceOptions<
    * field refuses.
    */
   config?: FlowConfigInput<TConfigSchema>;
-  /** Refused: set `authentication: { requireUser }` instead. The mint throws on it. */
-  requireUser?: never;
-  authentication?: AuthenticationConfig;
-  /**
-   * Per-instance action overrides, merged over the definition's. Each is a
-   * block, or `{ block, ... }`. An existing action's override is typed off that
-   * action (`TActions[K]`), so it keeps the block's input type the client was
-   * typed with; a new name takes any entry.
-   */
-  actions?: { [K in keyof TActions]?: TActions[K] | TActions[K]["block"] } & Record<string, ActionEntry>;
-  session?: TSession;
-  request?: TRequest;
-  user?: TUser;
-  org?: TOrg;
+  /** This copy's own `resources` map, used in place of the definition's. */
   resources?: TResources;
-  tools?: ToolsConfig;
-  voice?: VoiceConfig;
-  // `mcp`, `webhooks`, `schedules`, `cardinality` and `configSchema` are
-  // deliberately ABSENT — they are definition-only; see
-  // `rejectDefinitionOnlyOptions` in `flow/defineFlow.ts` (FIX-1048, FIX-1331).
-  tokenCounter?: TokenCounter;
-  costEstimator?: CostEstimator;
-  isolateUserState?: boolean;
-  isolateOrgState?: boolean;
-  /**
-   * Owner pin for this instance. Omitted, the instance stays shared.
-   * The registry's `register(flow, { pin })` is authoritative; this field is
-   * how a reload hands the pin to that call. See {@link InstanceOwnerPin}.
-   */
-  ownerPin?: InstanceOwnerPin;
 };
 
 export type FlowInstance<
@@ -906,7 +877,7 @@ export type FlowType<
   scopeStateSchemas?: FlowInstance["scopeStateSchemas"];
 
   (
-    options?: FlowInstanceOptions<TActions, TSession, TRequest, TUser, TOrg, TResources, TConfigSchema>
+    options?: FlowInstanceOptions<TResources, TConfigSchema>
   ): FlowInstance<
     TActions,
     TSession,

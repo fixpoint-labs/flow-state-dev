@@ -163,22 +163,10 @@ type AnyFlowDefinition = FlowDefinition<
   Record<string, ActionEntry>, AnySession, AnyRequest, AnyUser, AnyOrg,
   Record<string, DeclaredResourceEntry>, ZodTypeAny
 >;
-type AnyFlowInstanceOptions = FlowInstanceOptions<
-  AnyActions, AnySession, AnyRequest, AnyUser, AnyOrg,
-  Record<string, DeclaredResourceEntry>, ZodTypeAny
->;
+type AnyFlowInstanceOptions = FlowInstanceOptions<Record<string, DeclaredResourceEntry>, ZodTypeAny>;
 
-/** The definition-only options {@link rejectDefinitionOnlyOptions} refuses. */
-const DEFINITION_ONLY_INSTANCE_OPTIONS = [
-  "resourceVisibility",
-  "webhooks",
-  "schedules",
-  "mcp",
-  "internal",
-  "task",
-  "reads",
-  "views",
-] as const;
+/** Every key {@link FlowInstanceOptions} takes; {@link rejectNonInstanceOptions} refuses the rest. */
+const INSTANCE_OPTIONS: ReadonlySet<string> = new Set(["id", "config", "resources"]);
 
 /**
  * Normalize a definition's `cardinality`, refusing anything that is not one of
@@ -194,50 +182,44 @@ function normalizeCardinality(flowKind: string, value: unknown): FlowCardinality
 }
 
 /**
- * Instance cardinality is the definition's identity policy, so an instance
- * option cannot change it. Refused by name rather than folded into
- * {@link rejectDefinitionOnlyOptions}: that guard's message explains why a
- * per-instance transport config was never applied, and that is not the story
- * here — a per-instance cardinality would let one hand-built singleton give a
- * collection kind a bare-kind address.
+ * Refuse every instance option but `id`, `config` and `resources`, naming the
+ * key. Everything else is the definition's: a copy that could set it would
+ * either run on a value nobody reads (the definition's, while the copy looks
+ * configured) or give two copies of one kind different behaviour under one
+ * kind's name. {@link FlowInstanceOptions} carries only those three keys, so a
+ * TypeScript caller fails to compile; this is the runtime half, for a caller
+ * that reaches past the types (plain JS, or an `as any` cast).
+ *
+ * Copy-only keys are also what makes the definition's validation complete:
+ * transport, scope and entry checks read `definition.*`, and no instance-side
+ * source is left that could slip past them.
  */
-function rejectInstanceCardinality(value: object | undefined, flowKind: string): void {
-  if (value !== undefined && Object.hasOwn(value, "cardinality")) {
+function rejectNonInstanceOptions(value: object | undefined, flowKind: string): void {
+  if (value === undefined) return;
+
+  for (const key of Object.keys(value)) {
+    if (INSTANCE_OPTIONS.has(key)) continue;
+    const where =
+      key === "requireUser"
+        ? `Set "authentication: { requireUser }" on defineFlow(...) instead.`
+        : `Declare "${key}" on defineFlow(...) instead.`;
     throw new Error(
-      `Flow "${flowKind}" instance options set "cardinality", which is not an instance option. ` +
-      `Cardinality is the definition's identity policy; declare it on defineFlow(...) instead.`
+      `Flow "${flowKind}" instance options set "${key}", which is not an instance option. ` +
+      `A copy takes only "id", "config" and "resources". ${where}`
     );
   }
 }
 
 /**
  * One spelling for the user requirement: `authentication.requireUser`. The
- * top-level field is refused by name, on the definition and on a copy, so a
- * flow that still sets it fails at build time instead of running on a
- * setting nobody reads.
+ * top-level field is refused by name on the definition, so a flow that still
+ * sets it fails at build time instead of running on a setting nobody reads.
  */
 function rejectTopLevelRequireUser(value: object | undefined, flowKind: string): void {
   if (value !== undefined && Object.hasOwn(value, "requireUser")) {
     throw new Error(
       `Flow "${flowKind}" sets top-level "requireUser", which is not a flow option. ` +
       `Set "authentication: { requireUser }" instead, or leave it out: a flow requires a user by default.`
-    );
-  }
-}
-
-/**
- * A copy supplies config VALUES; the shape they are parsed against belongs to
- * the definition. Refused by name rather than folded into
- * {@link rejectDefinitionOnlyOptions}: that guard's message explains why a
- * per-instance transport config was never applied, and that is not the story
- * here — a per-instance schema would let one copy widen what copies may carry.
- */
-function rejectInstanceConfigSchema(value: object | undefined, flowKind: string): void {
-  if (value !== undefined && Object.hasOwn(value, "configSchema")) {
-    throw new Error(
-      `Flow "${flowKind}" instance options set "configSchema", which is not an instance option. ` +
-      `The definition declares what a copy may carry; the copy supplies the values as "config". ` +
-      `Declare "configSchema" on defineFlow(...) instead.`
     );
   }
 }
@@ -406,7 +388,7 @@ function collectRequiredFlowConfig(
 /**
  * The instance id for one factory call.
  *
- * A singleton defaults its id to its effective kind, and may still carry a
+ * A singleton defaults its id to its kind, and may still carry a
  * supplied one for direct, unregistered execution (an eval label such as
  * `myFlow({ id: "eval" })` handed straight to `testFlow`). The registry, not
  * the factory, refuses that mismatch at admission — the factory has no way to
@@ -438,37 +420,6 @@ function resolveInstanceId(
   return suppliedId ?? flowKind;
 }
 
-// FIX-1048.
-/**
- * Reject transport configs that are declared on the flow DEFINITION only.
- *
- * Passing one as an instance option used to type-check and then do nothing at
- * all — the instance carried the definition's values either way, so
- * `flow({ webhooks })` looked configured and was not. They are gone
- * from {@link FlowInstanceOptions}, so a TypeScript caller now fails to compile;
- * this guard is the runtime half, for the caller who reaches past the types
- * (plain JS, or an `as any` cast): fail loudly rather than accept-and-ignore.
- *
- * Being definition-only is also what makes the transport validation in
- * `createFlowInstance` complete rather than partial: `validateWebhookConfig` /
- * `validateSchedulesConfig` read `definition.*` rather
- * than a merge, and with no instance-side source left there is no config that
- * could slip past them.
- */
-function rejectDefinitionOnlyOptions(value: object | undefined, flowKind: string): void {
-  if (value === undefined) return;
-
-  for (const key of DEFINITION_ONLY_INSTANCE_OPTIONS) {
-    if (Object.hasOwn(value, key)) {
-      throw new Error(
-        `Flow "${flowKind}" instance options set "${key}", which is not an instance option. ` +
-        `Per-instance ${DEFINITION_ONLY_INSTANCE_OPTIONS.join("/")} were never applied — the instance ` +
-        `always used the definition's. Declare "${key}" on defineFlow(...) instead.`
-      );
-    }
-  }
-}
-
 function mergeToolsConfig(base: ToolsConfig | undefined, override: ToolsConfig | undefined): ToolsConfig | undefined {
   if (base === undefined && override === undefined) {
     return undefined;
@@ -490,21 +441,6 @@ function mergeToolsConfig(base: ToolsConfig | undefined, override: ToolsConfig |
     onToolCompleted: override?.onToolCompleted ?? base?.onToolCompleted,
     onToolErrored: override?.onToolErrored ?? base?.onToolErrored
   };
-}
-
-function mergeConfig<TConfig extends object | undefined>(base: TConfig, override: TConfig): TConfig {
-  if (base === undefined) {
-    return override;
-  }
-
-  if (override === undefined) {
-    return base;
-  }
-
-  return {
-    ...base,
-    ...override
-  } as TConfig;
 }
 
 function withFlowTools(
@@ -539,7 +475,7 @@ function withFlowTools(
 
 /**
  * Apply flow-level `tools` to each block of an `internal` or `task` entry map,
- * the same way `mergeActions` does for caller actions. A no-op when the flow
+ * the same way `normalizeActions` does for caller actions. A no-op when the flow
  * declares no tools or no entries.
  */
 function withFlowToolsEntries<TEntry extends InternalEntry | TaskEntry>(
@@ -582,50 +518,32 @@ function warnSilentGeneratorActions(kind: string, actions: AnyActions): void {
   }
 }
 
-function mergeActions(
-  baseActions: Record<string, ActionEntry>,
-  overrideActions: AnyFlowInstanceOptions["actions"],
+/**
+ * The definition's caller actions as `{ block, ... }` entries, each with the
+ * flow's `tools` applied and its description resolved (its own, else its
+ * block's).
+ */
+function normalizeActions(
+  actions: Record<string, ActionEntry>,
   flowTools: ToolsConfig | undefined
 ): AnyActions {
   // `?? {}`: a definition built without `actions` (some hosts mint one) spread
   // to an empty map before entries were normalized, and still does.
-  const merged: AnyActions = toEntries<ActionConfig>(baseActions ?? {});
+  const normalized: AnyActions = toEntries<ActionConfig>(actions ?? {});
 
-  if (overrideActions !== undefined) {
-    for (const [actionName, overrideAction] of Object.entries(overrideActions)) {
-      if (overrideAction === undefined) {
-        continue;
-      }
-
-      const override = toEntry<ActionConfig>(overrideAction);
-      const existing = merged[actionName];
-      merged[actionName] =
-        existing === undefined
-          ? override
-          : {
-              ...existing,
-              ...override
-            };
-    }
-  }
-
-  // The description resolves after the merge, so an override that swaps the
-  // block takes the new block's description when no description was written.
-  // A description the definition or the override wrote stays: it is the
-  // author's wording, whichever block runs.
-  for (const [actionName, action] of Object.entries(merged)) {
-    merged[actionName] = withResolvedDescription({
+  for (const [actionName, action] of Object.entries(normalized)) {
+    normalized[actionName] = withResolvedDescription({
       ...action,
       block: withFlowTools(action.block, flowTools)
     });
   }
 
-  return merged;
+  return normalized;
 }
 
 /**
  * Apply the flow's `tools` config to every webhook handler block, mirroring
- * `mergeActions` for caller actions. A webhook binding is an action in webhook
+ * `normalizeActions` for caller actions. A webhook binding is an action in webhook
  * form, so a generator handler must see the flow-level `tools` (tool
  * timeout/concurrency/retry defaults, `onToolStarted`/`onToolCompleted`
  * observers) exactly as it would as a caller action. `withFlowTools` only
@@ -1317,26 +1235,6 @@ function validateRequireUserFalseConsistency(
 }
 
 /**
- * Combine `definition.authentication` with an instance override. Field-level
- * merge — instance values win on each individual key but unset keys fall
- * through to the definition. Returns `undefined` only when neither side is
- * set so we don't materialize empty config objects on every flow.
- */
-function mergeAuthentication(
-  base: AuthenticationConfig | undefined,
-  override: AuthenticationConfig | undefined
-): AuthenticationConfig | undefined {
-  if (base === undefined && override === undefined) return undefined;
-  if (base === undefined) return { ...override };
-  if (override === undefined) return { ...base };
-  return {
-    resolvePrincipal: override.resolvePrincipal ?? base.resolvePrincipal,
-    defaultUserId: override.defaultUserId ?? base.defaultUserId,
-    requireUser: override.requireUser ?? base.requireUser
-  };
-}
-
-/**
  * When `mcp.enabled === true`, every action that will be exposed via the
  * MCP adapter must carry a non-empty `description`, its own or its block's. The MCP package
  * converts actions into LLM-facing tools; an empty description ships an
@@ -1409,10 +1307,6 @@ function createFlowInstance(
     id,
     config: normalizeInstanceConfig(definition, options, normalized.kind, id, requiredFlowConfig),
     ...instanceFields,
-    // Copied off the mint options rather than the normalized definition: a
-    // blueprint has no plane, and two copies of one kind can be pinned to
-    // different organizations.
-    ...(options?.ownerPin !== undefined ? { ownerPin: options.ownerPin } : {}),
   };
 }
 
@@ -1421,47 +1315,34 @@ function normalizeFlowConfig(
   options: AnyFlowInstanceOptions | undefined
 ): NormalizedFlowConfig {
   rejectTopLevelRequireUser(definition, definition.kind);
-  rejectTopLevelRequireUser(options, definition.kind);
-  rejectDefinitionOnlyOptions(options, definition.kind);
-  rejectInstanceCardinality(options, definition.kind);
-  rejectInstanceConfigSchema(options, definition.kind);
+  rejectNonInstanceOptions(options, definition.kind);
   const cardinality = normalizeCardinality(definition.kind, definition.cardinality);
 
-  const authentication = mergeAuthentication(
-    definition.authentication,
-    options?.authentication
-  );
-
+  const { kind, authentication, tools, session, user, org, request } = definition;
   const requireUser = authentication?.requireUser ?? true;
 
-  const tools = mergeToolsConfig(definition.tools, options?.tools);
-  const kind = options?.kind ?? definition.kind;
-  const actions = mergeActions(definition.actions, options?.actions, tools);
+  const actions = normalizeActions(definition.actions, tools);
   warnSilentGeneratorActions(kind, actions);
-
-  const session = mergeConfig(definition.session, options?.session);
-  const user = mergeConfig(definition.user, options?.user);
-  const org = mergeConfig(definition.org, options?.org);
 
   validateScopeClientConfig(kind, "session", session as ScopeWithClient | undefined);
   validateScopeClientConfig(kind, "user", user as ScopeWithClient | undefined);
   validateScopeClientConfig(kind, "org", org as ScopeWithClient | undefined);
 
-  const isolateUserState = options?.isolateUserState ?? definition.isolateUserState ?? false;
-  const isolateOrgState = options?.isolateOrgState ?? definition.isolateOrgState ?? false;
+  const isolateUserState = definition.isolateUserState ?? false;
+  const isolateOrgState = definition.isolateOrgState ?? false;
 
   // Validate transport configs before any aggregation walks their blocks: an
   // event binding's handler block participates in resource
   // collection, so a malformed binding must be rejected here with a clear
   // message rather than crashing the aggregation (or the tools wrap below).
   //
-  // Reading `definition.*` rather than a merge is complete, not a gap — see
-  // `rejectDefinitionOnlyOptions`.
+  // Reading `definition.*` is complete, not a gap — see
+  // `rejectNonInstanceOptions`.
   validateWebhookConfig(kind, definition.webhooks);
   validateSchedulesConfig(kind, definition.schedules);
 
   // Apply flow-level `tools` to each event handler block the same way
-  // `mergeActions` does for caller actions, so an event generator handler runs
+  // `normalizeActions` does for caller actions, so an event generator handler runs
   // identically to its caller-action twin. Runs after validation (which
   // guarantees a real `block`); a no-op when the flow declares no tools.
   const webhooks = withFlowToolsWebhooks(definition.webhooks, tools);
@@ -1490,12 +1371,6 @@ function normalizeFlowConfig(
   // to the dispatch-target walk). The walk runs twice, from two roots: the
   // entries as authored (dispatch targets, required flow config), then the
   // entries after the task map is rebuilt behind its claim gates (resources).
-  // Merged before collection, not after: `FlowInstanceOptions` can replace a
-  // `request` lifecycle observer, and the instance returned below runs the
-  // merged one. Collecting from `definition.*` would read the blocks the flow was
-  // authored with rather than the blocks it will execute — missing an override's
-  // declarations, and keeping a replaced block's.
-  const requestMerged = mergeConfig(definition.request, options?.request);
 
   // The address check runs over the reachable closure of every entry as
   // authored: every dispatcher the flow can reach — through composition, a
@@ -1505,7 +1380,7 @@ function normalizeFlowConfig(
   // below are then collected from THAT map, so the gate's own declarations
   // (the board's ledger) count.
   const reachable = walkBlockGraph([
-    ...actionBlocks(actions, internal, declaredTasks, webhooks, schedules, requestMerged),
+    ...actionBlocks(actions, internal, declaredTasks, webhooks, schedules, request),
     ...viewBlocks
   ]);
 
@@ -1521,7 +1396,7 @@ function normalizeFlowConfig(
   );
 
   const declaredBlocks = [
-    ...actionBlocks(actions, internal, task, webhooks, schedules, requestMerged),
+    ...actionBlocks(actions, internal, task, webhooks, schedules, request),
     ...viewBlocks
   ];
 
@@ -1574,11 +1449,8 @@ function normalizeFlowConfig(
   validateMcpConfig(kind, mcp, actions);
 
   // Reject reserved/unknown concurrency policies at definition time, the same
-  // way schedules reject a reserved `onOverlap`. Validate the flow-level
-  // default (merged with any instance override) and every per-action override.
-  // `actions` is already the merged map, so per-action overrides supplied via
-  // `options.actions` are covered by the loop.
-  validateConcurrencyConfig(`Flow "${kind}" request default`, requestMerged?.concurrency);
+  // way schedules reject a reserved `onOverlap`: the flow-level default and every action's own.
+  validateConcurrencyConfig(`Flow "${kind}" request default`, request?.concurrency);
   for (const [actionName, action] of Object.entries(actions)) {
     validateConcurrencyConfig(`Flow "${kind}" action "${actionName}"`, action.concurrency);
   }
@@ -1596,19 +1468,19 @@ function normalizeFlowConfig(
     ...(task !== undefined ? { task: { actions: task } } : {}),
     ...(views !== undefined ? { views } : {}),
     session,
-    request: requestMerged,
+    request,
     user,
     org,
     resources: mergedResources,
     flowLevelResourceKeys,
     tools,
-    voice: options?.voice ?? definition.voice,
+    voice: definition.voice,
     mcp,
     webhooks,
     schedules,
     ...(definition.resourceVisibility !== undefined ? { resourceVisibility: definition.resourceVisibility } : {}),
-    tokenCounter: options?.tokenCounter ?? definition.tokenCounter,
-    costEstimator: options?.costEstimator ?? definition.costEstimator,
+    tokenCounter: definition.tokenCounter,
+    costEstimator: definition.costEstimator,
     isolateUserState,
     isolateOrgState,
     scopeStateSchemas

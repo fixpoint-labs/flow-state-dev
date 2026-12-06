@@ -25,7 +25,7 @@ Imports the page's rows name:
 
 | Field | Type | Default | Fact | Source |
 |---|---|---|---|---|
-| `kind` | `string` | required | The definition's id. A singleton's instance id is its kind. An instance option `kind` overrides it for that instance, and the singleton's id then derives from the effective kind (`flow({ kind: "reports-eu" }).id` is `"reports-eu"`). | `ft:540`; `df:428`, `:1444`; **[test]** `cft:100-109` |
+| `kind` | `string` | required | The definition's id. A singleton's instance id is its kind. | `ft:540`; `df:428`, `:1444`; **[test]** `cft:100-109` |
 | `cardinality` | `"singleton" \| "collection"` | `"singleton"` | See section 6. Definition-only. | `ft:493-509`, `:546`; `df:193-199` |
 | `configSchema` | Zod object | none | See section 6. Definition-only. | `ft:573`; `df:258-284` |
 | `actions` | `Record<string, ActionEntry>` | required | Caller-addressed entries: HTTP, MCP and voice, each authorized per request. An entry is a bare block or `{ block, ...fields }`; `defineFlow` turns a bare block into `{ block }`. `{}` is accepted. See section 2. | `ft:587-592`, `:298-300`; `df:130-143`; **[test]** `cft:122-131` (`actions: {}`) |
@@ -44,10 +44,10 @@ Imports the page's rows name:
 | `schedules` | `SchedulesConfig` | none | Three keys: `static`, `resolve`, `index`. See section 4b. Definition-only. | `ft:658-666`; `sch:210-248` |
 | `resourceVisibility` | `(ctx, resource) => "visible" \| "read-only" \| "hidden"` | every resource reachable as its own `llmReadable` and `llmWritable` flags allow | Which resources the model's resource tools reach each turn. It narrows only. A `"hidden"` resource answers like one that is not registered; `"read-only"` refuses a write exactly as a resource that is not `llmWritable` does. Block code that names a resource directly is not narrowed. Definition-only. | `ft:668-675`; `rv:1-40` |
 | `requireUser` | `never` | none | Refused by name: `defineFlow` (and an instance mint) throws "sets top-level \"requireUser\" ... Set \"authentication: { requireUser }\" instead." The user requirement is `authentication.requireUser`: instance, else definition, else `true`. With `false`, `defineFlow` throws if the flow declares `user.stateSchema`, a non-empty `user.client.expose`, or any user-scoped resource (the flow's own or a block's). | `ft:574-578`; `df:rejectTopLevelRequireUser`, `:1287-1316`; **[test]** `cft:133-250` |
-| `authentication` | `AuthenticationConfig` | none | `resolvePrincipal`, `defaultUserId`, `requireUser`. On an instance, merged field by field over the definition: each of the three comes from the instance when it sets it, else from the definition. Page owner: R-20. | `ft:580-585`; `df:1318-1336` **[source]**, no test pins the field-by-field merge |
+| `authentication` | `AuthenticationConfig` | none | `resolvePrincipal`, `defaultUserId`, `requireUser`. Definition only. Page owner: R-20. | `ft:580-585` |
 | `tokenCounter` | `TokenCounter` | `estimateTokenCounter` | The counter the engine packs history with and `ctx.tokenCounter` reads. | `ft:677`; `cec:3032`; `blk:436-443` |
 | `costEstimator` | `{ estimate(usage, model) => number }` | none | Custom USD cost from model usage. | `ft:109-112`, `:678` |
-| `isolateUserState` | `boolean` | `false` | See section 7. Instance option wins over definition. | `ft:680-698`; `df:1456` |
+| `isolateUserState` | `boolean` | `false` | See section 7. | `ft:680-698`; `df:1456` |
 | `isolateOrgState` | `boolean` | `false` | See section 7. | `ft:700-701`; `df:1457` |
 
 `reads` was a flow field and is refused by name at definition: `Flow "<kind>" declares "reads", which was removed. Declare each as a view instead...`. `df:858-865`. A flow written for it throws; nothing serves it. The page must not list it.
@@ -59,20 +59,10 @@ Imports the page's rows name:
 | Option | Fact | Source |
 |---|---|---|
 | `id` | A singleton defaults to its kind; a collection member has no default and `id` must be a non-empty string. A singleton may be built with another id for direct unregistered execution (an eval label), but the registry refuses to register it. | `df:409-429`; **[test]** `cft:100-121` |
-| `kind` | Overrides the definition's kind for this instance. | `ft:733`; `df:1444` |
-| `config` | The copy's settings. See section 6. | `ft:741` |
-| `authentication` | See section 1. A top-level `requireUser` is refused by name: set `authentication: { requireUser }`. | `ft:742-744` |
-| `actions` | Per-instance action overrides. For a name the definition has, the entry is merged over the definition's with a shallow spread (`{ ...existing, ...override }`), so a `{ block }` override keeps the definition's `userMessage`, `concurrency` and the rest. A new name adds an action (the instance of `demo` in `cft:50-92` carries `extra` and `run`). A bare block is accepted. | `ft:744-750`; `df:575-614`; **[test]** `cft:50-92`, `sga:57-62` (an override adds an action) |
-| `session`, `request`, `user`, `org` | Each is merged over the definition's with a one-level spread: a key the instance sets replaces the definition's value for that key, other keys stay. | `df:485-498`, `:1448-1450`, `:1504` |
+| `config` | The copy's settings. See section 6. | `ft` |
 | `resources` | Replaces the definition's flow-level `resources` map whole (`options?.resources ?? definition.resources`); resources blocks declare are still collected and merged in. | `df:1547`, `:1569` **[source]** |
-| `tools` | `defaults` merged one level; each hook taken from the instance when set. | `df:462-483` |
-| `voice`, `tokenCounter`, `costEstimator` | Instance value, else definition value. | `df:1610`, `:1615-1616` |
-| `isolateUserState`, `isolateOrgState` | Instance value, else definition value, else `false`. | `df:1456-1457` |
-| `ownerPin` | `{ orgId, userId? }` for an owner-pinned instance. `register(flow, { pin })` is authoritative; `ownerPin` is how a reload hands the pin on. Omitted: the instance is shared. A caller outside the pin gets the same `404` an unregistered address gets, and the instance is left out of the `GET /api/flows` listing for that caller. Page owner: R-20; the page keeps one row. | `ft:704-721`, `:765-770`; `rg:96-108`; `hh:1001-1026` |
 
-Definition-only options. Passing one to the factory throws `Flow "<kind>" instance options set "<key>", which is not an instance option...` and TypeScript rejects it. The list: `resourceVisibility`, `webhooks`, `schedules`, `mcp`, `internal`, `task`, `reads`, `views` (`df:177-186`, `:448-460`). `cardinality` and `configSchema` are refused by their own messages (`df:209-233`). **[test]** `cft:8-22` (webhooks, schedules, mcp), `cfe:59-65` (internal), `cfe:389-` (task; the last test in the file), `cft:122-131` (cardinality), `cfc:275-287` (configSchema).
-
-`ff:` says "Everything else is settable per instance: `id`, `kind`, `config`, `actions`, `session`, `request`, `user`, `org`, `resources`, `tools`, `voice`, `authentication`, `requireUser`, `tokenCounter`, `costEstimator`, `isolateUserState`, and `isolateOrgState`." The code agrees except that a top-level `requireUser` is refused (it lives in `authentication`), and adds `ownerPin`. **[doc]**
+Every other key is refused. Passing one to the factory throws `Flow "<kind>" instance options set "<key>", which is not an instance option. A copy takes only "id", "config" and "resources". Declare "<key>" on defineFlow(...) instead.` (for `requireUser`, the last sentence names `authentication: { requireUser }`), and TypeScript rejects it. That covers every definition field (`kind`, `authentication`, `actions`, `session`, `request`, `user`, `org`, `tools`, `voice`, `tokenCounter`, `costEstimator`, `isolateUserState`, `isolateOrgState`, `cardinality`, `configSchema`, `webhooks`, `schedules`, `mcp`, `internal`, `task`, `views`, `resourceVisibility`) and `ownerPin`: an owner pin is set only by `register(flow, { pin })`. `rejectNonInstanceOptions` in `df`. **[test]** `cft` ("refuses %s on a copy"), `cfe` (internal, task), `cfc` (configSchema).
 
 ### 1b. What a definition and an instance carry
 
