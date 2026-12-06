@@ -142,7 +142,6 @@ import { chatPipeline } from "./blocks/chat";
 
 const <flowKind>Flow = defineFlow({
   kind: "<flow-kind>",
-  requireUser: true,
 
   actions: {
     chat: {
@@ -188,7 +187,6 @@ const planResource = defineResource({
 
 defineFlow({
   kind: "planner",
-  requireUser: true,
   actions: { /* ... */ },
   resources: { plan: planResource },
   session: {
@@ -358,7 +356,7 @@ fsdev run <flow-kind> chat --input '{"message": "hello"}'
 
 ## Critical Rules
 
-- **`requireUser: true` is mandatory in Phase 1.** The framework throws if set to `false`.
+- **The user requirement is `authentication.requireUser`** (default `true`). A top-level `requireUser` is refused by name.
 - **Actions are flow-level only.** Don't nest them inside scope configs.
 - **Hooks use past tense.** `onStarted`, `onCompleted`, `onErrored`, `onFinished` — never present tense.
 - **Client data is the sole frontend gateway.** Raw state/resources never reach the client directly.

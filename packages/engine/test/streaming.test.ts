@@ -1,7 +1,7 @@
 import type { MessageItem, RequestCreatedEvent, RequestStreamEvent, RequestStatusEvent } from "@flow-state-dev/core/items";
 import { describe, expect, it } from "vitest";
 import { createResponseEmitter } from "../src/host";
-import { encodeStreamEvent } from "../src/internal";
+import { encodeStreamEvent } from "../src/streaming";
 import {
   parseSequence,
   parseStreamEventId,

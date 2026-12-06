@@ -321,8 +321,8 @@ mechanisms:
   - id: streaming
     job: Send the item log to a caller as a server-sent event stream. Resume uses a cursor, not a second protocol.
     package: "@flow-state-dev/engine"
-    anchor: encodeStreamEvent
-    file: packages/engine/src/streaming/encode-event.ts
+    anchor: createResponseEmitter
+    file: packages/engine/src/streaming/response-emitter.ts
     builtOn: [item]
     overlaps: []
     status: canonical
@@ -903,8 +903,8 @@ mechanisms:
   - id: fsdev
     job: The terminal interface. fsdev run executes a flow, fsdev dev serves it with the DevTool, fsdev gen calls a package's generator hook.
     package: "@flow-state-dev/fsdev"
-    anchor: program
-    file: packages/fsdev/src/cli.ts
+    anchor: executeDevCommand
+    file: packages/fsdev/src/commands/dev.ts
     builtOn: [execution, host]
     overlaps: []
     status: canonical

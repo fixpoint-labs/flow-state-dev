@@ -177,6 +177,8 @@ export { walkBlockGraph } from "../helpers/block-graph";
 export { resolveActiveStatusMessage } from "../blocks/internal/resolve-active-status-message";
 export { resolveAllowedActions } from "../errors/resolve-allowed-actions";
 export { cacheTokensOf } from "../helpers/cache-tokens";
+/** The in-memory tool-result cache store a task board binds for its run. */
+export { createInMemoryToolCacheStore } from "../blocks/tool-cache";
 export { firedRecordKey, isFiveFieldCron, latestScheduledTime, nextScheduledTime } from "../types/schedules";
 /** A once-per-process warning that, unlike `warnOnceDev`, still prints in production. */
 export { warnOnce } from "../helpers/deprecation";

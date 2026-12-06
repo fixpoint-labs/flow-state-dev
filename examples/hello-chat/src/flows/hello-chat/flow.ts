@@ -70,7 +70,6 @@ const chatPipeline = sequencer({ name: "chat-pipeline", inputSchema: chatInputSc
 // framework emits a user-role MessageItem in the conversation stream.
 const helloChatFlow = defineFlow({
   kind: "hello-chat",
-  requireUser: true,
   actions: {
     chat: {
       block: chatPipeline,

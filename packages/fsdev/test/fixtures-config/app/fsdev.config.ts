@@ -63,7 +63,6 @@ const echoGen = generator({
 
 const genFlow = defineFlow({
   kind: "gen",
-  requireUser: true,
   actions: {
     respond: {
       block: echoGen,

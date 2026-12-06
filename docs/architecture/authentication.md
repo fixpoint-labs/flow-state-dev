@@ -293,11 +293,12 @@ defineFlow({
 
 ---
 
-## Top-level `requireUser` shorthand
+## One spelling: `authentication.requireUser`
 
-`requireUser` can be set at the top level of `defineFlow` as well as
-inside `authentication`. The top-level form is the older entry point.
-When both are set, `authentication.requireUser` wins.
+`requireUser` lives only inside `authentication`. A top-level
+`requireUser` on `defineFlow(...)` or on an instance's options is refused
+by name: it is typed `never`, and `defineFlow` (or the mint) throws an
+error saying to set `authentication: { requireUser }` instead.
 
 ---
 

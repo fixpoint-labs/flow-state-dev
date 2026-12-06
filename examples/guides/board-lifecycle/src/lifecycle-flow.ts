@@ -106,7 +106,6 @@ const seedDrainRead = sequencer({ name: "seed-drain-read", inputSchema })
 
 export const boardLifecycleFlow = defineFlow({
   kind: "board-lifecycle",
-  requireUser: true,
   actions: {
     seedAndInspect: { block: seedAndInspect },
     seedDrainRead: { block: seedDrainRead },

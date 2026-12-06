@@ -53,7 +53,6 @@ export { defineResource } from "./types/resource";
 export { defineView } from "./flow/defineView";
 export type { ViewChange, ViewConfig, ViewDefinition, ViewHearing, ViewInput, ViewOutput, ViewElement, ViewRunContext, ViewScope } from "./types/view";
 export { canonicalize as canonicalizeToolArgs } from "./blocks/internal/cache-tool-call";
-export { createInMemoryToolCacheStore } from "./blocks/tool-cache";
 export type {
   ToolCacheEntry,
   ToolCacheStore,
@@ -210,10 +209,6 @@ export {
   type InternalDispatcherConfig,
   type TaskDispatcherConfig
 } from "./blocks";
-// Exported for a seam that dispatches a worker WITHOUT going through the
-// sequencer kernel, so it composes a subtree's background signal by the same
-// rule the kernel uses rather than a second copy of it.
-export { composeSideChainSignal } from "./blocks/sequencer";
 export {
   defineFlow,
   resolveEntry,
@@ -242,7 +237,6 @@ export {
   type ModelLookupEntry
 } from "./adapters/model-lookup";
 export { createEstimateTokenCounter, estimateTokenCounter } from "./adapters/token-counter";
-export { createTiktokenCounter } from "./adapters/tiktoken";
 export * as utility from "./utility";
 export type {
   BranchStep,

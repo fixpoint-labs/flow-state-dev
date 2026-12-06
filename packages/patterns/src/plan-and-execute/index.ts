@@ -67,8 +67,6 @@ import { createSynthesize, planOutputSchema } from "./blocks/synthesize";
 // ---------------------------------------------------------------------------
 
 export {
-  PlanSchema,
-  PlanTaskSchema,
   planAndExecuteStateSchema,
   planAndExecuteInputSchema,
   iterationOutputSchema,
@@ -76,8 +74,6 @@ export {
 } from "./schemas";
 
 export type {
-  Plan,
-  PlanTask,
   PlanAndExecuteState,
   PlanAndExecuteInput,
   IterationOutput,

@@ -29,28 +29,13 @@ export interface McpToolResult {
 export function toolResultFromExecution(result: ExecutionResult): McpToolResult {
   if (result.error !== undefined) {
     return {
-      content: [{ type: "text", text: formatErrorForLlm(result.error) }],
+      content: [{ type: "text", text: result.error.message }],
       isError: true
     };
   }
   return {
     content: [{ type: "text", text: stringifyForLlm(result.output, result.items) }]
   };
-}
-
-function formatErrorForLlm(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  if (error !== null && typeof error === "object") {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === "string") return message;
-    try {
-      return JSON.stringify(error);
-    } catch {
-      return String(error);
-    }
-  }
-  return String(error);
 }
 
 function stringifyForLlm(output: unknown, items: ExecutionResult["items"]): string {

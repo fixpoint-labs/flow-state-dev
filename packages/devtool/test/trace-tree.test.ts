@@ -222,25 +222,6 @@ describe("buildTraceTree", () => {
     expect(tree[2].isExpanded).toBe(true);
   });
 
-  it("marks block_output items with toolCall as generator kind", () => {
-    const items = [
-      makeItem({
-        id: "i1",
-        type: "block_trace",
-        blockName: "gen",
-        provenance: makeProvenance("gen", "gen-inst"),
-        // FIX-413: BlockTraceItem.output is now a BlockValue<T> union.
-        output: { kind: "inline", value: "hello" },
-        toolCall: { callId: "tc-1", arguments: "{}", generatorBlock: "gen" },
-      }),
-    ];
-
-    const tree = buildTraceTree([makeGroup({ items })]);
-    const blockNode = tree[0].children[0];
-
-    expect(blockNode.blockKind).toBe("generator");
-  });
-
   it("sets block status to failed when an error item is present", () => {
     const items = [
       makeItem({

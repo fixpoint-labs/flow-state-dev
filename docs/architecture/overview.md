@@ -99,7 +99,6 @@ A flow ties blocks to **actions** (entry points), **scopes** (state containers),
 ```ts
 const myFlow = defineFlow({
   kind: "my-flow",
-  requireUser: true,
   actions: {
     chat: { inputSchema, block: chatPipeline, userMessage: (i) => i.message }
   },

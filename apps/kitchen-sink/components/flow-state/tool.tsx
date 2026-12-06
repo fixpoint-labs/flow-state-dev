@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Tool call rendering for block_trace and tool_output items.
+ * Tool call rendering for tool_output items.
  *
  * A call is a muted line with a chevron. A run is one line, labelled from
  * each call's stated intent, or the name-based phrase when none stated one.
@@ -20,7 +20,7 @@
  */
 
 import { Fragment, isValidElement, type ComponentProps, type ReactNode } from "react";
-import { isSuspensionWait, type BlockTraceItem, type ReasoningItem, type ToolOutputItem } from "@flow-state-dev/core/items";
+import { isSuspensionWait, type ReasoningItem, type ToolOutputItem } from "@flow-state-dev/core/items";
 
 import { Badge } from "@/components/ui/badge";
 import {
@@ -147,7 +147,7 @@ export const ToolOutput = ({
   );
 };
 
-type ToolItem = BlockTraceItem | ToolOutputItem | ReasoningItem;
+type ToolItem = ToolOutputItem | ReasoningItem;
 
 /** A thought in the stretch, not a call. */
 function isThought(item: ToolItem): item is ReasoningItem {
@@ -184,31 +184,21 @@ function mapToolStatus(item: ToolItem): ToolStatus {
   }
 }
 
-function getToolName(item: Exclude<ToolItem, ReasoningItem>): string {
-  if (item.type === "tool_output") return item.toolCall.name;
-  return item.blockName;
+function getToolName(item: ToolOutputItem): string {
+  return item.toolCall.name;
 }
 
 function getToolArgs(item: ToolItem): unknown {
   if (isThought(item)) return undefined;
-  const raw = item.toolCall?.arguments;
+  const raw = item.toolCall.arguments;
   if (!raw) return undefined;
   try { return JSON.parse(raw); } catch { return raw; }
 }
 
-/**
- * Extract the raw tool payload. `tool_output.output` is always raw.
- * `block_trace.output` is a BlockValue discriminated union; for
- * tool-call items the generator is a leaf, so we only see the `inline` case.
- */
+/** The raw tool payload: `tool_output.output` is always raw. */
 function unwrapToolOutput(item: ToolItem): unknown {
   if (isThought(item)) return undefined;
-  if (item.type === "tool_output") return item.output;
-  const value = item.output;
-  if (value !== undefined && typeof value === "object" && "kind" in value && value.kind === "inline") {
-    return (value as { value: unknown }).value;
-  }
-  return undefined;
+  return item.output;
 }
 
 function getToolOutput(item: ToolItem): unknown {
@@ -218,7 +208,7 @@ function getToolOutput(item: ToolItem): unknown {
 
 function getToolErrorText(item: ToolItem): string | undefined {
   if (isThought(item) || item.status !== "failed" || isSuspensionWait(item)) return undefined;
-  if (item.type === "tool_output" && item.error) return item.error.message;
+  if (item.error) return item.error.message;
   const raw = unwrapToolOutput(item);
   return raw === undefined ? undefined : String(raw);
 }
@@ -316,9 +306,8 @@ function ToolLine({ label, state, nested = false, mono = false, defaultOpen = fa
   );
 }
 
-/** One call. A missing tool call renders nothing. */
-export function Tool({ item }: { item: BlockTraceItem | ToolOutputItem }) {
-  if (!item.toolCall) return null;
+/** One call. */
+export function Tool({ item }: { item: ToolOutputItem }) {
   return <ToolGroup items={[item]} />;
 }
 

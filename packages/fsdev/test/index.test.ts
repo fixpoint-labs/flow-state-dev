@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  program,
   EXIT_SUCCESS,
   EXIT_EXECUTION_ERROR,
   EXIT_INVALID_ARGS,
@@ -14,11 +13,6 @@ import {
 } from "../src";
 
 describe("@flow-state-dev/fsdev", () => {
-  it("exports the commander program", () => {
-    expect(program).toBeDefined();
-    expect(program.name()).toBe("fsdev");
-  });
-
   it("exports all exit codes with correct values", () => {
     expect(EXIT_SUCCESS).toBe(0);
     expect(EXIT_EXECUTION_ERROR).toBe(1);

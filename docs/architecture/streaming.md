@@ -100,11 +100,11 @@ Terminal states are immutable.
 
 ### Tool Call Lifecycle
 
-Generator tool invocations use a two-phase lifecycle:
+Each generator tool invocation is one `tool_output` item:
 
 1. `item.added` — `status: "in_progress"`, `toolCall` populated, `output: undefined`
 2. Tool block executes (may emit child items)
-3. `item.done` — `status: "completed"`, `output` populated
+3. `item.updated`, then `item.done` — `status: "completed"` with `output` populated, or `status: "failed"` with `error`
 
 ## Stream Events
 

@@ -24,7 +24,6 @@ export type {
   EmitMessageOptions,
   RetryPolicy,
   StateRef,
-  TargetRef,
   GeneratorModelResultPayload
 } from "./block";
 
@@ -101,7 +100,6 @@ export type {
   FlowInstance,
   FlowInstanceOptions,
   InstanceOwnerPin,
-  FlowToolContext,
   FlowType,
   FlowCardinality,
   HookHandler,
@@ -113,7 +111,6 @@ export type {
   OrgConfig,
   RequestConfig,
   RetentionPolicy,
-  ScopeResourceConfig,
   SessionConfig,
   SessionLabel,
   SessionLabelInput,
@@ -369,7 +366,6 @@ export type {
   Message,
   MessageLimit,
   MessageQuery,
-  MessageViews,
   OrgScopeHandle,
   RequestScopeHandle,
   ScopeIdentity,

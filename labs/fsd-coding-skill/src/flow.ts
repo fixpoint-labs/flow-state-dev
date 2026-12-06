@@ -190,7 +190,6 @@ export function createFsdCodingFlow(options: FsdCodingHostOptions) {
 
   const definition = defineFlow({
     kind: FLOW_KIND,
-    requireUser: true,
     actions: {
       implement: { block: wrapDoor("implement", taskInputSchema, taskPrompt("implement"), agent) },
       fix: { block: wrapDoor("fix", taskInputSchema, taskPrompt("fix"), agent) },

@@ -133,7 +133,7 @@ describe("defineFlow", () => {
   it("allows requireUser: false on flows with no user-scope declarations", () => {
     const flow = defineFlow({
       kind: "system-only",
-      requireUser: false,
+      authentication: { requireUser: false },
       actions: {
         run: {
           inputSchema: z.object({}),
@@ -150,11 +150,32 @@ describe("defineFlow", () => {
     expect(instance.requireUser).toBe(false);
   });
 
-  it("authentication.requireUser overrides the top-level requireUser shorthand", () => {
+  // One spelling: a flow that still sets the top-level field fails at build time
+  // instead of running on a user requirement nothing reads.
+  it("refuses a top-level requireUser on the definition and on a copy, naming authentication.requireUser", () => {
+    const actions = {
+      run: {
+        inputSchema: z.object({}),
+        block: handler({ name: "noop", execute: () => ({}) })
+      }
+    };
+    expect(() =>
+      defineFlow({
+        kind: "top-level-require-user",
+        actions,
+        ...({ requireUser: false } as Record<string, unknown>)
+      })
+    ).toThrow(/top-level "requireUser".*authentication: \{ requireUser \}/);
+    const flow = defineFlow({ kind: "copy-require-user", actions });
+    expect(() =>
+      flow({ requireUser: false } as unknown as Parameters<typeof flow>[0])
+    ).toThrow(/top-level "requireUser".*authentication: \{ requireUser \}/);
+  });
+
+  it("takes a copy's authentication.requireUser over the definition's", () => {
     const flow = defineFlow({
-      kind: "auth-overrides-top",
-      requireUser: true,
-      authentication: { requireUser: false },
+      kind: "copy-auth-overrides",
+      authentication: { requireUser: true },
       actions: {
         run: {
           inputSchema: z.object({}),
@@ -163,15 +184,15 @@ describe("defineFlow", () => {
       }
     });
 
-    expect(flow.requireUser).toBe(false);
-    expect(flow.authentication?.requireUser).toBe(false);
+    expect(flow.requireUser).toBe(true);
+    expect(flow({ authentication: { requireUser: false } }).requireUser).toBe(false);
   });
 
   it("rejects requireUser: false when user.stateSchema is declared", () => {
     expect(() =>
       defineFlow({
         kind: "user-state-with-no-user",
-        requireUser: false,
+        authentication: { requireUser: false },
         user: { stateSchema: z.object({ pref: z.string() }) },
         actions: {
           run: {
@@ -191,7 +212,7 @@ describe("defineFlow", () => {
     expect(() =>
       defineFlow({
         kind: "user-resource-with-no-user",
-        requireUser: false,
+        authentication: { requireUser: false },
         actions: {
           run: {
             inputSchema: z.object({}),
@@ -216,7 +237,7 @@ describe("defineFlow", () => {
     expect(() =>
       defineFlow({
         kind: "block-user-res-with-no-user",
-        requireUser: false,
+        authentication: { requireUser: false },
         actions: {
           run: { inputSchema: z.any(), block }
         }
@@ -228,7 +249,7 @@ describe("defineFlow", () => {
     expect(() =>
       defineFlow({
         kind: "user-clientdata-with-no-user",
-        requireUser: false,
+        authentication: { requireUser: false },
         user: {
           client: { expose: ["displayName"] }
         },

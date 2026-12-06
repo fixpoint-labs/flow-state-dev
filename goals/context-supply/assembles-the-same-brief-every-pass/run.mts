@@ -163,7 +163,6 @@ async function assemble(
 
   const flow = defineFlow({
     kind: "review-brief-goal",
-    requireUser: true,
     actions: { review: { block: recipe as never } },
   })();
 

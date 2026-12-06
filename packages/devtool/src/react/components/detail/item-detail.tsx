@@ -106,23 +106,9 @@ export function BlockNodeDetail({ node }: { node: TraceNode }) {
         <ErrorPanel error={traceItem.error} />
       )}
 
-      {/* Tool call — surfaces the originating tool_call's arguments on the
-          failed block's detail panel for tool-invoked blocks. */}
-      {traceItem?.toolCall && (
-        <CollapsibleSection title="Tool Call" defaultOpen>
-          <MetadataRow label="Call ID" value={traceItem.toolCall.callId} mono />
-          <MetadataRow label="Generator" value={traceItem.toolCall.generatorBlock} />
-          <div className="mt-1">
-            <span className="font-fs-mono text-[10px] uppercase tracking-[.12em] text-fs-ink4">Arguments</span>
-            <JsonViewer data={safeParseJson(traceItem.toolCall.arguments)} className="mt-0.5" />
-          </div>
-        </CollapsibleSection>
-      )}
-
-      {/* Input — the value the block was invoked with. For tool-invoked
-          blocks this is the same as `toolCall.arguments`; for normally-invoked
-          blocks it is whatever the upstream produced. A step inside a
-          sequencer records a ref to the previous step, which resolves here.
+      {/* Input — the value the block was invoked with: whatever the
+          upstream produced. A step inside a sequencer records a ref to the
+          previous step, which resolves here.
           Open for evaluators: the input is what the questions were asked of. */}
       {traceItem?.input?.source !== undefined &&
         !(traceItem.input.source.kind === "inline" && traceItem.input.source.value === undefined) && (
@@ -504,16 +490,6 @@ function BlockOutputDetail({ item }: { item: DevtoolItem & { type: "block_trace"
       <MetadataRow label="Block" value={item.blockName} mono />
       {item.status === "failed" && item.error && (
         <ErrorPanel error={item.error} />
-      )}
-      {item.toolCall && (
-        <CollapsibleSection title="Tool Call" defaultOpen>
-          <MetadataRow label="Call ID" value={item.toolCall.callId} mono />
-          <MetadataRow label="Generator" value={item.toolCall.generatorBlock} />
-          <div className="mt-1">
-            <span className="font-fs-mono text-[10px] uppercase tracking-[.12em] text-fs-ink4">Arguments</span>
-            <JsonViewer data={safeParseJson(item.toolCall.arguments)} className="mt-0.5" />
-          </div>
-        </CollapsibleSection>
       )}
       {item.output !== undefined && (
         <CollapsibleSection title="Output" defaultOpen>

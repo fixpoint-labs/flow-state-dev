@@ -34,7 +34,6 @@ const chatPipeline = sequencer({ name: "chat-pipeline", inputSchema: chatInputSc
 
 const chatbotFlow = defineFlow({
   kind: "chatbot",
-  requireUser: true,
   actions: {
     chat: {
       block: chatPipeline,

@@ -4,6 +4,7 @@
  */
 import { describe, it, expect } from "vitest";
 import type { ExecutionResult } from "@flow-state-dev/engine/host";
+import { FlowError } from "@flow-state-dev/core";
 import { toolResultFromExecution } from "../src";
 
 type Item = ExecutionResult["items"][number];
@@ -45,5 +46,14 @@ describe("a tool result's text", () => {
 
   it("is empty when nothing renders", () => {
     expect(toolResultFromExecution(result([])).content[0]!.text).toBe("");
+  });
+
+  // The calling model reads the failure as text, and `isError` tells it the call failed rather than answered.
+  it("is the error's message, marked as an error, when the action failed", () => {
+    const failed = { ...result([message("ignored")], { ok: true }), error: new FlowError("Lookup failed: no such order") };
+    expect(toolResultFromExecution(failed)).toEqual({
+      content: [{ type: "text", text: "Lookup failed: no such order" }],
+      isError: true,
+    });
   });
 });

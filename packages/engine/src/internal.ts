@@ -6,7 +6,6 @@
  * promise, and no README entry. A name moves to `@flow-state-dev/engine/host`
  * only with a README entry.
  */
-export { encodeStreamEvent } from "./streaming";
 export { runView, type RunViewOptions, type ViewAnswer } from "./execution";
 export type { RecordedRead } from "./context/view-reads";
 export {

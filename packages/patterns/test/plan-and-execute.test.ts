@@ -1434,8 +1434,6 @@ describe("plan-and-execute pattern", () => {
       const exports = await import("../src/plan-and-execute");
       expect(exports.planAndExecute).toBeDefined();
       expect(exports.planAndExecuteStateSchema).toBeDefined();
-      expect(exports.PlanSchema).toBeDefined();
-      expect(exports.PlanTaskSchema).toBeDefined();
       expect(exports.planAndExecuteInputSchema).toBeDefined();
       expect(exports.iterationOutputSchema).toBeDefined();
       expect(exports.evaluatePlanProgress).toBeDefined();

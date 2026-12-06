@@ -104,7 +104,7 @@ export interface DevCommandOptions {
 }
 
 /** Name of the meta tag that carries the DevTool's address to an app's pages. */
-export const DEVTOOL_URL_META = "fsdev-devtool-url";
+const DEVTOOL_URL_META = "fsdev-devtool-url";
 
 /** The running dev server, as {@link executeDevCommand} returns it. */
 export interface DevServer {
