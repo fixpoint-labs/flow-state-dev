@@ -30,7 +30,7 @@ const openTask = (row: CodingBoardTask) => {
   const server = stubServer({ board: { wks_cos: [row] } });
   render(
     <TestProvider client={server.client}>
-      <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
+      <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} harnesses={[]} onClose={() => {}} />
     </TestProvider>,
   );
   return { popup: screen.getByRole("dialog"), server };
@@ -94,7 +94,7 @@ describe("a task's popup before its own read answers", () => {
     const server = stubServer({ board: { wks_cos: [started] }, boardFails: true });
     render(
       <TestProvider client={server.client}>
-        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} harnesses={[]} onClose={() => {}} />
       </TestProvider>,
     );
     const popup = screen.getByRole("dialog");
@@ -105,7 +105,7 @@ describe("a task's popup before its own read answers", () => {
     const server = stubServer({ board: { wks_cos: [started] }, detailFails: true });
     render(
       <TestProvider client={server.client}>
-        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} harnesses={[]} onClose={() => {}} />
       </TestProvider>,
     );
     const popup = screen.getByRole("dialog");
@@ -124,7 +124,7 @@ describe("a finished coding task's result", () => {
     const server = stubServer({ board: { wks_cos: [task] }, items: { run_c: [stop(stoppedIn)] } });
     render(
       <TestProvider client={server.client}>
-        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={(id) => id === "coder"} coders={[]} onClose={() => {}} />
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={(id) => id === "coder"} harnesses={[]} onClose={() => {}} />
       </TestProvider>,
     );
     return screen.getByRole("dialog");
@@ -159,7 +159,7 @@ describe("a finished task's popup shows its result once, first", () => {
     const server = stubServer({ board: { wks_cos: [task] }, items: { run_r: ran(finalText) } });
     render(
       <TestProvider client={server.client}>
-        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} harnesses={[]} onClose={() => {}} />
       </TestProvider>,
     );
     return screen.getByRole("dialog");

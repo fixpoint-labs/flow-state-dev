@@ -11,17 +11,22 @@ import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
-import { githubTrustedReviewers, operatorGitHub, projectSourceTools, type OperatorGitHubTokenRead } from "@flow-state-dev/workforce";
+import { githubTrustedReviewers, operatorGitHub, projectSourceTools, type OperatorGitHubTokenRead, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { readWorkforceFolder } from "@flow-state-dev/workforce/loader";
 import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, setupCommandFrom, type WorkspaceSetup } from "@flow-state-dev/workspace";
 import { z } from "zod";
+import { inventoryWriterFlow, openLabInventory } from "./flows/inventory.mts";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
 const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
+/** The one organization every request of the lab is taken under, and its worker inventory is written in. */
+const LAB_ORG = "teammates-lab";
+/** Who the inventory is written as: never the person, whose own sessions stay the ones they opened. */
+const INVENTORY_WRITER = "teammates-inventory";
 
 /** What {@link openTeammates} builds the host from; the README's "The host" says what each sets. */
 export interface TeammatesOptions {
@@ -95,12 +100,15 @@ export async function openTeammates(options: TeammatesOptions) {
   );
   void folderProblem.then((problem) => problem !== null && console.warn(`teammates: ${problem}`));
   const scripted = options.scriptedHarnessStepMs;
-  const stub = (id: string, label: string): Harness => ({ id, label, agent: scriptedHarness({ stepEveryMs: scripted! }).slot, readiness: async () => ({ ready: true }), pass: [] });
+  // Each scripted coder lists two models and says in its answer which id, model and access it ran with: what a goal reads.
+  const stubModels = (id: string) => [1, 2].map((n) => ({ id: `${id}-m${n}`, label: `${id} m${n}`, isDefault: n === 1 }));
+  const stub = (id: string, label: string): Harness => ({ id, label, agent: scriptedHarness({ stepEveryMs: scripted!, reportsAs: id }).slot, readiness: async () => ({ ready: true }), pass: [], models: async () => ({ status: "models", models: stubModels(id) }) });
   const beside = (index: string) => options.store.replace(/(\.[^./\\]+)?$/, `-${index}$1`);
   const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: REVIEWERS_EDIT_MODEL, holders: declared.filter(([, , c]) => Object.hasOwn((c ?? {}) as object, "githubReviewers")).map(([id]) => id) });
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
   const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, ...agents.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
-  return createFlowState({
+  let installation: WorkerInstallation | undefined;
+  const state = createFlowState({
     kits: [
       workforce({
         directory: tree,
@@ -135,15 +143,18 @@ export async function openTeammates(options: TeammatesOptions) {
       }),
     ],
     // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.
-    fill: { [harnesses.slots.harnesses]: scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")] },
+    fill: { [workforce.slots.flows]: { inventory: (on: WorkerInstallation) => ((installation = on), [inventoryWriterFlow]) }, [harnesses.slots.harnesses]: scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")] },
     flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates }))],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
     dispatchDrainTimeoutMs: codingDrainBudgetMs({ ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }), checks, ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots] } }) }),
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
-    resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: "teammates-lab" }),
+    resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: LAB_ORG }),
     devtool: { userId: options.userId },
     models: { default: options.model, intents: { utility: ["openai/gpt-6-luna"] } },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
   });
+  // Each worker's door, where the page reads it: a message that carries a *Code with* pick is sent only to a door listed as taking one.
+  await openLabInventory(state, () => installation, { userId: INVENTORY_WRITER, orgId: LAB_ORG });
+  return state;
 }

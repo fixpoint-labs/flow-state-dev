@@ -15,6 +15,7 @@
  * On the real engine and HTTP router, through the built-in coordinator door.
  */
 import { describe, expect, it } from "vitest";
+import { createClient } from "@flow-state-dev/client";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { mockGenerator } from "@flow-state-dev/testing";
@@ -28,6 +29,7 @@ import { doorFields, setSessionFieldsAction, type SessionFields } from "../src/w
 import { workerDoorOf } from "../src/worker-door";
 import { defineAgentWorkerFlow } from "../src/agent-worker-flow";
 import { AFTER_REPLY_CONCURRENCY } from "../src/conversation-board/task-settled";
+import { createWorkforceClient } from "../src/workers/client";
 import { bootProjectsHost } from "./projects-harness";
 
 const doorInput = z.object({ message: z.string() });
@@ -205,6 +207,17 @@ describe("a session field written on each turn", () => {
     const again = await h.act("alice", "probe", session, SET_SESSION_FIELDS_ACTION, { fields: { repository: "repo-b" } });
     expect(JSON.stringify(again.error)).toContain("already has one");
     expect(await h.stateOf(session)).toMatchObject({ repository: "repo-a", coder: { harness: "cursor" } });
+  });
+
+  // A screen's own button (a re-run on another coder) writes the pick with no line sent, and never learns the session's flow.
+  it("is written through the client's `setSessionFields`, on the flow the session runs on; a refusal rejects with its reason and writes nothing", { timeout: 30_000 }, async () => {
+    const h = await boot();
+    const session = await h.openSession("alice", "probe", { workerId: "prober" });
+    const alice = createWorkforceClient(createClient({ userId: "alice", fetcher: h.fetcherFor("alice") }));
+    expect(await alice.setSessionFields(session, { coder: { harness: "codex" } })).toEqual({ coder: { harness: "codex" } });
+    expect((await h.stateOf(session)).coder).toEqual({ harness: "codex" });
+    await expect(alice.setSessionFields(session, { coder: { harness: "" } })).rejects.toThrow(/Refused: "coder"/);
+    expect((await h.stateOf(session)).coder).toEqual({ harness: "codex" });
   });
 
   it("is written by `setSessionFields` only once a turn in flight has settled: the running turn keeps the value it started with", { timeout: 30_000 }, async () => {

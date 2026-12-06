@@ -1,6 +1,6 @@
 {
   "filer": "teammates.chief-of-staff",
-  "coder": "teammates.cursor",
+  "coder": "teammates.coder",
   "task": {
     "title": "Note the ledger cutover",
     "goal": "Add a line to NOTES.md saying the ledger moves to the new region on Friday, and commit it."

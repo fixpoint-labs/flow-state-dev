@@ -26,6 +26,6 @@ export default await openTeammates({
   userId: need("TEAMMATES_USER"),
   workdir: need("TEAMMATES_WORKDIR"),
   runsRoot: process.env.TEAMMATES_RUNS ?? join(dirname(store), "teammates-runs"),
-  modelResolver: labModels(/You are (Chief of Staff|chief-of-staff)[,.]/i, "teammates.cursor"),
+  modelResolver: labModels(/You are (Chief of Staff|chief-of-staff)[,.]/i, "teammates.coder"),
   scriptedHarnessStepMs: 50,
 });

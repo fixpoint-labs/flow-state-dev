@@ -2,10 +2,12 @@
  * What every screen on one conversation shares, so a conversation is read
  * once however many screens show it: what its one follower read
  * (`ConversationFollower`, `src/app/conversations.ts`), the feed a send
- * streams its answer into, the flow it runs on, and its Stop under way.
- * Holds no reads; `AppProvider` holds one.
+ * streams its answer into, the flow it runs on, its Stop under way, and its
+ * *Code with* pick as the server holds it. Holds no reads; `AppProvider`
+ * holds one.
  */
 import type { SessionConnectionStatus } from "@flow-state-dev/client";
+import type { CodeWith } from "@flow-state-dev/harness-manager/browser";
 import type { ConversationView, WindowMark } from "./conversation";
 
 /** What a conversation's follower read last. */
@@ -27,6 +29,7 @@ type Stop = { ids: ReadonlySet<string> | null; startedAt?: ReadonlyMap<string, n
 export function conversationStore() {
   const followed = new Map<string, Followed>();
   const stops = new Map<string, Stop>();
+  const picks = new Map<string, CodeWith | null>();
   const listeners = new Set<() => void>();
   const changed = () => {
     for (const tell of [...listeners]) tell();
@@ -49,6 +52,13 @@ export function conversationStore() {
       if (was !== undefined && stops.get(sessionId) !== was) return;
       if (stop === undefined) stops.delete(sessionId);
       else stops.set(sessionId, stop);
+      changed();
+    },
+    /** Conversation `sessionId`'s *Code with* pick as the server holds it: `null` for none, `undefined` until read. */
+    pickOf: (sessionId: string): CodeWith | null | undefined => picks.get(sessionId),
+    /** The pick the server holds now: what a read of the session found, or what a send or a re-run just wrote. */
+    setPick(sessionId: string, pick: CodeWith | null): void {
+      picks.set(sessionId, pick);
       changed();
     },
     /** Called on every change; returns the stop. */

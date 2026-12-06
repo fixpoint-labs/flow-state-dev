@@ -11,13 +11,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRequestStream, useSessionFeed, useView } from "@flow-state-dev/react";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { createInboxClient } from "@flow-state-dev/orchestration/inbox";
-import {
-  codingBoardViewRef,
-  readRecordedWork,
-  CODER_FLOW,
-  type CodingBoardTask,
-  type RecordedWork,
-} from "@flow-state-dev/harness-manager/browser";
+import { CODE_WITH_FIELD, CODER_FLOW, codingBoardViewRef, readRecordedWork, type CodingBoardTask, type RecordedWork } from "@flow-state-dev/harness-manager/browser";
+import { pickIn } from "../lib/code-with";
 import { teammatesRenderers } from "../components/lines";
 import { useTaskPlan } from "../lib/task-plan";
 import type { PlanRowNow } from "@flow-state-dev/ui/components/working-status.ts";
@@ -109,12 +104,14 @@ export function useRecordedFiles(task: CodingBoardTask): RecordedWork["files"] |
 /**
  * The board's actions on the tasks conversation `sessionId` filed, through the
  * Inbox client's `board(at)` on that conversation's `"tasks"` board: cancel,
- * steer, release, retry; `rerun`, which reads the task's brief whole (`get`)
- * and files it again on `worker`; and `answer`, on the hold the row you hand
- * it holds now. Each rejects with the board's own words on a refusal.
+ * steer, release, retry; `rerun`, which reads the task's brief whole (`get`),
+ * moves the conversation's *Code with* to the harness asked for (workforce's
+ * `setSessionFields`: the server fills a task's coder from that pick, and a
+ * refile can't name one) and files the task again; and `answer`, on the hold
+ * the row you hand it holds now. Each rejects with the server's own words on a refusal.
  */
 export function useTaskActions(sessionId: string) {
-  const { client } = useAppClient();
+  const { client, workforce, conversations } = useAppClient();
   return useMemo(() => {
     const inbox = createInboxClient(client);
     let flow: Promise<string> | undefined;
@@ -132,11 +129,13 @@ export function useTaskActions(sessionId: string) {
       steer: async (taskId: string, message: string) => (await board()).steer(taskId, message),
       release: async (taskId: string) => (await board()).release(taskId),
       retry: async (taskId: string) => (await board()).retry(taskId),
-      /** File `task` again as a new task on `worker`, its whole brief kept and a line naming the task it re-runs added. Resolves to the new task's id. */
-      rerun: async (task: CodingBoardTask, worker: string) => {
+      /** Move the conversation's *Code with* to `harness`, then file `task` again as a new task, its whole brief kept and a line naming the task it re-runs added. Resolves to the new task's id. */
+      rerun: async (task: CodingBoardTask, harness: string) => {
         const actions = await board();
         const brief = await actions.get(task.id);
-        return actions.refile(brief, rerunOverrides(task, brief.context, worker));
+        const moved = pickIn(await workforce.setSessionFields(sessionId, { [CODE_WITH_FIELD]: { harness } }));
+        if (moved !== null) conversations.setPick(sessionId, moved);
+        return actions.refile(brief, rerunOverrides(task, brief.context));
       },
       /** Answer what `task` waits on you for (the hold `holdId` when given): a question's words, or a review's verdict. */
       answer: async (task: CodingBoardTask, answer: { text: string } | ReviewAnswer, holdId?: string) => {
@@ -147,5 +146,5 @@ export function useTaskActions(sessionId: string) {
         await inbox.answerOne(hold, inboxAnswerOf(answer));
       },
     };
-  }, [client, sessionId]);
+  }, [client, workforce, conversations, sessionId]);
 }

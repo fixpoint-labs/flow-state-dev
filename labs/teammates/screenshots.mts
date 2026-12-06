@@ -42,7 +42,7 @@ const FILER = (() => {
   }
   throw new Error("screenshots: no worker in the team names `delegates:`, so none can file the task.");
 })();
-const CODER = "teammates.cursor";
+const CODER = "teammates.coder";
 const TASK = { title: "Note the screenshots run", goal: "Write SCRIPTED-RUN.md in the checkout, and commit it." };
 const BOARD = "tasks";
 
