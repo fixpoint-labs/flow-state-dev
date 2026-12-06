@@ -32,7 +32,25 @@ describe("bash capability prompt", () => {
   });
 
   it("names the folder the blocks mount a collection at", () => {
-    const text = guidanceOf(createBashCapability({ provider, destination: "/workspace" }), { notes: collection("notes/[id]/**") });
+    const text = guidanceOf(createBashCapability({ provider, destination: "/workspace" }), { notes: collection("notes/**/*.md") });
     expect(text).toContain("/workspace/notes/");
+  });
+
+  // Both collections answer the collection duck-type and neither can go
+  // through the projection. A projected collection's `list` is paged, so
+  // hydrate throws before the first command. A parameterized one mounts at
+  // the prefix before its first parameter, and the flush addresses its
+  // entries by a string key, which core refuses for that pattern, so nothing
+  // the agent writes there is saved. Neither may be offered as a folder.
+  it("does not offer a projected or a parameterized collection as a folder", () => {
+    const projected = { pattern: "tickets/**", projected: true, list: () => Promise.resolve({ items: [], nextCursor: null }) };
+    const text = guidanceOf(createBashCapability({ provider, destination: "/workspace" }), {
+      artifacts: collection("artifacts/**"),
+      tickets: projected,
+      notes: collection("notes/[id]/body"),
+    });
+    expect(text).toContain("/workspace/artifacts/");
+    expect(text).not.toContain("/workspace/tickets/");
+    expect(text).not.toContain("/workspace/notes/");
   });
 });

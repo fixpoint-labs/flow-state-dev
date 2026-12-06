@@ -37,7 +37,7 @@ import { unscopedCollectionId, type ProjectedEntryState } from "@flow-state-dev/
 import {
   createBashProjection,
   flushWithDiagnostics,
-  mountsOf,
+  bashMountsOf,
   seedWorkspaceMarkers,
   refusalReason,
   warnUnsettled,
@@ -94,9 +94,13 @@ export async function createBashTool(
   //    sandbox. A collection whose pattern has no prefix cannot be routed to
   //    without guessing, so it is skipped loudly rather than made the default
   //    owner of every loose file.
-  const mounts: BashMount[] = mountsOf(collections, undefined, undefined, (name, pattern, why) => {
+  const mounts: BashMount[] = bashMountsOf(collections, undefined, undefined, (name, pattern, why) => {
     if (why === "no-prefix") {
       console.warn(`[bash] collection "${name}" has pattern "${pattern}", which gives no directory to mount it at — skipped.`);
+    } else if (why === "projected") {
+      console.warn(`[bash] collection "${name}" is a read-through projection, so it cannot be mounted into a directory — skipped.`);
+    } else if (why === "parameterized") {
+      console.warn(`[bash] collection "${name}" has parameterized pattern "${pattern}", whose entries cannot be addressed from a directory path — skipped.`);
     } else {
       // Not a mount that fails to sync — a mount that DELETES. `tmp/` is the
       // run's scratch, so the place filters everything under it out of the
