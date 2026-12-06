@@ -282,7 +282,6 @@ export function tenantMatches(
   return scopeValueMatches(recordTenantId, requestTenantId);
 }
 
-// BP-030.
 /**
  * The NULL-safe equality **every** scope-identity comparison uses: a record
  * that encodes "unbound" as `null` and one that omits the key are the same
@@ -349,7 +348,7 @@ export function matchesOrgFilter(
   return scopeValueMatches(recordOrgId, options.orgId);
 }
 
-// FIX-1009; BP-030.
+// FIX-1009.
 /**
  * Parentage list-filter predicate. The canonical definition of the
  * three modes; the memory and filesystem session stores call it directly, and
@@ -363,8 +362,7 @@ export function matchesOrgFilter(
  * `SessionListOptions.parentage` for why the two differ.
  *
  * The top-level test is `== null` rather than `=== undefined` so a record
- * persisted before `parentSessionId` existed, and one round-tripped through a
- * store that nulls absent keys, both read as top-level.
+ * round-tripped through a store that nulls absent keys reads as top-level.
  */
 export function matchesParentageFilter(
   options: { parentage?: SessionParentage } | undefined,

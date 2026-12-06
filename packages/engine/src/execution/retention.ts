@@ -27,24 +27,22 @@ export type ResolvedRetentionPolicy = {
   maxAgeMs?: number;
   /**
    * How long after a request's run has finished it stays exempt from
-   * eviction, measured from `finalizedAtMs` (or, on a record from before that
-   * field, from its completion). A live-tail stream may still be following the
+   * eviction, measured from `finalizedAtMs`. A live-tail stream may still be following the
    * request; deleting it earlier frees the id while that stream reads it, and
    * whoever takes the id next could have their own run read by it.
    * `resolveRetentionPolicy` always sets it; absent means no window.
    */
   terminalGraceMs?: number;
   /**
-   * The rollout-safety bound: how long after completion a record with no
-   * `finalizedAtMs` field at all stays exempt. Such a record was written by a
-   * version that never stamps, so nothing says when its run stopped writing;
-   * during a rolling deploy that run may still be in `onFinished` on an old
-   * instance. It is held for the stale-request threshold (the point at which a
-   * run with no heartbeat counts as dead) or `maxAge`, whichever is larger,
-   * plus `terminalGraceMs`. `resolveRetentionPolicy` always sets it; absent
-   * means `terminalGraceMs` alone.
+   * How long after the stale-request sweep marked a request interrupted it
+   * stays exempt. No run is left to stamp `finalizedAtMs` on such a record,
+   * so nothing says when its run stopped writing. It is held for the
+   * stale-request threshold (the point at which a run with no heartbeat
+   * counts as dead) or `maxAge`, whichever is larger, plus `terminalGraceMs`.
+   * `resolveRetentionPolicy` always sets it; absent means `terminalGraceMs`
+   * alone.
    */
-  legacyGraceMs?: number;
+  sweptGraceMs?: number;
 };
 
 /**
@@ -72,7 +70,7 @@ export function resolveRetentionPolicy(
     maxItems: policy.maxItems,
     maxAgeMs,
     terminalGraceMs,
-    legacyGraceMs: Math.max(staleThresholdMs, maxAgeMs ?? 0) + terminalGraceMs,
+    sweptGraceMs: Math.max(staleThresholdMs, maxAgeMs ?? 0) + terminalGraceMs,
   };
 }
 
@@ -124,10 +122,8 @@ export async function applyRetentionPolicy(
   // through its tail; otherwise its record is kept.
   //
   // - `finalizedAtMs: null` — the run has not finished: never evicted here.
-  // - absent — written by a version that never stamps (BP-030). During a
-  //   rolling deploy its run may still be writing on an old instance, so it is
-  //   held for `legacyGraceMs` after completion (the rollout-safety bound, see
-  //   `ResolvedRetentionPolicy`), never for the short grace window alone.
+  //   A record stored with no `finalizedAtMs` at all (an earlier release's)
+  //   reads the same way.
   //
   // A request still in the active registry is skipped too, as a cheap extra
   // check. Skipped requests are evicted by a later pass, which runs when the
@@ -138,21 +134,17 @@ export async function applyRetentionPolicy(
   // history the session holds, so they count toward `maxItems` below, and
   // evictable history makes room for them.
   const graceCutoff = now - (policy.terminalGraceMs ?? 0);
-  const legacyCutoff = now - (policy.legacyGraceMs ?? policy.terminalGraceMs ?? 0);
+  const sweptCutoff = now - (policy.sweptGraceMs ?? policy.terminalGraceMs ?? 0);
   const stillRunning = new Set(
     (await stores.activeRequests.listAll()).map((entry) => entry.requestId)
   );
   const isEvictable = (r: RequestRecord): boolean => {
     // An interrupted record the stale sweep wrote has no run left to stamp
-    // `finalizedAtMs`: it is held for the rollout-safety bound after the
-    // sweep marked it, like a record from a version that never stamps.
+    // `finalizedAtMs`: it is held for `sweptGraceMs` after the sweep marked it.
     if (r.status === "interrupted" && typeof r.finalizedAtMs !== "number") {
-      return (r.interruptedAt ?? r.startedAtMs) <= legacyCutoff;
+      return (r.interruptedAt ?? r.startedAtMs) <= sweptCutoff;
     }
-    if (r.finalizedAtMs === null) return false;
-    if (r.finalizedAtMs === undefined) {
-      return (r.completedAtMs ?? r.startedAtMs) <= legacyCutoff;
-    }
+    if (r.finalizedAtMs == null) return false;
     return r.finalizedAtMs <= graceCutoff;
   };
 

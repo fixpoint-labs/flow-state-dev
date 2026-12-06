@@ -57,20 +57,19 @@ export type SessionRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * filtering. Undefined for single-tenant sessions.
    */
   tenantId?: string;
-  // FIX-1009; BP-030.
+  // FIX-1009.
   /**
    * Bare id of the session this session belongs to. Undefined for a
-   * top-level session — one a person started — which is every session that
-   * exists today. A record persisted before this field existed reads back as
-   * `undefined`, and a store that nulls absent keys hands back `null`; both
-   * mean top-level, so readers must guard with `== null`.
+   * top-level session — one a person started. A store that nulls absent keys
+   * hands back `null`, which also means top-level, so readers must guard with
+   * `== null`.
    *
    * Bare, not tenant-namespaced, matching {@link RequestRecord.sessionId}:
    * isolation comes from conjoining `tenantId` in the list filter, not from
    * namespacing this field.
    */
   parentSessionId?: string;
-  // FIX-1068; BP-030.
+  // FIX-1068.
   /**
    * The lineage this session belongs to — the address every resource
    * it declares `sharedToLineage` stores under.
@@ -86,10 +85,10 @@ export type SessionRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * lineage, so a surviving descendant of the old lineage keeps its own address
    * with no owner or incarnation conjoined into it.
    *
-   * Absent on records written before this field existed. Those are read as their
-   * own lineage keyed by their session storage key — safe because a
-   * *recreated* session always gets a record that carries the field, so two
-   * records can never both fall back to one id.
+   * A record without one is read as its own lineage keyed by its session
+   * storage key (`resolveLineageId`, the same derivation a run with no session
+   * record gets) — safe because a *recreated* session always gets a record
+   * that carries the field, so two records can never both fall back to one id.
    */
   lineageId?: string;
   // FIX-2942.
@@ -103,7 +102,7 @@ export type SessionRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * time and lineage instead (`sameSessionIncarnation`).
    */
   incarnationToken?: string;
-  // FIX-1010; BP-030.
+  // FIX-1010.
   /**
    * Human-readable name for the body of work a child session was
    * dispatched for. Stamped by the dispatch seam
@@ -125,11 +124,9 @@ export type SessionRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * a read of these fields to any decision path reintroduces that hazard and
    * is the change this note exists to stop.
    *
-   * Optional and additive. A child written before this field existed
-   * reads back `undefined`, a store that nulls absent keys hands back `null`,
-   * and an adopted legacy child is never backfilled — all three mean
-   * *unlabelled*, which is a row a UI shows without a name, not an error. Guard
-   * with `== null`.
+   * Optional. A session nothing dispatched reads back `undefined`, and a store
+   * that nulls absent keys hands back `null`: both mean *unlabelled*, which is
+   * a row a UI shows without a name, not an error. Guard with `== null`.
    */
   topic?: string;
   /**
@@ -203,26 +200,22 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
   source: string;
   status: RequestStatus;
   startedAtMs: number;
-  // FIX-1613; BP-030.
+  // FIX-1613.
   /**
    * Where the turns this request read begin: the first past turn
    * its history window held, when earlier turns had fallen out of it. A
    * screen draws its divider before that request and says the turns above it
-   * are out of view. Absent when every earlier turn was in the window, and on
-   * records written before this field existed (guard with `== null`).
+   * are out of view. Absent when every earlier turn was in the window (guard
+   * with `== null`).
    */
   historyStart?: { requestId: string };
   completedAtMs?: number;
-  // BP-030.
   /**
    * When the request's run finished writing under this id: set as the run's
    * last write, after `onFinished`, which follows the terminal status.
    *
-   * - `null`: written by a version that stamps it, and the run has not
-   *   finished (it is still running, or died before stamping; the
-   *   stale-request sweep stamps a dead one).
-   * - absent: written before this field existed, so whether the run
-   *   finished is unknown. Tell the two apart with `=== null`, never truthiness.
+   * `null` (or absent) while the run has not finished: it is still running,
+   * or died before stamping (the stale-request sweep stamps a dead one).
    *
    * Session retention deletes a request only once this is set, so a run's
    * late writes cannot land under an id that has been freed and reused.
@@ -241,12 +234,10 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
   failedAtMs?: number;
   metadata?: Record<string, unknown>;
   input?: unknown;
-  // BP-030.
   /**
    * The files the person's message carried, in reference form, as the parse
    * step checked them. What `ctx.request.attachments` reads, so a resumed or
-   * queued run sees the same files. `== null` → none: records written before
-   * the field have none.
+   * queued run sees the same files. `== null` → none.
    */
   attachments?: FileContent[];
   /**
@@ -276,7 +267,7 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    */
   abortRequested?: boolean;
   abortedAt?: number;
-  // FIX-1661; BP-030.
+  // FIX-1661.
   /**
    * What the action came to, written in the same record write as the final
    * status. Built only by `buildRequestActionResult`
@@ -286,7 +277,7 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * Read absence by status (guard with `== null`):
    *
    * - `completed`, `incomplete` or `failed` with no `result` — no result was
-   *   recorded: a record written before this field existed.
+   *   recorded.
    * - `aborted` or `interrupted` — never carries one; the status says it.
    * - `in_progress` or `suspended` — not finished yet.
    *
@@ -311,13 +302,12 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * no settlement counted any, so every trace in the log counts.
    */
   spentThroughItemIndex?: number;
-  // BP-030.
   /**
    * The harness runs the request had spent when {@link RequestRecord.spentByModel}
    * was written, as each was last reported. A resume or continuation starts
    * its ledger's total from them, so a reader of the whole request's spend
-   * still counts a run an earlier ending handed on. Absent on a record written
-   * before it existed: no earlier harness run is carried.
+   * still counts a run an earlier ending handed on. Absent: no earlier harness
+   * run is carried.
    */
   spentHarnessRuns?: HarnessRunSpend[];
 };
@@ -1182,7 +1172,7 @@ export type ActiveRequestEntry = {
   metadata?: Record<string, unknown>;
   startedAt: number;
   lastHeartbeatAt: number;
-  // FIX-999; BP-030.
+  // FIX-999.
   /**
    * When the entry was registered at enqueue time for an EXTERNAL runner
    * and no worker has claimed it yet.
@@ -1193,9 +1183,8 @@ export type ActiveRequestEntry = {
    * it. Reading that age as death is how a valid queued job gets marked
    * `interrupted` and re-dispatched alongside the job the queue still holds.
    *
-   * **Absent means claimed (or in-process), which is the legacy shape.** An
-   * entry written before this field existed, and every entry `runAction`
-   * writes, omits it and is governed by `lastHeartbeatAt` exactly as before.
+   * **Absent means claimed (or in-process).** Every entry `runAction` writes
+   * omits it and is governed by `lastHeartbeatAt`.
    * Guard with `!= null`, never truthiness — `0` is a valid instant.
    *
    * The claim transition needs no separate write: `runAction` re-registers the

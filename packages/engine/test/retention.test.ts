@@ -33,7 +33,7 @@ function makeRequest(
     status: opts.status ?? "completed",
     startedAtMs: opts.startedAtMs,
     completedAtMs: opts.completedAtMs,
-    ...(opts.finalizedAtMs !== undefined ? { finalizedAtMs: opts.finalizedAtMs } : {}),
+    finalizedAtMs: opts.finalizedAtMs === undefined ? opts.completedAtMs : opts.finalizedAtMs,
     state: {},
     version: 1,
     createdAt: opts.startedAtMs,
@@ -66,7 +66,7 @@ describe("resolveRetentionPolicy", () => {
       maxItems: 100,
       maxAgeMs: undefined,
       terminalGraceMs: 60_000,
-      legacyGraceMs: 120_000,
+      sweptGraceMs: 120_000,
     });
   });
 
@@ -75,7 +75,7 @@ describe("resolveRetentionPolicy", () => {
       maxItems: undefined,
       maxAgeMs: 86_400_000,
       terminalGraceMs: 60_000,
-      legacyGraceMs: 86_460_000,
+      sweptGraceMs: 86_460_000,
     });
   });
 
@@ -84,7 +84,7 @@ describe("resolveRetentionPolicy", () => {
       maxItems: undefined,
       maxAgeMs: 5000,
       terminalGraceMs: 60_000,
-      legacyGraceMs: 120_000,
+      sweptGraceMs: 120_000,
     });
   });
 
@@ -93,18 +93,18 @@ describe("resolveRetentionPolicy", () => {
       maxItems: 500,
       maxAgeMs: 3_600_000,
       terminalGraceMs: 60_000,
-      legacyGraceMs: 3_660_000,
+      sweptGraceMs: 3_660_000,
     });
   });
 
-  // A record from a version that never stamps is held for the stale-request
+  // An interrupted record the sweep wrote is held for the stale-request
   // threshold the host actually uses, when it is longer than the default.
-  it("takes the host's stale threshold into the rollout-safety bound when it is longer", () => {
+  it("takes the host's stale threshold into the swept bound when it is longer", () => {
     expect(
-      resolveRetentionPolicy({ maxItems: 1 }, { staleThresholdMs: 300_000 })?.legacyGraceMs
+      resolveRetentionPolicy({ maxItems: 1 }, { staleThresholdMs: 300_000 })?.sweptGraceMs
     ).toBe(360_000);
     expect(
-      resolveRetentionPolicy({ maxItems: 1 }, { staleThresholdMs: 1_000 })?.legacyGraceMs
+      resolveRetentionPolicy({ maxItems: 1 }, { staleThresholdMs: 1_000 })?.sweptGraceMs
     ).toBe(120_000);
   });
 
@@ -504,32 +504,19 @@ describe("applyRetentionPolicy", () => {
       expect(result.deletedRequestIds).toEqual([]);
     });
 
-    // The rollout-safety rule. A record with no `finalizedAtMs` at all was
-    // written by a version that never stamps, so during a rolling deploy its
-    // run may still be in `onFinished` on an old instance, invisible to this
-    // one's registry. The short grace window is not enough: it is held until
-    // a run with no heartbeat would count as dead (or `maxAge`, if larger).
-    it("holds a record from a version that never stamps for the rollout-safety bound, not the grace window", async () => {
+    // A record stored with no `finalizedAtMs` at all (an earlier release's)
+    // never says its run finished, so, like `null`, it is never evicted.
+    it("keeps a record stored with no finalizedAtMs, however old", async () => {
       const policy = resolveRetentionPolicy({ maxItems: 5 })!;
+      const unstamped = makeRequest("req_unstamped", SESSION_ID, { startedAtMs: 100, completedAtMs: 1_000, itemCount: 5 });
+      delete unstamped.finalizedAtMs;
       const stores = await setupStores([
-        makeRequest("req_old_version", SESSION_ID, { startedAtMs: 100, completedAtMs: 1_000, itemCount: 5 }),
+        unstamped,
         makeRequest(CURRENT_REQ, SESSION_ID, { startedAtMs: 1_100, completedAtMs: 1_200, itemCount: 5 }),
       ]);
 
-      const pastGrace = await applyRetentionPolicy(
-        stores, SESSION_ID, CURRENT_REQ, policy, 1_000 + policy.terminalGraceMs! + 1
-      );
-      expect(pastGrace.deletedRequestIds).toEqual([]);
-
-      const justInside = await applyRetentionPolicy(
-        stores, SESSION_ID, CURRENT_REQ, policy, 1_000 + policy.legacyGraceMs! - 1
-      );
-      expect(justInside.deletedRequestIds).toEqual([]);
-
-      const atBound = await applyRetentionPolicy(
-        stores, SESSION_ID, CURRENT_REQ, policy, 1_000 + policy.legacyGraceMs!
-      );
-      expect(atBound.deletedRequestIds).toEqual(["req_old_version"]);
+      const result = await applyRetentionPolicy(stores, SESSION_ID, CURRENT_REQ, policy, 365 * 86_400_000);
+      expect(result.deletedRequestIds).toEqual([]);
     });
 
     // Only deleting a protected request waits. Its items are still history
@@ -650,17 +637,17 @@ describe("applyRetentionPolicy", () => {
     });
 
     // The sweep wrote it and no run is left to stamp `finalizedAtMs`: it is
-    // held for the rollout-safety bound after `interruptedAt`, even past maxAge.
-    it("holds one the sweep wrote for the rollout-safety bound after it was found interrupted", async () => {
+    // held for `sweptGraceMs` after `interruptedAt`, even past maxAge.
+    it("holds one the sweep wrote for the swept bound after it was found interrupted", async () => {
       const stores = await setupStores([
         interrupted("req_swept", 100, 1_000),
         makeRequest(CURRENT_REQ, SESSION_ID, { startedAtMs: 500_000, completedAtMs: 500_100, itemCount: 2 }),
       ]);
 
-      const inside = await applyRetentionPolicy(stores, SESSION_ID, CURRENT_REQ, policy, 1_000 + policy.legacyGraceMs! - 1);
+      const inside = await applyRetentionPolicy(stores, SESSION_ID, CURRENT_REQ, policy, 1_000 + policy.sweptGraceMs! - 1);
       expect(inside.deletedRequestIds).toEqual([]);
 
-      const atBound = await applyRetentionPolicy(stores, SESSION_ID, CURRENT_REQ, policy, 1_000 + policy.legacyGraceMs!);
+      const atBound = await applyRetentionPolicy(stores, SESSION_ID, CURRENT_REQ, policy, 1_000 + policy.sweptGraceMs!);
       expect(atBound.deletedRequestIds).toEqual(["req_swept"]);
     });
 
@@ -755,18 +742,18 @@ describe("applyRetentionPolicy", () => {
       expect((await stores.request.get("req_redriven"))?.status).toBe("in_progress");
     });
 
-    // A record without `interruptedAt` (BP-030) ages from when it started.
+    // A record without `interruptedAt` ages from when it started.
     it("ages one with no interruptedAt from its start", async () => {
       const stores = await setupStores([
-        interrupted("req_legacy", 100, undefined),
+        interrupted("req_unmarked", 100, undefined),
         makeRequest(CURRENT_REQ, SESSION_ID, { startedAtMs: 500_000, completedAtMs: 500_100, itemCount: 2 }),
       ]);
 
-      const inside = await applyRetentionPolicy(stores, SESSION_ID, CURRENT_REQ, policy, 100 + policy.legacyGraceMs! - 1);
+      const inside = await applyRetentionPolicy(stores, SESSION_ID, CURRENT_REQ, policy, 100 + policy.sweptGraceMs! - 1);
       expect(inside.deletedRequestIds).toEqual([]);
 
-      const atBound = await applyRetentionPolicy(stores, SESSION_ID, CURRENT_REQ, policy, 100 + policy.legacyGraceMs!);
-      expect(atBound.deletedRequestIds).toEqual(["req_legacy"]);
+      const atBound = await applyRetentionPolicy(stores, SESSION_ID, CURRENT_REQ, policy, 100 + policy.sweptGraceMs!);
+      expect(atBound.deletedRequestIds).toEqual(["req_unmarked"]);
     });
   });
 });
