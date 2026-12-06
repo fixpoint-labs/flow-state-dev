@@ -9,7 +9,7 @@
  * also keeps the harness and model its request last reported. The fold a
  * reader shows is `taskSpendView` (`../spend.ts`).
  *
- * Every field defaults (BP-023), so a partial row parses.
+ * Every field defaults, so a partial row parses.
  */
 import { z } from "zod";
 
