@@ -157,8 +157,8 @@ function describeBadRole(value: unknown): string {
  *                 values are resolved here.
  * @param input    Block input, threaded into nested function resolution.
  * @param ctx      Block context, threaded into nested function resolution.
- * @param source   Optional human-readable source label for tag-name validation
- *                 errors (currently unused; reserved for richer error reporting).
+ * @param source   Optional human-readable source label, shown in tag-name and
+ *                 `role`-key error messages. No production caller passes it yet.
  */
 export async function aggregateContextEntries<TInput, TCtx extends BlockContext>(
   entries: unknown[],
