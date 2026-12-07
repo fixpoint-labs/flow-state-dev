@@ -8,27 +8,29 @@ Two engineering calls inside the epic's direction (epic-em). None goes to the ow
 
 ```mermaid
 flowchart TD
-  I["FIX-3135"] --> D1["D1 · taskSettled on every heard or refused settle"]
+  I["FIX-3135"] --> D1["D1 · taskSettled on every heard settle; a refused turn reports and raises nothing"]
   D1 -.->|"rejected · the board keeps a copy and both imports"| X1["only orchestration's entry"]
   I --> D2["D2 · hooks.at before the point"]
   D2 -.->|"rejected · String.prototype.at takes the call"| X2["at on the slot key"]
 ```
 
 <a name="d1"></a>
-## D1 · `taskSettled` is raised on every site that settles a heard or refused notice, and each keeps today's failure mode
+## D1 · `taskSettled` is raised on every site that settles a heard notice, and each keeps today's failure mode; a refused turn reports and raises nothing
 
 | | |
 |---|---|
-| **Instead of** | Declaring it only on orchestration's task-settled entry, as the issue's scope line reads |
-| **Because** | The report rides five settle sites today: the entry, a running turn's take (`take-finished.ts`), a refused turn (`refused-session.ts`), the pass's age-out (`pass.ts:167`) and the write whose filer is gone or unknown (`delivery.ts:279,293`). The entry alone leaves the refused turn's copy and both imports in the board. The last two already call one `onUndeliverable` (`task-settled-entry.ts:213` hands it to the pass), so a raise there would report twice; and only a declaring block raises a point, which the write is not (epic ER-2) |
-| **Locks in** | One input for the three sites: the notice, the row, the board (`boardId`, `session`) and whether it was heard. They wait and fail the step, so an unreported failure keeps the notice owed. In the entry the point runs after admit and before the board's block, because the board acknowledges inside its block: a `.hook()` step (`task-settled.ts:490-498`). The take and the refused turn raise it mid-handler with `ctx.hook()`. Undeliverable endings report through Workforce's `onUndeliverable`; teardown keeps today's reach. Spend and the board's own handling do not move |
+| **Instead of** | Declaring it only on orchestration's task-settled entry, as the issue's scope line reads · raising it at the refused turn too |
+| **Because** | The report rides five settle sites today: the entry, a running turn's take (`take-finished.ts`), a refused turn (`refused-session.ts`), the pass's age-out (`pass.ts:167`) and the write whose filer is gone or unknown (`delivery.ts:279,293`). The entry alone leaves the refused turn's copy and both imports in the board. The last two already call one `onUndeliverable` (`task-settled-entry.ts:213` hands it to the pass), so a raise there would report twice; and only a declaring block raises a point, which the write is not (epic ER-2). The refused turn runs inside whichever block loads the session's worker (`installation.resolveWorker`), in an app's own flow as often as in Workforce's, and `ctx.hook` refuses a point its handler doesn't declare: raising there would put a forgettable rule on every block that loads a worker |
+| **Locks in** | One input for the two raising sites: the notice, the task, the board (`boardId`, `session`) and whether it was heard. They wait and fail the step, so an unreported failure keeps the notice owed. In the entry the point runs after admit and before the board's block, because the board acknowledges inside its block: a `.hook()` step (`task-settled.ts:490-498`). The take raises it mid-handler with `ctx.hook()`. The refused turn reports through the shared report function (`reportTaskFailure`), from outside the board (`error-reporter/refused-failures.ts`, called before the board settles anything), and raises nothing: its notices are settled undeliverable, the same family as the two endings that already raise nothing. Undeliverable endings report through Workforce's `onUndeliverable`; teardown keeps today's reach. Spend and the board's own handling do not move |
 
-![D1: every heard or refused settle, chosen, beside the entry only. Decides it: the board imports neither. Tie: undeliverable endings are reported once by onUndeliverable either way. Price: three declarations and one copy kept outside the board. Flips if onUndeliverable must also tear down](figures/d1-every-settle-site.svg)
+![D1: every heard settle, chosen, beside the entry only; a refused turn reports and raises nothing. Decides it: the board imports neither. Tie: undeliverable endings are reported once by onUndeliverable either way. Price: two declarations and one copy kept outside the board. Flips if onUndeliverable must also tear down, or a kit must act on refused settles](figures/d1-every-settle-site.svg)
 
 It comes down to the imports: the entry alone keeps a copy in the board.
 
 **What would change my mind:** an undeliverable ending that must also end its subscriptions. Then
 the pass, which runs in its own block, declares the point, and `onUndeliverable` stops reporting.
+Or a kit that must act on refused settles (FIX-3118 may be one). Then the worker is loaded inside
+a block Workforce owns, which declares the point, and the refused turn raises it there.
 
 <a name="d2"></a>
 ## D2 · `workforce.slots.hooks.<point>` is a slot key; targeting reads `hooks.at("<block>").<point>`
@@ -52,7 +54,7 @@ It comes down to `String.prototype.at`: on the key, `.at("x")` returns a charact
 - **The seed fill** skips a request outside a worker session, so the roster (which seeds at its own request start) and service flows see no change. It runs after the terminal status (epic D3); a routines read in the same instant may miss a first seed. A failure is rescued and written to the request's log (FIX-3133 D1), never sent to the Error Reporter.
 - **The EM's door** takes finished tasks with the agent flow's `board.planned(turn, finishedTasksAnswerAgain())`, not a new step. It needs the mark (`takeFinishedTasks` runs only on a user's turn), which the kit's fill gives it. Leg c proves both: the filed row carries the user's links, and the owed ending is taken in the user's own request. The mark alone may ship early as a quick fix (epic D1); leg c still runs on the kit fill. It reuses an existing exported step and adds no option (ER-6).
 - **The legs run on the devteam only**: it has the Error Reporter and the EM.
-- **Convergence points** (tenet 5). Every heard or refused settle passes one of D1's three sites; every undeliverable one passes `onUndeliverable`; every worker door is `respond` (hire's check), and the mark keys on it.
+- **Convergence points** (tenet 5). Every heard settle passes one of D1's two raising sites; every refused one passes Workforce's refused-turn report; every undeliverable one passes `onUndeliverable`; every worker door is `respond` (hire's check), and the mark keys on it.
 - **Resources** (`subscriptionResources`, the intake's) move to the fill blocks and bubble up through them (FIX-3133's walk).
 
 ## Considered and dropped
@@ -77,5 +79,6 @@ Not run here: as a spec-set member, `epic-agent` runs `analysis` and `reuse-revi
 - **Spec set (Dec 7)** — the EM's rulings over the set: no user-turn point, the mark a `requestStarted` fill on the door; the write-time raise refused, so undeliverable endings keep one copy outside the board; the closure's leg c checks adopted; kit fills carried by `installation.session()`; the seed's failure to the request's log.
 - **Review round 1 (Dec 7)** — `.without()` by name deferred; the entry raises with `.hook()`; `.at()` held for the owner.
 - **Implementation (Dec 7)** — the owner keeps `.at()`; an `.at(name)` matching two declaring blocks, or none, is refused at build.
+- **EM ruling (Dec 7), implementation** — D1 amended: the refused turn runs inside whichever block loads the worker, so it reports through the shared report function from outside the board and raises nothing.
 
 **Open: none.**

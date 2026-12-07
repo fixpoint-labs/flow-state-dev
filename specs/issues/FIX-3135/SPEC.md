@@ -21,7 +21,7 @@
 | **The real need** | The epic's ([FIX-3130](../../epics/FIX-3130/SPEC.md#the-goal-and-how-well-know-its-met)): the jobs wired by hand become fills, so the next kit (FIX-3118, FIX-3025) moves a fill, not a copy |
 | **Smaller, and rejected** | "Add `<kit>.slots.hooks`." Hittable while the board still reports in three places and the EM stays unmarked: a door nobody uses |
 | **Bigger, and not this issue's** | The Error Reporter as its own kit ([FIX-3118](https://linear.app/fixpoint-labs/issue/FIX-3118), on hold). This issue leaves it one fill and one `onUndeliverable` to move |
-| **Not done if** | Any file under `conversation-board/` imports `error-reporter/` or `subscriptions/` · a heard or refused settle doesn't raise `taskSettled` · an undeliverable ending is reported anywhere but Workforce's `onUndeliverable` · the EM's filed row lacks the user's links, or the owed ending isn't taken in that request · the seed side table or the seed on `SESSION_REQUEST_END_HOOK` survives · removing a fill doesn't stop its job |
+| **Not done if** | Any file under `conversation-board/` imports `error-reporter/` or `subscriptions/` · a heard settle doesn't raise `taskSettled` · a refused turn's failure isn't reported once · an undeliverable ending is reported anywhere but Workforce's `onUndeliverable` · the EM's filed row lacks the user's links, or the owed ending isn't taken in that request · the seed side table or the seed on `SESSION_REQUEST_END_HOOK` survives · removing a fill doesn't stop its job |
 
 ```mermaid
 flowchart LR
@@ -77,7 +77,8 @@ The answer-again step is the agent flow's own (`agent-worker-flow.ts:1387-1388`)
 flowchart LR
   E["orchestration entry · heard"] --> H["taskSettled"]
   T["a running turn's take · heard"] --> H
-  R["a refused turn"] --> H
+  R["a refused turn · unheard"] --> RR["Workforce's refused-turn report · outside the board"]
+  RR --> F1
   H --> F1["report the failure"]
   H --> F2["end the task's subscriptions"]
   P["the pass · aged out"] --> U["Workforce's onUndeliverable · outside the board"]
@@ -85,7 +86,7 @@ flowchart LR
   U --> F3["report the failure · the one remaining copy"]
 ```
 
-Five sites settle a notice. Three raise the point ([D1](DECISIONS.md#d1)); the two undeliverable ones already call one `onUndeliverable` (`task-settled-entry.ts:213`, `pass.ts:167`, `delivery.ts:173`), which reports.
+Five sites settle a notice. The two that hear it raise the point ([D1](DECISIONS.md#d1)). A refused turn runs inside whichever block loads the worker, so it reports through the same report function from outside the board and raises nothing; its notices are settled undeliverable. The two undeliverable ones already call one `onUndeliverable` (`task-settled-entry.ts:213`, `pass.ts:167`, `delivery.ts:173`), which reports.
 
 ## What stays as it is
 
@@ -130,7 +131,7 @@ Five sites settle a notice. Three raise the point ([D1](DECISIONS.md#d1)); the t
 
 **[The debt](#whats-already-here-and-the-debt), net down.** If wrong: a hooks slot beside copies it didn't remove.
 
-**Not put to you.** D1 and D2 are engineering calls inside the epic's direction (epic-em): [D1](DECISIONS.md#d1) `taskSettled` on every heard or refused settle · [D2](DECISIONS.md#d2) `.at()` before the point name. Owner decision (Dec 7): keep `.at()`; an `.at(name)` that names more than one declaring block in a flow, or none, is refused as the flow is built.
+**Not put to you.** D1 and D2 are engineering calls inside the epic's direction (epic-em): [D1](DECISIONS.md#d1) `taskSettled` on every heard settle, and a refused turn reports and raises nothing (EM ruling, Dec 7) · [D2](DECISIONS.md#d2) `.at()` before the point name. Owner decision (Dec 7): keep `.at()`; an `.at(name)` that names more than one declaring block in a flow, or none, is refused as the flow is built.
 
 **Open: none.**
 
