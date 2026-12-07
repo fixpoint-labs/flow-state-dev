@@ -48,7 +48,6 @@ import { help } from "./blocks/help";
 
 export default defineFlow({
   kind: "support",
-  requireUser: true,
   actions: {
     help: { block: help, userMessage: (input) => input.message },
   },

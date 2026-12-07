@@ -49,6 +49,8 @@ Written by `docs-writer` (sonnet), 7328 words. Scenario: A `research` flow whose
 
 - After the loop (owner's example review): the owner found examples contrived (made-up return values, declared pieces nothing used). docs-writer revised them: the `analyst` worker now returns `researchCompetitor(task.goal)` from a stand-in instead of a templated string. Each changed TypeScript example type-checks under `tsc --strict` against the workspace packages, and fails when a changed accessor is broken on purpose. 4746 words. Page sha256 39d35f7e869e.
 
+- After the release docs pass for 2026-12-07, page sha256 228e4cacbbb4: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 84e0edadf0ea, and the 20 Reference row(s) pass 6 moved.
@@ -58,6 +60,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 84e
 - Re-run after the review edit: no Reference page documents the task tools' fields yet; Task collections (R-24) owns the collection operations. True.
 
 - Re-run after the owner's example review: the changed examples were type-checked and read against the APIs they use; stand-in functions from `src/lib/` are app code the page doesn't show. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 228e4cacbbb4): every line the pass added or changed was checked against packages/ by a read-only code reader, about 32 claims. 1 untrue, corrected on the page before commit: `sourceTask` was described as carried only by a result served to a different task; the code stamps it on every hit of an entry written during a task's turn (packages/core/src/blocks/internal/tool-executor.ts:340-368). Fixed. No untrue claim remains open.
 
 ## 6 · Depth pass
 

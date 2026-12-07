@@ -298,7 +298,7 @@ Typically mounted via a Next.js catch-all: `app/api/flows/[...path]/route.ts`
 
 ## Tools Configuration
 
-Flow-level tool defaults and lifecycle observers:
+Flow-level tool defaults:
 
 ```ts
 defineFlow({
@@ -308,14 +308,11 @@ defineFlow({
       timeoutMs: 30000,
       retry: { maxAttempts: 2 },
     },
-    onToolStarted: (event, ctx) => { /* ... */ },
-    onToolCompleted: (event, ctx) => { /* ... */ },
-    onToolErrored: (event, ctx) => { /* ... */ },
   },
 });
 ```
 
-Generators still explicitly choose which tools are exposed per call — flow-level `tools` provides defaults and observability.
+Generators still explicitly choose which tools are exposed per call; flow-level `tools` provides their defaults. There are no tool observers: `tools.onToolStarted`, `tools.onToolCompleted` and `tools.onToolErrored` are refused by name. Work that belongs to a tool call runs in the tool block, or in a point the tool block declares and fills through its own `hooks` ([Hooks](./hooks.md)).
 
 ## Canonical Authority
 

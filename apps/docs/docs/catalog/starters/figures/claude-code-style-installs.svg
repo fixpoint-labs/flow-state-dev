@@ -18,8 +18,8 @@
 <rect class="hl" fill="#e8f551" x="346" y="160" width="140" height="26"/>
 <text class="c on-hl" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="354" y="177">slot: harnesses</text>
 <rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="626" y="56" width="252" height="44"/>
-<text class="c" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="640" y="75">claudeCode({ plan: true })</text>
-<text class="sub" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5px" font-weight="500" x="640" y="91">a kit that fills the slot itself</text>
+<text class="c" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="640" y="75">claudeCodeHarness()</text>
+<text class="sub" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5px" font-weight="500" x="640" y="91">twice, once with plan: true</text>
 <rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="626" y="108" width="252" height="44"/>
 <text class="c" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="640" y="127">codexHarness()</text>
 <text class="sub" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5px" font-weight="500" x="640" y="143">a value, put in by fill</text>

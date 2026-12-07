@@ -43,6 +43,8 @@ Written by `docs-writer` (sonnet), 3926 words. Scenario: The support flow's `sup
 
 - After the security review (owner-approved): the order stand-ins take the caller. `findOrder(orderId, caller)` returns nothing and `refundOrder(orderId, caller)` throws for an order the caller may not see; blocks pass `ctx.session.identity`, a projected read hook passes `ctx.userId`/`ctx.orgId`. Examples that read `order.status` directly gained a not-found branch. The changed examples type-check against the real core types with only `src/lib/orders.ts` stubbed; dropping `caller` fails with TS2554. 4260 words. Page sha256 f1a43d6907cc.
 
+- After the release docs pass for 2026-12-07, page sha256 6144d85fb167: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 bc8a84b3210f, and the 33 Reference row(s) pass 6 moved.
@@ -65,6 +67,8 @@ Final fact check of the page as it closed, sha256 d088167d0c22: 2 untrue, fixed 
 - Re-run after the owner's example review: the changed examples were type-checked and read against the APIs they use; stand-in functions from `src/lib/` are app code the page doesn't show. No untrue claim remains open.
 
 - Re-run after the security edit: checked against `packages/core/src/types/block.ts:353`, `packages/core/src/types/scope.ts:9-13,298`, `packages/engine/src/context/createExecutionContext.ts:1056-1058,3313-3320` and `packages/core/src/types/projected-resource-collection.ts:96-110`. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 6144d85fb167): every line the pass added or changed was checked against packages/ by a read-only code reader, about 4 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

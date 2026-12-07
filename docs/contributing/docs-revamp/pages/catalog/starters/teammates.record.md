@@ -36,6 +36,8 @@ Written by `docs-writer` (sonnet), 1014 words. Scenario: Asking Chief of Staff "
 
 - After the loop (R-15 depth pass): one sentence now says the app reads its variables in its `fsdev.config.mts` and that the Environment reference lists the model and search keys, since that page no longer lists this app's own variables. `node scripts/check-docs-page.mjs` on the page: exit 0, 1244 words. Page sha256 f11b4b79a8f4.
 
+- After the release docs pass for 2026-12-07, page sha256 a089d9b2a756: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 1eed80dbf747, and the 11 Reference row(s) pass 6 moved.
@@ -46,6 +48,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 1ee
 - Re-run after the review edit: no wrong claim. The catalog and imports match `labs/teammates/host.mts:69-70,350-361`; an uncatalogued `tools:` name is refused when the worker is hired (`packages/workforce/src/agent-worker-flow.ts:485-506`).
 
 - Re-run after the review edit: the app reads its variables in labs/teammates/fsdev.config.mts; the Environment reference (reference/environment.md) lists the provider and search keys. True.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 a089d9b2a756): every line the pass added or changed was checked against packages/ by a read-only code reader, about 25 claims. None untrue. The contained Codex line now names the git directories a run also writes (packages/codex/src/access.ts:12-17). No untrue claim remains open.
 
 ## 6 · Depth pass
 

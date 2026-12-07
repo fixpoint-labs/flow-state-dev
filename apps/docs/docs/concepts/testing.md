@@ -27,7 +27,6 @@ import { handleTicket } from "./blocks/handle-ticket";
 
 export default defineFlow({
   kind: "support",
-  requireUser: true,
   actions: { reply: handleTicket },
 })();
 ```
@@ -145,6 +144,10 @@ it("adds one to the count", async () => {
 });
 ```
 
+A session, user or org field you leave out of the seed starts at the default its schema declares, whether the block, a block inside it or a capability it lists declared it. Without the seed above, the count ends at 1.
+
+Sequencer state is seeded the same way, with `sequencer: { state }`, and read back from `result.state.sequencer`. For a block that isn't a sequencer, `testBlock` wraps it in one, so a handler that reads `ctx.sequencer` can be tested alone.
+
 `testFlow` seeds the same scopes under `seed: { session: { state } }`. It returns no state, so pass your own `stores` and read the session back from them. Here a flow registers `countTicket` as an action named `count`:
 
 ```ts title="test/session-state.test.ts"
@@ -156,7 +159,6 @@ import { countTicket } from "../src/flows/support/blocks/count-ticket";
 
 const flow = defineFlow({
   kind: "support",
-  requireUser: true,
   actions: { count: countTicket },
 })();
 

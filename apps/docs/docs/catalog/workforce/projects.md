@@ -170,6 +170,83 @@ export async function askCoordinator(userId: string) {
 
 Alice and Bob get two sessions of the same worker file, one coordinator per user, and Bob cannot read or post to Alice's. The coordinator reads the whole project through `readProject`. When you ask it for work, it hands the request to the lead of one of your own workstreams, never to someone else's. The [workforce reference](../../reference/workforce.md) has what `readProject` returns, and how a delegation is refused.
 
+### Work that needs a project
+
+Some work has to happen somewhere. A coding task needs files, and a project supplies them: its repository, or the files it keeps. A worker flow says its tasks need a project on its `work` entry, the entry its tasks arrive through:
+
+```ts title="src/flows/builder/work.ts"
+import { taskInputSchema, workerTaskEntry } from "@flow-state-dev/workforce";
+import { z } from "zod";
+import { buildTurn } from "./blocks/build-turn";
+
+export const builderWork = workerTaskEntry({
+  name: "builder",
+  turn: buildTurn,
+  inputSchema: taskInputSchema(z.record(z.string(), z.unknown()), { project: "required" }),
+});
+```
+
+`buildTurn` is the block that does one task, in its own file. A task for a worker on that flow, filed with no project to work in, is refused `no_project` and nothing is filed. The harness kit's `project: true` declares the same for its `coder` flow.
+
+Where a task was filed decides its project:
+
+- From a workstream's session, or a task below one: that workstream's project.
+- From a project coordinator's conversation: that project.
+- From a conversation with no project: the one its `input.project` names, as `{ visibility: "shared", id: "apollo" }`. The user must be one of that project's members, or the run is refused `not-a-member`.
+
+A task filed as a follow-up to an earlier one works in the same project as the first task in that chain. [Delegating work](./delegating-work.md#what-a-delegate-takes) covers the rest of what a `work` entry declares.
+
+### Screenshots of what a run changed
+
+A project can list screenshot commands. Each has `paths`, and runs when a coding run changes a file under one of them. Set them with `screenshots` on `createProject`, or later:
+
+```ts title="src/lib/set-screenshots.ts"
+import { createClient } from "@flow-state-dev/client";
+
+export async function setScreenshots(userId: string, sessionId: string) {
+  const projects = createClient({ userId, baseUrl: "" }).flow("projects");
+  return projects.send(
+    "setScreenshots",
+    {
+      project: { visibility: "shared", id: "apollo" },
+      screenshots: [{ command: "pnpm --filter web screenshots", paths: ["web/src/**"] }],
+    },
+    { sessionId },
+  );
+}
+```
+
+`setScreenshots` replaces the whole list. The commands run only when the harness kit is told to: `harnesses({ workspace, project: true, screenshots: {} })`. An app that wires its own check passes it `projectScreenshots()`, as the [workforce reference](../../reference/workforce.md#projects-and-workstreams) shows. A coding run that changed a file under `web/src/` and passed its checks then shows each screen before and after in its review. [Harness runs](../../reference/harness-runs.md) covers the review.
+
+### Letting one user's runs edit a checkout in place
+
+`projectWorkspace()` is the source that gives a coding run its project's files. It can point a shared project at a checkout on the server's machine, and let one user's runs work in that checkout itself:
+
+```ts title="src/lib/workspace.ts"
+import { projectWorkspace } from "@flow-state-dev/workforce";
+import { localWorkspaceHost } from "@flow-state-dev/workspace";
+
+const checkout = "/work/acme-shop";
+
+export const workspace = localWorkspaceHost({
+  root: "./runs",
+  remotes: { allow: ["github.com"] },
+  localRepositories: [checkout],
+  source: projectWorkspace({
+    checkouts: [
+      {
+        remote: "https://github.com/acme/shop.git",
+        checkout,
+        projects: [{ orgId: "acme", id: "apollo" }],
+        live: { userId: "alice" },
+      },
+    ],
+  }),
+});
+```
+
+Alice's runs on `apollo` edit `/work/acme-shop` directly, so an app served from it reloads as they work. Every other user's runs get a worktree of it. `projects` names each shared project by its organization and id, since only shared projects can use a checkout. Leave `live` out and every run gets a worktree. The [workforce reference](../../reference/workforce.md#projects-and-workstreams) has the entry's fields.
+
 ## Slots it opens
 
 Projects open no slot of their own.
