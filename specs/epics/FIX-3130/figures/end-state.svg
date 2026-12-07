@@ -1,0 +1,91 @@
+<svg viewBox="0 0 940 492" role="img" aria-label="What's in the box. In the box, the mechanism from FIX-3133: defineHook and one registry, checked when a flow is built; declaring a hook with .hook() in a sequencer and declares plus ctx.hook() in a handler; filling from a block's own config. Points from FIX-3133: request and action started, completed, errored and finished; every block's completed and errored. A capability preset carries fills, from FIX-3134, with the answer points answerStarted and answerCompleted. A kit slot fills, from FIX-3135, with taskSettled, userTurnStarted and the request points. A fence: a fill sees a value and never changes it. Composed in by the app: which fills it adds, which preset it turns off, which kit fill it removes. Replaced in one line: the afterAnswer and beforeAnswer options, the request observers' single block, the routine-seed side table. Not built: stream observers and voice, pipes that change a value, gates such as tool approval, hooks inside the generator loop, the request-end list as a hook, the coordinator as the agent flow."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .box   { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .chip  { fill:var(--surface); stroke:var(--code); stroke-width:1; }
+    .app   { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .one   { fill:var(--surface-2); stroke:var(--rule); stroke-width:1.2; }
+    .none  { fill:var(--surface); stroke:var(--gone); stroke-width:1.2; stroke-dasharray:5 4; }
+    .fence { stroke:var(--gone); stroke-width:2; stroke-dasharray:8 5; }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s   { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .c-code { fill:var(--code); }
+    .c-acc  { fill:var(--accent); }
+    .c-gone { fill:var(--gone); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="492"/>
+
+  <g id="in-the-box">
+    <rect class="box" x="16" y="16" width="612" height="332" rx="8"/>
+    <text class="t-tag c-code" x="32" y="38">IN THE BOX · ONE WAY TO ATTACH A BLOCK</text>
+    <text class="t-lbl" x="32" y="62">THE MECHANISM · FIX-3133</text>
+    <rect class="chip" x="32" y="70" width="282" height="34" rx="4"/>
+    <text class="t-b" x="44" y="92">defineHook, one registry, built once</text>
+    <rect class="chip" x="32" y="110" width="282" height="34" rx="4"/>
+    <text class="t-b" x="44" y="132">Declare: .hook(), declares + ctx.hook()</text>
+    <rect class="chip" x="32" y="150" width="282" height="34" rx="4"/>
+    <text class="t-b" x="44" y="172">Fill from the block's own config</text>
+    <rect class="chip" x="32" y="190" width="282" height="34" rx="4"/>
+    <text class="t-b" x="44" y="212">Request, action and block points</text>
+    <text class="t-lbl" x="330" y="62">A CAPABILITY FILLS · FIX-3134</text>
+    <rect class="chip" x="330" y="70" width="282" height="34" rx="4"/>
+    <text class="t-b" x="342" y="92">hooks in a preset, .with() turns it off</text>
+    <rect class="chip" x="330" y="110" width="282" height="34" rx="4"/>
+    <text class="t-b" x="342" y="132">answerStarted, answerCompleted</text>
+    <text class="t-lbl" x="330" y="166">A KIT FILLS · FIX-3135</text>
+    <rect class="chip" x="330" y="174" width="282" height="34" rx="4"/>
+    <text class="t-b" x="342" y="196">kit.slots.hooks, .at(block) to target</text>
+    <rect class="chip" x="330" y="214" width="282" height="34" rx="4"/>
+    <text class="t-b" x="342" y="236">taskSettled, userTurnStarted, request points</text>
+  </g>
+
+  <g id="the-fence">
+    <line class="fence" x1="16" y1="286" x2="628" y2="286"/>
+    <text class="t-tag c-gone" x="32" y="310">FENCE · ER-3</text>
+    <text class="t-b" x="32" y="330">A fill sees a value and never changes it; the declaration says how it runs</text>
+  </g>
+
+  <g id="composed-in">
+    <rect class="app" x="644" y="16" width="280" height="166" rx="8"/>
+    <text class="t-tag c-acc" x="660" y="38">COMPOSED IN BY THE APP</text>
+    <text class="t-b" x="660" y="64">Which fills it adds</text>
+    <text class="t-s" x="660" y="80">a block's hooks, or the kit's fill</text>
+    <text class="t-b" x="660" y="106">Which preset it turns off</text>
+    <text class="t-s" x="660" y="122">mem.capability.with({ capture: false })</text>
+    <text class="t-b" x="660" y="148">Which kit fill it removes</text>
+    <text class="t-s" x="660" y="164">the kit's own .without()</text>
+  </g>
+
+  <g id="replaced">
+    <rect class="one" x="644" y="198" width="280" height="150" rx="8"/>
+    <text class="t-lbl" x="660" y="220">REPLACED IN ONE LINE</text>
+    <text class="t-b" x="660" y="246">afterAnswer, beforeAnswer options</text>
+    <text class="t-s" x="660" y="262">become hooks: { answerCompleted: [...] }</text>
+    <text class="t-b" x="660" y="290">request: { onFinished: block }</text>
+    <text class="t-s" x="660" y="306">becomes a list on requestFinished</text>
+    <text class="t-b" x="660" y="334">The routine-seed side table</text>
+  </g>
+
+  <g id="not-built">
+    <rect class="none" x="16" y="366" width="908" height="110" rx="8"/>
+    <text class="t-tag c-gone" x="32" y="388">NOT BUILT · EACH CONSUMES HOOKS LATER</text>
+    <text class="t-b" x="32" y="416">Stream observers and voice</text>
+    <text class="t-b" x="252" y="416">Pipes that change a value</text>
+    <text class="t-b" x="472" y="416">Gates such as tool approval</text>
+    <text class="t-b" x="692" y="416">Hooks inside the generator loop</text>
+    <text class="t-b" x="32" y="452">The request-end list as a hook</text>
+    <text class="t-s" x="32" y="466">it stays framework-only</text>
+    <text class="t-b" x="252" y="452">The coordinator as the agent flow</text>
+    <text class="t-b" x="472" y="452">Task links, pull-request hooks</text>
+  </g>
+</svg>
