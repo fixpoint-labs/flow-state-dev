@@ -42,14 +42,8 @@ const judge = handler({
 });
 
 /** A capability whose `record` preset fills `point` with `fills`. */
-function filling(name: string, point: string, fills: ReturnType<typeof handler>[], defaults?: string[]) {
-  return defineCapability({
-    name,
-    presets: {
-      record: { hooks: { [point]: fills } },
-      ...(defaults === undefined ? {} : { default: defaults })
-    }
-  });
+function filling(name: string, point: string, fills: ReturnType<typeof handler>[]) {
+  return defineCapability({ name, presets: { record: { hooks: { [point]: fills } } } });
 }
 
 async function run(flow: ReturnType<ReturnType<typeof defineFlow>>) {

@@ -54,7 +54,7 @@ type HookSource = {
  */
 export function hookSourcesOf(block: BlockDefinition<any, any>): HookSource[] {
   return [
-    ...(block.config.hooks === undefined ? [] : [{ from: `block "${block.name}"'s hooks config`, hooks: block.config.hooks }]),
+    ...(block.config.hooks === undefined ? [] : [{ from: `block "${block.name}"`, hooks: block.config.hooks }]),
     ...(block.capabilityHooks ?? []).map((entry) => ({
       from: `capability "${entry.capability}" (preset "${entry.preset}"), which block "${block.name}" lists in uses,`,
       hooks: entry.hooks

@@ -28,14 +28,15 @@ export const assistantGenerator = generator({
   sessionStateSchema: sessionStateSchema.pick({ mode: true }),
 
   // Capabilities: auto-install resources, context formatters, and tools.
-  // mem.capability defaults: `digest`, `working`, `recall` all on — renders
+  // mem.capability defaults: `digest`, `working`, `recall` on (capture off
+  // here: `run` records each turn, see run.ts) — renders
   // the rolling digest + working-memory entries under <memory> and installs
   // the agent-invocable recall tool. Workers further down opt out of the
   // two context presets via `.with({ digest: false, working: false })`.
   // p.capability injects perspective framing (static + accumulated presets).
   // Perspective context appears in all modes but accumulated state only
   // grows in ask mode (capture is gated via sideChainIf below).
-  uses: [mem.capability, featuresCapability, analystPerspective.capability],
+  uses: [mem.capability.with({ capture: false }), featuresCapability, analystPerspective.capability],
 
   // Object-form context: each entry becomes its own XML tag in the rendered
   // system message. Capabilities (mem, perspective) contribute their own

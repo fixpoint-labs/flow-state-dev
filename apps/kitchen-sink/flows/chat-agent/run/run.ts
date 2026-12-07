@@ -4,18 +4,24 @@
  * Pipeline order:
  *   recordPullRequests → applyRequestedMode → applyFeatures → skillActivator → resolveThinkingStyle
  *     → thinkingStyleRouter → biasCheck (.sideChain) → perspective capture (.sideChainIf)
- *     → mem.captureFromItems (.sideChain) → autoTitle (.sideChain) → incrementRequestCount
+ *     → answerCompleted (.hook, alongside: memory's capture fills it) → autoTitle (.sideChain)
+ *     → incrementRequestCount
  *
  * The router dispatches to the assistant generator (default) or the
- * background-work pipeline; everything after it runs as background
- * `.sideChain()` except the terminal request-count bump.
+ * background-work pipeline; everything after it runs in the background except
+ * the terminal request-count bump.
+ *
+ * Memory is listed twice, by hand: here with its prompt presets off, so its
+ * `capture` preset fills the `answerCompleted` point this sequencer declares,
+ * and on the assistant with `capture: false`. The generator declares no answer
+ * point, so memory with capture on there would be refused as the flow is built.
  *
  * The first step starts core's pull-request recorder for the turn, before any
  * generator runs, so a pull request the assistant opens through the bash tool
  * reaches the session's record, and the page, as its call settles. The
  * background workers hold no bash tool, so their requests carry no recorder.
  */
-import { sequencer, utility } from "@flow-state-dev/core";
+import { answerCompleted, sequencer, utility } from "@flow-state-dev/core";
 import { pullRequestRecorder } from "@flow-state-dev/core/harness";
 import {
   applyRequestedMode,
@@ -37,7 +43,11 @@ const autoTitle = utility.sessionTitleGenerator({
   model: DEFAULT_KITCHEN_SINK_MODEL,
 });
 
-export const runSequencer = sequencer({ name: "run", inputSchema })
+export const runSequencer = sequencer({
+  name: "run",
+  inputSchema,
+  uses: [mem.capability.with({ digest: false, working: false, recall: false })],
+})
   .tap(pullRequestRecorder())
   .tap(applyRequestedMode)
   .tap(applyFeatures)
@@ -58,7 +68,7 @@ export const runSequencer = sequencer({ name: "run", inputSchema })
     (response: string) => ({ content: response }),
     analystPerspective.capture,
   )
-  .sideChain(mem.captureFromItems)
+  .hook(answerCompleted, { alongside: true })
   .sideChain(autoTitle)
 
   .tap(incrementRequestCount);

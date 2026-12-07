@@ -126,13 +126,25 @@ const BUILD_TIME_ONLY_KEYS = [
 const DYNAMIC_KEYS = ["context", "tools", "controlTools", "history"] as const satisfies readonly (keyof PresetDef)[];
 
 /**
+ * The surface keys that fill a point. A fill resolves when the flow is built,
+ * on the block that lists the capability and declares the point, so a preset
+ * carrying one is the app's to turn on where it lists the capability. A worker
+ * naming it is refused by name, whether or not the flow already has it on
+ * (epic ER-2): picking it could only ever mean a fill no build resolved.
+ */
+const FILL_KEYS = ["hooks"] as const satisfies readonly (keyof PresetDef)[];
+
+/**
  * Compile-time proof that every `PresetDef` key is classified as one or the
  * other. A key added to `PresetDef` upstream lands in neither list, so
  * `Exclude` stops being `never` and this alias fails to compile — the whole
  * point of listing the build-time keys instead of deriving them by negation.
  */
 type _EveryPresetKeyIsClassified = AssertNever<
-  Exclude<keyof PresetDef, (typeof BUILD_TIME_ONLY_KEYS)[number] | (typeof DYNAMIC_KEYS)[number]>
+  Exclude<
+    keyof PresetDef,
+    (typeof BUILD_TIME_ONLY_KEYS)[number] | (typeof DYNAMIC_KEYS)[number] | (typeof FILL_KEYS)[number]
+  >
 >;
 type AssertNever<T extends never> = T;
 
@@ -186,6 +198,8 @@ interface SelectableCapability {
   hasOpenConfig: boolean;
   /** Preset name to the build-time-only keys it declares; only non-empty entries are held. */
   buildTimeOnly: Map<string, string[]>;
+  /** Presets that carry hook fills. A worker may not name one. */
+  fills: Set<string>;
   /**
    * Preset name to the catalog `tools` it declares, as declared: an array, or
    * a function resolved per turn. Only presets that declare tools are held.
@@ -244,10 +258,12 @@ export function catalogWorkerCapabilities(uses: UsesSlot | undefined): WorkerCap
       : {}) as Record<string, unknown>;
 
     const buildTimeOnly = new Map<string, string[]>();
+    const fills = new Set<string>();
     const presetTools = new Map<string, NonNullable<PresetDef["tools"]>>();
     for (const name of declared) {
       const keys = buildTimeOnlySurface(presetDefs[name]!);
       if (keys.length > 0) buildTimeOnly.set(name, keys);
+      if (FILL_KEYS.some((key) => presetDefs[name]![key] !== undefined)) fills.add(name);
       const tools = presetDefs[name]!.tools;
       if (tools !== undefined) presetTools.set(name, tools);
     }
@@ -266,6 +282,7 @@ export function catalogWorkerCapabilities(uses: UsesSlot | undefined): WorkerCap
       ),
       hasOpenConfig: base.__configDef !== undefined,
       buildTimeOnly,
+      fills,
       presetTools
     });
   }
@@ -321,6 +338,15 @@ export function workerCapabilityProblems(
       // Already carried: nothing to add and nothing to refuse. Skipped here so
       // the three refusals below only ever fire on a preset that would really
       // travel the per-worker path.
+      if (capability.fills.has(preset)) {
+        problems.push(
+          `names preset "${preset}" on capability "${name}", which carries hooks. A hook's fills ` +
+            `resolve when the flow is built, so a worker cannot select one at run time: the app ` +
+            `turns the preset on or off where it lists the capability, at \`defineAgentWorkerFlow({ uses })\`.`
+        );
+        continue;
+      }
+
       if (capability.activeForFlow.has(preset)) continue;
 
       if (capability.disabledByApp.has(preset)) {

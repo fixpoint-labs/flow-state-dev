@@ -1,8 +1,10 @@
 /**
- * The agent worker flow's pre-answer step (FIX-1613): `beforeAnswer` runs a
- * block on every turn before the worker answers, the mirror of `afterAnswer`.
- * A history summary's fold goes here, so the answer reads a summary that
- * already holds the turns about to leave the window.
+ * The agent worker flow's answer points: `hooks.answerStarted` runs blocks on
+ * every turn before the worker answers, and `hooks.answerCompleted` after it,
+ * with the answer text. A history summary's fold goes on the first, so the
+ * answer reads a summary that already holds the turns about to leave the
+ * window. The two options they replace, `beforeAnswer` and `afterAnswer`, are
+ * refused by name.
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -37,7 +39,7 @@ async function runTurn(worker: FlowInstance, message: string) {
 type Named = { name: string; childBlocks?: readonly Named[] };
 const names = (block: Named): string[] => [block.name, ...(block.childBlocks ?? []).flatMap(names)];
 
-describe("defineAgentWorkerFlow beforeAnswer", () => {
+describe("defineAgentWorkerFlow hooks.answerStarted", () => {
   it("runs the block before the worker answers, and the answer still comes", async () => {
     const seen: { answeredYet: boolean }[] = [];
     const before = handler({
@@ -51,19 +53,57 @@ describe("defineAgentWorkerFlow beforeAnswer", () => {
       }
     });
 
-    const { result, answer } = await runTurn(lead(defineAgentWorkerFlow({ beforeAnswer: before })), "hello");
+    const { result, answer } = await runTurn(
+      lead(defineAgentWorkerFlow({ hooks: { answerStarted: [before] } })),
+      "hello"
+    );
 
     expect(result.error).toBeUndefined();
     expect(seen).toEqual([{ answeredYet: false }]);
     expect(answer.calls).toHaveLength(1);
   });
 
-  it("is a step of the turn only when the app passes one", () => {
+  it("is reached by the turn only when the app fills it", () => {
     const before = handler({ name: "before-the-answer", inputSchema: z.any(), execute: () => null });
 
-    expect(names(lead(defineAgentWorkerFlow({ beforeAnswer: before })).actions.respond!.block as Named)).toContain(
-      "before-the-answer"
-    );
+    expect(
+      names(lead(defineAgentWorkerFlow({ hooks: { answerStarted: [before] } })).actions.respond!.block as Named)
+    ).toContain("before-the-answer");
     expect(names(lead(defineAgentWorkerFlow({})).actions.respond!.block as Named)).not.toContain("before-the-answer");
+  });
+});
+
+describe("defineAgentWorkerFlow hooks.answerCompleted", () => {
+  it("runs the block after the worker answers, with the answer text", async () => {
+    const seen: unknown[] = [];
+    const after = handler({
+      name: "after-the-answer",
+      inputSchema: z.string(),
+      execute: (input) => {
+        seen.push(input);
+        return null;
+      }
+    });
+
+    const { result } = await runTurn(lead(defineAgentWorkerFlow({ hooks: { answerCompleted: [after] } })), "hello");
+
+    expect(result.error).toBeUndefined();
+    expect(seen).toEqual(["answered"]);
+  });
+});
+
+describe("the removed answer options", () => {
+  const block = handler({ name: "old", inputSchema: z.any(), execute: () => null });
+
+  it("refuses afterAnswer by name, naming hooks.answerCompleted", () => {
+    expect(() => defineAgentWorkerFlow({ afterAnswer: block } as never)).toThrow(
+      /afterAnswer option was removed\. Use hooks: \{ answerCompleted: \[block\] \}/
+    );
+  });
+
+  it("refuses beforeAnswer by name, naming hooks.answerStarted", () => {
+    expect(() => defineAgentWorkerFlow({ beforeAnswer: block } as never)).toThrow(
+      /beforeAnswer option was removed\. Use hooks: \{ answerStarted: \[block\] \}/
+    );
   });
 });
