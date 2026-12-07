@@ -101,7 +101,7 @@ Instructions for every turn go in the body of `TEAM.md`. Material a worker looks
 
 ### Code
 
-Worker flows, blocks and capabilities are TypeScript files, `.ts` or `.tsx`. To add one, put the file in its folder and run:
+Worker flows, blocks and capabilities are TypeScript files: `.ts`, `.tsx` or `.mts`. To add one, put the file in its folder and run:
 
 ```bash
 pnpm fsdev gen
@@ -121,7 +121,7 @@ export default createFlowState({
 });
 ```
 
-`fsdev gen` registers every `.ts` and `.tsx` file in `flows/workers/`, a `blocks/` folder or a `resources/` folder, so keep tests elsewhere. The [Workforce folder reference](../../reference/workforce-folder.md) has the file-name rule.
+`fsdev gen` registers every `.ts` and `.tsx` file in `flows/workers/`, a `blocks/` folder or a `resources/` folder, so keep tests elsewhere. It registers a `.mts` file too, and the generated file imports it as `.mjs`. A `.cts` file is refused when the app starts, by name: rename it to `.ts` or `.mts`. The [Workforce folder reference](../../reference/workforce-folder.md) has the file-name rule.
 
 A block in `blocks/` is a name a worker may use, not a grant. A worker calls it only when its `tools:` line lists it.
 
@@ -174,7 +174,7 @@ At startup the kit reads the whole folder. It refuses to start the app when some
 
 Edit the text of a reference and the next request reads it. Any other edit to a `WORKER.md`, `TEAM.md`, `resources/` document or package, or a new file, needs a restart. Add, rename or remove a code file, run `pnpm fsdev gen`, then restart.
 
-Every `.ts` file in `flows/workers/`, a `blocks/` folder or a `resources/` folder counts as a declaration, so keep tests and fixtures out of them. A test such as `blocks/search-docs.test.ts` gets past startup, because `blocks/` is a place the kit reads, but `fsdev gen` refuses its name: block names are lowercase letters, digits and single hyphens.
+Every code file in `flows/workers/`, a `blocks/` folder or a `resources/` folder counts as a declaration, so keep tests and fixtures out of them. A test such as `blocks/search-docs.test.ts` gets past startup, because `blocks/` is a place the kit reads, but `fsdev gen` refuses its name: block names are lowercase letters, digits and single hyphens.
 
 To keep the folder somewhere other than `workforce/`, give the kit `directory` and run `fsdev gen` with `--root`. The [Workforce reference](../../reference/workforce.md) covers `directory` and the [CLI reference](../../reference/cli.md) covers `--root`.
 

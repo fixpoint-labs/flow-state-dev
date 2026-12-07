@@ -240,7 +240,7 @@ A capability can also contribute `controlTools`, tools it needs for its own job,
 |---|---|
 | Unique names | Two different blocks with one `name` in a resolved list throw when the generator runs: `Generator "<name>" has two tools named "<tool>"`. The same block twice is one tool. `.as({ name })` renames a copy. |
 | The name the model sees | Characters outside `[a-zA-Z0-9_-]` become `_`, so `tf.memory/recall` is `tf_memory_recall`. Names that sanitize alike get the smallest free numeric suffix (`foo_bar`, `foo_bar_2`). `tool_output` items record both names. |
-| Caching results | `cacheable` on the tool block. Inert without a tool-cache store in scope. |
+| Caching results | `cacheable: true` or `cacheable: { ttl, scope }` on the tool block. Only a [task board](./task-board.md) caches tool results. On a generator that runs outside one, the tool runs on every call. |
 | `mapModelOutput(mapper)` | On a tool block, sets the string the model reads as the result. The structured output goes to items and the trace. A mapper that throws fails the run. |
 
 ### A failed tool call
@@ -259,7 +259,7 @@ Set on `defineFlow({ tools })` or the generator's `flowTools`.
 
 | Field | Meaning |
 |---|---|
-| `defaults.retry` | `{ maxAttempts = 1, baseDelayMs = 0, maxDelayMs = unbounded, retryableErrors }`. The delay is `min(maxDelayMs, baseDelayMs * 2^(attempt - 1))`. A non-empty `retryableErrors` narrows retry to instances of those classes. A `FlowError`'s `retryable` flag is not read. Suspension errors are never retried. The input check runs inside each attempt, so bad input is checked once per attempt and `execute` never runs. |
+| `defaults.retry` | `{ maxAttempts = 1, baseDelayMs = 0, maxDelayMs = 5000, retryableErrors }`, the same `RetryPolicy` a block's `retry` takes. The delay is `min(maxDelayMs, baseDelayMs * 2^(attempt - 1))`. A non-empty `retryableErrors` narrows retry to instances of those classes. A `FlowError` with `retryable: false` is not retried, and neither is a suspension error. An aborted request stops the retries, before the next attempt or during a delay. The input check runs inside each attempt, so bad input is checked once per attempt and `execute` never runs. |
 | `defaults.timeoutMs` | Bounds each attempt. |
 | `onToolStarted` | `(event, ctx) => void` or a block. Fires once per call. |
 | `onToolCompleted` | Fires after success, with `output`. |
@@ -274,7 +274,7 @@ Without an `outputSchema` the output is `z.string()` and the generator returns t
 | Topic | Behaviour |
 |---|---|
 | What counts as text | A bare `z.string()`, with or without checks such as `.min()`. `z.string().nullable()`, `.optional()` and `.refine()` are structured. |
-| Strict-schema guard | `generator()` throws `StrictSchemaError` (`code: "strict_schema_error"`, `retryable: false`, `details.violations[]` of `path`, `typeName`, `reason`) when the schema contains a `z.record`, or a `z.union` or `z.discriminatedUnion` whose variants are not all literals, after optional, default and nullable wrappers are removed. The message starts `Generator "<name>" output schema is not OpenAI strict-mode compatible:`. The original schema, defaults and optionals included, is what validates the reply. `assertStrictCompatible` runs the same check. |
+| Strict-schema guard | `generator()` throws `StrictSchemaError` (`code: "strict_schema_error"`, `retryable: false`, `details.violations[]` of `path`, `typeName`, `reason`) when the schema contains a `z.record`, or a `z.union` or `z.discriminatedUnion` whose variants are not all literals, after optional, default and nullable wrappers are removed. The message starts `Generator "<name>" output schema is not OpenAI strict-mode compatible:`. The original schema, defaults and optionals included, is what validates the reply. `assertStrictCompatible(schema, label?)` runs the same check, and `makeSchemaStrict(schema)` returns the schema the provider is sent. Both come from `@flow-state-dev/core`. |
 | Repair applies to | A reply that is not streamed. A streamed text reply is validated once, with no repair. |
 
 ### Repair, in order

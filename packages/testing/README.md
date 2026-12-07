@@ -9,9 +9,12 @@ pnpm add -D @flow-state-dev/testing
 ```ts
 import { handler } from "@flow-state-dev/core";
 import { testBlock } from "@flow-state-dev/testing";
+import { z } from "zod";
 
-const block = handler<{ amount: number }, { ok: boolean }>({
+const block = handler({
   name: "increment",
+  inputSchema: z.object({ amount: z.number() }),
+  sessionStateSchema: z.object({ count: z.number() }),
   execute: async (input, ctx) => {
     await ctx.session.incState({ count: input.amount });
     return { ok: true };

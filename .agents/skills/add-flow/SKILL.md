@@ -284,20 +284,17 @@ actions: {
 > There is no block-middleware extension point. For cross-cutting
 > observability (logging, timing), use action lifecycle hooks (`onCompleted` /
 > `onErrored`), a structured `logger`, or `.tap()` on sequencers. See
-> [Internal Execution Seams](../../../docs/architecture/internal-execution-seams.md).
+> [Hooks](../../../docs/architecture/hooks.md).
 
 #### Tools Configuration
 
-Flow-level tool defaults and observability:
+Flow-level tool defaults:
 
 ```typescript
 tools: {
   defaults: {
     timeoutMs: 30000,
   },
-  onToolStarted: logToolStart,
-  onToolCompleted: logToolComplete,
-  onToolErrored: handleToolError,
 },
 ```
 

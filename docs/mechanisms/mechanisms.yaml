@@ -316,7 +316,7 @@ mechanisms:
     builtOn: [execution, store]
     overlaps: []
     status: unconfirmed
-    doc: docs/architecture/internal-execution-seams.md
+    doc: docs/architecture/execution-and-errors.md
 
   - id: lease
     job: Hold a place for one run at a time on a key, and plan how a second arrival waits (defer or queue). Redis is the BullMQ adapter.

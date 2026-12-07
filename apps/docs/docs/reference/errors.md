@@ -120,8 +120,10 @@ The client sees `code` on the `error` item and on `result.error`. The runtime ra
 |---|---|
 | `FlowError`, `OutputValidationError`, `SequencerOutputSchemaError`, `SequencerSchemaMismatchError`, `StrictSchemaError`, `SuspensionError`, `SuspensionRejectedError`, `SuspensionTimeoutError`, `RouteUnavailableError`, `RecordedValueOmittedError` | `@flow-state-dev/core` |
 | `UnresolvedIntentError` | `@flow-state-dev/core/errors/unresolved-intent-error` |
-| `ConcurrentModificationError` | `@flow-state-dev/engine` |
-| `OrgRequiredError`, `RequestOwnerMismatchError`, `UserBindingMismatchError`, `StoreSubscriptionError` | `@flow-state-dev/engine/host` |
+| `ConcurrentModificationError`, `SessionNotFoundError`, `UntrustedReachError`, `AcrossSessionsCursorError` | `@flow-state-dev/engine` |
+| `OrgRequiredError`, `RequestOwnerMismatchError`, `UnattributedOrgError`, `UserBindingMismatchError`, `StoreSubscriptionError` | `@flow-state-dev/engine/host` |
+
+`host.dispatch` and `runAction` throw `UnattributedOrgError` when the caller reuses a request id of their own whose stored record has no organization. Its `reason` is `"migration-required"`, the same condition the HTTP routes answer `409 migration-required`, and the record is kept as stored. Retrying gives the same answer until the record names an organization: see [Who owns a record](./stores.md#who-owns-a-record-and-what-keys-it).
 
 ### Your blocks and their schemas
 
@@ -145,7 +147,17 @@ A thrown AI SDK error is classified by its status or message unless it is alread
 | `provider_unavailable_error` | Any other status 500 or above. | `true` |
 | `context_length_error` | A message matching context length. | `false` |
 
-The framework's own tools raise these codes too. `unresolved_intent` (`false`) is raised when a generator names a model `intent/<name>` and the app has no mapping for that name and no default model; see [Models](./models.md). The `fetch` tool's `fetch_http_error`, `fetch_transport_error`, `fetch_blocked_url` and `fetch_provider_error` are on [Tools](./tools.md).
+`unresolved_intent` (`false`) is raised when a generator names a model `intent/<name>` and the app has no mapping for that name and no default model; see [Models](./models.md).
+
+The `fetch` tool raises the codes below, each with `details.errorType` and `details.url`. A crawl skips a page that fails instead of raising. The full shapes are on [Tools](./tools.md#fetch).
+
+| Code | When | `details.errorType` | `retryable` |
+|---|---|---|---|
+| `fetch_http_error` | A non-2xx response. | `http` | `true` for 5xx, 429 and 408 |
+| `fetch_transport_error` | A DNS, socket or TLS failure; the built-in reader's 30-second limit; a cancelled run; more than 5 redirects. | `network`, `timeout`, `abort`, `unknown` | `true` for `network` and `timeout` |
+| `fetch_blocked_url` | The built-in reader refuses the destination: a non-public address, a URL that is not `http` or `https` or carries credentials, or a host outside the tool's `allowedHosts`. | `blocked` | `false` |
+| `fetch_response_too_large` | A body over 5 MiB on the built-in reader. | `too_large` | `false` |
+| `fetch_provider_error` | Firecrawl reports a failure with no HTTP response. | `unknown` | `false` |
 
 ### State and resources
 
@@ -154,6 +166,14 @@ The framework's own tools raise these codes too. `unresolved_intent` (`false`) i
 | `concurrent_modification` | A version-checked write lost. `details.attempts`. An in-memory scope never raises it. | `true` |
 | `resource_deleted` | A resource write reaches a deleted key. `details.resourceKey`. | `false` |
 | `resource_already_exists` | A create-if-absent write loses its race. `details.resourceKey`. | `false` |
+
+Reaching another session's resources throws plain errors, with no code of their own. Uncaught in a block, each reaches the client as `execution_error` with the message below. Who can reach what is on [Resources](./resources.md#reaching-another-session), and the cross-session listing on [Looking across sessions](./resources.md#looking-across-sessions).
+
+| Class | When | Message |
+|---|---|---|
+| `SessionNotFoundError` | Any call on `ctx.resources.at({ session })` for a session the caller may not reach, or an id no session holds. The two answers are identical. | `Session not found` |
+| `UntrustedReachError` | A run a webhook delivery started names a session other than its own, or lists with `ctx.resources.acrossSessions()`. | `A turn a webhook delivery started reaches no session but its own.` |
+| `AcrossSessionsCursorError` | The `after` passed to an `acrossSessions()` listing is not a cursor an earlier page returned. A view route answers it `400 invalid_cursor`. | ``This `after` is not a cursor this read handed back. Start the listing again without it.`` |
 
 ### Resume
 
@@ -241,7 +261,7 @@ Each mechanism below has its own policy.
 | Mechanism | Retried automatically | Details |
 |---|---|---|
 | A block's `retry` policy | Only when the policy sets `maxAttempts` above 1, and then any error except a `FlowError` with `retryable: false`. | [Retry](#retry), [Sequencer methods](./sequencer-methods.md) |
-| A tool's retry | Only when `tools.defaults.retry` is set on the flow. | [Generators](./generators.md) |
+| A tool's retry | Only when `tools.defaults.retry` is set on the flow, and then any error except a `FlowError` with `retryable: false`. A cancelled request stops the retries. | [Tools](./tools.md#tool-hooks), [Generators](./generators.md) |
 | The model call | `generate` and `generateStep` try each model in the group up to `maxAttemptsPerModel` times with backoff, and go to the next model at once on a non-retryable error or a provider package that fails to load. `stream` and `streamStep` try each model once, go to the next on a retryable error, and rethrow a non-retryable one. | [Models](./models.md) |
 | A BullMQ job | Yes, up to `attempts` (default 3), unless the failed result is marked `retryable: false`. A plain throw is marked `false`, so that job fails at once with no retry. | [Background work](./background-work.md) |
 | The retry route | Never. `handle.retry({ input? })` re-runs a `failed` or `interrupted` request as a new request with a new id, and the response names the old one in `retryOf`. The original record stays `failed`. A request that is `in_progress` answers `409`. A caller who does not own the request gets `404`, the same answer as an unknown id. Only a request that arrived over `http`, `mcp` or `scheduled`, or a source the host names, can be re-run. | [HTTP API](./http-api.md), [React](/docs/reference/api/react) |

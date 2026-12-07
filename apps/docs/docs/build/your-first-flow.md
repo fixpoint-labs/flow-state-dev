@@ -60,7 +60,6 @@ import { chatGenerator } from "./blocks/chat-generator";
 
 const helloChat = defineFlow({
   kind: "hello-chat",
-  requireUser: true,
   actions: {
     chat: {
       block: chatGenerator,
@@ -145,7 +144,6 @@ import { chatPipeline } from "./blocks/chat-pipeline";
 
 const helloChat = defineFlow({
   kind: "hello-chat",
-  requireUser: true,
   actions: {
     chat: {
       block: chatPipeline,

@@ -10,11 +10,8 @@ pnpm add @flow-state-dev/codex @openai/codex-sdk@0.164.0
 import { codexAgent } from "@flow-state-dev/codex";
 
 const agent = codexAgent({
-  cwd: (ctx) => workspacePathFor(ctx),
-  resume: (ctx) => storedThreadId(ctx),
-  onSession: (id, ctx) => storeThreadId(id, ctx),
+  cwd: () => "/work/acme-shop",
   thread: { sandboxMode: "workspace-write", approvalPolicy: "never" },
-  client: { apiKey: process.env.CODEX_API_KEY },
 });
 ```
 

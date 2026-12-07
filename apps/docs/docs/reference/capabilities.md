@@ -80,7 +80,7 @@ Everything on this page imports from `@flow-state-dev/core`. A capability is cod
 | Question | Answer |
 | --- | --- |
 | Can a dynamic `uses` entry install a resource? | No. Declare the resource on the capability and list that capability statically. [Static and dynamic entries](#static-and-dynamic-uses-entries) |
-| How are presets turned off? | `orders.presets({ tools: false })` or `orders.with({ tools: false })`. Each returns a new reference and leaves `orders` as it was. [Which presets are on](#which-presets-are-on) |
+| How are presets turned off? | `orders.with({ tools: false })`. It returns a new reference and leaves `orders` as it was. [Which presets are on](#which-presets-are-on) |
 | Why did my generator lose the capability's tools? | It declares `tools:`. [Tools a generator is given](./generators.md#tools-a-generator-is-given) |
 | Why is `ctx.cap.<name>` missing? | The capability has no `fns`, or the entry is dynamic. [`fns`](#what-each-part-installs) |
 | Where does `.with()` send a key? | To a preset, to config, or it throws. [Routing](#with-routing) |
@@ -106,7 +106,7 @@ Helpers, composition and filtering:
 
 | Field | Type | What it does |
 | --- | --- | --- |
-| `fns` | `(ctx: BlockContext) => Record<string, function>` | Helper functions at `ctx.cap.<name>`. Presets do not control it. |
+| `fns` | `(ctx: BlockContext) => Record<string, function>` | Helper functions at `ctx.cap.<name>`. Inside it, `ctx.resources` is typed from the capability's own `resources`. Presets do not control it. |
 | `uses` | `readonly UsesEntry[]` | Capabilities this one depends on. Static entries install with it; function entries are dynamic. |
 | `itemVisibility` | `ItemVisibility` or an array | Attaches the capability only to blocks whose `itemVisibility` is one of these. Default: every block. A block that sets no `itemVisibility` gets the default on [Visibility](./items.md#visibility). |
 
@@ -115,7 +115,7 @@ Presets and config:
 | Field | Type | What it does |
 | --- | --- | --- |
 | `presets` | map of name to `PresetDef`, plus `default?: string[]` | Named bundles a block turns on or off. |
-| `config` | `{ schema?, resolve }` | A typed value a block passes with `.config(value)`, and the resolver that maps it onto the block. |
+| `config` | `{ schema?, resolve }` | A typed value a block passes with `.with(value)`, and the resolver that maps it onto the block. |
 
 The type-only fields `sessionStateType`, `resourcesType`, `targetStatesType`, `sequencerStateType` and `stateSchemaType` are on [Type helpers](./type-helpers.md).
 
@@ -161,13 +161,13 @@ A capability's top-level fields merge first, then each active preset in declarat
 | Question | Answer |
 | --- | --- |
 | Which are on with no override? | The names in `default`, or every preset when `default` is absent. `default: []` turns all of them off. |
-| How is one turned off? | `cap.presets({ name: false })` or `cap.with({ name: false })`. |
-| How is one turned on? | `cap.presets({ name: true })`, or a function override. |
+| How is one turned off? | `cap.with({ name: false })`. |
+| How is one turned on? | `cap.with({ name: true })`, or a function override. |
 | Does turning one off remove the capability's top-level `resources`, state or `fns`? | No. A preset that itself declares `resources` or state takes those away when it is off. |
 | What does a preset do to `ctx.cap` helpers? | Nothing. |
-| What if the name is unknown? | A TypeScript caller gets a compile error, because the override keys are the declared names. At runtime `.presets()` returns a reference, and the block that lists the capability throws when it is built: `Unknown preset "<name>" on capability "<cap>"`. |
+| What if the name is unknown? | A TypeScript caller gets a compile error, because the keys are the declared preset names and config fields. At runtime the `.with()` call throws, unless the capability's config schema is open, in which case the key is config. [Routing](#with-routing) |
 
-When one block lists a capability in two places, the first reference reached supplies the presets. Dependencies are reached before their dependents, depth first. `[orders.presets({ context: false }), orders]` merges only `tools`. `[orders, orders.presets({ context: false })]` merges both.
+When one block lists a capability in two places, the first reference reached supplies the presets. Dependencies are reached before their dependents, depth first. `[orders.with({ context: false }), orders]` merges only `tools`. `[orders, orders.with({ context: false })]` merges both.
 
 ### Preset override forms
 
@@ -178,17 +178,40 @@ When one block lists a capability in two places, the first reference reached sup
 
 A function override is typed as that preset's `PresetDef`. It cannot take a value from the consumer or see which other presets are on. Config does that.
 
-## `.presets()`, `.config()` and `.with()`
+## `.with()`
 
-`.presets()` and `.config()` always return a new reference. `.with()` does too, except that `.with({})` on a capability with no `config` returns the capability itself. None of them changes the original. They chain in either order. Two references to one capability install it once. Different `.config()` values throw; different `.presets()` take the first reached.
+`.with(bag)` is the one way a block configures a capability. The bag is flat: a key naming a preset turns it on or off or reshapes it, and every other key is a config value.
 
-| Builder | Takes | Compile-time rule | What it does |
-| --- | --- | --- | --- |
-| `.presets(overrides)` | `{ presetName: boolean \| fn }` | Keys are the declared preset names. | Records overrides. |
-| `.config(value)` | The config schema's input type; the resolver parameter's type when schemaless | On a capability with no `config`, the call fails to compile. | Records the value. |
-| `.with(bag)` | A flat bag | The config input intersected with the preset overrides; either alone when the other is absent. | `.presets` and `.config` in one call. |
+```ts title="src/flows/support/blocks/draft-reply.ts"
+import { generator } from "@flow-state-dev/core";
+import { z } from "zod";
+import { orderPolicy } from "../capabilities/order-policy";
+import { orders } from "../capabilities/orders";
 
-`.with({ allowed, dynamicActivation: true })` equals `.config({ allowed }).presets({ dynamicActivation: true })`.
+export const draftReply = generator({
+  name: "draftReply",
+  model: "openai/gpt-6-luna",
+  prompt: "Answer the customer's question about their order.",
+  inputSchema: z.string(),
+  user: (input) => input,
+  uses: [
+    orders.with({ tools: false }),
+    orderPolicy.with({ refundLimitCents: 2000 }),
+  ],
+});
+```
+
+`orderPolicy` is the capability defined under [Config](#config).
+
+| Question | Answer |
+| --- | --- |
+| What does it return? | A new reference; the original is unchanged. The exception is `.with({})` on a capability with no `config`, which returns the reference it was called on. |
+| What does the bag accept? | With `config` and presets: the config schema's input type together with `{ presetName: boolean \| fn }`. With no `config`: preset keys only. With no presets: the config value only. Without a schema, the config half is the resolver parameter's type. |
+| What about a config that is not an object? | A string, a number or an array is passed whole: `cap.with("strict")`. It cannot share a call with preset keys. |
+| What does `.with(a).with(b)` keep? | Presets set in `b` replace all of `a`'s presets, and config set in `b` replaces all of `a`'s config. The half `b` leaves out is kept from `a`. |
+| What may the second call hold? | On a reference that already carries config, preset keys alone compile, even when the config has required fields. On a capability that has not been configured, the bag must supply them. |
+| What is `ConfigCarried`? | A type-only marker on every `.with()` result, saying the reference carries its config. It has no runtime value. |
+| What if one capability is listed twice? | It installs once. Different config throws; different presets take the first reached. [Composition and refusals](#composition-and-refusals) |
 
 ### `.with()` routing
 
@@ -196,7 +219,7 @@ A function override is typed as that preset's `PresetDef`. It cannot take a valu
 2. A key naming a preset, any key of `presets` except `default`, is a preset override.
 3. Any other key is config, when the capability declares `config` and the key is a field of its closed object schema, or when the schema is open, meaning it has no fixed set of keys: `passthrough`, scalar, array or schemaless.
 4. A key that is neither throws at the `.with()` call, before any schema parses the value, naming the unmatched keys, the presets and the config fields. It throws when the capability has no `config`, and when `config.schema` is a strip or strict object and the key is not one of its fields. An open schema passes the key through.
-5. A bag that holds only preset keys writes no config. The exception is `{}` on a capability with config, which writes an empty config, so `.with({})` equals `.config({})`.
+5. A bag that holds only preset keys writes no config, and keeps the config of the reference it was called on. The exception is `{}` on a capability with config, which writes an empty config.
 
 ## Config
 
@@ -217,21 +240,21 @@ export const orderPolicy = defineCapability({
 });
 ```
 
-A block lists `orderPolicy.config({ refundLimitCents: 2000 })`, or `orderPolicy` alone for the default.
+A block lists `orderPolicy.with({ refundLimitCents: 2000 })`, or `orderPolicy` alone for the default.
 
 | Piece | What it is |
 | --- | --- |
-| `schema` | Optional Zod schema. It validates the value given to `.config()` and types it: the `.config()` argument is `z.input`, the resolver's first parameter is `z.output`. A `.default()` field is optional at the call and present in the resolver. |
+| `schema` | Optional Zod schema. It validates the config value given to `.with()` and types it: the config half of the `.with()` argument is `z.input`, the resolver's first parameter is `z.output`. A `.default()` field is optional at the call and present in the resolver. |
 | `resolve(config, ctx)` | Maps the validated value onto a partial block surface, the keys of a preset, merged like one. It runs when a block that lists the capability is built, so keep it pure. A throw becomes `Config resolver for capability "<name>" threw: <message>`. It obeys the block-kind rules of a preset, and the error names `config` as the source. |
 | `ctx.presets` | `ReadonlySet<string>`: the capability's presets that are on for this block. The resolver decides whether a value replaces or adds to what a preset contributes. |
 | `ctx.blockKind` | The kind of the block being built. |
 
 | Situation | Result |
 | --- | --- |
-| No `.config()` call, and the schema accepts `undefined` | Allowed. Use `z.object({ ... }).default({})`: a plain `z.object` rejects `undefined` even when every field is optional. |
-| No `.config()` call, and the schema rejects `undefined` or there is none | Throws at build: `Capability "<name>" requires configuration: call .config(...) on it (its config schema does not accept an absent value).` Without a schema: `Capability "<name>" declares schemaless config and must be used with .config(...).` |
+| No config given, and the schema accepts `undefined` | Allowed. Use `z.object({ ... }).default({})`: a plain `z.object` rejects `undefined` even when every field is optional. |
+| No config given, and the schema rejects `undefined` or there is none | Throws at build: `Capability "<name>" requires configuration: call .with() on it (its config schema does not accept an absent value).` Without a schema: `Capability "<name>" declares schemaless config and must be configured with .with().` |
 | A value of the wrong shape | Throws at build: `Invalid config for capability "<name>": <zod message>` |
-| One capability listed twice with different config | Throws `Conflicting .config() for capability "<name>": ...`. Identical config is allowed. Configs compare by what the schema parses to, so omitting a defaulted field is not a conflict. With no schema, a bare reference against a configured one is a conflict, and two configured ones compare by value. |
+| One capability listed twice with different config | Throws `Conflicting config for capability "<name>": ...`. Identical config is allowed. Configs compare by what the schema parses to, so omitting a defaulted field is not a conflict. With no schema, a bare reference against a configured one is a conflict, and two configured ones compare by value. |
 | Reached through a dynamic `uses` function, directly or inside a dynamically returned capability's own `uses` | Throws when the function runs, at request time and not at build: `Capability "<name>" declares open config but was reached through a dynamic uses resolver, which is not supported. Use it on a static uses entry.` |
 
 ### Tuning a capability
@@ -328,8 +351,8 @@ The block's own declaration wins only for `model`, `providerOptions`, `caching` 
 | A capability lists dependencies in `uses` | They install first, transitively. A dependency reached by two paths installs once, with the presets of the first reference reached. |
 | A cycle | Throws at build: `Capability cycle detected: "<name>" depends on itself (transitively)`. |
 | Two `defineCapability()` calls with one name | Throws: `Capability name collision: "<name>" is declared by two different defineCapability() calls`. |
-| One reference listed twice with different `.config()` | Throws. |
-| One reference listed twice with different `.presets()` | The first reached wins. |
+| One capability listed twice with different config | Throws. |
+| One capability listed twice with different presets | The first reached wins. |
 | A capability's `itemVisibility` does not match the block's | The capability is dropped for that block, with all its parts including tools. A dependency in its `uses` is checked against its own `itemVisibility`, not dropped with it. |
 
 ### When each refusal fires
@@ -338,7 +361,7 @@ The block's own declaration wins only for `model`, `providerOptions`, `caching` 
 | --- | --- |
 | The `defineCapability` call | An empty name, and a preset name that overlaps a config field. The overlap check covers object config schemas only. |
 | The `.with()` call | A key that matches neither a preset nor a config field. |
-| The build of a block | Unknown preset, block-kind mismatch, missing or invalid config, conflicting config, cycle, name collision, and every merge conflict above. |
+| The build of a block | Block-kind mismatch, missing or invalid config, conflicting config, cycle, name collision, and every merge conflict above. |
 | `defineFlow` | Scope state fields two declarations disagree on. |
 | A dynamic function running | A capability with `config` reached through it. |
 
@@ -351,7 +374,7 @@ A capability keeps no data. It declares shapes, and the data lives where each pa
 | `resources` | The store the resource's scope names. [Resources](./resources.md) |
 | Session, user and org state fields | The scope's record, one per session, user or org. [Flows and actions](./flows.md) |
 | `stateSchema`, `sequencerStateSchema` | The block's or the sequencer's own state. [Blocks](./blocks.md) |
-| `targetStateSchemas`, `fns`, `.config(value)` | Nowhere. Targets point at an ancestor block's state, helpers are built per block run, and a config value travels with the `.config()` reference in app code. |
+| `targetStateSchemas`, `fns`, a config value | Nowhere. Targets point at an ancestor block's state, helpers are built per block run, and a config value travels with the `.with()` reference in app code. |
 
 ## Next
 
