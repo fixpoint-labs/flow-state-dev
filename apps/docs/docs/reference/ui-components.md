@@ -116,7 +116,7 @@ Every other component on this page reads no provider. `PromptInput` takes an upl
 
 | Install name | Exports | Props and behaviour |
 | --- | --- | --- |
-| `tool` | `Tool` | `item: BlockTraceItem \| ToolOutputItem`. Draws nothing without a `toolCall`. Imports `@flow-state-dev/core` at runtime |
+| `tool` | `Tool` | `item: ToolOutputItem`. Imports `@flow-state-dev/core` at runtime |
 | | `ToolGroup` | `items`, `defaultOpen = false`, `live = false`, `className`. Folds a run of tool calls and reasoning into one collapsed line that opens to each step. With `live`, the line names the latest step |
 | | `ToolRow` | `item`, `redone = false`, `defaultOpen = false`, `className`. One step |
 | | `ToolInput`, `ToolOutput`, `getStatusBadge` | Parts |

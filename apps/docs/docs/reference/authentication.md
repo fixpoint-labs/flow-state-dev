@@ -108,7 +108,7 @@ A machine caller with no end user returns `{ orgId }` and lets `defaultUserId` n
 | `defaultUserId` | `string` | none | Used when the resolver returns no `userId` |
 | `requireUser` | `boolean` | `true` | See [`requireUser` and `defaultUserId`](#requireuser-and-defaultuserid) |
 
-`authentication.requireUser` is the one spelling of the user requirement. A `requireUser` at the top level of a flow, on the definition or on an instance, is refused when the flow is built: `Flow "support" sets top-level "requireUser", which is not a flow option. Set "authentication: { requireUser }" instead, or leave it out: a flow requires a user by default.`
+Set the user requirement with `authentication.requireUser`. A `requireUser` at the top level of a flow, on the definition or on an instance, is refused when the flow is built: `Flow "support" sets top-level "requireUser", which is not a flow option. Set "authentication: { requireUser }" instead, or leave it out: a flow requires a user by default.`
 
 A flow definition used as several instances can override `authentication` per instance. The merge is per field: an instance's `resolvePrincipal`, `defaultUserId` and `authentication.requireUser` each win over the definition's, and a field the instance leaves unset falls through to the definition.
 
@@ -136,7 +136,17 @@ Code that hosts a transport calls `host.resolvePrincipal(context)`, which runs t
 | `tenantId` | The tenant, when the request named one |
 | `resolvedBy` | The identity of the resolver that answered. Absent on a principal no resolver produced, such as the user a schedule names |
 
-A principal is set once, where the request comes in. A dispatch into another session, a sub-flow, a turn a write started in another session, a scheduled run and a webhook's run each carry it unchanged, and a retried request runs under the `resolvedBy` of the original. Nothing on a principal says whether a user or a machine is behind it: the owner, which is the user, organization and tenant together, is the only boundary the framework checks.
+A principal is set once, where the request comes in. A dispatch into another session carries it unchanged. So do a sub-flow, a turn that a write started in another session, a scheduled run and a webhook's run. A retried request runs under the `resolvedBy` of the original.
+
+A principal does not say whether a user or a machine is behind it. Access is checked against the owner: the user, organization and tenant together.
+
+Two more facts decide what a block reaches when it names another session with [`ctx.resources.at`](./resources.md#which-sessions-a-block-reaches):
+
+| Fact about the run | Effect |
+| --- | --- |
+| Its `resolvedBy` | A session in a flow with its own `authentication.resolvePrincipal` is reached only by a principal that resolver produced. A scheduled run that names its own user has no `resolvedBy`, so it reaches that user's sessions only in flows without a resolver of their own |
+| It was started by a webhook delivery | The server marks the turn the delivery starts and every run dispatched from it, and a marked run reaches no session but its own. The mark is the server's: a caller cannot set or clear it. It follows dispatches only, so a later turn started by a write the marked run made is not marked |
+| The flow instance is pinned to an owner | A principal outside the pin does not reach its sessions |
 
 ### Which resolver wins when two apply?
 
@@ -179,7 +189,7 @@ Every request runs in an organization. A session, a request, a dispatched child 
 - The organization never comes from the request body, a query, a header or metadata. With a resolver, a posted `orgId` is ignored on session create, and the new session is bound to the authenticated organization.
 - `DEFAULT_ORG_ID` is a development default, not a security boundary. A configured resolver cannot return it.
 - A stored session with no organization answers an authenticated caller `409 migration-required`. A caller the resolver could not identify gets the ordinary `401`, and listings omit the record. [Persistence](../concepts/persistence.md) covers the migration.
-- A stored request record with no organization belongs to no one. Its own user, in the same tenant, gets `409 migration-required` from every request route (status, stream, abort, retry, continue, resume, answer) and from an action call that reuses its id. Anyone else gets the answer for an id nobody used, and listings leave the record out.
+- A stored request record with no organization is treated apart. Its own user, in the same tenant, gets `409 migration-required` from every request route (status, stream, abort, retry, continue, resume, answer) and from an action call that reuses its id. Anyone else gets the answer for an id nobody used, and listings leave the record out.
 
 ## What is checked when a session id is sent?
 
@@ -218,7 +228,7 @@ An action call, `POST .../actions/:name`, is checked before the route answers `2
 
 ### Reserved session ids
 
-Session ids that start with `fsd-internal.` are reserved to the server's own runs. `POST /api/flows/:flowId/sessions` naming one, and an action call sent to one, answer `400 { error: "reserved-session-id" }`, for every caller. The session's owner can list and read it. The other reserved prefixes get the same answer: `fsd-write.`, and `fsd-schedule.`, which [Schedules](./schedules.md) covers.
+Session ids that start with `fsd-internal.` are reserved to the server's own runs. `POST /api/flows/:flowId/sessions` naming one, and an action call sent to one, answer `400 { error: "reserved-session-id" }`, for every caller. The session's owner can list and read it. The prefixes `fsd-write.` and `fsd-schedule.` get the same answer. [Schedules](./schedules.md) covers the second.
 
 ### Which flow governs a record
 

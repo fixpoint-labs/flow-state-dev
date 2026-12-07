@@ -1110,6 +1110,11 @@ const EXEMPTIONS = [
     why: "FIX-2696: pages about the Teammates lab, and the Messaging page whose example is that lab, name its Chief of Staff worker and its `teammates.chief-of-staff` id as the lab ships them; FIX-2244 retires the name for Shift Manager's coordinator, not for this lab",
   },
   {
+    path: /^apps\/docs\/docs\/reference\/upgrading\/\d{4}-\d{2}-\d{2}\.md$/,
+    rules: ["board-partition-names"],
+    why: "a release's Upgrading page: it names each removed export beside what replaces it (docs/contributing/release-docs.md, The Upgrading page)",
+  },
+  {
     path: /^\.changeset\/one-conversation-model\.md$/,
     releaseNote: true,
     rules: ["buildItemRenderStream", "ItemRenderSegment", "BuildItemRenderStreamOptions"],

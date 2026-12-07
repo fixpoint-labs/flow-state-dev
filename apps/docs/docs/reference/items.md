@@ -419,7 +419,7 @@ On every later connection the client sends the sequence number of the last event
 
 ### Following a session
 
-A session has no stream of its own. A client that follows a whole session, requests it did not send included, hears a notice on the session's topic over its one push socket and then reads what changed with `GET /api/flows/sessions/:sessionId/changes`. On a host without push it makes the same read on a timer. Nothing is held open per session.
+A session has no stream of its own. A client that follows a whole session, requests it did not send included, hears a notice on the session's topic over its one push socket and then reads what changed with `GET /api/flows/sessions/:sessionId/changes`. On a host without push it makes the same read on a timer.
 
 | Part | Detail |
 | --- | --- |
@@ -487,7 +487,7 @@ The trace types are `block_trace`, `router_decision`, `state_snapshot` and `gene
 | --- | --- |
 | A failed block | Its trace ends `status: "failed"` with `error { message, code?, details? }`. For a generator that fails output validation, `details` has `rawOutput`, `issues` and `phase` (`"stream"` or `"final"`). A `FlowError`'s `details` passes through. `tool_output.error` and the `error` item share the shape. |
 | `input` and `output` | Descriptors: `inline { value }`, `structure { shape }`, `omitted { bytes, preview }`, and `ref { sourceItemId }` to an upstream trace. A downstream block's `input.source` is a `ref`. `stepAll`, `parallel` and `forEach` write a `structure`. |
-| A block called as a tool | Its `block_trace` carries no record of the call. The call is the `tool_output` item, whose `toolCall` has the name, call id, arguments and generator block. The trace's `output` is a `ref` to that item, so the result is stored once. |
+| A block called as a tool | The call is the `tool_output` item, whose `toolCall` has the name, call id, arguments and generator block. The trace's `output` is a `ref` to that item, so the result is stored once. |
 | The model call | The generator's trace update is an `item.updated` patch on the `block_trace` with `generator { model, tools, prompt, user?, history? }`. The last capture wins across a tool loop. |
 | A reactive block | Traces under `__reactive__/<resourcePath>/<reactiveKind>#<n>`. `<n>` numbers the dispatches within one server process. The block nests under the block that made the mutation, and cascades form a tree. |
 
@@ -511,8 +511,8 @@ A block's record covers its own loads. Loads before any block runs, and flow-eag
 | Where | Behavior |
 | --- | --- |
 | A client stream | Drops trace types by default. `?include=trace` keeps them while trace observability is on. The JS client sends it with `includeTrace: true`, `useRequestStream` takes `includeTrace`, the DevTool requests it, and the `/continue` route takes the same parameter. |
-| Trace observability off | The server sends no trace item and no other client-hidden item over HTTP. `?include=trace` is ignored, on the request stream and on `/continue`. `item_types` chooses only among client-visible items. `GET /sessions/:id/requests?include_items=true` lists only client-visible items. A warning is logged once per process. |
-| A stream resumed with a cursor | Leaves out every event of a client-hidden item, its content events included, unless trace items are being sent. |
+| Trace observability off | The server sends no trace item and no other client-hidden item over HTTP. `?include=trace` is ignored, on the request stream and on `/continue`. `item_types` chooses only among client-visible items. `GET /sessions/:id/requests?include_items=true` lists only client-visible items. The first request the server ignores this way logs a warning, once per process. |
+| A request stream resumed with `starting_after` or `Last-Event-ID` | Leaves out every event of a client-hidden item, its content events included, unless trace items are being sent. |
 | `fsdev run` | Unfiltered. See [below](#what-fsdev-run-streams). |
 | `FSDEV_TRACE_OBSERVABILITY` | Turns trace observability on or off. It is on outside production, and in production only with `FSDEV_TRACE_OBSERVABILITY=true`. [Environment variables](./environment.md) lists the values. The `lean` row above says what a completed block leaves when it is off. |
 

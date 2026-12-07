@@ -351,7 +351,7 @@ The record's fields, who owns it, who sees it and where it is stored: [Stores](.
 | Fact | Detail |
 |---|---|
 | `status` | `pending`, or one of `approved`, `rejected`, `submitted`, `skipped`, `timed_out`, `expired`, `stopped` or `cancelled`. Only `pending` can be answered. |
-| `allow` | Required on the record. `ctx.suspend` fills it from the call's `allow`, or from the reason. The resume and answer routes refuse a record stored without one: `409`, whatever the action. |
+| `allow` | Required on the record. `ctx.suspend` fills it from the call's `allow`, or from the reason. A custom suspension store must hand it back: the resume and answer routes answer `409` to every action on a record that comes back without one. |
 | `timed_out` | Never written. A gate past its deadline reads `expired`. |
 | `provider.listSuspended(filter)` | The filter takes `flowKind`, `userId`, `sessionId`, `status`, `limit`, `createdBefore` and `resolvedBefore`. |
 
@@ -432,10 +432,10 @@ A block that waits between its own attempts can use `sleep(ms, signal?)` from `@
 | Fire | Pausing | Running it again |
 |---|---|---|
 | A static schedule, in a session of its own (`session: "per-fire"`) | Pauses and resumes like any request. | Retry, continue and resume work. |
-| Any schedule, in its schedule's own session (`session: "per-schedule"`) | `ctx.suspend()` and `ctx.suspendForUser()` fail the fire. A wait is refused with `wait_unavailable`. Nothing is held. | Retry, continue and resume answer `404`. |
+| Any schedule, in its schedule's own session (`session: "per-schedule"`) | `ctx.suspend()` and `ctx.suspendForUser()` fail the fire. A wait is refused with `wait_unavailable`. No suspension is stored. | Retry, continue and resume answer `404`. |
 | A stored (dynamic) schedule, in any session | The same: a stop fails the fire, and a wait is refused with `wait_unavailable`. | Retry, continue and resume answer `404`. |
 
-A session's request list marks a fire that cannot be run again `retryable: false`. Declare a schedule under `schedules.static`, with the default `"per-fire"` session, when its fires stop or wait. [Schedules](./schedules.md#fires-that-stop-wait-or-run-again) has the rest.
+A session's request list marks a fire that cannot be run again `retryable: false`. Declare a schedule under `schedules.static`, with the default `"per-fire"` session, when its fires stop or wait. [Schedules](./schedules.md#fires-that-stop-wait-or-run-again) covers where a fire runs and how to declare one.
 
 ## Related
 

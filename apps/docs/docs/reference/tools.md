@@ -192,7 +192,7 @@ Rendering JavaScript and getting past bot walls are what Firecrawl and Jina offe
 
 ### Which provider runs
 
-With `allowedHosts` set, the built-in reader runs, even when a Firecrawl or Jina key is set. Otherwise: `provider: "builtin"` runs the built-in reader. `provider: "firecrawl"` with no key throws `Fetch provider "firecrawl" requested but no API key found. Set FIRECRAWL_API_KEY or pass it via config.keys.firecrawl`. `provider: "jina"` works without a key. With no `provider`: Firecrawl if its key is set, else Jina if its key is set, else the built-in reader. Fetch never fails for lack of a provider. The choice is made on every call.
+With `allowedHosts` set and no hosted `provider` named, the built-in reader runs, whatever keys are set; naming `firecrawl` or `jina` with it throws (see [Allowed hosts](#allowed-hosts)). Otherwise: `provider: "builtin"` runs the built-in reader. `provider: "firecrawl"` with no key throws `Fetch provider "firecrawl" requested but no API key found. Set FIRECRAWL_API_KEY or pass it via config.keys.firecrawl`. `provider: "jina"` works without a key. With no `provider`: Firecrawl if its key is set, else Jina if its key is set, else the built-in reader. Fetch never fails for lack of a provider. The choice is made on every call.
 
 ### Output
 
@@ -274,8 +274,8 @@ A provider you write implements `FetchProviderAdapter`. Its `fetch(url, options)
 | Option | Type | Default | Set by | Effect |
 | --- | --- | --- | --- | --- |
 | `provider` | `firecrawl` \| `builtin` | auto-select | config | Forces a provider |
-| `maxPages` | number | 20 | config, and the call below it | The most pages one crawl returns |
-| `maxDepth` | number | 2 | config, and the call below it | The deepest link depth from the root; the root is 0 |
+| `maxPages` | number | 20 | config sets the ceiling; the call can go lower | The most pages one crawl returns |
+| `maxDepth` | number | 2 | config sets the ceiling; the call can go lower | The deepest link depth from the root; the root is 0 |
 | `includePatterns` | `string[]` | `[]` | config | Only these URL paths are crawled |
 | `excludePatterns` | `string[]` | `[]` | config | Skip these. Checked first; wins over include |
 | `allowedHosts` | `string[]` | any public host | config | The only hostnames the crawl reads from. See [Allowed hosts](#allowed-hosts) |
@@ -297,7 +297,7 @@ A provider you write implements `FetchProviderAdapter`. Its `fetch(url, options)
 | Page `contentType` | Always `text/html` | The response's |
 | Page `description` | Yes | Never |
 
-Provider choice: with `allowedHosts` set, the built-in crawler runs. Otherwise `provider: "builtin"` runs the built-in crawler; `provider: "firecrawl"` runs Firecrawl, or throws `Crawl provider "firecrawl" requested but no API key found. Set FIRECRAWL_API_KEY or pass it via config.keys.firecrawl`; with neither, Firecrawl if its key is set, else the built-in crawler. It never throws for lack of a provider.
+Provider choice: with `allowedHosts` set and no hosted `provider` named, the built-in crawler runs, whatever keys are set; naming `firecrawl` with it throws (see [Allowed hosts](#allowed-hosts)). Otherwise `provider: "builtin"` runs the built-in crawler; `provider: "firecrawl"` runs Firecrawl, or throws `Crawl provider "firecrawl" requested but no API key found. Set FIRECRAWL_API_KEY or pass it via config.keys.firecrawl`; with neither, Firecrawl if its key is set, else the built-in crawler. It never throws for lack of a provider.
 
 ### The built-in crawler
 
@@ -683,9 +683,9 @@ A task board caches the results of tools that declare `cacheable`, for the lengt
 | Field | Type | Default | What it does |
 |---|---|---|---|
 | `ttl` | `number` (ms) | 5 minutes | An entry older than `ttl` is not served. `0` never serves a hit, and logs `[tool-cache] cacheable: { ttl: 0 } disables caching for this tool` unless `NODE_ENV` is `production`. |
-| `scope` | `"run" \| "request" \| "session"` | `"run"` | No effect on a board. Every value shares an entry among the same calls: those in one board run with the same tool and arguments. |
+| `scope` | `"run" \| "request" \| "session"` | `"run"` | Accepted and ignored. An entry is shared by every call in one board run with the same tool and arguments. |
 
-- **The key is the tool's canonical arguments**: recursive key-sorted JSON, so two calls whose argument objects differ only in key order share an entry. `canonicalizeToolArgs` from `@flow-state-dev/core` produces the same string. Arguments holding a function, symbol, bigint, non-finite number or class instance have no key: the call is not cached and a warning is logged.
+- **The key is the tool's name plus its canonical arguments**, within one board run. The arguments are written as recursive key-sorted JSON, so two calls whose argument objects differ only in key order share an entry. `canonicalizeToolArgs` from `@flow-state-dev/core` produces the same string. Arguments holding a function, symbol, bigint, non-finite number or class instance have no key: the call is not cached and a warning is logged.
 - **Every successful result is stored.** Errors are never cached.
 - **Turning it off.** `taskBoard({ toolCache: false })`. `toolCache` is a boolean.
 - **An entry lives as long as the board's run.** Each run gets a fresh store, dropped when the run ends or errors.
@@ -704,5 +704,5 @@ Search, fetch and crawl store nothing; results are returned to the generator.
 | `bashSession` singleton (`sandboxId`, `provider`, `lastSyncedAt`, `workingDirectory`) | The resource you pass to `createBashTool` | Whoever can read that resource | That resource's store, written only with `persist: true` and a provider that returns an id (Vercel: the sandbox id; MOAT: the run name) | One |
 | Projection ownership and claims | The projection and the operation | In-process | Memory. Claims are released at the end of each flush or put | One ownership record per projection |
 | MOAT container and `moat.yaml` | The host operator's machine | The operator (`moat list`) and the framework process | The container runtime; `moat.yaml` in the workspace and under `<os tmpdir>/fsdev-moat/<runName>` | One per session by default; 50 `fsdev-*` runs kept |
-| Tool-cache entry | One task-board run | Any generator in that run that calls the same tool with the same arguments. The `tool_output` carries `cached`. | In memory | At most 5000 per run, least recently used dropped first; one per `(scope, id, tool, arguments)`. Dropped when the run ends |
+| Tool-cache entry | One task-board run | Any generator in that run that calls the same tool with the same arguments. The `tool_output` carries `cached`. | In memory | At most 5000 per run, least recently used dropped first; one per tool name and arguments. Dropped when the run ends |
 | MCP connections and catalog | The manager | In-process | Memory. `close()` clears it | One connection per server |

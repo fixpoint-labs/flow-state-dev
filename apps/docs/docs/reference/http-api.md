@@ -77,7 +77,7 @@ With no `sessionId` in the path or the body the run gets a new session and the r
 | `GET` | `/api/flows/sessions/:sessionId/requests` | query `status`, `limit`, `offset`, `include_items`, `include_result_output` | `200 { requests: [...] }`: each request record plus `retryable`. Items are left out unless `include_items` is `true` or `1`, and are then the client-visible ones unless [trace observability](./items.md#getting-trace-events) is on. A `result` is a summary with `hasOutput`, and carries `output` only with `include_result_output`. |
 | `GET` | `/api/flows/sessions/:sessionId/state` | query `clientData`, `include_items`, `item_types`, `offset`, `limit` | `200 { sessionId, flowKind, at, sessionCreatedAt, clientData: { session?, user?, org? }, resources?, items?, pagination? }`. `items` and `pagination` (`{ offset, limit, total, hasMore, nextOffset }`) appear with `include_items`; `limit` defaults to 100. `clientData` filters by `session.<name>`, `user.<name>`, `org.<name>`; a bare name is session scope. |
 | `GET` | `/api/flows/sessions/:sessionId/children` | query `limit` (1 to 100, default 25), `offset` (0 to 10,000, default 0) | `200 { children: [{ id, parentSessionId, createdAt, updatedAt, flowId?, topic?, coordinate?, status? }] }`, oldest first. `status` is `active` (not finished), `completed`, `failed`, `incomplete` or `aborted`. `topic` and `coordinate` name what the child was dispatched for, when it was dispatched. `limit` outside the range is `400 limit must be 1–100`. The ceiling is the host's `maxChildSessionListLimit`. |
-| `GET` | `/api/flows/sessions/:sessionId/changes` | query `since`, `session_created_at`, `item_types`, `open_runs` (a JSON array of run ids), `cursor` | `200 { at, sessionCreatedAt, items, runs, cursor?, restarted? }`: the finished items the session kept since `since`, and its unfinished runs. `404` for an unknown session, or a `session_created_at` that is not the session's. See [Following a session](./items.md#following-a-session). |
+| `GET` | `/api/flows/sessions/:sessionId/changes` | query `since`, `session_created_at`, `item_types`, `open_runs` (a JSON array of run ids), `cursor` | `200 { at, sessionCreatedAt, items, runs, cursor?, restarted? }`: the finished items the session kept since `since`, and its unfinished runs. `404` for an unknown session, one the caller may not read, or a `session_created_at` that is not the session's. `409` for a session stored with no owner. See [Following a session](./items.md#following-a-session). |
 
 A session answer is the session record with `id` set to the id the caller used. `resources` is left out; read them through the resource routes. `state` is cut to the fields the flow exposes or declares readonly. State a flow does not expose is never sent. A create with an id that exists is `409 Session "<id>" already exists`. Some session ids are reserved for the server. One that begins with `fsd-write.` or `fsd-internal.`, or has a `:`-separated part that does, is `400 reserved-session-id` as `sessionId` in a create or action body, and so is a schedule's own session id. [Reserved session ids](./authentication.md#reserved-session-ids) has the detail. A `fsd-write.` id in a path is `404 Unknown session "<id>"`, before the route runs.
 
@@ -118,7 +118,7 @@ Rules for these routes:
 | `409 { error: 'Suspension "<id>" has already been resolved (status: "<status>")', refused: "already-resolved" }` | The stop was settled before this call reached it, including by a call it waited on. |
 | `410 { error: 'Suspension "<id>" expired at <ms>' }` | The stop's deadline has passed. Checked before `action` and `data`. |
 | `404 { error: 'Suspension "<id>" not found' }` | No such stop, a stop that is not a user's, or a request that is not the caller's. One body for all three. |
-| `400`, or `409 Action "<a>" not permitted …` | `suspensionId` or `action` missing or not `approve`, `reject`, `submit` or `skip`; no durable execution; `data` failing the stop's schema (with `validationErrors`). The `409` is an action the stop does not allow, or a stop whose stored record has no `allow` list, which no action can resolve. |
+| `400`, or `409 Action "<a>" not permitted …` | `suspensionId` or `action` missing or not `approve`, `reject`, `submit` or `skip`; no durable execution; `data` failing the stop's schema (with `validationErrors`). The `409` is an action the stop does not allow. |
 
 When two people answer the same stop at once, one gets `202`. The other waits, then gets `409 already-resolved`, or `409 busy` if the first holds the request for longer than 2 seconds. Resume's checks: [Pause, resume and replay](./durable-execution.md).
 
@@ -181,7 +181,7 @@ Read-only inspection of a session's resources and of the server's store, for the
 | `GET` | `/api/flows/sessions/:sessionId/debug/resources/:ref/items` | A collection's items; query `limit`, `cursor`, `topic`. |
 | `GET` | `/api/flows/sessions/:sessionId/debug/resources/:ref/content` | The raw content. |
 | `GET` | `/api/flows/sessions/:sessionId/debug/resources/:ref/:topic/content` | One item's raw content. |
-| `GET` | `/api/flows/debug/storage` | `200 { storage: { kind, bytes, location? } }`: how much space the store takes. `storage` is `null` when the store cannot measure itself. Names no session, so the host's sign-in checks the caller. See [Stores](./stores.md#storage-size). |
+| `GET` | `/api/flows/debug/storage` | `200 { storage: { kind, bytes, location? } }`: how much space the store takes. `storage` is `null` when the store cannot measure itself. Open to any caller the host's sign-in admits. See [Stores](./stores.md#storage-size). |
 
 ### Routes a host adds
 
@@ -228,7 +228,7 @@ What happens after the request is recorded shows on its record and its stream, n
 
 | Case | Result |
 | --- | --- |
-| The input fails the action's schema | The request ends `failed`. The schema's async checks run too, and the user's message is not stored for an input the schema refuses. |
+| The input fails the action's schema | The request ends `failed`. Async checks in the schema count, and the user's message is not stored for an input the schema refuses. |
 | The flow's `request.onStarted` hook throws | The request is recorded `failed`, with the error. `request.onErrored` and `request.onFinished` run. |
 | A stop was accepted while `request.onStarted` was running, and the hook then throws | The request ends `aborted`, not `failed`. `request.onFinished` runs with that status, and `request.onErrored` does not run. |
 

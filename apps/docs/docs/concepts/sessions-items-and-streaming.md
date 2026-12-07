@@ -50,7 +50,7 @@ export function TicketThread({ sessionId }: { sessionId: string }) {
 
 `session.items` is every item in the session, in order, and the hook updates it as pieces arrive, so the reply grows on screen. The key pairs `requestId` with `id` because an item's `id` is unique only within its request. Drawing cards and tool calls too is [Rendering items](./what-the-browser-sees.md).
 
-The hook streams the requests this page sends. A request someone else sends, such as an agent answering the same ticket from another tab, shows up with `useSession(sessionId, { live: true })`: each finished item joins the list about a second after it is saved. A page that follows many sessions this way shares one connection between them.
+The hook streams the requests this page sends. A request someone else sends, such as an agent answering the same ticket from another tab, shows up with `useSession(sessionId, { live: true })`: each finished item joins the list about a second after it is saved.
 
 ## The items you will meet
 

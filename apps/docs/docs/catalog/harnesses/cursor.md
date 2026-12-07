@@ -8,7 +8,7 @@ description: Run Cursor's coding agent as a coding harness for a worker, or as o
 
 `@flow-state-dev/cursor` runs Cursor's coding agent as a block. Cursor has its own loop, tools and idea of when it is done, so the framework does not drive it step by step. The block starts or resumes a Cursor agent in a directory you choose, sends one prompt, mirrors what the run says and does into the item stream, and returns a result, called a handle.
 
-The handle has the same shape for Claude Code and Codex, the other coding agents Flow State runs. Code that reads it does not change when the agent does. How the shared result and harnesses fit together is on [Coding harnesses](../../concepts/coding-harnesses.md).
+The handle has the same shape for Claude Code and Codex, the other coding agents Flow State runs. How the shared result and harnesses fit together is on [Coding harnesses](../../concepts/coding-harnesses.md).
 
 ## What you get
 
@@ -33,16 +33,12 @@ Cursor signs in with a `CURSOR_API_KEY` or a stored login. Cursor runs only on t
 import { cursorHarness, cursorStateRemover } from "@flow-state-dev/cursor";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
-import { localWorkspaceHost } from "@flow-state-dev/workspace";
+import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
-const repo = "/work/acme-shop";
-
-const workspace = localWorkspaceHost({
+const workspace = localRepoWorkspaceHost({
   root: "./runs",
-  remotes: { allow: [] },
-  localRepositories: [repo],
-  source: () => ({ kind: "repo", repo }),
+  repo: "/work/acme-shop",
   onRemoved: [cursorStateRemover()],
 });
 
@@ -77,7 +73,7 @@ Slots it opens: none. Slots it fills: `harnesses`, with the id `cursor`. It serv
 
 ## How far a run reaches
 
-`cursorHarness()` turns Cursor's sandbox off unless you pass `agent: { local: { sandboxOptions: { enabled: true } } }`, so a command Cursor runs is not confined to the checkout. An access level says how far a run reaches: `read-only`, `contained` or `full`. The workspace host sets one with `localWorkspaceHost({ access })`. Cursor supports two of them:
+`cursorHarness()` turns Cursor's sandbox off unless you pass `agent: { local: { sandboxOptions: { enabled: true } } }`, so a command Cursor runs is not confined to the checkout. An access level says how far a run reaches: `read-only`, `contained` or `full`. The workspace host sets one with `localRepoWorkspaceHost({ access })`. Cursor supports two of them:
 
 | Level | What the run gets |
 | --- | --- |
@@ -131,7 +127,7 @@ export async function cursorIsReady(env: Record<string, string>): Promise<boolea
 
 The stored login is looked up under `HOME`, so keep `HOME` the same for the check and for the run.
 
-On the harness path you do not call it yourself. Before each coding task the harness slot checks the environment the run will get, and the harness kit's `readiness` view has a row for `cursor`. A ready row in that view ([Kits](../../reference/kits.md#readiness)) carries `credential`: `"api-key"` for a `CURSOR_API_KEY`, otherwise `"login"`. A worker naming a harness that cannot run, such as `desk.coder-cursor` on a server with no sign-in, fails at once with the reason and the remedy ("Set CURSOR_API_KEY, or sign in to Cursor"). It never falls back to another agent.
+On the harness path you do not call it yourself. Before each coding task the harness kit's readiness check runs over the environment the run will get, and the kit's `readiness` view has a row for `cursor`. A ready row in that view ([Kits](../../reference/kits.md#readiness)) carries `credential`: `"api-key"` for a `CURSOR_API_KEY`, otherwise `"login"`. A task for a worker whose harness cannot run, such as `desk.coder-cursor` on a server with no sign-in, fails at once with the reason and the remedy ("Set CURSOR_API_KEY, or sign in to Cursor"). It never falls back to another agent.
 
 ## Continuing a conversation
 

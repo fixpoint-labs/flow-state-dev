@@ -303,7 +303,7 @@ A block that lists `board.capability` in `uses` gets the board at `ctx.cap.<name
 
 ### A board in another session
 
-A board on a `defineTaskCollection({ scope: "session" })` list keeps one board per session, and its capability has three more calls.
+A board whose list is a `defineTaskCollection({ scope: "session" })` exists once per session, and its capability has three more calls.
 
 ```ts title="src/flows/research/blocks/stored-research-board.ts"
 import { defineTaskCollection } from "@flow-state-dev/orchestration/tasks";
@@ -341,9 +341,9 @@ export const everySession = handler({
 
 | Call | What it is |
 |---|---|
-| `at({ session })` | The board in another session of the same owner, with `createTask`, `createTasks`, `getTask`, `listTasks`, `countTasks` and `tasks()`. The session is admitted as `ctx.resources.at` admits one: another user's, organization's or tenant's session, or an id nobody holds, rejects every call with `SessionNotFoundError`, and nothing is written. |
+| `at({ session })` | The board in another session of the same owner, with `createTask`, `createTasks`, `getTask`, `listTasks`, `countTasks` and `tasks()`. A session that belongs to another user, organization or tenant, or an id no session has, rejects every call with `SessionNotFoundError` and writes nothing, the same rule as `ctx.resources.at`. |
 | `acrossSessions().list({ after?, where? })` | One page of the board's tasks in every session the owner has: `{ entries, next? }`, each entry `{ session, task }`, ordered by session, then task id. Pass `next` as `after` with the same `where` for the following page. A page can be short, or empty, while `next` is set. Read-only. |
-| `task()` | In a claimed worker of this board, `{ id, session }`: the task the run works and the session whose board holds it. `undefined` anywhere else. |
+| `task()` | In a block doing a task this board claimed, `{ id, session }`: the task the run works and the session whose board holds it. `undefined` anywhere else. |
 
 `where` narrows an `acrossSessions` read:
 
@@ -354,7 +354,7 @@ export const everySession = handler({
 | `{ session, taskId }` | One task on one session's board. |
 
 - A worker whose run is in a session other than the one that filed its task settles it there: `ctx.cap.research.at({ session: ctx.cap.research.task()!.session })`.
-- Views open on a board update when another session files a task on it.
+- A view that is open on a board updates when another session files a task on it.
 - A [view](./views.md) that reads `acrossSessions()` runs again when any of the owner's sessions writes a task, a session created after the view opened included.
 - Only a durable, session-scoped board has the three calls, and TypeScript enforces it. A `user` or `org` board, a request, sequencer or factory board, and a session board declared `sharedToLineage: true` (one board for the whole lineage) have none, and calling one is a compile error.
 
@@ -364,13 +364,13 @@ A board keeps the results of its workers' tool calls for the length of one run a
 
 | Rule | Detail |
 |---|---|
-| Which tools | A tool block that declares `cacheable: true`, or `cacheable: { ttl?, scope? }`. A tool without it always runs. [Tools](./tools.md) has the block option. |
+| Which tools | A tool block that declares `cacheable: true`, or `cacheable: { ttl? }`. A tool without it always runs. [Tools](./tools.md) has the block option. |
 | When it is on | When any worker tool is `cacheable`. `toolCache: false` turns it off for the board. |
 | The key | The tool's name and its arguments in canonical form, so key order does not matter. |
 | What is kept | Every successful result. An error is never kept. |
 | `ttl` | Milliseconds. Default 5 minutes. |
 
-A call identical to one already running in the same request waits for it and gets its result, or its error. Two identical calls issued in the same tick both run. A served result emits a normal `tool_output` item with `cached: true` and `cacheAgeMs`, and one served to a different task than the one that made the call also carries `sourceTask: { collectionId, taskId }`.
+A call that starts while an identical one is running in the same generator waits for it; identical calls a model issues together in one step both run. A served result emits a normal `tool_output` item with `cached: true` and `cacheAgeMs`, and one served to a different task than the one that made the call also carries `sourceTask: { collectionId, taskId }`.
 
 ## Assignees that dispatch
 

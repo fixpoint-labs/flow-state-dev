@@ -79,7 +79,7 @@ export const draftReply = generator({
 | `secret` | state field names | Fields that never leave the server. See [Secret fields](#secret-fields). |
 | `flowIsolation` | boolean | User and org scope only. Default `false`. See [Scopes](#scopes-and-sharing). |
 | `sharedToLineage` | boolean | Session scope only. Default `false`. See [Scopes](#scopes-and-sharing). |
-| `wakeEntry` | string | Session scope only. The internal entry a write from another session starts a turn of. See [What the session written hears](#what-the-session-written-hears). |
+| `wakeEntry` | string | Session scope only. The internal entry that runs a turn in this session when another session writes the resource. See [What the session written hears](#what-the-session-written-hears). |
 | `prefetchMode` | `"eager"` or `"lazy"` | Default `"eager"`. See [When a resource loads](#when-a-resource-loads). |
 | `client` | object | What the browser can reach. Omit it and the resource is invisible to clients. See [Browser access](#browser-access). |
 | `reactTo` | object | Run a block when the resource changes. `stateUpdated` and `contentUpdated` only. See [Reactions](#reactions). |
@@ -411,9 +411,9 @@ The types are `NamedSessionRegistry`, `NamedSessionResources` and `NamedSessionR
 
 ### Which sessions a block reaches
 
-The sessions of the run's owner: the same user, in the same organization and tenant, admitted as the HTTP routes would admit that caller. The check runs on each verb, not on `at` itself.
+The sessions of the run's owner: the same user, in the same organization and tenant, admitted as the HTTP routes would admit that caller. `at` itself never fails. Each read or write through it is checked.
 
-| The session named | Every verb |
+| The session named | Every read or write |
 |---|---|
 | The owner's, in a flow that admits the caller | Runs. |
 | Another user's, another organization's or another tenant's | Rejects with `SessionNotFoundError`, message `Session not found`. Nothing is written. |
@@ -421,7 +421,7 @@ The sessions of the run's owner: the same user, in the same organization and ten
 | An id no session has | The same rejection, so a block cannot tell a session it may not reach from one that does not exist. |
 | Any session but its own, from a turn a webhook delivery started or a run that turn started | Rejects with `UntrustedReachError`: `A turn a webhook delivery started reaches no session but its own.` |
 
-The owner is the only boundary. A run in a session the server opened for a user, such as a background session, reaches that user's other sessions. A scheduled run that names a user runs as that user. Both errors are exported from `@flow-state-dev/engine`.
+A run in a session the server opened for a user, such as a background session, reaches that user's other sessions. A scheduled run that names a user runs as that user, and reaches that user's sessions in flows that have no sign-in resolver of their own. How a run comes by its owner, and what marks a turn as started by a webhook, is on [Authentication](./authentication.md#the-principal-a-run-carries). Both errors are exported from `@flow-state-dev/engine`.
 
 ### What the session written hears
 
@@ -436,8 +436,8 @@ To start a turn there, name an internal entry in `wakeEntry` on the collection o
 | A burst of writes | One turn, not one per write. The entry receives no list of changes: it reads the collection to see what changed. Writers identified by different sign-in resolvers each get a turn. |
 | A session's write to its own resources | Starts no turn. `reactTo` answers those. |
 | The session's flow declares no internal entry of that name | The write is refused with an error naming the entry and the flow, and nothing is written. |
-| The turn cannot be recorded as owed | The write rejects and nothing is written. |
-| A host without durable execution or a store that keeps wakes | The write lands and no turn starts. See [Stores](./stores.md). |
+| The store fails to record that the turn is due | The write rejects with the store's error, and nothing is written. |
+| A host with no durable execution, or a store that cannot hold a turn that is due | The write lands and no turn starts. The memory, filesystem, SQLite and Postgres stores can all hold one; [Stores](./stores.md) has the table. |
 | Two session collections in one flow whose patterns overlap, naming different `wakeEntry`s | Refused when the flow is defined. Narrow a pattern or name the same entry. A single resource whose key falls under such a collection is held to the same rule. |
 
 ## Looking across sessions

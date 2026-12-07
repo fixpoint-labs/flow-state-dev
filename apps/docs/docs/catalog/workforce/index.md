@@ -25,7 +25,7 @@ Workforce is a kit: a feature an app installs with one config line. The `harness
 - **Screens.** [Components](./screens.md) draw a roster and its task boards.
 - **Coding agents.** Claude Code, Codex and Cursor run as workers through the [harnesses](../harnesses/index.md) kit.
 
-<Figure svg={WhatThisInstalls} caption="What the workforce kit installs" description={"Three columns. On the left, your app's workforce folder: teams/support/workers/billing, with its WORKER.md highlighted as the part you write, then a blocks folder and org/workers. Arrows lead from the folder to two flows the kit serves: agent, which runs every worker whose file names no flow, and workforce-roster, which hires, forks, edits, fires and resets. Arrows lead from each flow to the views it answers: listTasks_tasks from agent, and roster, workerUsage, workstreamReport and routines from workforce-roster. A band below lists three slots the kit opens for other kits: workerFlows, uses and flows. Two notes say the folder is read once at start-up, and that another kit adds a kind of worker by filling workerFlows."} />
+<Figure svg={WhatThisInstalls} caption="What the workforce kit installs" description={"Three columns. On the left, your app's workforce folder: teams/support/workers/billing, with its WORKER.md highlighted as the part you write, then a blocks folder and org/workers. Arrows lead from the folder to two flows the kit serves: agent, which runs every worker whose file names no flow, and workforce-roster, which hires, forks, edits, fires and resets. Arrows lead from each flow to the views it answers: listTasks_tasks from agent, and roster, workerUsage, workstreamReport and routines from workforce-roster. A band below lists four slots the kit opens: workerFlows, uses, flows and sessionFields. Two notes say the folder is read once at start-up, and that another kit adds a kind of worker by filling workerFlows."} />
 
 ## What you get
 
@@ -217,7 +217,7 @@ export async function openBillingChat(workforce: WorkforceClient, account: strin
   return session.id;
 }
 
-export function askCodex(workforce: WorkforceClient, sessionId: string, text: string) {
+export function sendToCodex(workforce: WorkforceClient, sessionId: string, text: string) {
   return workforce.send(sessionId, text, { fields: { codeWith: { harness: "codex", model: "gpt-6-luna" } } });
 }
 ```
@@ -228,7 +228,7 @@ export function askCodex(workforce: WorkforceClient, sessionId: string, text: st
 - **`"turn"`**: the user chooses again each turn, through `send`'s `fields` or `setSessionFields`. A hand-over never carries it.
 - **`"server"`**: only your app's code writes it, with `ctx.session.patchState`. Tasks filed below carry it.
 
-`askCodex` sends a turn field the harness kit declares, `codeWith`: the coding agent this conversation's coding work runs on. The browser reads every field, so never put a secret in one. Refusals are in the [Workforce reference](../../reference/workforce.md#session-fields).
+`sendToCodex` sends a turn field the harness kit declares, `codeWith`: the coding agent this conversation's coding work runs on. The browser reads every field, so never put a secret in one. Refusals are in the [Workforce reference](../../reference/workforce.md#session-fields).
 
 ### What a worker can find
 

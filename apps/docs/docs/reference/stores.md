@@ -397,7 +397,7 @@ A bus carries notices that something under a topic changed. It never carries row
 
 With Postgres and several servers, a view open on one server sees a change saved on another as soon as it is saved, with no configuration.
 
-On SQLite, a write from another process reaches an open view only when a change made in the view's own process wakes a read of that session, or when the view's socket reconnects. That covers several servers on one SQLite file, and `fsdev run` or `fsdev chat` writing the SQLite file a running `fsdev dev` reads.
+On SQLite, on a host with push, a write from another process reaches an open view only when a change made in the view's own process wakes a read of that session, or when the view's socket reconnects. That covers several servers on one SQLite file, and `fsdev run` or `fsdev chat` writing the SQLite file a running `fsdev dev` reads.
 
 Which store each `fsdev` command opens, and `--store`, are in [CLI](./cli.md).
 

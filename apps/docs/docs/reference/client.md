@@ -218,7 +218,7 @@ Every hook calls through one client, made as `createClient({ userId, baseUrl: ba
 | `useSubscription(topics, read, { pollIntervalMs?, enabled?, client? })` | `enabled: true`, no timer | See [Timing](#timing). `enabled: false`, or an empty topic list, subscribes nothing. |
 | `useResource(def, { pollIntervalMs?, all?, newest?, topicPrefix?, client? })` | first page | `pollIntervalMs` is the timer pace where push can miss a change. The rest choose how a user or org collection is read; see [Reading a collection with `useResource`](#reading-a-collection-with-useresource). |
 | `useSessionFeed(sessionId, { itemTypes?, includeTransient?, client? })` | every type, no transient items | One session followed live, for a screen that is not a `useSession` chat view. See [Following a session](#following-a-session). |
-| `useJumpToLatest({ startAtEnd?, resetKey?, gapAboveLine? })` | `startAtEnd: true`, `gapAboveLine: 16` | The scroll rule for a feed of items. `gapAboveLine` is how far below the feed's top edge, in pixels, a line the user sent comes to rest; raise it when a header floats over the feed. |
+| `useJumpToLatest({ startAtEnd?, resetKey?, gapAboveLine? })` | `startAtEnd: true`, `gapAboveLine: 16` | Scrolls a feed of items the way a chat does. Returns `{ ref, atEnd, jump, sent, mine }`. Put `ref` on the scrolling element, spread `mine()` on each line the user sent, and call `sent()` when they send: that line rises to near the top and the reply fills in below it. Nothing else moves the view. `atEnd` is `false` when there is more below, and `jump()` scrolls to the end. `gapAboveLine` is how far below the feed's top edge, in pixels, a line the user sent comes to rest; raise it when a header floats over the feed. |
 | `useView(ref, input, { enabled?, pollIntervalMs?, client?, sessionId? })` | `pollIntervalMs: 3000` | `null` for no timer. |
 | `useRequestStream({ source, reconnect, includeTrace, ... })` | `reconnect: false` | Options are in [Items and the stream](./items.md#what-the-js-client-does). |
 
@@ -321,7 +321,7 @@ A session state delta and streamed items send no `run` to the user topic, though
 | `onCoverage` | | Whether push covers the topics, as on [`subscribe`](#subscribing). |
 | `pace` | none | `{ quietMs, minIntervalMs }`. Each read waits `quietMs` after the notice that starts it, and starts no sooner than `minIntervalMs` after the read before it. Unset, a read starts as soon as the one before it settles. |
 
-It returns `{ refresh(), close() }`. `refresh()` reads again through the same queue, and `close()` stops it.
+It returns `{ refresh(), close() }`. `refresh()` asks for another read, under the rule below, and `close()` stops it.
 
 One read is in flight and at most one waits. A burst runs the read once more after the one in flight, not once per change. The waiting read gets the one notice that waited, or `null` when several different ones did.
 
@@ -383,11 +383,11 @@ export function followTicket(userId: string, sessionId: string, show: (count: nu
 | `snapshot.runs` | The session's unfinished runs, always a whole set. `null` until the first one is read. |
 | `snapshot.state`, `error` | The status below, and the last history read's failure. |
 | `loadEarlier()` | Adds the page of up to 200 items before `items[0]`. Rejects when the read fails, and leaves the feed as it was. |
-| `followResponse(response)` | Takes the `Response` of `send(..., { stream: true })`, so a reply shows while it is written. The follow itself delivers only finished items. |
-| `retry()` | Starts the follow over, and the history of every feed that shares it. For a feed that is `stopped`, or has been `lapsed` for long. |
+| `followResponse(response)` | Takes the `Response` of `send(..., { stream: true })`, so a reply shows while it is written. Live reads deliver only finished items. |
+| `retry()` | Starts the live reads over, and the history of every feed that shares them. For a feed that is `stopped`, or has been `lapsed` for long. |
 | `close()` | Stops this feed. |
 
-Every feed of one session on one client object shares one follow, whatever its `itemTypes`. Each feed reads its own history with its own filter. The follow ends when the last feed closes. Hooks share only when they are given the same client object.
+Every feed of one session on one client object shares its live reads, whatever its `itemTypes`. Each feed reads its own history with its own filter. The live reads end when the last feed closes. Hooks share only when they are given the same client object.
 
 | `state` | Meaning |
 |---|---|
@@ -415,7 +415,7 @@ A failed history read is tried again after `retryMs` (default 2000), doubling ea
 | `SessionChanges` field | Meaning |
 |---|---|
 | `at` | Server time when the read began. Hand it back as `since`. |
-| `sessionCreatedAt` | When the session read was created. Hand it back. |
+| `sessionCreatedAt` | The creation time of the session that was read. Hand it back as `sessionCreatedAt`. |
 | `items` | The finished items the session kept since `since`, from any request. Empty on a read that follows a cursor. |
 | `runs` | The session's unfinished runs. With no `cursor`, the whole set. |
 | `cursor?` | The session has more unfinished runs than one page holds (`SESSION_RUNS_PAGE`, 50). Read again with it at once, and keep each page's `runs`, until an answer comes without one. |

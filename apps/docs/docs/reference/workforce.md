@@ -246,10 +246,10 @@ Roles are checked both ways. A role is refused when an entry is missing, was not
 
 A flow declares the input its tasks take on its `work` entry: `workerTaskEntry({ name, turn, inputSchema: taskInputSchema(schema, options) })`. `block` takes the place of `turn` for an entry that runs a block. A flow that declares nothing takes any object.
 
-```ts title="workforce/flows/workers/blocks/refund-work.ts"
+```ts title="src/flows/refund-desk/work.ts"
 import { taskInputSchema, workerTaskEntry } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { refundTurn } from "./refund-turn";
+import { refundTurn } from "./blocks/refund-turn";
 
 export const refundWork = workerTaskEntry({
   name: "refund-desk",
@@ -267,7 +267,7 @@ export const refundWork = workerTaskEntry({
 });
 ```
 
-`refundTurn` is the block that answers the task, in its own file beside this one.
+`refundTurn` is the block that answers the task, in its own file under `blocks/`. The flow puts `refundWork` in its task entries.
 
 | Option | What it does |
 | --- | --- |
@@ -532,7 +532,7 @@ More rules:
 | --- | --- |
 | Slots it opens | None |
 | Slots it fills | None |
-| `uses` | `coordinator.agent.uses` capabilities reach the coordinator's own turn. The kit adds `consultSessions` and the routine tools |
+| `uses` | `coordinator.agent.uses` capabilities reach the coordinator's own turn. The kit adds `consultSessions`, the routine tools and `hireWorkers` |
 | Views | `listTasks_tasks` (the conversation's board) and `delegates` |
 | Items | `coordinator-route`, one per routing decision. A client tells it from a line by that type. A React app registers a renderer under `COORDINATOR_ROUTE` in `FlowProvider`'s `renderers.data`. The renderer gets `{ item: DataItem }` and reads `item.value` |
 | Reading the records outside a renderer | `fsd.sessions.requests(session.id, { includeItems: true })`. Without `includeItems: true` a request carries no `items` |

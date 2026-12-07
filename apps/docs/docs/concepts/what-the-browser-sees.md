@@ -9,7 +9,7 @@ import TheWindow from "./figures/the-window.svg";
 
 # What the browser sees
 
-A browser page never runs your flow. The flow runs on the server, and the page reaches it through the client, a small typed window with three openings. The page can call an action, follow a session as it happens, and read the data the flow chooses to expose. Client data holds only the exposed fields, and the state changes a request streams to the page are cut to the same ones.
+A browser page never runs your flow. The flow runs on the server, and the page reaches it through the client, a small typed window with three openings. The page can call an action, follow a session as it happens, and read the data the flow chooses to expose. Client data holds only the fields the flow exposes, and so does anything the page hears about session state while a request runs.
 
 A flow is a self-contained system on the server, with actions you call and state of its own. A session is the record it keeps of many requests together.
 
@@ -128,7 +128,7 @@ In `SupportPage`, add `renderers={{ data: { "order-card": OrderCard } }}` to `Fl
 
 ## What the browser never gets
 
-A field in session state that is not in `client.expose` never appears in `useClientData`, in the session snapshot, or in the state changes a request streams. A write to it tells the page that session state changed and nothing about the field or its value. User and organization state follow the same rule. Request state and a block's own state have no `expose` list, and a change to either is streamed whole, so keep secrets out of both. Items the flow marks as not for the client, such as block traces and router decisions, are removed from the stream. The `userId` the page sends is caller input, not proof. When the server checks who is calling (see the [Client reference](../reference/client.md)), it ignores this `userId` and uses the request's credentials.
+A field in session state that is not in `client.expose` never appears in `useClientData`, in the session snapshot, or in the state changes a request streams. Request state and a block's own state are streamed whole, so keep secrets out of both. [Values on items](../reference/items.md#values-on-items) has the rule for each scope. Items the flow marks as not for the client, such as block traces and router decisions, are removed from the stream. The `userId` the page sends is caller input, not proof. When the server checks who is calling (see the [Client reference](../reference/client.md)), it ignores this `userId` and uses the request's credentials.
 
 ## Without React
 

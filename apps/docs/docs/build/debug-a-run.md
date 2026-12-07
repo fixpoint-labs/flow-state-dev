@@ -156,11 +156,11 @@ If these sections are missing, the [environment reference](../reference/environm
 
 ## 5. Look at state and resources
 
-The right-hand panel stays put while you open and close rows. It starts with the session's token usage. Below that is `Session Context`, which shows the session's state, and its refresh button is `Refresh state`. `Client Data` underneath holds what a browser would receive from it. The flow on this page declares no state, so both are empty; add the `ticketCount` from [State and scopes](../concepts/state-and-scopes.md) and it appears here.
+The right-hand panel holds the session's state. It starts with the session's token usage. Below that is `Session Context`, which shows the session's state, and its refresh button is `Refresh state`. `Client Data` underneath holds what a browser would receive from it. The flow on this page declares no state, so both are empty; add the `ticketCount` from [State and scopes](../concepts/state-and-scopes.md) and it appears here.
 
 Below it is `Resources`, which shows each resource's full state on the server. Add the `ticketNotes` collection from [Resources](../concepts/resources.md) and its notes are listed here. The [resources reference](../reference/resources.md) explains how this server copy differs from what a browser receives.
 
-Both panels show state as it is when you look, not as it was when `draft-reply` failed. The DevTool keeps no history of earlier values.
+Both sections show state as it is when you look, not as it was when `draft-reply` failed. The DevTool keeps no history of earlier values.
 
 On a non-local `--host`, the Resources panel and the Suspensions tab show a message that debug endpoints are disabled instead of their contents. The [CLI reference](../reference/cli.md) says why.
 

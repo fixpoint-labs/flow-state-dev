@@ -147,7 +147,7 @@ export const copyNote = handler({
 
 `at({ session })` hands back the other ticket's `notes`, and the calls after it are the ones `addNote` made on its own. The note lands in the other session, and a screen watching that ticket hears the write.
 
-A block reaches only the sessions of the user it runs as. Any other session id, another customer's ticket included, is answered as a session that does not exist, so `toSession` can come from input. The [reference](../reference/resources.md#reaching-another-session) covers single resources, the refusals, and starting a turn in the session you wrote to.
+A block reaches only sessions owned by the user it runs as, in the same organization. Any other session id, another customer's ticket included, is answered as a session that does not exist, so `toSession` can come from input. The [reference](../reference/resources.md#reaching-another-session) covers single resources, the refusals, and starting a turn in the session you wrote to.
 
 ## Looking across sessions
 

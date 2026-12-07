@@ -32,16 +32,12 @@ The block builds only against the Agent SDK versions [Harness runs](../../refere
 import { claudeCodeHarness, claudeCodeStateRemover } from "@flow-state-dev/claude-code";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
-import { localWorkspaceHost } from "@flow-state-dev/workspace";
+import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
-const repo = "/work/acme-shop";
-
-const workspace = localWorkspaceHost({
+const workspace = localRepoWorkspaceHost({
   root: "./runs",
-  remotes: { allow: [] },
-  localRepositories: [repo],
-  source: () => ({ kind: "repo", repo }),
+  repo: "/work/acme-shop",
   onRemoved: [claudeCodeStateRemover()],
 });
 
@@ -70,7 +66,9 @@ harness: claude-code
 Do what the task describes. Keep the change small.
 ```
 
-A `claude-code` run may use `Read`, `Write`, `Edit` and `Bash`, and edits are approved without asking. `extraAllowedTools` adds to that list, for example `["Skill", "Grep", "Glob"]`. Naming `Grep` and `Glob` skips their path prompts, for paths outside the working directory too, and `disableSkillShellExecution: true` keeps shell snippets in skill files from running. The run loads the checkout's `CLAUDE.md` and `.claude/settings.json` and no other settings file, and hooks do not run. It starts with only the environment variables Claude Code needs. `extraEnv` sets more on every run, such as the GitHub account from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`.
+A `claude-code` run uses `Read`, `Write`, `Edit` and `Bash` without asking, and edits are approved. `extraAllowedTools` adds to that list. `Skill`, `Grep` and `Glob` are offered to a run only when you name them there, and naming `Grep` and `Glob` skips their path prompts, for paths outside the working directory too. `disableSkillShellExecution: true` keeps shell snippets in skill files from running.
+
+The run loads the checkout's `CLAUDE.md` and `.claude/settings.json` and no other settings file, and hooks do not run. It starts with only the environment variables Claude Code needs. `extraEnv` sets more on every run, such as the GitHub account from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`.
 
 `claudeCodeHarness({ plan: true })` is a second value with the id `claude-code-plan`, for a worker that reads and plans and changes nothing. Its runs are always `read-only`, the narrowest of the levels below.
 
@@ -80,7 +78,7 @@ Slots it opens: none. Slots it fills: `harnesses`. The harness kit's `readiness`
 
 ## How far a run reaches
 
-With nothing else set, a run has no sandbox and can run shell commands as the server's user. An access level changes that. Claude Code supports all three, and each is enforced by its tool and sandbox settings.
+With nothing else set, a run has no sandbox and can run shell commands as the server's user. An access level changes that. Claude Code supports all three.
 
 | Level | What the run gets |
 | --- | --- |
@@ -88,7 +86,7 @@ With nothing else set, a run has no sandbox and can run shell commands as the se
 | `contained` | Claude Code's sandbox on the working directory. Shell commands write only there, a file tool's write outside it is refused, and the tools that move a run to another worktree are off. No settings file is loaded. A machine that cannot sandbox fails the run. |
 | `full` | No sandbox. |
 
-A workspace host sets the level for its checkouts: add `access: "contained"` to `localWorkspaceHost` above. `claudeCodeHarness({ access })` narrows every run of that value and never widens what the host set. A level wins over `sandbox`, `settingSources`, `allowedTools` and `permissionMode` where it sets them.
+A workspace host sets the level for its checkouts: add `access: "contained"` to `localRepoWorkspaceHost` above. `claudeCodeHarness({ access })` narrows every run of that value and never widens what the host set. A level wins over `sandbox`, `settingSources`, `allowedTools` and `permissionMode` where it sets them.
 
 `contained` limits where a run writes. It is not a secrets boundary: what the run can read is up to Claude Code.
 
@@ -104,7 +102,7 @@ A run needs an `ANTHROPIC_API_KEY`, a `CLAUDE_CODE_OAUTH_TOKEN`, or a sign-in ma
 
 Any other value throws. The setting applies to runs, the readiness check and the model list alike. To change what an unset variable means, pass `defaultAuth`, as in `claudeCodeHarness({ defaultAuth: "prefer-login" })`.
 
-As a harness, the check is already done. Before each task, a harness that is not ready fails the task at once, with the reason and what to run, such as "Sign in with `claude`, or set ANTHROPIC_API_KEY". A ready row in the harness kit's [`readiness` view](../../reference/kits.md#readiness) carries `credential`, `"api-key"` or `"login"`.
+As a harness, the check is already done. Before each coding task the harness kit's readiness check runs, and if Claude Code is not ready the task fails at once, with the reason and what to run, such as "Sign in with `claude`, or set ANTHROPIC_API_KEY". A ready row in the harness kit's [`readiness` view](../../reference/kits.md#readiness) carries `credential`, `"api-key"` or `"login"`.
 
 As a step, ask Claude Code itself with `probeClaudeCodeAccount`:
 
@@ -139,7 +137,7 @@ export const tidyImports = claudeCodeAgent({
 
 Left out, `settingSources` loads every settings file Claude Code finds, the server user's included. Hooks are off either way; a repository's hooks run only with `settings: { disableAllHooks: false }`. `access` is called once per run.
 
-The run starts with the `CLAUDE_CODE_PASS` variables and no other server variable. That list covers `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`. An app that signs in another way passes its own list:
+With no `env` set, the block starts the run with the `CLAUDE_CODE_PASS` variables and no other server variable. That list covers `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`. An app that signs in another way passes its own list:
 
 ```ts title="src/lib/claude-code-env.ts"
 import { CLAUDE_CODE_PASS } from "@flow-state-dev/claude-code";
@@ -197,7 +195,7 @@ File operations and pull requests are not items. A harness run records the files
 
 ## Approving tools
 
-A harness run asks nothing unless you turn approvals on. To have Claude Code ask before a call, build the worker yourself with `harnessManager({ approveTools: true })` from `@flow-state-dev/harness-manager`, in place of the one the `harnesses` kit sets up. A call to a tool the harness does not pre-allow then shows as an approval, such as "Allow WebFetch?", in the user's Inbox, the list of things waiting on a user. Approvals need durable execution. [Harness runs](../../reference/harness-runs.md) covers `onToolApproval` and what each answer does to the turn.
+A harness run never stops to ask a user unless approvals are on. Turn them on with `harnesses({ workspace, approveTools: true })`. A call to a tool the harness does not pre-allow then shows as an approval, such as "Allow WebFetch?", in the user's Inbox, the list of things waiting on a user. Approvals need durable execution. [Harness runs](../../reference/harness-runs.md) covers `onToolApproval` and what each answer does to the turn.
 
 ## Next
 

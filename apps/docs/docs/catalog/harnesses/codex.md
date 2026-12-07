@@ -8,7 +8,7 @@ description: Run OpenAI's Codex agent as a coding harness for a worker, or as on
 
 `@flow-state-dev/codex` runs OpenAI's Codex agent as a block. Codex already has its own loop and its own tools, so the framework does not drive it step by step. The block starts Codex in a directory you choose, sends one prompt, mirrors what the run says and does into the item stream, and returns a result, called a handle.
 
-The handle has the same shape for Claude Code and Cursor, the other coding agents Flow State runs. Code that reads it does not change when the agent does. How a harness fits into a coding task is on [Coding harnesses](../../concepts/coding-harnesses.md).
+The handle has the same shape for Claude Code and Cursor, the other coding agents Flow State runs. How a harness fits into a coding task is on [Coding harnesses](../../concepts/coding-harnesses.md).
 
 ## What you get
 
@@ -34,17 +34,10 @@ The SDK brings the `codex` program, and the block refuses any other SDK version.
 import { codexHarness } from "@flow-state-dev/codex";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
-import { localWorkspaceHost } from "@flow-state-dev/workspace";
+import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
-const repo = "/work/acme-shop";
-
-const workspace = localWorkspaceHost({
-  root: "./runs",
-  remotes: { allow: [] },
-  localRepositories: [repo],
-  source: () => ({ kind: "repo", repo }),
-});
+const workspace = localRepoWorkspaceHost({ root: "./runs", repo: "/work/acme-shop" });
 
 export default createFlowState({
   kits: [
@@ -67,7 +60,7 @@ harness: codex
 Do what the task describes. Keep the change small.
 ```
 
-The kit supplies the directory, the conversation to resume and the progress feed. A run starts with only the environment variables Codex needs, so a server secret not on that list is left out. `extraEnv` sets more on every run, such as the GitHub account from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`. The filter covers what the run starts with, not what it can read.
+The kit supplies the directory, the conversation to resume and the progress feed. A run starts with only the environment variables Codex needs, so a server secret not on that list is left out. `extraEnv` sets more on every run, such as the GitHub account from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`. That list limits what the run starts with, not what it can read.
 
 A run uses the model its task or session picked. With none picked, it uses the one you name, as in `codexHarness({ thread: { model: "gpt-6" } })`, or else Codex's default. `codexHarness({ recordPlan: true })` writes Codex's to-do list into the run's plan record, `observed-plan`, whenever Codex updates the list. Read it through the kit's `recordedWork` view, covered in [Harness runs](../../reference/harness-runs.md#what-a-run-records).
 
@@ -83,10 +76,10 @@ So a run can commit, fetch and push in its checkout. Some git commands fail, bec
 
 - `git stash`
 - deleting a branch
-- creating a branch outside the folder its own branch is in (`teammates/` for `teammates/abc123`)
+- creating a branch outside its own branch's prefix (`shop/` for `shop/fix-rounding`)
 - recording an upstream with `git push -u`. The push itself works.
 
-An access level, set by the workspace host with `localWorkspaceHost({ access })`, replaces the profile with that level's sandbox:
+An access level, set by the workspace host with `localRepoWorkspaceHost({ access })`, replaces the profile with that level's sandbox:
 
 | Level | What the run gets |
 | --- | --- |
@@ -100,7 +93,7 @@ An access level, set by the workspace host with `localWorkspaceHost({ access })`
 
 Codex signs in with a `CODEX_API_KEY`, a key saved with `codex login --with-api-key`, or a ChatGPT sign-in made with `codex login`.
 
-Before each coding task the kit checks that Codex can run. If it cannot, the task fails at once with the reason and the remedy (run `codex login`, or set `CODEX_API_KEY`), and it never falls back to another agent. An app on a machine that was never signed in starts anyway, and the `readiness` row reads not ready. A ready row in the harness kit's [`readiness` view](../../reference/kits.md#readiness) carries `credential`: `"api-key"` for either kind of key, `"login"` for a ChatGPT sign-in. `probeCodexAccount` reports the same field. The check looks for where a credential would come from, so a key Codex later rejects reads as ready.
+Before each coding task the harness kit's readiness check runs. If Codex cannot run, the task fails at once with the reason and the remedy (run `codex login`, or set `CODEX_API_KEY`), and it never falls back to another agent. An app on a machine that was never signed in starts anyway, and the `readiness` row reads not ready. A ready row in the harness kit's [`readiness` view](../../reference/kits.md#readiness) carries `credential`: `"api-key"` for either kind of key, `"login"` for a ChatGPT sign-in. `probeCodexAccount` reports the same field. The check looks for where a credential would come from, so a key Codex later rejects reads as ready.
 
 ## As a step
 
@@ -120,7 +113,7 @@ The input is the prompt, plus optional `attachments`; the directory, the convers
 
 A run Codex itself fails returns a handle with `status: "errored"` and Codex's message on `failureMessage`, and does not throw. A run stopped by a deadline throws and returns no handle. Token counts are on the handle's `usage`, with Codex's own counters on `codexUsage`.
 
-A `resolveCodexClient(ctx, config)` of your own must hand `config` on: return `createDefaultResolveCodexClient(options)(ctx, config)`. A harness run, or a run fed `contained`, on a client built without it is refused before it starts.
+If you write your own `resolveCodexClient(ctx, config)`, pass `config` through: it carries the Codex config the run's sandbox is built from. Return `createDefaultResolveCodexClient(options)(ctx, config)`. A harness run, or a run at `contained`, whose client dropped `config` is refused before it starts.
 
 To let a model call Codex as a tool, add `createCodexAgentCapability({ cwd })` to a generator's `uses`. It takes the same options.
 

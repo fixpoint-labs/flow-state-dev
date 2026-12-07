@@ -98,7 +98,7 @@ A coding task that committed waits for your review. Its popup reads *Ready for r
 
 If a landing fails, the card shows the error with **Retry**. Which choices a review offers is in [Harness runs](../../reference/harness-runs.md#what-the-review-offers).
 
-While a task waits on an open pull request, its popup says when GitHub was [last checked](../../reference/harness-runs.md#waiting-on-a-pull-request), such as *Checked 3 min ago · every 5 min*.
+While a task waits on an open pull request, its popup says when GitHub was [last checked](../../reference/harness-runs.md#following-a-runs-pull-requests), such as *Checked 3 min ago · every 5 min*.
 
 ## Give the agents a GitHub account
 

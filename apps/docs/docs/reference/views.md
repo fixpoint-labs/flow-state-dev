@@ -109,36 +109,36 @@ A view's block may be a sequencer. The reads its steps make count as the view's 
 
 ## Reading other sessions from a view
 
-A view's block reads other sessions of its caller through the same two calls a block in an action uses, [`ctx.resources.at({ session })`](./resources.md#reaching-another-session) and [`ctx.resources.acrossSessions()`](./resources.md#looking-across-sessions). `handoffNotes` is a session-scoped collection, `handoffs/*`, with a `worker` and a `summary` on each entry, declared in `src/flows/team/resources/handoff-notes.ts`.
+A view's block reads other sessions of its caller through the same two calls a block in an action uses, [`ctx.resources.at({ session })`](./resources.md#reaching-another-session) and [`ctx.resources.acrossSessions()`](./resources.md#looking-across-sessions). `conversationNotes` is a session-scoped collection, `notes/*`, with a `worker` and a `summary` on each entry, declared in `src/flows/team/resources/conversation-notes.ts`.
 
-```ts title="src/flows/team/blocks/handoffs-block.ts"
+```ts title="src/flows/team/blocks/notes-block.ts"
 import { handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { handoffNotes } from "../resources/handoff-notes";
+import { conversationNotes } from "../resources/conversation-notes";
 
-export const handoffsBlock = handler({
-  name: "handoffs",
+export const notesBlock = handler({
+  name: "conversation-notes",
   inputSchema: z.object({ session: z.string().optional() }),
   outputSchema: z.array(z.object({ id: z.string(), worker: z.string(), summary: z.string() })),
-  resources: { handoffs: handoffNotes },
+  resources: { notes: conversationNotes },
   execute: async (input, ctx) => {
     if (input.session !== undefined) {
-      const notes = await ctx.resources.at({ session: input.session }).handoffs.list();
-      return notes.map((note) => ({ id: `${input.session}/${note.path}`, ...note.state }));
+      const entries = await ctx.resources.at({ session: input.session }).notes.list();
+      return entries.map((note) => ({ id: `${input.session}/${note.path}`, ...note.state }));
     }
-    const page = await ctx.resources.acrossSessions().handoffs.list();
+    const page = await ctx.resources.acrossSessions().notes.list();
     return page.entries.map((entry) => ({ id: `${entry.session}/${entry.key}`, ...entry.value }));
   },
 });
 ```
 
-A user view over this block, `defineView({ scope: "user", key: (row) => row.id, block: handoffsBlock })`, lists one conversation's hand-off notes when given a session and the first page of every conversation's when not.
+A user view over this block, `defineView({ scope: "user", key: (row) => row.id, block: notesBlock })`, lists one conversation's notes when given a session and the first page of every conversation's when not.
 
 | In a view | Result |
 | --- | --- |
 | `at({ session })`, in a session, user or org view | Reads only. On a collection: `list`, `get`, `getOptional`, `count` and `findBy`. On a single resource: `readState`, `readContent` and `readContentRaw`. |
 | A write through `at` | Refused with `read_only`, `409` over the route, as every write in a view is. The session is unchanged. |
-| Which sessions | The ones an action run by the same caller would reach. A user or org view has no session of its own, so its caller alone decides. |
+| Which sessions | The ones an action run by the same caller would reach. A user or org view has no session of its own, so the sessions it reaches depend only on who calls it. |
 | A session the caller cannot reach, or an id no session has | The read rejects with `SessionNotFoundError`, and the answer's `topics` never name that session. |
 | `acrossSessions().<name>.list()`, in a user view | The caller's entries from every session they own. Sessions they cannot reach are left out. |
 | An `after` the read did not hand back | `400` with `error: "invalid_cursor"`. Call again without `after`. |

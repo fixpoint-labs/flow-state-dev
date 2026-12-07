@@ -147,19 +147,6 @@ export const workspace = localRepoWorkspaceHost({
 - `fsdev worktrees <root> --serve` starts one from a terminal ([CLI](./cli.md#fsdev-worktrees)).
 - A harness session (`harnessSessionFlow`) whose workspace offers `processes` names the ones running where it works in each turn's brief, with their port.
 
-### Other workspace exports
-
-These are in `@flow-state-dev/workspace` for an app that builds its own host or runner. Signatures are on the [workspace API reference](/docs/reference/api/workspace).
-
-| Export | What it is for |
-| --- | --- |
-| `acquireLock`, `tryAcquireLock`, `refreshLock(lease)`, `releaseLock` | A lock file. `AcquireOptions.onHeld(holder)` is called once with the `LockHolder` when the lock is found held by a live holder. A lock whose holder's process has exited on the same machine is taken at once. |
-| `checkoutGitDirs({ repository, checkout, branch })` | The git directories outside a worktree that git writes when a run commits, fetches or pushes there. The manager feeds them to a harness as `gitDirs`. |
-| `privateTempRoot(name, purpose)` | `<tmpdir>/<name>-<uid>`, made if missing and checked private to this OS user. |
-| `scopeFolder(root, scope, principal)`, `workspacesRoot(root)` | The folder a scope's files go in, `root/.fsdev/workspaces/<scope>/...`, and the folder they all sit under. |
-| `projectionSession({ place, mounts })` | A projection kept across calls. `ProjectedEntryState` is one entry's state. |
-| `runBytes`, `stopProcessGroups` | Run a command for its raw output, and stop process groups with SIGTERM then SIGKILL. |
-
 ## Access
 
 A place can set how far a run in it reaches. `HarnessAccess` is one of three levels:
@@ -170,7 +157,7 @@ A place can set how far a run in it reaches. `HarnessAccess` is one of three lev
 | `contained` | Read and write inside the place, through the file tool and the shell alike, and write nothing outside it. |
 | `full` | Reach wherever the harness's process can. |
 
-With no level set, the harness is fed none and keeps its own options.
+With no level set, the manager passes the harness no level and the harness keeps its own options.
 
 **Where a level is set**
 
@@ -181,20 +168,20 @@ With no level set, the harness is fed none and keeps its own options.
 | `WorkspacePlace.access` | The level the provision recorded, `null` for none. |
 | A harness value's `access` (`codexHarness({ access })`) | Narrows every run of that value. It never widens a place. |
 
-Each turn, the manager feeds the harness the narrowest of the place's level, the harness value's own level and the turn's ask. `narrowestAccess(place, ...asks)` from `@flow-state-dev/core/harness` is that rule: `read-only` is below `contained`, which is below `full`, an ask only narrows, and with nothing set it answers `undefined`. The turn's ask is `read-only` for a [message on a task whose pull requests have settled](#talking-to-a-run), and nothing otherwise.
+Each turn, the manager passes the harness the narrowest of three levels: the place's, the harness value's own, and the level this turn asks for. `narrowestAccess(place, ...levels)` from `@flow-state-dev/core/harness` is that rule: `read-only` is below `contained`, which is below `full`, a level after the place's only narrows, and with nothing set it answers `undefined`. A turn asks for `read-only` when it answers a [message on a task whose pull requests have settled](#a-message-while-the-task-waits-on-its-pull-requests), and for nothing otherwise.
 
 **What each harness does at each level.** A harness block lists the levels it holds in `enforcesAccess`.
 
 | | Claude Code | Codex | Cursor |
 | --- | --- | --- | --- |
-| `read-only` | Only `Read`, `Grep` and `Glob`, in permission mode `dontAsk`. No MCP servers, no settings from the checkout (so no checkout `CLAUDE.md`), every hook off. | Codex's read-only sandbox. It never asks, and has no network. | Reading tools only: `read`, `grep`, `glob`, `ls`, `semSearch`, `readLints`, `readTodos`. No MCP server, custom tool or subagent, no settings from the checkout. |
-| `contained` | Its sandbox on the working directory, required: the run fails when the sandbox is unavailable. No settings from the checkout, no worktree tools (`EnterWorktree`, `ExitWorktree`), and a file tool's write outside the directory is refused. | A permission profile built for the run. It writes its checkout and the git directories it is fed, not `/tmp` or `$TMPDIR`. Network only to `github.com`, `*.github.com` and the `GH_HOST` host, or none when the host turned network off. It never asks. | Not held. The run does not start. |
+| `read-only` | Only `Read`, `Grep` and `Glob`, in a permission mode that never asks. No MCP servers, no settings from the checkout (so no checkout `CLAUDE.md`), every hook off. | Codex's read-only sandbox. It never asks, and has no network. | Reading tools only: `read`, `grep`, `glob`, `ls`, `semSearch`, `readLints`, `readTodos`. No MCP server, custom tool or subagent, no settings from the checkout. |
+| `contained` | Its sandbox on the working directory, required: the run fails when the sandbox is unavailable. No settings from the checkout, no worktree tools (`EnterWorktree`, `ExitWorktree`), and a file tool's write outside the directory is refused. | A permission profile built for the run. It writes its checkout and the git directories the manager passes it, not `/tmp` or `$TMPDIR`. Network only to `github.com`, `*.github.com` and the `GH_HOST` host, or none when the host turned network off. It never asks. | Not held. The run does not start. |
 | `full` | No sandbox. | `danger-full-access`. It never asks. | Its sandbox off. |
 
 - **A level the harness does not hold.** The manager runs no harness. The run is refused with a note naming the level and the harness: `This task's place runs its coding harness contained, and Cursor can't hold a contained run with its own limits, so it didn't run.` The task ends as [a refused run](#workspace-options) does.
 - **The host commits a `contained` turn.** Git's directory is outside the place, so the run cannot commit. Its brief opens by saying so and that the host commits when the turn ends. `commitTurn(place, { message })` from `@flow-state-dev/workspace` makes that commit and answers `{ commit }`, `null` when nothing changed.
 - **`contained` is not a secrets boundary.** The run reads whatever its OS user can read. Beyond Codex's GitHub-only rule, it keeps its vendor's network default.
-- **Git directories.** The manager feeds a harness the git directories its branch needs as `gitDirs` on `HarnessFeeds`, from `checkoutGitDirs`. A harness session gets them when its `HarnessSessionWorkspace` has the optional `gitDirs(place)`.
+- **Git directories.** The manager passes a harness the git directories its branch needs as `gitDirs`, from `checkoutGitDirs`. A harness session gets them when its `HarnessSessionWorkspace` has the optional `gitDirs(place)`.
 
 `commitTurn` makes one commit of every change in the checkout:
 
@@ -236,7 +223,7 @@ Codex has no remover. A worktree removed with plain `git worktree remove` keeps 
 
 | Condition | Detail |
 | --- | --- |
-| The branch has a commit of its own | Past where it was cut. No cut point to read is unproven. |
+| The branch has a commit of its own | It has commits past the point it was cut from. If that point cannot be read, the worktree is kept. |
 | The merge is seen | A merge commit on the default branch brought the tip in, or a pull request on the branch merged into the default branch with nothing past its head. |
 | Nothing is open | No pull request on the branch is open. |
 | `host.remove` allows it | No uncommitted changes, and not in use. |
@@ -248,11 +235,23 @@ A fast-forward merge leaves no merge commit, so it is never proof by git alone. 
 - **An interrupted checkout** is rebuilt only when the tree shows files missing and nothing else changed. Any other change is refused and kept.
 - **The checkout is not a fence unless the place sets a level.** The framework prepares the checkout and hands its path to the agent as `cwd`. With no [access level](#access), each harness's own options decide what the agent can reach. The run deadline bounds the harness step, not what the run started, and a command the agent's process started can outlive the kill.
 
+## Readiness
+
+A harness is ready when its agent can run on this machine: its SDK is installed at a supported version and a credential source exists.
+
+- One row per filled harness, kept in the process's memory and never stored. The first read runs every check, later reads return the kept rows, `refresh: true` checks every harness again and `refresh: "<id>"` one. Nothing polls.
+- A row has `harness`, `label`, `ready`, `reason` (`null` when ready), `remedy` (`null` when ready or when the check named nothing), `unanswered` (the check got no answer) and `checkedAt` (epoch ms).
+- A check never throws. One that throws, rejects or passes its 30 s timeout is a not-ready row with a plain reason and `unanswered: true`.
+- **The `readiness` view** on the kit's `harnesses` flow is user-scoped and needs no session. Its input is `{ refresh?: boolean }`, and it makes no model call. Every user of the machine gets the same rows. With the kit's `exposeAccount: true`, a row also says who the harness is signed in as.
+- **Before each coding task** the `coder` flow asks about the worker's harness. A ready row answers with no check. A not-ready or missing row gets one fresh check, so a sign-in made since the last read counts. A harness that cannot run fails the task at once: `<Label> isn't set up on this machine: <reason>. <remedy>. Then start the task again.` A check that got no answer says `Couldn't tell whether <Label> is set up on this machine: <reason> Try starting the task again in a moment.` The task is never moved to another harness. The refused start is a failed attempt: a task with one attempt ends `errored`, and one with an attempt left is retried. [Attempts](#attempts) says which tasks get one.
+- **With `logReadiness`,** the start logs `Coding harnesses on this machine:` then one line per harness: `✓ <Label>`, `✗ <Label>: <reason>. <remedy>.`, or `? <Label>: <reason>.` for no answer. It is never awaited, so a missing sign-in never stops the app.
+- The readiness capability puts the same rows in a coordinator's context, with guidance to file coding work only on a ready harness, to say what to run for one that is not, and to start the task when the user says they have signed in.
+
 ## A run's states
 
 <Figure svg={States} caption="A run's states" description={"Three boxes across the top: queued, running and done. Running is joined to queued by claim and retry arrows and to done by a done arrow. Below running, a waiting box is highlighted as the state that waits on a user, with hold and answer arrows to and from running. A failed box sits under done and receives a fails arrow from running. A wide cancelled box along the bottom receives cancel arrows from queued, from running and from waiting. Four notes say that a failure with attempts left returns a run to queued, that an answer spends no attempt, that a run with a pull request stays running until the pull request settles, and that a harness that is not set up fails the start with no move to another harness."} />
 
-The figure draws what a user sees. The stored task status behind each name is on [Task board](./task-board.md#task-statuses), which also lists the allowed moves:
+The figure draws what a user sees, and leaves out `held`, a task filed and not released. The stored task status behind each name is on [Task board](./task-board.md#task-statuses), which also lists the allowed moves:
 
 | Shown as | Stored status | Meaning |
 | --- | --- | --- |
@@ -277,20 +276,20 @@ A wait is a hold on an `in_progress` task. What an open hold does to the task's 
 
 ### Attempts
 
-What `maxAttempts` changes, and what spends an attempt, is on [Task board](./task-board.md#what-does-maxattempts-change). A task filed through the kit gets two attempts unless it sets `maxAttempts`. A task whose result goes to the conversation, such as one a coordinator routes, gets one. An answered question, a steer and a review's change request each take another turn on the same attempt.
+What `maxAttempts` changes, and what spends an attempt, is on [Task board](./task-board.md#what-does-maxattempts-change). A task that sets no `maxAttempts` gets one attempt when its result goes to the conversation, as a task a coordinator files does, and two otherwise. An answered question, a steer and a review's change request each take another turn on the same attempt.
 
 - A harness that is not ready fails the start as a failed attempt (see [Readiness](#readiness)). A workspace that refuses is not an attempt: it ends the task for good, as under [Workspace options](#workspace-options).
-- The run record, one row per run in `runs/**`, has its own `outcome`: `running`, `succeeded` or `failed`. It stays `running` while the task waits on a question. A refused attempt, or one that stopped because another attempt holds its task, writes nothing. A run's place has a state of its own, only where the host holds a run's work: `provisioning`, `ready`, `refused`, `lost` or `restoring`.
+- The run record, one row per run in `runs/**`, has its own `outcome`: `running`, `succeeded` or `failed`. It stays `running` while the task waits on a question. A refused attempt, or one that stopped because another attempt holds its task, writes nothing. A run's place has a state of its own, only on a host with a `heldWork` store: `provisioning`, `ready`, `refused`, `lost` or `restoring`.
 
 ## What marks a run's task complete
 
-A step that fails fails the attempt, and the reason becomes the next attempt's brief. The steps run in this order. No judge reads a coding run: the checks, the review and the pull request are the verdict.
+A step that fails fails the attempt, and the reason becomes the next attempt's brief. The steps run in this order. A coding run passes on its checks, its review and its pull request.
 
 | Step | The run passes when | Otherwise |
 | --- | --- | --- |
-| 1. The harness step | The harness ended with `status: "completed"` within its stops. | A run the harness stops by itself (limit or error) comes back `errored` and a thrown error is an exception. Either way the attempt fails with `the run stopped without finishing: <outcome or "no result reported"> and the final message`. A silence stop (`idleTimeoutMs`) or the cap (`runTimeoutMs`) aborts the step. |
+| 1. The harness step | The harness ended with `status: "completed"` within its stops. | A run the harness stops by itself (limit or error) comes back `errored` and a thrown error is an exception. Either way the attempt fails with `the run stopped without finishing: <outcome>`, where a missing outcome reads `no result reported`, followed by ` — ` and the run's final message when it left one. A silence stop (`idleTimeoutMs`) or the cap (`runTimeoutMs`) aborts the step. |
 | 2. A question | The run wrote no question. | If the step succeeded and the run's question file exists and is not blank, the task is held on that question and the steps below do not run. A failed step with a question file is a failed attempt, never a held task. |
-| 3. The mode says done | The [handle's](#the-result-handle) `outcome` is `finished`. | Any other value fails the attempt with `<ended> and the code phase is still not done`, where `<ended>` is `the run stopped at its limit` (`stopped-at-limit`), `the run finished cleanly` (`finished`, when the mode says it is not done), or `the run terminated normally reporting <outcome>` (`failed`; a `null` outcome reads `no terminal result`). A `null` outcome is never read as finished. |
+| 3. The mode says done | The [handle's](#the-result-handle) `outcome` is `finished`. | Any other value fails the attempt. A `null` outcome is never read as finished. |
 | 4. Checks | Every `checks` command passes, run in the checkout. | A command with a non-zero exit, a timeout, a skip (time ran out) or one that could not run makes the attempt not done. The next brief names each red command, why, and the end of its output. Results are kept on the run record whatever the verdict. |
 | 5. Screenshots, when set | Always. | A failed capture gives the review a `problem` and never changes the verdict. See [Screenshots](#screenshots). |
 | 6. Files and held work are saved | They were saved. | The attempt fails, and the next attempt saves them again. |
@@ -299,12 +298,12 @@ A step that fails fails the attempt, and the reason becomes the next attempt's b
 
 Where the table is not enough:
 
-- **Steps 3 to 5 are one completion check.** It is bounded to a minute, plus the checks' time when `checks` is set, plus the screenshots' time when `screenshots` is set.
+- **Steps 3 to 5 are one completion check.** It is bounded to a minute, plus the checks' time when `checks` is set, plus the screenshots' time when `screenshots` is set. A run that fails it reads `<ended> and the code phase is still not done`, then the reason. `<ended>` is `the run finished cleanly` when the outcome was `finished` and a check was red, and `the run terminated normally reporting <outcome>` otherwise (`no terminal result` for `null`).
 - **Checks** run only when the run changed files: uncommitted files, or a checkout tree that differs from the commit its branch was cut at. Trees are compared, so a run that committed and moved its branch back counts as unchanged only when the trees match. A missing recorded base, or a git error, counts as changed. The brief names the same commands before the run. Checks are commands the checkout's own scripts run, so a green check does not prove the agent left those scripts alone.
 - **Review** is asked of a run that passed steps 1 to 6 with commits over its base. A verified zero commits skips it. If git could not count the commits, review is asked anyway and says so.
 - **Pull requests.** A run that opened a pull request settles on it: each is read from GitHub. With any open, the task holds on an external wait. With none open and at least one merged, it completes. With all closed unmerged, it is cancelled with `its pull request was closed without merging`. If a pull request cannot be read, the task holds with a status note. A message sent to the task wakes the wait to check. Only a pull request on `github.com` or the server's `GH_HOST` host is asked about; any other is unreadable.
 - **A task with no pull request** completes after the last step, and the run record's `outcome` becomes `succeeded`.
-- A run that spends its turns or budget is not done. Under Claude Code the SDK's turn and budget limits come back as `status: "errored"`, so the attempt fails at step 1 with `the run stopped without finishing: stopped-at-limit`. Codex and Cursor never produce `stopped-at-limit`.
+- **A run that spends its turns or budget** fails at step 1. Claude Code returns its turn and budget limits as `status: "errored"`, so the attempt fails with `the run stopped without finishing: stopped-at-limit`. Codex and Cursor never produce `stopped-at-limit`. Only a harness of your own that returns `completed` with that outcome reaches step 3 with it, and reads `the run stopped at its limit`.
 
 A completed task's output carries:
 
@@ -315,7 +314,7 @@ A completed task's output carries:
 | `branch`, `path` | The run's branch and checkout. `null` for a run with only kept files. |
 | `commits`, `commitsVerified`, `baseCommit` | The run's own commits over the commit its branch was cut at, and whether git could count them. |
 | `review` | `accepted`, `deadline` or `null`. |
-| `landed` | Where the work went, or `null`. One of `{ kind: "pull-request", url, number, branch, base, state? }`, `{ kind: "merge", branch, commit, checkout, from }` or `{ kind: "in-base", base, commit }`. `state` is `merged` or `closed` once the task settled on that pull request. `landedOf(value)` from `@flow-state-dev/harness-manager/browser` reads it, `undefined` when it names none. |
+| `landed` | Where the work went, or `null`. One of `{ kind: "pull-request", url, number, branch, base, existing?, state? }`, `{ kind: "merge", branch, commit, checkout, from }` or `{ kind: "in-base", base, commit }`. `existing` is `true` when the pull request was already open from the branch and was pushed to. `state` is `merged` or `closed` once the task settled on that pull request. `landedOf(value)` from `@flow-state-dev/harness-manager/browser` reads it, `undefined` when it names none. |
 | `pullRequests` | The pull requests the task waited on, each `{ url, number, title, state }` as last read, or `null`. |
 
 ### Screenshots
@@ -335,12 +334,38 @@ The images are kept in the files of the user the run belongs to, and the review'
 
 ### What the brief tells the run
 
-Every run's prompt carries the task title, goal and context; what the task's dependencies produced and what earlier tasks on the board found (each cut at 4,000 characters of JSON); the worker's instructions; conventions (by default, read the repository's `AGENTS.md` or `CLAUDE.md`); the task id, mode and attempt number; the directory and branch; answers to earlier questions; a request for a report; and why the last attempt stopped.
+Every run's prompt carries, in this order of concern:
+
+- the task's title, goal and context;
+- what the task's dependencies produced and what earlier tasks on the board found, each cut at 4,000 characters of JSON;
+- the worker's instructions;
+- conventions (by default, read the repository's `AGENTS.md` or `CLAUDE.md`);
+- the task id, mode and attempt number;
+- the directory and branch;
+- answers to earlier questions;
+- a request for a report;
+- why the last attempt stopped.
+
+Some runs get more:
 
 - The kit adds: "Work in this directory only. If the task asks a question, read what you need, answer it in full, and change nothing. If it asks for a change, commit what you change with git."
 - A `contained` run's brief opens by saying it can change files only inside its checkout, cannot commit, and that the host commits when the turn ends.
-- With a reply poster set, the brief names the run's [reply folder](#review-replies) and tells the run never to post on GitHub itself.
+- With a reply poster set, the brief names the run's [reply folder](#replies-to-pull-request-comments) and tells the run never to post on GitHub itself.
 - The report asks for three headings: `What changed`, `Checks` (each line led by `passed:`, `failed:`, `pre-existing:` or `not done:`) and `Worth knowing`.
+
+### The run report
+
+`runReport(answer)` reads the report at the end of a run's answer. `RunReport` is:
+
+| Field | Value |
+| --- | --- |
+| `lead` | The prose before the answer's first section, or `null`. |
+| `changed` | The `What changed` section, or `null`. |
+| `checks` | Each `Checks` line as `{ status, text }`. `status` is `passed`, `failed`, `pre-existing`, `not done`, or `null` when the line named none. |
+| `notes` | Each `Worth knowing` line. |
+| `extra` | Every other section, in order, as `RunReportSection[]`: `{ heading, text }`. |
+
+It answers `null` for an answer with none of the three headings. The report is the one at the end of the answer, so a heading named earlier in the message is not it. An answer is kept to 8,000 characters. A longer one keeps its report whole when it fits, with a line in `lead` saying the middle was left out.
 
 ## The question channel
 
@@ -356,15 +381,37 @@ Every run's prompt carries the task title, goal and context; what the task's dep
 | Cancel | Closes the question and starts no run. The commits and kept files stay. |
 | A deadline | Exists only if the host sets `userDeadlineMs`. At it the question closes with a "no answer came" message and the next run goes on in the same session. An approval reads as a no, and a review ends with `review: "deadline"`. |
 
-**Tool approval.** With `approveTools: true` (a kit option, and an option of `harnessManager` and `harnessSessionFlow`), a call the harness has not been told it may make stops the run before it runs. The Inbox shows an approval titled `Allow <tool>?` with `{ tool, touches, cwd, approveOptions }`. The answers are allow once, allow for this run (`{ label: "Allow for this run", data: { scope: "run" } }`, which covers the same tool on the same command or file for the attempt) and deny with an optional note. More than 25 approvals in one attempt fails the attempt. It needs durable execution. Only Claude Code asks per call, through its `onToolApproval` hook, which returns `{ decision: "allow", updatedInput? }`, `{ decision: "deny", message? }` or `{ decision: "held", message? }`; a call in `allowedTools` never reaches it, and a `read-only` run is offered no tool that would ask. Codex and Cursor take their sandbox and approval settings for the whole run and ignore the feed.
+### Tool approval
+
+With `approveTools: true` (a kit option, and an option of `harnessManager` and `harnessSessionFlow`), a tool call the harness was not told it may make stops the run before the call runs. The Inbox shows an approval titled `Allow <tool>?` with `{ tool, touches, cwd, approveOptions }`.
+
+| Answer | Effect |
+| --- | --- |
+| Allow once | That call runs. |
+| Allow for this run (`{ label: "Allow for this run", data: { scope: "run" } }`) | Covers the same tool on the same command or file for the attempt. |
+| Deny, with an optional note | The call does not run, and the run is told the note. |
+
+- Tool approval needs durable execution.
+- More than 25 approvals in one attempt fails the attempt.
+- Only Claude Code asks per call, through its `onToolApproval` hook. The hook returns `{ decision: "allow", updatedInput? }`, `{ decision: "deny", message? }` or `{ decision: "held", message? }`. A call in `allowedTools` never reaches it, and a `read-only` run is offered no tool that would ask.
+- Codex and Cursor take their sandbox and approval settings for the whole run and ignore the hook.
 
 ## Talking to a run
 
+Four words are used below, each for one thing:
+
+| Word | Meaning |
+| --- | --- |
+| Line | Text the run's own user types in the run's session. |
+| Message | Text sent to the task from anywhere else: the Inbox, `updateTask` with `message`, or another worker. |
+| Steer | A line or message that reaches a task that is open. It is kept on the task as the user's words and taken at the run's next step, in the same coding session, using no attempt. |
+| Talk | A line sent once the task and its follow-ups have finished. One harness run resumes the task's coding session and the reply stays in the session. The task, its output and its attempts do not change. |
+
 - **Who can send a line.** Only the run's own user. A line from anyone else, a colleague included, is refused before it is written, with a 404 `Unknown session`, as if the session did not exist. A colleague who files the same issue as a task of their own gets a separate run, with its own checkout and branch.
-- **A line in a task's session.** While the task is open, it is a steer: kept on the task as the user's message, taken at the run's next step, in the same coding session, using no attempt. A task takes at most 20 steers. Once the task and its follow-ups have finished, a line is talk: one harness run resumes the task's coding session and the reply stays in the session, and the task, its output and its attempts do not change.
+- **A task takes at most 20 steers.**
 - **Refusals** of a line: `not-started`, `cannot-continue` (finished, and its harness confirmed no session), `task-running` (a message, not a line, about an open task), `steer-limit`, `finished` and `not-supported`.
 - **A message from another worker.** A coding worker is refused with `task_sessions_only` when messaged by name. See [Worker messaging](./worker-messaging.md#when-a-message-is-refused).
-- **Stopping a running step for a steer** happens only when the harness's block declares `stopsOnAbort`. Claude Code's does. Codex's and Cursor's do not, so the step finishes first and the next step takes the message.
+- **Stopping a running step for a steer** happens only when the harness's block declares `stopsOnAbort`. Claude Code's does. Codex's and Cursor's do not, so the step finishes first and the next step takes the steer.
 - **A harness that takes a line mid-turn** offers `steer` through `onSteerable` once the prompt is sent and withdraws it (`null`) when the turn ends. Cursor does. Claude Code and Codex do not. `steer(text)` answers `"delivered"` or `"refused"`, and a refused line is sent as the next prompt.
 - **`harnessSteering()`**, from `@flow-state-dev/core/harness`, gives a flow that runs a harness turn without a board the same live steering. It is on the [core API reference](/docs/reference/api/core).
 
@@ -375,8 +422,8 @@ A message wakes the wait, and the manager reads the task's pull requests before 
 | What the wake found | What happens |
 | --- | --- |
 | A pull request is open, or one could not be read | The message goes to a run with the place's usual access. An open pull request's brief tells the run to act and push to its branch. |
-| All merged or closed, and a user sent words (a line in the session, or a steer) | A `read-only` run on the same coding session answers. Its brief says what became of each pull request and that more changes need a new task. Then the task settles. |
-| All merged or closed, and the wake carries only the pull request's own news (its merge or close, a deadline) | The task settles with no run. |
+| All merged or closed, and a user sent words (a line or a message) | A `read-only` run on the same coding session answers. Its brief says what became of each pull request and that more changes need a new task. Then the task settles. |
+| All merged or closed, and the wake carries no user's words, only the pull request's own news (its merge or close, a deadline) | The task settles with no run. |
 | All merged or closed, a user sent words, and the harness does not hold `read-only` | No run. The task settles with a note saying the harness cannot answer once its work is done. |
 
 A task's first turn always runs with the place's usual access.
@@ -396,21 +443,6 @@ A running task's `statusNote` is one sentence, at most 280 characters. Notes fro
 | `Thinking…` | Reasoning. |
 | A message's first non-empty line | An assistant message. |
 | `Checking the work…` | The completion check is running. |
-
-### Review replies
-
-A run answers review comments on its pull request through the host, never by posting on GitHub itself. It needs a poster: `harnessManager({ replies })`, or the kit's `replies` option. Workforce's `operatorGitHub(...)` returns one as `reviewReplies`.
-
-| | Behavior |
-| --- | --- |
-| The folder | The brief names `<checkout>/.fsdev/replies/<attempt>-<run>/`. A prompt builder reads it as `replyFolder` on its run context. |
-| A draft | One `.md` file per reply: the link to the comment it answers on line one, the reply after. `ReplyDraft` is `{ file, link, body }`. |
-| At turn end | The manager reads the drafts, removes them, and hands them to the poster with the task's pull requests: those its landings touched and the one open from the run's branch, on `github.com` only. |
-| The outcome | Each draft ends as a line in the run's session: `Replied to <link>: <reply link>`, or `Reply to <link> was not posted: <reason>.` |
-| Refused unread | A draft that is a link, is not a regular file, resolves outside the checkout, or is over 32 KB. At most 50 drafts are read per run. |
-| A `read-only` turn | Posts nothing. A turn that only answers on a merged or closed pull request cannot change GitHub. |
-
-`ReviewReplyPoster` is `{ post(ctx, drafts, scope), resources? }`. `post` answers one `{ file, link, posted?, refused? }` per draft. A poster that fails never fails the run.
 
 ## Review
 
@@ -483,7 +515,7 @@ An accept of work that reached its base since the review was asked lands nothing
 `pull-request` pushes the run's branch and opens a pull request, recorded in `observed-pull-requests`. `merge` merges the run's branch into the base branch where you have it checked out. The host's `land(target, request)` does both, only for a run in a listed repository. The run's branch and checkout are kept whatever fails.
 
 - **A failed landing** asks the review again with the error in `landFailed` and the tries in `landAttempts`. While tries are left and a run could fix the cause, the coding session takes a step to fix it first.
-- **A run that switched branches.** A run that switched its checkout to a branch of its own and committed there has the run's branch fast-forwarded to that commit, and that lands, when every commit it adds was made in that checkout. `LandTarget.ownPullRequests` names the pull requests known to be the run's own.
+- **A run that switched branches.** If a run switched its checkout to another branch and committed there, the landing fast-forwards the run's branch to that commit first. It does so only when every added commit was made in that checkout. `LandTarget.ownPullRequests` names the pull requests known to be the run's own.
 - **`pullRequestsAs: { token }`** on the host makes the push go over https with that token as GitHub's only credential, whatever the pinned remote's scheme, and hands `gh` the token. It works for `github.com` only. A merge never uses it.
 - **`existingPullRequest(target)`** answers an `ExistingPullRequest`: `{ url, number, branch, tip?, unreachable? }`, where `tip` is a `PullRequestTip` (`pushed`, `ahead` or `diverged`). `readPullRequest` answers a `PullRequestRead` that names `base` and `mergedAt`.
 - **`pullRequestRepository({ cwd, baseRef, remote? })`** answers the GitHub repository a pull request from the checkout would be in, from the pinned remote and never from the checkout's own config. `baseTip(target)` answers the commit the base branch is at, freshly fetched.
@@ -516,20 +548,6 @@ From `@flow-state-dev/harness-manager/browser`:
 | `readReviewStops(client, runSessionId)` | Every review stop of a session, oldest first, in one read with no stream. |
 
 A `ReviewStop` is `{ item, holdId, requestId, review }`: the suspension item, the board's hold id for that round, the request the run stopped in, and its `reviewDetail`.
-
-### The run report
-
-`runReport(answer)` reads the report at the end of a run's answer. `RunReport` is:
-
-| Field | Value |
-| --- | --- |
-| `lead` | The prose before the answer's first section, or `null`. |
-| `changed` | The `What changed` section, or `null`. |
-| `checks` | Each `Checks` line as `{ status, text }`. `status` is `passed`, `failed`, `pre-existing`, `not done`, or `null` when the line named none. |
-| `notes` | Each `Worth knowing` line. |
-| `extra` | Every other section, in order, as `RunReportSection[]`: `{ heading, text }`. |
-
-It answers `null` for an answer with none of the three headings. The report is the one at the end of the answer, so a heading named earlier in the message is not it. An answer is kept to 8,000 characters. A longer one keeps its report whole when it fits, with a line in `lead` saying the middle was left out.
 
 ## A run's changes
 
@@ -591,26 +609,6 @@ The readers behind the view are in `@flow-state-dev/workspace`:
 | `report` | `detail`'s answer read as [the run report](#the-run-report). Always present, `null` without an answer or its headings. |
 | `requests` | Only on the task `taskId` names: the requests its runs ran under, every attempt's. `null` on every other row. A follow-up runs in the same session as the task it follows, so filter a run session's items by these to show one task's work. |
 
-## Waiting on a pull request
-
-With `onPullRequestRecorded`, each pull request a run records is handed to a follower, so the run's session hears its reviews, comments and CI. With none, nothing follows a pull request a run opens.
-
-- A failed CI check on the followed pull request reaches the run whoever ran it, as the check's name, conclusion, head commit and link. A passing one does not.
-- The workforce `routines` view's event rows carry `follow: { taskId?, poll? }`. `poll` is `{ everyMinutes, checkedAt, since? }`, `null` when the app polls and this follow's poll has stopped, and absent when the app does not poll. `checkedAt` is when GitHub last answered the poll. A webhook delivery is not a check.
-- `followsOfTask(routines, taskId)` and `pullRequestCheck(follows, now)` from `@flow-state-dev/workforce/browser` turn those rows into one line, `{ status, text }`. `PullRequestCheckLine` from `@flow-state-dev/workforce/react` draws it from `follows` and keeps its age current.
-
-| `status` | `text` |
-| --- | --- |
-| `checked` | `Checked 3 min ago · every 5 min` |
-| `late` | The same with ` · late`: no answer for more than two intervals. |
-| `pending` | `Not checked yet · every 5 min` |
-| `stopped` | `Not being checked: its scheduled check stopped` |
-| `unscheduled` | `Not checked on a schedule` |
-| `paused` | `Not checked automatically: paused. Send a message to check now` |
-| `unfollowed` | `Not checked automatically: send a message to check now` |
-
-With several follows, the line is the one that most needs a look, `stopped` first.
-
 ## What a run records
 
 A run's harness or the manager writes each of these. A user reads them and a client writes none. The `coder` flow's `recordedWork` view, with input `{ requestId }`, answers `plan` (at most 200 steps, with `truncated`; `null` while none) and `pullRequests` (that run's, oldest first, at most 200, with `truncated`). `readRecordedWork` from `@flow-state-dev/harness-manager/browser` reads the same rows for a page, plus the files.
@@ -649,24 +647,47 @@ The key comes from host, owner, repository and number, so a pull request seen tw
 - **The pull-request wait** reads each task pull request from GitHub and writes the state it read back to the record with `source: "branch"`.
 - **`recordBranchPullRequests(ctx, options)`** from `@flow-state-dev/workspace` writes the pull requests whose head is the run's branch, with `source: "branch"`. The manager runs it before its verdict and when a run fails. With `repository` (`host/owner/name`), `gh` runs outside the checkout with that repository named, so the checkout's own remotes never pick it; the manager passes the host's `pullRequestRepository`. It never throws: when it cannot reach GitHub it records nothing. Its options and answers are on the [workspace API reference](/docs/reference/api/workspace). Only GitHub is supported.
 
+### Following a run's pull requests
+
+A *follower* is a function called with each pull request a run records. It subscribes the run's session to that pull request, so the session hears its reviews, comments and CI. The kit's `onPullRequestRecorded` option builds one, `(installation) => followPullRequest({ providers, installation })` with workforce's `followPullRequest`. With the option unset, nothing follows a pull request a run opens. The wait itself, and what ends it, is under [What marks a run's task complete](#what-marks-a-runs-task-complete).
+
+- A failed CI check on the followed pull request reaches the run whoever ran it, as the check's name, conclusion, head commit and link. A passing one does not.
+- The workforce `routines` view's event rows carry `follow: { taskId?, poll? }`. `poll` is `{ everyMinutes, checkedAt, since? }`, `null` when the app polls and this follow's poll has stopped, and absent when the app does not poll. `checkedAt` is when GitHub last answered the poll. A webhook delivery is not a check.
+- `followsOfTask(routines, taskId)` and `pullRequestCheck(follows, now)` from `@flow-state-dev/workforce/browser` turn those rows into one line, `{ status, text }`. `PullRequestCheckLine` from `@flow-state-dev/workforce/react` draws that line from `follows` and keeps the age in its text current.
+
+| `status` | `text` |
+| --- | --- |
+| `checked` | `Checked 3 min ago · every 5 min` |
+| `late` | The same with ` · late`: no answer for more than two intervals. |
+| `pending` | `Not checked yet · every 5 min` |
+| `stopped` | `Not being checked: its scheduled check stopped` |
+| `unscheduled` | `Not checked on a schedule` |
+| `paused` | `Not checked automatically: paused. Send a message to check now` |
+| `unfollowed` | `Not checked automatically: send a message to check now` |
+
+With several follows, the line is the one that most needs a look, `stopped` first.
+
+### Replies to pull request comments
+
+A run answers review comments on its pull request through the host, never by posting on GitHub itself. It needs a poster: `harnessManager({ replies })`, or the kit's `replies` option. Workforce's `operatorGitHub(...)` returns one as `reviewReplies`.
+
+| | Behavior |
+| --- | --- |
+| The folder | The brief names `<checkout>/.fsdev/replies/<attempt>-<run>/`. A prompt builder reads it as `replyFolder` on its run context. |
+| A draft | One `.md` file per reply: the link to the comment it answers on line one, the reply after. `ReplyDraft` is `{ file, link, body }`. |
+| At turn end | The manager reads the drafts, removes them, and hands them to the poster with the task's pull requests: those its landings touched and the one open from the run's branch, on `github.com` only. |
+| The outcome | Each draft ends as a line in the run's session: `Replied to <link>: <reply link>`, or `Reply to <link> was not posted: <reason>.` |
+| Refused unread | A draft that is a link, is not a regular file, resolves outside the checkout, or is over 32 KB. At most 50 drafts are read per run. |
+| A `read-only` turn | Posts nothing. A turn that only answers on a merged or closed pull request cannot change GitHub. |
+
+`ReviewReplyPoster` is `{ post(ctx, drafts, scope), resources? }`. `post` answers one `{ file, link, posted?, refused? }` per draft. A poster that fails never fails the run.
+
 ### Usage and cost
 
-- The handle's `usage` is `{ inputTokens, outputTokens }` or `null`, and `cost` is `{ usd, basis: "reported" | "estimated" }` or `null`. Values are never invented. Claude Code reports a cost. Codex and Cursor estimate one from the model price table, `null` when no model was named or the table has no row.
+- The handle's `usage` is `{ inputTokens, outputTokens }` or `null`, and `cost` is `{ usd, basis: "reported" | "estimated" }` or `null`. Values are never invented. Claude Code reports a cost. Codex and Cursor estimate one from the model price table, `null` when no model was named or the table has no row. Cursor's own model ids are mostly not in the table, so its cost is usually `null`.
 - The run record keeps the last attempt's `usage` and `costUsd` and clears them when the next attempt opens. They are for display; they do not affect whether a run passes or retries.
 - **Subscription windows** (how much of a plan is used) are in `harness-usage/**`: one record per user and harness, user scope, no history. `status` is `windows`, `api-key`, `signed-out` or `unavailable`, with `plan` and `windows` (each with `origin` `read` or `run`). Clients read the rows through the usage view. Clients never see the account or the timestamps of the server's own checks.
 - The kit serves no usage view. `harnessUsageFlow` is on the [harness-manager API reference](/docs/reference/api/harness-manager).
-
-## Readiness
-
-A harness is ready when its agent can run on this machine: its SDK is installed at a supported version and a credential source exists.
-
-- One row per filled harness, kept in the process's memory and never stored. The first read runs every check, later reads return the kept rows, `refresh: true` checks every harness again and `refresh: "<id>"` one. Nothing polls.
-- A row has `harness`, `label`, `ready`, `reason` (`null` when ready), `remedy` (`null` when ready or when the check named nothing), `unanswered` (the check got no answer) and `checkedAt` (epoch ms).
-- A check never throws. One that throws, rejects or passes its 30 s timeout is a not-ready row with a plain reason and `unanswered: true`.
-- **The `readiness` view** on the kit's `harnesses` flow is user-scoped and needs no session. Its input is `{ refresh?: boolean }`, and it makes no model call. Every user of the machine gets the same rows. With the kit's `exposeAccount: true`, a row also says who the harness is signed in as.
-- **Before each coding task** the `coder` flow asks about the worker's harness. A ready row answers with no check. A not-ready or missing row gets one fresh check, so a sign-in made since the last read counts. A harness that cannot run fails the task at once: `<Label> isn't set up on this machine: <reason>. <remedy>. Then start the task again.` A check that got no answer says `Couldn't tell whether <Label> is set up on this machine: <reason> Try starting the task again in a moment.` The task is never moved to another harness. The start is a failed attempt, so with no `maxAttempts` the task ends `errored`.
-- **With `logReadiness`,** the start logs `Coding harnesses on this machine:` then one line per harness: `✓ <Label>`, `✗ <Label>: <reason>. <remedy>.`, or `? <Label>: <reason>.` for no answer. It is never awaited, so a missing sign-in never stops the app.
-- The readiness capability puts the same rows in a coordinator's context, with guidance to file coding work only on a ready harness, to say what to run for one that is not, and to start the task when the user says they have signed in.
 
 ## The result handle
 
@@ -693,20 +714,20 @@ Beside the shared fields, Claude Code returns `resultSubtype` (`success`, `error
 | --- | --- |
 | Claude Code | `ClaudeCodeAgentRunError` (the SDK threw mid-stream), `ClaudeCodeSdkNotInstalledError`, `ClaudeCodeAgentAbortedError` (carries `sessionId`) |
 | Codex | `CodexAgentRunError`, `CodexAgentConfigError`, `CodexSdkNotInstalledError`, `CodexAgentAbortedError` |
-| Cursor | `CursorAgentRunError` (also a run fed `contained`), `CursorAgentConfigError`, `CursorSdkNotInstalledError`, `CursorAgentAbortedError` (carries the agent id on `sessionId`) |
+| Cursor | `CursorAgentRunError` (also a run passed `contained`), `CursorAgentConfigError`, `CursorSdkNotInstalledError`, `CursorAgentAbortedError` (carries the agent id on `sessionId`) |
 
 - **`harnessFailureKind(error)`**, from `@flow-state-dev/core/harness`, reads through wrapped errors. It returns `"unknown-conversation"` when the agent does not know the conversation `resume` named, else `null`. The run throws and the stored id is untouched.
 - **SDK versions.** The three blocks refuse to build against an installed SDK outside the tested range, with one error, `HarnessSdkVersionMismatchError` (code `HARNESS_SDK_VERSION_MISMATCH`). Its message names the SDK, the harness, the installed version (or that it cannot be read) and the range, and gives the install command. An absent SDK is not refused at build: the first run throws the agent's `...SdkNotInstalledError`.
 - **A harness value** is the entry an app puts in the keyed `harnesses` slot. Its fields and what the slot refuses are on [Kits and slots](./kits.md#the-harness-value).
 
-**Feeds** the manager hands a harness value's `agent` (`HarnessFeeds`):
+**What the manager passes** a harness value's `agent` function, typed `HarnessFeeds`:
 
-| Feed | What it carries |
+| Field | What it carries |
 | --- | --- |
 | `cwd`, `worktree` | Where the run works, and its real path for a sandbox that names it. |
 | `resume`, `onSession` | The conversation to continue, and the hook that confirms the run's own. |
 | `model` | The model this run uses, or `undefined` for the harness's own options. |
-| `access` | The [level](#access) this run is fed, or `undefined`. Read once per run, a resumed one included. |
+| `access` | The [level](#access) passed to this run, or `undefined`. Read once per run, a resumed one included. |
 | `gitDirs` | The git directories outside the working directory that git writes there. |
 | `onUsage`, `onActivity`, `onSteerable`, `onToolApproval` | Usage reports, each message and tool call, the mid-turn steer, and per-call approval (only with `approveTools`). |
 | `onEvent` | Marks each event so a working run is not stopped for silence. A harness not handed it is stopped at the idle window however busy it is, and the manager warns once. |
@@ -719,14 +740,14 @@ Beside the shared fields, Claude Code returns `resultSubtype` (`success`, `error
 | Harness ids | `claude-code`, and `claude-code-plan` from `claudeCodeHarness({ plan: true })` | `codex` | `cursor` |
 | Package | `@flow-state-dev/claude-code` | `@flow-state-dev/codex` | `@flow-state-dev/cursor` |
 | SDK | `@anthropic-ai/claude-agent-sdk` `>=0.3.316 <0.4.0` | `@openai/codex-sdk` exactly `0.164.0` | `@cursor/sdk` exactly `1.0.40` |
-| A run fed no level | permission mode `acceptEdits`, no sandbox | a permission profile built for the run, network on | agent mode `agent`, sandbox off |
+| A run passed no level | permission mode `acceptEdits`, no sandbox | a permission profile built for the run, network on | agent mode `agent`, sandbox off |
 | Levels held | `read-only`, `contained`, `full` | `read-only`, `contained`, `full` | `read-only`, `full` |
 | Credential | `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, or a stored sign-in | `CODEX_API_KEY`, or `codex login` | `CURSOR_API_KEY`, or a stored Cursor login |
 | Records a plan | yes | with `recordPlan: true` | with `recordPlan: true` |
 | Cost | reported | estimated | usually `null` |
 | State remover | `claudeCodeStateRemover` | none | `cursorStateRemover` |
 
-Each harness value takes `access` (its own [level](#access), narrowing every run of it) and `extraEnv` (variables set on every run over the pass-list, as values). An app that builds a harness block itself passes the block's own options.
+Each harness value takes `access` (its own [level](#access), narrowing every run of it) and `extraEnv` (variables set on every run, in addition to the ones the harness passes through). An app that builds a harness block itself passes the block's own options.
 
 ### The environment every run starts with
 
@@ -734,7 +755,13 @@ Each harness value takes `access` (its own [level](#access), narrowing every run
 - `harnessEnv({ pass, env? })` builds an object holding exactly the named variables that are set, read when it is called, so a variable set later is not seen. The list is not a security boundary: a command the run starts as the server's OS user can read the server's own environment.
 - `HOME`, and `CODEX_HOME` for Codex, hold the agent's sign-in and resumable state. A Codex conversation or a Cursor agent is found only under the same home.
 - The readiness check runs over the same filtered environment. Cursor's stored-login check reads the checking process's own `HOME`, not `env.HOME`, so keep the two the same.
-- Used directly, outside a harness value, `claudeCodeAgent` with no `env` hands the run the server's whole `process.env`, `codexAgent` does the same with no `client.env`, and `cursorAgent` with no `env` runs Cursor's runtime in the server's own process. The harness values always set `env` from the lists above.
+- A block you build yourself, outside a harness value, differs per agent when you set no environment. The harness values always set one from those lists.
+
+| Block | With no environment option |
+| --- | --- |
+| `claudeCodeAgent` (no `env`) | The run gets the Claude Code pass list, `CLAUDE_CODE_PASS`, and no other server variable. Setting `env` replaces it. |
+| `codexAgent` (no `client.env`) | The run gets the server's whole `process.env`. |
+| `cursorAgent` (no `env`) | Cursor's runtime runs in the server's own process, and every command inherits the whole `process.env`. |
 
 ### Claude Code
 
@@ -746,7 +773,7 @@ Import `claudeCodeHarness`, `claudeCodeAgent` and the errors from `@flow-state-d
 | --- | --- | --- |
 | `plan` | `false` | The value is `claude-code-plan` (label "Claude Code (plan)"): permission mode `plan`, and its own level is `read-only` whatever `access` says. Fill both values for an app with workers of each kind. |
 | `access` | none | The value's own level. Ignored with `plan`. |
-| `extraAllowedTools` | none | Tools allowed without asking, beside `Read`, `Write`, `Edit` and `Bash`. Under `acceptEdits`, name `Skill`, `Grep` and `Glob` to offer them. |
+| `extraAllowedTools` | none | Tools allowed without asking, beside `Read`, `Write`, `Edit` and `Bash`. `Skill`, `Grep` and `Glob` are offered to a run only when named here. |
 | `extraEnv` | none | Variables set on every run. |
 | `disableSkillShellExecution` | `false` | Shell snippets embedded in skill files do not run. |
 | `defaultAuth` | `api-key` | The sign-in preference when the server leaves `FSD_CLAUDE_CODE_AUTH` unset. A value set on the server always wins. |
@@ -759,7 +786,7 @@ What the harness value sets on its block:
 | `permissionMode` | `acceptEdits` (`plan` for the plan value) | |
 | `settingSources` | `["project"]` | Loads the working folder's `CLAUDE.md`, skills and `.claude/settings.json`. A `read-only` or `contained` run loads none. |
 | `settings` | `{ disableAllHooks: true }` | Every hook off, since a turn could write a hook into `.claude/settings.json` that would run by itself on the next one. |
-| `env` | from the Claude Code names above, plus `extraEnv` | |
+| `env` | The [variables the harness passes through](./environment.md#coding-harness-variables) for Claude Code, plus `extraEnv` | |
 | `detached` | `true` | See below. |
 | `recordWork` | `true` | Records the plan and the files touched. Default `false` on a block you build. |
 | `sandbox` | none | Set only by the `contained` level. |
@@ -792,23 +819,24 @@ Options of `claudeCodeAgent` when you build the block yourself are on the [claud
 
 ### Codex
 
-`codexHarness(options?)` fills the slot with id `codex` and label "Codex". `CodexHarnessOptions` is `CodexAgentOptions` less what each run feeds it (`cwd`, `resume`, `onSession`, `onActivity`, `onEvent`, `writableDirectories`, `runConfig`), plus `access` and `extraEnv`.
+`codexHarness(options?)` fills the slot with id `codex` and label "Codex". `CodexHarnessOptions` is `CodexAgentOptions` less what the manager sets per run (`cwd`, `resume`, `onSession`, `onActivity`, `onEvent`, `writableDirectories`, `runConfig`), plus `access` and `extraEnv`.
 
 - **Prerequisites.** A run needs `CODEX_API_KEY` or a logged-in Codex account, and expects a git repository: pass `thread: { skipGitRepoCheck: true }` to run elsewhere. A different SDK version, or one that cannot be read, throws `HarnessSdkVersionMismatchError` at build. There is no override.
-- **A run fed no level** works under a permission profile built for that run. It reads everything, and writes its checkout, the temp directories, any directories the block's `additionalDirectories` option lists and the git directories it is fed, so git works in a worktree whose index, objects and refs live in the primary repository. Network is on unless `thread: { networkAccessEnabled: false }`. It never writes the checkout's `.git` or `.codex`, or an object store's `info` and `pack`.
-- **`thread: { sandboxMode }`** replaces that profile with the mode you name, with the fed git directories added as writable directories. A run fed a level uses [that level's sandbox](#access) instead of either.
-- **What the harness value sets:** `name: "codex"`, `client.env` from the Codex names above plus `extraEnv` (always, over any `client.env` given), and the manager's `cwd`, `resume`, `onSession`, `onActivity`, `onEvent`, `model` and `access`. It passes no `onSteerable`.
+- **A run passed no level** works under a permission profile built for that run. It reads everything, and writes its checkout, the temp directories, any directories the block's `additionalDirectories` option lists and the git directories the manager passes it, so git works in a worktree whose index, objects and refs live in the primary repository. Network is on unless `thread: { networkAccessEnabled: false }`. It never writes the checkout's `.git` or `.codex`, or an object store's `info` and `pack`.
+- **`thread: { sandboxMode }`** replaces that profile with the mode you name, with those git directories added as writable directories. A run passed a level uses [that level's sandbox](#access) instead of either.
+- **What the harness value sets:** `name: "codex"`, `client.env` from the [variables the harness passes through](./environment.md#coding-harness-variables) for Codex plus `extraEnv` (always, over any `client.env` given), and the manager's `cwd`, `resume`, `onSession`, `onActivity`, `onEvent`, `model` and `access`. It passes no `onSteerable`.
 
 Options of `codexAgent` are on the [codex API reference](/docs/reference/api/codex). Two matter to a block you build for worktree runs:
 
 | Option | Meaning |
 | --- | --- |
 | `writableDirectories` | A resolver for more directories the run may write, such as a worktree's git directories. Added after the block's `additionalDirectories`. |
-| `runConfig` | `(run, ctx) => string[] \| undefined`: raw `--config` overrides for one run fed no level, such as a permission profile naming the run's directories. Called with `{ workingDirectory, writableDirectories }` once both resolve. The directories then reach Codex only through it. |
+| `runConfig` | `(run, ctx) => string[] \| undefined`: raw `--config` overrides for one run passed no level, such as a permission profile naming the run's directories. Called with `{ workingDirectory, writableDirectories }` once both resolve. The directories then reach Codex only through it. |
 
 - **Readiness.** The SDK version first, then a credential source: a non-empty `CODEX_API_KEY`, else `codex login status` succeeding. It tests that a source exists, not that it is valid. Not ready reads `Codex has no credential: <reason>` with remedy ``Run `codex login`, or set CODEX_API_KEY``, or `The Codex SDK could not be loaded: <reason>` with remedy `Install @openai/codex-sdk`, or, for no answer, `<reason>, so Codex's sign-in is unknown` with `unanswered: true` and no remedy. The harness gives the check 30 s.
 - **Errors.** An empty prompt throws before anything is spawned. A missing SDK throws on the first run. A different SDK version, or a `workingDirectory` or `signal` in `thread: { ... }`, or a `signal` in `client`, throws at build. The CLI exiting non-zero throws, carrying its stderr. The deadline throws with no handle. Resuming a conversation Codex does not have throws `CodexAgentRunError` with `harnessFailure` `"unknown-conversation"`, and the id you hold is left as it was.
-- **Permissions.** A headless Codex run is set not to ask. The profile, or the sandbox and approval policy in `thread: { ... }`, are the whole permission story. Codex keeps no session state, so it has no `detached` option. It accepts image attachments.
+- **Permissions.** A headless Codex run is set not to ask. The profile, or the sandbox and approval policy in `thread: { ... }`, decide what a run may do. Nothing else does.
+- **Sessions and attachments.** Codex keeps no session state, so it has no `detached` option. It accepts image attachments.
 
 ### Cursor
 
@@ -818,8 +846,8 @@ Options of `codexAgent` are on the [codex API reference](/docs/reference/api/cod
 | --- | --- | --- |
 | `model` | `"default"` | Cursor's own model id (`"default"` lets Cursor pick), or `{ id, params }`, or a resolver. Cursor's SDK refuses a local agent with no model, so the harness always sends one. A model named in `agent.model` or `send.model` is used when `model` names none. |
 | `agent.mode` | `"agent"` | |
-| `agent.local.sandboxOptions.enabled` | `false` | Off for a run fed no level, so nothing confines the agent's commands. Turn it on with `agent: { local: { sandboxOptions: { enabled: true } } }`. Cursor's sandbox fences the shell and not its file tool, which is why Cursor holds no `contained` level. |
-| `env` | from the Cursor names above, plus `extraEnv` | Unset on a block you build: Cursor's runtime in the server's process, every command inheriting the whole `process.env`. Set: the runtime runs in a separate Node process whose environment is exactly this. A function anywhere in `agent` or `send`, or a custom `resolveCursorClient`, is then refused at build. A process that cannot start fails the run and never falls back to the server's process. |
+| `agent.local.sandboxOptions.enabled` | `false` | Off for a run passed no level, so nothing confines the agent's commands. Turn it on with `agent: { local: { sandboxOptions: { enabled: true } } }`. Cursor's sandbox fences the shell and not its file tool, which is why Cursor holds no `contained` level. |
+| `env` | The [variables the harness passes through](./environment.md#coding-harness-variables) for Cursor, plus `extraEnv` | Unset on a block you build: Cursor's runtime in the server's process, every command inheriting the whole `process.env`. Set: the runtime runs in a separate Node process whose environment is exactly this. A function anywhere in `agent` or `send`, or a custom `resolveCursorClient`, is then refused at build. A process that cannot start fails the run and never falls back to the server's process. |
 | `recordPlan` | `false` | Records the to-do list only when `true`. |
 | `recordPullRequests` | `true` | |
 | `name` | `"cursor"` | Default `cursor-agent` on a block you build. |
@@ -830,6 +858,19 @@ Other options of `cursorAgent` are on the [cursor API reference](/docs/reference
 - **Sign-in.** A key counts only when `CURSOR_API_KEY` in the run's environment is non-empty. The stored login is read under the checking process's own `HOME`. With neither, the reason is `no CURSOR_API_KEY in the run's environment and no stored login`. `cursorSignIn` is on the [cursor API reference](/docs/reference/api/cursor).
 - **Readiness** checks the SDK version and that the SDK loads (a key counts only when the SDK also loads), then sign-in. Not ready reads `Cursor has no sign-in: <reason>` with remedy `Set CURSOR_API_KEY, or sign in to Cursor`, or `The Cursor SDK didn't load or answer: <message>` with remedy `Install @cursor/sdk`. It never throws.
 - **Conversations.** The handle's `sessionId` is the Cursor agent id, and each prompt is one run inside it. The package stores nothing. Resuming an unknown agent throws `CursorAgentRunError` with `harnessFailure` `"unknown-conversation"`. A run Cursor fails returns `status: "errored"` with `failureMessage`, no throw and no retry. A cancelled step throws `CursorAgentAbortedError`. `cost` is usually `null` because Cursor's model ids are not in the price table, so read `cursorUsage` for the counters. The block accepts image attachments.
+
+## Other workspace exports
+
+These are in `@flow-state-dev/workspace` for an app that builds its own host or runner. Signatures are on the [workspace API reference](/docs/reference/api/workspace).
+
+| Export | What it is for |
+| --- | --- |
+| `acquireLock`, `tryAcquireLock`, `refreshLock(lease)`, `releaseLock` | A lock file. `AcquireOptions.onHeld(holder)` is called once with the `LockHolder` when the lock is found held by a live holder. A lock whose holder's process has exited on the same machine is taken at once. |
+| `checkoutGitDirs({ repository, checkout, branch })` | The git directories outside a worktree that git writes when a run commits, fetches or pushes there. The manager feeds them to a harness as `gitDirs`. |
+| `privateTempRoot(name, purpose)` | `<tmpdir>/<name>-<uid>`, made if missing and checked private to this OS user. |
+| `scopeFolder(root, scope, principal)`, `workspacesRoot(root)` | The folder a scope's files go in, `root/.fsdev/workspaces/<scope>/...`, and the folder they all sit under. |
+| `projectionSession({ place, mounts })` | A projection kept across calls. `ProjectedEntryState` is one entry's state. |
+| `runBytes`, `stopProcessGroups` | Run a command for its raw output, and stop process groups with SIGTERM then SIGKILL. |
 
 ## Where each part is stored
 
