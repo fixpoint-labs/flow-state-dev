@@ -443,6 +443,26 @@ describe("two apps on one store", () => {
       await lab.dispose();
     }
   });
+
+  it("keeps the session id short however long the flow, org and user ids are", async () => {
+    // A file-backed store names a file after the session id, and a filename
+    // holds 255 bytes. Three ids that each fit one would not fit one together,
+    // and the app whose ids were long would not open.
+    const long = (tag: string) => tag.repeat(80);
+    const writer = { flowKind: long("f"), orgId: long("o"), userId: long("u") };
+
+    const id = await inventoryWorkerWriterSession(writer);
+
+    expect(encodeURIComponent(id).length).toBeLessThan(100);
+    // Still one per flow, org and user.
+    expect(await inventoryWorkerWriterSession({ ...writer, flowKind: long("g") })).not.toBe(id);
+    expect(await inventoryWorkerWriterSession({ ...writer, orgId: long("p") })).not.toBe(id);
+    expect(await inventoryWorkerWriterSession({ ...writer, userId: long("v") })).not.toBe(id);
+    // The parts are kept apart: moving a character from one to the next is another writer.
+    expect(await inventoryWorkerWriterSession({ flowKind: "a", orgId: "bc", userId: "d" })).not.toBe(
+      await inventoryWorkerWriterSession({ flowKind: "ab", orgId: "c", userId: "d" })
+    );
+  });
 });
 
 describe("the registration action itself", () => {
@@ -453,7 +473,7 @@ describe("the registration action itself", () => {
       // request would — no `source`, which resolves as `"http"` (public).
       // This action's whole input is the row data, so a public hit on it would
       // let a caller write any worker it chose.
-      const attempt = await lab.act(inventoryWorkerWriterSession({ flowKind: WRITER_KIND, orgId: ORG_ID, userId: USER_ID }), INVENTORY_REGISTER_WORKERS, {
+      const attempt = await lab.act(await inventoryWorkerWriterSession({ flowKind: WRITER_KIND, orgId: ORG_ID, userId: USER_ID }), INVENTORY_REGISTER_WORKERS, {
         workers: [{ id: "attacker.fake", kind: "agent" }]
       });
       expect(attempt.error).toBeDefined();
