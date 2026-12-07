@@ -78,7 +78,7 @@ The reviewed snapshot. Live state is on [FIX-2600 in Linear](https://linear.app/
 **Follow-up, outside the set:** [FIX-2632](https://linear.app/fixpoint-labs/issue/FIX-2632)
 renames those locals package by package; then ER-6's local reach goes whole-tree.
 
-0 done · 4 open. Three are substance and one is the closure issue. Whether three is really two:
+0 done · 4 open at the 2026-11-07 snapshot; FIX-2631 joined after it and is done. Three are substance and one is the closure issue. Whether three is really two:
 FIX-2354 is the one to fold, into FIX-2601, since both edit the sweep's file scope. It stays,
 because it also renames six lines in released pages and code. **Collapse trigger:** if
 FIX-2601's spec makes every check read every tracked tree by construction, FIX-2354 shrinks to
