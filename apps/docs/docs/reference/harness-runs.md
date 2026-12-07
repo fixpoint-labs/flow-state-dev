@@ -105,7 +105,7 @@ The kit's `workspace` option takes a `WorkspaceHost` from `@flow-state-dev/works
 
 ### The branch and the folder
 
-A run's name is a slug of the task's title (at most 32 characters) plus six hex digits derived from the user (or organization), board, issue and phase. The branch is `<branchPrefix><name>` and the folder is `<root>/<name>`. A new run takes the first spelling that no other run holds and no worktree or branch already has (`-2`, `-3`, and so on). A retry of a run that already has a branch reuses that branch and folder. Two users, or two organizations, never share a folder or branch for the same issue and phase.
+A run's name is a slug of the task's title (at most 32 characters), led by the tracker issue when the task names one, plus six hex digits derived from the user (or organization), board, issue and phase. The branch is `<branchPrefix><name>` and the folder is `<root>/<name>`. A new run takes the first spelling that no other run holds and no worktree or branch already has (`-2`, `-3`, and so on). A retry of a run that already has a branch reuses that branch and folder. Two users, or two organizations, never share a folder or branch for the same issue and phase.
 
 ### A refused run
 
@@ -193,9 +193,9 @@ Each turn, the manager passes the harness the narrowest of three levels: the pla
 A harness is ready when its agent can run on this machine: its SDK is installed at a supported version and a credential source exists.
 
 - One row per filled harness, kept in the process's memory and never stored. The first read runs every check, later reads return the kept rows, `refresh: true` checks every harness again and `refresh: "<id>"` one. Nothing polls.
-- A row has `harness`, `label`, `ready`, `reason` (`null` when ready), `remedy` (`null` when ready or when the check named nothing), `unanswered` (the check got no answer) and `checkedAt` (epoch ms).
+- A row has `harness`, `label`, `ready`, `reason` (`null` when ready), `remedy` (`null` when ready or when the check named nothing), `unanswered` (the check got no answer), `credential` (`login` or `api-key`, what a run signs in with; `null` when not ready or when the harness cannot tell) and `checkedAt` (epoch ms).
 - A check never throws. One that throws, rejects or passes its 30 s timeout is a not-ready row with a plain reason and `unanswered: true`.
-- **The `readiness` view** on the kit's `harnesses` flow is user-scoped and needs no session. Its input is `{ refresh?: boolean }`, and it makes no model call. Every user of the machine gets the same rows. With the kit's `exposeAccount: true`, a row also says who the harness is signed in as.
+- **The `readiness` view** on the kit's `harnesses` flow is user-scoped and needs no session. Its input is `{ refresh?: boolean }`, and it makes no model call. Every user of the machine gets the same rows. With the kit's `exposeAccount: true`, a row's `account` also says who a login is signed in as.
 - **Before each coding task** the `coder` flow asks about the worker's harness. A ready row answers with no check. A not-ready or missing row gets one fresh check, so a sign-in made since the last read counts. A harness that cannot run fails the task at once: `<Label> isn't set up on this machine: <reason>. <remedy>. Then start the task again.` A check that got no answer says `Couldn't tell whether <Label> is set up on this machine: <reason> Try starting the task again in a moment.` The task is never moved to another harness. The refused start is a failed attempt: a task with one attempt ends `errored`, and one with an attempt left is retried. [Attempts](#attempts) says which tasks get one.
 - **With `logReadiness`,** the start logs `Coding harnesses on this machine:` then one line per harness: `✓ <Label>`, `✗ <Label>: <reason>. <remedy>.`, or `? <Label>: <reason>.` for no answer. It is never awaited, so a missing sign-in never stops the app.
 - The readiness capability puts the same rows in a coordinator's context, with guidance to file coding work only on a ready harness, to say what to run for one that is not, and to start the task when the user says they have signed in.
@@ -251,7 +251,7 @@ A task completes when its run passes these steps, in order. A step that fails fa
 
 Where the table is not enough:
 
-- **Steps 3 to 5 are one completion check.** It is bounded to a minute, plus the checks' time when `checks` is set, plus the screenshots' time when `screenshots` is set. A run that fails it reads `<ended> and the code phase is still not done`, then the reason. `<ended>` is `the run finished cleanly` when the outcome was `finished` and a check was red, and `the run terminated normally reporting <outcome>` otherwise (`no terminal result` for `null`).
+- **Steps 3 to 5 are one completion check.** It is bounded to a minute, plus the checks' time when `checks` is set, plus the screenshots' time when `screenshots` is set. A run that fails it reads `<ended> and the code phase is still not done`, then the reason. `<ended>` is `the run finished cleanly` when the outcome was `finished`, and `the run terminated normally reporting <outcome>` otherwise (`no terminal result` for `null`).
 - **Checks** run only when the run changed files: uncommitted files, or a checkout tree that differs from the commit its branch was cut at. Trees are compared, so a run that committed and moved its branch back counts as unchanged only when the trees match. A missing recorded base, or a git error, counts as changed. The brief names the same commands before the run. Checks are commands the checkout's own scripts run, so a green check does not prove the agent left those scripts alone.
 - **Review** is asked of a run that passed steps 1 to 6 with commits over its base. A verified zero commits skips it. If git could not count the commits, review is asked anyway and says so.
 - **Pull requests.** A run that opened a pull request settles on it: each is read from GitHub. With any open, the task holds on an external wait. With none open and at least one merged, it completes. With all closed unmerged, it is cancelled with `its pull request was closed without merging`. If a pull request cannot be read, the task holds with a status note. A message sent to the task wakes the wait to check. Only a pull request on `github.com` or the server's `GH_HOST` host is asked about; any other is unreadable.
@@ -360,7 +360,7 @@ With `approveTools: true` (a kit option, and an option of `harnessManager` and `
 
 - **Who can send a line.** Only the run's own user. A line from anyone else, a colleague included, is refused before it is written, with a 404 `Unknown session`, as if the session did not exist. A colleague who files the same issue as a task of their own gets a separate run, with its own checkout and branch.
 - **A task takes at most 20 steers.**
-- **Refusals** of a line: `not-started`, `cannot-continue` (finished, and its harness confirmed no session), `task-running` (a message, not a line, about an open task), `steer-limit`, `finished` and `not-supported`.
+- **Refusals** of a line: `not-started`, `cannot-continue` (finished, and its harness confirmed no session), `task-running` (a message, not a line, about an open task), `before-run-settings` (the task ran before its harness was recorded with it, so file a new task), `steer-limit`, `finished` and `not-supported`.
 - **A message from another worker.** A coding worker is refused with `task_sessions_only` when messaged by name. See [Worker messaging](./worker-messaging.md#when-a-message-is-refused).
 - **Stopping a running step for a steer** happens only when the harness's block declares `stopsOnAbort`. Claude Code's does. Codex's and Cursor's do not, so the step finishes first and the next step takes the steer.
 - **A harness that takes a line mid-turn** offers `steer` through `onSteerable` once the prompt is sent and withdraws it (`null`) when the turn ends. Cursor does. Claude Code and Codex do not. `steer(text)` answers `"delivered"` or `"refused"`, and a refused line is sent as the next prompt.
@@ -381,7 +381,7 @@ A task's first turn always runs with the place's usual access.
 
 ### Progress notes
 
-A running task's `statusNote` is one sentence, at most 280 characters. Notes from the harness's activity are written at once for the first, then at most one every 30 seconds. Claude Code and Codex report messages and tool calls, Cursor tool calls only.
+A running task's `statusNote` is one sentence, at most 280 characters. Notes from the harness's activity are written at once for the first, then at most one every 30 seconds. Claude Code and Codex report messages, reasoning and tool calls. Cursor reports reasoning and tool calls, and no messages.
 
 | Note | When |
 | --- | --- |
@@ -596,7 +596,7 @@ The readers behind the view are in `@flow-state-dev/workspace`:
 | `recordedPullRequests` | The pull requests its run session recorded, each with its link, title and state as last seen, at most 200. The state is updated when a pull request merges or closes, after the task ended too. |
 | `runFlow` | The flow its run's session runs on, or `null`. |
 | `detail` | Only on the task `taskId` names: `{ answer, answerCut }`. `null` on every other row. |
-| `report` | `detail`'s answer read as [the run report](#the-run-report). Always present, `null` without an answer or its headings. |
+| `report` | Only on the task `taskId` names: `detail`'s answer read as [the run report](#the-run-report), `null` without an answer or its headings. `null` on every other row. |
 | `requests` | Only on the task `taskId` names: the requests its runs ran under, every attempt's. `null` on every other row. A follow-up runs in the same session as the task it follows, so filter a run session's items by these to show one task's work. |
 
 ## What a run records
@@ -703,7 +703,7 @@ Beside the shared fields, Claude Code returns `resultSubtype` (`success`, `error
 | Agent | Errors thrown |
 | --- | --- |
 | Claude Code | `ClaudeCodeAgentRunError` (the SDK threw mid-stream), `ClaudeCodeSdkNotInstalledError`, `ClaudeCodeAgentAbortedError` (carries `sessionId`) |
-| Codex | `CodexAgentRunError`, `CodexAgentConfigError`, `CodexSdkNotInstalledError`, `CodexAgentAbortedError` |
+| Codex | `CodexAgentRunError`, `CodexAgentConfigError`, `CodexSdkNotInstalledError`, `CodexAgentAbortedError` (carries `sessionId`) |
 | Cursor | `CursorAgentRunError` (also a run passed `contained`), `CursorAgentConfigError`, `CursorSdkNotInstalledError`, `CursorAgentAbortedError` (carries the agent id on `sessionId`) |
 
 - **`harnessFailureKind(error)`**, from `@flow-state-dev/core/harness`, reads through wrapped errors. It returns `"unknown-conversation"` when the agent does not know the conversation `resume` named, else `null`. The run throws and the stored id is untouched.

@@ -314,7 +314,7 @@ A refusal of what the root holds is thrown as an error carrying `problems: strin
 **`--remove-merged`.** Removes each worktree whose branch has a commit of its own, whose merge is seen (a merge commit on the default branch, or a merged pull request with nothing past its head), and which has no open pull request. It skips the worktree the command runs in, fetches nothing and never deletes a branch.
 
 - One line per worktree: `removed`, `would remove`, `kept` or `failed`, then the branch, the reason and the folder.
-- A closing line names what it judged against: `Judged <repo> against <ref> at <commit> and GitHub <repo>.` Another counts the kept worktrees GitHub could not be read for.
+- A closing line names what it judged against: `Judged <repo> against <ref> at <commit> and GitHub <repo>.`, or ending `, with no GitHub repository named.` when the repository names none. Another counts the kept worktrees GitHub could not be read for.
 - A fast-forward merge leaves no merge commit, so without a merged pull request the worktree is kept.
 - The command cannot see which sessions are attached to a worktree. A session attached to a removed one fails its next turn.
 
@@ -324,16 +324,17 @@ A refusal of what the root holds is thrown as an error carrying `problems: strin
 | --- | --- |
 | `preview` | The branch, the commit it is on and the base's commit. |
 | `merged` | The branches in the preview, each with its tip. |
-| `left out <branch>: <why>` | A branch not merged: it holds commits made on the preview, it changes a lockfile (`--opt-in`), its `--checks` are red or could not run, it conflicts with a branch merged before it, or an app from `--boot` does not boot with it in. |
+| `left out <branch>: <why>` | A branch not merged: it holds commits made on the preview, it changes a lockfile (`--opt-in`), its `--checks` are red or could not run, it conflicts with a branch merged before it, an app from `--boot` does not boot with it in, the merge failed (`didn't merge: ...`), or git config `preview.branch` lists it and no such branch exists. |
 | `landed` | Branches already merged into the base. |
 | `listed` | A branch named in git config `preview.branch`, which a build merges as well. |
 | `kept` | An app does not boot on the base itself. The preview branch is left unchanged. |
+| `not shown <branch>: <why>` | The branch's worktree holds uncommitted work or is in the middle of a rebase. Only its commits are in the preview. |
 | `install owed for <branches>` | Run `pnpm install` in the primary checkout, then restart the app. The command never installs. |
 | `not boot-checked` | Apps the `--boot` module names in `PREVIEW_NOT_BOOTED`. |
 
 `--preview --status` prints the last build's time, base and merged branches, then a `stale` line for branches that moved since or are new, and a `changed` line when the preview was moved by hand.
 
-A preview build that cannot go on is refused, and nothing is changed:
+A preview build that cannot go on is refused. Every refusal but `merge-failed` leaves the primary checkout as it was:
 
 | Refusal | When |
 | --- | --- |
@@ -344,6 +345,7 @@ A preview build that cannot go on is refused, and nothing is changed:
 | `switch-stopped` | Switching the primary checkout to the preview branch stopped. |
 | `preview-own-commits` | The preview branch holds a commit no build made and no listed branch has. |
 | `reset-stopped` | The rebuild would overwrite an uncommitted edit in the primary checkout. |
+| `merge-failed` | A merge failed and the primary checkout could not be put back. Check it for a merge in progress (`git merge --abort`) before building again. |
 
 **Exit codes.** A refusal exits 1 with `Refused (<reason>): <message>` and changes nothing. A `--remove-merged` with any `failed` line also exits 1. A missing `<root>`, `--serve` or `--stop` without `--name`, `--remove-merged` with `--remove`, `--delete-branch` or `--force`, and `--dry-run` without `--remove-merged` exit 2. A removal's refusal reasons are under [What happens to the checkout after a run](./harness-runs.md#what-happens-to-the-checkout-after-a-run), and `undeclared-process` is under [Host processes](./harness-runs.md#host-processes).
 

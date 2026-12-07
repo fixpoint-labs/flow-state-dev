@@ -152,7 +152,7 @@ export function openTeammates(workdir: string) {
 }
 ```
 
-`workforce` reads the `workforce/` folder and serves the roster and the agent flow every conversation runs on. `harnesses` adds the `coder` flow every coding worker runs on, and opens the slot `harnesses.slots.harnesses`. The app fills that slot with one harness value per coding agent. Codex runs [`contained`](../../reference/harness-runs.md#access): it writes only inside its worktree. [Kits and slots](../../concepts/kits-and-slots.md) explains how kits fit.
+`workforce` reads the `workforce/` folder and serves the roster and the agent flow every conversation runs on. `harnesses` adds the `coder` flow every coding worker runs on, and opens the slot `harnesses.slots.harnesses`. The app fills that slot with one harness value per coding agent. Codex runs [`contained`](../../reference/harness-runs.md#access): it writes its worktree and the git directories its branch needs, and nothing else. [Kits and slots](../../concepts/kits-and-slots.md) explains how kits fit.
 
 Two views feed the screen. The `readiness` view of the `harnesses` flow reports which coding agents this machine is signed in to; [Harness runs](../../reference/harness-runs.md) says what it reports. A flow of the app's own, `lab-context`, serves a `context` view with the working folder, the model and the default agent.
 
