@@ -75,7 +75,7 @@ The [Search](./search.md), [Fetch](./fetch.md) and [Crawl](./crawl.md) pages lis
 
 ## Cache a tool's results
 
-A tool block can declare `cacheable`. On a [task board](../../concepts/tasks-and-boards.md), identical calls then reuse the first result instead of running again. Pass `true` for the defaults, or an object to set the TTL and scope.
+A tool block can declare `cacheable`. On a [task board](../../concepts/tasks-and-boards.md), identical calls then reuse the first result instead of running again. Pass `true` for the defaults, or `{ ttl }` to set how long a result is kept, in milliseconds.
 
 ```ts title="src/flows/research/tools/exchange-rate.ts"
 import { handler } from "@flow-state-dev/core";
@@ -98,7 +98,7 @@ Only a task board caches. When a block doing a board's task calls `exchangeRate`
 
 Every successful result is stored for the length of the board's run, or for `ttl` if that is shorter. The default `ttl` is 5 minutes. Errors are never cached: if `execute` throws, the next call runs the block again. `taskBoard({ toolCache: false })` turns caching off for a board.
 
-Don't mark a tool cacheable if it changes state, depends on time or randomness its arguments don't capture, or if a stale result would do real harm. The [Tools reference](../../reference/tools.md#caching-a-tools-result) has the key and scope rules.
+Don't mark a tool cacheable if it changes state, depends on time or randomness its arguments don't capture, or if a stale result would do real harm. The [Tools reference](../../reference/tools.md#caching-a-tools-result) has the key rules.
 
 ## Next steps
 

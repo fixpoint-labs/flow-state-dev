@@ -62,7 +62,7 @@ Three: `"session"`, `"user"` and `"org"`. The caller's user and org are the prin
 - Another user's change does not refresh a user view. A second organization reads none of the first organization's user or org rows.
 - A session view on another user's session answers exactly as a session id that was never used: 404.
 - A block in a user or org view that reaches for `ctx.session` is refused with `view_no_session`.
-- A user view may read the caller's sessions. An org view that does is refused.
+- A session or user view may list the caller's sessions and read one's record, history, turns and pending suspensions. An org view that does is refused with `view_no_session`. Resources are separate: a view of any scope reads a session's resources through `ctx.resources.at({ session })`. See [Reading other sessions from a view](#reading-other-sessions-from-a-view).
 - A view called at the wrong address is 400: `view_needs_session` for a session view called without a session id, `view_takes_no_session` for a user or org view called with one.
 
 ## Row keys

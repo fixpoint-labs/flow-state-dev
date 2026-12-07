@@ -165,7 +165,7 @@ The `fetch` tool raises the codes below, each with `details.errorType` and `deta
 | `resource_deleted` | A resource write reaches a deleted key. `details.resourceKey`. | `false` |
 | `resource_already_exists` | A create-if-absent write loses its race. `details.resourceKey`. | `false` |
 
-Reaching another session's resources throws plain errors, with no code of their own. Uncaught in a block, each reaches the client as `execution_error` with the message below.
+Reaching another session's resources throws plain errors, with no code of their own. Uncaught in a block, each reaches the client as `execution_error` with the message below. Who can reach what is on [Resources](./resources.md#reaching-another-session), and the cross-session listing on [Looking across sessions](./resources.md#looking-across-sessions).
 
 | Class | When | Message |
 |---|---|---|

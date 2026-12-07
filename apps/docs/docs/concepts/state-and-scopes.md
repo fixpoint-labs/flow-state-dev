@@ -16,7 +16,7 @@ The example is a support desk, a flow named `support`: a self-contained system i
 
 <Figure svg={FourScopes} caption="Four scopes, four separate records" description={"Four columns side by side, left to right: request, session, user and org. Request has a dashed outline, meaning it lasts one action run, and holds a field named tries. Session, user and org have hatched tops, meaning they outlive the request, and hold ticketCount, plan and licenses. Each column shows how to reach it from code, what it is for and what keys it: the request, the session id, the user within an organization, and the organization. An arrow labelled names runs from the session to the user and the org: a session names them and holds none of their state. None of the four boxes sits inside another."} />
 
-Request state is scratch space for one run, such as a retry count, `tries`. A second request cannot read what the first put there. A block declares it with `requestStateSchema`. To time a run, read `ctx.requestRuntime.startedAtMs`: it is when the request started, and it is the same on every attempt and resume of that request.
+Request state is scratch space for one run, such as a retry count, `tries`. A second request cannot read what the first put there. A block declares it with `requestStateSchema`. To time a run, read `ctx.requestRuntime?.startedAtMs`: it is when the request started, and it is the same on every attempt and resume of that request.
 
 ## Session first
 

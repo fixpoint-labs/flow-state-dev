@@ -116,7 +116,7 @@ Once the app serves, the kit puts every user's enabled clock routines and poll s
 
 ## Session fields
 
-A session field is an app value on every worker session, declared by filling the kit's `sessionFields` slot. Each entry is `{ schema, written }`: a zod schema, and when the server writes the value. The session's browser reads every field, so never put a secret in one. `SessionField`, `SessionFields` and `SessionFieldWritten` are exported types.
+A session field is an app value on every worker session, declared by filling the kit's `sessionFields` slot. Each entry is `{ schema, written }`: a zod schema, and who writes the value and when. No session create can set one. The session's browser reads every field, so never put a secret in one. `SessionField`, `SessionFields` and `SessionFieldWritten` are exported types.
 
 ```ts title="fsdev.config.ts"
 import { createFlowState } from "@flow-state-dev/engine";
@@ -690,7 +690,7 @@ The session is left out of the ordinary worker-session list. Asking for one on a
 
 A run whose source is `projectWorkspace()` is refused before any file or clone exists. The reasons are listed in [Harness runs](./harness-runs.md#workspace-options).
 
-`projectWorkspace({ checkouts })` answers a shared project with a checkout on the server's machine in place of a clone. An entry is `{ remote, checkout, projects, baseRef?, live? }`: the remote as the project's row stores it, the checkout's absolute path, and the projects by `orgId`, `id` and optional `tenantId`. `live: { userId }` lets that one user's runs work in the checkout itself. Every other run gets a worktree of it.
+`projectWorkspace({ checkouts })` answers a shared project with a checkout on the server's machine in place of a clone. An entry is `{ remote, checkout, projects, baseRef?, live? }`: the remote exactly as the project stores it in `repository`, the checkout's absolute path, and the projects by `orgId`, `id` and optional `tenantId`. `live: { userId }` lets that one user's runs work in the checkout itself. Every other run gets a worktree of it.
 
 ### Project MCP servers
 

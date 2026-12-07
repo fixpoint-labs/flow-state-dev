@@ -80,7 +80,7 @@ Slots it opens: none. Slots it fills: `harnesses`. The harness kit's `readiness`
 
 ## How far a run reaches
 
-With nothing else set, a run has no sandbox: the checkout is where the agent is pointed, and it can run shell commands as the server's user. An access level changes that. Claude Code supports all three, and each is enforced by its tool and sandbox settings.
+With nothing else set, a run has no sandbox and can run shell commands as the server's user. An access level changes that. Claude Code supports all three, and each is enforced by its tool and sandbox settings.
 
 | Level | What the run gets |
 | --- | --- |
@@ -197,7 +197,7 @@ File operations and pull requests are not items. A harness run records the files
 
 ## Approving tools
 
-A harness run asks nothing unless you turn approvals on. To have Claude Code ask before a call, build the worker yourself with `harnessManager({ approveTools: true })` from `@flow-state-dev/harness-manager`, in place of the one the `harnesses` kit sets up. A call to a tool the harness does not pre-allow then shows as an approval, such as "Allow WebFetch?", in the user's Inbox, the list of things waiting on a user. A pre-allowed call never asks. Approvals need durable execution. [Harness runs](../../reference/harness-runs.md) covers `onToolApproval` and what each answer does to the turn.
+A harness run asks nothing unless you turn approvals on. To have Claude Code ask before a call, build the worker yourself with `harnessManager({ approveTools: true })` from `@flow-state-dev/harness-manager`, in place of the one the `harnesses` kit sets up. A call to a tool the harness does not pre-allow then shows as an approval, such as "Allow WebFetch?", in the user's Inbox, the list of things waiting on a user. Approvals need durable execution. [Harness runs](../../reference/harness-runs.md) covers `onToolApproval` and what each answer does to the turn.
 
 ## Next
 

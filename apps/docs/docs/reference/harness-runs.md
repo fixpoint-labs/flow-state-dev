@@ -111,7 +111,7 @@ A run's name is a slug of the task's title (at most 32 characters) plus six hex 
 
 ### A live checkout
 
-A `localWorkspaceHost` source can answer `{ kind: "repo", repo, live: true }` for a listed repository. The run then works in that checkout itself: no worktree is made and no branch is cut, so the run edits what an app running from the checkout serves. A `projectWorkspace` checkout entry takes `live: { userId }` and answers `live` for that user alone.
+A `localWorkspaceHost` source can answer `{ kind: "repo", repo, live: true }` for a listed repository. The run then works in that checkout itself: no worktree is made and no branch is cut, so the run edits what an app running from the checkout serves. A `projectWorkspace` checkout entry takes `live: { userId }` and answers `live` for that user alone; its `checkouts` option is on the [Workforce reference](./workforce.md#projects-and-workstreams).
 
 | Refusal | When |
 | --- | --- |
@@ -795,7 +795,7 @@ Options of `claudeCodeAgent` when you build the block yourself are on the [claud
 `codexHarness(options?)` fills the slot with id `codex` and label "Codex". `CodexHarnessOptions` is `CodexAgentOptions` less what each run feeds it (`cwd`, `resume`, `onSession`, `onActivity`, `onEvent`, `writableDirectories`, `runConfig`), plus `access` and `extraEnv`.
 
 - **Prerequisites.** A run needs `CODEX_API_KEY` or a logged-in Codex account, and expects a git repository: pass `thread: { skipGitRepoCheck: true }` to run elsewhere. A different SDK version, or one that cannot be read, throws `HarnessSdkVersionMismatchError` at build. There is no override.
-- **A run fed no level** works under a permission profile built for that run. It reads everything, and writes its checkout, the temp directories, any `thread.additionalDirectories` and the git directories it is fed, so git works in a worktree whose index, objects and refs live in the primary repository. Network is on unless `thread: { networkAccessEnabled: false }`. It never writes the checkout's `.git` or `.codex`, or an object store's `info` and `pack`.
+- **A run fed no level** works under a permission profile built for that run. It reads everything, and writes its checkout, the temp directories, any directories the block's `additionalDirectories` option lists and the git directories it is fed, so git works in a worktree whose index, objects and refs live in the primary repository. Network is on unless `thread: { networkAccessEnabled: false }`. It never writes the checkout's `.git` or `.codex`, or an object store's `info` and `pack`.
 - **`thread: { sandboxMode }`** replaces that profile with the mode you name, with the fed git directories added as writable directories. A run fed a level uses [that level's sandbox](#access) instead of either.
 - **What the harness value sets:** `name: "codex"`, `client.env` from the Codex names above plus `extraEnv` (always, over any `client.env` given), and the manager's `cwd`, `resume`, `onSession`, `onActivity`, `onEvent`, `model` and `access`. It passes no `onSteerable`.
 
@@ -803,7 +803,7 @@ Options of `codexAgent` are on the [codex API reference](/docs/reference/api/cod
 
 | Option | Meaning |
 | --- | --- |
-| `writableDirectories` | A resolver for more directories the run may write, such as a worktree's git directories. Added after `thread.additionalDirectories`. |
+| `writableDirectories` | A resolver for more directories the run may write, such as a worktree's git directories. Added after the block's `additionalDirectories`. |
 | `runConfig` | `(run, ctx) => string[] \| undefined`: raw `--config` overrides for one run fed no level, such as a permission profile naming the run's directories. Called with `{ workingDirectory, writableDirectories }` once both resolve. The directories then reach Codex only through it. |
 
 - **Readiness.** The SDK version first, then a credential source: a non-empty `CODEX_API_KEY`, else `codex login status` succeeding. It tests that a source exists, not that it is valid. Not ready reads `Codex has no credential: <reason>` with remedy ``Run `codex login`, or set CODEX_API_KEY``, or `The Codex SDK could not be loaded: <reason>` with remedy `Install @openai/codex-sdk`, or, for no answer, `<reason>, so Codex's sign-in is unknown` with `unanswered: true` and no remedy. The harness gives the check 30 s.

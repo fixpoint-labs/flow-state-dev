@@ -71,7 +71,7 @@ export const reportWriter = generator({
 
 Bash finds every collection on the generator and mounts it at its pattern prefix. The collection `artifacts/**` appears in the sandbox at `/workspace/artifacts/`. When the model runs `echo "# Q3" > artifacts/q3.md`, the file is saved to the `artifacts` collection as `q3.md`. A second collection with the pattern `skills/**` would mount at `/workspace/skills/`, and a file goes to the collection whose prefix matches its path most closely.
 
-Two kinds of collection can't be shown as a directory and are not mounted: a read-through projected collection, and one whose pattern has a parameter, such as `notes/[id]/body`. The guidance text leaves them out, so the model is never pointed at a directory that isn't there.
+A collection that can't be shown as a directory is not mounted. That covers a projected collection, which is read-only and reads its entries from a store your app owns, and a collection whose pattern has a parameter, such as `notes/[id]/body`. The guidance text leaves them out, so the model is never pointed at a directory that isn't there.
 
 `/workspace/tmp/` is scratch: files there are never saved, and nothing warns about them. A file outside a mount or `tmp/` is never saved either, and one in the workspace root is dropped with a warning in the server log. The guidance text tells the model this up front, so it writes under a mount or `tmp/`.
 
@@ -132,7 +132,7 @@ For credentials and cost, see the [Deploying to Vercel guide](../../build/deploy
 
 ## Limit what commands can change
 
-`access` caps what the sandbox's commands and `bash-write-file` can change. It takes one of three levels.
+`access` caps what the sandbox's commands and `bash-write-file` can change.
 
 ```ts title="src/lib/bash.ts"
 import { createBashCapability } from "@flow-state-dev/tools/bash";

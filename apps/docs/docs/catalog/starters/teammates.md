@@ -19,14 +19,14 @@ It is a starter: a folder you read and copy, not something you add to an app.
 
 The screen has the worker list on the left, the open conversation in the centre and the open worker's panel on the right. Each row says what that worker is doing and how many entries are new.
 
-Six workers come with it. Three you talk to, and three only run coding tasks.
+Four workers come with it. Three you talk to, and one only runs coding tasks.
 
 | Worker | What it has that the others do not |
 | --- | --- |
 | Chief of Staff | Where you start. It can hand work to every other worker, and read a teammate's conversation without starting a turn there. |
 | researcher | Web `search`, and the working folder's files. It names where each fact came from. |
 | writer | The same file tools and `fetch`, but no `search`. |
-| Claude Code, Codex, Cursor | One coding agent each, started by tasks. How a run is addressed and where it works are in [Harness runs](../../reference/harness-runs.md). |
+| Coder | Off the list and never messaged. It runs every coding task, on Claude Code, Codex or Cursor. How a run is addressed and where it works are in [Harness runs](../../reference/harness-runs.md). |
 
 The working folder is the git checkout the workers read and the coding agents change. The three you talk to keep one conversation going for weeks; how much of it each reads word for word is in the [Workforce reference](../../reference/workforce.md).
 
@@ -34,11 +34,11 @@ Each worker is one file. This is the shortest:
 
 ```md title="workforce/teams/teammates/workers/writer/WORKER.md"
 ---
-name: writer
+name: Writer
 description: Drafts and tightens copy from real material, when you or another worker asks.
-icon: "✎"
-color: violet
-tools: [globProjectSource, readProjectSource, grepProjectSource, fetch, listRoutines, saveRoutine, pauseRoutine, deleteRoutine]
+icon: tally
+color: orchid
+tools: [globProjectSource, readProjectSource, grepProjectSource, fetch, listRoutines, saveRoutine, pauseRoutine, deleteRoutine, hire, fire]
 ---
 
 You write and tighten copy. Write from the material, never from memory: read what the draft is about
@@ -76,11 +76,11 @@ A message never interrupts the turn in progress. Type a second line to Chief of 
 
 ## Start a coding task
 
-Tell Chief of Staff: "Fix the typo in the README's first line." It files a coding task and the run shows its steps. Name an agent, such as Codex, and that agent runs it. Name none and Cursor runs it, with no question first.
+Tell Chief of Staff: "Fix the typo in the README's first line." It files a coding task and the run shows its steps. **Code with**, under the message box, picks the agent, and the conversation keeps the pick. Pick none and Cursor runs it. Naming an agent in words picks nothing.
 
 A run works in its own git worktree under `.fsdev/teammates-runs/`, so your checkout's branch and working tree are never changed.
 
-If the agent you name is not set up on this machine, the task fails at once with a line naming it and what to run:
+If the agent you picked is not set up on this machine, the task fails at once with a line naming it and what to run:
 
 ```text
 Codex isn't set up on this machine: Codex has no credential: Not logged in. Run `codex login`, or set CODEX_API_KEY. Then start the task again.
@@ -156,7 +156,7 @@ export function openTeammates(workdir: string) {
 
 Two views feed the screen. The `readiness` view of the `harnesses` flow reports which coding agents this machine is signed in to; [Harness runs](../../reference/harness-runs.md) says what it reports. A flow of the app's own, `lab-context`, serves a `context` view with the working folder, the model and the default agent.
 
-<Figure svg={WhatItInstalls} caption="What the app is made of and what it stores" description={"A large box for the app holds three boxes side by side. On the left, the workforce folder, with the six worker folders highlighted as the part you edit and a TEAM.md file below them. In the middle, the kits. On the right, a store of conversations per user, with three hatched boxes for you with chief-of-staff, researcher and writer. An arrow runs from the kits to the folder, and another from the kits to the store. Notes say the worker files are read once at start and the store holds none, and that conversations outlive restarts and the app serves one user."} />
+<Figure svg={WhatItInstalls} caption="What the app is made of and what it stores" description={"A large box for the app holds three boxes side by side. On the left, the workforce folder, with the four worker folders highlighted as the part you edit and a TEAM.md file below them. In the middle, the workforce and harnesses kits, and the harnesses slot filled with Claude Code, Codex and Cursor. On the right, a store of conversations per user, with three hatched boxes for you with chief-of-staff, researcher and writer. An arrow runs from the kits to the folder, and another from the kits to the store. Notes say the worker files are read once at start and the store holds none, and that conversations outlive restarts and the app serves one user."} />
 
 ## Change it
 
@@ -186,6 +186,5 @@ After a restart, `teammates.proofreader` is on the list and Chief of Staff can h
 ## Not wired yet
 
 - writer has no tool that writes a file, so it answers with the draft rather than saving it.
-- Workers can follow a pull request or run on a schedule when you ask. The panel's Routines list does not show them and always reads "None yet."
 - There are no group chats, no new-chat button and no session list. Each worker has one conversation.
 - The app takes every request as one user, `you` unless `TEAMMATES_USER` says otherwise. Nobody signs in.

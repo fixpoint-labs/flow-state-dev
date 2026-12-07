@@ -5,7 +5,9 @@ description: A kit is a feature an app installs with one entry in its config. A 
 ---
 
 import Figure from "@site/src/components/Figure";
+import TheChain from "./figures/the-chain.svg";
 import WhatAKitBrings from "./figures/what-a-kit-brings.svg";
+import YourAppFillsASlot from "./figures/your-app-fills-a-slot.svg";
 
 # Kits and slots
 
@@ -18,6 +20,8 @@ Kits are experimental. `defineKit`, slots and the kit options can change between
 ## If you know plugins
 
 You list a kit in your config and it adds a feature, as a plugin does. The difference is who knows whom. A kit declares typed openings, and another kit fills one by naming it. The kit that owns the opening has never heard of the kit that fills it.
+
+<Figure svg={TheChain} caption="Two kits and your app, each filling the last one's slot" description={"Three boxes side by side. On the left, the workforce kit, which opens a slot named workerFlows. In the middle, the harnesses kit, which holds a coder entry and a slot of its own named harnesses; that slot is highlighted because the kit both fills a slot and opens one. On the right, your app, which holds one entry, claudeCodeHarness(). An arrow runs from the coder entry to workerFlows, and another from the claudeCodeHarness() entry to the harnesses slot; each means fills a slot. Notes say workforce has never heard of harnesses or your app, harnesses adds a coder flow to workforce and opens a slot of its own, and your app fills the slot harnesses opened."} />
 
 ## Two kits in a config file
 
@@ -134,6 +138,8 @@ export default createFlowState({
 ```
 
 `claudeCodeHarness()` carries the `id` `claude-code` and `codexHarness()` carries `codex`, so the slot holds both.
+
+<Figure svg={YourAppFillsASlot} caption="The app fills a slot the way a kit does" description={"On the left, two boxes. The top one is your app's fill in fsdev.config.ts, holding a claudeCodeHarness() entry. The bottom one is the entry you add, codexHarness(), highlighted as the new entry. On the right, one box for the slot harnesses.slots.harnesses, opened by harnesses, holding a Claude Code row and a Codex row, with a note that every entry is checked against the slot's type. Two arrows, each meaning fills a slot, run from the two entries into the two rows. A line below says the app names the slot by its key, the way a kit does."} />
 
 To drop what a kit contributes, call `without` on it: `harnesses({ workspace }).without(workforce.slots.workerFlows, "coder")` installs the kit without its `coder` flow. The reference covers [the rest of `fill` and `without`](../reference/kits.md#fill-and-without).
 

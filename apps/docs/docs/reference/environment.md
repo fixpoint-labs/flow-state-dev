@@ -151,3 +151,5 @@ The model a worker talks with is a separate credential. Set a provider or gatewa
 | `login-only` | Never the key. A run with no sign-in fails to sign in. |
 
 Any other value throws `FSD_CLAUDE_CODE_AUTH="<value>" is not one of: api-key, prefer-login, login-only`. Unset or empty reads as `api-key`, unless the host that starts Claude Code passes its own default as `defaultAuth`.
+
+**`FSD_SCREENSHOTS_DIR`** is set for you, not by you. `@flow-state-dev/harness-manager` sets it on each screenshot command it runs, to the folder that command writes its PNGs into, one per screen. Your script reads it. The screenshot commands are on [Harness runs](./harness-runs.md).

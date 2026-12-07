@@ -216,7 +216,7 @@ The built-in reader and the built-in crawler check the URL asked for and every r
 
 - a URL that is not absolute `http` or `https`, or that carries credentials;
 - `localhost`, `*.localhost` and a literal IP address that is private, loopback, link-local, multicast or reserved;
-- a hostname unless every address it resolves to is public. The name is resolved once, when the socket connects, and the connection uses the addresses that were checked.
+- a hostname unless every address it resolves to is public. The connection goes only to an address that passed the check.
 
 A refusal is `fetch_blocked_url`. Firecrawl and Jina are not checked: this package sends them the URL as given.
 
@@ -364,7 +364,7 @@ Some collections are never mounted, and the capability's guidance text does not 
 | --- | --- |
 | A pattern with no prefix | It names no directory to mount at |
 | A prefix of `tmp` | `tmp/` is the scratch directory |
-| A read-through projected collection | It cannot be laid out as files |
+| A [projected collection](./resources.md#projected-collections), which is read-only and reads its entries from a store your app owns | It cannot be laid out as files |
 | A parameterized pattern, such as `notes/[id]/body` | Its entries cannot be addressed from a file path |
 
 `createBashTool` logs a `[bash] collection "<name>" ... — skipped` warning naming each one. Under the capability and blocks, a key you list in `collections` that is not on `ctx.resources`, or is one of the above, logs `[bash] collection "<key>" was requested but not found on ctx.resources — skipped`.
@@ -443,7 +443,7 @@ A `custom` sandbox implements `executeCommand(command)`, `readFile(path)`, `writ
 - **A level the provider can't hold refuses every call.** `bash`, `bash-read-file` and `bash-write-file` each throw before any sandbox is made, with the reason: `This workspace's bash runs contained, and the local bash provider can't hold a contained workspace, so nothing ran. The provider holds full.`
 - **A refused command** in `just-bash` returns a non-zero `exitCode` with the reason on `stderr`. A write to `/dev/null` is allowed at every level.
 - **A refused `bash-write-file`** throws: `This workspace is read-only, so the write to "<path>" was refused.`, or under `contained`, for a path that leaves the workspace, `This workspace is contained, so the write to "<path>", outside <destination>, was refused.`
-- **`moat` and `vercel` hold `contained`** because their commands run in a container or on a remote machine, out of reach of the host's disk.
+- **Under `moat` and `vercel`, `contained` covers the host.** Nothing on the server's disk outside the workspace folder changes. A command can change files elsewhere inside its own container or remote machine.
 
 #### The local provider
 
@@ -469,7 +469,7 @@ The `local` provider takes a `scope`. The directory is `<process.cwd()>/.fsdev/w
 - `session`, `user` and `org` workspaces can hold two runs at once. Only `run` gives one request a workspace nothing else shares.
 - Only `local` takes a scope. Every other provider has one sandbox per session.
 
-`scopeFolder(root, scope, principal)` from `@flow-state-dev/workspace` returns the same path for a principal read with `principalFromContext(ctx)`. It spells the request scope `"request"`, and its folder is `run`.
+`scopeFolder(root, scope, principal)` from `@flow-state-dev/workspace` returns a scope's directory as an absolute path under `root`. Read `principal` off a block's context with `principalFromContext(ctx)`, exported from the same package. For a `run` workspace pass `"request"` as the scope; its directory on disk is under `run/`. `scopeFolder(process.cwd(), "session", principalFromContext(ctx))` is the directory a session-scoped `local` provider uses.
 
 When a workspace directory is removed:
 
@@ -477,7 +477,7 @@ When a workspace directory is removed:
 | --- | --- |
 | `run` | When its request ends, on every ending except `suspended` |
 | `run`, request suspended | Kept for the resume. It is removed when the resumed request has used bash again and ended; a request that never does keeps its directory |
-| `run`, the server process died mid-request | The next time a server builds run-scoped bash blocks in the same working directory, once per process |
+| `run`, the server process died mid-request | The next time a process calls `createBashCapability` or `createBashBlocks` with a run-scoped `local` provider from the same working directory. For a capability built at module level, that is the next server start |
 | `session`, `user`, `org` | Never |
 | A `cwd` you name | Never |
 
@@ -683,16 +683,14 @@ A task board caches the results of tools that declare `cacheable`, for the lengt
 | Field | Type | Default | What it does |
 |---|---|---|---|
 | `ttl` | `number` (ms) | 5 minutes | An entry older than `ttl` is not served. `0` never serves a hit, and logs `[tool-cache] cacheable: { ttl: 0 } disables caching for this tool` unless `NODE_ENV` is `production`. |
-| `scope` | `"run" \| "request" \| "session"` | `"run"` | Part of the cache key, `<scope>:<id>:<tool>:<args>`. `run` and `request` key on the request id, `session` on the session id. |
+| `scope` | `"run" \| "request" \| "session"` | `"run"` | No effect on a board. Every value shares an entry among the same calls: those in one board run with the same tool and arguments. |
 
 - **The key is the tool's canonical arguments**: recursive key-sorted JSON, so two calls whose argument objects differ only in key order share an entry. `canonicalizeToolArgs` from `@flow-state-dev/core` produces the same string. Arguments holding a function, symbol, bigint, non-finite number or class instance have no key: the call is not cached and a warning is logged.
 - **Every successful result is stored.** Errors are never cached.
 - **Turning it off.** `taskBoard({ toolCache: false })`. `toolCache` is a boolean.
-- **An entry lives as long as the board's run**, whatever its `scope`. Each run gets a fresh store, dropped when the run ends or errors.
-- **Identical calls share one run** when the second starts after the first has begun: it waits for the first and gets its result, or its error. Two calls issued in the same tick both run.
+- **An entry lives as long as the board's run.** Each run gets a fresh store, dropped when the run ends or errors.
+- **A call that starts while an identical one is running** in the same generator waits for it and gets its result, or its error. Identical calls a model issues together in one step both run, and the later result replaces the earlier entry.
 - **A hit** emits the tool's `tool_output` with `cached: true` and `cacheAgeMs` (the entry's age in milliseconds), plus `sourceTask: { collectionId, taskId }` when the entry came from another task on the board, and fires `onToolStarted` and `onToolCompleted` with `cached: true`. The output is served verbatim from the store.
-
-`@flow-state-dev/core` exports two types for the store a board holds. `ToolCacheStore` is `{ defaultTtl?, defaultScope?, get(key), set(key, entry) }`. `ToolCacheEntry` is `{ output, storedAt, ttl?, toolName, sourceTask? }`.
 
 ## What is stored
 

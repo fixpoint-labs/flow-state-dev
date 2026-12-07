@@ -48,7 +48,7 @@ A worker a user hires while the app runs takes an id the user picks: one path se
 
 The file's frontmatter uses the same dialect as `SKILL.md`. Any other key is passed to the worker's flow, which checks it. *Hiring* is the step after the files load, when the app builds each worker on its flow. A flow that does not declare the key refuses the hire.
 
-**Which setting is required?** Only `description` is required by the file itself. A flow can require more: a `coder` worker with no `harness` and no kit-wide `defaultHarness` has every task refused.
+**Which setting is required?** Only `description` is required by the file itself. A flow can require more: a task for a `coder` worker fails when nothing names a harness for it, neither the filing, the worker's `harness` line nor the kit's `defaultHarness`.
 
 ### Every worker
 
@@ -93,9 +93,9 @@ These apply on every flow and narrow what the worker can reach.
 
 | Setting | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `harness` | one of the harness ids the kit was given, such as `codex` | the kit's `defaultHarness` | Which coding harness the worker's runs use. A harness this machine is not set up for fails the task at once, saying why. It never moves to another. |
+| `harness` | one of the harness ids the kit was given, such as `codex` | none | A fallback: the harness a task runs on when its filing carries none. A filing carries one whenever the kit sets `defaultHarness`, the conversation has a *Code with* pick, or it comes from inside a coding run, so with any of those this line is not read. To pin a worker to a harness, use `lock`. [Run settings](./kits.md#run-settings) has the order. A harness this machine is not set up for fails the task at once, saying why. It never moves to another. |
 | `review` | boolean | the kit's `review` option, `false` | `true`: a run that committed waits for the user's review before its task completes. |
-| `lock` | object with any of `harness`, `mode`, `model`, `plan` | none | Values every task for this worker runs with. See below. |
+| `lock` | object with any of `harness`, `mode`, `model`, `plan` | none | Values every task for this worker runs with. See below, and [A worker's lock](./kits.md#a-workers-lock). |
 
 A locked worker's tasks are never changed to fit: a task that would run with another value on a locked field is refused, naming the field, the worker's value and the one asked for.
 
@@ -118,7 +118,7 @@ That file assumes the app's harness kit registers a mode named `answer`.
 | `model` | A harness model: an id, or `{ id, params }`. Compared whole, so the same id with other `params` differs | `model_locked` |
 | `plan` | boolean | `plan_locked` |
 
-Any other key under `lock:`, or a harness or mode the kit was not given, refuses the hire. The lock is checked when a task is filed and again when it is claimed, on the values the task would run with, an inherited one included. The refusal reads `worker "<id>" always runs with <field> <value>; this task asked for <value>. File it to a worker that isn't locked, or ask the user.` A coder a user hires in the running app is locked to the harness it names.
+Any other key under `lock:`, or a harness or mode the kit was not given, stops the app from starting. The lock is checked when a task is filed and again when it is claimed, on the values the task would run with, an inherited one included. The refusal reads `worker "<id>" always runs with <field> <value>; this task asked for <value>. File it to a worker that isn't locked, or ask the user.` A coder a user hires in the running app is locked to the harness it names.
 
 ### Settings of the `coordinator` flow
 

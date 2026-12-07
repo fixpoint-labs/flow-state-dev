@@ -212,11 +212,13 @@ Routes that name something other than a session:
 
 Creating a session with an id that is taken answers `409`.
 
-Session ids that start with `fsd-internal.` are reserved to the server's own runs. `POST /api/flows/:flowId/sessions` naming one, and an action call sent to one, answer `400 { error: "reserved-session-id" }`. The session's owner can list and read it.
-
 The id does not decide who owns a request. A client may choose its own `requestId`. If another principal already holds it, the caller gets a new request of their own, with the new id in the `x-request-id` response header and the `202` body, and the first user's request is untouched. Sending the id again reaches the caller's own.
 
 An action call, `POST .../actions/:name`, is checked before the route answers `202` and before anything is written: a session that another user or another organization owns answers `404 Unknown session "s1"`, writes nothing, and uses the same words as an unused id. See [The session consistency check](#the-session-consistency-check).
+
+### Reserved session ids
+
+Session ids that start with `fsd-internal.` are reserved to the server's own runs. `POST /api/flows/:flowId/sessions` naming one, and an action call sent to one, answer `400 { error: "reserved-session-id" }`, for every caller. The session's owner can list and read it. The other reserved prefixes get the same answer: `fsd-write.`, and `fsd-schedule.`, which [Schedules](./schedules.md) covers.
 
 ### Which flow governs a record
 
@@ -392,7 +394,7 @@ A resolver can accept the bearer secret for scheduled calls only by branching on
 | What the mint checks | Detail |
 | --- | --- |
 | Mint | `POST /users/:userId/stream` with `{ topics }`, up to 100 topics. The path's user must be the caller. The answer carries a signed ticket valid for 30 seconds and the granted topics |
-| Session topic | Checked as the session stream is, on that request. A session the caller may not read is dropped, as one that does not exist is |
+| Session topic | Checked as a read of that session is (`GET /sessions/:sessionId/changes`, on [HTTP API](./http-api.md)), on that request. A session the caller may not read is dropped, as one that does not exist is |
 | User or organization topic | Names no id. It resolves to the verified caller's own user or organization. In an app where some flow authenticates, an anonymous caller gets neither |
 | Credentials | Come through the client's `fetcher`, a bearer header or a cookie, because the mint goes through it |
 
