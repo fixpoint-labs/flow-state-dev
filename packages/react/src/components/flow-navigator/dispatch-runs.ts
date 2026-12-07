@@ -41,7 +41,6 @@ export type SessionRow = {
 /** How deep a dispatch run is drawn. One level, by rule — see the file header. */
 const RUN_DEPTH = 1;
 
-// BP-030.
 /**
  * Order a leaf's sessions for display, placing each dispatch run under the
  * session that started it.
@@ -52,7 +51,7 @@ const RUN_DEPTH = 1;
  * row here — drawn where the server put it, and still labelled as a run.
  *
  * `== null` throughout, not a truthiness check: a store that nulls absent keys
- * hands back `null` where an older record reads `undefined`, and both mean
+ * hands back `null` where another hands back `undefined`, and both mean
  * "nobody dispatched this".
  */
 export function arrangeSessionRows(

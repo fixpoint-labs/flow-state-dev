@@ -81,7 +81,7 @@ async function settle(stores: StoreRegistry, requestId: string) {
 
 /** Alice's write session for her pins: computable by anyone who knows her id and org. */
 const alicesWriteSession = writeSessionId(
-  { scope: "user", key: "pins", writer: DEFAULT_WRITE_FLOW },
+  { scope: "user", key: "pins", writer: DEFAULT_WRITE_FLOW, admittedBy: "threads" },
   { userId: "alice", orgId: ORG }
 );
 

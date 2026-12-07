@@ -175,7 +175,7 @@ export type TaskWriteDeclineReason =
    */
   | "revision-moved";
 
-// FIX-951; FIX-976; BP-030.
+// FIX-951; FIX-976.
 /**
  * What a write actually did.
  *
@@ -690,7 +690,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * `settings_changed`.
    */
   patchSettings(id: string, patch: TaskSettingsPatch): Promise<TaskWriteOutcome>;
-  // FIX-2383; FIX-948; BP-030.
+  // FIX-2383; FIX-948.
   /**
    * Retry a failed or cancelled task: `errored` or `cancelled` back
    * to `pending`, keeping its id, its steers, its output and items window, and
@@ -711,7 +711,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * refused on a board without it.
    */
   retry?(id: string): Promise<TaskWriteOutcome>;
-  // FIX-2086; BP-030.
+  // FIX-2086.
   /**
    * Steer an open task: keep `steer` on the row (`Task.steers`),
    * for every later attempt to read. Changes nothing else: no status, no
@@ -728,7 +728,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * is refused on a board without it.
    */
   steer?(id: string, steer: SteerInput): Promise<TaskWriteOutcome>;
-  // FIX-2086; BP-030.
+  // FIX-2086.
   /**
    * Take the steers that arrived since the claim: mark each steer
    * no request of the claim's attempt has taken as taken by it, in the read
@@ -837,7 +837,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * board that dispatches calls it on every attempt, and a declined or missing
    * verdict stops that attempt before the worker runs.
    */
-  // FIX-2081; BP-030.
+  // FIX-2081.
   /**
    * Report a running task's progress: `statusNote`, a one-line
    * note for task views, and `output`, a checkpoint of the result so far.
@@ -861,7 +861,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
     progress: TaskProgress,
     options: { claim: TaskClaimTicket }
   ): Promise<TaskWriteOutcome>;
-  // FIX-2288; BP-030.
+  // FIX-2288.
   /**
    * Record what a request admitted for the task has spent: its
    * live part while it runs, or what an ending handed on, settled into the
@@ -888,7 +888,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
     run: TaskRunLink,
     options: TaskTransitionOptions & { claim: TaskClaimTicket }
   ): Promise<TaskWriteOutcome>;
-  // FIX-2077 D1; BP-030.
+  // FIX-2077 D1.
   /**
    * Record what a running task waits on, or that it waits on nothing again.
    * The claim gate calls it for the request it admitted: at the
@@ -952,7 +952,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
       untakeSteersOf?: string;
     }
   ): Promise<TaskWriteOutcome>;
-  // FIX-2133; BP-030.
+  // FIX-2133.
   /**
    * Ask questions midway: the turn holding the task's claim opens
    * own holds (`Task.holds`), drops the lease and ends its turn unsettled, in
@@ -975,7 +975,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
     asks: readonly QuestionInit[],
     options: { claim: TaskClaimTicket }
   ): Promise<TaskWriteOutcome & { readonly questions?: readonly string[] }>;
-  // FIX-2578; BP-030.
+  // FIX-2578.
   /**
    * Wait on something outside the board: the turn holding the
    * task's claim opens one external wait (`actor: "system"`, kind
@@ -996,7 +996,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
     wait: ExternalWait,
     options: { claim: TaskClaimTicket }
   ): Promise<TaskWriteOutcome & { readonly questions?: readonly string[] }>;
-  // FIX-2133 D1; BP-030.
+  // FIX-2133 D1.
   /**
    * Answer one of the row's questions or confirms: the answer is
    * kept as a steer carrying the hold's id, from `answer.from`, and joins the
@@ -1116,10 +1116,10 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * On a ref without it, a failed cancel leaves the row open, as before.
    */
   markCancelOwed?(id: string): Promise<TaskWriteOutcome>;
-  // FIX-2078; BP-030.
+  // FIX-2078.
   /**
    * The session that filed `row`, by the ledger's delivery rule:
-   * `Task.filer`, or, for a row filed before it, the ledger's legacy filer.
+   * `Task.filer`, or the fallback the ledger names for a row with none.
    * Present on a ledger a board hands rows out from; absent
    * elsewhere, where `Task.filer` is the whole answer.
    */
@@ -1221,7 +1221,7 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
 
   // query
   get(id: string): TaskHandle<TInput, TOutput> | undefined;
-  // FIX-2086; BP-030.
+  // FIX-2086.
   /**
    * The row as stored now, where {@link get} reads it as this
    * request first did: another request's write (a steer sent while this one

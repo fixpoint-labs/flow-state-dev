@@ -239,14 +239,12 @@ export type SessionRequestSummary = {
   source?: string;
   status: RequestStatus;
   startedAtMs?: number;
-  // BP-030.
   /**
    * Where the turns this request read begin: the first past turn its history
    * window held, when earlier turns had fallen out of it. Draw a divider
    * before that request; the turns above it are out of the model's view (or,
    * on a flow with a history summary, in the summary). Absent when every
-   * earlier turn was in the window, and on servers that predate the field.
-   * Guard with `== null`.
+   * earlier turn was in the window. Guard with `== null`.
    */
   historyStart?: { requestId: string };
   // FIX-2853.
@@ -268,15 +266,13 @@ export type SessionRequestSummary = {
    * via the state endpoint. Present on responses that carry full records.
    */
   items?: OutputItem[];
-  // BP-030.
   /**
    * What the action came to, once the request has ended. See
    * {@link SessionRequestResult}.
    *
    * Absent while the request runs or is suspended, and on `aborted` or
    * `interrupted` requests. Absent on a `completed`, `incomplete` or `failed`
-   * request means no result was recorded (a server, or history, from before
-   * results were stored). Guard with `== null`.
+   * request means no result was recorded. Guard with `== null`.
    */
   result?: SessionRequestResult;
   createdAt: number;

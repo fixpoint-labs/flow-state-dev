@@ -513,7 +513,7 @@ describe('memory/capabilities', () => {
         working: true,
       })
 
-      // Preset is still declared so `.presets({ digest: false })` doesn't
+      // Preset is still declared so `.with({ digest: false })` doesn't
       // error, but it contributes nothing.
       const digestPreset = mem.capability.__presetDefs!.digest as {
         context?: unknown

@@ -107,8 +107,8 @@ export async function detectInterruptedRequests(options: {
     (entry) =>
       (userId === undefined || entry.userId === userId) &&
       (ownedBy === undefined || ownedBy(entry)) &&
-      // `!= null` rather than truthiness: an entry from before this field
-      // existed has no `queuedAt` and is swept exactly as it was (BP-030).
+      // `== null` rather than truthiness (`0` is a valid instant): a claimed
+      // entry has no `queuedAt` and is swept on its heartbeat.
       (entry.queuedAt == null || sweepStartedAt - entry.queuedAt > queuedGraceMs)
   );
   const results: InterruptedRequestInfo[] = [];

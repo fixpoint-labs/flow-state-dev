@@ -175,7 +175,7 @@ export function describePrincipal(principal: CliPrincipal, flags: PrincipalFlags
   return `[fsdev] running as ${principal.userId}${userFrom} in organization ${principal.orgId} (${orgFrom})`;
 }
 
-// BR-11; BP-030.
+// BR-11; BP-034.
 /**
  * Refuse a session another organization or another user owns, given the record
  * the caller already read — so it runs before any seed or run writes.

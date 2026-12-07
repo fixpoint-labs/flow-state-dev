@@ -40,7 +40,7 @@ export interface DispatchEnvelope {
    */
   orgId: string;
   tenantId?: string;
-  // FIX-2942; BP-030.
+  // FIX-2942.
   /** The resolver identity that produced the principal (`Principal.resolvedBy`). `== null` → none, which matches nothing. */
   resolvedBy?: string;
   source?: string;

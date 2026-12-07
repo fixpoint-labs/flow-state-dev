@@ -23,7 +23,7 @@ import { startTeammates } from "../lab.mts";
 const USER = "u_goal";
 /** The teammate whose conversation files the tasks, its name in the list, and the coding worker they go to. */
 const FILER = { id: "teammates.chief-of-staff", name: "Chief of Staff" };
-const CODER = "teammates.cursor";
+const CODER = "teammates.coder";
 const BOARD = "tasks";
 
 // A checkout with one commit, so a run has a HEAD to cut its branch from, that ignores `.fsdev/`.

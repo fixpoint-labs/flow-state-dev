@@ -1,7 +1,12 @@
+/**
+ * The list of an app's keys, the dialog `?` opens: one row per key, the key
+ * on the left and what it does on the right. Focus goes back where it was on
+ * close, and its Esc closes only it.
+ */
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { ownEscape, useFocusReturn } from "../lib/keys";
+import { ownEscape, useFocusReturn } from "./dialog-focus";
 
-/** `?`: the lab's keys. */
+/** `?`: the app's keys, as `[key, what it does]` rows. */
 export function KeysSheet({ open, onOpenChange, keys }: { open: boolean; onOpenChange: (open: boolean) => void; keys: ReadonlyArray<readonly [string, string]> }) {
   const focus = useFocusReturn(open);
   return (

@@ -50,18 +50,11 @@ describe("harness conformance", () => {
     expect(parsed.failureMessage).toBeNull();
   });
 
-  it("a handle persisted before the extension's fields existed still parses (BP-030)", () => {
-    const legacy = {
-      source: CODEX_SOURCE,
-      status: "completed",
-      sessionId: "thr_1",
-      url: null,
-      dispatchedAt: 1,
-    };
-    const parsed = codexAgentHandleSchema.parse(legacy);
-    expect(parsed.outcome).toBeNull();
-    expect(parsed.codexUsage).toBeNull();
-    expect(parsed.failureMessage).toBeNull();
+  it("refuses a handle missing the extension's fields, naming them: an old handle is not filled in", () => {
+    const { codexUsage: _usage, failureMessage: _failure, ...old } = MINIMAL;
+    const result = codexAgentHandleSchema.safeParse(old);
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["codexUsage", "failureMessage"]);
   });
 
   it("the block declares the contract's own input schema, not a local copy", () => {

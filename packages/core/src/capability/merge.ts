@@ -34,8 +34,8 @@ import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 /**
  * Recover the base defineCapability() reference from a potentially configured
- * capability — one that had `.presets()` and/or `.config()` called on it. Both
- * builders produce a clone exactly one hop from the base, so a single
+ * capability — one that had `.with()` called on it. `.with()` produces a clone
+ * exactly one hop from the base, however often it is chained, so a single
  * `Object.getPrototypeOf` recovers it. A ref is configured iff it carries an
  * own `__presetOverrides` or `__config`.
  */
@@ -46,7 +46,7 @@ export function getBaseCapability(ref: CapabilityRef): DefinedCapability {
   return ref as DefinedCapability;
 }
 
-/** Whether a ref carries an own `.config()` value (vs. being used bare). */
+/** Whether a ref carries an own config value from `.with()` (vs. being used bare). */
 function hasConfig(ref: CapabilityRef): boolean {
   return "__config" in ref;
 }
@@ -60,7 +60,7 @@ function hasConfig(ref: CapabilityRef): boolean {
  * Compatibility is decided on the value each ref would feed its resolver, which
  * is what `resolveConfigSurface` computes:
  * - With a schema, that is `schema.parse(configured ? value : undefined)`. So a
- *   bare ref and `.config({})` on a `.default({})` schema dedup (both parse to
+ *   bare ref and `.with({})` on a `.default({})` schema dedup (both parse to
  *   the defaults), and an omitted defaulted field is not a conflict. If exactly
  *   one path parses (e.g. the schema rejects `undefined`, making the bare path
  *   invalid), they resolve differently → conflict.
@@ -95,7 +95,7 @@ function assertConfigCompatible(
   }
 
   throw new Error(
-    `Conflicting .config() for capability "${base.name}": the same capability is ` +
+    `Conflicting config for capability "${base.name}": the same capability is ` +
     `used more than once with different configuration. Pass identical config, ` +
     `or configure it in a single place.`
   );
@@ -201,7 +201,7 @@ export function flattenCapabilities(
 
 /**
  * Resolve which presets are active for a capability, given any overrides
- * applied via .presets(). Returns the final list of preset definitions
+ * applied via .with(). Returns the final list of preset definitions
  * (with function-form overrides applied) ready for surface merging.
  */
 export function resolveActivePresets(
@@ -644,10 +644,10 @@ export function mergeSurfaceInto(
  * capability with no config declaration.
  *
  * The config value is `schema.parse(rawConfig)` when a schema is declared, or
- * the raw `.config()` argument when schemaless. A capability meant to be usable
- * without `.config()` must declare a schema that accepts `undefined` at the top
+ * the raw config value passed to `.with()` when schemaless. A capability meant to
+ * be usable without config must declare a schema that accepts `undefined` at the top
  * level (e.g. `z.object({...}).default({})`); a schema that rejects `undefined`,
- * or a schemaless config, makes `.config()` mandatory and throws when omitted.
+ * or a schemaless config, makes config mandatory and throws when omitted.
  * Resolver throws are wrapped with the capability name.
  */
 export function resolveConfigSurface(
@@ -667,7 +667,7 @@ export function resolveConfigSurface(
     if (!parsed.success) {
       if (!configured) {
         throw new Error(
-          `Capability "${base.name}" requires configuration: call .config(...) ` +
+          `Capability "${base.name}" requires configuration: call .with() ` +
           `on it (its config schema does not accept an absent value).`
         );
       }
@@ -677,13 +677,13 @@ export function resolveConfigSurface(
     }
     configValue = parsed.data;
   } else {
-    // Schemaless config — .config() is mandatory (there is no default to fall
+    // Schemaless config — configuring via .with() is mandatory (there is no default to fall
     // back to), so an absent value is a build-time error rather than passing
     // raw undefined to a resolver typed as receiving a value.
     if (!configured) {
       throw new Error(
-        `Capability "${base.name}" declares schemaless config and must be used ` +
-        `with .config(...).`
+        `Capability "${base.name}" declares schemaless config and must be configured ` +
+        `with .with().`
       );
     }
     configValue = rawConfig;

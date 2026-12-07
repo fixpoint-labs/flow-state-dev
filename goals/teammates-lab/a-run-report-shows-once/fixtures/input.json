@@ -1,6 +1,6 @@
 {
   "filer": "teammates.chief-of-staff",
-  "coder": "teammates.cursor",
+  "coder": "teammates.coder",
   "task": {
     "title": "Rename the retry flag",
     "goal": "Rename the retry flag to retries in settings.ts, and commit it."

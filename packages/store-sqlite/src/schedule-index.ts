@@ -102,8 +102,8 @@ export function createSQLiteScheduleIndex(db: Database.Database): ScheduleIndex 
         cell: row.cell,
         userId: row.user_id,
         key: row.key,
-        // A row written before schedules carried one reads back NULL, which the
-        // resolver quarantines rather than dispatching (BP-030).
+        // A row with no organization reads back NULL, which the resolver
+        // quarantines by name rather than dispatching.
         orgId: row.org_id ?? undefined,
         cron: row.cron,
         timezone,

@@ -74,7 +74,7 @@ import { isTaskInputSchema, notObjectMessage, unstableMessage, type TaskInputSch
 import { assertClaimAuthority, claimInput } from "../task-input/filing-check";
 import { checkedLedger, flowOfDoor, noteSourceOfDoor } from "../task-input/checked-ledger";
 import { filingWorkstreamOf } from "./filing-session";
-import { filedProjectOf, filingProjectStampOf, isStamped } from "./held-task";
+import { filedProjectOf, filingProjectStampOf } from "./held-task";
 import { namesProject, SET_THE_FILERS_PROJECT } from "../projects/run-project";
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { noteRoutedLines } from "../coordinator/routed-brief";
@@ -200,7 +200,7 @@ function checkedHandle(ctx: BlockContext, ref: TaskCollectionRef | undefined): T
     // guarded board reads it; only a write about none reads this session's own project.
     has: async (input: TaskInputRecord, anchor?: Task) => {
       if (anchor?.target !== undefined) return true;
-      if (anchor !== undefined && isStamped(anchor)) return filedProjectOf(anchor) !== undefined || namesProject(input);
+      if (anchor !== undefined) return filedProjectOf(anchor) !== undefined || namesProject(input);
       return filingWorkstreamOf(ctx.session.state) !== undefined || (await filingProjectStampOf(ctx)) !== null || namesProject(input);
     },
     refusal: (assignee: string) =>

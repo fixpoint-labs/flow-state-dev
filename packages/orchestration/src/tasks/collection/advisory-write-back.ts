@@ -280,7 +280,6 @@ function readQuietly(ref: TaskCollectionRef, taskId: string): Task | undefined {
   }
 }
 
-// BP-030.
 /**
  * The clock the lease arm of the predicate compares against, sampled with the
  * snapshot rather than after the write. See {@link CallBasis}.

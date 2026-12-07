@@ -160,6 +160,7 @@ export type {
   CapabilityPresetCtx,
   CapabilityRef,
   ConfigArgOf,
+  ConfigCarried,
   ConfiguredCapability,
   DefinedCapability,
   InferCapabilities,

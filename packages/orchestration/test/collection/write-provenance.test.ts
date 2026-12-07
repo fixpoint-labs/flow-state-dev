@@ -224,10 +224,10 @@ describe("didWriteLand — the three answers", () => {
   });
 
   it("withholds, never a confident false, when the token carries a nonce and the task does not", () => {
-    // A task written before this field existed, or by a hand-written ref that
-    // maintains no provenance, has no `incarnationId` to compare against — but
-    // the token does (it was minted from a task that had one). Per BP-030, an
-    // absent field is "cannot tell", not "no match" collapsed into `false`;
+    // A task written by a hand-written ref that maintains no provenance has no
+    // `incarnationId` to compare against — but the token does (it was minted
+    // from a task that had one). An absent field is "cannot tell", not
+    // "no match" collapsed into `false`;
     // the safe direction is to withhold, matching the reverse case below.
     const task = record({
       incarnationId: undefined,

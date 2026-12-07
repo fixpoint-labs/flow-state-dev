@@ -182,7 +182,6 @@ function applyWriteWrapper(
   }
 }
 
-// BP-030.
 /**
  * Require a value the write path is about to store to be a **fixed point** of
  * its own schema — parsing it again must yield that same value.

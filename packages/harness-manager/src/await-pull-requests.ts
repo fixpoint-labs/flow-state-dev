@@ -1,4 +1,3 @@
-// FIX-2578.
 /**
  * The pure and host-side halves of a task waiting on its pull requests
  * (`awaitPullRequests`): which pull requests are the task's, what
@@ -30,7 +29,7 @@ import { readPullRequest } from "@flow-state-dev/workspace";
 import { isIP } from "node:net";
 import { errorText } from "@flow-state-dev/core/helpers";
 
-/** The reason a task whose pull requests all closed without merging is cancelled with (D2). */
+/** The reason a task whose pull requests all closed without merging is cancelled with. */
 export const CLOSED_WITHOUT_MERGING = "its pull request was closed without merging";
 
 /** One pull request a task opened, as the session's record keeps it. */
@@ -48,7 +47,6 @@ export interface TaskPullRequest {
 /** A task's pull request as GitHub has it now. */
 export interface PullRequestRead extends TaskPullRequest {
   readonly state: "open" | "merged" | "closed";
-  // FIX-3022.
   /** The commit at its head when read, as GitHub names it; `null` when it named none. */
   readonly head: string | null;
   /** The branch its work is on, and the one it merges into, as GitHub names them; `null` when it named none. */
@@ -103,7 +101,6 @@ export async function taskPullRequests(ctx: Pick<BlockContext, "resources">, req
   return rows.map(pullRequestOf).filter((pr): pr is TaskPullRequest => pr !== undefined);
 }
 
-// FIX-3008.
 /**
  * The session's recorded pull requests a run follows again: every row, whoever
  * recorded it, not seen merged or closed. A follow-up task shares its session
@@ -217,7 +214,6 @@ function askableHost(host: string): boolean {
   return name === "github.com" || name === process.env.GH_HOST?.toLowerCase();
 }
 
-// FIX-2990.
 /**
  * Read the session's recorded pull request `key` from GitHub and write its
  * state, and its title when the entry has none, back to the record: what a
@@ -256,12 +252,11 @@ async function writeOutcome(ctx: Pick<BlockContext, "resources">, pr: TaskPullRe
   });
 }
 
-// FIX-2578.
 /**
  * What a task's pull requests, as read, mean for it: `hold` while
  * any is open; `complete` when none is open and at least one merged (a closed
  * one beside it is noted on the output); `cancel` when every one closed
- * without merging (D2). Never called on an empty list.
+ * without merging. Never called on an empty list.
  */
 export function pullRequestsVerdict(read: readonly PullRequestRead[]): "hold" | "complete" | "cancel" {
   if (read.some((pr) => pr.state === "open")) return "hold";

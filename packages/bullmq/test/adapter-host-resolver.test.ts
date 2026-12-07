@@ -69,9 +69,9 @@ function declaring(kind: string, ownResolver: boolean) {
 
 async function aliceWriteSession(): Promise<string> {
   const { createHash } = await import("node:crypto");
-  const target = Buffer.from(JSON.stringify(["user", "pins", "fsd-default-write"]), "utf8").toString("base64url");
+  const target = Buffer.from(JSON.stringify(["user", "pins", "fsd-default-write", "threads"]), "utf8").toString("base64url");
   const digest = createHash("sha256")
-    .update(JSON.stringify(["", ORG, "alice", "user", "pins", "fsd-default-write"]), "utf8")
+    .update(JSON.stringify(["", ORG, "alice", "user", "pins", "fsd-default-write", "threads"]), "utf8")
     .digest("base64url")
     .slice(0, 32);
   return `fsd-write.${target}.${digest}`;

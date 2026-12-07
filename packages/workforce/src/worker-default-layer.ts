@@ -83,7 +83,6 @@ function defaultSectionOn(defaults: WorkerDefaults, section: WorkerDefaultSectio
   return defaults?.[section] !== false;
 }
 
-// BP-030: a value written before the default flipped keeps its meaning.
 /**
  * Whether this worker gets the skill loader and its list: the worker's own
  * `skills.activateTool` when it set one, which always wins, and

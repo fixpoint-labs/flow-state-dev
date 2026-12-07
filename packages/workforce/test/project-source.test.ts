@@ -358,7 +358,7 @@ describe("the capability", () => {
   it("offers exactly three read tools, in one preset that is off until a worker names it", () => {
     const capability = projectSourceCapability({ workspace: stub({ count: 0 }) });
     expect(resolveActivePresets(capability)).toEqual([]);
-    const presets = resolveActivePresets(capability.presets({ read: true }));
+    const presets = resolveActivePresets(capability.with({ read: true }));
     expect(presets.map((p) => p.name)).toEqual(["read"]);
     const tools = (presets[0]!.preset.tools as Array<{ name: string }>).map((tool) => tool.name);
     // No tool writes: a change to the project's files is a coding run's job.

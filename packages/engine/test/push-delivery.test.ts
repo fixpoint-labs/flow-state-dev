@@ -594,9 +594,8 @@ describe("the socket session · ids on notices, per scope", () => {
     ]);
   });
 
-  // BP-030: a publisher from before ids (a process mid-deploy on a shared Postgres bus) sends an
-  // entry's notice with its path and no ids. The switch must cut that path too.
-  it("with org ids off, sends a scope-wide socket no entry path from a notice with no ids, as an older publisher sends it", async () => {
+  // A notice published with an entry's path and no ids: the switch must cut that path too.
+  it("with org ids off, sends a scope-wide socket no entry path from a notice with no ids", async () => {
     const bus = createInMemoryBus();
     const { router, delivery } = app({ bus, noticeIds: { org: false } });
     const wide = socket(delivery!);

@@ -3,7 +3,7 @@
 [Spec](SPEC.md) · **Decisions**
 
 The calls that sit above any single child: what was chosen, what lost, why, and what each locks
-in for the ten children and the closure. D1 to D3 are the owner's, made before this spec was
+in for the children and the closure (ten at merge, twelve since the build). D1 to D3 are the owner's, made before this spec was
 written. D4 and D5 are engineering calls. Q1 is the owner's, answered on Nov 4.
 
 <a name="d1"></a>
@@ -241,6 +241,26 @@ layers' content (ER-6). The epic follows the child:
   the ceiling and with its own opt-out; or out of this epic, back to its own backlog issue. Not
   decided here; it goes to the owner.
 
+<a name="in-build"></a>
+## Decided in build
+
+Recorded at the wrap, on the closure's coder ask and FIX-2502's goal:
+
+- **Kitchen Sink is dropped from the coder ask** (owner, 2026-12-06). Its coder ask runs a Claude
+  Code session in a mode that refuses to run as root, and the hosts available to run the closure
+  run as root. The coder ask passed at `main` `bb1c3ca2c` in the other three apps: the Claude
+  Code-style lab 5 of 5, Teammates 3 of 3, Shift Manager 3 of 3. Kitchen Sink's brief is still
+  checked, model-free, by FIX-2502's goal below. The closure runs 75 real-model runs at the wrap,
+  not 78.
+- **Two issues joined the set** (owner, during build):
+  - FIX-2735 · A task filed with no assignee sits pending forever, and the worker tells the user it is under way.
+  - FIX-2736 · A conversation can break out of the earlier-conversation summary wrapper.
+- **FIX-2502's model-free goal covers Kitchen Sink and Shift Manager only** (FIX-2502's build,
+  [7e5553eff](https://github.com/fixpoint-labs/flow-state-dev/commit/7e5553eff)). Its spec planned one per app;
+  `goals/harness-manager/a-coding-brief-names-the-checks/` leaves the two labs out because their
+  prompt can't be seen from outside the running lab. The labs' evidence is the closure's coder ask
+  and harness-manager's unit tests.
+
 ## How it got here
 
 - **Filed (Nov 2)** — epic and twelve children from the harness comparison. D1 to D3 settled
@@ -260,5 +280,8 @@ layers' content (ER-6). The epic follows the child:
   go after the worker's text, an app may add `date` lines, and the section is renamed `date`.
   The owner's Nov 12 cut folded too: behaviour and the summary's fixed shape go, the summary
   and its flip stay. A fourth amendment PR.
+- **Amended at wrap (Dec 6)** — [decided in build](#in-build): Kitchen Sink leaves the coder ask,
+  FIX-2735 and FIX-2736 join the set, FIX-2502's model-free goal covers two apps. A fifth
+  amendment PR.
 
 **Open:** [where FIX-2073's line goes, or whether it is dropped](#on-fix-2498s-amendment).

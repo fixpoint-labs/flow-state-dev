@@ -92,9 +92,9 @@ function build(catalogContext?: false) {
     prompt: "p",
     uses: [
       // ONE `.with()` bag carrying both the preset flags and the config.
-      // `.presets()` and `.with()` each REPLACE the preset overrides a ref
-      // already carries rather than merging them, so chaining the two would
-      // drop whichever came first — the app-facing spelling is one call.
+      // A chained `.with()` REPLACES the preset overrides a ref already
+      // carries rather than merging them, so splitting the presets across two
+      // calls would drop the first — the app-facing spelling is one call.
       library.with({
         dynamicActivation: true,
         ...(catalogContext === false ? { catalogContext: false } : {}),

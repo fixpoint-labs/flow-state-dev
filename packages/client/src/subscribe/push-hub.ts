@@ -575,7 +575,7 @@ export function createPushHub(deps: {
       mode = push == null ? "none" : "push";
       return;
     }
-    // An older server sends no `push`: the same as none (BP-030).
+    // A server that offers no push sends no `push`: the same as none.
     if (push == null) {
       noPush();
       return;

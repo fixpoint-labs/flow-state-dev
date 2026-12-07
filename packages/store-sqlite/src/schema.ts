@@ -171,207 +171,6 @@ CREATE INDEX IF NOT EXISTS idx_active_requests_user_id    ON active_requests(use
 CREATE INDEX IF NOT EXISTS idx_active_requests_session_id ON active_requests(session_id);
 `;
 
-// FIX-438.
-/**
- * Add `source` column to older `active_requests` tables. SQLite has
- * no `ADD COLUMN IF NOT EXISTS`, so we probe `pragma_table_info` first.
- * The new column carries a `NOT NULL DEFAULT 'http'` so existing rows
- * read back as the HTTP transport without needing a data backfill.
- */
-function migrateAddActiveRequestsSource(db: Database.Database): void {
-  const tableExists = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'active_requests'")
-    .get();
-  if (tableExists === undefined) return;
-
-  const cols = db
-    .prepare("SELECT name FROM pragma_table_info('active_requests')")
-    .all() as Array<{ name: string }>;
-  const hasSource = cols.some((c) => c.name === "source");
-  if (!hasSource) {
-    db.exec("ALTER TABLE active_requests ADD COLUMN source TEXT NOT NULL DEFAULT 'http'");
-  }
-}
-
-// FIX-999; BP-030.
-/**
- * Add the `queued_at` column to older `active_requests` tables.
- *
- * Nullable with no default, and **no backfill is possible or wanted**: the
- * column marks a request that was registered at enqueue time and not yet
- * claimed by a worker, and nothing can reconstruct that after the fact. NULL
- * reads back as "claimed", which is the pre-existing behaviour for every row —
- * they are swept on `last_heartbeat_at` exactly as before.
- */
-function migrateAddActiveRequestsQueuedAt(db: Database.Database): void {
-  const tableExists = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'active_requests'")
-    .get();
-  if (tableExists === undefined) return;
-
-  const cols = db
-    .prepare("SELECT name FROM pragma_table_info('active_requests')")
-    .all() as Array<{ name: string }>;
-  if (!cols.some((c) => c.name === "queued_at")) {
-    db.exec("ALTER TABLE active_requests ADD COLUMN queued_at INTEGER");
-  }
-}
-
-// FIX-682.
-/**
- * Add the `tenant_id` column to older `sessions`, `requests`, and
- * `active_requests` tables. SQLite has no `ADD COLUMN IF NOT EXISTS`, so we
- * probe `pragma_table_info` first. The column is nullable with no default, so
- * existing rows read back as no-tenant (single-tenant), which is the correct
- * pre-isolation semantics. Idempotent on subsequent boots.
- */
-// FIX-1442.
-/**
- * Add the nullable `org_id` column to a `schedule_index` created before
- * schedules carried an organization.
- *
- * Nullable with **no backfill**: the organization a standing instruction fires
- * into is not recoverable from the row, and defaulting it would point somebody's
- * schedule at an organization they never chose. A row that reads back with no
- * organization is quarantined rather than dispatched, which is the same
- * `migration-required` treatment every other pre-attribution record gets.
- */
-function migrateAddScheduleIndexOrgId(db: Database.Database): void {
-  const tableExists = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
-    .get("schedule_index");
-  if (tableExists === undefined) return;
-
-  const cols = db
-    .prepare("SELECT name FROM pragma_table_info(?)")
-    .all("schedule_index") as Array<{ name: string }>;
-  if (!cols.some((c) => c.name === "org_id")) {
-    db.exec("ALTER TABLE schedule_index ADD COLUMN org_id TEXT");
-  }
-}
-
-// FIX-1546; BP-030.
-/**
- * Re-key a `schedule_index` created before rows carried their storage cell
- * from `(user_id, key)` to `(cell, key)`.
- *
- * Every existing row is adopted as the person's own app-wide cell: every
- * released version wrote index rows only from that cell, so the value is known,
- * not guessed. The cell is the engine's storage key for it — the user
- * id with `\` and `:` escaped — so the next write from that cell updates the
- * same row rather than adding a second one.
- *
- * SQLite cannot change a primary key in place, so the table is rebuilt inside
- * one transaction: it either completes or leaves the old table untouched.
- * Idempotent — a table that already has `cell` is left alone. Runs after the
- * `org_id` migration, so the old table always has that column to copy.
- *
- * The check runs twice. The first, outside the lock, keeps an already-migrated
- * database from taking a write lock on every start. The second, inside the
- * `IMMEDIATE` transaction, is the one that decides: two processes starting on
- * one legacy file can both pass the first, and the one that takes the lock
- * second must see the finished migration rather than rebuild it — a rebuild
- * recomputes every cell from `user_id`, moving any worker row written since.
- */
-function migrateScheduleIndexCell(db: Database.Database): void {
-  const needsCell = (): boolean => {
-    const tableExists = db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
-      .get("schedule_index");
-    if (tableExists === undefined) return false;
-    const cols = db
-      .prepare("SELECT name FROM pragma_table_info(?)")
-      .all("schedule_index") as Array<{ name: string }>;
-    return !cols.some((c) => c.name === "cell");
-  };
-  if (!needsCell()) return;
-
-  db.transaction(() => {
-    if (!needsCell()) return;
-    db.exec("ALTER TABLE schedule_index RENAME TO schedule_index_pre_cell");
-    db.exec("DROP INDEX IF EXISTS idx_schedule_index_next_fire_at");
-    db.exec(SCHEDULE_INDEX_TABLE);
-    db.exec(`
-      INSERT INTO schedule_index (cell, key, user_id, org_id, cron, timezone, next_fire_at)
-      SELECT replace(replace(user_id, '\\', '\\\\'), ':', '\\:'),
-             key, user_id, org_id, cron, timezone, next_fire_at
-        FROM schedule_index_pre_cell
-    `);
-    db.exec("DROP TABLE schedule_index_pre_cell");
-  }).immediate();
-}
-
-function migrateAddTenantId(db: Database.Database): void {
-  for (const tableName of ["sessions", "requests", "active_requests"]) {
-    const tableExists = db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
-      .get(tableName);
-    if (tableExists === undefined) continue;
-
-    const cols = db
-      .prepare("SELECT name FROM pragma_table_info(?)")
-      .all(tableName) as Array<{ name: string }>;
-    if (!cols.some((c) => c.name === "tenant_id")) {
-      db.exec(`ALTER TABLE ${tableName} ADD COLUMN tenant_id TEXT`);
-    }
-  }
-}
-
-// BP-030.
-/**
- * Add the nullable `flow_id` column — the owning flow instance — to
- * `sessions`, `requests` and `active_requests` tables created before instance
- * ownership existed. Must run BEFORE the index DDL so `idx_*_flow_id` finds
- * the column.
- *
- * Nullable, **no backfill**: a row from before the field is attributed by the
- * documented offline migration, which maps each historical row to a known
- * registered instance. A blanket `flow_id = flow_kind` would silently assign a
- * collection's history to whichever member happens to share the kind's name.
- * Known singleton rows need no backfill to keep working — the runtime reads a
- * NULL owner on a singleton kind compatibly.
- */
-function migrateAddFlowId(db: Database.Database): void {
-  for (const tableName of ["sessions", "requests", "active_requests"]) {
-    const tableExists = db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
-      .get(tableName);
-    if (tableExists === undefined) continue;
-
-    const cols = db
-      .prepare("SELECT name FROM pragma_table_info(?)")
-      .all(tableName) as Array<{ name: string }>;
-    if (!cols.some((c) => c.name === "flow_id")) {
-      db.exec(`ALTER TABLE ${tableName} ADD COLUMN flow_id TEXT`);
-    }
-  }
-}
-
-// FIX-1009.
-/**
- * Add the `parent_session_id` column to an older `sessions` table.
- * SQLite has no `ADD COLUMN IF NOT EXISTS`, so we probe `pragma_table_info`
- * first, which also makes a second boot a no-op. Must run BEFORE the index DDL
- * so `idx_sessions_parent_session_id` finds the column.
- *
- * Nullable with no default, and **no backfill is needed or possible**: nothing
- * writes a parent id yet, so every pre-existing row is genuinely top-level and
- * NULL is the correct value for all of them.
- */
-function migrateAddParentSessionId(db: Database.Database): void {
-  const tableExists = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sessions'")
-    .get();
-  if (tableExists === undefined) return;
-
-  const cols = db
-    .prepare("SELECT name FROM pragma_table_info('sessions')")
-    .all() as Array<{ name: string }>;
-  if (!cols.some((c) => c.name === "parent_session_id")) {
-    db.exec("ALTER TABLE sessions ADD COLUMN parent_session_id TEXT");
-  }
-}
-
 // FIX-686: per-row item store for incremental persistence. Identity is
 // (request_id, item_id); the write path upserts only the items whose
 // reference changed since the last flush instead of rewriting the whole
@@ -606,159 +405,6 @@ CREATE TABLE IF NOT EXISTS wakes (
 CREATE INDEX IF NOT EXISTS idx_wakes_due_at ON wakes(due_at);
 `;
 
-// BP-030.
-/**
- * Re-key a `wakes` table created before wakes were kept per resolver
- * identity, which has no `resolved_by` column, from (tenant, session, entry)
- * to (tenant, session, entry, resolver identity). Every kept wake names none
- * (`''`), so they keep coalescing with each other as before.
- *
- * SQLite cannot change a primary key in place, so the table is rebuilt inside
- * one `IMMEDIATE` transaction, re-checked under the lock as
- * {@link migrateScheduleIndexCell} is. Idempotent: a table that has
- * `resolved_by` is left alone.
- *
- * A nullable `resolved_by` outside the primary key never shipped (only
- * unreleased branch commits had it), so this handles main's no-column layout only.
- */
-function migrateWakesResolverKey(db: Database.Database): void {
-  const needsKey = (): boolean => {
-    const exists = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'wakes'").get();
-    return exists !== undefined && db.prepare("SELECT 1 FROM pragma_table_info('wakes') WHERE name = 'resolved_by'").get() === undefined;
-  };
-  if (!needsKey()) return;
-
-  db.transaction(() => {
-    if (!needsKey()) return;
-    db.exec("ALTER TABLE wakes RENAME TO wakes_pre_resolver");
-    db.exec("DROP INDEX IF EXISTS idx_wakes_due_at");
-    db.exec(WAKES_TABLE);
-    db.exec(`
-      INSERT INTO wakes (tenant_key, session_id, entry, flow_kind, user_id, org_id, due_at, land_by, resolved_by, version, created_at, updated_at)
-      SELECT tenant_key, session_id, entry, flow_kind, user_id, org_id, due_at, land_by, '', version, created_at, updated_at
-        FROM wakes_pre_resolver
-    `);
-    db.exec("DROP TABLE wakes_pre_resolver");
-  }).immediate();
-}
-
-// FIX-428.
-/**
- * One-shot rename migrations for databases initialised under the older
- * `project` scope. SQLite (3.25+) supports `ALTER TABLE ... RENAME COLUMN`
- * and `ALTER TABLE ... RENAME TO`, but neither has an `IF EXISTS` form on the
- * column case — so we probe pragma_table_info / sqlite_master first and only
- * issue the ALTER when the old name is present. Idempotent and cheap on
- * subsequent boots.
- */
-function migrateProjectToOrg(db: Database.Database): void {
-  const projectsTable = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'projects'")
-    .get();
-  const orgsTable = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'orgs'")
-    .get();
-  if (projectsTable !== undefined && orgsTable === undefined) {
-    db.exec("ALTER TABLE projects RENAME TO orgs");
-  }
-
-  for (const tableName of ["sessions", "requests", "active_requests"]) {
-    const tableExists = db
-      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`)
-      .get(tableName);
-    if (tableExists === undefined) continue;
-
-    const cols = db
-      .prepare(`SELECT name FROM pragma_table_info(?)`)
-      .all(tableName) as Array<{ name: string }>;
-    const colNames = new Set(cols.map((c) => c.name));
-    if (colNames.has("project_id") && !colNames.has("org_id")) {
-      db.exec(`ALTER TABLE ${tableName} RENAME COLUMN project_id TO org_id`);
-    }
-  }
-
-  // Index renames are best-effort; older deployments may have already dropped
-  // them. SQLite has no `ALTER INDEX RENAME`, so we drop+recreate via the
-  // standard `CREATE INDEX IF NOT EXISTS` path below. Leftover indexes with
-  // the old names are harmless.
-  for (const oldName of [
-    "idx_requests_project_id",
-    "idx_projects_user_id",
-    "idx_projects_updated_at"
-  ]) {
-    db.exec(`DROP INDEX IF EXISTS ${oldName}`);
-  }
-}
-
-// FIX-141.
-/**
- * Add the denormalized `status` / `resolved_at` columns to a
- * older `suspension_records` table so `pruneTerminalBefore` has an
- * indexed access path. SQLite has no `ADD COLUMN IF NOT EXISTS`, so we probe
- * `pragma_table_info` first. After adding the columns we backfill them from the
- * JSON `data` blob: terminal records resolved before the upgrade are never
- * re-`set()`, so without the backfill their scalar columns would stay NULL and
- * `pruneTerminalBefore` (which requires a non-null terminal status) would never
- * reap them — the retention window would silently not apply. The backfill is
- * guarded by `status IS NULL`, so it touches only un-backfilled rows and is
- * safe to re-run.
- */
-function migrateAddSuspensionStatusColumns(db: Database.Database): void {
-  const tableExists = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'suspension_records'")
-    .get();
-  if (tableExists === undefined) return;
-
-  const cols = db
-    .prepare("SELECT name FROM pragma_table_info('suspension_records')")
-    .all() as Array<{ name: string }>;
-  const names = new Set(cols.map((c) => c.name));
-  if (!names.has("status")) {
-    db.exec("ALTER TABLE suspension_records ADD COLUMN status TEXT");
-  }
-  if (!names.has("resolved_at")) {
-    db.exec("ALTER TABLE suspension_records ADD COLUMN resolved_at INTEGER");
-  }
-  db.exec(
-    `UPDATE suspension_records
-       SET status = json_extract(data, '$.status'),
-           resolved_at = json_extract(data, '$.resolvedAt')
-     WHERE status IS NULL`
-  );
-}
-
-/**
- * Add `version` and `lifecycle` to a pre-CAS `resource_state` table.
- *
- * Purely additive. `state` stays `TEXT NOT NULL` and the table is never
- * rebuilt — a tombstone stores `{}` rather than a null state precisely so this
- * migration needs no `DROP NOT NULL` (SQLite has none) and no twelve-step
- * table rebuild on live data. Indexes are untouched.
- *
- * The defaults are the legacy contract: an existing row becomes **live at
- * version 1**, never absent, so a reader that predates versioning keeps seeing
- * its data and an `expectedVersion: 0` create against it correctly conflicts.
- * SQLite has no `ADD COLUMN IF NOT EXISTS`, so we probe `pragma_table_info`
- * first, which also makes a second boot a no-op.
- */
-function migrateAddResourceStateVersioning(db: Database.Database): void {
-  const tableExists = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'resource_state'")
-    .get();
-  if (tableExists === undefined) return;
-
-  const cols = db
-    .prepare("SELECT name FROM pragma_table_info('resource_state')")
-    .all() as Array<{ name: string }>;
-  const names = new Set(cols.map((c) => c.name));
-  if (!names.has("version")) {
-    db.exec("ALTER TABLE resource_state ADD COLUMN version INTEGER NOT NULL DEFAULT 1");
-  }
-  if (!names.has("lifecycle")) {
-    db.exec("ALTER TABLE resource_state ADD COLUMN lifecycle TEXT NOT NULL DEFAULT 'live'");
-  }
-}
-
 /**
  * Apply per-connection PRAGMAs (busy_timeout, synchronous, cache_size,
  * temp_store, foreign_keys) plus journal_mode (persisted on the database
@@ -778,25 +424,47 @@ export function applyConnectionPragmas(db: Database.Database): void {
 }
 
 /**
- * Run schema DDL: rename migrations + create-table-if-not-exists +
- * create-index-if-not-exists. Idempotent. Does NOT apply per-connection
- * pragmas — call `applyConnectionPragmas` for that.
+ * Columns an older schema lacked, per table. Older databases are not migrated:
+ * a table that exists without one of these was created by an older version and
+ * is refused by {@link refuseOlderSchema}.
+ */
+const COLUMNS_OLDER_SCHEMAS_LACK: Record<string, readonly string[]> = {
+  sessions: ["org_id", "tenant_id", "flow_id", "parent_session_id"],
+  requests: ["org_id", "tenant_id", "flow_id"],
+  active_requests: ["org_id", "tenant_id", "flow_id", "source", "queued_at"],
+  suspension_records: ["status", "resolved_at"],
+  resource_state: ["version", "lifecycle"],
+  schedule_index: ["org_id", "cell"],
+  wakes: ["resolved_by"]
+};
+
+/**
+ * Throw when an existing table lacks a column the current schema declares,
+ * naming the table and column. A table that does not exist yet is fine: the
+ * DDL below creates it in the current shape.
+ */
+function refuseOlderSchema(db: Database.Database): void {
+  for (const [table, required] of Object.entries(COLUMNS_OLDER_SCHEMAS_LACK)) {
+    const cols = new Set(
+      (db.prepare("SELECT name FROM pragma_table_info(?)").all(table) as Array<{ name: string }>).map((c) => c.name)
+    );
+    if (cols.size === 0) continue;
+    const missing = required.find((c) => !cols.has(c));
+    if (missing !== undefined) {
+      throw new Error(
+        `this database was created by an older @flow-state-dev/store-sqlite schema (${table} has no ${missing} column); create a fresh database, older databases are not migrated`
+      );
+    }
+  }
+}
+
+/**
+ * Run schema DDL: refuse a database created by an older schema, then
+ * create-table-if-not-exists + create-index-if-not-exists. Idempotent. Does
+ * NOT apply per-connection pragmas — call `applyConnectionPragmas` for that.
  */
 export function initializeSchemaDDL(db: Database.Database): void {
-  // Run rename migrations BEFORE create-table-if-not-exists so the create
-  // sees the renamed columns and the create-index-if-not-exists step finds
-  // its target columns.
-  migrateProjectToOrg(db);
-  migrateAddActiveRequestsSource(db);
-  migrateAddActiveRequestsQueuedAt(db);
-  migrateAddTenantId(db);
-  migrateAddParentSessionId(db);
-  migrateAddFlowId(db);
-  migrateAddSuspensionStatusColumns(db);
-  migrateAddResourceStateVersioning(db);
-  migrateAddScheduleIndexOrgId(db);
-  migrateScheduleIndexCell(db);
-  migrateWakesResolverKey(db);
+  refuseOlderSchema(db);
 
   // Create tables and indexes
   db.exec(SESSIONS_TABLE);

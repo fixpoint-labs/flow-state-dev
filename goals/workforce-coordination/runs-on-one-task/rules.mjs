@@ -255,14 +255,14 @@ export const PERSON_STOPS_REMOVED = [
 
 /**
  * Lines that name a removed surface on purpose where a marker can't go or doesn't belong, each
- * with its reason: a published page or README telling a consumer what replaced it, or a legacy
- * read (BP-030). Never widened to silence a live surface: a line here says the surface is gone.
+ * with its reason: a published page or README telling a consumer what replaced it, or a refusal
+ * by name (BP-034). Never widened to silence a live surface: a line here says the surface is gone.
  */
 export const KEEP = [
   { path: /^apps\/docs\/docs\/orchestration\/task-board\.md$/, line: /^\*\*Moving from `dispatchTask`\.\*\* There is no `dispatchTask` tool/, why: "the page's migration note: says the tool is gone and what replaces it" },
   { path: /^(apps\/docs\/docs\/server\/scheduled\.md|packages\/scheduled\/README\.md)$/, line: /idempotency(WindowMs|Options)/, why: "says the adapter refuses the removed options (FIX-2085)" },
   { path: /^packages\/harness-manager\/README\.md$/, line: /Upgrading from `messageDoor`|^Before `harnessSessionDoor`, a manager's `messageDoor`/, why: "the README's upgrade note: says the door is gone and what replaces it" },
-  { path: /^packages\/harness-manager\/src\/manager\.ts$/, line: /^if \("announce" in \(options as object\)\) \{$|^"\[harness-manager\] `announce` was removed: /, why: "BP-030: the manager refuses the removed `announce` option loudly, naming it (FIX-2132)" },
+  { path: /^packages\/harness-manager\/src\/manager\.ts$/, line: /^if \("announce" in \(options as object\)\) \{$|^"\[harness-manager\] `announce` was removed: /, why: "BP-034: the manager refuses the removed `announce` option loudly, naming it (FIX-2132)" },
   { path: /^packages\/harness-manager\/README\.md$/, line: /^- The manager keeps no questions of its own\. Removed: /, why: "the README's migration note: says the question inbox is gone and what replaces it (FIX-2132)" },
   { path: /^packages\/orchestration\/README\.md$/, line: /^\*\*Migrating from `resumeOwedWaits`\.\*\* `resumeOwedWaits\(ctx, collection\)` is no longer exported/, why: "the README's migration note: says the helper is gone" },
 ];

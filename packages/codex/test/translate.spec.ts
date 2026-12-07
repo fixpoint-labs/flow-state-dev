@@ -5,7 +5,7 @@
  *
  * The behaviours below are §10's item list. The one worth reading twice is the
  * last group: an unrecognised event or item kind degrades to a status note
- * (BP-030 — the wire is experimental), EXCEPT an unrecognised member of the
+ * (the wire is experimental), EXCEPT an unrecognised member of the
  * `turn.*` lifecycle, which is treated as a terminal failure. Collapsing that
  * into "nothing terminal arrived" is the defect LAB-152 fixed on its own
  * adapter: `null` outcome is what a manager reads as "no result", and a run
@@ -237,7 +237,7 @@ describe("translateCodexEvent — items", () => {
   });
 });
 
-describe("translateCodexEvent — drift (BP-030)", () => {
+describe("translateCodexEvent — drift", () => {
   it("an unknown item kind degrades to a status note naming it; the run continues", () => {
     const out = tr({
       type: "item.completed",

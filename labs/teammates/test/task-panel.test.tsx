@@ -288,7 +288,7 @@ describe("a busy panel stays short", () => {
 describe("a task's line in the conversation", () => {
   it("draws a filed task the moment it is filed and fills it in place from its board row: the same card from filing to done", async () => {
     // The conversation names the filing; the board has no row for it yet.
-    const view: ConversationView = { lines: linesOf([filed("k1", "q1", { taskId: "t1", title: "Fix the typo", assignee: "teammates.cursor" })]), running: false, stopping: false, backgroundRunning: 0 };
+    const view: ConversationView = { lines: linesOf([filed("k1", "q1", { taskId: "t1", title: "Fix the typo", assignee: "teammates.coder" })]), running: false, stopping: false, backgroundRunning: 0 };
     // The scripted server answers the roster and the conversation's other package views; its conversation is this one line.
     const { Follower } = standInFollower("s1", view);
     const server = stubServer({ board: { s1: [] } });
@@ -298,11 +298,12 @@ describe("a task's line in the conversation", () => {
         <Conversation worker={worker} sessionId="s1" nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => true} onFire={async () => {}} onOpen={() => {}} />
       </TestProvider>,
     );
-    // Which worker codes, and on what, is the roster's: the app's own roster watch shares that read, so the card has it on the page as it is filed.
-    const card = (await screen.findByRole("button", { name: "Coding task: Fix the typo, on Cursor" }, POPUP_READ)).closest("[data-entry=task]")!;
+    // Which worker codes is the roster's: the app's own roster watch shares that read, so the card is a coding task's as it is filed.
+    // It names no harness yet: the server fills the task's coder, and only the board's row says which.
+    const card = (await screen.findByRole("button", { name: "Coding task: Fix the typo" }, POPUP_READ)).closest("[data-entry=task]")!;
     expect(card.querySelector("[data-task-status]")?.textContent).toBe("running");
     // The row arrives, then ends: the same card reads it.
-    server.board.s1!.push(codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo", status: "completed" }));
+    server.board.s1!.push(codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo", status: "completed" }));
     await waitFor(() => expect(card.querySelector("[data-task-status]")?.textContent).toBe("done"), POPUP_READ);
     expect(screen.getByRole("button", { name: "Coding task: Fix the typo, on Cursor" }).closest("[data-entry=task]")).toBe(card);
   });

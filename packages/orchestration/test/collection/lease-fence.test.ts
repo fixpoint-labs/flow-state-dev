@@ -207,16 +207,15 @@ describe.each([
     expect(collection.get("t")?.leaseUntil).toBe(1000 + 22_000);
   });
 
-  it("reads a row claimed before the duration was stored from its two stamps", async () => {
-    // BP-030. A task persisted before the field existed carries no
-    // `leaseDurationMs`, and the subtraction is exactly what it committed as
-    // long as nothing has written to the row since — so the fallback is the
-    // old answer, not a refusal.
+  it("reports no committed span for a row that stored no duration", async () => {
+    // An old record, claimed before the duration was stored: abandoned, never
+    // re-derived from its stamps. The renewal driver goes inert on it and a
+    // takeover refuses it.
     const { collection } = await claimed();
-    const legacy = { ...(collection.get("t") as Task), leaseDurationMs: undefined };
+    const old = { ...(collection.get("t") as Task), leaseDurationMs: undefined };
 
-    expect(committedLeaseSpan(legacy)).toBe(10_000);
-    expect(committedLeaseSpan({ ...legacy, leaseUntil: undefined })).toBeUndefined();
+    expect(committedLeaseSpan(old)).toBeUndefined();
+    expect(committedLeaseSpan({ ...old, leaseUntil: undefined })).toBeUndefined();
   });
 
   it("refuses the takeover when a reclaim actually won the row", async () => {

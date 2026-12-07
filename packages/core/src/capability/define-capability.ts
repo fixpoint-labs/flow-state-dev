@@ -19,7 +19,6 @@ import type {
   DefinedCapability,
   InferSessionState,
   PresetDef,
-  PresetOverrides,
 } from "./types";
 
 export function defineCapability<
@@ -61,8 +60,9 @@ export function defineCapability<
     sequencerStateType?: TSequencerStateType;
     stateSchemaType?: TOwnStateType;
     // Open config. `schema` types the resolver's `config` param as z.output
-    // (parsed) and the `.config()` argument as z.input. Schemaless: both are
-    // the explicit type inferred from the resolver's `config` annotation.
+    // (parsed) and the config half of the `.with()` argument as z.input.
+    // Schemaless: both are the explicit type inferred from the resolver's
+    // `config` annotation.
     config?: {
       schema?: TConfigSchema;
       resolve: (
@@ -90,7 +90,7 @@ export function defineCapability<
   readonly sequencerStateType?: TSequencerStateType;
   readonly stateSchemaType?: TOwnStateType;
   // z.input at the call site (a `.default()` field is optional here); `never`
-  // when no config is declared, which makes `.config()` a compile error.
+  // when no config is declared, which leaves `.with()` taking preset keys only.
   readonly __configInType?: TConfigSchema extends import("zod").ZodTypeAny
     ? import("zod").input<TConfigSchema>
     : TConfigExplicit;
@@ -119,8 +119,8 @@ export function defineCapability<
     }
   }
 
-  // Build the runtime object: copy config fields, move presets to __presetDefs,
-  // replace presets with the builder method.
+  // Build the runtime object: copy config fields, move the preset and config
+  // declarations to internal carriers, and attach the `.with()` builder.
   const capability: any = {
     __brand: "Capability" as const,
     name: config.name,
@@ -139,24 +139,12 @@ export function defineCapability<
     __configDef: config.config,
   };
 
-  // Both builders route through createConfiguredRef so a single Object.create()
-  // clone (one hop from the base) carries both __presetOverrides and __config.
-  // getBaseCapability() recovers the base via Object.getPrototypeOf() for
-  // diamond-dependency deduplication regardless of chain order.
-  capability.presets = function presetsBuilder(
-    this: any,
-    overrides: PresetOverrides<string, Record<string, PresetDef>>
-  ): ConfiguredCapability {
-    return createConfiguredRef(this, { __presetOverrides: overrides });
-  };
-  capability.config = function configBuilder(this: any, value: unknown): ConfiguredCapability {
-    return createConfiguredRef(this, { __config: value });
-  };
-  // `.with()` — the normalized consumer builder. Collapses `.config()` and
-  // `.presets()` into one flat call: preset-named keys become preset overrides,
-  // the rest become the config value. Pure sugar over the same two carriers, so
-  // `.with({ allowed, dynamicActivation: true })` is exactly
-  // `.config({ allowed }).presets({ dynamicActivation: true })`.
+  // `.with()` — the one consumer configuration verb. Takes one flat bag:
+  // preset-named keys become preset overrides (`__presetOverrides`), the rest
+  // become the config value (`__config`). Each call returns a clone one hop from
+  // the base (via createConfiguredRef), so getBaseCapability() recovers the base
+  // for diamond-dependency dedup, and a chained `.with(a).with(b)` keeps the
+  // carrier `b` leaves untouched.
   //
   // Fail-loud: a key that is neither a preset nor a known config field throws at
   // the call site. For a config-less capability every non-preset key is unknown;
@@ -216,10 +204,10 @@ export function defineCapability<
       ref = createConfiguredRef(ref, { __presetOverrides: presetPart });
     }
     // Write `__config` when there are config keys, or for an empty bag on a
-    // config-capable capability so `.with({})` === `.config({})` (an optional
+    // config-capable capability so `.with({})` configures with `{}` (an optional
     // object schema that accepts `{}` but not `undefined` must not hit the
-    // mandatory-config error). A presets-only non-empty bag leaves config unset,
-    // matching `.presets(...)` alone.
+    // mandatory-config error). A presets-only non-empty bag leaves config as the
+    // receiver had it.
     if (hasConfigKeys || (configDef && Object.keys(bag as object).length === 0)) {
       ref = createConfiguredRef(ref, { __config: configPart });
     }
@@ -257,11 +245,11 @@ function getClosedConfigKeys(schema: import("zod").ZodTypeAny): Set<string> | nu
 /**
  * Produce a configured capability reference one hop from the base.
  *
- * `receiver` is the ref the builder was called on (`this`) — the base itself,
- * or an already-configured clone. The result always prototypes off the base
+ * `receiver` is the ref `.with()` was called on (`this`) — the base itself, or
+ * an already-configured clone. The result always prototypes off the base
  * (single hop, so diamond dedup by identity still works) and copies forward any
- * sibling carrier the receiver already had, so `.config().presets()` and
- * `.presets().config()` both end with one clone holding both fields.
+ * sibling carrier the receiver already had, so `.with({ preset: true })` on a
+ * configured ref keeps its config and vice versa.
  */
 function createConfiguredRef(
   receiver: any,

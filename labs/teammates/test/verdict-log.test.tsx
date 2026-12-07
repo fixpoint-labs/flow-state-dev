@@ -33,7 +33,7 @@ const view = (client: Parameters<typeof TestProvider>[0]["client"], taskId: stri
   const popup: Popup = { kind: "task", sessionId: SESSION, taskId };
   return (
     <TestProvider client={client}>
-      <PopupView popup={popup} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => true} coders={[]} onClose={() => {}} />
+      <PopupView popup={popup} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => true} harnesses={[]} onClose={() => {}} />
     </TestProvider>
   );
 };

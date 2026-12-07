@@ -206,10 +206,11 @@ recreated in between (the incarnation guard), deleting the request row rather
 than running a stale envelope against a new incarnation.
 
 The dispatched request carries `source: "internal"` or `"task"` and a
-server-assembled stamp, `metadata.dispatch = { type, target, from: { block,
-sessionId }, key?, recipientLineageId?, ...provenance }`, read back through
-`readDispatchStamp`, which is gated on those two sources exactly as the event
-coordinates are gated on theirs. Neither source is re-enterable from a public
+server-assembled stamp, `metadata.dispatch = { type, action, from: { block,
+sessionId, lineageId }, key?, recipientLineageId?, ...provenance }`, read back
+through `readDispatchStamp`, which is gated on those two sources exactly as the
+event coordinates are gated on theirs, and reads a stamp in any other shape as
+none. Neither source is re-enterable from a public
 route: `isPublicReentryAllowed` is an allow-list (`http` / `mcp` /
 `scheduled`) that retry, continue and resume all route through; it never
 admits `task` or `internal`, and `assertPublicReentrySources` refuses a host

@@ -4,6 +4,7 @@
  * before every model call. Nothing is stopped, no attempt is used, and
  * nothing settles.
  */
+import { runningSessionOf } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { currentWorkerClaim } from "../task-board/flow-policy-wiring";
 import { isTaskTurn } from "../task-board/task-turn";
@@ -117,7 +118,7 @@ export async function runningTaskOf(
     const row = ledger.get(stamped.taskId);
     return row === undefined ? undefined : { claim: stamped, ledger, row };
   }
-  const sessionId = ctx.session?.identity?.id;
+  const sessionId = runningSessionOf(ctx)?.id;
   const requestId = ctx.request.identity.id;
   if (sessionId === undefined) return undefined;
   const row = ledger

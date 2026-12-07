@@ -404,7 +404,7 @@ function filesMatching(dirs: readonly string[], pattern: RegExp): string[] {
 function staticSweep(failures: string[], tell: { over<T>(name: string, list: T[], options?: { emptyIs: string }): T[] }): string {
   const boardSources = ["packages/orchestration/src/tasks", "packages/orchestration/src/task-board", "packages/workforce/src/conversation-board/ledger.ts", "packages/workforce/src/conversation-board/plan.ts"];
   tell.over("no-partition-left · board sources read", boardSources.flatMap(sourcesUnder));
-  // A declaration names it as a key; the refusal that names it by its old name (BP-030) only reads it.
+  // A declaration names it as a key; the refusal that names it by its old name (BP-034) only reads it.
   const declared = tell.over("no-partition-left · a board declaring partitionBy", filesMatching(boardSources, /\bpartitionBy\s*:/), { emptyIs: "the claim: no board declares a partition" });
   const named = tell.over(
     "no-partition-left · the partition's helpers named in package source",

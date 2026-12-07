@@ -3,7 +3,7 @@
  * `cursorHarness()` and the model a run is fed. A coding task's first claim
  * freezes a model and the runner feeds it, so the run must use it, params and
  * all (another variant is another model), instead of the model the value was
- * built with. With no model fed, the value's own option stands (BP-030), and
+ * built with. With no model fed, the value's own option stands, and
  * the value says which model that is (`defaultModel`), so a task that names
  * none freezes the model that actually runs. The block is replaced by a
  * recorder, so the options the harness hands it are what's read.

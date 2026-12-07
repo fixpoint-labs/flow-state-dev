@@ -72,13 +72,13 @@ export const suspensionHoldSchema = z.object({
     kind: z.literal("suspension"),
     requestId: z.string(),
     suspensionId: z.string(),
-    // FIX-3008; BP-030.
+    // FIX-3008.
     /**
      * The events outside the board that end the stop unanswered, as its call
      * named them (`suspendForUser`'s `closedBy`): a review of work on a pull
      * request names that pull request. A delivery of one ends the stop without
      * cancelling the task ({@link releaseUserStop}). **Absent** on a stop that
-     * names none, and on every stop mirrored before it.
+     * names none.
      */
     closedBy: z.array(eventReleaserSchema).optional(),
   }),

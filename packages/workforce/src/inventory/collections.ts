@@ -67,72 +67,61 @@ export const workerInventoryResourceStateSchema = z.object({
   id: z.string().min(1),
   /** The worker flow this worker was hired into, e.g. the built-in `"agent"`. */
   kind: z.string().min(1),
-  // BP-030.
   /**
    * The worker's door: the one public action its worker flow declares that takes a
    * user's message (`userMessage`, `{ message }` input). `null` when the
-   * flow has none, or declares two (a hire problem). Defaulted so a row
-   * written before doors were published reads as no door; the next
-   * boot rewrites it.
+   * flow has none, or declares two (a hire problem). Absent reads as no
+   * door; each boot rewrites the row.
    */
   door: z.string().nullable().default(null),
-  // BP-030.
   /**
    * Whether the door takes an optional `taskId`, the task a line is sent
    * from, and stamps it on the line and the reply (its `respond` declares
    * `taskOf`, through `doorTask`). An app sends the key only when this is
-   * `true`: a strict door refuses a key it doesn't declare. Defaulted so a row
-   * written before the field reads as not taking one; the next boot
-   * rewrites it.
+   * `true`: a strict door refuses a key it doesn't declare. Absent reads as
+   * not taking one.
    */
   doorTakesTask: z.boolean().default(false),
-  // BP-030.
   /**
    * Whether the door takes the user's turn fields as `fields` (the app
    * declares a session field `written: "turn"`). An app sends the key only
-   * when this is `true`. Defaulted so a row written before the field reads as
-   * not taking them; the next boot rewrites it.
+   * when this is `true`. Absent reads as not taking them.
    */
   doorTakesFields: z.boolean().default(false),
-  // BP-023, BP-030.
+  // BP-023.
   /**
    * The worker's display name (its `WORKER.md` `name:`), for people only; ids
-   * stay the wiring. `null` when it names none, and on a row written before
-   * the field: a view shows the id instead.
+   * stay the wiring. `null` when it names none: a view shows the id instead.
    */
   name: z.string().nullable().default(null),
   /**
    * Its team's display name (the team's `TEAM.md` `name:`). `null` when the
-   * team names none, on an org worker, and on a row written before the field.
+   * team names none, and on an org worker.
    */
   teamName: z.string().nullable().default(null),
-  // BP-030.
   /**
    * Whether the worker keeps standing rules: its worker flow declares the
    * standing rules action. Read off the flow's actions rather than its name, so
-   * an app's own `agent` that leaves the action out says so. Defaulted so a row
-   * written before the field reads as keeping none; the next boot
-   * rewrites it.
+   * an app's own `agent` that leaves the action out says so. Absent reads as
+   * keeping none.
    */
   rules: z.boolean().default(false),
-  // BP-023, BP-030.
+  // BP-023.
   /**
    * Where the worker came from: `true` for a worker hired at runtime (its id is
    * its address, `<org>.<workerId>`), `false` for a declared one. A team list
    * reads this rather than the id's shape, because a declared team can share
-   * the organization's name. `null` on a row written before the field existed,
-   * or by a caller that couldn't say; the next boot rewrites
-   * a worker that is still registered.
+   * the organization's name. `null` from a caller that couldn't say; the next
+   * boot rewrites a worker that is still registered.
    */
   hired: z.boolean().nullable().default(null),
-  // BP-023, BP-030.
+  // BP-023.
   /**
    * The incarnation of the hire or repair that published this row (see
    * `roster/incarnation.ts`). Fire deletes a hired worker's entry only when it
    * carries the incarnation fired (`null` only for a roster row from before
    * incarnations), so a worker hired again at the same address keeps its row,
-   * and never deletes a declared worker's. `null` on a declared worker's entry and
-   * on a row written before the field.
+   * and never deletes a declared worker's. `null` on a declared worker's entry.
    */
   incarnation: z.string().nullable().default(null),
 });

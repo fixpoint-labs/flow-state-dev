@@ -34,7 +34,6 @@
     "runKey": "string",
     "runs": 1,
     "sessionId": "sess_1",
-    "source": null,
     "taskId": "fix-1--implement",
     "turn": 1,
     "updatedAt": "number",

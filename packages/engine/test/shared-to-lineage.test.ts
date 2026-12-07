@@ -17,8 +17,8 @@
  * - **The root, not the parent.** A grandchild shares with the top of the chain,
  *   not with its immediate parent, so a three-deep lineage holds one resource
  *   rather than two.
- * - **A record with no stamped root is its own root** (BP-030), which is exactly
- *   the pre-FIX-1068 behaviour for every session persisted before the field.
+ * - **A record with no stamped root is its own root**: it never adopts its
+ *   parent's rows.
  */
 import {
   defineFlow,
@@ -266,10 +266,9 @@ describe("FIX-1068: sharedToLineage resources across a session lineage", () => {
     expect(Object.keys(atLineage)).toContain("tasks/t1");
   });
 
-  it("treats a child persisted before the root field existed as its own root", async () => {
-    // BP-030: absent `lineageRootSessionId` means "I am the root". A legacy
-    // child therefore keeps the isolation it has always had rather than
-    // silently adopting its parent's rows.
+  it("treats a child with no stamped lineage as its own root", async () => {
+    // An absent lineage means "I am the root": the child keeps its own
+    // isolation rather than silently adopting its parent's rows.
     const stores = createInMemoryStores();
     await seedSession(stores, "s_root", undefined, lineageAddr("s_root"));
     await seedSession(stores, "s_legacy", "s_root");

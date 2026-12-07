@@ -15,6 +15,16 @@ field, and the constraints on dynamic `uses` entries.
 top-level `CapabilityConfig` shares most of the same fields (always-on); the
 `presets` map carries opt-in/opt-out bundles.
 
+A consumer configures a capability with one verb, `.with({...})`: one flat bag
+whose preset-named keys turn presets on or off (or reshape them with a function)
+and whose other keys are the open config value (see *Open config resolver*
+below). `cap.with({ tools: false })` turns a preset off;
+`skills.with({ allowed: ["research"], dynamicActivation: true })` sets config
+and turns a preset on in the same call. A key that names neither a preset nor a
+config field throws at the call site, and a preset name that collides with a
+config field name is a `defineCapability` error, so the routing is never
+ambiguous.
+
 | Field | Block kinds | Merge semantics |
 |---|---|---|
 | `resources` | all | Map merged; same accessor + same ref dedupes; different ref at same accessor errors at build time |
@@ -168,11 +178,11 @@ For most axes the merge intersects capability contributions with block-own decla
 
 **Where it runs.** `mergeCapabilities` merges, per capability, the required surface, then active presets, then (new) `resolveConfigSurface(cap, { presets, blockKind })`. Config merges *after* presets, so an explicit config value can win over that capability's own preset defaults; cross-capability order stays global last-wins. `resolveConfigSurface` parses `schema.safeParse(__config)` (or passes the raw value when schemaless) and calls the resolver, wrapping a throw with the capability name. The resolver's `ctx.presets` is the set of that capability's active preset names, so the author owns override-vs-add semantics per setting.
 
-**Config-is-opt-in / the `.default({})` contract.** The resolver runs whenever a used capability declares `config`. When `.config()` was not called, the value parsed is `undefined` — and a `z.object({...})` rejects `undefined` even with all-optional fields, so a capability usable without `.config()` must declare `z.object({...}).default({})`. A schema that rejects `undefined`, or a schemaless config, makes `.config()` mandatory (build-time error). The `.config()` argument is typed as `z.input` (a `.default()` field is optional at the call site); the resolver param is `z.output`.
+**Config-is-opt-in / the `.default({})` contract.** The resolver runs whenever a used capability declares `config`. When no config was passed through `.with()`, the value parsed is `undefined` — and a `z.object({...})` rejects `undefined` even with all-optional fields, so a capability usable without config must declare `z.object({...}).default({})`. A schema that rejects `undefined`, or a schemaless config, makes config mandatory (build-time error). The config half of the `.with()` argument is typed as `z.input` (a `.default()` field is optional at the call site); the resolver param is `z.output`. A non-object config (scalar or array) is passed to `.with()` whole and carries no preset keys.
 
-**Single-hop invariant.** Both `.presets()` and `.config()` route through one internal `createConfiguredRef(receiver, patch)` that produces a single `Object.create(base)` clone carrying `__presetOverrides` and/or `__config`, copying forward any sibling carrier the receiver already had. So `.config().presets()` and `.presets().config()` both end exactly **one hop** from the base, and `getBaseCapability` recovers the base with a single `Object.getPrototypeOf` — the predicate is "configured iff `__presetOverrides` or `__config` is an own prop." This is what keeps diamond dedup (by base identity) correct across either chain order. The return types are polymorphic over `this` so the escape-hatch carriers (and the `.config()` argument type) survive chaining — this also repairs a latent `.presets()` carrier drop.
+**Single-hop invariant.** `.with()` routes through one internal `createConfiguredRef(receiver, patch)` that produces a single `Object.create(base)` clone carrying `__presetOverrides` and/or `__config`, copying forward any sibling carrier the receiver already had. So a chained `.with(a).with(b)` ends exactly **one hop** from the base, keeping whichever half `b` leaves out (the half `b` carries replaces the receiver's, it does not merge), and `getBaseCapability` recovers the base with a single `Object.getPrototypeOf` — the predicate is "configured iff `__presetOverrides` or `__config` is an own prop." This is what keeps diamond dedup (by base identity) correct however the ref was built. The return type is polymorphic over `this` so the escape-hatch carriers (and the config argument type) survive chaining.
 
-**Diamond with conflicting config throws.** Presets keep first-wins on a diamond. Config carries values, so two paths reaching the same base that would resolve to *different* configuration silently bake one closure and drop the other — `flattenCapabilities` throws instead; paths that resolve identically deduplicate. `assertConfigCompatible` compares the value each ref would feed its resolver: the **parsed** config when a schema exists (so omitting a defaulted field, or a bare ref vs `.config({})` on a `.default({})` schema, dedups rather than false-conflicting), falling back to the raw `.config()` argument when the config is schemaless. For schemaless config a bare ref (a mandatory-config error) and a configured ref resolve differently, so that pairing is a conflict.
+**Diamond with conflicting config throws.** Presets keep first-wins on a diamond. Config carries values, so two paths reaching the same base that would resolve to *different* configuration silently bake one closure and drop the other — `flattenCapabilities` throws instead; paths that resolve identically deduplicate. `assertConfigCompatible` compares the value each ref would feed its resolver: the **parsed** config when a schema exists (so omitting a defaulted field, or a bare ref vs `.with({})` on a `.default({})` schema, dedups rather than false-conflicting), falling back to the raw config value when the config is schemaless. For schemaless config a bare ref (a mandatory-config error) and a configured ref resolve differently, so that pairing is a conflict.
 
 **Config on dynamic `uses` is rejected at runtime.** A configured ref returned from a dynamic `(ctx) => CapabilityRef[]` resolver is only known when the generator evaluates it at request time, and that path resolves presets only. `resolveDynamicCapSurface` rejects a ref carrying `__config` with a clear runtime error rather than silently dropping its resolver contributions. Full support is deferred.
 
@@ -183,10 +193,10 @@ For most axes the merge intersects capability contributions with block-own decla
 ```ts
 generator({
   uses: [
-    tradingDesk.presets({ investmentThesis: true }),                    // static
+    tradingDesk.with({ investmentThesis: true }),                    // static
     (ctx) =>                                                            // dynamic
       ctx.session.state.costPreset === "full"
-        ? [tradingDesk.presets({ phase1Memos: true, phase2Debate: true })]
+        ? [tradingDesk.with({ phase1Memos: true, phase2Debate: true })]
         : [],
   ] as const,
   // ...
@@ -202,10 +212,10 @@ Dynamic resolver functions are evaluated at runtime with `ctx`. Resources and st
 ```ts
 generator({
   uses: [
-    tradingDesk.presets({ investmentThesis: true }), // brings `memos` resource statically
+    tradingDesk.with({ investmentThesis: true }), // brings `memos` resource statically
     (ctx) =>
       ctx.session.state.costPreset === "full"
-        ? [tradingDesk.presets({ phase1Memos: true, phase2Debate: true })]
+        ? [tradingDesk.with({ phase1Memos: true, phase2Debate: true })]
         : [],
   ],
   // `p2Contributions` is needed by the dynamic phase2Debate preset's context
@@ -218,14 +228,14 @@ generator({
 
 ### `as const` on mixed `uses` arrays
 
-When a `uses` array mixes static `CapabilityRef` entries with dynamic function entries, TypeScript collapses the array to a wide type that fails to satisfy the generator's `uses` parameter. Add `as const` to the array (and to each `tradingDesk.presets({...})` call inside) to preserve the tuple shape:
+When a `uses` array mixes static `CapabilityRef` entries with dynamic function entries, TypeScript collapses the array to a wide type that fails to satisfy the generator's `uses` parameter. Add `as const` to the array (and to each `tradingDesk.with({...})` call inside) to preserve the tuple shape:
 
 ```ts
 uses: [
-  tradingDesk.presets({ investmentThesis: true }),
+  tradingDesk.with({ investmentThesis: true }),
   (ctx) =>
     ctx.session.state.costPreset === "full"
-      ? ([tradingDesk.presets({ phase1Memos: true })] as const)
+      ? ([tradingDesk.with({ phase1Memos: true })] as const)
       : ([] as const),
 ] as const,
 ```

@@ -21,7 +21,8 @@ export type Item = { type: string; role?: string; requestId?: string; blockName?
  * folder `workdir` (an empty git checkout is made there when none exists).
  * `app` is what `--app` serves (default: the package's built pages), and
  * `port` the port to serve on (default: a random one; pass the last one to
- * serve again where an open page still looks).
+ * serve again where an open page still looks). `config` is a goal's own
+ * `fsdev dev --config` file, for a host the lab's own doesn't build.
  */
 export async function startTeammates(
   dir: string,
@@ -29,7 +30,8 @@ export async function startTeammates(
   env: Record<string, string>,
   workdir = join(dir, "workdir"),
   app = "@flow-state-dev/teammates",
-  port = 46_000 + randomInt(0, 9_000)
+  port = 46_000 + randomInt(0, 9_000),
+  config?: string
 ): Promise<Host> {
   if (!existsSync(workdir)) {
     mkdirSync(workdir, { recursive: true });
@@ -39,7 +41,7 @@ export async function startTeammates(
   return startHost({
     name: "setup: the lab",
     command: "npx",
-    args: ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", app, "--port", String(port), "--no-open"],
+    args: ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", app, ...(config === undefined ? [] : ["--config", config]), "--port", String(port), "--no-open"],
     cwd: LAB,
     env: intentFreeEnv(process.env, {
       GOAL_CONTROL: "",

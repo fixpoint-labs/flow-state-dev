@@ -159,18 +159,10 @@ export interface FilingStamp {
   readonly holdDueMs?: number;
 }
 
-// BP-030; FIX-1005.
+// FIX-1005.
 /**
  * How many times this task's work was abandoned by a dead worker and handed
- * back out, with the legacy guard applied.
- *
- * The `readRetryLedger` posture exactly, and for the same reason: **absent
- * reads as zero**. A row persisted before the upgrade — or one an older
- * writer normalized, which drops a key its schema does not know — gets the
- * full allowance rather than none. That direction is deliberate. Over-recovery
- * is in policy; withholding recovery is the bug this mechanism exists to fix,
- * so a counter that could read as *exhausted* when it is merely missing would
- * strand exactly the rows the mechanism is for.
+ * back out. **Absent reads as zero**: a task never abandoned.
  */
 export function readAbandonments(task: Task): number {
   return task.abandonments ?? 0;
@@ -574,13 +566,13 @@ const SETTLEMENT_CHANGE_KINDS = new Set<TaskChangeKind>([
   "retried",
 ]);
 
-// FIX-948, BP-030; FIX-948.
+// FIX-948.
 /**
- * Read a task's retry ledger with the legacy guard applied.
+ * Read a task's retry ledger.
  *
  * One `== null` check on the object rather than one per member, which is the
  * concrete reason the two facts live in one field. Absent means "no counted
- * history" — a task persisted by an older version, or one that has never failed.
+ * history": a task that has never failed.
  * Never let an absent ledger become `undefined` arithmetic in the sum.
  */
 function readRetryLedger(task: Task): { granted: number; deniedByBudget: boolean } {
@@ -946,7 +938,7 @@ function depsSatisfied(
   return true;
 }
 
-// FIX-1005; BP-030.
+// FIX-1005.
 /**
  * The one subtraction this whole mechanism rests on: an
  * `in_progress` row whose lease deadline has already passed.
@@ -968,7 +960,7 @@ export function leaseLapsed(task: Task, now: number): boolean {
   return task.leaseUntil != null && task.leaseUntil <= now;
 }
 
-// BP-030.
+// FIX-1305.
 /**
  * The lease duration the claim **committed to** — how long the claimant may be
  * gone, as the claim wrote it, not how much of it is left.
@@ -981,27 +973,22 @@ export function leaseLapsed(task: Task, now: number): boolean {
  * number, and conflating them shrinks a late-starting driver's cadence to a
  * write storm.
  *
- * **Read from `leaseDurationMs`, with `leaseUntil - updatedAt` as the fallback
- * for a row claimed before that field existed.** The subtraction is
- * exact only at the instant of the claim, which is what made storing the
- * number necessary: `setPriority`, `addLabel`, `removeLabel` and
- * `patchMetadata` are supported on an `in_progress` row and all move
- * `updatedAt` while leaving `leaseUntil` alone, so on a legacy row a
- * coordinator's relabel shortens what this reports — and past the deadline
- * drives it non-positive. Both consumers treat that as "cannot reason about
- * this row" rather than as a short lease, which is the same conservative
- * answer those rows got before this field existed.
+ * **Read from `leaseDurationMs` alone**, never re-derived as
+ * `leaseUntil - updatedAt`: that subtraction is exact only at the instant of
+ * the claim, since `setPriority`, `addLabel`, `removeLabel` and
+ * `patchMetadata` move `updatedAt` on an `in_progress` row and leave
+ * `leaseUntil` alone.
  *
  * `undefined` when the task holds no lease deadline — nothing is claiming to be
  * alive on it, so there is no committed span to report even if the duration a
- * past claim wrote is still on the row. A non-positive result is returned
- * as-is; what to do about it is the caller's: the driver goes inert, the
- * takeover refuses.
+ * past claim wrote is still on the row — and when the row stored no duration.
+ * Both consumers treat that as "cannot reason about this row": the driver goes
+ * inert, the takeover refuses. A non-positive result is returned as-is, with
+ * the same reading.
  */
 export function committedLeaseSpan(task: Task): number | undefined {
   if (task.leaseUntil == null) return undefined;
-  if (task.leaseDurationMs != null) return task.leaseDurationMs;
-  return task.leaseUntil - task.updatedAt;
+  return task.leaseDurationMs ?? undefined;
 }
 
 // FIX-1005.
@@ -1392,7 +1379,7 @@ export function runLinkPatch(run: TaskRunLink): { run: TaskRunLink } {
   };
 }
 
-// FIX-1005; BP-030; FIX-989.
+// FIX-1005; FIX-989.
 /**
  * Apply a `claim` to a task — flip status, stamp lease, increment attempts,
  * and record where this attempt is running.
@@ -1549,16 +1536,6 @@ export interface EndingRecording {
  * passed, so a touch never races the pass that is still paying it.
  */
 export const CASCADE_DUE_MS = 2_000;
-
-// FIX-2080 D2; BP-030.
-/**
- * When the ending that owes `owed` was written: its own stamp,
- * or, on a debt that recorded only its due time, that time less
- * {@link CASCADE_DUE_MS}.
- */
-export function cascadeEndedAt(owed: NonNullable<Task["cascadeOwed"]>): number {
-  return owed.endedAt ?? owed.due - CASCADE_DUE_MS;
-}
 
 // FIX-2080 D2.
 /**

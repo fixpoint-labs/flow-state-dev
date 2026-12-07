@@ -1,13 +1,18 @@
 /**
- * Tests for the `.with()` builder — the normalized consumer surface that
- * collapses `.config()` and `.presets()` into one flat call. Covers the
- * bag split (preset-named keys vs. config), equivalence to the two-call chain,
- * config-only / presets-only / scalar-config routing, the config-less fail-loud
- * path, and the definition-time preset/config collision guard.
+ * Tests for the `.with()` builder — a capability's one consumer configuration
+ * verb, taking preset keys and config fields in one flat bag. Covers the bag
+ * split (preset-named keys vs. config), chaining, config-only / presets-only /
+ * scalar-config routing, the fail-loud unknown-key paths, and the
+ * definition-time preset/config collision guard.
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineCapability, getBaseCapability, mergeCapabilities } from "../src/capability";
+import {
+  defineCapability,
+  flattenCapabilities,
+  getBaseCapability,
+  mergeCapabilities,
+} from "../src/capability";
 
 // A skills-like capability: a flag preset plus config, resolver reads the active
 // preset set to decide how the config value is applied — the motivating case.
@@ -26,6 +31,16 @@ const skills = defineCapability({
   },
 });
 
+describe(".with() is the one configuration verb", () => {
+  it("a capability has no .presets() or .config() builder beside it", () => {
+    // One way to configure a capability: a second verb would be a second way to
+    // do the same job. The `presets:` / `config:` definition keys stay data.
+    expect("presets" in skills).toBe(false);
+    expect("config" in skills).toBe(false);
+    expect(typeof skills.with).toBe("function");
+  });
+});
+
 describe(".with() — bag split & equivalence", () => {
   it("routes preset-named keys to presets and the rest to config", () => {
     const merged = mergeCapabilities(
@@ -35,23 +50,46 @@ describe(".with() — bag split & equivalence", () => {
     expect(merged.contextEntries).toContain("dynamic:research");
   });
 
-  it("is equivalent to the .config().presets() chain", () => {
-    const viaWith = mergeCapabilities(
+  it("one bag is equivalent to chaining its halves in separate .with() calls", () => {
+    const viaBag = mergeCapabilities(
       [skills.with({ allowed: ["research"], dynamicActivation: true })],
       "generator",
     );
     const viaChain = mergeCapabilities(
-      [skills.config({ allowed: ["research"] }).presets({ dynamicActivation: true })],
+      [skills.with({ allowed: ["research"] }).with({ dynamicActivation: true })],
       "generator",
     );
-    expect(viaWith.contextEntries).toEqual(viaChain.contextEntries);
+    expect(viaChain.contextEntries).toEqual(viaBag.contextEntries);
   });
 
-  it("carries both carriers, one hop from base (like the chain)", () => {
+  it("a later .with() replaces only the half it carries", () => {
+    // Presets in the second call replace the first call's presets; the config
+    // the second call leaves out is kept from the receiver.
+    const ref = skills
+      .with({ allowed: ["research"], dynamicActivation: true })
+      .with({ dynamicActivation: false });
+    expect(getBaseCapability(ref as never)).toBe(skills);
+    const merged = mergeCapabilities([ref], "generator");
+    expect(merged.contextEntries).toContain("static:research");
+  });
+
+  it("carries both carriers, one hop from base", () => {
     const ref = skills.with({ allowed: ["research"], dynamicActivation: true });
     expect(getBaseCapability(ref as never)).toBe(skills);
     expect(Object.prototype.hasOwnProperty.call(ref, "__config")).toBe(true);
     expect(Object.prototype.hasOwnProperty.call(ref, "__presetOverrides")).toBe(true);
+  });
+
+  it("a chained ref stays one hop from base, so two diamond paths dedup", () => {
+    const ref = skills.with({ allowed: ["research"] }).with({ dynamicActivation: true });
+    expect(Object.getPrototypeOf(ref)).toBe(skills);
+    const parentA = defineCapability({ name: "pa", uses: [ref] });
+    const parentB = defineCapability({ name: "pb", uses: [ref] });
+    const flat = flattenCapabilities([parentA, parentB]);
+    expect(flat.filter((c) => getBaseCapability(c as never) === skills)).toHaveLength(1);
+    expect(mergeCapabilities(flat, "generator").contextEntries).toContain(
+      "dynamic:research",
+    );
   });
 
   it("does not mutate the base capability", () => {
@@ -96,18 +134,12 @@ describe(".with() — scalar config routed wholesale", () => {
     const merged = mergeCapabilities([scalar.with("hello")], "generator");
     expect(merged.contextEntries).toContain("v:hello");
   });
-
-  it("is equivalent to .config() for a scalar value", () => {
-    const viaWith = mergeCapabilities([scalar.with("hello")], "generator");
-    const viaConfig = mergeCapabilities([scalar.config("hello")], "generator");
-    expect(viaWith.contextEntries).toEqual(viaConfig.contextEntries);
-  });
 });
 
 describe(".with() — empty bag & passthrough config", () => {
-  it("`.with({})` configures with an empty object (=== `.config({})`) for an optional object schema", () => {
-    // Schema accepts `{}` but not `undefined`, so `.config({})` works and bare
-    // use errors — `.with({})` must match `.config({})`, not hit that error.
+  it("`.with({})` configures with an empty object for an optional object schema", () => {
+    // Schema accepts `{}` but not `undefined`, so bare use errors — `.with({})`
+    // must configure with `{}`, not leave config absent and hit that error.
     const optional = defineCapability({
       name: "optional-config",
       config: {
@@ -115,10 +147,10 @@ describe(".with() — empty bag & passthrough config", () => {
         resolve: (cfg) => ({ context: [`note:${cfg.note ?? "none"}`] }),
       },
     });
-    const viaWith = mergeCapabilities([optional.with({})], "generator");
-    const viaConfig = mergeCapabilities([optional.config({})], "generator");
-    expect(viaWith.contextEntries).toEqual(viaConfig.contextEntries);
-    expect(viaWith.contextEntries).toContain("note:none");
+    expect(() => mergeCapabilities([optional], "generator")).toThrow(/requires configuration/);
+    const ref = optional.with({});
+    expect((ref as { __config?: unknown }).__config).toEqual({});
+    expect(mergeCapabilities([ref], "generator").contextEntries).toContain("note:none");
   });
 
   it("passes through unexpected keys for a passthrough config schema", () => {

@@ -183,7 +183,7 @@ export interface CapabilityConfigResolveCtx {
 }
 
 /**
- * Open, typed configuration a capability accepts via `.config(value)`. The
+ * Open, typed configuration a capability accepts via `.with(value)`. The
  * author supplies a `resolve` function that maps a validated config value onto
  * the same partial block surface a preset contributes, merged through the same
  * pipeline. Distinct from presets (predefined on/off bundles): config carries
@@ -194,13 +194,13 @@ export interface CapabilityConfigResolveCtx {
  */
 export interface CapabilityConfigDef<TConfigOut = any, TSessionState = any> {
   /**
-   * Optional Zod schema. Validates the value passed to `.config()` and types
-   * both the `.config()` argument (`z.input`) and the resolver's `config`
-   * parameter (`z.output`). A capability meant to be usable without `.config()`
+   * Optional Zod schema. Validates the config value passed to `.with()` and
+   * types both that argument (`z.input`) and the resolver's `config`
+   * parameter (`z.output`). A capability meant to be usable without config
    * must declare a schema that accepts `undefined` at the top level — e.g.
    * `z.object({ ... }).default({})`; optional *fields* alone do not make the
    * object optional. Omit `schema` for a schemaless config typed only by the
-   * resolver's `config` parameter; schemaless config makes `.config()` required.
+   * resolver's `config` parameter; schemaless config must be passed via `.with()`.
    */
   schema?: ZodTypeAny;
   /**
@@ -314,9 +314,9 @@ export interface CapabilityConfig<
   presets?: Record<string, PresetDef<InferSessionState<TSessionStateSchema>> | string[]> & { default?: string[] };
 
   /**
-   * Open config — a typed value the capability accepts via `.config()`, plus a
+   * Open config — a typed value the capability accepts via `.with()`, plus a
    * resolver mapping it onto a block surface. Complements presets; the exact
-   * `.config()` argument / resolver-param types are refined by defineCapability.
+   * `.with()` config argument / resolver-param types are refined by defineCapability.
    */
   config?: CapabilityConfigDef<any, InferSessionState<TSessionStateSchema>>;
 }
@@ -327,9 +327,9 @@ export interface CapabilityConfig<
 
 /**
  * Type-only escape-hatch carrier fields threaded through builder chaining. When
- * `.config()` or `.presets()` returns a fresh configured ref, these carriers
- * are copied forward from the receiver so a `sessionStateType` override (or the
- * `.config()` argument type) survives `.config().presets()` in either order.
+ * `.with()` returns a fresh configured ref, these carriers are copied forward
+ * from the receiver so a `sessionStateType` override (or the config argument
+ * type) survives a chained `.with().with()`.
  */
 type CapabilityCarrierKeys =
   | "sessionStateType"
@@ -343,9 +343,9 @@ type CapabilityCarrierKeys =
 type PreserveCarriers<Self> = Pick<Self, Extract<keyof Self, CapabilityCarrierKeys>>;
 
 /**
- * The `.config()` argument type, read from the receiver's `__configInType`
- * carrier. Resolves to `never` when the capability declares no config, so
- * `.config()` is a compile error on a config-less capability.
+ * The config half of the `.with()` argument, read from the receiver's
+ * `__configInType` carrier. Resolves to `never` when the capability declares no
+ * config, so `.with()` then takes preset keys only.
  */
 export type ConfigArgOf<Self> = Self extends { __configInType?: infer I }
   ? [I] extends [never]
@@ -360,10 +360,10 @@ export type ConfigArgOf<Self> = Self extends { __configInType?: infer I }
 /**
  * The branded capability type returned by defineCapability().
  *
- * At runtime, the `presets` property from CapabilityConfig is replaced by
- * a builder method. The raw preset data is still accessible internally via
- * `__presetDefs`. DefinedCapability doesn't extend CapabilityConfig directly
- * because the `presets` property changes from data to a method.
+ * At runtime, the `presets` and `config` declarations from CapabilityConfig
+ * move to the internal `__presetDefs` / `__configDef` carriers, and the
+ * capability gains the `.with()` builder. DefinedCapability doesn't extend
+ * CapabilityConfig directly because of that reshaping.
  */
 export interface DefinedCapability<
   TName extends string = string,
@@ -414,9 +414,10 @@ export interface DefinedCapability<
   readonly stateSchemaType?: unknown;
 
   /**
-   * Type-only carrier for the `.config()` argument type. Set by defineCapability
-   * to `z.input` of the config schema (or the explicit schemaless type), or
-   * `never` when the capability declares no config. Holds no runtime value.
+   * Type-only carrier for the config half of the `.with()` argument. Set by
+   * defineCapability to `z.input` of the config schema (or the explicit
+   * schemaless type), or `never` when the capability declares no config. Holds
+   * no runtime value.
    */
   readonly __configInType?: unknown;
 
@@ -427,8 +428,9 @@ export interface DefinedCapability<
   readonly __configDef?: CapabilityConfigDef;
 
   /**
-   * @internal Runtime-only carrier: the value passed to `.config()`, present as
-   * an own prop on a configured ref. Read by the merge pipeline; not a public API.
+   * @internal Runtime-only carrier: the config value passed to `.with()`,
+   * present as an own prop on a configured ref. Read by the merge pipeline; not
+   * a public API.
    */
   readonly __config?: unknown;
 
@@ -445,62 +447,25 @@ export interface DefinedCapability<
   readonly __presetDefs?: TPresets & { default?: string[] };
 
   /**
-   * Configure which presets are active. Returns a new capability reference
-   * with the overrides recorded (does not mutate the original).
-   * Uses Object.create() to preserve base reference identity for diamond dedup.
+   * Configure the capability — its one consumer configuration verb. Takes one
+   * flat bag: preset-named keys turn presets on or off (or reshape them with a
+   * function), the rest are the open config value declared via
+   * `defineCapability({ config })`. `.with({ allowed, dynamicActivation: true })`
+   * sets config `{ allowed }` and turns the `dynamicActivation` preset on.
    *
-   * Polymorphic over `this` so escape-hatch carriers (and any `.config()`
-   * argument type) survive the chain — `.presets().config()` keeps both.
-   */
-  presets<Self>(
-    this: Self,
-    overrides: PresetOverrides<TPresetNames, TPresets>
-  ): ConfiguredCapability<
-    TName,
-    TFns,
-    TPresetNames,
-    TPresets,
-    TSessionStateSchema,
-    TResources,
-    TTargetSchemas,
-    TSequencerStateSchema,
-    TOwnStateSchema
-  > & PreserveCarriers<Self>;
-
-  /**
-   * Apply typed open configuration declared via `defineCapability({ config })`.
-   * Returns a new configured reference (does not mutate the original), one hop
-   * from the base so diamond dedup still works. Composes with `.presets()` in
-   * either order. A compile error on a capability that declares no config
-   * (`__configInType` is `never`).
-   */
-  config<Self>(
-    this: Self,
-    value: ConfigArgOf<Self>
-  ): ConfiguredCapability<
-    TName,
-    TFns,
-    TPresetNames,
-    TPresets,
-    TSessionStateSchema,
-    TResources,
-    TTargetSchemas,
-    TSequencerStateSchema,
-    TOwnStateSchema
-  > & PreserveCarriers<Self>;
-
-  /**
-   * Normalized consumer builder — collapses `.config()` and `.presets()` into
-   * one flat call. Preset-named keys become preset overrides; the rest become
-   * the config value. `.with({ allowed, dynamicActivation: true })` is exactly
-   * `.config({ allowed }).presets({ dynamicActivation: true })`.
+   * Returns a new reference one hop from the base (does not mutate the
+   * original), so diamond dedup still works. A chained `.with(a).with(b)` keeps
+   * whichever half `b` leaves out. A key that names neither a preset nor a
+   * config field throws.
    *
    * The argument is the config input intersected with the (all-optional) preset
    * overrides. When the capability declares no config, the config half collapses
    * away, so `.with()` accepts preset overrides alone; when it declares no
    * presets, the preset half is empty, so `.with()` accepts the config value
-   * alone (including a scalar/array config, routed wholesale at runtime).
-   * Composes with `.config()`/`.presets()` and preserves escape-hatch carriers.
+   * alone (including a scalar/array config, routed wholesale at runtime). On a
+   * ref that already carries config (the result of an earlier `.with()`), a bag
+   * of preset keys alone is accepted too: the receiver's config is kept.
+   * Polymorphic over `this`, so escape-hatch carriers survive chaining.
    */
   with<Self>(
     this: Self,
@@ -515,7 +480,18 @@ export interface DefinedCapability<
     TTargetSchemas,
     TSequencerStateSchema,
     TOwnStateSchema
-  > & PreserveCarriers<Self>;
+  > & PreserveCarriers<Self> & ConfigCarried;
+}
+
+/**
+ * Type-only marker on every `.with()` result: the ref carries whatever config
+ * its capability requires. Sound because `.with()` only typechecks on an
+ * unconfigured capability whose config has required fields when the bag
+ * supplies them, and a later presets-only `.with()` keeps the receiver's
+ * config at runtime. Holds no runtime value.
+ */
+export interface ConfigCarried {
+  readonly __configCarried: true;
 }
 
 /**
@@ -526,7 +502,10 @@ export interface DefinedCapability<
  *   routed wholesale at runtime and can't share a bag with preset keys, so the
  *   preset overrides are not intersected (which would collapse to `never`).
  * - **Object config**: the config input intersected with the preset overrides,
- *   the flat mixed bag.
+ *   the flat mixed bag — or, on a ref that already carries config
+ *   ({@link ConfigCarried}) and whose capability declares presets, the preset
+ *   overrides alone. With no presets declared that alone would be `{}`, which
+ *   would let a partial config through to replace the receiver's whole.
  */
 export type WithArg<
   Self,
@@ -537,7 +516,13 @@ export type WithArg<
   : NonNullable<ConfigArgOf<Self>> extends readonly unknown[]
     ? NonNullable<ConfigArgOf<Self>>
     : NonNullable<ConfigArgOf<Self>> extends object
-      ? NonNullable<ConfigArgOf<Self>> & PresetOverrides<TNames, TPresets>
+      ? Self extends ConfigCarried
+        ? [TNames] extends [never]
+          ? NonNullable<ConfigArgOf<Self>>
+          :
+            | PresetOverrides<TNames, TPresets>
+            | (NonNullable<ConfigArgOf<Self>> & PresetOverrides<TNames, TPresets>)
+        : NonNullable<ConfigArgOf<Self>> & PresetOverrides<TNames, TPresets>
       : NonNullable<ConfigArgOf<Self>>;
 
 // ---------------------------------------------------------------------------
@@ -566,7 +551,7 @@ export type PresetOverrideFn<TPreset extends PresetDef> = (
 ) => Partial<TPreset>;
 
 // ---------------------------------------------------------------------------
-// Configured capability (.presets() result)
+// Configured capability (.with() result)
 // ---------------------------------------------------------------------------
 
 export interface ConfiguredCapability<

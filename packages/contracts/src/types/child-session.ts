@@ -48,7 +48,6 @@ export type ChildSessionSummary = {
    * before owners were recorded; guard with `== null`.
    */
   flowId?: string;
-  // BP-030.
   /** Display-only label for what body of work this is; guard with `== null`. */
   topic?: string;
   /** Display-only label for which worker within the work; same absence rule as `topic`. */

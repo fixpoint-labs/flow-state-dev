@@ -1067,7 +1067,7 @@ describe("defineFlow", () => {
 
     // FIX-2623: `derived` is removed. A flow written for it is refused by
     // name at definition, at every scope, rather than its values silently
-    // never reaching the client (BP-030).
+    // never reaching the client (BP-034).
     it.each(["session", "user", "org"] as const)("refuses a %s.client.derived, naming views", (scope) => { // retired-name-refusal: the removed key, refused
       const legacy = { client: { derived: { greeting: () => "hi" } } } as never; // retired-name-refusal: the removed key, refused
       expect(() => defineFlow({ kind: `derived-${scope}`, actions: {}, [scope]: legacy })).toThrow(

@@ -105,10 +105,10 @@ describe("createTask with no assignee", () => {
   });
 });
 
-describe("a replay of a call an older build filed with no assignee (BP-030)", () => {
-  it("answers the task it filed, not assignee_required, though the roster now refuses a new one", async () => {
-    // The request record as the older build left it: the call's filing id,
-    // and no decision about a missing assignee, which that build never made.
+describe("a replay of a call whose request recorded no decision about a missing assignee", () => {
+  it("is refused assignee_required like a new call: an old request record is not read as a filing", async () => {
+    // The request record an older build left: the call's filing id, and no
+    // decision about a missing assignee. Abandoned, not answered from the row.
     const recorded = new Map<string, unknown>();
     const replay = {
       ...ctx,
@@ -128,8 +128,8 @@ describe("a replay of a call an older build filed with no assignee (BP-030)", ()
     const tools = taskToolsForTurn(async () => collection, rosterOf(["desk.coder", "desk.researcher"]), { dispatches: true })(replay);
     const tool = tools.find((t) => (t as { name?: string }).name === "createTask") as GeneratorTool;
     const out = (await runForTest(tool as never, { goal: "Rename the greeting" } as never, replay)) as { ok: boolean; taskId?: string; error?: string };
-    expect(out).toEqual(expect.objectContaining({ ok: true, taskId: "task_old" }));
-    // Still one task: the replay found its own row instead of filing a second.
+    expect(out.ok).toBe(false);
+    expect(out.error).toMatch(/^assignee_required: /);
     expect(collection.list()).toHaveLength(1);
   });
 });

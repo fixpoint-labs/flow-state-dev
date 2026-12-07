@@ -1,5 +1,5 @@
 /**
- * Tests for open config on capabilities (FIX-915): the `.config(value)` builder,
+ * Tests for open config on capabilities (FIX-915): config passed via `.with()`,
  * the config resolver, its composition with presets, base-identity preservation,
  * validation/error paths, diamond conflict detection, and the dynamic-uses
  * runtime rejection.
@@ -28,9 +28,9 @@ const banner = defineCapability({
 // Builder — base identity & immutability
 // ---------------------------------------------------------------------------
 
-describe(".config() builder", () => {
+describe("config via .with()", () => {
   it("produces a ref one hop from the base, carrying __config as an own prop", () => {
-    const configured = banner.config({ note: "hi" });
+    const configured = banner.with({ note: "hi" });
     expect(Object.getPrototypeOf(configured)).toBe(banner);
     expect(getBaseCapability(configured as never)).toBe(banner);
     expect(Object.prototype.hasOwnProperty.call(configured, "__config")).toBe(true);
@@ -38,12 +38,12 @@ describe(".config() builder", () => {
   });
 
   it("does not mutate the base capability", () => {
-    banner.config({ note: "hi" });
+    banner.with({ note: "hi" });
     expect("__config" in banner).toBe(false);
   });
 
   it("dedups a base against its configured ref by identity (diamond)", () => {
-    const configured = banner.config({ note: "hi" });
+    const configured = banner.with({ note: "hi" });
     const parentA = defineCapability({ name: "pa", uses: [configured] });
     const parentB = defineCapability({ name: "pb", uses: [configured] });
     const flat = flattenCapabilities([parentA, parentB]);
@@ -58,13 +58,13 @@ describe(".config() builder", () => {
 
 describe("config resolver → merged surface", () => {
   it("resolver output merges into contextEntries", () => {
-    const merged = mergeCapabilities([banner.config({ note: "hello-915", loud: true })], "generator");
+    const merged = mergeCapabilities([banner.with({ note: "hello-915", loud: true })], "generator");
     expect(merged.contextEntries).toContain("HELLO-915");
   });
 
   it("the parsed (z.output) value is passed to the resolver — defaulted field present", () => {
     // `loud` omitted at the call site; the resolver still sees the default.
-    const merged = mergeCapabilities([banner.config({ note: "hello-915" })], "generator");
+    const merged = mergeCapabilities([banner.with({ note: "hello-915" })], "generator");
     expect(merged.contextEntries).toContain("hello-915");
   });
 
@@ -76,7 +76,7 @@ describe("config resolver → merged surface", () => {
         resolve: (cfg) => ({ tools: [{ name: `tool-${cfg.id}` } as never] }),
       },
     });
-    const merged = mergeCapabilities([toolCap.config({ id: "a" })], "generator");
+    const merged = mergeCapabilities([toolCap.with({ id: "a" })], "generator");
     expect(merged.toolEntries).toHaveLength(1);
   });
 
@@ -88,7 +88,7 @@ describe("config resolver → merged surface", () => {
         resolve: () => ({ sessionStateSchema: z.object({ flag: z.boolean() }) }),
       },
     });
-    const merged = mergeCapabilities([stateCap.config({ on: true })], "generator");
+    const merged = mergeCapabilities([stateCap.with({ on: true })], "generator");
     expect(merged.sessionStateSchema).toBeDefined();
   });
 });
@@ -117,13 +117,13 @@ describe("resolver ctx.presets", () => {
   });
 
   it("resolver sees no preset active by default", () => {
-    const merged = mergeCapabilities([skills.config({ allowed: ["research"] })], "generator");
+    const merged = mergeCapabilities([skills.with({ allowed: ["research"] })], "generator");
     expect(merged.contextEntries).toContain("static:research");
   });
 
-  it("resolver sees a preset turned on via .presets()", () => {
+  it("resolver sees a preset turned on in the same .with() bag", () => {
     const merged = mergeCapabilities(
-      [skills.config({ allowed: ["research"] }).presets({ dynamicActivation: true })],
+      [skills.with({ allowed: ["research"], dynamicActivation: true })],
       "generator",
     );
     expect(merged.contextEntries).toContain("dynamic:research");
@@ -131,10 +131,10 @@ describe("resolver ctx.presets", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Composition with presets — both chain orders
+// Composition with presets — one bag (chaining is covered in capability-with)
 // ---------------------------------------------------------------------------
 
-describe("chaining .config() and .presets()", () => {
+describe("config and presets together", () => {
   const both = defineCapability({
     name: "both",
     presets: { extra: {}, default: [] },
@@ -144,25 +144,16 @@ describe("chaining .config() and .presets()", () => {
     },
   });
 
-  it(".config().presets() carries both fields, one hop from base", () => {
-    const ref = both.config({ note: "x" }).presets({ extra: true });
+  it("one bag carries both fields, one hop from base", () => {
+    const ref = both.with({ note: "x", extra: true });
     expect(getBaseCapability(ref as never)).toBe(both);
     expect(Object.prototype.hasOwnProperty.call(ref, "__config")).toBe(true);
     expect(Object.prototype.hasOwnProperty.call(ref, "__presetOverrides")).toBe(true);
   });
 
-  it(".presets().config() carries both fields, one hop from base", () => {
-    const ref = both.presets({ extra: true }).config({ note: "x" });
-    expect(getBaseCapability(ref as never)).toBe(both);
-    expect(Object.prototype.hasOwnProperty.call(ref, "__config")).toBe(true);
-    expect(Object.prototype.hasOwnProperty.call(ref, "__presetOverrides")).toBe(true);
-  });
-
-  it("both chain orders produce the same merged surface", () => {
-    const a = mergeCapabilities([both.config({ note: "x" }).presets({ extra: true })], "generator");
-    const b = mergeCapabilities([both.presets({ extra: true }).config({ note: "x" })], "generator");
-    expect(a.contextEntries).toEqual(b.contextEntries);
-    expect(a.contextEntries).toContain("x:true");
+  it("produces the merged surface of config and preset together", () => {
+    const merged = mergeCapabilities([both.with({ note: "x", extra: true })], "generator");
+    expect(merged.contextEntries).toContain("x:true");
   });
 });
 
@@ -173,7 +164,7 @@ describe("chaining .config() and .presets()", () => {
 describe("config validation errors", () => {
   it("throws on invalid config against the schema", () => {
     expect(() =>
-      mergeCapabilities([banner.config({ note: 123 as never })], "generator"),
+      mergeCapabilities([banner.with({ note: 123 as never })], "generator"),
     ).toThrow(/Invalid config for capability "banner"/);
   });
 
@@ -185,34 +176,34 @@ describe("config validation errors", () => {
         resolve: (cfg) => ({ context: [cfg.label] }),
       },
     });
-    // No .config() call — top-level .default({}) lets the resolver run.
+    // No .with() call — top-level .default({}) lets the resolver run.
     const merged = mergeCapabilities([defaulted], "generator");
     expect(merged.contextEntries).toContain("fallback");
   });
 
-  it("throws when a schema that rejects undefined is used without .config()", () => {
+  it("throws when a schema that rejects undefined is used without .with()", () => {
     // banner's schema requires `note`, so an absent value is a build-time error.
     expect(() => mergeCapabilities([banner], "generator")).toThrow(
-      /Capability "banner" requires configuration/,
+      /Capability "banner" requires configuration: call .with\(\)/,
     );
   });
 
-  it("throws when schemaless config is used without .config()", () => {
+  it("throws when schemaless config is used without .with()", () => {
     const schemaless = defineCapability({
       name: "schemaless",
       config: { resolve: (cfg: { note: string }) => ({ context: [cfg.note] }) },
     });
     expect(() => mergeCapabilities([schemaless], "generator")).toThrow(
-      /declares schemaless config and must be used with .config/,
+      /declares schemaless config and must be configured with .with\(\)/,
     );
   });
 
-  it("runs a schemaless resolver when .config() is provided", () => {
+  it("runs a schemaless resolver when .with() is provided", () => {
     const schemaless = defineCapability({
       name: "schemaless-ok",
       config: { resolve: (cfg: { note: string }) => ({ context: [cfg.note] }) },
     });
-    const merged = mergeCapabilities([schemaless.config({ note: "raw" })], "generator");
+    const merged = mergeCapabilities([schemaless.with({ note: "raw" })], "generator");
     expect(merged.contextEntries).toContain("raw");
   });
 
@@ -233,7 +224,7 @@ describe("config validation errors", () => {
 
   it("reports a block-kind guard against the config source, not a preset", () => {
     // banner's resolver emits `context`, which is generator-only.
-    expect(() => mergeCapabilities([banner.config({ note: "x" })], "handler")).toThrow(
+    expect(() => mergeCapabilities([banner.with({ note: "x" })], "handler")).toThrow(
       /Capability "banner" config declares context/,
     );
   });
@@ -253,30 +244,30 @@ describe("diamond config conflict", () => {
   });
 
   it("identical config on two diamond paths dedups", () => {
-    const parentA = defineCapability({ name: "pa", uses: [child.config({ note: "x" })] });
-    const parentB = defineCapability({ name: "pb", uses: [child.config({ note: "x" })] });
+    const parentA = defineCapability({ name: "pa", uses: [child.with({ note: "x" })] });
+    const parentB = defineCapability({ name: "pb", uses: [child.with({ note: "x" })] });
     expect(() => flattenCapabilities([parentA, parentB])).not.toThrow();
   });
 
   it("conflicting config on two diamond paths throws", () => {
-    const parentA = defineCapability({ name: "pa", uses: [child.config({ note: "x" })] });
-    const parentB = defineCapability({ name: "pb", uses: [child.config({ note: "y" })] });
+    const parentA = defineCapability({ name: "pa", uses: [child.with({ note: "x" })] });
+    const parentB = defineCapability({ name: "pb", uses: [child.with({ note: "y" })] });
     expect(() => flattenCapabilities([parentA, parentB])).toThrow(
-      /Conflicting .config\(\) for capability "child"/,
+      /Conflicting config for capability "child"/,
     );
   });
 
   it("semantically-equal config dedups (omitting a defaulted field is not a conflict)", () => {
     // Both parse to { note: "x", loud: false } despite different raw inputs.
-    const parentA = defineCapability({ name: "pa", uses: [banner.config({ note: "x" })] });
+    const parentA = defineCapability({ name: "pa", uses: [banner.with({ note: "x" })] });
     const parentB = defineCapability({
       name: "pb",
-      uses: [banner.config({ note: "x", loud: false })],
+      uses: [banner.with({ note: "x", loud: false })],
     });
     expect(() => flattenCapabilities([parentA, parentB])).not.toThrow();
   });
 
-  it("bare vs .config({}) dedups on a top-level-defaulted schema", () => {
+  it("bare vs .with({}) dedups on a top-level-defaulted schema", () => {
     const defaulted = defineCapability({
       name: "defaulted",
       config: {
@@ -287,11 +278,11 @@ describe("diamond config conflict", () => {
     // One path uses it bare, the other with an empty config — both parse to
     // { label: "x" }, so this is not a conflict.
     const parentA = defineCapability({ name: "pa", uses: [defaulted] });
-    const parentB = defineCapability({ name: "pb", uses: [defaulted.config({})] });
+    const parentB = defineCapability({ name: "pb", uses: [defaulted.with({})] });
     expect(() => flattenCapabilities([parentA, parentB])).not.toThrow();
   });
 
-  it("schemaless bare vs .config(undefined) is a deterministic conflict (not order-dependent)", () => {
+  it("schemaless bare vs .with(undefined) is a deterministic conflict (not order-dependent)", () => {
     const schemaless = defineCapability({
       name: "sl",
       config: { resolve: (cfg: unknown) => ({ context: [String(cfg)] }) },
@@ -299,15 +290,15 @@ describe("diamond config conflict", () => {
     const parentA = defineCapability({ name: "pa", uses: [schemaless] });
     const parentB = defineCapability({
       name: "pb",
-      uses: [schemaless.config(undefined as never)],
+      uses: [schemaless.with(undefined as never)],
     });
-    // Bare is a mandatory-config error; .config(undefined) runs the resolver —
+    // Bare is a mandatory-config error; .with(undefined) runs the resolver —
     // they resolve differently, so the diamond throws regardless of visit order.
     expect(() => flattenCapabilities([parentA, parentB])).toThrow(
-      /Conflicting .config\(\) for capability "sl"/,
+      /Conflicting config for capability "sl"/,
     );
     expect(() => flattenCapabilities([parentB, parentA])).toThrow(
-      /Conflicting .config\(\) for capability "sl"/,
+      /Conflicting config for capability "sl"/,
     );
   });
 });
@@ -322,7 +313,7 @@ describe("configured ref via dynamic uses", () => {
       name: "dyn",
       model: "intent/utility",
       prompt: "p",
-      uses: [() => [banner.config({ note: "x" })]],
+      uses: [() => [banner.with({ note: "x" })]],
     });
     const context = (gen.config as unknown as { context: Array<(i: unknown, c: unknown) => unknown> }).context;
     const dynamicResolver = context[context.length - 1];
@@ -357,19 +348,16 @@ describe("config reaches a generator's assembled context", () => {
   };
 
   it("an explicit config value reaches the assembled context", () => {
-    expect(assembled([shouting.config({ note, loud: true })])).toContain(note.toUpperCase());
+    expect(assembled([shouting.with({ note, loud: true })])).toContain(note.toUpperCase());
   });
 
   it("a defaulted field is honoured: loud defaults to false", () => {
-    const context = assembled([shouting.config({ note })]);
+    const context = assembled([shouting.with({ note })]);
     expect(context).toContain(note);
     expect(context).not.toContain(note.toUpperCase());
   });
 
-  it.each([
-    ["config, then presets", () => [shouting.config({ note }).presets({ shout: true })]],
-    ["presets, then config", () => [shouting.presets({ shout: true }).config({ note })]],
-  ] as const)("a preset turned on reconciles against the config value (%s)", (_order, uses) => {
-    expect(assembled(uses())).toContain(note.toUpperCase());
+  it("a preset turned on reconciles against the config value", () => {
+    expect(assembled([shouting.with({ note, shout: true })])).toContain(note.toUpperCase());
   });
 });

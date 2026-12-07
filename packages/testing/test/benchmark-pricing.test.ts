@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findModelEntry } from "@flow-state-dev/core";
-import { estimateCostUsd } from "../src/eval/cost";
+import { findModelEntry, modelPricingEstimator } from "@flow-state-dev/core";
+import { estimateCostUsd, sumCostFromItems } from "../src/eval/cost";
 
 describe("estimateCostUsd", () => {
   it("prices a known cheap-paid model from token usage", () => {
@@ -56,6 +56,49 @@ describe("estimateCostUsd", () => {
         totalTokens: 2000
       })
     ).toBe(0);
+  });
+
+  it("prices cached prompt tokens at cache rates, as core's estimator does", () => {
+    // A cache-heavy turn: 800k of the 1M prompt tokens are cache reads. Billing
+    // them at the full prompt rate overstates the run's cost about fourfold,
+    // which would trip a maxCostUsd budget on spend that never happened.
+    const usage = {
+      promptTokens: 1_000_000,
+      completionTokens: 0,
+      totalTokens: 1_000_000,
+      cacheReadInputTokens: 800_000,
+      cacheCreationInputTokens: 100_000,
+    };
+    const expected = modelPricingEstimator().estimate(
+      { prompt: 1_000_000, completion: 0, total: 1_000_000, cacheReadTokens: 800_000, cacheCreationTokens: 100_000 },
+      "anthropic/claude-opus-5-5"
+    );
+    const cost = estimateCostUsd("anthropic/claude-opus-5-5", usage);
+    expect(cost).toBeCloseTo(expected, 9);
+    // The old flat formula priced every prompt token at $4/1M.
+    expect(cost).not.toBeCloseTo(4.0, 6);
+  });
+
+  it("sums block_trace cache tokens at cache rates", () => {
+    const items = [
+      {
+        type: "block_trace",
+        modelUsage: {
+          model: "anthropic/claude-opus-5-5",
+          promptTokens: 1_000_000,
+          completionTokens: 0,
+          totalTokens: 1_000_000,
+          cacheReadTokens: 800_000,
+          cacheCreationTokens: 100_000,
+        },
+      },
+    ];
+    const expected = modelPricingEstimator().estimate(
+      { prompt: 1_000_000, completion: 0, total: 1_000_000, cacheReadTokens: 800_000, cacheCreationTokens: 100_000 },
+      "anthropic/claude-opus-5-5"
+    );
+    expect(sumCostFromItems(items)).toBeCloseTo(expected, 9);
+    expect(sumCostFromItems(items)).not.toBeCloseTo(4.0, 6);
   });
 
   it("returns 0 when usage is absent", () => {

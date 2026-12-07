@@ -174,7 +174,7 @@ describe("the inventory row says whether a worker's door takes a task", () => {
     expect(doorWith(doorTask(message.strict()).inputSchema)).toEqual({ door: "respond", takesTask: true, takesFields: false });
   });
 
-  it("reads false on a row written before the field (BP-030)", () => {
+  it("reads false on a row without the field", () => {
     const old = workerInventoryResourceStateSchema.parse({ id: "eng.lead", kind: "agent", door: "respond" });
     expect(old.doorTakesTask).toBe(false);
   });

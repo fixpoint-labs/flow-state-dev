@@ -162,12 +162,11 @@ describe("Roster", () => {
     expect(source.listCollectionResources).toHaveBeenCalledTimes(1);
   });
 
-  it("hands a slot `null` for a row written before instructions existed (BP-030)", async () => {
-    // The projection copies only the keys a row HAS, so a pre-instructions row
-    // arrives with the key absent, not null — verified against the real route.
+  it("hands a slot `null` for a row that carries no instructions key", async () => {
+    // The projection copies only the keys a row HAS, so such a row arrives
+    // with the key absent, not null — verified against the real route.
     // `RosterWorker` declares `string | null`, so a consumer writing
-    // `worker.instructions !== null` before touching it would throw on exactly
-    // the oldest rows in the store.
+    // `worker.instructions !== null` before touching it would throw on such a row.
     const seen: Array<string | null | undefined> = [];
     const legacyRow = { topic: "old.zed", clientData: { workerId: "old.zed", flow: "agent" } };
 

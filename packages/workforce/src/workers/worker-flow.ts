@@ -82,7 +82,7 @@ export function workerFlow(
     settingsOnSave?: SettingsOnSave;
   } = {}
 ): WorkerFlowBuilder {
-  // FIX-2894; BP-030: a removed option is refused by name, never ignored.
+  // FIX-2894; BP-034: a removed option is refused by name, never ignored.
   if (Object.hasOwn(options, "needsProject")) throw needsProjectRemoved("workerFlow(...)");
   return {
     [BUILDER]: true,

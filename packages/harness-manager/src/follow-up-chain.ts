@@ -1,4 +1,3 @@
-// FIX-2274.
 /**
  * One task of a follow-up chain runs at a time.
  *
@@ -29,15 +28,11 @@ function namedRunMode(task: Pick<Task, "input">): string | undefined {
 }
 
 /**
- * Another task of `task`'s run (its follow-up chain: its root and the root's
- * follow-ups, in its mode) that is running now, or `undefined` when none is.
- *
- * A task in another mode has a run of its own, so it never waits on this one.
- * A task naming no mode may share any mode's run, so it waits on all of them.
- * A running task whose lease lapsed is the substrate's to reclaim: it keeps a
- * task that has not started waiting, but not another running task being
- * reclaimed, so two lapsed tasks of one run never keep each other from it.
- * The first one reclaimed holds a live lease again, and the other waits on it.
+ * Another task of `task`'s run (its follow-up chain, in its mode) that is
+ * running now, or `undefined` when none is. A task naming no mode waits on
+ * every mode's run. A running task whose lapsed lease is the substrate's to
+ * reclaim holds back a task not yet started, but not another lapsed one, so
+ * two lapsed tasks never block each other.
  *
  * @param tasks The board's tasks, as the claim write reads them.
  * @param now The time a lease is lapsed at.

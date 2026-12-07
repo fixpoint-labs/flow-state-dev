@@ -176,7 +176,6 @@ function startOf(lines: readonly ReportLine[]): number {
   return start;
 }
 
-// FIX-3019.
 /** What joins the head of a long message to its report, where the middle was left out. */
 const OMITTED = "\n\n*(The middle of this message was left out to fit.)*\n\n";
 

@@ -68,11 +68,9 @@ export interface SuspensionRecord {
    * reason.
    */
   kind?: SuspendForUserKind;
-  // BP-030.
   /**
    * The suspension's short heading; `message` is then its body. Absent when the
-   * suspension gave none, including every record persisted before it existed:
-   * a reader falls back to `message`.
+   * suspension gave none: a reader falls back to `message`.
    */
   title?: string;
   message: string;

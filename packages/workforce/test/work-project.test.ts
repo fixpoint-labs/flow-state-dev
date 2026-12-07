@@ -287,29 +287,28 @@ describe("a user's conversation with a worker, set to a project", () => {
     expect(new Set(h.runs.map((run) => run.sessionId)).size).toBe(1);
   });
 
-  it("legacy follow-up: a follow-up of a task filed before rows kept their project stays in the task's project after a change", async () => {
+  // A follow-up's input is the model's text, and may carry an instruction it
+  // read. Naming another project the user is on must not move the run there.
+  it("named follow-up: a follow-up of a task filed naming a project, from a conversation with none, stays in that project whatever it names", async () => {
     const h = await withProjects();
-    const alice = h.client("alice");
-    const lead = (await alice.ensureWorkerSession({ worker: "lead" })).id;
-    // Filed with no conversation project, naming Apollo, as rows were before the stamp.
+    const lead = (await h.client("alice").ensureWorkerSession({ worker: "lead" })).id;
     const first = await h.file("alice", lead, "first", { assignee: "eng.taker", input: { project: apollo } });
+    await h.file("alice", lead, "follow up in beta", { followUpOf: first, input: { project: beta } });
     expect(h.answerOf("first")).toEqual(inApollo);
-    await h.unstamp("alice", first);
-    await alice.setWorkProject("lead", beta);
-    await h.file("alice", lead, "follow up first", { followUpOf: first, input: { project: apollo } });
-    expect(h.answerOf("follow up first")).toEqual(inApollo);
+    expect(h.answerOf("follow up in beta")).toEqual(inApollo);
   });
 
-  it("legacy follow-up in a project: a follow-up of a task the project coordinator filed before rows kept their project stays in the coordinator's project", async () => {
+  it("unstamped: a row stored without its project stamp is filed in no project, so its follow-up gets no project from the conversation", async () => {
     const h = await withProjects();
     const alice = h.client("alice");
     const pc = (await alice.ensureWorkerSession({ worker: PROJECT_COORDINATOR, projectId: apollo })).id;
     const first = await h.file("alice", pc, "first", { assignee: "eng.taker" });
     expect(h.answerOf("first")).toEqual(inApollo);
-    // A row from before the board wrote the conversation's project over the one an input named.
+    // The stamp gone, the row's project is not guessed from the conversation's: the follow-up's
+    // named project stands, and the coordinator's Apollo session refuses it as another project.
     await h.unstamp("alice", first, { project: beta });
     await h.file("alice", pc, "follow up first", { followUpOf: first, input: { project: beta } });
-    expect(h.answerOf("follow up first")).toEqual(inApollo);
+    expect(h.answerOf("follow up first")).toEqual({ kind: "refused", reason: "other-project" });
   });
 
   it("waiting: a task filed under one project and assigned after the change still runs in the first", async () => {
@@ -320,20 +319,6 @@ describe("a user's conversation with a worker, set to a project", () => {
     // Two delegates take tasks, so a task with no assignee waits on the board.
     const waiting = await h.file("alice", lead, "waiting", {});
     expect(h.runs).toHaveLength(0);
-    await alice.setWorkProject("lead", beta);
-    await h.ok("alice", COORDINATOR_FLOW, lead, "updateTask_tasks", { id: waiting, assignee: "eng.taker" });
-    await h.settled();
-    expect(h.answerOf("waiting")).toEqual(inApollo);
-  });
-
-  it("legacy waiting: a task filed before rows kept their project, assigned after a change, still runs in its project", async () => {
-    const h = await withProjects();
-    const alice = h.client("alice");
-    const lead = (await alice.ensureWorkerSession({ worker: "lead" })).id;
-    // Filed with no conversation project, naming Apollo, as rows were before the stamp.
-    const waiting = await h.file("alice", lead, "waiting", { input: { project: apollo } });
-    expect(h.runs).toHaveLength(0);
-    await h.unstamp("alice", waiting);
     await alice.setWorkProject("lead", beta);
     await h.ok("alice", COORDINATOR_FLOW, lead, "updateTask_tasks", { id: waiting, assignee: "eng.taker" });
     await h.settled();

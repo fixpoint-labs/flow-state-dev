@@ -139,7 +139,7 @@ const CONTROLS: Record<
   "no-memory": {
     leadFile: NO_SUMMARY_FILE,
     patches: [
-      hostPatch(String.raw`mem\.capability\.presets\(\{[^)]*\}\)`),
+      hostPatch(String.raw`mem\.capability\.with\(\{[^)]*\}\)`),
       hostPatch(String.raw`afterAnswer: mem\.captureFromItems,`),
     ],
     steps: ["4"],

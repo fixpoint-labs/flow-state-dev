@@ -340,8 +340,8 @@ describe("readPlanTarget", () => {
     expect(target.kind === "conversation" && target.namespace).toBe("conversation/second");
   });
 
-  it("reads a request recorded before plans were per conversation by its own rows", () => {
-    // BP-030: a run marker with no pointer (an older write, or a status-only marker).
+  it("reads a request whose run left no conversation pointer by its own rows", () => {
+    // A run marker with no pointer (a status-only marker).
     expect(readPlanTarget("a/b", [{ topic: "a%2Fb/agent#0", conversation: null }])).toEqual({
       kind: "run",
       resourcesPrefix: planResourcesPrefix("a/b"),

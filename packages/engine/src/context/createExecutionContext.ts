@@ -1162,17 +1162,12 @@ export async function createExecutionContext<
 
   const resolvedOrgId = sessionOrgId;
 
-  // The lineage root this session's `sharedToLineage` resources address
-  // (FIX-1068). Stamped on a child at creation by the dispatch seam; a
-  // record without it IS the root — true of every top-level session and of every
-  // record persisted before the field existed, so `== null` reads both the
-  // absent and the store-nulled form (BP-030).
   // The lineage this session addresses its shared resources through (FIX-1068).
   //
-  // Read back, not reconstructed. A record without the field predates it and is
-  // its own lineage, keyed by its session storage key — safe because a recreated
-  // session always gets a record that carries the field, so two records can
-  // never both land on one fallback id (BP-030).
+  // Read back, not reconstructed. A run with no session record, or a record
+  // without the field, is its own lineage, keyed by its session storage key —
+  // safe because a recreated session always gets a record that carries the
+  // field, so two records can never both land on one fallback id.
   // Prefixed, so the fallback can never EQUAL the session key. The storage
   // scope is decided by comparing a resolved address against this value, and if
   // an unstamped session's lineage id were its session key the two would be
