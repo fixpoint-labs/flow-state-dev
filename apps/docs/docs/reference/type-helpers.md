@@ -111,12 +111,35 @@ Import from `@flow-state-dev/core`.
 
 | Helper | Resolves to | Pass it |
 |---|---|---|
-| `StateOf<T>` | The output side of `T.stateSchema` when `T` has one. When `T` is itself a Zod schema, its output side. Otherwise `never`. | A resource, a resource collection, a scope config, or a Zod schema. |
+| `StateOf<T>` | The output side of `T.stateSchema` when `T` has one. When `T` is itself a Zod schema, its output side. Otherwise `never`. | A Zod schema, or a plain object with a `stateSchema` such as a scope config. A definition returned by `defineResource` or `defineResourceCollection` gives `any`, so pass its schema. |
 | `ContextOf<T, Kind>` | The handle for `Kind`, over `StateOf<T>`. `"resource"` (the default) gives `ResourceContext`, `"session"` gives `SessionScopeHandle`, `"request"` gives `RequestScopeHandle`, `"user"` gives `UserScopeHandle`, `"org"` gives `OrgScopeHandle`. The state falls back to `JsonObject` when `StateOf<T>` is not an object. | The same, plus a kind string. |
 | `ResourceContext<TState>` | The handle behind `ctx.resources.<name>`. Its members: [Resources](./resources.md). | A state type that extends `JsonObject`. |
 | `ResourceCollectionRef<TState, TScope>` | The handle behind `ctx.resources.<name>` for a collection. `TState` is the entries' state and `TScope` the scope the definition names, as in `ResourceCollectionRef<{ title: string; internalNotes: string }, "session">`. | A state type, and a scope. |
 | `NamedSessionResourceRef<TState>` | A single resource in another session, as `ctx.resources.at({ session }).<name>` hands it out: the resource handle's methods, each returning a promise, and `readState()` in place of `state`. From `@flow-state-dev/core/types`, with `NamedSessionResources` and `NamedSessionRegistry`, the types of what `at` returns. | A state type. |
 | `ClientDataOf<T>` | What a resource shows the client. `Pick` of the state for `client.expose`, `Omit` for `client.exclude`, the awaited return type of `client.data`, otherwise the whole state. `never` for anything that is not a defined resource or collection. | A resource or collection, `typeof artifacts`. |
+
+A helper that takes a handle as a parameter names it with `ContextOf` of the state schema. Export the schema beside the resource:
+
+```ts title="src/flows/support/resources/ticket-notes.ts"
+import { defineResource } from "@flow-state-dev/core";
+import { z } from "zod";
+
+export const ticketNotesSchema = z.object({ notes: z.array(z.string()).default([]) });
+
+export const ticketNotes = defineResource({ scope: "session", stateSchema: ticketNotesSchema });
+```
+
+```ts title="src/lib/add-note.ts"
+import type { ContextOf } from "@flow-state-dev/core";
+import type { ticketNotesSchema } from "../flows/support/resources/ticket-notes";
+
+// Takes the handle a block reads at ctx.resources.ticketNotes.
+export function addNote(notes: ContextOf<typeof ticketNotesSchema>, note: string) {
+  return notes.pushState("notes", note);
+}
+```
+
+A block that declares `resources: { ticketNotes }` calls `addNote(ctx.resources.ticketNotes, note)` with no cast. `ContextOf<typeof schema, "session">` types a helper that takes `ctx.session` the same way, for a block whose `sessionStateSchema` is that schema.
 
 A block needs none of these for its own `ctx`. `ctx.resources.<name>` takes its state type from the `stateSchema` passed to `defineResource` or `defineResourceCollection`. A resource the block declares conditionally is optional when read by property, and `ctx.resources.get(name)` returns the typed handle, or throws when the resource is absent. `ctx.targets.<name>` is typed the same way from `targetStateSchemas`, including a target declared under a computed name: `targetStateSchemas: { [name]: schema }` types `ctx.targets[name]` with that schema's state.
 

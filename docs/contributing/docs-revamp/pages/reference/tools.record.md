@@ -39,7 +39,7 @@ Written by `docs-writer` (sonnet), 6604 words. Scenario: A `research` flow with 
 
 - After the loop (Blocks depth pass): the Blocks page moved its mechanism here, the page that owns it: "Tool hooks" and "Caching a tool's result". The cache hit now names the flat fields `cached: true`, `cacheAgeMs` and `sourceTask` (packages/contracts/src/items/types.ts:422-445). A read-only fact check of the moved lines found two untrue claims across the receiving pages and eight lines that repeated or contradicted text already on a page; all were fixed. check-docs-page and lint-brand (parses as MDX) pass. 6828 words. Page sha256 caa7ddf794c8.
 
-- After the release docs pass for 2026-12-07, page sha256 5dea941c97f8: exit 0.
+- After the release docs pass for 2026-12-07, page sha256 71739f9394fc: exit 0.
 
 ## 5 · Fact check
 
@@ -59,7 +59,7 @@ Final fact check of the page as it closed, sha256 5f28c3c2dee3: 4 untrue, fixed 
 
 - Re-run after the review edit: the moved content was fact-checked against the code (about 95 claims); the fixes were checked against the code they cite. No untrue claim remains open.
 
-- Re-run on the release docs pass for 2026-12-07 (page sha256 5dea941c97f8): every line the pass added or changed was checked against packages/ by a read-only code reader, about 78 claims. None untrue. No untrue claim remains open.
+- Re-run on the release docs pass for 2026-12-07 (page sha256 71739f9394fc): every line the pass added or changed was checked against packages/ by a read-only code reader, about 78 claims. None untrue. The added `fetchInputSchema` / `fetchResultSchema` example was typechecked against the packages (packages/tools/src/fetch/types.ts:10-30). No untrue claim remains open.
 
 ## 6 · Depth pass
 

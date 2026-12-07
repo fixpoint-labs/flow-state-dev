@@ -210,6 +210,31 @@ With `allowedHosts` set and no hosted `provider` named, the built-in reader runs
 | `metadata.wordCount` | number | Whitespace-separated tokens of the markdown |
 | `source` | `firecrawl` \| `jina` \| `builtin` | The provider that produced it |
 
+The tool's input is `fetchInputSchema`, `{ url: string }`. Both schemas are exported, so a block of yours can take the tool's input or its output. `readPage` fetches a page and keeps the first 2,000 characters:
+
+```ts title="src/flows/research/tools/read-page.ts"
+import { handler, sequencer } from "@flow-state-dev/core";
+import { fetchInputSchema, fetchResultSchema, tools } from "@flow-state-dev/tools";
+import { z } from "zod";
+
+const excerpt = handler({
+  name: "excerpt",
+  inputSchema: fetchResultSchema,
+  outputSchema: z.object({ url: z.string(), title: z.string(), excerpt: z.string() }),
+  execute: (page) => ({ url: page.url, title: page.title, excerpt: page.markdown.slice(0, 2000) }),
+});
+
+export const readPage = sequencer({
+  name: "read-page",
+  description: "Read the first 2,000 characters of a web page.",
+  inputSchema: fetchInputSchema,
+})
+  .step(tools.fetch())
+  .step(excerpt);
+```
+
+A generator can list `readPage` in its `tools` in place of `tools.fetch()`.
+
 ### Destinations the built-in reader refuses
 
 The built-in reader and the built-in crawler check the URL asked for and every redirect hop. They refuse:
