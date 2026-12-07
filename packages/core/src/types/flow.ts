@@ -844,6 +844,12 @@ export type FlowInstance<
     readonly org?: ZodTypeAny;
   };
   /**
+   * Internal, read by the engine: every hook fill the flow resolved at
+   * `defineFlow`, by declaring block and declaration, in order. Absent on an
+   * instance not built by `defineFlow`, which runs no fills.
+   */
+  hookFills?: import("../hooks/resolve").HookFills;
+  /**
    * Owner pin for an owner-pinned instance. Absent on shared flows. See {@link InstanceOwnerPin}.
    */
   ownerPin?: InstanceOwnerPin;
@@ -904,6 +910,8 @@ export type FlowType<
   flowLevelResourceKeys: ReadonlySet<string>;
   /** Mirror of `FlowInstance.scopeStateSchemas`. */
   scopeStateSchemas?: FlowInstance["scopeStateSchemas"];
+  /** Mirror of `FlowInstance.hookFills`. */
+  hookFills?: FlowInstance["hookFills"];
 
   (
     options?: FlowInstanceOptions<TActions, TSession, TRequest, TUser, TOrg, TResources, TConfigSchema>

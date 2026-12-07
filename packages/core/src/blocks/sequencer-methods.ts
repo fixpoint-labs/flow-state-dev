@@ -7,6 +7,7 @@ import type {
   RescueHandlerSpec
 } from "../types/block";
 import type { UsesEntry } from "../capability/types";
+import type { HookDefinition, HookDeclarationOptions, HookFillsConfig } from "../hooks/define-hook";
 import type { StepOptions } from "./internal/arg-shapes";
 
 export type { StepOptions, StepOutcome } from "./internal/arg-shapes";
@@ -287,6 +288,16 @@ export interface SequencerDefinition<
     }
   ): SequencerDefinition<TInput, TOutput, TStateSchema, TFlowConfigSchema>;
 
+  /**
+   * Declare a point here and raise it with the running value: the blocks the
+   * flow fills it with run as taps (their output is dropped, the value passes
+   * on). Fill it from this sequencer's `hooks` config. `options` fix how it
+   * runs: `alongside` runs the fills as side-chain work; `rescue` is
+   * `"report"` or `.rescue()`'s handlers. Left out, the step waits for each
+   * fill in order and a failure fails the step.
+   */
+  hook(hook: HookDefinition, options?: HookDeclarationOptions): SequencerDefinition<TInput, TOutput, TStateSchema, TFlowConfigSchema>;
+
   sideChain(block: BlockDefinition<any, any>, options?: { name?: string }): SequencerDefinition<TInput, TOutput, TStateSchema, TFlowConfigSchema>;
   sideChain<TStepIn>(
     connector: ConnectorFn<TOutput, TStepIn>,
@@ -492,6 +503,11 @@ export type SequencerConfig<
    *  and any active preset surfaces into this sequencer's config. */
   uses?: readonly UsesEntry[];
   /**
+   * Fills for the points this sequencer declares with `.hook()`: hook name to
+   * the blocks that fill it, in order.
+   */
+  hooks?: HookFillsConfig;
+  /**
    * Active status message for this sequencer — declarative sugar for
    * `ctx.emit.status()` at sequencer start. A static string is emitted once
    * when the sequencer enters execution; a function receives `(input, ctx)`
@@ -527,6 +543,11 @@ export type SequencerRuntimeState = {
    * drains only the calling sequencer's contributions to the pool.
    */
   scopeId: string;
+  /**
+   * The sequencer definition running this chain. A `.hook()` step raises its
+   * point as this block, so the engine finds the fills the flow resolved for it.
+   */
+  owner?: BlockDefinition<any, any>;
   // FIX-573 §3.3.
   /**
    * Path of the most recently invoked child block within this sequencer. Used

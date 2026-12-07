@@ -23,6 +23,7 @@ import { REQUEST_RESUME_SEAM, type RequestResume } from "./request-resume";
 import { BOARD_NOTICE_SEAM, BOARD_READ_SEAM, type BoardNoticeSeam, type BoardReadSeam } from "./board-notice";
 import type { TracingLevel } from "../helpers/tracing-level";
 import type { ReplayLog } from "../blocks/internal/replay-log";
+import type { HookDeclaration, HookDefinition, HookFillsConfig, HookInput } from "../hooks/define-hook";
 import type { Content } from "../items/content";
 import type {
   ItemVisibility,
@@ -630,6 +631,26 @@ export interface BlockContext<
    */
   saveCheckpoint?(): Promise<void>;
 
+  /**
+   * Raise a point this handler declares (`declares`): run the blocks the flow
+   * filled it with, as the declaration says. Resolves once the fills that wait
+   * have run. Refuses a point this block does not declare. A sequencer raises
+   * with `.hook()` instead.
+   */
+  hook<THook extends HookDefinition>(hook: THook, value: HookInput<THook>): Promise<void>;
+
+  /**
+   * @internal Run the fills the flow resolved for `owner`'s `declaration`,
+   * through the engine's one list runner, as children at `path`. Absent in a
+   * hand-built context, where no flow resolved any fill.
+   */
+  _runHook?(
+    owner: BlockDefinition<any, any>,
+    declaration: HookDeclaration,
+    value: unknown,
+    path: string
+  ): Promise<void>;
+
   /** @internal Server-side instrumentation hooks. Not part of the public API. */
   _runtimeHooks?: {
     onBlockStart?: (blockName: string, blockKind: string, input: unknown, transient?: boolean) => void;
@@ -1092,6 +1113,12 @@ export interface BlockConfig<
   inputSchema?: TInputSchema;
   outputSchema?: TOutputSchema;
   stateSchema?: ZodTypeAny;
+  /**
+   * Fills for the points this block declares: hook name to the blocks that
+   * fill it, in order. A fill for a point this block does not declare is
+   * refused as the flow is built.
+   */
+  hooks?: HookFillsConfig;
   container?: {
     component?: string;
     label?: string | ((input: TInput) => string);
@@ -1261,6 +1288,11 @@ export interface BlockDefinition<
    * runs the operation closures.
    */
   childBlocks?: readonly BlockDefinition<any, any>[];
+  /**
+   * The points this block declares: `.hook()` steps on a sequencer, `declares`
+   * on a handler. `defineFlow` registers each hook and resolves its fills.
+   */
+  declaredHooks?: readonly HookDeclaration[];
   /**
    * A generator's authored static `tools` array, kept for the definition-time
    * walk. `generator()` rewrites `config.tools` into one async resolver when a

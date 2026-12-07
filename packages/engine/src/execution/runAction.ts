@@ -35,7 +35,6 @@ import {
   waitGateDataOf,
   errorDetailsWithCause,
   buildBlockInstanceId,
-  blockPathObserver,
   parseBlockInstanceId,
   ROOT_BLOCK_PATH
 } from "@flow-state-dev/core/internal";
@@ -71,6 +70,7 @@ import type { RequestRecord, StoreRegistry, WakeKey } from "../stores/types";
 import { mergeItemsById } from "../stores/shared";
 import { createResponseEmitter, type ResponseEmitter } from "../streaming/response-emitter";
 import { executeBlock } from "./executeBlock";
+import { runObserver } from "./run-observer";
 import { recordOutput, settledRecordFields, type RecordedOutput, type RequestSettlement } from "./request-action-result";
 import { getResponseItems, getResponseItemCount } from "./internal/response";
 import {
@@ -808,56 +808,22 @@ function findResumedAtPath(priorItems: readonly RuntimeItem[]): string | undefin
   return best?.path;
 }
 
-/** The lifecycle hook an observer runs for: its own block path, `observer[<hook>]`. */
-type ObserverHook =
-  | "request.onStarted"
-  | "request.onCompleted"
-  | "request.onErrored"
-  | "request.onFinished"
-  | "action.onCompleted"
-  | "action.onErrored";
-
-/** How an observer runs: the hook it runs for, and the request's seams and logger. */
-type ObserverRunOptions = {
-  hook: ObserverHook;
-  internalSeams: InternalExecutionSeams;
-  logger?: RuntimeLogger;
-};
-
 /**
- * Executes observer blocks and propagates observer failures to the caller.
+ * One request or action observer, as the one list runner runs it: a list of
+ * at most one, on the observer's own top-level path.
  */
-async function runObserver(
+async function runRequestObserver(
   observer: BlockDefinition<any, any> | undefined,
   input: unknown,
   ctx: ExecutionContext,
-  options: ObserverRunOptions
+  options: { hook: string; internalSeams: InternalExecutionSeams; logger?: RuntimeLogger }
 ): Promise<void> {
-  if (observer === undefined) {
-    return;
-  }
-
-  const result = await executeBlock({
-    block: observer,
-    input,
-    ctx,
+  if (observer === undefined) return;
+  await runObserver([observer], input, ctx, {
+    point: options.hook,
     internalSeams: options.internalSeams,
-    metadata: {
-      scope: "request",
-      // Beside the action block's `root`, never on it (see blockPathObserver).
-      blockPath: blockPathObserver(options.hook)
-    },
-    // Without this, executeBlock falls back to DEFAULT_RUNTIME_LOGGER, whose
-    // debug/info levels write via console.debug/console.info — straight to
-    // stdout, corrupting NDJSON (fsdev run) and the chat transcript (fsdev
-    // chat) for every request-lifecycle observer (onFinished/onCompleted/
-    // onErrored), regardless of the caller's configured log level.
     logger: options.logger
   });
-
-  if (result.error !== undefined) {
-    throw result.error;
-  }
 }
 
 /**
@@ -867,14 +833,14 @@ async function runObserverSafely(
   observer: BlockDefinition<any, any> | undefined,
   input: unknown,
   ctx: ExecutionContext,
-  options: ObserverRunOptions
+  options: { hook: string; internalSeams: InternalExecutionSeams; logger?: RuntimeLogger }
 ): Promise<void> {
   if (observer === undefined) {
     return;
   }
 
   try {
-    await runObserver(observer, input, ctx, options);
+    await runRequestObserver(observer, input, ctx, options);
   } catch {
     // Preserve primary request failure and avoid masking it with observer failures.
   }
@@ -2439,7 +2405,7 @@ async function runActionAttempt<
 
     await emitActionLifecycleSeam(internalSeams, "started", metadata);
 
-    await runObserver(options.flow.request?.onStarted, {
+    await runRequestObserver(options.flow.request?.onStarted, {
       requestId,
       actionName: options.actionName
     }, ctx, { hook: "request.onStarted", internalSeams, logger });
@@ -2831,13 +2797,13 @@ async function runActionAttempt<
     // "stop"`) skips the hooks by the same rule and is covered by
     // run-action-edge.test.ts.
     if (terminalStatus === "completed") {
-      await runObserver(action.onCompleted, {
+      await runRequestObserver(action.onCompleted, {
         requestId,
         actionName: options.actionName,
         output: result.output
       }, ctx, { hook: "action.onCompleted", internalSeams, logger });
 
-      await runObserver(options.flow.request?.onCompleted, {
+      await runRequestObserver(options.flow.request?.onCompleted, {
         requestId,
         actionName: options.actionName,
         output: result.output
@@ -2981,7 +2947,7 @@ async function runActionAttempt<
       output: summarizeForLog(result.output)
     });
 
-    await runObserver(options.flow.request?.onFinished, {
+    await runRequestObserver(options.flow.request?.onFinished, {
       requestId,
       actionName: options.actionName,
       status: terminalStatus,

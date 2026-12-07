@@ -1,0 +1,70 @@
+/**
+ * The fill resolver: one flow's hooks, checked and resolved as the flow is built.
+ *
+ * It runs over the closure `defineFlow`'s second walk already built, so it adds
+ * no walk of its own. The registry is per flow and keyed by the hook's
+ * identity: no module-global state.
+ *
+ * Every way to fill a point passes through here, in one order. Today the one
+ * source is the declaring block's own `hooks` config.
+ */
+import type { BlockDefinition } from "../types/block";
+import type { HookDeclaration, HookDefinition } from "./define-hook";
+
+/**
+ * A flow's resolved fills: for each declaring block, each of its declarations
+ * and the blocks that fill it, in order. A declaration nothing fills is absent.
+ */
+export type HookFills = ReadonlyMap<
+  BlockDefinition<any, any>,
+  ReadonlyMap<HookDeclaration, readonly BlockDefinition<any, any>[]>
+>;
+
+/**
+ * Check and resolve every hook the reachable blocks declare and fill.
+ *
+ * Refuses, naming the flow:
+ * - two different hooks with one name;
+ * - a fill on a block that does not declare that point.
+ *
+ * @internal
+ */
+export function resolveHookFills(kind: string, blocks: readonly BlockDefinition<any, any>[]): HookFills {
+  const registry = new Map<string, HookDefinition>();
+  const register = (block: BlockDefinition<any, any>, hook: HookDefinition): void => {
+    const existing = registry.get(hook.name);
+    if (existing === undefined) {
+      registry.set(hook.name, hook);
+      return;
+    }
+    if (existing !== hook) {
+      throw new Error(
+        `Flow "${kind}": two hooks are named "${hook.name}" (block "${block.name}" declares the second). ` +
+          "A hook name means one point in a flow: import the one defineHook() result, or rename one."
+      );
+    }
+  };
+
+  const resolved = new Map<BlockDefinition<any, any>, Map<HookDeclaration, readonly BlockDefinition<any, any>[]>>();
+  for (const block of blocks) {
+    const declarations = block.declaredHooks ?? [];
+    for (const declaration of declarations) register(block, declaration.hook);
+
+    const fills = block.config.hooks;
+    if (fills === undefined) continue;
+    for (const [name, list] of Object.entries(fills)) {
+      const declared = declarations.filter((declaration) => declaration.hook.name === name);
+      if (declared.length === 0) {
+        throw new Error(
+          `Flow "${kind}": block "${block.name}" fills hook "${name}", but "${block.name}" does not declare "${name}". ` +
+            "A block's hooks config fills only the points that block declares (.hook() in a sequencer, declares in a handler)."
+        );
+      }
+      if (list.length === 0) continue;
+      const byDeclaration = resolved.get(block) ?? new Map();
+      for (const declaration of declared) byDeclaration.set(declaration, [...list]);
+      resolved.set(block, byDeclaration);
+    }
+  }
+  return resolved;
+}

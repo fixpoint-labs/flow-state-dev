@@ -72,6 +72,10 @@
       "types": "./dist/graph/index.d.ts",
       "default": "./src/graph/index.ts"
     },
+    "./hooks": {
+      "types": "./dist/hooks/index.d.ts",
+      "default": "./src/hooks/index.ts"
+    },
     "./helpers": {
       "types": "./dist/helpers/index.d.ts",
       "default": "./src/helpers/index.ts"
@@ -150,6 +154,10 @@
       "./graph": {
         "types": "./dist/graph/index.d.ts",
         "default": "./dist/graph/index.js"
+      },
+      "./hooks": {
+        "types": "./dist/hooks/index.d.ts",
+        "default": "./dist/hooks/index.js"
       },
       "./helpers": {
         "types": "./dist/helpers/index.d.ts",

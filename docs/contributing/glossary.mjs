@@ -797,6 +797,13 @@ export const ENTRIES = [
     ],
   },
   {
+    term: "Hook",
+    means: "A named point a block declares (`defineHook`; `.hook()` in a sequencer, `declares` and `ctx.hook()` in a handler), filled with an ordered list of blocks from the block's `hooks` config. The declaration fixes how the point runs (wait, or `alongside`) and what a fill's failure does (`rescue`); a fill never chooses. A block on a hook is a *fill*. A hook is not a React hook, a view, a kit's `onStarted`, or the request-end list's type.",
+    decision: "Owner, 2026-12-07 (epic FIX-3130 D4, ER-1 to ER-3); FIX-3133 D1, D2",
+    // The lifecycle observers and tool observers it replaces retire in the PRs that delete them.
+    retires: [],
+  },
+  {
     term: "Kit",
     means: "FSD's own installable unit above a flow: a config, the kits it requires, slots other kits fill, an optional folder it owns in the app, and an install that returns flows (which carry the resources, views and capabilities). Screens use a kit through its package's ordinary exports; a kit has no client half.",
     decision: "Owner, 2026-11-10 (epic FIX-2618 O1, O5); FIX-2619; FIX-2626 D1 (no kit client runtime)",

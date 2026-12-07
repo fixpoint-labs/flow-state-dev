@@ -95,6 +95,8 @@ import type {
 import { createModelResolver } from "@flow-state-dev/core/models";
 import type { ModelResolver } from "@flow-state-dev/core";
 import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, summarizeForLog } from "../execution/logging";
+import { runObserver } from "../execution/run-observer";
+import { NOOP_INTERNAL_EXECUTION_SEAMS } from "../execution/internal/seams";
 import { createRequestSideChainPool } from "../execution/request-side-chain-pool";
 import { createRequestHost } from "./create-request-host";
 import { readDispatchStamp } from "../execution/dispatch-metadata";
@@ -4329,6 +4331,24 @@ export async function createExecutionContext<
     const context: ExecutionContext<TRequestState, TSessionState, TUserState, TOrgState> = {
       flow,
       actionName: options.actionName,
+      // A running block replaces it with one that raises as that block.
+      hook: async (hook) => {
+        throw new Error(`ctx.hook("${hook.name}") was called outside a running block.`);
+      },
+      // The fills this flow resolved for `owner`'s declaration, through the
+      // one list runner, as children of the raising block at `path`.
+      _runHook: async (owner, declaration, value, path) => {
+        const fills = flow.hookFills?.get(owner)?.get(declaration);
+        if (fills === undefined || fills.length === 0) return;
+        await runObserver(fills, value, context as unknown as ExecutionContext, {
+          point: declaration.hook.name,
+          declaration,
+          raisedBy: owner.name,
+          parentPath: path,
+          internalSeams: NOOP_INTERNAL_EXECUTION_SEAMS,
+          logger: options.logger
+        });
+      },
       requestRuntime: {
         requestId: requestRef.current.id,
         actionName: requestRef.current.actionName,
