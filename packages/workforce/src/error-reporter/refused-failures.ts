@@ -19,9 +19,9 @@ export async function reportRefusedFailures(ctx: BlockContext): Promise<void> {
   if (ledger === undefined) return;
   const tasks = ledger.list();
   const board = { boardId: CONVERSATION_LEDGER_ID, session: ctx.session.identity.id };
-  for (const row of tasks) {
-    for (const notice of owedNotices(row, ledger.collectionId, tasks, taskFiler)) {
-      await reportTaskFailure(ctx, { notice, row, board, heard: false });
+  for (const task of tasks) {
+    for (const notice of owedNotices(task, ledger.collectionId, tasks, taskFiler)) {
+      await reportTaskFailure(ctx, { notice, task, board, heard: false });
     }
   }
 }

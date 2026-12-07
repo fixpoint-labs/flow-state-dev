@@ -122,7 +122,7 @@ export const takeFinishedTasks = handler({
           const { cancelled, ...settled } = notice;
           await ctx.hook(taskSettledHook, {
             notice: { ...settled, ...(cancelled !== undefined ? { cancelled: [...cancelled] } : {}) },
-            row,
+            task: row,
             board: { boardId: CONVERSATION_LEDGER_ID, session: ctx.session.identity.id },
             heard: true
           });

@@ -17,16 +17,16 @@ import { sendTaskReport } from "./report-owed";
 
 /** The `onUndeliverable` for the board whose notices name `ledgerId`. */
 export function reportUndeliverable(ledgerId: string): NonNullable<DeclaredDelivery["onUndeliverable"]> {
-  return async (ctx: BlockContext, row: Task, notice: TaskNotice, detail: string) => {
+  return async (ctx: BlockContext, task: Task, notice: TaskNotice, detail: string) => {
     // The task's ending stands; the conversation that filed it can't be told.
-    ctx.emit.message(`The conversation that filed task "${taskTitle(row)}" couldn't be told it ${notice.ending}: ${detail}`);
+    ctx.emit.message(`The conversation that filed task "${taskTitle(task)}" couldn't be told it ${notice.ending}: ${detail}`);
     // The board the task is on: the conversation this session was opened
     // for, or, in a workstream's session, the one whose routed task it works.
     const session = boardSessionFromBirthState(ctx);
     if (notice.ending === "errored" && session !== undefined) {
       await sendTaskReport(
         ctx,
-        row,
+        task,
         { attempt: notice.attempt, error: notice.error ?? "" },
         { boardId: ledgerId, session },
         "conversation-board-undeliverable"

@@ -19,11 +19,11 @@ import { sendTaskReport } from "./report-owed";
  * Report a settled notice's final failure on a conversation's board. Throws
  * when the intake didn't take it, so the notice stays owed.
  */
-export async function reportTaskFailure(ctx: BlockContext, { notice, row, board, heard }: TaskSettledValue): Promise<void> {
+export async function reportTaskFailure(ctx: BlockContext, { notice, task, board, heard }: TaskSettledValue): Promise<void> {
   if (notice.ending !== "errored" || board.boardId !== CONVERSATION_LEDGER_ID) return;
   const outcome = await sendTaskReport(
     ctx,
-    row,
+    task,
     { attempt: notice.attempt, error: notice.error ?? "" },
     board,
     heard ? "conversation-task-report" : "conversation-board-refused-session"

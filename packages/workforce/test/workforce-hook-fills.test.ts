@@ -20,8 +20,8 @@ import { taskSettledEntry, taskSettledHook, type TaskSettledValue } from "@flow-
 const reports = vi.hoisted(() => ({ outcome: "taken" as "taken" | "not-taken", sent: [] as string[] }));
 vi.mock("../src/error-reporter/report-owed", async (original) => ({
   ...(await original<typeof import("../src/error-reporter/report-owed")>()),
-  sendTaskReport: async (_ctx: unknown, row: { id: string }, _failure: unknown, _board: unknown, from: string) => {
-    reports.sent.push(`${row.id}:${from}`);
+  sendTaskReport: async (_ctx: unknown, task: { id: string }, _failure: unknown, _board: unknown, from: string) => {
+    reports.sent.push(`${task.id}:${from}`);
     return reports.outcome;
   }
 }));
@@ -81,7 +81,7 @@ describe("installation.session()", () => {
 describe("the report fill", () => {
   const value = (over: Partial<TaskSettledValue> = {}): TaskSettledValue => ({
     notice: { boardId: "tasks", taskId: "t1", attempt: 1, ending: "errored", error: "boom" },
-    row: { id: "t1" } as never,
+    task: { id: "t1" } as never,
     board: { boardId: "tasks", session: "s1" },
     heard: true,
     ...over

@@ -66,9 +66,9 @@ export const taskSettledInputSchema = z
 /** A notice, as a flow's block takes it. */
 export type TaskSettledInput = z.infer<typeof taskSettledInputSchema>;
 
-/** A row as plain data, so it can be recorded as a step's output or a fill's input. */
-function plainRow(row: Task): Task {
-  return JSON.parse(JSON.stringify(row)) as Task;
+/** A task as plain data, so it can be recorded as a step's output or a fill's input. */
+function plainTask(task: Task): Task {
+  return JSON.parse(JSON.stringify(task)) as Task;
 }
 
 /** What `orchestration.taskSettled` is raised with. */
@@ -79,9 +79,9 @@ export const taskSettledValueSchema = z.object({
    * The task, as the settling request read it: a plain copy, since a
    * stored row can't be recorded as it is read.
    */
-  row: z
+  task: z
     .custom<Task>((value) => typeof value === "object" && value !== null && typeof (value as { id?: unknown }).id === "string")
-    .transform(plainRow),
+    .transform(plainTask),
   /** The board the row is on: its id, and the session whose board it is. */
   board: z.object({ boardId: z.string(), session: z.string() }),
   /**
@@ -295,7 +295,7 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
       return {
         owed: true,
         notice: taken,
-        settled: { notice: taken, row: plainRow(row), board: { boardId: notice.boardId, session: ctx.session.identity.id }, heard: true }
+        settled: { notice: taken, task: plainTask(row), board: { boardId: notice.boardId, session: ctx.session.identity.id }, heard: true }
       };
     }
   });
