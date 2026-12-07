@@ -1,60 +1,23 @@
 /**
- * `@flow-state-dev/harness-manager` — a task-board row becomes a supervised
+ * `@flow-state-dev/harness-manager`: a task-board row becomes a supervised
  * coding run.
- *
- * One dispatched worker on a board:
  *
  *   open the run row → build the prompt & take the checkout → run the harness
  *   → read the verdict → settle or fail
  *
  * The **harness is a slot**, not a dependency. This package imports no coding
- * agent and reads no vendor field: the host hands it a factory, the manager
- * calls that factory once with the four feeds the harness contract declares
- * (`@flow-state-dev/core`), and a Codex run and a Claude Code run settle
+ * agent and reads no vendor field: the manager calls the host's factory once
+ * with the feeds core's harness contract declares, and every harness settles
  * identically because the verdict is read off the neutral handle.
  *
- * ## The export surface has two halves, and the difference matters
- *
- * **Supported host API** — what you need to stand a manager up, and what this
- * package versions:
- *
- * - {@link harnessManager} and its options, including the `harness` slot.
- * - `harnessSessionDoor`, the door a coding flow declares for a line typed
- *   in a run's session: a steer while its task is open, talk once it has
- *   finished. `harnessTalkTurn` is its talk half, which a coder also runs for
- *   a message about a finished task.
- * - `harnessSessionFlow`, a coding harness as one long-lived session a
- *   person talks to: the host says where sessions work and which harness
- *   runs. `harnessStub`, a scripted harness for the slot, for checks that run
- *   no model.
- * - `runOwnerClaimOrder`, for a board kept per organization: a run belongs to
- *   the member who started it, and another member's drain leaves it alone.
- * - `followUpChainClaimOrder`, for any other board a manager drains: a task
- *   waits, unclaimed, while another task of its follow-up chain runs.
- * - `ModeSpec` (a mode: its name, instructions and done check) and the run-context types its hooks are handed: the
- *   shared base, plus the prompt side and the completion side.
- * - The construction-time guards a host should run at
- *   its own door (`assertDistinctRepository`, `assertBaseRefExists`,
- *   `assertCheckoutRootUsable`, `assertPositiveInt`).
- * - `harnessDrainBudgetMs` and `resolveOwnership`, because a host sizing its
- *   own shutdown needs the same numbers the manager enforces.
- * - The run record collection, so a host can build a status surface. A run's
- *   question holds its task on the board, so a host reads questions there.
- * - `harnessReadiness`, which harnesses can run on this machine, read once
- *   at start and again on request, with its user-scope view, its action, its coordinator context
- *   capability and its formatter.
- * - `harnessUsageFlow`, the flow a host registers to serve how much of each
- *   harness's subscription a person has used: its view and its Re-check, and
- *   the collection behind them.
- * - `harnessRunChangesView`, the session view of what a run's commits changed:
- *   each file and its lines, or one file's patch. A run review's data carries
- *   the same files; `harnessSessionFlow` declares the same view per turn.
+ * This entry is the supported host API: {@link harnessManager}, the session
+ * door and session flow, the scripted harness, the claim orders, the mode and
+ * run-context types, the construction-time guards, the drain budget, the run
+ * record collection, harness readiness and usage, and the changes view.
  *
  * **Checkout internals are NOT here.** They live behind
- * `@flow-state-dev/harness-manager/checkout`, a separate entry point, because
- * semver binds what this file exports regardless of what a header says about
- * it. They are git-worktree-specific; adopt `harnessManager({ harness })` and
- * let it own the checkout.
+ * `@flow-state-dev/harness-manager/checkout`, because semver binds what this
+ * file exports. Adopt `harnessManager({ harness })` and let it own the checkout.
  */
 
 // ── The manager ─────────────────────────────────────────────────────────────

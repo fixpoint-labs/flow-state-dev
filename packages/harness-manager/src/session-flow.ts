@@ -6,105 +6,43 @@
  * harness runs (`agent`); the flow decides the rest:
  *
  * - **Which conversation it continues** (`resume`, `onSession`): the one the
- *   harness last confirmed for this session. `onSession` is the only writer of
- *   that id. A failure never clears it, so a conversation the harness won't
- *   continue keeps failing visibly until the person starts a new session,
- *   rather than the session moving on by itself.
- * - **Which model it runs** (`model`): the one the person picked when the
- *   session was born, held in a session field the framework fixes at birth.
- *   The flow refuses to create a session that names none. The flow does not
- *   check the id: the harness judges what it runs, and a refusal reaches the
- *   person in the harness's words.
+ *   harness last confirmed. `onSession` is its only writer, and a failure never
+ *   clears it, so a conversation the harness won't continue fails visibly
+ *   until the person starts a new session.
+ * - **Which model it runs** (`model`): the person's pick at birth, fixed for
+ *   the session. The harness judges the id, in its own words.
+ * - **Which issue it is for** (`issue`, optional): a tracker key fixed at
+ *   birth, handed to the workspace for branch naming. With `issueSpec`, each
+ *   turn until a conversation is confirmed opens with the issue's spec.
+ * - **Where it starts** (`start`): a ref, an existing branch, or a pull
+ *   request's head, honoured on the first provision. `{ worktreeOf }`
+ *   attaches to another session's worktree, the one way two sessions share
+ *   one; each turn holds it in use, only the owner removes it, and an attached
+ *   turn that leaves it on another branch is recorded as failed.
  *
- * A line sent while a turn runs goes to the `steer` action. A run that can
- * take a line into its turn in flight offers that through `onSteerable`;
- * `steer` hands it the line and answers whether it took it. When it didn't,
- * the page sends the line as the next `turn`.
+ * A line sent while a turn runs goes to `steer`, which hands it to a run that
+ * offered (`onSteerable`) and answers whether it was taken.
  *
- * - **Which issue it is for** (`issue`, optional): a tracker key the person
- *   named when the session was born, fixed like the model. The workspace is
- *   handed it on the session's place, so a host can name the branch after it.
- *   With `issueSpec` on, each turn until the harness confirms a conversation
- *   opens with the issue's spec, read from the session's own checkout
- *   (`./issue-spec`). Off, the prompt is the person's words alone.
+ * Each turn gets a record under its request id: what it asked for, what the
+ * harness confirmed, its setup command's progress, how it failed (through
+ * core's `harnessFailureKind`, never a harness's message), its `base` and
+ * `head` commits (the `changes` read diffs between them), the pull requests
+ * on the session's branch (`recordBranchPullRequests`, at turn end), the
+ * `verify` checks (reported, never a failed turn) and what it spent
+ * (`reportHarnessSpend`, folded by `requestSpendView`). A subscription window
+ * heard during a run (`onUsage`) lands in the person's usage record.
  *
- * Each turn also gets a record under its request id: what it asked for, what
- * the harness confirmed during it, and how it failed, read through core's
- * neutral `harnessFailureKind` and never a harness's message. A page derives
- * its notice from that record.
+ * With `approveTools`, a call the harness isn't allowed stops the turn as
+ * `suspendForUser({ kind: "approval" })`, using `./tool-approval`'s pieces. A
+ * harness whose stop doesn't wait for its process (`stopsOnAbort`) has its
+ * calls denied instead.
  *
- * A session's first turn waits for its working directory, and with it for any
- * setup command the host runs in a fresh checkout (`@flow-state-dev/workspace`'s
- * `setup`). A host that reports that setup through `provision` gets it on the
- * turn's record, `running` while it runs and then `done` or `failed` with the
- * tail of its output, so the page can say "setting up" and why it failed.
+ * **A silent turn is stopped** (`idleTimeoutMs`, 20 minutes): every event
+ * restarts the window. A busy turn is stopped only at `turnTimeoutMs` (4 hours,
+ * `0` for none). Either way the turn ends `timedOut`. Time waiting on an
+ * approval doesn't count.
  *
- * The harness records each pull request its run opens, in core's record. When
- * a turn ends, however it ended, the flow also asks GitHub which pull requests
- * the session's branch has (`@flow-state-dev/workspace`'s
- * `recordBranchPullRequests`), and adds what the turn's tool calls did not
- * show: one opened by a raw API call, say.
- *
- * Each turn's record also keeps the commit the session's checkout was on when
- * the turn first reached it (`base`) and the one it was on when the turn
- * ended (`head`). The `changes` read answers what the turn's commits changed
- * between the two, file by file or one file's patch, so a page
- * shows each turn's own changes, never a later turn's.
- *
- * With `verify`, a turn the harness finished also runs the host's checks in
- * the session's working directory (`commandCheck`'s runner) and records them
- * on the turn. A red check is reported, never a failed turn: the person is
- * there, and the next turn is theirs. With `verify.inBrief`, every turn's
- * prompt also ends with those commands, from the same list, so the agent can
- * run them first and name each in its report.
- *
- * When the harness step ends, however it ended, the flow also records what
- * the turn spent on its record, inside the turn so it lands before the
- * request publishes its end: the request's own spend, as every harness reports it into the
- * request (`reportHarnessSpend`), folded by orchestration's `requestSpendView`
- * so a turn reads like a task. And a subscription window a harness hears
- * about during a run (`onUsage`) lands in the person's usage record, which a
- * host serves with `harnessUsageFlow`.
- *
- * **Where a session starts** (`start`) is the person's pick at create, fixed
- * like the model: a ref to cut a new branch from, an existing branch, or a
- * pull request's head branch. The host's workspace honours it on the first
- * provision (`resolveHarnessSessionStart` turns it into a workspace host's
- * request). The session records only the key of its worktree's row
- * (`state.workspace.worktree`); the row holds which branch it got.
- * **`removeWorktree`** removes the session's worktree through the host's one
- * removal path, refused while a turn runs.
- *
- * **Attaching** (`start: { worktreeOf }`) is the one way two sessions share a
- * worktree: the new session works in the owner session's worktree, on its
- * branch, and makes neither. Each turn of either holds the worktree in use, so
- * two harnesses never write to it at once. Only the owner removes it. An
- * attached turn that leaves the worktree on another branch is recorded as
- * failed: the owner's branch is the owner's.
- *
- * With `approveTools`, a tool call the harness hasn't been told it may make
- * stops the turn and waits on the user, as the manager's run waits.
- * The flow hands the harness `onToolApproval`; a held
- * call stops the harness step, the turn waits as `suspendForUser({ kind:
- * "approval" })`, and the answer resumes the conversation the turn confirmed.
- * A yes leaves a grant the re-issued call passes on, once or for the rest of
- * the turn; a no tells the conversation it may not. The pieces are
- * `./tool-approval`'s, the ones the manager composes. A harness whose stop
- * doesn't wait for its process (`stopsOnAbort`) is never stopped for one: its
- * calls are denied, so nothing runs that nobody allowed.
- *
- * **A silent turn is stopped** (`idleTimeoutMs`, 20 minutes by default): every
- * event the harness sends (`onEvent`) starts the window again, and a harness
- * that has sent nothing for the whole of it is stopped through the same abort
- * a stop uses, so a harness wedged on a hung tool takes its process down with
- * it. A turn still working is stopped for how long it has run only at the
- * cap on that (`turnTimeoutMs`, 4 hours by default, `0` for none). Either
- * way the turn ends recorded as `timedOut`, with an error that says which.
- * Time a turn spends waiting on a user's answer about a tool call doesn't
- * count: each harness run the turn resumes starts both again.
- *
- * Nothing here names a harness. A harness that needs more than these feeds has
- * found a gap in its own package. The flow writes no item of its own.
+ * Nothing here names a harness, and the flow writes no item of its own.
  */
 import { existsSync } from "node:fs";
 import { defineFlow, defineView, handler, sequencer, type StepOutcome } from "@flow-state-dev/core";
@@ -873,11 +811,10 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
   // Each turn's place level, by request id, as its provision recorded it; gone with the turn's directory.
   const levels = new Map<string, HarnessAccess | null>();
   const sessionFeeds = harnessSessionFeeds(options.kind, options.workspace, options.defaultModel, steering, inUse, attachedHeads, levels);
-  // One working directory per turn, by request id: the turn's brief and its harness both ask
-  // for it, and the workspace is set up once (a setup command runs once). A request for the
-  // directory that is rejected isn't kept, so the next ask tries again. A setup command that
-  // fails still hands the directory back, so it is kept for the turn and retried on the next
-  // turn, not within this one. The entry goes when the turn lets its worktree go.
+  // One working directory per turn, by request id, so the workspace is set up
+  // once. A rejected request isn't kept, so the next ask retries; a failed
+  // setup still hands the directory back. The entry goes when the turn lets
+  // its worktree go.
   const turnCwds = new Map<string, Promise<string>>();
   const feeds: HarnessFeeds = {
     ...sessionFeeds,
@@ -916,14 +853,10 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       );
     },
   });
-  // A failure is recorded on the turn, classified by the harness, so the page
-  // can tell a refused conversation from any other error and from a stop. The
-  // turn still fails with the harness's own error, rethrown here, and the
-  // binding is left as it was. A harness stopped at the turn's deadline is
-  // recorded as timed out, not stopped, and the turn fails saying so, with
-  // the harness's error as its cause. One stopped for silence fails with the
-  // silence's own words and no cause: the harness's error is an abort's, and
-  // a turn that went silent failed, it wasn't stopped by anyone.
+  // A failure is recorded on the turn, classified by the harness, and the turn
+  // still fails with the harness's own error; the binding is left as it was.
+  // A deadline stop is recorded as timed out, with the harness's error as its
+  // cause; a silence stop fails with the silence's own words and no cause.
   const recordTurnFailure = async (error: Error, ctx: SessionContext): Promise<never> => {
     const requestId = ctx.request.identity.id;
     const fired = deadlines.takeFired(requestId);
@@ -1103,13 +1036,10 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     name: "record-turn-head",
     execute: async (_input: unknown, ctx): Promise<void> => writeTurnHead(ctx),
   });
-  // When the harness step returns: what the turn spent, on its record. The
-  // harness reported its run into the request before its block returned, so
-  // the request's spend is the whole turn. Written inside the turn,
-  // not at `onFinished`, so it lands before the request publishes its end and
-  // a page that refreshes on that end reads it. A turn that threw records it
-  // in `recordFailure`'s write instead. A failed write is a note, never a
-  // failed turn.
+  // When the harness step returns: what the turn spent, on its record. Written
+  // inside the turn, not at `onFinished`, so it lands before the request
+  // publishes its end. A turn that threw records it in `recordFailure`. A
+  // failed write is a note, never a failed turn.
   const turnSpend = sessionHandler({
     name: "turn-spend",
     execute: async (_handle: HarnessRunHandle, ctx): Promise<void> => {
@@ -1121,11 +1051,9 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       }
     },
   });
-  // Only effects no page reads on the turn's end: anything a page shows then is written inside the turn.
-  // A turn whose record never ended: stopped while it waited on an approval,
-  // which the engine ends before any of the turn's own steps run again. Its
-  // record ends here, stopped, with what its runs spent and where its changes
-  // end. Every other turn ended its record inside the turn.
+  // Only effects no page reads on the turn's end. A turn stopped while it
+  // waited on an approval never ended its record (the engine ends it before
+  // any of its own steps run again), so it ends here, stopped.
   const endUnendedTurn = sessionHandler({
     name: "end-unended-turn",
     execute: async (_input: unknown, ctx): Promise<void> => {

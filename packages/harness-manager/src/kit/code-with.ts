@@ -1,21 +1,13 @@
 /**
  * *Code with*: the coder a user picks for their conversation's coding work,
- * held on the conversation as the harness kit's `codeWith` session field
- * (workforce's `sessionFields` slot, `written: "turn"`). Each of the user's
- * turns may write it beside the message; `setSessionFields` writes it too. It
- * is never carried to another session: a session the conversation's work
- * opened reads the conversation's current pick.
- *
- * Its shape is a coding task's run settings: `harness`, `model?` and `plan?`.
- * `plan` is stored and inert: nothing reads it yet.
+ * held as the harness kit's `codeWith` session field (`written: "turn"`) and
+ * never carried to another session. Its shape is a coding task's run
+ * settings: `harness`, `model?` and `plan?` (`plan` is stored and inert).
  *
  * Checked where it is written: a harness the app didn't fill, or a model its
- * harness doesn't list (its whole selection, a variant's params included), is
- * refused, and the whole request with it. A harness's own `defaultModel` is
- * taken unchecked, so a harness whose list failed still offers its default.
- *
- * Also here: each harness's model list, read once and kept, which the write's
- * check and the harnesses flow's `models` view share.
+ * harness doesn't list, refuses the whole request. A harness's own
+ * `defaultModel` is taken unchecked. Also here: each harness's model list,
+ * read once and kept, shared by the check and the `models` view.
  */
 import { defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { deepEqual, withTimeout, errorText } from "@flow-state-dev/core/helpers";
@@ -71,17 +63,11 @@ export async function carriedRun(ctx: BlockContext): Promise<CodeWith | undefine
 
 /**
  * The *Code with* pick a filing outside any coding run reads: the current
- * pick of the user's conversation the filing session's work traces to
- * (`conversationOf`), the session itself when it is that conversation. Never
- * a copy: nothing carries `codeWith` down. `undefined` for no pick, or a
- * stored value that no longer parses, and the filing takes the
- * server's default.
- *
- * Two kinds of session still take the default, as they did before a pick
- * existed: one below a coding run whose task holds none of its settings
- * (filed before tasks carried them, {@link carriedRun}; a session walked
- * through runs on the coder flow), and one born with no filing link (a
- * workstream lead's, a project coordinator's).
+ * pick of the conversation the filing session's work traces to
+ * (`conversationOf`). `undefined` for no pick, or one that no longer parses,
+ * and the filing takes the server's default. A session below a coding run
+ * whose task holds no settings ({@link carriedRun}), and one born with no
+ * filing link, take the default too.
  *
  * @throws TaskWriteRefusedError `no_root` when a filing link no longer reaches
  *   its conversation: nothing is filed, and no default stands in.

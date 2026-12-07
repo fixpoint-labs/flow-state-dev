@@ -2,19 +2,12 @@
  * The review stop's data, read for a browser card.
  *
  * With `reviewChanges` on, a run that made commits stops with
- * `suspendForUser({ kind: "review" })`, and the stop's `data` holds its
- * branch, commit count, commit subjects, the checks
- * the phase ran (`commandCheck`) and the screenshots it took, before and
- * after, and the ways an accept can land the work
- * (with the last landing that failed). Beside them, what a person decides
- * on: the task's goal, the run's own summary, the task's pull requests (and
- * the one open from the branch, which an accept lands on), this
- * round's commits and the files the run changed. This reads
- * that data as {@link ReviewDetail}, the shape the registry's `review-hold`
- * card takes as plain props, so an app never spells this package's field
- * names itself. The run's summary is read as its report too (`runReport`),
- * so no card parses the answer. Browser-safe: it imports only
- * `./run-report`, which imports nothing.
+ * `suspendForUser({ kind: "review" })`, and the stop's `data` holds what a
+ * person decides on: the branch and its commits, the checks and screenshots,
+ * the ways an accept can land the work, the goal, the run's summary, the pull
+ * requests and the files changed. This reads it as {@link ReviewDetail}, the
+ * props of the registry's `review-hold` card, so an app never spells this
+ * package's field names. Browser-safe: it imports only `./run-report`.
  */
 import { runReport, type RunReport } from "./run-report";
 

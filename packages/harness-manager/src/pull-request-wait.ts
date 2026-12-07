@@ -1,20 +1,13 @@
 /**
- * A coding task waiting on its pull requests (`awaitPullRequests`),
- * as a screen reads it: the one shape both the manager's wait and a task
- * view share.
+ * A coding task waiting on its pull requests (`awaitPullRequests`), as a
+ * screen reads it.
  *
- * The manager holds a task whose run opened a pull request on one external
- * wait on its row (`actor: "system"`, kind `external`), with one
- * `{ by: "event", event: "pull-request", key }` releaser per pull request,
- * each `key` the session's pull-request record's key (`pullRequestKey`).
- * {@link pullRequestWait} reads that wait back with the record's rows, so a
- * card or a thread draws one line: *PR open · #7*, with the link.
- * {@link readSessionPullRequests} reads those rows off the run session, one
- * session a read. A screen that lists a conversation's tasks reads them with
- * the coding board instead (`recordedPullRequests` on each task), so it makes
- * no read per run session.
- *
- * Browser-safe: no Node built-in on this module's graph (`./browser`).
+ * The manager holds such a task on one external wait (`actor: "system"`) with
+ * one `{ by: "event", event: "pull-request", key }` releaser per pull request,
+ * keyed by `pullRequestKey`. {@link pullRequestWait} reads that wait back with
+ * the record's rows, so a card draws *PR open · #7*;
+ * {@link readSessionPullRequests} reads those rows off one run session.
+ * Browser-safe (`./browser`).
  */
 import { OBSERVED_PULL_REQUESTS, PULL_REQUEST_EVENT, pullRequestKey, type ObservedPullRequestState } from "@flow-state-dev/core/harness";
 import { isExternalHold } from "@flow-state-dev/orchestration/tasks";

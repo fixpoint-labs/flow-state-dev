@@ -1,33 +1,17 @@
 /**
- * A conversation's coding board as a user view on the harness kit's own
- * `harnesses` flow: the board's task-list rows, each with its title and the
- * state the user sees it in (orchestration's `taskView`, read with its asks),
- * what holds it for the user and where each answer goes, the harness it runs through, the model
- * its first claim refused (when it ran its harness's default instead), how its
- * review ended, where its work landed, why it failed, the numbers of the
- * pull requests it waits on, and the pull requests its run session's record
- * holds, each with its link and its state as last seen. The records are read
- * across the user's sessions too, one run session a query, and heard on the
- * owner's change topic for them: a merge a run's follow writes later reaches
- * the screen with the board, so no screen reads or polls a run session's record.
+ * A conversation's coding board as a user view on the harness kit's
+ * `harnesses` flow: each task-list row with its title and state (orchestration's
+ * `taskView`), what holds it and where each answer goes, its harness, the model
+ * its first claim refused, how its review ended, where its work landed, why it
+ * failed, and its pull requests with their state as last seen. The records are
+ * heard on the owner's change topic, so no screen polls a run session.
  *
- * It runs at user scope, so it reaches a conversation on any flow, an app's
- * own agent flow included: the conversation's board is read across the user's
- * sessions, narrowed to that one in the store's query, and the session reads
- * are the request host's, which answer only the caller's own sessions. The
- * input names the conversation; it selects among what the caller may read and
- * never admits. The read is heard on the owner's change topic, so a task
- * filed later is heard, on an empty board too.
- *
- * No action runs here. A task's harness is what its run reported, else what
- * its run froze (a follow-up's chain's), else what the server filled on it,
- * else its worker's `harness:` setting from the roster. Review, landing and error come
- * from the row, read on the server and cut to those fields. With a `taskId`
- * in the input, the row it names also carries its answer (`detail`), cut as
- * `getTask` cuts output: the read an open task's popup makes. No other row,
- * and no read without one, carries an answer, so the board stays bounded.
- * That task's answer is also read as the run's report (`report`, by
- * `runReport`), so a card draws it without parsing.
+ * It runs at user scope, so it reaches a conversation on any flow. The input
+ * names the conversation; it selects among what the caller may read and never
+ * admits. A task's harness is what its run reported, else what it froze, else
+ * the server's fill, else its worker's `harness:`. With a `taskId`, that row
+ * also carries its answer (`detail`, cut as `getTask` cuts output) and its
+ * report (`runReport`); no other row does, so the board stays bounded.
  */
 import { defineView, handler } from "@flow-state-dev/core";
 import { OBSERVED_PULL_REQUESTS, observedPullRequestsCollection } from "@flow-state-dev/core/harness";
