@@ -7,7 +7,6 @@
  */
 
 export {
-  INVENTORY_WORKER_WRITER_SESSION,
   openInventory,
   type InventoryActionRequest,
   type InventoryBinding,
