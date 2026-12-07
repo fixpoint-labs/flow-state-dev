@@ -8,12 +8,13 @@
  * with an extra step. Each check reads what the fills themselves wrote while
  * they ran, never the resolved list.
  */
-import { defineFlow, defineHook, handler, sequencer } from "@flow-state-dev/core";
+import { defineFlow, defineHook, handler, router, sequencer } from "@flow-state-dev/core";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
-import { createFlowState, runAction } from "../src";
+import { continueRequest, createFlowRegistry, runAction } from "../src";
 import { createInMemoryStores } from "../src/host";
+import { createCheckpointDurabilityProvider } from "../src/durability/checkpoint-durability-provider";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -150,6 +151,53 @@ describe("a sequencer's .hook()", () => {
     // The step after the point did not wait for the fill; the request did.
     expect(log).toEqual(["next:ran", "slow:wrote"]);
   });
+
+  it("alongside, joins the raising sequencer's scope, so .waitForSideChain() waits for the fills as it does for .sideChain()", async () => {
+    const log: string[] = [];
+    const slow = handler({
+      name: "fill-slow",
+      inputSchema: z.any(),
+      execute: async () => {
+        await sleep(30);
+        log.push("slow:wrote");
+      }
+    });
+    const block = sequencer({ name: "review", hooks: { reviewed: [slow] } })
+      .step(judge)
+      .hook(reviewed, { alongside: true })
+      .waitForSideChain()
+      .tap(handler({ name: "next", inputSchema: z.any(), execute: () => { log.push("next:ran"); } }));
+
+    const result = await run(flowOf("hook-alongside-barrier", block));
+
+    expect(result.status).toBe("completed");
+    expect(log).toEqual(["slow:wrote", "next:ran"]);
+  });
+});
+
+describe("an alongside fill that fails", () => {
+  it("makes .waitForSideChain({ failOnError: true }) throw, and the step after the wait does not run", async () => {
+    const log: string[] = [];
+    const slowFail = handler({
+      name: "fill-slow-fail",
+      inputSchema: z.any(),
+      execute: async () => {
+        await sleep(20);
+        log.push("fill:threw");
+        throw new Error("fill failed");
+      }
+    });
+    const block = sequencer({ name: "review", hooks: { reviewed: [slowFail] } })
+      .step(judge)
+      .hook(reviewed, { alongside: true })
+      .waitForSideChain({ failOnError: true })
+      .tap(handler({ name: "next", inputSchema: z.any(), execute: () => { log.push("next:ran"); } }));
+
+    const result = await run(flowOf("hook-alongside-fail", block));
+
+    expect(result.status).toBe("failed");
+    expect(log).toEqual(["fill:threw"]);
+  });
 });
 
 describe("a handler's ctx.hook()", () => {
@@ -188,6 +236,122 @@ describe("a handler's ctx.hook()", () => {
 
     expect(result.status).toBe("failed");
     expect(result.error?.message).toMatch(/raised hook "other", which it does not declare/);
+  });
+});
+
+describe("a route a router adapts at run time", () => {
+  it("raises with the fills of the route it was adapted from", async () => {
+    const log: string[] = [];
+    const settle = handler({
+      name: "settle",
+      inputSchema: z.any(),
+      declares: [reviewed],
+      hooks: { reviewed: [recording(log, "a"), recording(log, "b")] },
+      execute: async (_input, ctx) => {
+        await ctx.hook(reviewed, { verdict: "routed" });
+        return { ok: true };
+      }
+    });
+    // The selector hands back a fresh definition the build walk never saw.
+    const pick = router({ name: "pick", inputSchema: z.any(), routes: [settle], execute: () => settle.connectInput((value: unknown) => value) });
+
+    const result = await run(flowOf("hook-adapted-route", pick));
+
+    expect(result.status).toBe("completed");
+    expect(log).toEqual(["a:routed", "b:routed"]);
+  });
+});
+
+describe("a handler raise on a resumed request", () => {
+  it("does not land a later raise on the recorded path of an earlier raise the resumed run skips", async () => {
+    const log: string[] = [];
+    const first = defineHook({ name: "first", inputSchema: z.any() });
+    const second = defineHook({ name: "second", inputSchema: z.any() });
+    let resumed = false;
+    const settle = handler({
+      name: "settle",
+      inputSchema: z.any(),
+      declares: [first, second],
+      hooks: {
+        first: [handler({ name: "fill-first", inputSchema: z.any(), execute: () => { log.push("first:ran"); return { from: "first" }; } })],
+        second: [handler({ name: "fill-second", inputSchema: z.any(), execute: () => { log.push("second:ran"); return { from: "second" }; } })]
+      },
+      execute: async (_input, ctx) => {
+        // The earlier raise happens only before the suspension.
+        if (!resumed) await ctx.hook(first, {});
+        else await ctx.hook(second, {});
+        resumed = true;
+        await ctx.suspend!({ reason: "user_approval", message: "go on?" });
+        return { ok: true };
+      }
+    });
+    const flow = defineFlow({ kind: "hook-resume", actions: { run: { inputSchema: z.any(), block: sequencer({ name: "run" }).step(settle) } } } as never)();
+
+    const stores = createInMemoryStores();
+    const provider = createCheckpointDurabilityProvider({ checkpoints: stores.checkpoints, suspensions: stores.suspensions, leases: stores.leases });
+    const registry = createFlowRegistry();
+    registry.register(flow as never);
+    const runtimeConfig = { durabilityProvider: provider };
+    const initial = await runAction({ orgId: DEFAULT_ORG_ID, flow, actionName: "run", input: {}, userId: "u1", sessionId: "s1", stores, runtimeConfig });
+    const requestId = initial.requestId!;
+    expect((await stores.request.get(requestId))?.status).toBe("suspended");
+    const [suspension] = (await provider.listSuspended({ status: "pending" })).filter((s) => s.requestId === requestId);
+    await provider.suspend({ ...suspension!, status: "approved", resolvedAt: Date.now(), resumeData: { ok: true } });
+    const { finished } = await continueRequest({
+      requestId,
+      stores,
+      flowRegistry: registry,
+      resumeContext: { suspensionId: suspension!.suspensionId, action: "approve", data: { ok: true }, resumedBy: "reviewer" },
+      runtimeConfig
+    });
+    await finished;
+
+    expect((await stores.request.get(requestId))?.status).toBe("completed");
+    expect(log).toEqual(["first:ran", "second:ran"]);
+  });
+});
+
+describe("a flow instance not built by defineFlow", () => {
+  it("runs no fills and does not refuse the raise, since nothing was resolved", async () => {
+    const log: string[] = [];
+    const settle = handler({
+      name: "settle",
+      inputSchema: z.any(),
+      declares: [reviewed],
+      hooks: { reviewed: [recording(log, "a")] },
+      execute: async (_input, ctx) => {
+        await ctx.hook(reviewed, { verdict: "hand-built" });
+        return { ok: true };
+      }
+    });
+    const { hookFills: _resolved, ...built } = flowOf("hook-not-defined", settle) as { hookFills?: unknown };
+
+    const result = await run(built as never);
+
+    expect(result.status).toBe("completed");
+    expect(log).toEqual([]);
+  });
+});
+
+describe("a declaring block the build walk never reached", () => {
+  it("refuses its raise, naming the block and the hook, instead of running no fills", async () => {
+    const settle = handler({
+      name: "settle",
+      inputSchema: z.any(),
+      declares: [reviewed],
+      execute: async (_input, ctx) => {
+        await ctx.hook(reviewed, { verdict: "unlisted" });
+        return { ok: true };
+      }
+    });
+    // An `.as()` copy is a block of its own; this one keeps the route's name,
+    // so the router accepts it, but no build walk saw it.
+    const pick = router({ name: "pick", inputSchema: z.any(), routes: [settle], execute: () => settle.as({ description: "a copy" }) });
+
+    const result = await run(flowOf("hook-unreached", pick));
+
+    expect(result.status).toBe("failed");
+    expect(result.error?.message).toMatch(/Block "settle" raised hook "reviewed", but "settle" was not reachable when flow "hook-unreached" was built/);
   });
 });
 
@@ -357,8 +521,38 @@ describe("the lifecycle points take a list", () => {
   });
 });
 
-describe("createFlowState refuses middleware by name", () => {
-  it("names the key and points at hooks", () => {
-    expect(() => createFlowState({ flows: [], middleware: [] } as never)).toThrow(/createFlowState sets "middleware".*hook/);
+describe("lifecycle fills resolve when the flow is built", () => {
+  it("runs the fills defineFlow resolved, and none from request.hooks on an instance it did not resolve", async () => {
+    const log: string[] = [];
+    const flow = defineFlow({
+      kind: "resolved-lifecycle",
+      request: { hooks: { requestFinished: [seeing(log, "resolved")] } },
+      actions: { run: { inputSchema: z.any(), block: answer } }
+    } as never)();
+    expect((await run(flow)).status).toBe("completed");
+    expect(log).toEqual(["resolved"]);
+
+    // The same config on an instance with nothing resolved runs nothing: the
+    // runtime reads the resolved fills, never the config.
+    log.length = 0;
+    const unresolved = { ...flow, lifecycleFills: undefined };
+    expect((await run(unresolved as never)).status).toBe("completed");
+    expect(log).toEqual([]);
+  });
+});
+
+describe("a .connectOutput() copy", () => {
+  it("runs its blockCompleted fills on the authored output, before the mapper", async () => {
+    const log: string[] = [];
+    const block = handler({
+      name: "authored",
+      inputSchema: z.any(),
+      hooks: { blockCompleted: [seeing(log, "completed", (output: { n: number }) => String(output.n))] },
+      execute: () => ({ n: 7 })
+    }).connectOutput((output) => ({ mapped: output.n * 2 }));
+    const result = await run(flowOf("connect-output-completed", block as never));
+    expect(result.status).toBe("completed");
+    expect(result.output).toEqual({ mapped: 14 });
+    expect(log).toEqual(["completed:7"]);
   });
 });

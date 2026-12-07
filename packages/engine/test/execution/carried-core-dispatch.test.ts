@@ -196,16 +196,15 @@ describe("a carried core that dispatches to another flow is not checked against 
     expect(result.error).toBeUndefined();
   });
 
-  it("does not refuse a cross-flow dispatcher mounted on the core's actionErrored fills", async () => {
-    // Adoption is the check under test. A sender-map miss rejects with
-    // ValidationError before the request is registered; resolving at all
-    // means the walk skipped the foreign address.
+  // Fills resolve when the flow is built; a core made at dispatch time never
+  // was, so the fills it carries would silently never run. Refused instead.
+  it("refuses actionErrored fills on a dispatch-time core, which the flow never resolved", async () => {
     await expect(
       runCarried(plainFlow(), {
         block: handler({ name: "ordinary-root-cross-hook", execute: () => ({ ok: true }) }) as never,
         hooks: { actionErrored: [crossFlowDispatch("wake-billing-done") as never] }
       })
-    ).resolves.toBeDefined();
+    ).rejects.toThrow(/dispatch-time action core carries hooks\.actionErrored/);
   });
 
   it("does not refuse a cross-flow dispatcher reachable only through a generator's static tools", async () => {

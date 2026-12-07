@@ -266,6 +266,28 @@ function assertCarriedCoreRoutable(flow: FlowInstance, core: ActionCore): void {
   // are settings), so this list is the whole executable surface.
   const carriers = [core.block, ...(core.hooks?.actionErrored ?? [])];
   assertDispatchersRoutable(flow, carriers);
+  // Fills resolve when the flow is built. A core made at dispatch time was
+  // never resolved, so fills it carries would run nowhere: refuse them here.
+  if ((core.hooks?.actionErrored?.length ?? 0) > 0 && actionErroredFills(flow, core) === undefined) {
+    throw new ValidationError(
+      `Flow "${flow.kind}": a dispatch-time action core carries hooks.actionErrored, but fills are resolved when the flow is built. ` +
+        "Declare the entry on the flow, with its hooks, instead.",
+      { scope: "request" }
+    );
+  }
+}
+
+/**
+ * The `actionErrored` fills the flow resolved for `core` when it was built,
+ * by its `hooks` object (a copy of an entry spreads it, so it carries the
+ * same one). `undefined` for a core the flow never saw.
+ */
+function actionErroredFills(
+  flow: FlowInstance,
+  core: Pick<ActionCore, "hooks">
+): readonly BlockDefinition<any, any>[] | undefined {
+  if (core.hooks === undefined) return [];
+  return flow.lifecycleFills?.actionErrored.get(core.hooks);
 }
 
 /**
@@ -830,6 +852,7 @@ async function runLifecyclePoint(
   await runObserver(fills, input, ctx, {
     point: declaration.hook.name,
     declaration,
+    placement: { kind: "beside-action" },
     internalSeams: options.internalSeams,
     logger: options.logger
   });
@@ -2394,7 +2417,7 @@ async function runActionAttempt<
 
     await emitActionLifecycleSeam(internalSeams, "started", metadata);
 
-    await runLifecyclePoint(REQUEST_STARTED, options.flow.request?.hooks?.requestStarted, {
+    await runLifecyclePoint(REQUEST_STARTED, options.flow.lifecycleFills?.requestStarted, {
       requestId,
       actionName: options.actionName
     }, ctx, { internalSeams, logger });
@@ -2898,7 +2921,7 @@ async function runActionAttempt<
 
     // Once the action's block has returned, no fill fails the request: a
     // `requestFinished` fill that throws is reported, and the next runs.
-    await runLifecyclePoint(REQUEST_FINISHED, options.flow.request?.hooks?.requestFinished, {
+    await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
       requestId,
       actionName: options.actionName,
       status: terminalStatus,
@@ -3170,7 +3193,7 @@ async function runActionAttempt<
         // is already gone, with nothing left to re-fetch.
         await response.emitRequestStatus("aborted");
 
-        await runLifecyclePoint(REQUEST_FINISHED, options.flow.request?.hooks?.requestFinished, {
+        await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
           requestId,
           actionName: options.actionName,
           status: "aborted"
@@ -3208,7 +3231,7 @@ async function runActionAttempt<
 
         await response.emitRequestStatus("interrupted");
 
-        await runLifecyclePoint(REQUEST_FINISHED, options.flow.request?.hooks?.requestFinished, {
+        await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
           requestId,
           actionName: options.actionName,
           status: "interrupted"
@@ -3249,14 +3272,14 @@ async function runActionAttempt<
 
       await response.emitRequestStatus("failed");
 
-      await runLifecyclePoint(ACTION_ERRORED, action.hooks?.actionErrored, {
+      await runLifecyclePoint(ACTION_ERRORED, actionErroredFills(options.flow, action), {
         requestId,
         actionName: options.actionName,
         error: normalized
       }, ctx, { internalSeams, logger });
       await emitActionLifecycleSeam(internalSeams, "errored", metadata);
 
-      await runLifecyclePoint(REQUEST_FINISHED, options.flow.request?.hooks?.requestFinished, {
+      await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
         requestId,
         actionName: options.actionName,
         status: "failed",

@@ -120,7 +120,7 @@ Lifecycle points are hooks, each filled with an ordered list of blocks:
 | `blockCompleted` | a block's `hooks` | The block returned | Fails the block |
 | `blockErrored` | a block's `hooks` | The block threw (never a suspension) | Reported, next fill runs |
 
-The old `on*` fields and `middleware` are refused by name.
+The old `on*` fields are refused by name.
 
 → [Hooks](../architecture/hooks.md) · [Execution and Errors](../architecture/execution-and-errors.md)
 

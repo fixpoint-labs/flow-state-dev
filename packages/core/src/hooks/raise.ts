@@ -9,12 +9,24 @@ import type { BlockContext, BlockDefinition } from "../types/block";
 import type { HookDeclaration, HookDefinition } from "./define-hook";
 import {
   ROOT_BLOCK_PATH,
-  blockPathSegment,
+  blockPathBranch,
   extendBlockPath
 } from "../blocks/internal/block-instance-id";
 
 /**
+ * The path segment of one handler raise: `hook[<name>][<n>]`. The hook's name
+ * is escaped as a branch name is (`blockPathBranch`'s escaping, reused), and
+ * `n` counts raises of that hook. Keyed by name so a resumed run that skips an
+ * earlier raise of another hook never lands a later raise on that raise's
+ * recorded path. Raises of one hook still rely on call order.
+ */
+export function blockPathHook(hookName: string, call: number): string {
+  return `hook${blockPathBranch(hookName).slice("branch".length)}[${call}]`;
+}
+
+/**
  * Raise `declaration` as `owner`, with its fills as children at `path`.
+ * `scopeId` is the raising sequencer's side-chain scope (a handler has none).
  * Refuses a value the hook's `inputSchema` refuses: the raising block passed it.
  */
 export async function raiseHook(
@@ -22,7 +34,8 @@ export async function raiseHook(
   owner: BlockDefinition<any, any>,
   declaration: HookDeclaration,
   value: unknown,
-  path: string
+  path: string,
+  scopeId?: string
 ): Promise<void> {
   const parsed = declaration.hook.inputSchema.safeParse(value);
   if (!parsed.success) {
@@ -32,27 +45,24 @@ export async function raiseHook(
       `Block "${owner.name}" raised hook "${declaration.hook.name}" with a value its inputSchema refuses${at}: ${issue?.message ?? "schema validation failed"}`
     );
   }
-  await ctx._runHook?.(owner, declaration, parsed.data, path, ctx);
+  await ctx._runHook?.(owner, declaration, parsed.data, path, scopeId);
 }
 
 /**
- * The `ctx.hook` a block runs with. A handler raises the points it declares;
- * each raise gets its own path under the handler, in the order raised, so a
- * resumed request finds the same paths. Any other kind of block raises with
- * `.hook()` (a sequencer), so its `ctx.hook` refuses.
+ * The `ctx.hook` a handler runs with: it raises the points the handler
+ * declares. Each raise gets its own path under the handler, keyed by the
+ * hook's name and how many times this handler raised it before, so a resumed
+ * request finds the same paths even when an earlier raise of another hook is
+ * skipped. A handler has no
+ * side-chain scope, so its `alongside` fills drain with the request.
  */
 export function boundHook(
   ctx: BlockContext,
   owner: BlockDefinition<any, any>
 ): BlockContext["hook"] {
-  if (owner.kind !== "handler") {
-    return async (hook: HookDefinition) => {
-      throw new Error(
-        `Block "${owner.name}" (${owner.kind}) called ctx.hook("${hook.name}"). Only a handler raises with ctx.hook(); a sequencer uses .hook().`
-      );
-    };
-  }
-  let raised = 0;
+  // Counted per hook, so the path a raise lands on depends only on how many
+  // times this handler raised the same hook before it.
+  const raised = new Map<HookDefinition, number>();
   return async (hook: HookDefinition, value: unknown) => {
     const declaration = owner.declaredHooks?.find((candidate) => candidate.hook === hook);
     if (declaration === undefined) {
@@ -61,8 +71,9 @@ export function boundHook(
       );
     }
     const base = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
-    const path = extendBlockPath(base, blockPathSegment("hook", raised));
-    raised += 1;
+    const call = raised.get(hook) ?? 0;
+    raised.set(hook, call + 1);
+    const path = extendBlockPath(base, blockPathHook(hook.name, call));
     await raiseHook(ctx, owner, declaration, value, path);
   };
 }

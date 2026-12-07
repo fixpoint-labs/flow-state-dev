@@ -16,13 +16,25 @@ import type { HookDeclaration, HookDefinition } from "./define-hook";
 import { BLOCK_LIFECYCLE_DECLARATIONS, LIFECYCLE_HOOKS } from "./lifecycle";
 
 /**
- * A flow's resolved fills: for each declaring block, each of its declarations
- * and the blocks that fill it, in order. A declaration nothing fills is absent.
+ * A flow's resolved fills: for each declaring block the build walk reached,
+ * each of its declarations and the blocks that fill it, in order (empty when
+ * nothing fills it).
  */
 export type HookFills = ReadonlyMap<
   BlockDefinition<any, any>,
   ReadonlyMap<HookDeclaration, readonly BlockDefinition<any, any>[]>
 >;
+
+/**
+ * The block a definition's fills are resolved under: its original when it is
+ * an adapted copy (see `BlockDefinition.hookOwner`), else itself. The resolver
+ * keys by it and the engine looks fills up by it.
+ *
+ * @internal
+ */
+export function hookIdentityOf(block: BlockDefinition<any, any>): BlockDefinition<any, any> {
+  return block.hookOwner ?? block;
+}
 
 /**
  * Check and resolve every hook the reachable blocks declare and fill.
@@ -58,6 +70,14 @@ export function resolveHookFills(kind: string, blocks: readonly BlockDefinition<
     // Every block declares `blockCompleted` and `blockErrored` without saying so.
     const declarations = [...own, ...BLOCK_LIFECYCLE_DECLARATIONS];
 
+    // Every declaring block the walk reached gets an entry, even with no
+    // fills: the engine refuses a raise from a block that has none, because
+    // the flow never saw it and so never resolved its fills.
+    const owner = hookIdentityOf(block);
+    if (declarations.length > 0 && !resolved.has(owner)) {
+      resolved.set(owner, new Map(declarations.map((declaration) => [declaration, []])));
+    }
+
     const fills = block.config.hooks;
     if (fills === undefined) continue;
     for (const [name, list] of Object.entries(fills)) {
@@ -69,10 +89,8 @@ export function resolveHookFills(kind: string, blocks: readonly BlockDefinition<
             "and the two every block has, blockCompleted and blockErrored."
         );
       }
-      if (list.length === 0) continue;
-      const byDeclaration = resolved.get(block) ?? new Map();
+      const byDeclaration = resolved.get(owner)!;
       for (const declaration of declared) byDeclaration.set(declaration, [...list]);
-      resolved.set(block, byDeclaration);
     }
   }
   return resolved;

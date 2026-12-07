@@ -96,6 +96,7 @@ import { createModelResolver } from "@flow-state-dev/core/models";
 import type { ModelResolver } from "@flow-state-dev/core";
 import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, summarizeForLog } from "../execution/logging";
 import { runObserver } from "../execution/run-observer";
+import { hookIdentityOf } from "@flow-state-dev/core/internal";
 import { NOOP_INTERNAL_EXECUTION_SEAMS } from "../execution/internal/seams";
 import { createRequestSideChainPool } from "../execution/request-side-chain-pool";
 import { createRequestHost } from "./create-request-host";
@@ -4333,25 +4334,28 @@ export async function createExecutionContext<
       actionName: options.actionName,
       // A running block replaces it with one that raises as that block.
       hook: async (hook) => {
-        throw new Error(`ctx.hook("${hook.name}") was called outside a running block.`);
+        throw new Error(`ctx.hook("${hook.name}"): only a handler raises with ctx.hook(); a sequencer uses .hook().`);
       },
       // The fills this flow resolved for `owner`'s declaration, through the
       // one list runner, as children of the raising block at `path`.
-      //
-      // A block the flow's walk cannot reach (a tool a capability contributes
-      // at run time, or one a `tools` function returned) was never resolved,
-      // so its own `hooks` config is read instead. That config is the one
-      // source of fills today, so a block the walk did reach reads the same.
-      _runHook: async (owner, declaration, value, path, raisedIn) => {
-        const fills = flow.hookFills?.has(owner)
-          ? flow.hookFills.get(owner)!.get(declaration)
-          : owner.config.hooks?.[declaration.hook.name];
-        if (fills === undefined || fills.length === 0) return;
-        await runObserver(fills, value, raisedIn as unknown as ExecutionContext, {
+      _runHook: async (owner, declaration, value, path, scopeId) => {
+        // A flow not built by `defineFlow` resolved nothing, and runs no fills.
+        if (flow.hookFills === undefined) return;
+        const resolved = flow.hookFills.get(hookIdentityOf(owner));
+        if (resolved === undefined) {
+          // Fail closed: a block the build walk never reached has no resolved
+          // fills, so running none would silently drop the ones it was given.
+          throw new Error(
+            `Block "${owner.name}" raised hook "${declaration.hook.name}", but "${owner.name}" was not reachable when flow "${flow.kind}" was built, so its fills were never resolved. List it in its parent's children or in a router's routes.`
+          );
+        }
+        const fills = resolved.get(declaration) ?? [];
+        if (fills.length === 0) return;
+        await runObserver(fills, value, context as unknown as ExecutionContext, {
           point: declaration.hook.name,
           declaration,
           raisedBy: owner.name,
-          parentPath: path,
+          placement: { kind: "child", parentPath: path, ...(scopeId !== undefined ? { scopeId } : {}) },
           internalSeams: NOOP_INTERNAL_EXECUTION_SEAMS,
           logger: options.logger
         });

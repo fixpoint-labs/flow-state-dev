@@ -33,6 +33,10 @@ in their ER-2 position and change neither placement nor order.
 identity: a flow refuses two different hooks with one name, because a fill is
 listed by name.
 
+**Naming.** A hook a package defines carries the package's prefix:
+`memory.captured`, `workforce.taskSettled`. A point generic enough to be
+framework-wide stays unprefixed, as the lifecycle points do (owner, 2026-12-07).
+
 A block declares a point in one of two ways:
 
 - **A sequencer** adds a step: `.hook(h, options?)`. The step raises the point
@@ -40,7 +44,9 @@ A block declares a point in one of two ways:
   is dropped.
 - **A handler** lists it: `declares: [h | { hook: h, ...options }]`, then raises
   it mid-execute with `await ctx.hook(h, value)`. A handler can raise only what
-  it declares. A sequencer's own `ctx.hook` refuses; it uses `.hook()`.
+  it declares. Only a handler raises with `ctx.hook()`; any other block's
+  `ctx.hook` refuses, and a sequencer uses `.hook()`. A handler's raise runs its
+  fills as its children; its `alongside` fills drain when the request ends.
 
 The raised value is checked against the hook's `inputSchema`. Each fill also
 checks it against its own input schema.
@@ -52,7 +58,7 @@ The declaration decides; a fill never does (epic ER-3).
 | Option | Effect |
 |---|---|
 | none | Wait for each fill, in order. A failure fails the step, the `.tap()` rule |
-| `alongside: true` | Each fill runs as side-chain work and joins the request's side-chain pool, so it drains before the request ends, as `.sideChain()` does |
+| `alongside: true` | Each fill runs as side-chain work and joins the request's side-chain pool, so it drains before the request ends. Raised by a sequencer's `.hook()`, the fills join under that sequencer's scope, so a later `.waitForSideChain()` waits for them, as for `.sideChain()`. Raised by a handler's `ctx.hook()`, they join the request's pool only: a handler has no sequencer scope, so no barrier waits for them, and they drain when the request ends |
 | `rescue: "report"` | A failed fill writes one `warn` to the request's `RuntimeLogger`, naming the point, the fill and the raising block, and the next fill runs. With no logger, nothing is written; there is no console fallback |
 | `rescue: [handlers]` | `.rescue()`'s handlers: the first whose `when` matches runs with the error. An error no handler matches fails the step |
 
@@ -87,6 +93,34 @@ hands them to `runObserver` (`engine/src/execution/run-observer.ts`), the one
 runner. Fills run as children of the raising block, so they appear in the trace
 under it. A hand-built context resolved no fills, so a raise there runs nothing.
 
+A handler's `ctx.hook` is bound to that handler while it runs and put back
+after. The engine gives every block its own context, so concurrent handlers
+never share one. A hand-built context (a unit test running blocks directly) is
+one object shared by every block in it, so two handlers raising concurrently
+there, under `.parallel()`, can check a raise against the other handler's
+declarations. Hand-built contexts do not support concurrent raises. They
+resolve no fills, so the only effect is which declarations a refusal checks.
+Binding per invocation would mean running the handler against a derived
+context, which splits the writes the runtime reads back off `ctx` after a block
+returns.
+
+A route a router selects at run time may be an adapted copy
+(`route.connectInput(...)`) that no build walk saw. A copy made by
+`.connectInput()`, `.connectOutput()`, `.rescue()` or `.mapModelOutput()` keeps
+its original as `hookOwner`, and raises with the original's fills. An `.as()`
+copy is a block of its own, so a copy no build walk saw has no resolved
+entry. A raise from a block with no entry fails closed: it throws, naming the
+block and the hook, and says to list the block in its parent's children or a
+router's routes. A block the walk reached whose point nothing fills raises and
+runs nothing.
+
+A handler's raises land at `hook[<name>][<n>]` under the handler: the hook's
+name, escaped as a branch name is, and how many times the handler raised that
+hook before. A resumed request that skips an earlier raise of another hook
+therefore never injects that raise's recorded output into a later one. Raises
+of one hook still rely on call order. A declaration's own `rescue` handlers are children
+of the declaring block, so the walk installs their resources.
+
 ## Points and the doors that fill them
 
 | Point | Declared by | Filled through | Runs | A fill's failure |
@@ -103,16 +137,24 @@ declaration. Once the action's block has returned, no fill fails the request
 (FIX-3133 D1); only `requestStarted`, which runs before anything else, can. A
 request or action point's fill runs on a top-level path beside the action's
 block (`observer[requestFinished]`, then `observer[requestFinished.1]`); a
-block point's fills run as children of the block, at `<block path>/blockCompleted[0]`.
+block point's fills run as children of the block, at `<block path>/hook[blockCompleted][0]`.
 Their names are reserved: a flow refuses a `defineHook` of its own under one.
 
 Every block declares `blockCompleted` and `blockErrored` without saying so. A
-block the flow's walk cannot reach (a tool a capability contributes at run
-time, or one a `tools` function returned) was never resolved, so the runtime
-reads its own `hooks` config when it raises a point.
+block with no fills of its own on them raises neither, so a block the flow's
+walk cannot reach (a tool a function returns at run time) runs as before. One
+that has fills and was not reached is refused when it raises, as any point is:
+fills resolve when the flow is built, never at run time. A generator's
+capability tools given as an array are walked like its own `tools`, so a
+capability's tool (Claude Code's workspace agent) is reached. A
+`.connectOutput()` copy raises `blockCompleted` on the authored output, before
+its mapper.
+
+The request and action points are resolved by `defineFlow` into the instance
+(`lifecycleFills`); the runtime reads only that, never `request.hooks` or an
+entry's `hooks`. A dispatch-time action core that carries fills was never
+resolved and is refused when it is adopted.
 
 The fields these replace are refused by name, each naming its replacement:
 `request.onStarted`, `onCompleted`, `onErrored`, `onFinished`, an entry's
-`onCompleted` and `onErrored`, a block's `onCompleted` and `onErrored`. So is
-`middleware`, on a flow, a flow copy, a block and `createFlowState`: there is
-none, and a key that was accepted and ignored left work silently unattached.
+`onCompleted` and `onErrored`, a block's `onCompleted` and `onErrored`.

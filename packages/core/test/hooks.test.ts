@@ -61,6 +61,18 @@ describe("a fill is a child", () => {
   });
 });
 
+describe("a declaration's rescue handler is a child", () => {
+  it("is reached by the walk, and its resources install on the flow", () => {
+    const ledger = defineResource({ scope: "session", stateSchema: z.object({ n: z.number().default(0) }) });
+    const recover = handler({ name: "recover", inputSchema: z.any(), resources: { ledger }, execute: () => ({}) });
+    const block = sequencer({ name: "review" }).step(noop).hook(reviewed, { rescue: [{ block: recover }] });
+
+    expect(walkBlockGraph([block])).toContain(recover);
+    const flow = defineFlow({ kind: "rescue-resources", actions: { run: { inputSchema: z.any(), block } } } as never)();
+    expect(Object.keys(flow.resources ?? {})).toContain("ledger");
+  });
+});
+
 /**
  * The lifecycle points are hooks: request, entry and block config fill them
  * with lists. Every old field is refused by name and names its replacement,
@@ -118,30 +130,5 @@ describe("the old lifecycle fields, refused by name", () => {
     const block = handler({ name: "filled", inputSchema: z.any(), hooks: { blockCompleted: [fill], blockErrored: [fill] }, execute: () => ({}) });
     expect(() => defineFlow({ kind: "block-points", actions: { run: { inputSchema: z.any(), block } } } as never)()).not.toThrow();
     expect(walkBlockGraph([block])).toContain(fill);
-  });
-});
-
-/**
- * There is no middleware. A `middleware` key was accepted and ignored by a
- * flow, a flow copy and a block, so work someone meant to attach never ran.
- * It is refused by name, pointing at hooks.
- */
-describe("middleware, refused by name", () => {
-  it("on a flow definition", () => {
-    expect(() => defineFlow({ kind: "mw-flow", middleware: [noop], actions: { run: { inputSchema: z.any(), block: noop } } } as never)()).toThrow(
-      /Flow "mw-flow" sets "middleware", which is not an option.*hook/
-    );
-  });
-
-  it("on a flow copy", () => {
-    const flow = defineFlow({ kind: "mw-copy", actions: { run: { inputSchema: z.any(), block: noop } } } as never);
-    expect(() => flow({ middleware: [noop] } as never)).toThrow(/Flow "mw-copy" \(a copy\) sets "middleware"/);
-  });
-
-  it("on a block of any kind", () => {
-    expect(() => handler({ name: "mw-handler", middleware: [noop], inputSchema: z.any(), execute: () => ({}) } as never)).toThrow(
-      /Block "mw-handler" sets "middleware"/
-    );
-    expect(() => sequencer({ name: "mw-seq", middleware: [noop] } as never)).toThrow(/Block "mw-seq" sets "middleware"/);
   });
 });

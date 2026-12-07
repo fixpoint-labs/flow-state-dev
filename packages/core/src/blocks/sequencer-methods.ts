@@ -547,7 +547,7 @@ export type SequencerRuntimeState = {
    * The sequencer definition running this chain. A `.hook()` step raises its
    * point as this block, so the engine finds the fills the flow resolved for it.
    */
-  owner?: BlockDefinition<any, any>;
+  owner: BlockDefinition<any, any>;
   // FIX-573 §3.3.
   /**
    * Path of the most recently invoked child block within this sequencer. Used

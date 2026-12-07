@@ -641,9 +641,10 @@ export interface BlockContext<
 
   /**
    * @internal Run the fills the flow resolved for `owner`'s `declaration`,
-   * through the engine's one list runner, as children at `path` of the
-   * raising block's context `raisedIn`, so a fill reads what that block reads
-   * (its sequencer's state among it). Absent in a hand-built context, where no
+   * through the engine's one list runner, as children at `path`. `scopeId` is
+   * the raising sequencer's side-chain scope, so a `.waitForSideChain()` after
+   * it waits for `alongside` fills; a handler has none, so its `alongside`
+   * fills drain with the request. Absent in a hand-built context, where no
    * flow resolved any fill.
    */
   _runHook?(
@@ -651,7 +652,7 @@ export interface BlockContext<
     declaration: HookDeclaration,
     value: unknown,
     path: string,
-    raisedIn: object
+    scopeId?: string
   ): Promise<void>;
 
   /** @internal Server-side instrumentation hooks. Not part of the public API. */
@@ -1299,6 +1300,14 @@ export interface BlockDefinition<
    * on a handler. `defineFlow` registers each hook and resolves its fills.
    */
   declaredHooks?: readonly HookDeclaration[];
+  /**
+   * @internal The block whose resolved fills this definition raises with,
+   * when it is an adapted copy of it (`.connectInput()`, `.connectOutput()`,
+   * `.rescue()`, `.mapModelOutput()`): a router may select such a copy at run
+   * time, which no build walk saw. Absent on a block that is its own owner,
+   * including an `.as()` copy, which is a block of its own.
+   */
+  hookOwner?: BlockDefinition<any, any>;
   /**
    * A generator's authored static `tools` array, kept for the definition-time
    * walk. `generator()` rewrites `config.tools` into one async resolver when a

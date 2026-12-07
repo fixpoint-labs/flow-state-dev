@@ -35,7 +35,7 @@ import { detectInterruptedRequests, internalEntriesFrom } from "../execution/req
 import { continueWithoutReader } from "../execution/request-continuation";
 import { resolveDurabilityProvider } from "../durability/default-durability";
 import { FlowStateConfigError, FlowStateDisposedError } from "../errors/flow-error";
-import { refuseMiddleware, warnOnce } from "@flow-state-dev/core/internal";
+import { warnOnce } from "@flow-state-dev/core/internal";
 import type { CapabilitySlot, StoreAdapter, StoresConfig } from "../stores/store-adapter";
 import { inMemoryStores } from "../stores";
 import { resolveProfileStores } from "./resolve-slots";
@@ -351,7 +351,6 @@ class InternalFlowState<TSettings extends object>
   readonly #schedulerHandle: { stop(): Promise<void> } | undefined;
 
   constructor(options: CreateFlowStateOptions<TSettings>) {
-    refuseMiddleware("createFlowState", options);
 
     this.#options = options;
     this.#arbiter = createConcurrencyArbiter(

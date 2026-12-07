@@ -56,9 +56,9 @@ import {
   ENTRY_POINTS,
   REQUEST_POINTS,
   assertLifecycleHooks,
-  refuseMiddleware,
   refuseRetiredEntryFields,
   refuseRetiredRequestFields,
+  resolveLifecycleFills,
   type EntryHooksConfig,
   type RequestHooksConfig
 } from "../hooks/lifecycle";
@@ -713,6 +713,31 @@ function actionCoreBlocks(core: {
   return [core.block, ...(core.hooks?.actionErrored ?? [])];
 }
 
+/** An entry that carries an `ActionCore`: its block, and its lifecycle fills. */
+type AnyActionCore = { block: BlockDefinition; hooks?: EntryHooksConfig };
+
+/**
+ * Every entry that carries an `ActionCore`, with the label an error names it
+ * by: caller actions, internal and task entries, webhook bindings and static
+ * schedules. The one enumeration the walk, the lifecycle checks and the
+ * lifecycle fills read.
+ */
+function* actionCores(
+  actions: AnyActions,
+  internal: Record<string, InternalEntry> | undefined,
+  tasks: Record<string, TaskEntry> | undefined,
+  webhooks: WebhookConfig | undefined,
+  schedules: SchedulesConfig | undefined
+): Generator<readonly [string, AnyActionCore]> {
+  for (const [name, entry] of Object.entries(actions)) yield [`action "${name}"`, entry as AnyActionCore];
+  for (const [name, entry] of Object.entries(internal ?? {})) yield [`internal entry "${name}"`, entry as AnyActionCore];
+  for (const [name, entry] of Object.entries(tasks ?? {})) yield [`task entry "${name}"`, entry as AnyActionCore];
+  for (const [source, sub] of Object.entries(webhooks ?? {})) {
+    for (const [event, binding] of Object.entries(sub.on ?? {})) yield [`webhook "${source}" event "${event}"`, binding as AnyActionCore];
+  }
+  for (const [id, schedule] of Object.entries(schedules?.static ?? {})) yield [`schedule "${id}"`, schedule as AnyActionCore];
+}
+
 /**
  * Check every lifecycle `hooks` map the flow sets, and refuse each retired
  * lifecycle field by name: `request.on*` and an entry's `onCompleted` /
@@ -721,33 +746,14 @@ function actionCoreBlocks(core: {
 function validateLifecycleHooks(
   kind: string,
   request: unknown,
-  entries: ReadonlyArray<readonly [string, unknown]>
+  cores: Iterable<readonly [string, unknown]>
 ): void {
   refuseRetiredRequestFields(`Flow "${kind}": request`, request);
-  assertLifecycleHooks(`Flow "${kind}": request`, (request as { hooks?: unknown } | undefined)?.hooks, REQUEST_POINTS);
-  for (const [where, entry] of entries) {
-    refuseRetiredEntryFields(`Flow "${kind}": ${where}`, entry);
-    assertLifecycleHooks(`Flow "${kind}": ${where}`, (entry as { hooks?: unknown } | undefined)?.hooks, ENTRY_POINTS);
+  assertLifecycleHooks(`Flow "${kind}": request`, "request", (request as { hooks?: unknown } | undefined)?.hooks, REQUEST_POINTS);
+  for (const [label, entry] of cores) {
+    refuseRetiredEntryFields(`Flow "${kind}": ${label}`, entry);
+    assertLifecycleHooks(`Flow "${kind}": ${label}`, label, (entry as { hooks?: unknown } | undefined)?.hooks, ENTRY_POINTS);
   }
-}
-
-/** Every entry that carries an `ActionCore`, named as an error names it. */
-function lifecycleEntries(
-  actions: AnyActions,
-  internal: Record<string, InternalEntry> | undefined,
-  tasks: Record<string, TaskEntry> | undefined,
-  webhooks: WebhookConfig | undefined,
-  schedules: SchedulesConfig | undefined
-): Array<readonly [string, unknown]> {
-  const entries: Array<readonly [string, unknown]> = [];
-  for (const [name, entry] of Object.entries(actions)) entries.push([`action "${name}"`, entry]);
-  for (const [name, entry] of Object.entries(internal ?? {})) entries.push([`internal entry "${name}"`, entry]);
-  for (const [name, entry] of Object.entries(tasks ?? {})) entries.push([`task entry "${name}"`, entry]);
-  for (const [source, sub] of Object.entries(webhooks ?? {})) {
-    for (const [event, binding] of Object.entries(sub.on ?? {})) entries.push([`webhook "${source}" event "${event}"`, binding]);
-  }
-  for (const [id, schedule] of Object.entries(schedules?.static ?? {})) entries.push([`schedule "${id}"`, schedule]);
-  return entries;
 }
 
 /**
@@ -772,21 +778,7 @@ function actionBlocks(
   request?: { hooks?: RequestHooksConfig }
 ): BlockDefinition[] {
   const blocks: BlockDefinition[] = [];
-  for (const action of Object.values(actions)) blocks.push(...actionCoreBlocks(action));
-  if (internal !== undefined) {
-    for (const entry of Object.values(internal)) blocks.push(...actionCoreBlocks(entry));
-  }
-  if (tasks !== undefined) {
-    for (const entry of Object.values(tasks)) blocks.push(...actionCoreBlocks(entry));
-  }
-  if (webhooks !== undefined) {
-    for (const sub of Object.values(webhooks)) {
-      for (const binding of Object.values(sub.on ?? {})) blocks.push(...actionCoreBlocks(binding));
-    }
-  }
-  if (schedules?.static !== undefined) {
-    for (const schedule of Object.values(schedules.static)) blocks.push(...actionCoreBlocks(schedule));
-  }
+  for (const [, core] of actionCores(actions, internal, tasks, webhooks, schedules)) blocks.push(...actionCoreBlocks(core));
   blocks.push(...(request?.hooks?.requestStarted ?? []), ...(request?.hooks?.requestFinished ?? []));
   return blocks;
 }
@@ -1459,8 +1451,6 @@ function normalizeFlowConfig(
 ): NormalizedFlowConfig {
   rejectTopLevelRequireUser(definition, definition.kind);
   rejectTopLevelRequireUser(options, definition.kind);
-  refuseMiddleware(`Flow "${definition.kind}"`, definition);
-  refuseMiddleware(`Flow "${definition.kind}" (a copy)`, options);
   rejectDefinitionOnlyOptions(options, definition.kind);
   rejectInstanceCardinality(options, definition.kind);
   rejectInstanceConfigSchema(options, definition.kind);
@@ -1538,7 +1528,14 @@ function normalizeFlowConfig(
   validateLifecycleHooks(
     kind,
     requestMerged,
-    lifecycleEntries(actions, declaredInternal, declaredTaskEntries, definition.webhooks, definition.schedules)
+    actionCores(actions, declaredInternal, declaredTaskEntries, definition.webhooks, definition.schedules)
+  );
+  // The request and action lifecycle fills, resolved here; the runtime reads
+  // only this. Off the entries as authored: a task entry rebuilt behind its
+  // claim gate spreads the entry, so it carries the same `hooks` object.
+  const lifecycleFills = resolveLifecycleFills(
+    requestMerged as { hooks?: RequestHooksConfig } | undefined,
+    actionCores(actions, declaredInternal, declaredTaskEntries, webhooks, schedules)
   );
 
   // The address check runs over the reachable closure of every entry as
@@ -1660,7 +1657,8 @@ function normalizeFlowConfig(
     isolateUserState,
     isolateOrgState,
     scopeStateSchemas,
-    ...(hookFills.size > 0 ? { hookFills } : {})
+    hookFills,
+    lifecycleFills
   };
 }
 
@@ -1752,6 +1750,7 @@ export function defineFlow<
     // Mirrored so a blueprint the registry admits in place of an instance
     // fills its blocks' defaults like a minted copy does.
     scopeStateSchemas: baseInstance.scopeStateSchemas,
-    ...(baseInstance.hookFills !== undefined ? { hookFills: baseInstance.hookFills } : {})
+    ...(baseInstance.hookFills !== undefined ? { hookFills: baseInstance.hookFills } : {}),
+    ...(baseInstance.lifecycleFills !== undefined ? { lifecycleFills: baseInstance.lifecycleFills } : {})
   });
 }

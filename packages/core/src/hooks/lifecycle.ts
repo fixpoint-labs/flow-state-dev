@@ -17,6 +17,7 @@
  */
 import { z } from "zod";
 import { defineHook, toHookDeclaration, type HookDeclaration, type HookDefinition } from "./define-hook";
+import type { BlockDefinition } from "../types/block";
 
 const requestValue = z.object({ requestId: z.string(), actionName: z.string() }).passthrough();
 
@@ -57,13 +58,13 @@ export const ENTRY_POINTS = ["actionErrored"] as const;
 
 /** `request.hooks`: the request's lifecycle points, each an ordered list of blocks. */
 export type RequestHooksConfig = {
-  readonly requestStarted?: readonly import("../types/block").BlockDefinition<any, any>[];
-  readonly requestFinished?: readonly import("../types/block").BlockDefinition<any, any>[];
+  readonly requestStarted?: readonly BlockDefinition<any, any>[];
+  readonly requestFinished?: readonly BlockDefinition<any, any>[];
 };
 
 /** An entry's `hooks`: the action's lifecycle points, each an ordered list of blocks. */
 export type EntryHooksConfig = {
-  readonly actionErrored?: readonly import("../types/block").BlockDefinition<any, any>[];
+  readonly actionErrored?: readonly BlockDefinition<any, any>[];
 };
 
 /**
@@ -72,6 +73,7 @@ export type EntryHooksConfig = {
  */
 export function assertLifecycleHooks(
   where: string,
+  noun: string,
   hooks: unknown,
   points: readonly string[]
 ): void {
@@ -82,7 +84,7 @@ export function assertLifecycleHooks(
   for (const [name, list] of Object.entries(hooks)) {
     if (!points.includes(name)) {
       throw new Error(
-        `${where}.hooks.${name} is not a point ${where.slice(where.lastIndexOf(": ") + 1).trim()} raises. ` +
+        `${where}.hooks.${name} is not a point ${noun} raises. ` +
           `It takes ${points.map((p) => `"${p}"`).join(", ")}.`
       );
     }
@@ -134,20 +136,37 @@ export function refuseRetiredEntryFields(where: string, entry: unknown): void {
 /** Refuse a block config's `onCompleted` / `onErrored`, naming the replacement. */
 export function refuseRetiredBlockFields(blockName: string, config: unknown): void {
   refuseRetired(config, RETIRED_BLOCK_FIELDS, (field) => `Block "${blockName}": ${field}`);
-  refuseMiddleware(`Block "${blockName}"`, config);
 }
 
 /**
- * Refuse a `middleware` key by name. There is no middleware: work attaches at
- * a point as a hook fill. A flow, a flow copy, a block or an app that set the
- * key would otherwise run with it silently ignored.
+ * A flow's resolved request and action lifecycle fills, which the runtime
+ * reads and nothing else: `defineFlow` builds it from `request.hooks` and every
+ * entry's `hooks` as the flow is built, so every source of fills (a kit's fills
+ * among them) arrives through one place.
  */
-export function refuseMiddleware(where: string, value: unknown): void {
-  if (typeof value !== "object" || value === null) return;
-  if (!Object.hasOwn(value, "middleware")) return;
-  throw new Error(
-    `${where} sets "middleware", which is not an option and is never read. ` +
-      "Attach work at a point with a hook instead: request.hooks, an entry's hooks, or a block's hooks " +
-      "(blockCompleted, blockErrored, or a point the block declares)."
-  );
+export type LifecycleFills = {
+  readonly requestStarted: readonly BlockDefinition<any, any>[];
+  readonly requestFinished: readonly BlockDefinition<any, any>[];
+  /**
+   * An entry's `actionErrored` fills, keyed by the entry's `hooks` object. A
+   * copy of an entry (a task entry behind its claim gate, a flow's `tools`
+   * applied) spreads the entry, so it carries the same object.
+   */
+  readonly actionErrored: WeakMap<object, readonly BlockDefinition<any, any>[]>;
+};
+
+/** Resolve a flow's request and action lifecycle fills, as the flow is built. */
+export function resolveLifecycleFills(
+  request: { hooks?: RequestHooksConfig } | undefined,
+  cores: Iterable<readonly [string, { hooks?: EntryHooksConfig }]>
+): LifecycleFills {
+  const actionErrored = new WeakMap<object, readonly BlockDefinition<any, any>[]>();
+  for (const [, core] of cores) {
+    if (core.hooks !== undefined) actionErrored.set(core.hooks, [...(core.hooks.actionErrored ?? [])]);
+  }
+  return {
+    requestStarted: [...(request?.hooks?.requestStarted ?? [])],
+    requestFinished: [...(request?.hooks?.requestFinished ?? [])],
+    actionErrored
+  };
 }

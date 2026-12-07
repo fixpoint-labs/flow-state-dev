@@ -859,6 +859,12 @@ export type FlowInstance<
    */
   hookFills?: import("../hooks/resolve").HookFills;
   /**
+   * Internal, read by the engine: the request and action lifecycle fills the
+   * flow resolved at `defineFlow`. Absent on an instance not built by
+   * `defineFlow`, which runs no fills.
+   */
+  lifecycleFills?: import("../hooks/lifecycle").LifecycleFills;
+  /**
    * Owner pin for an owner-pinned instance. Absent on shared flows. See {@link InstanceOwnerPin}.
    */
   ownerPin?: InstanceOwnerPin;
@@ -921,6 +927,8 @@ export type FlowType<
   scopeStateSchemas?: FlowInstance["scopeStateSchemas"];
   /** Mirror of `FlowInstance.hookFills`. */
   hookFills?: FlowInstance["hookFills"];
+  /** Mirror of `FlowInstance.lifecycleFills`. */
+  lifecycleFills?: FlowInstance["lifecycleFills"];
 
   (
     options?: FlowInstanceOptions<TActions, TSession, TRequest, TUser, TOrg, TResources, TConfigSchema>

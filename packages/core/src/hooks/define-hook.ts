@@ -76,7 +76,11 @@ export function defineHook<TSchema extends ZodTypeAny>(config: {
   return Object.freeze({ kind: "hook" as const, name: config.name, inputSchema: config.inputSchema });
 }
 
-/** True when `value` is a hook made by {@link defineHook}. */
+/**
+ * True when `value` is a hook made by {@link defineHook}.
+ *
+ * @internal
+ */
 export function isHookDefinition(value: unknown): value is HookDefinition {
   return typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "hook";
 }
@@ -113,4 +117,16 @@ export function toHookDeclaration(
 export function fillBlocksOf(hooks: HookFillsConfig | undefined): BlockDefinition<any, any>[] {
   if (hooks === undefined) return [];
   return Object.values(hooks).flatMap((fills) => [...fills]);
+}
+
+/**
+ * Every rescue-handler block a set of declarations lists. Children like any
+ * other, so their resources install and their own hooks resolve.
+ *
+ * @internal
+ */
+export function rescueBlocksOf(declarations: readonly HookDeclaration[] | undefined): BlockDefinition<any, any>[] {
+  return (declarations ?? []).flatMap((declaration) =>
+    typeof declaration.rescue === "object" ? declaration.rescue.map((handler) => handler.block) : []
+  );
 }
