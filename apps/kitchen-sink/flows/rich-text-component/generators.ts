@@ -125,7 +125,7 @@ export const fixCodeGenerator = generator({
  * instructs the model to weave those facts in only where they naturally fit.
  *
  * Memories are user-scoped with no flow-isolation, so this reads the same
- * episodic + semantic store that chat-agent writes via `mem.captureFromItems`.
+ * episodic + semantic store that chat-agent writes through its memory's `capture` preset.
  */
 export const personalizeGenerator = generator({
   name: "personalize-generator",

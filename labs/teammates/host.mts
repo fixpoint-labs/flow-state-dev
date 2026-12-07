@@ -121,7 +121,6 @@ export async function openTeammates(options: TeammatesOptions) {
           model: options.model,
           catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
           uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.capability],
-          afterAnswer: mem.captureFromItems,
           maxSteps: 100,
         },
         routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },

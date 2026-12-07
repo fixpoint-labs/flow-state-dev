@@ -729,5 +729,8 @@ describe("historySummary on the engine", () => {
 
     expect(results.slice(0, 5).map((r) => r.error)).toEqual(Array(5).fill(undefined));
     expect(results[5]!.error?.message).toMatch(/no fold has run/);
+    // It names the option that places a fold on workforce's agent flow today, not a removed one.
+    expect(results[5]!.error?.message).toMatch(/hooks: \{ answerStarted: \[\w+\.fold\] \}/);
+    expect(results[5]!.error?.message).not.toMatch(/beforeAnswer/);
   });
 });

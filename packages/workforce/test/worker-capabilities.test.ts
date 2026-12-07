@@ -590,6 +590,31 @@ describe("a worker's capability selection is refused at the hire, never mid-turn
     expect(message).toContain("sessionStateSchema");
   });
 
+  // Fills resolve when the flow is built: a worker picking a hook-carrying
+  // preset would select at run time a fill no build resolved. Refused whether
+  // the app has the preset off or on; a capability that merely defines one is
+  // not refused.
+  it("refuses a preset that carries hooks, whether the app has it on or off", () => {
+    const record_ = handler({ name: "record", inputSchema: z.any(), execute: () => null });
+    const notes = defineCapability({
+      name: "notes",
+      presets: { capture: { hooks: { answerCompleted: [record_] } }, line: { context: "notes" } }
+    });
+    for (const uses of [[notes], [notes.with({ capture: false })]]) {
+      const flow = defineAgentWorkerFlow({ uses });
+      const message = refusalOf(
+        [record({ id: "engineering.lead", declared: { capabilities: { notes: ["capture"] } } })],
+        { [AGENT_FLOW]: flow }
+      );
+      expect(message).toMatch(/names preset "capture" on capability "notes", which carries hooks/);
+    }
+    const flow = defineAgentWorkerFlow({ uses: [notes] });
+    const worker = hire([record({ id: "engineering.lead", declared: { capabilities: { notes: ["line"] } } })], {
+      [AGENT_FLOW]: flow
+    });
+    expect(worker("engineering.lead").kind).toBe(AGENT_FLOW);
+  });
+
   // The inverse of the rule above: a build-time-only preset the app already
   // has ON is installed statically, so naming it is naming what the worker
   // already carries and is not refused.
