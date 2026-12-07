@@ -7,14 +7,12 @@ The execution runtime orchestrates block dispatch, retry policies, rescue bounda
 The runtime is responsible for:
 
 1. Invoking blocks via `block.run(input, ctx)`
-2. Applying internal [execution seams](internal-execution-seams.md) at block dispatch boundaries
-3. Applying kind-specific lifecycle seams
-4. Maintaining block/step provenance
-5. Emitting stream items and events
-6. Applying retry policies
-7. Enforcing rescue boundaries
-8. Managing side chains and convergence
-9. Firing request lifecycle observers
+2. Maintaining block/step provenance
+3. Emitting stream items and events
+4. Applying retry policies
+5. Enforcing rescue boundaries
+6. Managing side chains and convergence
+7. Firing request lifecycle observers
 
 ## Block Dispatch
 

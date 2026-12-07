@@ -22,7 +22,6 @@ import {
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { ExecutionContext } from "../context/types";
 import { executeBlock } from "./executeBlock";
-import type { InternalExecutionSeams } from "./internal/seams";
 import { logRuntimeEvent, type RuntimeLogger } from "./logging";
 
 /**
@@ -47,7 +46,6 @@ export type ObserverRunOptions = {
   /** The block that raised it, for the report. */
   raisedBy?: string;
   placement: FillPlacement;
-  internalSeams: InternalExecutionSeams;
   /** The request's logger. A rescued failure is reported here, and nowhere else. */
   logger?: RuntimeLogger;
 };
@@ -106,7 +104,6 @@ async function dispatchFill(
     block: fill,
     input,
     ctx,
-    internalSeams: options.internalSeams,
     metadata: { scope: "request", blockPath: path },
     // Without it, executeBlock falls back to a console logger, which writes
     // straight to stdout and corrupts NDJSON (fsdev run) and fsdev chat.

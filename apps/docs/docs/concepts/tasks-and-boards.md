@@ -98,7 +98,7 @@ The tasks are stored data, and you choose where. That choice is the board's life
 | Stored on | Lasts for | Use it when |
 | --- | --- | --- |
 | The request (the default) | One request | The work starts and finishes in one go |
-| A resource in session, user or org scope | Across requests | People add tasks over time, or come back for results |
+| A resource in session, user or org scope | Across requests | Users add tasks over time, or come back for results |
 
 To keep the list, declare a task collection and give it to the board. Nothing else changes: `initialTasks` and `board.drain` stay as they were.
 
@@ -107,7 +107,7 @@ import { defineTaskCollection } from "@flow-state-dev/orchestration/tasks";
 
 const research = defineTaskCollection({ id: "research", scope: "session" });
 
-const board = taskBoard({
+export const board = taskBoard({
   name: "competitor-research",
   collection: research,
   workers: { analyst, writer },
@@ -115,7 +115,31 @@ const board = taskBoard({
 });
 ```
 
-`scope: "session"` gives each conversation its own list. A `user` list is shared by every session of that user, and an `org` list by everyone in the organization. Each drain applies `initialTasks` again but skips a task whose `id` is already in the list, so a second request does not add the four tasks twice. A task with no `id` would be added again on every drain.
+`scope: "session"` gives each session its own list. A `user` list is shared by every session of that user, and an `org` list by everyone in the organization. Each drain applies `initialTasks` again but skips a task whose `id` is already in the list, so a second request does not add the four tasks twice. A task with no `id` would be added again on every drain.
+
+### A board in another session
+
+With `scope: "session"`, every session has its own board, and a user who starts a second research run gets a second one. A block reaches the board of another of that user's sessions by naming the session.
+
+```ts title="src/flows/research/blocks/read-comparison.ts"
+import { handler } from "@flow-state-dev/core";
+import { z } from "zod";
+import { board } from "../flow";
+
+export const readComparison = handler({
+  name: "read-comparison",
+  inputSchema: z.object({ session: z.string() }),
+  uses: [board.capability],
+  execute: async (input, ctx) => {
+    const research = ctx.cap["competitor-research"].at({ session: input.session });
+    return (await research.getTask("compare"))?.output ?? null;
+  },
+});
+```
+
+A capability is a bundle a block opts into with `uses`. `board.capability` puts the board's tasks on `ctx.cap`, under the board's name. `.at({ session })` is the same board in the session you name, with the same calls for filing and reading tasks. It works only for sessions of the same user. Any other session id is answered as if the session did not exist.
+
+`ctx.cap["competitor-research"].acrossSessions()` reads the board in every session the user has, a page at a time, each task with the session that holds it. The [reference](../reference/task-board.md#a-board-in-another-session) has both calls and which boards have them.
 
 The drain has no lifetime of its own. It runs while a request is running `board.drain`, and then it is gone. Nothing runs it on its own, and nothing wakes it when a task is added. Tasks added afterwards wait where they are until a request runs a drain again. So a board on its own is not a background queue.
 

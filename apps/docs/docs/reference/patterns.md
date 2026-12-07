@@ -214,6 +214,10 @@ A custom evaluator returns `{ decision: "continue" | "complete" | "replan", scor
 | `synthesizerVisibility` | `ItemVisibility` | `{ client: true, history: true }` | Default synthesizer |
 | `resources` | `Record<string, any>` | none | Declared on the default executor |
 
+There is no visibility option for the planner. To set its item visibility, pass your own `planner` block with `itemVisibility` on it.
+
+`@flow-state-dev/patterns/plan-and-execute` also exports the pattern's parts, among them `createSynthesize`, `createCaptureAndPlan`, `createApplyReplan`, and the schemas `planAndExecuteStateSchema`, `planAndExecuteInputSchema`, `iterationOutputSchema` and `evaluatorVerdictSchema`. It has no schema for a plan or its tasks: a plan's tasks are the `Task` type from `@flow-state-dev/orchestration/tasks`.
+
 ## `routedSpecialists`
 
 A controller picks which specialist block runs next, over a shared workspace, until it says it is done.

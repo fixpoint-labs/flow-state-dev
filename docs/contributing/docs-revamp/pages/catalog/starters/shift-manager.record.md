@@ -48,6 +48,8 @@ Written by `docs-writer` (sonnet), 1054 words. Scenario: none: a catalog page ca
 - After the loop (review): the hire and fire line no longer says a fire waits for approval; the stock `fire` tool deletes the worker at once (`packages/workforce/src/workers/hire-blocks.ts:249-258`), and only an app-added wrapper makes it wait.
 - After the loop (review): drift fix: the Inbox also lists asks from the user's workers' runs with no conversation, answered on the card only, with the reply box disabled (packages/shift-manager/src/surfaces/Inbox.tsx:1-24, :54-55, :473; packages/shift-manager/src/gaps.ts:86). An ask from a run with no conversation keeps the reply box, disabled with a reason (packages/shift-manager/src/surfaces/Inbox.tsx:503,536-542), not absent (Greptile review). 937 words. Page sha256 786937e13313.
 
+- After the release docs pass for 2026-12-07, page sha256 bf8e7dc1e90b: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 b3dcfcfd3837, and the 14 Reference row(s) pass 6 moved.
@@ -58,6 +60,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 b3d
 - Reference row 8: Which conversation with the Shift Coordinator opens: "newest of yours", and what starts a new one. Untrue: The conversation is a single session per user and worker at a derived address, not the newest of several. The first line opens it, and nothing in Shift Manager starts a second one. (/home/user/flow-state-dev/packages/shift-manager/src/lib/conversation.ts:43-47,119-123) The row is recorded corrected.
 - Re-run after the review edit: no wrong claim. The stock `fire` handler deletes the roster entry with no approval step (`packages/workforce/src/workers/hire-blocks.ts:249-260`); a wait comes only from an app-added wrapper (`packages/workforce/README.md:1402-1422`).
 - Re-run after the review edit: a run with no conversation has no session to read or reply into, and its box is disabled (packages/shift-manager/src/surfaces/Inbox.tsx:20-24, :55, :473).
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 bf8e7dc1e90b): every line the pass added or changed was checked against packages/ by a read-only code reader, about 3 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

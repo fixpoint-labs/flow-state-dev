@@ -1,5 +1,392 @@
 # @flow-state-dev/workforce
 
+## 2.0.0
+
+### Minor Changes
+
+- 1b91026: A coder hired on a harness is locked to it (FIX-2878).
+
+  - **Hiring a coder on a harness also locks it there.** A hire on the harness kit's coding flow with `settings: { harness: "cursor" }` writes `lock: { harness: "cursor" }` too, and an edit that changes its harness moves the lock with it. A task's harness is the server's to fill, so a task for that worker carries the default harness, and the lock refuses it at filing, naming both harnesses (`harness_locked: worker "<id>" always runs with harness cursor; this task asked for <default>.`). A task filled with the hired harness runs on it. A coder hired before this release, stored with a `harness` and no lock, stays unlocked until its next edit. In Shift Manager, asking the Shift Coordinator to "hire Cursor, a new engineer that runs on the Cursor harness" gives that refusal, by name, for a task that would run on the Lab's default coder, rather than running it there.
+  - **`settingsOnSave` on a worker flow** (`workerFlow(build, { settingsOnSave })`, and the object form of a `workerFlows` entry): what a save of a user's own worker on the flow, its hire and each edit, writes for its settings. What it adds or changes is checked as the save's own: against the flow's schema, for anything shaped like a credential, and for a model the app doesn't run workers on. A standard worker's copy is never rewritten.
+
+  Docs: packages/workforce/README.md (the `settingsOnSave` option), packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (a coder hired on a harness is locked to it)
+
+- a773670: A coding run's review shows the screens it changed, before and after (FIX-3045).
+
+  - **`commandCheck(mode, { screenshots })`** runs the project's screenshot command once the checks pass, at the run's head in its checkout and at its base in a copy, and keeps the PNGs it wrote in the user's files. Each command names `{ command, paths }`, and runs only when a file the run changed matches one of its `paths` globs. The command is told where to write in `FSD_SCREENSHOTS_DIR`, and screens are matched by file name. A screen is `changed`, `unchanged`, `added` or `removed`, with changed screens first and at most 12 kept; the rest are counted. A command that fails, times out or writes nothing gives the reason as `problem`, and never changes the verdict. `screenshots.timeoutMs` is added to the check's time.
+  - **The review carries them.** `ModeDoneVerdict.screenshots` is kept on the run's decision and put on the review as references, and `reviewDetail(...)` reads them as `screenshots: { screens, leftOut, problem } | null`. A review kept before this release reads as `null`.
+  - **The coder kit's `screenshots` option** (`{ commands?, timeoutMs?, env? }`, default time 10 minutes): the commands to run, or, on a project host, the project's own (`projectScreenshots()`). The time is reserved in the drain budget only on a host that names it.
+  - **A project names its screenshot commands.** A project gets `screenshots: [{ command, paths }]` (default none), set when it is created or with the new `setScreenshots` action, refused `invalid-screenshot` when a command is empty or one a shell would read as more than one program, or names no paths.
+  - **`keepBytesForUser(ctx, files)`** (core, `@flow-state-dev/core/internal`) keeps bytes a block made in the user's files, all or nothing, and returns their references. The engine refuses a file over the attachment size limit before it keeps any.
+
+  Only the user who started the run can load its images. On an organization board, everyone else sees "Couldn't load".
+
+  Docs: packages/harness-manager/README.md (the `screenshots` option on `commandCheck`), packages/workforce/README.md (`projectScreenshots()`, a project's screenshot commands for `commandCheck`), apps/docs/docs/reference/kits.md (the coder kit's `screenshots` option), apps/docs/docs/reference/workforce.md (a project's `screenshots` setting)
+
+- cd1f539: Session fields move to a slot, and a field can be written again by each of the user's turns (FIX-2879).
+
+  - **`workforce.slots.sessionFields` replaces the kit's `sessionFields` config key**, with no alias. Each entry is `{ schema, written }`. `written: "open"` is today's field: the server writes it once, when the user's conversation opens (`setSessionFields`), and every hand-over carries it down. Another kit can fill the slot too, and a field given by two contributors is refused, naming both. The config key, and the refusal of `agent.sessionFields` and `coordinator.sessionFields`, are gone: `workforce({ sessionFields })` is refused as an unknown key. Move each field into `fill: { [workforce.slots.sessionFields]: { repository: { schema: z.string().min(1), written: "open" } } }`.
+  - **`written: "turn"`**: a choice the user makes again on each turn. The agent and coordinator flows' `respond` takes it beside the message as an optional `fields`, and the server writes it on the user's own conversation when the turn starts, before anything in the turn reads the session. A turn with no `fields` keeps the last value. `setSessionFields` writes a turn field again too, and it now waits until a turn in flight, and any task notice waiting ahead of it, has ended, so a write never changes a running turn. A write sent before a turn that carries its own pick never lands over that pick: the later-sent value wins. A turn field is never carried at a hand-over: a task's or a delegate's session holds none.
+  - **`written: "server"`**: a value only the app's own code writes, on the session it runs in (`ctx.session.patchState`). No request can set it: `setSessionFields` refuses it by name, a turn's `fields` can't name it, and a create that seeds it is refused. Each task filed below the session that wrote it carries the value, through sessions that never wrote one, so work below reads its own filer's value, in a delegate's ongoing session, in a plan step run in a session of its own, and in a step a later task's request works, too. It is never copied into a session's state.
+  - **A send whose `fields` the door can't take is refused whole**: a field the app doesn't declare, an open field, or a value its schema doesn't parse. Neither the field nor the message is stored. A `fields` sent into a task's, a delegate's or a workstream lead's session is refused when the turn starts, naming why, and writes nothing.
+  - **`client.send(sessionId, message, { fields })`** sends turn fields to a door that takes them. To a door that doesn't, it rejects before sending, naming the door, so a pick is never dropped untold. The worker inventory's new `doorTakesFields` says which doors take them; `workerDoorOf` returns it as `takesFields`.
+
+  Docs: packages/workforce/README.md and apps/docs/docs/reference/workforce.md (the `sessionFields` slot replaces the config key, `written`, `respond`'s `fields`, `send(…, { fields })`, `doorTakesFields`), apps/docs/docs/workforce (serving it to your users: session fields), the glossary (_Session field_)
+
+- a67e107: A task waiting on its pull request can say whether anything checks it, how often, and when it last did (FIX-2901).
+
+  - **The poll stamps its answers.** A poll schedule's `input` carries `checkedAt`: when the provider last answered it, changed or not, in ms. A fetch that throws leaves it. Optional; a poll written before it has none until its next answer.
+  - **The `routines` view joins each event routine's follow.** Its rows answer `follow: { taskId?, poll? }`: the task it follows for, and its poll's `everyMinutes`, `checkedAt` (ISO, like `nextRunAt`; `null` before the first answer) and `since` (its mark: before a first answer, when it started). A tenant's follow has no `poll`: only push reaches it. `poll` is absent when the app doesn't poll, and `null` when it polls but this follow's poll is gone or off. Parse the view with `routinesOfView` (or `viewedRoutineSchema`) (from `@flow-state-dev/workforce/browser`) to keep them; `listedRoutineSchema` drops them. The `listRoutines` verb a worker calls is unchanged.
+  - **One line for every host.** `followsOfTask(routines, taskId)` picks a task's follows from the view, and `pullRequestCheck(follows, now)` words them: _Checked 3 min ago · every 5 min_, _… · late_ past two intervals (a poll that never answered goes late two intervals after it started), _Not checked on a schedule_, _Not being checked: its scheduled check stopped_, _Not checked automatically: send a message to check now_, or paused. `PullRequestCheckLine` (`@flow-state-dev/workforce/react`) draws it and ticks its age on its own clock.
+  - A webhook delivery is not a check: a follow with no poll shows no time.
+
+  Docs: reference/harness-runs.md (the pull-request wait row and _Pull requests_), catalog/workforce/routines.md (an event routine shows its last poll), reference/workforce.md (the routines view's event row and the shared line), catalog/starters/teammates.md (the task popup).
+
+- 59e8192: A worktree's long-running process (a dev server, say) belongs to the workspace host now, and one user's runs can work in the live checkout (FIX-2251).
+
+  - **Host processes.** `localWorkspaceHost({ processes })` declares the commands a host may run in its worktrees, by name: `{ dev: { command: ["pnpm", "dev"], port: true, pass: [...] } }`. `host.startProcess(target, name)` starts one in a worktree the host lists, in a process group of its own, on a free loopback port it is told as `PORT`, with its output in a log. It keeps running after the caller (and the host process) ends, until `host.stopProcess(target, name)` or the worktree's removal. Its environment is the host's child environment plus the names `pass` lists, never the server's whole environment. `host.processes()` lists what runs, from a registry under the host's root, so a restarted host and `fsdev worktrees` see it; a process that ended, or whose id now names another process, is dropped. A name the host does not declare is refused, `undeclared-process`.
+  - **Removal stops them first.** `host.remove` stops the worktree's processes (SIGTERM, then SIGKILL) once every refusal check has passed, then removes the worktree. A refused removal stops nothing.
+  - **`fsdev worktrees <root> --serve <dir> --name <name>`** starts the process a host on that root declared, and **`--stop <dir> --name <name>`** ends it. The listing shows each worktree's processes with their port and log, and `--json` adds them as `processes`.
+  - **The live checkout.** A run source can answer `{ kind: "repo", repo, live: true }` for a repository the host lists: the run works in that checkout itself, with no worktree and no branch cut. It is refused while the checkout is on a preview branch (`preview-on`), and `host.remove` refuses the checkout (`live-checkout`). `projectWorkspace`'s checkout entries take `live: { userId }`, naming the one user whose runs work there, matched on the run's verified user; every other user still gets a worktree. The preview build is refused, `checkout-in-use`, while a run holds the checkout in use.
+  - **The turn's brief.** A harness session's place carries the session's verified `userId`, and `HarnessSessionWorkspace.processes(place)` names what the host runs where the session works, with its address, in each turn's brief.
+  - **`stopProcessGroups` and `signalProcessGroup`** are exported from `@flow-state-dev/workspace`; the local bash sandbox stops its background jobs through them.
+
+  Docs: apps/docs/docs/reference/cli.md (`fsdev worktrees --serve`, `--stop`, and the processes in the listing) and apps/docs/docs/reference/harness-runs.md (host-owned processes, and the live checkout)
+
+- 1bf85a9: `openInventory` writes through a session of its own per writer flow, org and user, so two apps can open their inventories on one store (FIX-3141).
+
+  - **The default writer session is `fsd-internal.inventory-binder-<digest>`**, where the digest is 32 hex characters made from the writer flow's kind, the org and the user. It was `inventory-binder` for every caller, and a session belongs to one user, one org and one flow, so the second app to open on a shared store was refused with `Session inventory-binder belongs to another user`. A `workerWriter.sessionId` you pass is used as given.
+  - **Session ids starting `fsd-internal.` are reserved to the server (engine).** The default writer session's id can be computed by anyone who knows the flow, org and user, so a client that created the session first would have kept the owner's boot from writing its roster. It is now an internal session: `POST /:flowKind/sessions` and an action send naming an id under `fsd-internal.` answer `400 reserved-session-id` on every flow, whether or not the session exists, and a transport dispatch naming one is refused unless its source is `internal`. An in-process `runAction` door is unaffected, and the session's owner still lists and reads it. A `workerWriter.sessionId` of your own is not reserved.
+  - **Breaking: `INVENTORY_WORKER_WRITER_SESSION` is removed.** Nothing replaces it on the package root. To know the session id, pass your own `workerWriter.sessionId`.
+  - On a store an earlier version opened, the first boot creates the new session and writes the same rows. The old `inventory-binder` session stays in the store, unused.
+
+  Docs: the workforce reference's inventory section names the writer session.
+
+- bad8114: Task boards are kept per session (FIX-2946). A conversation's board and a worker's plan are its session's own, and another session reaches one by naming it.
+
+  - **Breaking: `partitionBy` is gone.** A board kept per conversation is a session-scoped ledger: `defineTaskCollection({ id, scope: "session" })`. A ledger declared with `partitionBy` is refused by name. `findTaskPartitions`, the `byTaskId` index, `TaskPartitionContext` and `TaskPartitionFn` are gone.
+  - **A session-scoped board can hand its rows to other sessions.** A dispatching board on a session-scoped ledger is no longer refused: the claim names the session whose board holds the row (`TaskClaimTicket.session`, `TaskCollectionRef.session`, and `session` on the task dispatch envelope, in place of `partition`), and the receiving gate reads the row on that session's board through `ctx.resources.at`. A dispatch naming a `partition`, from an older release, is refused by name.
+  - **`ctx.cap.<name>.task()`** names the task a claimed worker runs and the session whose board holds it, set by the claim gate from the row it verified. Settle there: `ctx.cap.<name>.at({ session: ctx.cap.<name>.task()!.session })`.
+  - **`ctx.cap.<name>.acrossSessions().list({ where: { session } })`** reads one session's board; `{ session, taskId }` one row there.
+  - **Only a board kept per session has the reach**, by type: a lineage-shared session board (`sharedToLineage: true`) has no `at`, `acrossSessions` or `task`, since its rows aren't kept per session. `PerSessionLedger` names the shape.
+  - **The filer of a row is `Task.filer`.** `DeclaredDelivery.legacyFiler` and `filerResolver` are gone.
+  - **Workforce**: the conversation and plan ledgers are session-scoped. The coding board, the worker sessions view and the Inbox read across the user's sessions. A message to a task by id finds its board with one read filtered by the row's key. `backfillBoardWakes` is gone. Rows the earlier partitioned ledgers stored are not moved: reset that data.
+  - **Harness manager**: a claim names its board's `session`, not a `partition` (`harnessClaimSchema`, `HarnessLedgers`); a run's identity is keyed by the board's session.
+
+  Docs: apps/docs/docs/reference/task-board.md and apps/docs/docs/concepts/tasks-and-boards.md (where a board lives: one per session, reached by naming the session; `task()` on the capability; `partitionBy` gone), apps/docs/docs/reference/task-collections.md (no `partitionBy`; a session-scoped ledger can be dispatched from), packages/workforce/README.md (boards per session; reset stored boards).
+
+- 1c21194: Coding agents can act on GitHub as an account of their own instead of as the user whose machine runs them (FIX-2979). Nothing changes for a host that sets none of these.
+
+  - **`gitHubAccountEnv({ token, name, email })`** (`@flow-state-dev/core/harness`) builds the variables that make a run's git and `gh` act on github.com as that account: `GH_TOKEN` and `GITHUB_TOKEN`, the commit author and committer, github.com's credential helpers replaced by one that answers with the token, and `git@github.com:` / `ssh://git@github.com/` remotes reached over https so the user's ssh key isn't used. `GH_TOKEN_CREDENTIAL_HELPER` is that helper. `gitHubAccountFrom(settings, names)` reads an account from three named settings, all or none, and throws naming the missing ones when only some are set.
+  - **`extraEnv`** on `claudeCodeHarness`, `cursorHarness` and `codexHarness`: variables set on every run over the harness's pass-list, such as `gitHubAccountEnv(account)`.
+  - **`pullRequestsAs: { token }`** on `localWorkspaceHost` and `localRepoWorkspaceHost`: `land` pushes a run's branch to its pull request's repository over https with that token, and `gh` opens the pull request with it. github.com only: a pull request whose repository is on any other host is refused as `pull-request-host` before anything is pushed or `gh` starts. A local merge is unchanged.
+  - **`agentToken`** on `operatorGitHub`: a subscription's self is the account that token belongs to, so the own screen drops the agents' comments and hears the operator's. Reads still use the operator's token. A follow saved before this keeps the self it was saved with.
+
+  Docs: packages/core/README.md and apps/docs/docs/concepts/coding-harnesses.md (`gitHubAccountEnv` beside `harnessEnv`; a host giving its agents their own GitHub account) · packages/claude-code, cursor and codex READMEs and apps/docs/docs/catalog/harnesses/ (`extraEnv`) · packages/workspace/README.md (`pullRequestsAs`) · packages/workforce/README.md (`operatorGitHub`'s `agentToken`) · apps/docs/docs/catalog/starters/teammates.md (the `TEAMMATES_AGENT_*` settings and adding the operator to the trusted reviewers)
+
+- 1eb6b3c: One conversation's board as a user view (FIX-2946).
+
+  - **Workforce**: the roster flow serves `conversationBoard`, one conversation's board at user scope: `useView(conversationBoardViewRef, { sessionId })`, from `@flow-state-dev/workforce/browser` (type `ConversationBoardView`). It answers the rows that board's `listTasks` lists, read across the user's sessions and narrowed to that conversation in the store's query, so a screen needs neither a session of the conversation's nor the flow it runs on, and it hears a row written from any session, one made after it opened included. A conversation the caller can't reach answers an empty board.
+  - **Shift Manager**: a conversation's TASKS panel, the task cards in its feed and a task's screen read that view, not the board's view on the conversation's own session. A task's screen no longer reads the conversation's flow before it reads its row.
+
+  Docs: apps/docs/docs/concepts/tasks-and-boards.md and packages/workforce/README.md (a screen of one conversation reads its board with `conversationBoardViewRef`, at user scope; the board's session view stays for a screen that runs on that session).
+
+- 81387f7: FIX-2840.
+
+  - **workforce:** `hireWorkersCapability(installation, checks?)`, capability `hireWorkers`, gives a worker `hire` and `fire`: the roster's own hire and fire, the same writes `WorkforceClient.hire` and `fire` make, taking the same input (`id`, `flow`, `settings`, …). Both run only on a turn the user's own message started. A hire lands at once; a fire waits for the user's approval. Anything the write would refuse is refused first, with the reason. The workforce kit adds it to the flows it builds; a worker gets it by picking `capabilities: { hireWorkers: [tools] }` or by naming `hire`/`fire` in its `tools:` line.
+  - **workforce:** the roster's hire and edit now refuse a value shaped like an API key, and the kit's new `hire: { models }` config refuses a `settings.model` outside that list or with no key or gateway in the server's environment, on the Hire form and from a conversation alike. Omitted, any model the flow takes.
+  - **core:** `containsSecret(text)` says whether text carries a credential, by the same shapes core redacts from error messages, which now include NVIDIA's `nvapi-` keys.
+  - **shift-manager:** the Shift Coordinator's `hire` and `fire` are workforce's `hireWorkersCapability`; `shiftCoordinatorRosterTools` is gone, with no alias. A hire still lands at once and a fire still waits for the user's Approve in Inbox; both now run only on a turn the user's own message started.
+
+  Docs: packages/workforce/README.md (the kit's capabilities and its `hire` config) and packages/core/README.md (`containsSecret`).
+
+- e74debe: The harness kit names its default coder in the coordinator's context, and workforce can retire a worker setting (FIX-2877).
+
+  - **The default coder in context.** When the kit has a `defaultHarness`, the readiness rows it puts in a coordinator's context are followed by a line naming the default coder, by its label. The coordinator starts coding work on the coding worker that runs on it unless the user names another. `harnessReadinessCapability(readiness, defaultHarness?)` takes the default as a second argument. With no default, there is no line.
+  - **Workforce: `retiredSettings`.** A worker flow registration (`workerFlow(build, { retiredSettings })` or the `{ flow, retiredSettings }` entry) and the kit's `agent` config can retire a setting. A worker stored with that setting is read without it and keeps running. A hire or an edit that names it is refused by name, and nothing is written. An edit of such a worker drops the setting from what is stored.
+
+  Docs: packages/harness-manager/README.md (the readiness capability's second argument) and packages/workforce/README.md (`retiredSettings`)
+
+- 6968618: A worker session is born with the names a reader calls it by (FIX-2881).
+
+  - **A create check can fill in fields.** `session.createCheck` may answer `{ ok: true, state }`: the fields it derived from what it read, written over the session's initial state as it is created, on every path that creates a session. A check that returns them should refuse a create that seeds them.
+  - **Worker sessions carry `workerName` and `taskTitle`.** The workforce installation's create check writes the worker's display name (a hired worker's roster name, or a standard worker's file `name:`) into readonly `workerName`. A task's session also carries `taskTitle`, the task's title (else its goal), written when the board hands the task over. A create that sets either is refused.
+  - **The session label uses them**, so the developer tool's flow tree shows "Tess · Audit licenses" for a hired worker's task session instead of its ids. A session created before this falls back as before.
+
+  Docs: none beyond the API reference for `session.createCheck` (its result may carry `state`).
+
+- 78e388d: A standard worker's core instructions can no longer be replaced. Users add to them instead (FIX-2988).
+
+  - **New field, `additionalInstructions`.** A stored worker (`WorkerResourceState`) and the roster's `edit` (and `WorkforceClient.edit`) take `additionalInstructions`. Each turn reads them after the worker's own instructions, under an `## Additional instructions` heading. `null` or a blank string clears them. Rows stored before the field read as having none.
+  - **Behaviour change: `edit` refuses `instructions` on a standard worker.** The refusal says to use `additionalInstructions` instead, and nothing is written. The user's copy of a standard worker now reads its file's core and team instructions on every turn, so a later edit to the file reaches it. A worker the user hired or forked keeps instructions they can replace.
+  - **Saved copies with replaced instructions.** A standard worker's copy saved earlier with instructions of its own reads its file's core and only its `additionalInstructions`: the text it stored as `instructions` is not read.
+  - **New read: `WorkforceClient.instructions(id)`.** It returns `{ instructions, additionalInstructions, fixed }` through the roster flow's new `workerInstructions` view (`workerInstructionsView`, type `WorkerInstructions`). `fixed` is `true` for a standard worker, whose core instructions an edit can't replace.
+
+  Docs: apps/docs workforce pages that show editing a worker (the roster's `edit` input and `WorkforceClient`), and packages/workforce/README.md (the `additionalInstructions` field, the refusal on standard workers, and `instructions(id)`)
+
+- aec3d83: A worker flow says what its tasks take on its `work` entry: `workerTaskEntry({ name, block, inputSchema: taskInputSchema(schema, { serverOwned, fill, refuse, check, project }) })` (FIX-2894). Every write that files a task for one of its workers is checked against it before anything is written: `createTask`, a batch (refused whole), a routed task, a step filed `session: "new"`, `updateTask` (its input, and a move to another worker), and the raw ledger handles `filingConversationBoard()` and `conversationLedgers()` hand a task session. A misfit is refused `input_refused`, naming the delegate, its flow, the field and what was expected; nothing is filed. A field named in `serverOwned` is dropped from what a filer sends and written by the flow's `fill`; `updateTask` keeps its stored value; a `check` that changes one is refused as a bug in the flow. A value that would not survive being stored as JSON is refused by name, and a schema that can break the round trip (`.transform`, `.preprocess`, `.pipe`, `.catch`, `z.coerce.*`, `z.date`, `z.bigint`, `z.map`, `z.set`) is refused when the flow is built. Assigning an unassigned task, or moving one onto a worker on another declared flow, is a filing for that flow, its filler included. The claim parses the stored row again, fills the server-owned fields again when the row was filled under another declaration or flow (`fill` is called with `at: "claim"`), and hands the worker block the parsed input; a row that no longer fits fails its attempt, `Nothing ran.` A flow that declares nothing takes any object, as before. `listDelegates` gains `inputSchema` on each delegate: `{ jsonSchema, project }`, the fields a filer may write as JSON Schema draft-07 with every reference inlined, or `null`. A rule only `check` or `refuse` enforces belongs in the field's `.describe()` text, so a model reads it before it is refused.
+
+  **Breaking (pre-1.0):** the `needsProject` hire option is removed from `workerFlows` entries and `workerFlow(build, options)`, with no alias; passing it throws, naming the replacement. Declare `taskInputSchema(schema, { project: "required" })` on the flow's `work` entry instead (an open flow: `taskInputSchema(z.record(z.string(), z.unknown()), { project: "required" })`). The harness kit's `project: true` now does this for the `coder` flow. Code that wrote a misfit through a raw ledger handle is now refused.
+
+  Orchestration: `TaskSettingsPatch.ifRevision` writes an edit only while the row is still at that revision, else it is declined `revision-moved`; `TaskWriteRefusedError` is exported from `@flow-state-dev/orchestration/tasks`, for a flow's task-input hooks to throw.
+
+  Docs: apps/docs/docs/workforce/delegating-work.md (new section "What a delegate takes": the declaration, the refusal, `listDelegates`'s `inputSchema`, and the rule that a `check`-only rule goes in the field's description), apps/docs/docs/workforce/projects.md (where it registers the coding flow with `needsProject: true`: declare `project: "required"` on the work entry), packages/workforce/README.md (the `workerTaskEntry`, `workerFlow` and `listDelegates` rows; `taskInputSchema` added), packages/orchestration/README.md (`ifRevision` on `patchSettings`).
+
+- 498c0bb: Removes names from Workforce's entry points that nothing outside the package used (FIX-3099).
+
+  - **`@flow-state-dev/workforce/browser`:** `PROJECT_STATE_KEY`, `SET_WORK_PROJECT_ACTION`, `delegateAnswerMetadata`, `isDerivedWorkerSessionId`, `parseWorkstreamRef`, `routineFollowSchema`, `viewedRoutineSchema`, `workerInstructionsView`, `workstreamStorageKey` and `workstreamsAccessor`. Set a session's project with the workforce client's `setWorkProject` (read it by `WORK_PROJECT_STATE_KEY`), read a routine with `routinesOfView`, a worker's instructions with the client's `instructions`, and a workstream's address with `workstreamRef`.
+  - **The package root:** `finishedTaskSchema`, `delegateAnswerMetadata`, `workerDoorOf`, the `WorkerDoor` type, `referenceBody`, `describeShadowedReferences`, `WORKER_REFERENCES_KEY`, `placeOfReference`, `placeOfWorker`, `referenceReachableByWorker`, `workforceManifestSources` and `workerPackageSchema`. Their factories (`finishedTasksAnswerAgain`, `referencesFromDocs`, `clearShadowedReferences`, the workforce kit) apply them; there is no replacement to call.
+  - **`@flow-state-dev/workforce/codegen`:** `CODE_SLOTS`, `BLOCKS_SLOT`, `WORKER_BLOCK_SLOT_PATTERNS`, `PACKAGE_BLOCK_SLOT_PATTERNS`, `discoverWorkerBlocks`, `discoverPackageBlocks` and `GENERATED_FILE_NAME`. Use `discoverWorkforceCode` and `renderWorkforceCode`, which run them.
+
+- c2409ae: Removes public options with no setter (FIX-3099).
+
+  - **GitHub agent handles are removed from the service flow.** `githubSubscriptionProvider`'s `appBotLogin`, the provider's `agentHandle`, and `githubServiceFlow`'s `agentHandles` are gone; nothing set them, so no event was ever marked `addressed` through them. `normalizeGitHubEvent(input, { agentHandles })` still takes handles when you call it directly (FIX-3099).
+
+### Patch Changes
+
+- 12442e8: A follow-up stays in the project its root task was filed into (FIX-3099).
+
+  - **A root task filed from a conversation with no project, naming one in `input.project`, now carries that project on its row**, as a task filed from a project's conversation carries the conversation's. Its run, and its task session, work in that project, and the run still checks that its user may work there.
+  - **A follow-up of such a task keeps the root's project.** A follow-up whose `input.project` names a different project, even one the same user is a member of, runs in the root's project, and its row's `input.project` is rewritten to it. Before, the follow-up's run went to the project it named.
+
+  Docs: none needed; the project a follow-up works in is not documented per filing path.
+
+- 11bc4e2: A follow-up of a coding task stores the coder it runs on (FIX-3123).
+
+  - **A follow-up's stored run settings are its chain's.** A follow-up (`followUpOf`) continues the run of the task it follows up, on the harness, model and plan setting that run froze. Its stored `input` used to name whatever the filing resolved to instead, the conversation's _Code with_ pick first, so after the pick moved a follow-up could store one coder and run on another. It now stores what the first task of its chain in its mode stores: its root, or, for a follow-up in another mode than its root's, the earliest follow-up filed in that mode. A follow-up that opens a run of its own, the first in its mode, is filled as any other filing is.
+  - **A task-input `fill` is told about a follow-up.** `TaskInputFillContext` gains `input`, the filer's fields with the server-owned ones dropped, and `followUp`, set when the filing follows up a task: the task it names (`of`) and the board both are on (`get`, `list`). Its type is `TaskInputFollowUp`.
+
+  Docs: packages/workforce/README.md (the `fill` context's `input` and `followUp`), packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (a follow-up stores its chain's run settings)
+
+- 8bc3845: A message the task's filer or the board sends into a running task folds to one line under who sent it (FIX-3033).
+
+  In a task's session, such a message reads _From the task's filer_ (or _From the board_) with its first line beside it, and opens to the whole message, instead of showing as the worker's own words led by _Message from the task's filer:_. Sessions written before this release draw the same way. What the run is told is unchanged. A message a user sends into a task still shows as their own line.
+
+  - **`steerLineOf` / `steerLineMetadata`** (`@flow-state-dev/orchestration/steer-line`, re-exported by `@flow-state-dev/workforce/browser`): the marker a filer's or the board's message into a running task carries in its message item's `metadata`, `{ from, words }`, and its browser-safe reader. A line stored before the marker reads by its sender name and lead.
+
+  Docs: none
+
+- bc19c3d: A session whose worker was fired no longer starts a new request every 30 seconds forever. A refused session is terminal and is never retried (FIX-2849).
+
+  - **engine:** a request whose `request.onStarted` throws now ends the way a request whose action throws does. It is recorded `failed`, with the error, and `request.onErrored` and `request.onFinished` run. `runAction` still rejects with the error. Before, it stayed `in_progress` until the stale sweep marked it interrupted. A resumed request is still left for the stale sweep to retry, unless the start was refused for good. A stop accepted while `onStarted` ran ends the request `aborted`, as the caller was told. A refusal for good is an error whose `code`, or its `cause`'s, is `worker-turn-refused`. A wake whose run is refused that way is cleared instead of fired again, once it is past its fence (`landBy`). Inside the fence it fires once more, so a debt that lands late keeps a wake. A debt owed after the fire also keeps its wake. Any other failure is still retried.
+  - **workforce:** when a turn is refused, the session first settles every notice its board still owes it as undeliverable. This happens whether its worker was fired ("its worker was fired") or can no longer run there (for example, it was moved to another flow). The record is the same one a conversation that is gone gets, A task that failed for good is reported to the Error Reporter once, under the board it is on, before its notice is settled. A report the intake doesn't take leaves the notice owed. Every other debt is paid by the board's own repair, as its pass would: a cancel owed, a cascade, a resume owed (the resumed turn is then refused for good and ends `failed`), and reports an older version stored. So are the messages the session sent or owes an answer to. The session then lets its own `dispatch` wake go. A claimed task's lease end keeps no wake: its ending owes a wake of its own. Before, those notices stayed owed. This also covers a task that ends after the refusal started. If the notices can't all be settled, the turn fails with an ordinary error instead, and the wake stays, so the next turn tries again. `WorkerTurnRefusedError` gains `fired`.
+  - **orchestration:** `undeliverableRecord` is exported from `@flow-state-dev/orchestration/internal`. `payBoardDebts` takes `leases: false`, which leaves a claimed row's lease end out of the next due time it answers.
+
+  A store already stuck in the loop needs no migration. The next time the wake fires, the refused turn settles what it is owed and the wake is cleared.
+
+  Docs: none for users; the behaviour change is in the fired-worker note on the Workforce page, which already says a new turn on a fired worker's session is refused.
+
+- de7b896: A screen can write and read a conversation's _Code with_ pick (FIX-2879).
+
+  - **`setSessionFields(sessionId, fields)` on the workforce client** (`createWorkforceClient`): writes the user's session fields on their own conversation, on the flow the session runs on, and resolves to what the server stored. It waits for a turn in flight, however long that turn runs, and leaves out a field a turn sent meanwhile wrote itself. A refusal rejects with the server's reason and writes nothing. A screen uses it to move a conversation's pick without sending a message.
+  - **A task filed through `filingConversationBoard()`'s handle carries its filer's server-written session fields**, as one a session board files does. A coding run's flow keeps no board of its own, so a task its run files this way now carries the run's settings (harness, model, plan), and coding work filed below that task runs on them, never on the conversation's pick: a plan run's delegated work stays a plan run.
+  - **`CODE_WITH_FIELD` and the `CodeWith` type from `@flow-state-dev/harness-manager/browser`**: the field's name and a pick's shape, for a page that sends the pick as a turn's `fields` or reads it off the session.
+  - **`scriptedHarness({ reportsAs })`**: the scripted coder's answer ends with the harness id given, and the model and access the run was handed, for a host that fills several ids with it.
+
+  Docs: packages/workforce/README.md (the client's `setSessionFields`), packages/harness-manager/README.md (`CODE_WITH_FIELD`, `CodeWith`, `scriptedHarness`'s `reportsAs`)
+
+- 838aafb: An edited standard worker now gets what its file grants (FIX-3007). Editing a standard worker (its model, say) makes the user's own copy of it. That copy kept the file's `capabilities:` and `tools:` as they were at the edit, so a capability or tool added to the `WORKER.md` later never reached it. Now the copy uses the file's current `capabilities:` and `tools:` on every turn, like its core instructions. It gets a grant the file adds, and it loses a grant the file drops. This includes copies saved before this change. The roster shows the same grants a turn uses.
+
+  - **Breaking for a direct call:** an edit to a standard worker that changes `capabilities` or `tools` in `settings` or `settingsPatch` is refused, and nothing is written. An edit that sends them back unchanged still works. To change what such a worker may call, fork it. A worker you hired still takes these edits, and so does a worker of your own that shares an id with a later standard worker.
+  - **Breaking: a hire from a conversation waits for the user's approval.** The `hire` tool (the `hireWorkers` capability) now asks the user before it writes, the way `fire` already did. The approval names the worker's id, flow and tools. A server without durable execution can't ask, so it refuses the hire. A turn the user's message started was not enough, because a page or file the worker read in that turn could ask for a hire.
+  - **An older copy no longer shows the file's text as the user's additional instructions.** Older copies stored the file's whole instructions. Once the file changed, that stored text was shown as additional instructions, and a turn read it after the core instructions a second time. Now stored text counts as the file's own when its first paragraph is the file's first paragraph and it is at least half the file's length. In that case the copy has no additions and the turn reads the core instructions once. A later save doesn't write it back.
+  - A fork under a new id is unchanged: it keeps what it copied.
+
+  Docs: apps/docs/docs/catalog/workforce/index.md (where editing a standard worker makes your own copy: say its capabilities and tools come from the file, like its core instructions, and that an edit can't change them; and where hiring from a conversation is described: say the user approves each hire, as they do each fire)
+
+- e799484: A task filed without a title is now called by a short one (FIX-3020), so lists, headers and notices no longer show a task's whole brief.
+
+  - **New: `taskTitle(task)`** from `@flow-state-dev/orchestration/tasks`: the title the filer chose, else the goal's derived title, else the goal. Every place the framework names a task uses it: inbox and task views, notices, waits, the task tools, Workforce's board lines, plan list and board components, and Shift Manager's task list. It applies when a task is read, so tasks stored before this change get a short title too. Nothing stored is rewritten.
+  - **New: `derivedTitle(goal)` and `DERIVED_TITLE_MAX_LENGTH`.** The rule: the goal's first line, cut at its first sentence of at least three words (so "e.g." or "Dr." don't end it), then past 80 characters at the last space, with an ellipsis. `undefined` for a goal with no text.
+  - `title` still holds only what the filer chose. Workforce's routed tasks name themselves from the user's message by the same rule.
+
+  Docs: apps/docs task-board page, where it says a task's title falls back to its goal; the rule is `taskTitle`.
+
+- e8c6a5c: _Code with_: a user picks the coder and model for their conversation's coding work, and every coding task filed from it runs on that pick (FIX-2879).
+
+  - **`codeWith`, the harness kit's session field.** The harness kit fills workforce's `sessionFields` slot with `codeWith: { harness, model?, plan? }`, written by each of the user's turns (`written: "turn"`): send it as `client.send(sessionId, text, { fields: { codeWith: { harness: "codex", model: "gpt-6-luna" } } })`, or write it with `setSessionFields`. It stays on the conversation, so a reload, and a turn no user started, read it. The kit exports `CODE_WITH_FIELD`, `codeWithSchema` and the `CodeWith` type from `@flow-state-dev/harness-manager/kit`. `plan` is stored but not read yet.
+  - **Checked where it is written.** A harness the app didn't fill, a model its harness doesn't list (a variant's params included), or a `plan` that isn't a boolean refuses the whole request: neither the pick nor the message is stored. A harness's own `defaultModel` is taken without asking its list.
+  - **The run settings a coding task carries** now come from the pick. Filed from the user's conversation, a task carries its `codeWith`; filed from a task's or a delegate's session, it carries the current `codeWith` of the conversation that session's work traces to, not a copy taken when the session opened. With no pick, the server's default applies as before. A filing whose conversation can no longer be found (deleted, or made again under its id) is refused with `no_root`, and nothing is filed. Inside a coding run, a task still carries that run's settings. Below one (a task a coding run filed, directly or through tasks and plan steps that code nothing), it carries that run's settings too, `plan` included, whatever the conversation's pick: the run writes them on its session in the session field `codingRun`, which no request can set, and each task filed below it carries them. A filing below a run whose conversation can no longer be found is still refused with `no_root`. A filing from a workstream lead's or project coordinator's session still takes the default.
+  - **The harnesses flow's `models` view** answers one harness's model list and its own default model, for a picker: `client.view(harnessModelsViewRef(), { harness })` from `@flow-state-dev/harness-manager/browser`, `refresh: true` to read the list again. A harness whose list failed offers only its default. A harness the app didn't fill is refused.
+  - **The coordinator's context names the pick.** Under the readiness rows, the conversation's pick replaces the default coder's line, by the harness's label: coding work runs there, and a coder the user names in words is picked in _Code with_.
+  - **An action's input is parsed asynchronously** (engine), so a schema with an async check refuses the input before the user's line is stored.
+  - **`ctx.requestRuntime.startedAtMs`** (core): when the running request started, the same on each attempt and resume.
+
+  Docs: harness-manager README and its docs page (_Choosing the harness_: a user's pick reaches the task through `codeWith`; _Which harnesses can run here_: the `models` view), the workforce overview's _Serving it to your users_ (`codeWith` as an example of a turn field)
+
+- fe4b4bd: A coding run's replies to review comments now go through one checked poster instead of `gh` in the run's shell (FIX-2831).
+
+  - **harness-manager:** `harnessManager({ replies })` (and the harness kit's `replies` config) takes a poster. Set, a run's brief names its reply folder, `<checkout>/.fsdev/replies/<attempt>-<run>/`, and the run writes one `.md` file per reply: the link to the comment on the first line, the reply after it. When the turn ends, after its push or landing, the manager reads the drafts and hands them to the poster, with the task's pull requests: the one GitHub reports open from the run's branch on the remote pinned before the run started, and any a landing opened or pushed to, on github.com (never one taken from the run's own command output); each ends as a line in the run's session, its reply's link or why it wasn't posted. A draft that is a link, resolves outside the checkout's `.fsdev/`, or is longer than 32 KB is refused unread. A turn that only answers on a merged or closed pull request posts nothing. New type exports: `ReviewReplyPoster`, `ReplyDraft`. A prompt builder's run context has `replyFolder` when a poster is set.
+  - **workforce:** `operatorGitHub(…)` now also returns `reviewReplies`, the poster to hand the manager (types `OperatorGitHub`, `ReviewReplies` and its draft, pull-request, task and outcome shapes). It posts only in the operator's session, only on the task's own pull request or one the operator linked, only to a comment it reads from that pull request on GitHub, only when the author is a trusted reviewer (a listed bot, or a listed user who can push) or the operator linked the comment, with the body as a JSON field. An inline review comment gets GitHub's reply to that comment; a conversation comment or review summary gets a comment on the same pull request linking it. "The operator linked it" means a GitHub link in the message the user typed to start the filing turn (stamped on the task, `operatorLinks`, which a caller's metadata can't set), or in a steer that user sent the task. A pull request the operator linked is the only way a reply reaches a repository other than the task's own: it can then post on any repository the operator's token can write to. A link to an inline review comment that is itself a reply is answered on the top-level comment it replies to, the only one GitHub takes a reply to.
+
+  Docs: apps/docs/docs/build/webhooks/github-reviews.md (a section on the coder's replies and what is refused), reference/workforce.md (`reviewReplies` beside `operatorGitHub`), reference/harness-runs.md (the reply folder beside the ask marker).
+
+- 8111572: The error history shows a reopened report's earlier days as that earlier report (FIX-2838). When a failure comes back after its issue closed, the Error Reporter starts a new report under the same id. A day of the earlier report now reads as its own record, under its own path, with its own title, status, count and issue, instead of the new report's. History written before this release is told apart by its status entries.
+- ce105b1: `fsdev gen` now registers `.mts` code files in a workforce folder (worker flows, blocks and resource modules, wherever it registers `.ts` and `.tsx`), and a `.cts` code file stops the app starting, named (FIX-2914). Both used to start the app while being left out of `workforce.gen.ts`, with nothing said. The generated file imports a `.mts` module as `.mjs`, the specifier TypeScript and bundlers resolve back to the source. A `.cts` module is refused rather than registered because the generated file default-imports every module, and a CommonJS `export default` arrives there wrapped as `{ default }`. Rename it to `.ts` or `.mts`.
+
+  Docs: apps/docs/docs/reference/workforce-folder.md ("The kit accepts `.mts` and `.cts` in the same places. `fsdev gen` registers only `.ts` and `.tsx` …" becomes: `.mts` is registered like `.ts`; a `.cts` code file is refused at start-up) and apps/docs/docs/catalog/workforce/the-workforce-folder.md ("`fsdev gen` registers every `.ts` and `.tsx` file …" adds `.mts`).
+
+- a29aa99: A lost schedule index heals itself, and GitHub polling says why it stops (FIX-2920).
+
+  - **Kits get a start-up hook.** A kit's `install` may return `onStarted(host)`. It runs once per process, once the app serves (its router is built, or a job-queue worker starts processing), and never on `getRuntime()` alone. `host.userCells()` lists every user cell in the store and `host.readUserResources(cell, prefix)` reads one.
+  - **`ScheduleIndex.ensure(entry)` is required.** It inserts an entry only when the index holds none for its cell and key, so a row still there keeps its due fire. The SQLite, Postgres and Vercel indexes implement it, and the conformance suite checks it. A custom `ScheduleIndex` must add it. `reassertSchedules` puts every enabled schedule of one cell back into an index through it.
+  - **The workforce kit heals its indexes.** Once the app serves, every user's enabled clock routines and poll schedules go back into `routines.index` and `routines.poll.index`. A deleted or reset index file no longer leaves routines that never fire.
+  - **GitHub polling says why it stops.** `readOperatorGitHubToken` is `operatorGitHubToken` plus where the token came from (`GITHUB_TOKEN`, which wins, or `gh auth token`) and why `gh` gave none. `checkGitHubToken` makes one `GET /user` call and returns the login, or why GitHub refused. A failing poll logs its reason once, and logs again when it works.
+  - **The local cron logs a lease renewal that throws**, instead of idling without a word.
+
+  Docs: apps/docs/docs/reference/schedules.md (`ensure` on the `ScheduleIndex` contract, and `reassertSchedules`), packages/scheduled/README.md (the new export), apps/docs/docs/build/webhooks/github-reviews.md (`readOperatorGitHubToken` and `checkGitHubToken` beside `operatorGitHubToken`), apps/docs/docs/concepts/kits-and-slots.md (the `onStarted` hook)
+
+- d12e899: A pull request merged or closed after its coding task ended now reads that way in the run session's record. The session already follows each pull request it records, through the same subscription (the routines' poll, or the webhook) that brings it reviews and CI; when that follow delivers the pull request's close, the coding flow reads it once from GitHub and writes its state, and its title when the record has none, back to the record. If GitHub can't be asked, the state the close named is written instead, so the record never stays `open` after its close was heard. Before, the record was written only by the run and by its task's wait, so a pull request merged after its task ended kept reading `open`, and one recorded from a bare link had no title (FIX-2990).
+
+  In `@flow-state-dev/workforce`, a task that fails or is cancelled no longer ends its session's pull-request follows: each is narrowed to hear only its pull request's close, and names no task. A close delivered to a task session whose tasks all failed or were cancelled lands without running a turn; a completed task's close runs one as before. A follow that commits after its task already failed is narrowed the same way and still gets its poll. `messageReceivedEntry` takes `onClosed: { resources?, run(ctx, closes) }`, called with a close no task wait or stop took, where `closes` carries the close's `outcome` when the provider named one; a throw is logged and the message lands as before.
+
+  Only a pull request on `github.com`, or on the host set as `GH_HOST`, is asked about; one on any other host, an IP address or `localhost` is never asked, and takes only the state its close named. The same rule holds for a task's wait on its pull requests: one on any other host reads as unreadable, and the task holds, rather than handing that host the operator's `gh` credentials.
+
+  In `@flow-state-dev/core`, `SubscriptionEvent` gains an optional `outcome`: with `closes`, how the closed subject ended, in the provider's word. GitHub's normalizer sets `merged` or `closed` on a pull request's close.
+
+- 08600d4: With `operatorGitHub({ agentToken })`, `reviewReplies` now posts each reply with the agents' token, so the reply comes from the agents' account and the pull-request follow drops its echo as the subscriber's own action (FIX-3006). Before this, replies posted as the operator, were heard back as the operator's comments, and could start another run. Every check before a post (reading the pull request's comments, asking whether a reviewer can push) still uses the operator's token. Without `agentToken`, replies post as the operator, as before.
+
+  Docs: packages/workforce/README.md and apps/docs/docs/build/webhooks/github-reviews.md (whose account a review reply comes from when the agents have their own) · apps/docs/docs/catalog/starters/teammates.md (the agents' account posts the replies too)
+
+- d714b9f: A coding task's review of work already on a pull request now ends when that pull request merges or closes (FIX-3008).
+
+  - **Merged:** the review settles as accepted and the task completes. Nothing more is pushed or opened.
+  - **Closed without merging:** the review is asked again without that pull request, offering every way to land the work.
+  - **A follow-up task hears its session's pull requests.** Each run follows the session's open pull requests again for its own task, so a follow-up hears their reviews, CI and merge. A pull request whose close the session already heard isn't followed again.
+  - **`suspendForUser({ closedBy })`.** A stop can name events that end it unanswered (`{ event, key }`). The task's hold carries them (`source.closedBy`), and a followed pull request's close (`closes` on the message) ends a stop that names the same; the call then returns `{ cancelled: true }` with the task still running.
+  - **`PULL_REQUEST_EVENT` moved to `@flow-state-dev/core/harness`.** It is no longer exported from `@flow-state-dev/harness-manager` or its `./browser` entry; import it from `@flow-state-dev/core/harness`.
+
+  Docs: packages/harness-manager/README.md (the review's pull-request behaviour), packages/core/README.md (`PULL_REQUEST_EVENT` on `./harness`, and `suspendForUser`'s `closedBy`).
+
+- 69db224: CI reaches a coding run (FIX-2980). A run's pull-request follow (`githubTrustedReviewers().follow`) now hears a failed check on that pull request whoever ran it (GitHub Actions, Vercel, any app), without listing the app as a trusted reviewer. A check that passed, was skipped, neutral or cancelled isn't delivered. Comments and reviews still need a listed sender: `github-actions[bot]` is never a trusted reviewer and never needs listing.
+
+  A GitHub `check` event now carries only what GitHub sets: title `Check <name>: <conclusion>`, text lines `status: completed`, `conclusion: <conclusion>` and `head: <sha>`, and the check run's link. The name is the workflow's job name, so it is kept only when it matches `[A-Za-z0-9 ._()/:-]{1,64}`; any other is left out and the check reads as `a CI check`. The link is kept only when it is a run page on the event's own repository (`https://github.com/<owner>/<repo>/runs/<id>`, or `/actions/runs/<id>`, optionally `/job/<id>`); any other is empty. The run's `output` (title, summary, text, annotations) is no longer in the event's text, for any subscriber, because the workflow writes it.
+
+  A pull request hears check runs only from its own branch on its own repository, so a fork's pull request at the same commit can't report on it. On a poll, a pull request whose head is on a fork (or a deleted one) hears no check runs; a run at the head commit is kept only when its check suite lists the pull request headed on this repository, and a GitHub Actions run only when the workflow run behind its suite is headed on this repository too (when that can't be read, the run is dropped: out of requests, `429` or a `5xx` holds the poll's mark so the next poll asks again; a token that can't read Actions moves on and logs a warning once per subscription). A poll that finds a finished run reads the head commit's check suites, and its workflow runs when one is an Actions run; a quiet poll reads neither. On a webhook, a check run is on a pull request only when its `pull_requests` entry is headed on this repository at its suite's branch, and its suite's `head_repository`, when sent, is this repository; otherwise it is the repository's alone.
+
+  Docs: apps/docs/docs/build/webhooks/github-reviews.md (drop "To hear GitHub Actions, list `github-actions[bot]`"; say a failed check reaches the run whoever ran it, as name, outcome, commit and link, and a passing one doesn't)
+
+- 99ab64d: Old stored shapes of tasks and coordinator requests are no longer read (FIX-3099): a task stored without its project stamp is filed and handed no project rather than its conversation's, a filed cascade owed with no ending time cancels every open piece of its task rather than guessing that time from its due time, and a coordinator request held in flight without its conversation's recent lines is refused.
+- Updated dependencies [ffaee03]
+- Updated dependencies [837c908]
+- Updated dependencies [8bc3845]
+- Updated dependencies [bc19c3d]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [c30a1d9]
+- Updated dependencies [d9bf42c]
+- Updated dependencies [59e8192]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [1bf85a9]
+- Updated dependencies [e799484]
+- Updated dependencies [2a694b8]
+- Updated dependencies [28e37c7]
+- Updated dependencies [990ebc5]
+- Updated dependencies [8bbf0d1]
+- Updated dependencies [302364e]
+- Updated dependencies [687faa6]
+- Updated dependencies [bad8114]
+- Updated dependencies [a31b3ec]
+- Updated dependencies [6f2338e]
+- Updated dependencies [a79076d]
+- Updated dependencies [0514f84]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [73aa85a]
+- Updated dependencies [8ddda9c]
+- Updated dependencies [f442cb5]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [9937129]
+- Updated dependencies [3a21218]
+- Updated dependencies [df943f1]
+- Updated dependencies [c9e90c3]
+- Updated dependencies [a79076d]
+- Updated dependencies [73b98c3]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [a526595]
+- Updated dependencies [dc01275]
+- Updated dependencies [df074bb]
+- Updated dependencies [c67075e]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [572d549]
+- Updated dependencies [5c9acb4]
+- Updated dependencies [8828dd9]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [20c2c80]
+- Updated dependencies [fad1db5]
+- Updated dependencies [0103b70]
+- Updated dependencies [d75ab56]
+- Updated dependencies [07a0422]
+- Updated dependencies [a763ebb]
+- Updated dependencies [896bb14]
+- Updated dependencies [61dc2da]
+- Updated dependencies [ee2d624]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [409cd9f]
+- Updated dependencies [4d46510]
+- Updated dependencies [2f1597b]
+- Updated dependencies [bb38c77]
+- Updated dependencies [933b24c]
+- Updated dependencies [99ab64d]
+- Updated dependencies [498c0bb]
+- Updated dependencies [f3caacb]
+- Updated dependencies [591c4b2]
+- Updated dependencies [ad800d9]
+- Updated dependencies [a29aa99]
+- Updated dependencies [9365f1e]
+- Updated dependencies [136e348]
+- Updated dependencies [c8a703f]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [a29ccea]
+- Updated dependencies [2df01e0]
+- Updated dependencies [74392c1]
+- Updated dependencies [3da55a3]
+- Updated dependencies [f876503]
+- Updated dependencies [e84541a]
+- Updated dependencies [d714b9f]
+- Updated dependencies [538a19f]
+- Updated dependencies [cd1678c]
+- Updated dependencies [e4575bc]
+- Updated dependencies [dbab225]
+- Updated dependencies [736a2d2]
+- Updated dependencies [7b0cc61]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [7a70d2e]
+- Updated dependencies [7a6b090]
+- Updated dependencies [45650b1]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+- Updated dependencies [c6f5a95]
+- Updated dependencies [e6236d8]
+- Updated dependencies [923f1f6]
+- Updated dependencies [bf6962d]
+- Updated dependencies [4380b06]
+- Updated dependencies [9930b5e]
+- Updated dependencies [a8c9519]
+- Updated dependencies [83a3f9d]
+- Updated dependencies [096f58d]
+- Updated dependencies [e2837fe]
+  - @flow-state-dev/core@0.7.0
+  - @flow-state-dev/orchestration@0.8.0
+  - @flow-state-dev/engine@0.7.0
+  - @flow-state-dev/workspace@0.6.0
+  - @flow-state-dev/tools@0.4.0
+  - @flow-state-dev/client@0.7.0
+  - @flow-state-dev/react@0.7.0
+  - @flow-state-dev/scheduled@0.5.0
+
 ## 1.0.0
 
 ### Minor Changes

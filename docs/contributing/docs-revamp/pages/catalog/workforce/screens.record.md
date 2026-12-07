@@ -36,6 +36,8 @@ Written by `docs-writer` (sonnet), 819 words. Scenario: none: the page carries n
 
 - Re-run after the 2026-11-24 release docs pass, which added this release's changes to the page: `node scripts/check-docs-page.mjs` ok (1129 words), brand lint 0 findings, and each new or changed TypeScript example type-checked in a scratch folder, with a planted error caught.
 
+- After the release docs pass for 2026-12-07, page sha256 248b9cfd5667: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 446dd9916a70, and the 10 Reference row(s) pass 6 moved.
@@ -46,6 +48,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 446
 - Re-run after the review edit: the review edit checked against the code, true. `taskListViewRef` comes from `@flow-state-dev/orchestration/inbox` (`packages/orchestration/package.json:44`), and Workforce's exports do not include it (`packages/workforce/package.json:26-59`), so an app installs orchestration itself.
 
 - Re-run after the 2026-11-24 release docs pass: the writer checked each new claim and name against the package entries and source it describes. This was the writer's check, not a separate code-reader pass.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 248b9cfd5667): every line the pass added or changed was checked against packages/ by a read-only code reader, about 10 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

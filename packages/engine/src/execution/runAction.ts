@@ -77,12 +77,6 @@ import { executeBlock } from "./executeBlock";
 import { runObserver } from "./run-observer";
 import { recordOutput, settledRecordFields, type RecordedOutput, type RequestSettlement } from "./request-action-result";
 import { getResponseItems, getResponseItemCount } from "./internal/response";
-import {
-  applyNormalizedErrorSeam,
-  emitActionLifecycleSeam,
-  NOOP_INTERNAL_EXECUTION_SEAMS,
-  type InternalExecutionSeams
-} from "./internal/seams";
 import { applyRetentionPolicy, resolveRetentionPolicy } from "./retention";
 import type {
   ExecutionResult,
@@ -118,13 +112,6 @@ import { isUserSuspension } from "@flow-state-dev/core/types";
 import { clearParkOwed, parkOwedKey } from "../durability/park-owed";
 import { withChangeBus } from "../bus/publish-writes";
 import { errorText } from "@flow-state-dev/core/helpers";
-
-type RunActionInternalOptions<
-  TFlow extends FlowInstance = FlowInstance,
-  TActionName extends keyof TFlow["actions"] & string = keyof TFlow["actions"] & string
-> = RunActionOptions<TFlow, TActionName> & {
-  internalSeams?: InternalExecutionSeams;
-};
 
 const RUNTIME_PROVENANCE: ItemProvenance = {
   blockName: "runtime",
@@ -846,14 +833,13 @@ async function runLifecyclePoint(
   fills: readonly BlockDefinition<any, any>[] | undefined,
   input: unknown,
   ctx: ExecutionContext,
-  options: { internalSeams: InternalExecutionSeams; logger?: RuntimeLogger }
+  options: { logger?: RuntimeLogger }
 ): Promise<void> {
   if (fills === undefined || fills.length === 0) return;
   await runObserver(fills, input, ctx, {
     point: declaration.hook.name,
     declaration,
     placement: { kind: "beside-action" },
-    internalSeams: options.internalSeams,
     logger: options.logger
   });
 }
@@ -970,7 +956,7 @@ async function emitAbortedMessage(
 
 // BP-031.
 /**
- * Public action execution API using default internal seams.
+ * Public action execution API.
  *
  * A caller's `metadata` never carries a delivery origin: the key is dropped
  * here. The one origin this entry keeps is the one the host itself recorded
@@ -1022,14 +1008,11 @@ export async function runFrameworkAction<
 >(
   options: RunActionOptions<TFlow, TActionName>
 ): Promise<ExecutionResult> {
-  return runActionInternal({
-    ...options,
-    internalSeams: NOOP_INTERNAL_EXECUTION_SEAMS
-  });
+  return runActionInternal(options);
 }
 
 /**
- * Internal action execution entrypoint with injectable seams for instrumentation/testing.
+ * Internal action execution entrypoint.
  *
  * Counts the run as a live attempt of its request id for its whole duration
  * (see `request-attempts.ts`), so a run that overlaps another of the same
@@ -1039,8 +1022,16 @@ export async function runActionInternal<
   TFlow extends FlowInstance = FlowInstance,
   TActionName extends keyof TFlow["actions"] & string = keyof TFlow["actions"] & string
 >(
-  received: RunActionInternalOptions<TFlow, TActionName>
+  received: RunActionOptions<TFlow, TActionName>
 ): Promise<ExecutionResult> {
+  // BP-034: refused by name, as `executeBlock` refuses it, so a caller written
+  // for the removed seams fails instead of running with them silently dropped.
+  if (Object.hasOwn(received, "internalSeams")) { // retired-name-refusal: the name it refuses
+    throw new Error(
+      `runAction options set "internalSeams", which was removed. ` + // retired-name-refusal: the name it refuses
+        `Read a run from its block_trace items, or fill a hook point a block declares.`
+    );
+  }
   // A caller may hand a raw registry (FIX-2426): its request and session
   // writes publish on the bus all the same, so a view elsewhere hears them.
   const options = { ...received, stores: withChangeBus(received.stores) };
@@ -1094,7 +1085,7 @@ export async function runActionInternal<
  * sweep, which looks at what each waited-on request came to.
  */
 async function resumeWaitingParent(
-  options: Pick<RunActionInternalOptions, "stores" | "runtimeConfig" | "resumeContext">,
+  options: Pick<RunActionOptions, "stores" | "runtimeConfig" | "resumeContext">,
   requestId: string,
   logger: RuntimeLogger
 ): Promise<void> {
@@ -1116,7 +1107,7 @@ async function resumeWaitingParent(
  * record left unstamped stays registered for the stale-request sweep.
  */
 async function finalizeAfterLastAttempt(
-  options: Pick<RunActionInternalOptions, "stores" | "runtimeConfig" | "resumeContext">,
+  options: Pick<RunActionOptions, "stores" | "runtimeConfig" | "resumeContext">,
   requestId: string,
   incarnation: string | undefined
 ): Promise<void> {
@@ -1139,7 +1130,7 @@ async function runActionAttempt<
   TFlow extends FlowInstance = FlowInstance,
   TActionName extends keyof TFlow["actions"] & string = keyof TFlow["actions"] & string
 >(
-  options: RunActionInternalOptions<TFlow, TActionName>,
+  options: RunActionOptions<TFlow, TActionName>,
   attempt: RequestAttempt
 ): Promise<ExecutionResult> {
   const startedAt = Date.now();
@@ -1169,7 +1160,6 @@ async function runActionAttempt<
 
   // Always set by `runActionInternal`.
   const requestId = options.requestId as string;
-  const internalSeams = options.internalSeams ?? NOOP_INTERNAL_EXECUTION_SEAMS;
   const response = options.responseEmitter ?? createResponseEmitter({
     requestId,
     startSequenceNumber: options.startSequenceNumber,
@@ -2402,7 +2392,7 @@ async function runActionAttempt<
   // mutates the returned object cannot change the recorded answer.
   let actionAnswer: { output: unknown; recorded: RecordedOutput } | undefined;
   // A failure a request-end hook handed back, once the record was patched to it (FIX-2077).
-  let endError: ReturnType<typeof applyNormalizedErrorSeam> | undefined;
+  let endError: FlowError | undefined;
 
   try {
     failedAtStart = true;
@@ -2415,12 +2405,10 @@ async function runActionAttempt<
     const sessionEndHook = options.flow.session?.[SESSION_REQUEST_END_HOOK]?.(ctx);
     if (sessionEndHook !== undefined) onRequestEnded(ctx, sessionEndHook, { writesOutliveAbort: true });
 
-    await emitActionLifecycleSeam(internalSeams, "started", metadata);
-
     await runLifecyclePoint(REQUEST_STARTED, options.flow.lifecycleFills?.requestStarted, {
       requestId,
       actionName: options.actionName
-    }, ctx, { internalSeams, logger });
+    }, ctx, { logger });
     failedAtStart = false;
 
     // Re-throw deferred parse error now that we have ctx for error handling.
@@ -2439,7 +2427,6 @@ async function runActionAttempt<
         input: parsedInput,
         ctx,
         retry: options.retry,
-        internalSeams,
         metadata: {
           scope: "request"
         },
@@ -2891,8 +2878,6 @@ async function runActionAttempt<
     }
 
     if (terminalStatus === "completed") {
-      await emitActionLifecycleSeam(internalSeams, "completed", metadata);
-
       // Retention eviction: remove old request records if session exceeds limits
       if (resolvedRetention !== undefined) {
         try {
@@ -2926,8 +2911,7 @@ async function runActionAttempt<
       actionName: options.actionName,
       status: terminalStatus,
       output: result.output
-    }, ctx, { internalSeams, logger });
-    await emitActionLifecycleSeam(internalSeams, "finished", metadata);
+    }, ctx, { logger });
 
     // `.sideChain()` work queued by a `requestFinished` fill is still this run
     // writing under the id; wait for it, and for any item or event writes it
@@ -2958,11 +2942,7 @@ async function runActionAttempt<
       { requestId, logger, keepOwed: holdsTerminalStatus }
     );
     if (endFailure !== undefined) {
-      const normalized = applyNormalizedErrorSeam(
-        internalSeams,
-        normalizeError(endFailure, { scope: "request", blockName: action.block.name }),
-        metadata
-      );
+      const normalized = normalizeError(endFailure, { scope: "request", blockName: action.block.name });
       terminalRecordIncarnation = await settleRequestRecord(
         options.stores,
         requestId,
@@ -3078,14 +3058,10 @@ async function runActionAttempt<
     // failure immediately rather than after the side-chain work settles.
     const normalizedError = signalAborted
       ? undefined
-      : applyNormalizedErrorSeam(
-          internalSeams,
-          normalizeError(error, {
-            scope: "request",
-            blockName: action.block.name
-          }),
-          metadata
-        );
+      : normalizeError(error, {
+          scope: "request",
+          blockName: action.block.name
+        });
 
     // Everything from here to the heartbeat clear runs with the heartbeat
     // still live. The `finally` is what makes that safe: the timer has to
@@ -3197,8 +3173,7 @@ async function runActionAttempt<
           requestId,
           actionName: options.actionName,
           status: "aborted"
-        }, ctx, { internalSeams, logger });
-        await emitActionLifecycleSeam(internalSeams, "finished", metadata);
+        }, ctx, { logger });
 
         logRuntimeEvent(logger, "info", "[flow-state] action execution aborted", {
           ...createExecutionLogContext(metadata),
@@ -3235,8 +3210,7 @@ async function runActionAttempt<
           requestId,
           actionName: options.actionName,
           status: "interrupted"
-        }, ctx, { internalSeams, logger });
-        await emitActionLifecycleSeam(internalSeams, "finished", metadata);
+        }, ctx, { logger });
 
         logRuntimeEvent(logger, "info", "[flow-state] action execution interrupted (client disconnect)", {
           ...createExecutionLogContext(metadata),
@@ -3276,16 +3250,14 @@ async function runActionAttempt<
         requestId,
         actionName: options.actionName,
         error: normalized
-      }, ctx, { internalSeams, logger });
-      await emitActionLifecycleSeam(internalSeams, "errored", metadata);
+      }, ctx, { logger });
 
       await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
         requestId,
         actionName: options.actionName,
         status: "failed",
         error: normalized
-      }, ctx, { internalSeams, logger });
-      await emitActionLifecycleSeam(internalSeams, "finished", metadata);
+      }, ctx, { logger });
 
       logRuntimeEvent(logger, "error", "[flow-state] action execution failed", {
         ...createExecutionLogContext(metadata),
@@ -3379,14 +3351,10 @@ async function runActionAttempt<
       // match: it was already delivered before the drain, the failure really
       // happened, and withdrawing information a caller has already seen is
       // worse than reporting both. What has to agree is the classification.
-      error: signalAborted || wasIntentionalAbort ? undefined : applyNormalizedErrorSeam(
-        internalSeams,
-        normalizeError(error, {
-          scope: "request",
-          blockName: action.block.name
-        }),
-        metadata
-      )
+      error: signalAborted || wasIntentionalAbort ? undefined : normalizeError(error, {
+        scope: "request",
+        blockName: action.block.name
+      })
     };
   }
 }

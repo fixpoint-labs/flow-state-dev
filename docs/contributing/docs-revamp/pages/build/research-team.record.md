@@ -38,6 +38,8 @@ Written by `docs-writer` (sonnet), 885 words. Scenario: Acme, Globex and Initech
 
 Cutover, 2026-11-24, after the move to `apps/docs/docs/build/research-team.md`: "no hand-off code" reads "no code to pass them along" (a word the published-docs vocabulary sweep retires, replaced at the move). `node scripts/check-docs-page.mjs` on the page: ok. The site build, broken links included: passes.
 
+- After the release docs pass for 2026-12-07, page sha256 39b34221ab0c: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 e5f5f09298a0, and the 8 Reference row(s) pass 6 moved.
@@ -47,6 +49,8 @@ No untrue claim found.
 - Re-run after the review edit: an action entry is a block or `{ block, ... }` (packages/core/src/types/flow.ts:749, `TActions[K] | TActions[K]["block"]`).
 
 Cutover, 2026-11-24: "no hand-off code" reads "no code to pass them along" (a word the published-docs vocabulary sweep retires, replaced at the move). No claim is added; the edit changes wording or a link target only. Checked by the cutover pass against this record's earlier entries, not by a fresh `code-reader` run.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 39b34221ab0c): every line the pass added or changed was checked against packages/ by a read-only code reader, about 6 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

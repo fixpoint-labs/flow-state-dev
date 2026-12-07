@@ -1,7 +1,7 @@
 ---
 title: Resources and collections
 type: reference
-description: "Every option, method, route and refusal for resources and collections: definition fields, identity and storage, operations, search, edges, reactions, and what the model and the browser can reach."
+description: "Every option, method, route and refusal for resources and collections: definition fields, identity and storage, operations, reaching other sessions, search, edges, reactions, and what the model and the browser can reach."
 ---
 
 # Resources and collections
@@ -19,6 +19,7 @@ The examples use a support desk: `refundPolicy` is an org-wide document and `tic
 | What is a resource's full storage key? | Its `path` within its scope. A single resource's path is its `ref`, or the name it is first declared under when it sets none. A collection entry's path is the pattern with the key filled in, such as `ticketNotes/n-1`. The `uri` puts the scope in front: `session/ticketNotes/n-1`. See [Identity](#identity-path-scope-and-uri). |
 | Which resources load for a request? | The resources the flow declares itself, and the resources declared by the blocks of the action that runs. An undeclared resource is never loaded, so no block can read it. See [When a resource loads](#when-a-resource-loads). |
 | What can the browser read without `expose`? | A resource with no `client` config: nothing. A single resource with a `client` config and no projection: its content when `client.content.read` is set, and none of its state. A collection with `client.state.read: true` and no projection: each entry's full state, minus `secret` fields. See [Browser access](#browser-access). |
+| Can a block read another session's resources? | Yes, for sessions of the user it runs as: `ctx.resources.at({ session }).<name>` reads and writes one session, and `ctx.resources.acrossSessions().<name>.list()` reads one collection over all of them. See [Reaching another session](#reaching-another-session). |
 | Can the model read or write a resource by default? | The content tools cannot: `llmReadable` and `llmWritable` default to off. `resourceTools()` create, update and delete are not gated by `llmWritable`. See [Model access](#model-access). |
 
 ## Defining a resource
@@ -78,6 +79,7 @@ export const draftReply = generator({
 | `secret` | state field names | Fields that never leave the server. See [Secret fields](#secret-fields). |
 | `flowIsolation` | boolean | User and org scope only. Default `false`. See [Scopes](#scopes-and-sharing). |
 | `sharedToLineage` | boolean | Session scope only. Default `false`. See [Scopes](#scopes-and-sharing). |
+| `wakeEntry` | string | Session scope only. The internal entry that runs a turn in this session when another session writes the resource. See [What the session written hears](#what-the-session-written-hears). |
 | `prefetchMode` | `"eager"` or `"lazy"` | Default `"eager"`. See [When a resource loads](#when-a-resource-loads). |
 | `client` | object | What the browser can reach. Omit it and the resource is invisible to clients. See [Browser access](#browser-access). |
 | `reactTo` | object | Run a block when the resource changes. `stateUpdated` and `contentUpdated` only. See [Reactions](#reactions). |
@@ -95,6 +97,7 @@ At most one of `content`, `contentFile`, `contentTemplate` and `contentTemplateR
 | `render` with `contentTemplate` or `contentTemplateRef` | `defineResource() rejects render with contentTemplate/contentTemplateRef …` |
 | `flowIsolation: true` at session scope | `defineResource() rejects flowIsolation:true on session-scoped resources …` |
 | `sharedToLineage: true` at user or org scope | `defineResource() rejects sharedToLineage:true on <scope>-scoped resources …` |
+| `wakeEntry` at user or org scope, or one that is not a non-empty string | `defineResource() takes wakeEntry only on a session-scoped resource, as the name of an internal entry …` |
 | `reactTo.created` or `reactTo.deleted` | `defineResource() does not support reactTo.<kind> …` |
 | More than one of `client.expose`, `client.exclude`, `client.data` | `… client config may set at most one of expose, exclude, or data. Got: …` |
 | A name in `expose`, `exclude` or `secret` that is not on `stateSchema` | `… names key(s) not on stateSchema: …. Valid keys: …` |
@@ -106,6 +109,10 @@ At most one of `content`, `contentFile`, `contentTemplate` and `contentTemplateR
 ## The resource handle
 
 A block that declares a resource reads it as `ctx.resources.<name>`, where `<name>` is the key in the block's `resources` map. Reading a name the block did not declare is a type error. `ctx.resources.get(name)` returns the handle for a declared name, and `ctx.resources.list()` returns the handle of every declared resource, in an array.
+
+The handle's state type comes from the `stateSchema` passed to the definition, so `ctx.resources.refundPolicy.state.version` is a `string` with no annotation. A resource declared conditionally, as in `resources: { ...(showPolicy ? { refundPolicy } : {}) }`, is optional when read by property. `ctx.resources.get("refundPolicy")` returns the typed handle, and throws when the resource is absent.
+
+`get`, `list`, `at` and `acrossSessions` are members of `ctx.resources` itself. A flow that declares a resource under the key `at` or `acrossSessions` is refused when it is defined.
 
 | Name | Takes | Returns |
 |---|---|---|
@@ -178,7 +185,16 @@ At user and org scope, a resource is shared by every flow the same user or org r
 | Flow-wide `isolateUserState` or `isolateOrgState` | The default for that flow's resources of that scope. A resource's own `flowIsolation` wins in either direction. |
 | `sharedToLineage: true` (session scope) | One resource for a conversation and every background session dispatched under it, nested to any depth. Session state is not shared. Writes are not queued or ordered. |
 
-Registering two flow kinds that declare the same shared `ref` with conflicting settings is refused.
+A name has one definition across the flows on a server. A server refuses to start when two of its flows disagree, and the error names both flows and the resource.
+
+| Two flows declare | Result |
+|---|---|
+| One session-scoped resource name, or collection pattern, with incompatible state schemas | Refused. A session-scoped resource cannot be isolated, so declare it once and share the definition, or give one a distinct `ref` or `pattern`. |
+| One shared user or org resource, by the same `ref` or collection `pattern`, with incompatible state schemas | Refused. Share the definition, give one a distinct `ref` or `pattern`, or set `flowIsolation: true` on one. |
+| One shared user or org resource with different `client` settings, owner rules, `runBy` or `canWrite` | Refused, with the reason `client-config-mismatch`. `client.data` and `canWrite` are compared by function identity, so share the definition, or set `flowIsolation: true` on one. |
+| One shared user or org resource with different `secret` fields | Refused, naming the fields each marks secret. |
+
+The error is a `CrossFlowSchemaConflictError`, covered on [Flows](./flows.md).
 
 ## Identity: path, scope and uri
 
@@ -238,7 +254,7 @@ export const addNote = handler({
 
 ### `defineResourceCollection` fields
 
-A collection takes the `defineResource` fields `scope`, `stateSchema`, `contentTemplate`, `contentTemplateRef`, `llmReadable`, `llmWritable`, `secret`, `writable`, `flowIsolation`, `sharedToLineage`, `prefetchMode`, `reactTo`, `edges`, `runBy` and `canWrite`, with these differences.
+A collection takes the `defineResource` fields `scope`, `stateSchema`, `contentTemplate`, `contentTemplateRef`, `llmReadable`, `llmWritable`, `secret`, `writable`, `flowIsolation`, `sharedToLineage`, `wakeEntry`, `prefetchMode`, `reactTo`, `edges`, `runBy` and `canWrite`, with these differences.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -261,7 +277,7 @@ A collection has no `content`, `contentFile`, `default` or `render`. `contentTem
 |---|---|
 | A pattern that is empty or malformed, has none of `*`, `**` and `[param]`, or has `**` anywhere but last | The pattern |
 | `scope` missing or not one of the three | `defineResourceCollection() requires an explicit scope …` |
-| `flowIsolation: true` at session scope, `sharedToLineage: true` at user or org scope | The same refusals as `defineResource` |
+| `flowIsolation: true` at session scope, `sharedToLineage: true` or `wakeEntry` at user or org scope | The same refusals as `defineResource` |
 | `maxInstances` under 1 | `maxInstances must be >= 1` |
 | `eviction` other than `"none"` with no `maxInstances` | `eviction requires maxInstances` |
 | `prefetchMode: "lazy"` with `eviction` other than `"none"` | `does not support prefetchMode: 'lazy' with eviction …` |
@@ -289,7 +305,7 @@ A collection has no `content`, `contentFile`, `default` or `render`. `contentTem
 
 ### Collection operations
 
-On `ctx.resources.<name>`. Every method is async, whatever `prefetchMode` is.
+On `ctx.resources.<name>`. Every method is async, whatever `prefetchMode` is. The handle is a `ResourceCollectionRef<State, Scope>`: its entries' state type comes from the `stateSchema`, and it carries the scope the definition names, as in `ResourceCollectionRef<{ author: string; pinned: boolean }, "session">`.
 
 | Method | If the key exists | If it is missing |
 |---|---|---|
@@ -351,6 +367,142 @@ The bash tool writes each file it saves into a collection it mounts as one entry
 | Eviction | No extra rule | Must be `"none"` |
 
 A key segment starting with `~` is reserved for these collections in every app. No other collection reaches such rows: a wider collection such as `[tenant]/**` lists without them, and a write to one through it is refused. If a flow declares a collection in the same scope whose pattern could reach an owner-keyed collection's keys, the app refuses to start.
+
+## Reaching another session
+
+`ctx.resources.at({ session })` returns another session's resources: the session-scoped collections and single resources the block declares, read and written in the session named. The definitions are the calling flow's own, whatever flow that session belongs to.
+
+`ticketSummary` is a session-scoped single resource with a `linkedTickets` counter, declared in `src/flows/support/resources/ticket-summary.ts`.
+
+```ts title="src/flows/support/blocks/link-ticket.ts"
+import { handler } from "@flow-state-dev/core";
+import { z } from "zod";
+import { ticketNotes } from "../resources/ticket-notes";
+import { ticketSummary } from "../resources/ticket-summary";
+
+export const linkTicket = handler({
+  name: "link-ticket",
+  inputSchema: z.object({ otherSession: z.string(), key: z.string(), author: z.string(), text: z.string() }),
+  outputSchema: z.object({ path: z.string(), linkedTickets: z.number() }),
+  resources: { notes: ticketNotes, summary: ticketSummary },
+  execute: async (input, ctx) => {
+    const other = ctx.resources.at({ session: input.otherSession });
+    const note = await other.notes.create(input.key, { author: input.author });
+    await note.writeContent(input.text);
+    await other.summary.incState({ linkedTickets: 1 });
+    const { linkedTickets } = await other.summary.readState();
+    return { path: note.path, linkedTickets };
+  },
+});
+```
+
+| Declared as | Through `at({ session })` |
+|---|---|
+| A session-scoped collection | The collection handle, with every [collection operation](#collection-operations). Reads, lists and writes act on the named session's entries. |
+| A session-scoped single resource | A `NamedSessionResourceRef<State>`. It has `path`, `scope`, `config` and `readState()`, which resolves the state, or the declared default when the session holds none. `patchState`, `setState`, `updateState`, `incState`, `pushState`, `getOrPatchState`, `readContent`, `readContentRaw` and `writeContent` take what the [resource handle](#the-resource-handle)'s take, and each returns a promise. There is no synchronous `state`. |
+| A user or org resource or collection | Not reachable. A collection is a type error, and a single resource fails at run time when named. |
+| A [projected collection](#projected-collections) | Not reachable. |
+
+`at(...).get(name)` hands out the same handle as the property, `at(...).list()` returns every handle, and the result has an `at` of its own. Naming the run's own session reaches its own resources, with a single resource as the same async handle.
+
+A write through `at` is versioned and checked as a write in the block's own session is, under the [state write rules](#state-write-rules). No lock spans sessions: a block writing an entry while that session's own turn writes it is two concurrent writers.
+
+The types are `NamedSessionRegistry`, `NamedSessionResources` and `NamedSessionResourceRef`, from `@flow-state-dev/core/types`.
+
+### Which sessions a block reaches
+
+The sessions of the run's owner: the same user, in the same organization and tenant, admitted as the HTTP routes would admit that caller. `at` itself never fails. Each read or write through it is checked.
+
+| The session named | Every read or write |
+|---|---|
+| The owner's, in a flow that admits the caller | Runs. |
+| Another user's, another organization's or another tenant's | Rejects with `SessionNotFoundError`, message `Session not found`. Nothing is written. |
+| One in a flow with its own sign-in resolver, when that resolver is not the one that identified the caller | The same rejection. |
+| An id no session has | The same rejection, so a block cannot tell a session it may not reach from one that does not exist. |
+| Any session but its own, from a turn a webhook delivery started or a run that turn started | Rejects with `UntrustedReachError`: `A turn a webhook delivery started reaches no session but its own.` |
+
+A run in a session the server opened for a user, such as a background session, reaches that user's other sessions. A scheduled run that names a user runs as that user, and reaches that user's sessions in flows that have no sign-in resolver of their own. How a run comes by its owner, and what marks a turn as started by a webhook, is on [Authentication](./authentication.md#the-principal-a-run-carries). Both errors are exported from `@flow-state-dev/engine`.
+
+### What the session written hears
+
+A write through `at` is announced to whatever is [subscribed](./client.md#subscribing) to the session it wrote, once per write, and not to the writer's session. A screen or a view watching that session reads again. The session's own `reactTo` bindings do not run inside the writer's turn.
+
+To start a turn there, name an internal entry in `wakeEntry` on the collection or single resource: add `wakeEntry: "notesChanged"` to `ticketNotes`, and declare `notesChanged` under the flow's `internal.actions`. Internal entries are on [Flows](./flows.md#entries-no-caller-names).
+
+| Case | Result |
+|---|---|
+| No `wakeEntry` | The write is announced and starts no turn. |
+| A create, update or delete from another session, with `wakeEntry` | One turn of that entry runs in the session written. |
+| A burst of writes | One turn, not one per write. The entry receives no list of changes: it reads the collection to see what changed. Writers identified by different sign-in resolvers each get a turn. |
+| A session's write to its own resources | Starts no turn. `reactTo` answers those. |
+| The session's flow declares no internal entry of that name | The write is refused with an error naming the entry and the flow, and nothing is written. |
+| The store fails to record that the turn is due | The write rejects with the store's error, and nothing is written. |
+| A host with no durable execution, or a store that cannot hold a turn that is due | The write lands and no turn starts. The memory, filesystem, SQLite and Postgres stores can all hold one; [Stores](./stores.md) has the table. |
+| Two session collections in one flow whose patterns overlap, naming different `wakeEntry`s | Refused when the flow is defined. Narrow a pattern or name the same entry. A single resource whose key falls under such a collection is held to the same rule. |
+
+## Looking across sessions
+
+`ctx.resources.acrossSessions().<name>.list(query?)` reads one session-scoped collection over every session of the run's owner. It reads collections only, and it writes nothing: to change an entry, pass its `session` to [`at`](#reaching-another-session).
+
+```ts title="src/flows/support/blocks/list-my-notes.ts"
+import { handler } from "@flow-state-dev/core";
+import { z } from "zod";
+import { ticketNotes } from "../resources/ticket-notes";
+
+export const listMyNotes = handler({
+  name: "list-my-notes",
+  inputSchema: z.object({ author: z.string(), after: z.string().optional() }),
+  outputSchema: z.object({
+    notes: z.array(z.object({ session: z.string(), key: z.string(), pinned: z.boolean() })),
+    next: z.string().optional(),
+  }),
+  resources: { notes: ticketNotes },
+  execute: async (input, ctx) => {
+    const page = await ctx.resources.acrossSessions().notes.list({
+      after: input.after,
+      where: { index: "byAuthor", value: input.author },
+    });
+    return {
+      notes: page.entries.map((entry) => ({
+        session: entry.session,
+        key: entry.key,
+        pinned: entry.value.pinned,
+      })),
+      next: page.next,
+    };
+  },
+});
+```
+
+`list` resolves `{ entries, next? }`. Entries come ordered by session, then by path.
+
+| Entry field | Holds |
+|---|---|
+| `session` | The session's id, as `at({ session })` takes it |
+| `key` | The entry's storage path in that session, such as `ticketNotes/n-1` |
+| `value` | The entry's state |
+
+| Paging | Detail |
+|---|---|
+| Page size | Up to 50 entries. |
+| Next page | Pass the page's `next` as `after`, with the `where` the page was read under. |
+| The end | Only a page with no `next`. A page can be short, or empty, while `next` is set. |
+| An `after` the read did not hand back | Rejects with `AcrossSessionsCursorError`, exported from `@flow-state-dev/engine`. A [view](./views.md#reading-other-sessions-from-a-view) call answers it `400 invalid_cursor`. Start the listing again without `after`. |
+
+| `where` | Reads |
+|---|---|
+| Omitted | Every entry of the collection. |
+| `{ key }` | The entry at that storage path, one per session that has it. |
+| `{ index, value }` | The entries whose [declared index](#indexes) has that value. An index the collection does not declare is refused by name. A field filters only through an index. |
+| `{ session }` | One session's entries. `key`, or `index` and `value`, may sit beside it. |
+
+| Case | Result |
+|---|---|
+| Sessions `at` would reach | Their entries. |
+| Sessions it would not | Left out, as though they held nothing. `where: { session }` naming one answers an empty page. |
+| A turn a webhook delivery started | Rejects with `UntrustedReachError`. |
+| A collection declared with `sharedToLineage` | Throws: its entries are kept per lineage, not per session. |
+| A store with no read across sessions | Throws a config error. The memory, filesystem, SQLite and Postgres stores have one. |
 
 ## Projected collections
 
@@ -435,6 +587,7 @@ A user-scoped collection belongs to a user inside one organization. Use both `us
 | The model, `globResources`, `grepResourceContent` | Skip projected collections |
 | The model, `resourceTools()` create, read, update and delete | Skip projected collections |
 | The model, `readResourceContentTool()` | Reads a record whose `uri` it already has |
+| A block, through `ctx.resources.at` or `acrossSessions()` | Not reachable. It is missing from both by type, and `at(...).get(name)` throws |
 | HTTP list route | `GET /sessions/:id/resources/:ref?limit=&cursor=&topicPrefix=` runs `search`. `topicPrefix` becomes `query.prefix`. |
 | HTTP item-state route | `200` with `null` when the app has no such record |
 | HTTP create, update, delete | `403` `read-only projected collection` |
@@ -707,7 +860,7 @@ A change made during a turn emits a `resource_change` event on that turn's strea
 
 With `client.live: true`, each state change carries the projected `clientData` inline and the React hooks apply it without a refetch. Only the projection travels, never content. A deleted entry is marked gone. A collection's `count` and list pages reconcile when the request ends. `live` requires `clientData` to be visible: a projection, or `state.read: true` on a collection.
 
-Changes from another session reach a view that gives `useSession` the `live` option, which reads again when any other session changes a resource the client can read. The notice carries no data, and the view re-reads with the caller's own permissions.
+Changes from another session reach a screen that passes `live` to `useSession`: it reads again when any other session changes a resource the client can read. The notice carries no data, and the read is checked with the caller's own permissions. A block's write through `ctx.resources.at` is announced to the session it wrote, not to the session the block ran in.
 
 `lifecycleSchema(statuses)` returns a field set for a `stateSchema`: a required `status` enum and nullable `startedAt`, `completedAt` and `errorMessage`.
 

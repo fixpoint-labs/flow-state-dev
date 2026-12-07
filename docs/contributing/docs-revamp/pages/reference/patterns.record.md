@@ -41,6 +41,8 @@ Written by `docs-writer` (sonnet), 6348 words. Scenario: none
 - After the loop (review): the pass 9 gap. Patterns.md now says the `Reviewer <decision> the task output` text is what the worker receives as `feedback` on its next attempt (packages/patterns/src/supervisor/blocks/reviewer-check.ts:168-170).
 - After the loop (review): the loop escalated, so it ran no final fact check. One was run by hand on the page as it closed (read-only, about 330 claims), and it found 1 untrue and 3 imprecise claims. All four are fixed. planAndExecute `outputSchema` is declared and never read: the default synthesizer hard-codes `z.string()` (packages/patterns/src/plan-and-execute/index.ts:144, :591). `context` reaches the default planner, executor, replanner and synthesizer, but not the evaluator, and `uses` reaches only the executor, replanner and synthesizer (index.ts:650-690). The overall `status` is `failed` when no non-skipped task completed, pending ones included (packages/patterns/src/plan-and-execute/blocks/synthesize.ts:100-107). 5749 words. Page sha256 e5af880ee91b: the page check exits 0.
 
+- After the release docs pass for 2026-12-07, page sha256 a3bea896aec7: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 5fd4107a58eb, and the 15 Reference row(s) pass 6 moved.
@@ -55,6 +57,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 5fd
 - "In planAndExecute, tasks a replan adds without a `context` get the goal copied in" (unconditional). Untrue: The goal is copied into replanned tasks only when taskContext is not `false`. With taskContext: false, replanned tasks get no context, consistent with the taskContext table at line 75. A custom taskContext block still gets the goal copied on replans. (/home/user/flow-state-dev/packages/orchestration/src/task-board/apply-replan.ts:188-215; /home/user/flow-state-dev/packages/patterns/src/plan-and-execute/index.ts:821-822)
 - "`maxEnqueuedTasks` above `maxTotalTasks` throws at construction. A cap of `0` is refused." Untrue: Only maxTotalTasks and maxEnqueuedTasks refuse 0. They must be positive integers, or null. maxTotalRetries accepts 0, which means never retry. Line 51 says this, so the unqualified sentence misleads. Negative and fractional values are refused for all three caps. (/home/user/flow-state-dev/packages/orchestration/src/tasks/collection/task-caps.ts:246-251 (assertCapValue, value < 1), 255-271 (assertRetryBudgetValue, nonnegative))
 - "Exports of `@flow-state-dev/patterns/debate`: `debate`, `createDebater`, `createJudge`, `createModerator`, `createDebateTranscript`, `createSynthesize`, `formatTranscriptForJudge`, plus schemas and types." Untrue: The subpath also exports two more functions that the "plus schemas and types" wording does not cover: `createInitTranscript` and `createRecordArgument`. The root-export list is correct. (/home/user/flow-state-dev/packages/patterns/src/debate/index.ts:93-99)
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 a3bea896aec7): every line the pass added or changed was checked against packages/ by a read-only code reader, about 4 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

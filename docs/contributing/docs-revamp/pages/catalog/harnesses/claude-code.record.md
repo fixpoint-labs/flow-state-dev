@@ -42,6 +42,8 @@ Written by `docs-writer` (sonnet), 1389 words. Scenario: The C-23 app (acme-shop
 - After the loop (security review): the security review was taken: the step example passes the kit's `env`, `settingSources` and `settings` and says what leaving them out does; the approvals paragraph says the kit pre-allows `Read`, `Write`, `Edit` and `Bash`, so an approval appears only for a tool it does not, and that approvals need durable execution. Page sha256 2cc93e497fd6: the page check exits 0, the brand lint has 0 findings, and the edited examples type-check.
 - After the loop (review): owner request: action entries that set only `block` are written as the bare block (`name: block`, or `{ name }` when the names match). Type-check in apps/kitchen-sink/zz-act, deleted afterwards: only the planted error, plus the partial examples' missing-import errors, identical before the edit. 1567 words. Page sha256 a3157692be9c.
 
+- After the release docs pass for 2026-12-07, page sha256 80f8bb74b9e1: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 40ae256078fe, and the 14 Reference row(s) pass 6 moved.
@@ -51,6 +53,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 40a
 - Re-run after the review edit: the two status strings checked against the code, all true. A non-Bash tool call's transient status is `Using ${name}…` and a Bash call's is its description (`packages/claude-code/src/sdk/translate.ts:360-362`); a run ends with the kept status `Claude Code agent run completed in …` or `Claude Code agent run errored (…).` (`packages/claude-code/src/sdk/agent.ts:1633-1637`, `transient: false`).
 - Re-run after the review edit: the review edit checked against the code, all true. Without `env` the run gets `process.env` (`packages/claude-code/src/sdk/agent.ts:358-366`); `settingSources` is forwarded only when set (`agent.ts:1115-1118`); hooks run unless `settings.disableAllHooks` (`agent.ts:345-350`); the kit sets all three and pre-allows `Read`/`Write`/`Edit`/`Bash` (`sdk/kit.ts:44-57`); `CLAUDE_CODE_PASS` is exported (`sdk/index.ts:41`) and `harnessEnv` from `@flow-state-dev/core/harness` (`packages/core/src/harness/index.ts:140`); a pre-allowed call never reaches the approval and approvals need durability (`packages/harness-manager/src/manager.ts:669-671,2539-2544`).
 - Re-run after the review edit: an action entry is a block or `{ block, ... }` (packages/core/src/types/flow.ts:749, `TActions[K] | TActions[K]["block"]`).
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 80f8bb74b9e1): every line the pass added or changed was checked against packages/ by a read-only code reader, about 40 claims. 1 untrue, corrected on the page before commit: `outcome` was listed as one of three values; it is also `null` when no terminal result arrived, and a process failure throws `ClaudeCodeAgentRunError` (packages/claude-code/src/sdk/types.ts:55-72). Fixed. No untrue claim remains open.
 
 ## 6 · Depth pass
 

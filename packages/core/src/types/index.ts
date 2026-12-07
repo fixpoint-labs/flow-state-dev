@@ -102,7 +102,6 @@ export type {
   InstanceOwnerPin,
   FlowType,
   FlowCardinality,
-  HookHandler,
   InferFlowBlockContext,
   CostEstimate,
   InferFlowStateMap,
@@ -114,7 +113,6 @@ export type {
   SessionConfig,
   SessionLabel,
   SessionLabelInput,
-  ToolLifecycleEvent,
   ToolsConfig,
   UserConfig
 } from "./flow";

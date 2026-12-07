@@ -31,36 +31,11 @@ export type ScopeClientConfig<TState extends JsonObject = JsonObject> = {
   expose?: ReadonlyArray<keyof TState & string>;
 };
 
-export type HookHandler<TInput = unknown> = (
-  input: TInput,
-  ctx: BlockContext
-) => Promise<void> | void;
-
-export type ToolLifecycleEvent = {
-  toolName: string;
-  input: unknown;
-  output?: unknown;
-  error?: Error;
-  // FIX-610.
-  /**
-   * True when the tool's result was served from the per-tool memoization
-   * cache rather than executed against the upstream. Observers
-   * fire on the cache-hit path with the same `onToolStarted` /
-   * `onToolCompleted` ordering as a normal call so consumers can attribute
-   * downstream side-effects either way. `onToolErrored` never fires on
-   * the cache path — errors are never cached.
-   */
-  cached?: boolean;
-};
-
 export type ToolsConfig = {
   defaults?: {
     timeoutMs?: number;
     retry?: RetryPolicy;
   };
-  onToolStarted?: HookHandler<ToolLifecycleEvent> | BlockDefinition<any, any>;
-  onToolCompleted?: HookHandler<ToolLifecycleEvent> | BlockDefinition<any, any>;
-  onToolErrored?: HookHandler<ToolLifecycleEvent> | BlockDefinition<any, any>;
 };
 
 export interface ModelUsageEntry {

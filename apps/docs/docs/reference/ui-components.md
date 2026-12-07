@@ -116,7 +116,7 @@ Every other component on this page reads no provider. `PromptInput` takes an upl
 
 | Install name | Exports | Props and behaviour |
 | --- | --- | --- |
-| `tool` | `Tool` | `item: BlockTraceItem \| ToolOutputItem`. Draws nothing without a `toolCall`. Imports `@flow-state-dev/core` at runtime |
+| `tool` | `Tool` | `item: ToolOutputItem`. Imports `@flow-state-dev/core` at runtime |
 | | `ToolGroup` | `items`, `defaultOpen = false`, `live = false`, `className`. Folds a run of tool calls and reasoning into one collapsed line that opens to each step. With `live`, the line names the latest step |
 | | `ToolRow` | `item`, `redone = false`, `defaultOpen = false`, `className`. One step |
 | | `ToolInput`, `ToolOutput`, `getStatusBadge` | Parts |
@@ -169,7 +169,7 @@ By default an image is downscaled to 1568 pixels on its longest side before uplo
 
 ### Connection and recovery
 
-`ConnectionFeedStatus` is `"connecting" | "live" | "reconnecting" | "lapsed" | "stopped"`, the states `sessionFeed` in `@flow-state-dev/client` reports. `isFeedStale(state)` is true for `lapsed` and `stopped` only.
+`ConnectionFeedStatus` is `"connecting" | "live" | "reconnecting" | "lapsed" | "stopped"`, the states `sessionFeed` in `@flow-state-dev/client` reports ([what each means](./client.md#following-a-session)). `isFeedStale(state)` is true for `lapsed` and `stopped` only.
 
 | Install name | Exports | Props and behaviour |
 | --- | --- | --- |
