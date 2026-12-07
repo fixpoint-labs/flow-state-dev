@@ -1,4 +1,3 @@
-// FIX-2132; FIX-2133.
 /**
  * The ask step: the one place a harness run's verdict becomes a stop for a
  * person.
@@ -63,7 +62,6 @@ export async function askStep(ctx: BlockContext, board: TaskCollectionRef, quest
   );
 }
 
-// BR-19, BR-29.
 /**
  * Thrown to stop the manager's chain before any harness runs, once the ask
  * step held the task on a question: held work that does not match its record.

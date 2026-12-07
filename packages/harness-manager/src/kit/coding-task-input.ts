@@ -1,4 +1,3 @@
-// FIX-2878; epic FIX-2876 ER-9, ER-10, ER-11; BP-030; BP-031.
 /**
  * What a coding task takes: the coder flow's task-input declaration, on
  * workforce's filing check (`taskInputSchema`). Every write that files a task
@@ -104,7 +103,6 @@ export interface WorkerLock {
   readonly mode?: string;
 }
 
-// FIX-2878, FIX-2900 "one vocabulary".
 /**
  * Whether a harness value is a plan harness: its own level
  * (`Harness.access`) is `read-only`, so every run of it is fed `read-only`
@@ -137,7 +135,6 @@ export function workerLockSchema(harnesses: readonly string[], modes: readonly s
     .strict();
 }
 
-// BP-031.
 /**
  * The run settings each running coding request resolved, by its session: the
  * route that runs a coding session notes them, and a task that request files
@@ -161,7 +158,6 @@ const nothingFiled = "Nothing was filed.";
 /** Refused at claim, ending as an attempt does. */
 const refusedAtClaim = (code: string, message: string) => new TaskWriteRefusedError(code, `${message} Nothing ran.`);
 
-// BP-031.
 /**
  * The input a coding route reads, given whether the filing check stamped the
  * row for the coder flow's current declaration. A stamped row's `mode` and
@@ -193,7 +189,6 @@ const STAMPED_AS = (["required", "optional"] as const).map((project) =>
   taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, { serverOwned: SERVER_OWNED, project }),
 );
 
-// BP-030; BP-031.
 /**
  * Whether the filing check wrote this stored task's input for the coder
  * flow's current declaration, so its `mode` and `issue` are the checked ones.
@@ -304,7 +299,7 @@ export function taskLockProblem(
   });
 }
 
-// FIX-2878 amendment, 2026-11-30: a coder hired on a harness locks to it.
+// A coder hired on a harness locks to it.
 /**
  * A coder of the user's own's settings with the harness they name locked:
  * `lock: { harness }` beside any other locked field. Written on its hire and
@@ -358,7 +353,7 @@ async function filledSettings(
   ctx: BlockContext,
   { defaultHarness, defaultModel, defaultPlan }: Pick<CodingTaskInputOptions, "defaultHarness" | "defaultModel" | "defaultPlan">,
 ): Promise<RunSettings> {
-  // D3's order: the run this request runs; the root check; the run above; the conversation's pick; the default.
+  // The order: the run this request runs; the root check; the run above; the conversation's pick; the default.
   const decide = async (): Promise<RunSettings> => {
     const run = runSettingsOf(ctx.session as object);
     if (run !== undefined) return run;

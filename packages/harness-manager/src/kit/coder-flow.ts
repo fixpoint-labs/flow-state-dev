@@ -100,7 +100,6 @@ import { harnessRunChangesView } from "../run-changes";
 import { recordedWorkView } from "../recorded-work-view";
 import { treeChangedSince } from "@flow-state-dev/workspace/internal";
 
-// FIX-2794.
 /**
  * How long a shutdown waits for a run's harness when the kit names no cap on
  * run time, or turns it off (`0`). The default cap (4 hours) is a stop for a
@@ -211,7 +210,7 @@ function coderSettingsSchema(ids: readonly string[], modes: readonly string[], o
   const builtIn = workerConfigSchema().extend({
     harness: z.enum(ids as [string, ...string[]]).optional(),
     review: z.boolean().optional(),
-    // FIX-2878 D3: values a task for this worker must run with, refused by name when it differs.
+    // Values a task for this worker must run with, refused by name when it differs.
     lock: workerLockSchema(ids, modes).optional(),
   });
   if (own === undefined) return builtIn;
@@ -345,7 +344,6 @@ export function codingModes(options: Pick<CoderFlowOptions, "checks" | "project"
 /** The task {@link frozenRunSettingsFor} reads the frozen settings of. */
 export type FrozenForTask = { readonly id: string; readonly followUpOf?: string; readonly incarnationId?: string };
 
-// BP-030.
 /**
  * The run settings `task`'s run froze, or `undefined` for a task whose run froze none. Read
  * under any of the app's modes (a row stored before this change keys its run by the mode its
@@ -445,7 +443,7 @@ export function coderWorkerFlow(
     throw new Error(`${CODER_FLOW}: the default harness "${options.defaultHarness}" is not one of ${ids.join(", ")}.`);
   }
   const resolved = codingModes(options);
-  // FIX-2878: which harnesses are plan harnesses, read once off each value (its own level), never its id.
+  // Which harnesses are plan harnesses, read once off each value (its own level), never its id.
   const planHarnesses = new Set(ids.filter((id) => isPlanHarness(harnesses[id])));
   const settingsSchema = coderSettingsSchema(ids, Object.keys(resolved.modes), options.worker?.settings);
   return workerFlow(
@@ -496,14 +494,14 @@ export function coderWorkerFlow(
           ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
           ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
           harnessLabel: harness.label ?? harness.id,
-          // FIX-2997: the harness value's own level, composed with its place's on every turn. A `read-only`
-          // one is a plan harness, whose turns the manager checks for writes (FIX-2878).
+          // The harness value's own level, composed with its place's on every turn. A `read-only`
+          // one is a plan harness, whose turns the manager checks for writes.
           ...(harness.access === undefined ? {} : { harnessAccess: harness.access }),
           ...(options.branchPrefix === undefined ? {} : { branchPrefix: options.branchPrefix }),
           harness: harness.agent,
           reviewChanges,
           // The task's own `issue`, which the filing check validated; a stored row's plain field that isn't
-          // a tracker issue is a filer's word, as it was before tasks declared their input (BP-030).
+          // a tracker issue is a filer's word, as it was before tasks declared their input.
           trackerIssueOf: (input: unknown) => {
             const issue = (input as { issue?: unknown } | null | undefined)?.issue;
             return isTrackerIssue(issue) ? issue : undefined;
@@ -551,7 +549,6 @@ export function coderWorkerFlow(
 
       type Worker = Awaited<ReturnType<WorkerInstallation["resolveWorker"]>>;
       type Ctx = BlockContext;
-      // FIX-2878 D1.
       /**
        * The run settings a task runs with when its run record froze none: its own (the filler's),
        * then its worker's `harness:`, then the kit's default. The model is the task's own, then that
@@ -601,7 +598,7 @@ export function coderWorkerFlow(
       /**
        * The run settings a line or a message in this session reaches: those its task's run froze.
        * A finished task that froze none ran before this change, so its session may be another
-       * harness's: talk to it is refused by name (D2). Any other session's are its worker's.
+       * harness's: talk to it is refused by name. Any other session's are its worker's.
        */
       const sessionSettings = async (ctx: Ctx, talks: boolean): Promise<FrozenRunSettings> => {
         const worker = await installation.resolveWorker(ctx, CODER_FLOW);
@@ -641,7 +638,7 @@ export function coderWorkerFlow(
               ...(settings.plan === null ? {} : { plan: settings.plan }),
             };
             noteRunSettings(ctx.session, run);
-            // What each hand-over below this run carries (FIX-2879 D3 step 2).
+            // What each hand-over below this run carries.
             if (!deepEqual(ctx.session.state[CODING_RUN_FIELD], run)) await ctx.session.patchState({ [CODING_RUN_FIELD]: run });
             return pick(chosen);
           },
@@ -684,7 +681,7 @@ export function coderWorkerFlow(
             // The claim re-checks what the filing did: the app's modes or a mode's `requires` may have changed.
             const problem = modeProblem(runs, resolved);
             if (problem !== undefined) throw new Error(`${problem.code}: ${problem.text} Nothing ran.`);
-            // A plan run runs only on a plan harness: `plan` never loosens one that would write (FIX-2878).
+            // A plan run runs only on a plan harness: `plan` never loosens one that would write.
             if (runSettings.plan === true && harnesses[runSettings.harness] !== undefined && !planHarnesses.has(runSettings.harness)) {
               throw new Error(
                 `plan_unsupported: this task runs as a plan run, and harness "${runSettings.harness}" isn't a plan harness, so its run could write. ` +
@@ -718,7 +715,7 @@ export function coderWorkerFlow(
         // Optional only so the shared copy, which carries no worker's settings, can be built.
         configSchema: settingsSchema,
         session: installation.session(),
-        // FIX-2725: a run's plan and pull requests; FIX-2796: what it changed, a file's patch at a time. Both read in its own session.
+        // A run's plan and pull requests, and what it changed, a file's patch at a time. Both read in its own session.
         views: { [RECORDED_WORK_VIEW]: recordedWorkView(), [RUN_CHANGES_VIEW]: harnessRunChangesView({ name: CODER_FLOW, board }) },
         resources: flowResources,
         actions: {
@@ -741,7 +738,7 @@ export function coderWorkerFlow(
               installation,
               flowKind: CODER_FLOW,
               hears: "task-sessions",
-              // FIX-2990: the close of a pull request the session follows, heard through its subscription (the
+              // The close of a pull request the session follows, heard through its subscription (the
               // routines' poll, or the webhook), is read once from GitHub and its state and title written to the
               // record, so one merged or closed after its task ended stops reading open. A task waiting on it
               // reads it itself.
@@ -764,7 +761,7 @@ export function coderWorkerFlow(
             }),
             // The turn a steer or a delivered message owes a task it woke from its pull-request wait.
             // The steer hands the row as stored: its input is read as the claim reads it, so it runs in the mode
-            // the claim ran it in, never by a field on its raw input (FIX-2878).
+            // the claim ran it in, never by a field on its raw input.
             onTaskSteered: steerTurnEntry({
               name: `${CODER_FLOW}-steer-turn`,
               block: trusted(`${CODER_FLOW}-steer-read`, byHarness(`${CODER_FLOW}-steer`, taskWorkerInputSchema.passthrough(), (b) => b.manager, true)),
@@ -776,8 +773,8 @@ export function coderWorkerFlow(
             work: workerTaskEntry({
               name: `${CODER_FLOW}-work`,
               block: trusted(`${CODER_FLOW}-work-read`, byHarness(`${CODER_FLOW}-by-harness`, taskWorkerInputSchema.passthrough(), (b) => b.manager, true)),
-              // What a coding task takes (FIX-2878): its mode and issue, the run settings the server fills, and,
-              // with `project`, a project to work in, refused at filing when it has none (FIX-2894).
+              // What a coding task takes: its mode and issue, the run settings the server fills, and,
+              // with `project`, a project to work in, refused at filing when it has none.
               inputSchema: declaration,
             }),
           },

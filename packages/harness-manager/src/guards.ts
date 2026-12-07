@@ -80,7 +80,6 @@ function dispatcherIdentities(variable: string, dispatcher: readonly string[]): 
   });
 }
 
-// BP-034.
 /**
  * Refuse a repository that is the one this process is running from.
  *

@@ -128,7 +128,6 @@ export function resolveCoderModes(
   return { modes, defaultMode };
 }
 
-// FIX-2878.
 /**
  * The mode a task runs: the one its checked input names, which the filing
  * check wrote (the app's default when the filer named none). A route hands it

@@ -96,7 +96,6 @@ const storedUsageWindowSchema = harnessUsageWindowSchema.extend({
   origin: z.enum(["read", "run"]).default("read"),
 });
 
-// BP-023/BP-030.
 /**
  * One harness's usage record. Every field defaults, so a row
  * written under an older shape still parses rather than blanking.
@@ -132,7 +131,6 @@ export const harnessUsageStateSchema = z.object({
 
 export type HarnessUsageState = z.infer<typeof harnessUsageStateSchema>;
 
-// FIX-2624.
 /**
  * The collection. `llmWritable: false`: the writer below is its only writer.
  * A client writes it only through Re-check, which {@link HARNESS_USAGE_FLOW}
@@ -142,7 +140,7 @@ export const harnessUsageCollection = defineResourceCollection({
   pattern: HARNESS_USAGE_PATTERN,
   // A person's own subscriptions, at the run record's scope and principal.
   scope: "user",
-  // BP-027: a user-scoped collection defaults to shared across flows.
+  // A user-scoped collection defaults to shared across flows.
   flowIsolation: false,
   // Never loaded on a run that doesn't read it.
   prefetchMode: "lazy",
@@ -390,7 +388,6 @@ export type HarnessUsageViewDefinition = ViewDefinition<
   "user"
 >;
 
-// FIX-2624.
 /**
  * The usage flow a host registers once, at {@link HARNESS_USAGE_FLOW}:
  * `flows: [harnessUsageFlow({ readers })(), ...]`. The collection's `runBy`

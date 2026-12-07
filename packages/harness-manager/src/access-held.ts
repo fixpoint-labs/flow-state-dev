@@ -6,7 +6,6 @@
  */
 import type { HarnessAccess } from "@flow-state-dev/core/harness";
 
-// FIX-2997.
 /** Why a `subject`'s turn ran no harness: its place's `level`, which `harnessLabel` doesn't list. */
 export function notHeldNote(subject: "task" | "session", level: HarnessAccess, harnessLabel: string | undefined): string {
   return (

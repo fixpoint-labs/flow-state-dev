@@ -1,4 +1,3 @@
-// FIX-2879; epic FIX-2876 ER-5.
 /**
  * *Code with*: the coder a user picks for their conversation's coding work,
  * held on the conversation as the harness kit's `codeWith` session field
@@ -47,7 +46,6 @@ export const codeWithSchema = z
 /** A *Code with* pick, as stored on the conversation. */
 export type CodeWith = z.infer<typeof codeWithSchema>;
 
-// FIX-2879 D3 step 2; BP-031.
 /** The session field that holds a coding run's settings, on its own session and each session below it. */
 export const CODING_RUN_FIELD = "codingRun";
 
@@ -93,7 +91,7 @@ export async function conversationPick(ctx: BlockContext): Promise<CodeWith | un
   if (trace.kind === "unresolved") {
     throw new TaskWriteRefusedError("no_root", `this filing traces to no conversation of yours: ${trace.why}. Nothing was filed.`);
   }
-  // FIX-2879: pending the spec gate's call on these two (see the PR): today's default, unchanged.
+  // Pending the spec gate's call on these two (see the PR): today's default, unchanged.
   if (trace.kind === "unlinked" || trace.through.some((state) => state[TASK_FLOW_STATE_KEY] === CODER_FLOW)) return undefined;
   const parsed = codeWithSchema.safeParse(trace.state[CODE_WITH_FIELD]);
   return parsed.success ? parsed.data : undefined;

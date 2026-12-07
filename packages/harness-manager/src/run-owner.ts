@@ -1,4 +1,3 @@
-// BP-031.
 /**
  * Whose coding run a row is, on a board kept per organization.
  *
@@ -49,7 +48,6 @@ const runOwnerSchema = z.object({
 /** Who a run belongs to, as recorded on its row. */
 export type RunOwner = z.infer<typeof runOwnerSchema>;
 
-// BP-030.
 /**
  * The owner recorded on a row, or `null` when none is.
  *
@@ -106,7 +104,6 @@ export interface RequestIdentityContext {
   request?: { identity?: unknown } | undefined;
 }
 
-// BP-031.
 /**
  * Who this run belongs to, from the request's RESOLVED identity.
  *
