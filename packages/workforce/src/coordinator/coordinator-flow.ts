@@ -268,9 +268,8 @@ const postStateSchema = z.object({
   coordinator: z.string(),
   /** This conversation's id and incarnation, read from its session record when the post opened. */
   filingSessionId: z.string(),
-  // BP-030.
-  /** This conversation's lines when the post opened. Older resumed requests can omit them. */
-  recent: z.array(conversationLineSchema).optional(),
+  /** This conversation's lines when the post opened. */
+  recent: z.array(conversationLineSchema),
   policy: z.string(),
   defaults: z.object({ delegates: z.array(z.string()), fallback: z.string().optional() }),
   /** What each dispatch of the judgment turn came to. */
@@ -626,7 +625,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
 
   // -------------------------------------------------------------------------
   // The message being routed: open it, then route it by the conversation's
-  // policy. Its request state keeps the name it had as a post (BP-030).
+  // policy. Its request state keeps the name it had as a post.
   // -------------------------------------------------------------------------
 
   /** The door sets the post before a routing step reads or updates it. */
@@ -660,7 +659,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     from: passed.from,
     coordinator: post.coordinator,
     filingSessionId: post.filingSessionId,
-    recent: post.recent === undefined ? [] : post.recent
+    recent: post.recent
   });
 
   /** What every record of this request's routing starts with, its note and best fit's evaluator error included when it has them. */
@@ -1031,7 +1030,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
         },
         byLabel,
         skipped,
-        recent: post.recent === undefined ? [] : post.recent,
+        recent: post.recent,
         post: { from: post.from, text: post.body }
       };
     }

@@ -121,7 +121,6 @@ import {
   chainRootOf,
   frozenRunSettingsSchema,
   readConfirmedSession,
-  readModeRunRecord,
   readRunRecord,
   runRecordCollection,
   runTopic,
@@ -225,7 +224,7 @@ export interface ModeRunContext {
    */
   epic: string;
   issue: string;
-  /** The segment the run is keyed by: its mode's name, or the spelling a run was found under before the key folded. */
+  /** The segment the run is keyed by: its mode's name. */
   mode: string;
   /**
    * The tracker issue the task names (`ENG-142`), or `null` when it names
@@ -677,7 +676,7 @@ const landedSchema = z.discriminatedUnion("kind", [
     remote: z.string(),
     /** `true` when the pull request was already open from the branch, which was pushed to it. Absent on one an accept opened. */
     existing: z.boolean().optional(),
-    /** What became of it, stamped by the settle that ended the task on it: absent while open, unread, or on records before it was. */
+    /** What became of it, stamped by the settle that ended the task on it: absent while open, or unread. */
     state: z.enum(["merged", "closed"]).optional(),
     /** The run's base, gone from the remote, when the pull request went into the default branch instead. */
     baseGone: z.string().optional(),
@@ -708,36 +707,34 @@ const managerOutputSchema = z.object({
   /**
    * Whether git read `commits` against the run's base. `false` when it
    * couldn't, and `commits` is a fallback zero: show the count as unknown.
-   * `null` on an output kept before it existed.
    */
   commitsVerified: z.boolean().nullable().default(null),
   /**
    * The commit the run's branch was cut at, so `git log <baseCommit>..<branch>`
    * lists the run's commits. `null` for a run with no repository, or one whose
-   * record names no base. Defaulted so an output kept before it parses.
+   * record names no base.
    */
   baseCommit: z.string().nullable().default(null),
-  /** The run's checkout, where its branch is checked out. `null` for a run with no repository. Defaulted. */
+  /** The run's checkout, where its branch is checked out. `null` for a run with no repository. */
   path: z.string().nullable().default(null),
   /**
    * How a person's review of the run's changes ended (`reviewChanges`):
    * `"accepted"` is the only value meaning a person accepted them;
    * `"deadline"` means nobody reviewed them before the host's deadline. `null`
-   * when no review was asked. Defaulted so a decision kept before it parses.
+   * when no review was asked.
    */
   review: z.enum(["accepted", "deadline"]).nullable().default(null),
   /**
    * Where an accepted run's work went, when the person chose a
    * way to land it: the pull request opened from its branch, or the base
    * branch it was merged into and the commit that branch is at. `null` when
-   * none was chosen. Defaulted so an output kept before it parses.
+   * none was chosen.
    */
   landed: landedSchema.nullable().default(null),
   /**
    * The pull requests the task waited on (`awaitPullRequests`), as
    * last read when it settled: merged ones, and closed ones noted beside
-   * them. `null` when it waited on none. Defaulted so an output kept before
-   * it parses.
+   * them. `null` when it waited on none.
    */
   pullRequests: z
     .array(
@@ -876,15 +873,13 @@ const managerStateSchema = z.object({
       /**
        * What those commits changed, file by file, read once by `decide` when
        * the run will be reviewed, for the review's prompt and its
-       * data. `null` when no review reads it, and on a decision kept before
-       * it was read.
+       * data. `null` when no review reads it.
        */
       diff: runDiffSchema.nullable().default(null),
       /**
        * This round's commits, read once by `decide` when the run will be
        * reviewed and the branch had commits before the round. `null` when the
-       * round is the whole branch, when no review reads it, and on a decision
-       * kept before it was read.
+       * round is the whole branch, and when no review reads it.
        */
       round: z
         .object({ count: z.number().int().nonnegative(), subjects: z.array(z.string()), log: z.array(runCommitEntrySchema).optional(), verified: z.boolean() })
@@ -903,7 +898,6 @@ const managerStateSchema = z.object({
       landed: landedSchema.nullable().default(null),
       /** The checks the phase's `isDone` ran (`commandCheck`), for the review's `data`. `null` when it ran none. */
       checks: z.array(commandCheckResultSchema).nullable().default(null),
-      // A decision kept before screenshots existed reads as none.
       /** The screenshots the phase's `isDone` took (`commandCheck`'s `screenshots`), for the review's `data`. `null` when it took none. */
       screenshots: screenshotCaptureSchema.nullable().default(null),
     })
@@ -930,10 +924,7 @@ const managerStateSchema = z.object({
    * to be reachable from two exits that share nothing but this state: the
    * harness step's settle hook (synchronous, handed only a context) and the
    * chain's rescue. A live handle had nowhere to live but a process-wide map
-   * keyed by request; a value has the run's own state.
-   *
-   * `.nullable().default(null)` on both, so a run row persisted before this
-   * change still parses.
+   * keyed by request; a value has the run's own state. `null` while none is held.
    */
   lockPath: z.string().nullable().default(null),
   leaseToken: z.string().nullable().default(null),
@@ -952,8 +943,7 @@ const managerStateSchema = z.object({
    * The commit the checkout was on when this attempt provisioned it: where
    * this round's commits start. It is the base on a new branch, and later on
    * one that already had commits, so a review can list this round's apart.
-   * `null` before the provision, for a run with no repository, and on a run
-   * recorded before it was kept.
+   * `null` before the provision, and for a run with no repository.
    */
   roundStart: z.string().nullable().default(null),
   /** The run was first provisioned as kept files alone, read off its run record with them. */
@@ -2231,27 +2221,15 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       //
       // **The key is folded as the checkout and the task id are**, so `DEFAULT`
       // and `default`, which are one task, one checkout and one branch, are one
-      // run record too. And the unfolded key is read for this task only: a
-      // record there of another row (another payload of the same issue) is not
-      // this run, and is never adopted.
-      const keyed = assertSafeSegment("mode", segment);
-      const found = await readModeRunRecord(
-        ctx,
-        epic,
-        issue,
-        keyed,
-        // A follow-up's run is its chain's: a record of an earlier task of the chain is this run.
-        (recordedTaskId) => recordedTaskId === input.taskId || rootOf(recordedTaskId) === rootId,
-        // Before the key folded, the payload's own spelling was the key.
-        segment,
-      );
-      const phaseName = found.segment;
-      const topic = found.topic;
+      // run record too.
+      const phaseName = assertSafeSegment("mode", segment);
+      const topic = runTopic(epic, issue, phaseName);
+      const recorded = await readRunRecord(ctx, topic);
 
       await ctx.sequencer!.patchState({
         issue,
         trackerIssue,
-        // The state key keeps its name: a run held across a deploy reads it.
+        // The state key keeps its name.
         phase: phaseName,
         topic,
         taskId: input.taskId,
@@ -2263,7 +2241,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // the prompt before anything is provisioned. A run already provisioned
       // keeps the repository its record names (see `pinnedAnswer`). On a
       // `localRepoWorkspaceHost` this is the path `checkoutPathFor` derives.
-      const recorded = found.record;
       try {
         assertPlaceAndHeld(recorded);
       } catch (corrupt) {
@@ -3354,8 +3331,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (wait === undefined) return;
       // Each wait is woken once: a later turn of the task (a retry) is not its wake. It keeps what
       // the wake found, read back from the record since its own state starts empty, so the woken words stay
-      // under the wake's lead and a turn the wake made read-only stays read-only. A record from before the
-      // finding was kept reads as full access.
+      // under the wake's lead and a turn the wake made read-only stays read-only.
       if (recorded?.wokeFor === wait.id) {
         await ctx.sequencer!.patchState({ wake: wait.id, wakeNews: recorded.wakeNews ?? null });
         return;

@@ -52,7 +52,7 @@ export function withFileLocked(settings: Record<string, unknown>, fileSettings: 
   return merged;
 }
 
-// FIX-3007. BP-030: a copy stored before this holds the file's grants as they were; they are not read.
+// FIX-3007. A copy's stored grants are not read: the file's stand in their place.
 /**
  * `copy`'s settings, with `file`'s locked fields in place of any it stores
  * when `file` is the standard worker it copies. With no `file` they are its

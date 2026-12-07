@@ -132,7 +132,7 @@ export const runRecordStateSchema = z.object({
    * attempts and turns: a pull request on the session's record
    * stamped with one of them is this task's. Written only by a manager that
    * waits on pull requests (`awaitPullRequests`). `null` on a record written
-   * before it was kept, or by a manager that doesn't.
+   * by a manager that doesn't.
    */
   requestIds: z.array(z.string()).nullable().default(null),
   /**
@@ -141,7 +141,7 @@ export const runRecordStateSchema = z.object({
    * later turn pushes to unasked. A pull request seen on the branch, or one the
    * coding session opened, is not one. Written whether or not the manager waits
    * on pull requests; a record of another task under the same id starts it
-   * over. `null` on a record written before it was kept, read as none.
+   * over. `null` reads as none.
    */
   landedPullRequests: z.array(z.string()).nullable().default(null),
   /**
@@ -164,8 +164,7 @@ export const runRecordStateSchema = z.object({
    * lead a person's words reach the run under when its pull requests had
    * merged or closed, and the mark that the turn is read-only. `null` when
    * they were open, or couldn't be read. A later attempt of the task (a retry)
-   * reads it back, since its own state starts empty. `null` on a record
-   * written before it was kept, read as full access.
+   * reads it back, since its own state starts empty.
    */
   wakeNews: z.string().nullable().default(null),
 
@@ -181,16 +180,15 @@ export const runRecordStateSchema = z.object({
    * **Kept across attempts, and read back.** A row that started on one
    * repository stays on it: a retry provisions from this value rather than
    * asking the source again, so changing a project's repository applies to new
-   * rows and never moves a run already under way. `null` on a row written
-   * before this field existed, or before the run was first provisioned; such a
-   * row asks the source.
+   * rows and never moves a run already under way. `null` before the run was
+   * first provisioned; such a row asks the source.
    */
   remote: z.string().nullable().default(null),
   /**
    * The repository on this machine the checkout is a worktree of (the
    * place's `repo.clone`), written each time the checkout is provisioned. A
    * talk turn reads it to find the checkout's git dirs from the host's side.
-   * `null` on a row written before this field existed, or for a files-only run.
+   * `null` before the first provision, or for a files-only run.
    */
   repository: z.string().nullable().default(null),
   /** The branch {@link remote}'s run branch was cut from, recorded with it. */
@@ -198,15 +196,14 @@ export const runRecordStateSchema = z.object({
   /**
    * The commit {@link baseRef} named when the run's branch was cut, recorded
    * with it. Unlike a ref, nothing a run does can move it, so it is what a
-   * run's own commits are counted from. `null` on a row written before this
-   * field existed.
+   * run's own commits are counted from. `null` before the first provision.
    */
   baseCommit: z.string().nullable().default(null),
   /**
    * The branch {@link baseRef} named when the run's branch was cut (for
    * `"HEAD"`, the branch the repository had checked out then): the one whose
-   * tip a review reads the run against. `null` on a row written before this
-   * field existed, or when the host didn't say.
+   * tip a review reads the run against. `null` before the first provision, or
+   * when the host didn't say.
    */
   baseBranch: z.string().nullable().default(null),
   /**
@@ -215,16 +212,15 @@ export const runRecordStateSchema = z.object({
    * {@link baseCommit}, else the cut. Written on every settle, beside the decision, so a file's patch read
    * later reads as the review's files did. A read re-guards
    * it against {@link baseCommit} (`effectiveCut` again), so a value left from
-   * an earlier attempt can only ever be the cut or a commit past it. `null` on
-   * a record written before it was kept, and the read keeps the cut.
+   * an earlier attempt can only ever be the cut or a commit past it. `null`
+   * before the first settle, and the read keeps the cut.
    */
   effectiveCut: z.string().nullable().default(null),
   /**
    * The run was first provisioned with no repository: its kept files alone.
    * Kept across attempts for the reason {@link remote} is, so a project that
    * gains a repository later never moves a files run onto a checkout and away
-   * from the files it saved. `null` on a row written before this field
-   * existed, or before the run was first provisioned.
+   * from the files it saved. `null` before the run was first provisioned.
    */
   filesOnly: z.boolean().nullable().default(null),
   /**
@@ -246,7 +242,7 @@ export const runRecordStateSchema = z.object({
   /**
    * Which host the run's place is on, and where that place stands. Written
    * only where the workspace host holds a run's work; `null` with holding off,
-   * before the first provision, and on a record from before held work.
+   * and before the first provision.
    * Kept across attempts.
    */
   place: z
@@ -278,22 +274,14 @@ export const runRecordStateSchema = z.object({
    */
   sessionId: z.string().nullable().default(null),
   /**
-   * The harness handle's `source` an older build wrote beside the session.
-   * Never written now, and read by nothing: `source` can't tell two harnesses
-   * apart, so the run settings frozen below decide which session a run resumes.
-   * Kept so a row stored with it still parses.
-   */
-  source: z.string().nullable().default(null),
-  /**
    * The run settings the task's first claim froze: the harness, the model
    * (`null` for the harness's default), the plan setting (always `true` on a
-   * plan harness; `null` on a record frozen before plan was resolved),
+   * plan harness),
    * the review mode and the task's mode. Written once, by the attempt that
    * finds them unset, and kept across attempts: every later attempt, steer,
    * message and door talk reads them, so a change to a worker's file or an
-   * app's default never reaches a task already claimed. All `null` on a row
-   * stored before this change, whose next claim freezes them and starts a
-   * fresh session.
+   * app's default never reaches a task already claimed. All `null` until the
+   * first claim freezes them.
    */
   frozenHarness: z.string().nullable().default(null),
   frozenModel: harnessModelSchema.nullable().default(null),
@@ -311,8 +299,8 @@ export const runRecordStateSchema = z.object({
    * The root of the follow-up chain the task that last opened the record is
    * of: its `Task.followUpOf`, or its own id for a root. A follow-up takes a
    * record another task of its chain wrote by this, never by which tasks are
-   * still on the board. `null` on a record stored before it was written: no
-   * other task takes such a record.
+   * still on the board. `null` until a task opens the record: no other task
+   * takes such a record.
    */
   chainRoot: z.string().nullable().default(null),
   /** The run's closing text, when it got far enough to produce one. */
@@ -534,7 +522,7 @@ export async function writeRunRecord(
   // nothing (a stale attempt 1 of the root beside the follow-up's attempt 1 passes it). A
   // stale attempt of another task of the chain is refused by the board fence above, on its
   // own task: its claim moved on, its lease lapsed, or it settled. A record that names no task
-  // (written before records named theirs) is compared with no task's either: under
+  // is compared with no task's either: under
   // a follow-up's root key it is the root's, and the fence above holds for a task's own.
   // **Across tasks, only an open takes a record over.** A follow-up's opening write
   // continues its root's record; every other write is to a record its own open made.
@@ -649,7 +637,7 @@ export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
 
 /**
  * The run settings a run record froze, or `undefined` for a row that froze
- * none: one stored before this change, or one no claim opened yet. With
+ * none: one no claim opened yet. With
  * `task`, a record another task wrote, or another incarnation of this task's
  * id (a task deleted and filed again under it), froze none for this one. A
  * record naming no incarnation is taken only by a task that names none either.
@@ -658,8 +646,7 @@ export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
  * same root ({@link chainRootOf}): a follow-up continues its chain's run, so the
  * settings that run froze are the follow-up's. The chain is the one each task
  * was filed with, so a chain task deleted never changes which records a
- * follow-up takes. A record carrying no chain (stored before chains were
- * written) is taken by no other task.
+ * follow-up takes. A record carrying no chain is taken by no other task.
  */
 export function frozenRunSettingsOf(
   record: Partial<RunRecordState> | undefined,
@@ -694,41 +681,6 @@ export async function readRunRecord(
 ): Promise<RunRecordState | undefined> {
   const ref = await collectionRef(ctx, RUNS).getOptional(topic);
   return ref?.state as RunRecordState | undefined;
-}
-
-/**
- * Find one issue's run of a mode: under `<epic>/<issue>/<name>` first, then,
- * when that key is absent, under `spelled`, the segment as the task itself
- * spelled it, when that differs from `name` (its folded form). Before the key
- * folded, that spelling was the key. The segment it was found under is the
- * run's from then on; nothing is copied to the new key. Found under neither,
- * it is a new run, keyed by `name`.
- *
- * The `spelled` key is this task's only: a record there that names another
- * task (`taskId`) is another task's run, so it counts as absent and the task
- * opens a new run under `name`. A record that names no task is read as the
- * task's. Pass the reading task's id whenever it is known, or, for a task whose
- * run another task's record continues (a follow-up, its chain's), a test of
- * whether a record's task id is this run's.
- */
-export async function readModeRunRecord(
-  ctx: CollectionHoldingContext,
-  epic: string,
-  issue: string,
-  name: string,
-  taskId?: string | ((recordedTaskId: string) => boolean),
-  spelled?: string,
-): Promise<{ segment: string; topic: string; record: RunRecordState | undefined }> {
-  const isThisRun = typeof taskId === "string" ? (id: string) => id === taskId : taskId;
-  const topic = runTopic(epic, issue, name);
-  const record = await readRunRecord(ctx, topic);
-  const fresh = { segment: name, topic, record };
-  if (record !== undefined) return fresh;
-  if (spelled === undefined || spelled === name) return fresh;
-  const olderTopic = runTopic(epic, issue, spelled);
-  const found = await readRunRecord(ctx, olderTopic);
-  const anotherTasks = isThisRun !== undefined && found?.taskId != null && !isThisRun(found.taskId);
-  return found !== undefined && !anotherTasks ? { segment: spelled, topic: olderTopic, record: found } : fresh;
 }
 
 /**

@@ -52,10 +52,7 @@ const inboxItemSummarySchema = z.object({
   kind: activityKindSchema,
   content: z.string(),
   situation: z.string(),
-  // Nullable so a legacy record captured before conversationId existed lists as
-  // ungrouped rather than failing output validation (BP-030). New records
-  // always carry a real id.
-  conversationId: z.string().nullable(),
+  conversationId: z.string(),
   capturedAt: z.string(),
   status: z.enum(["pending", "swept"]),
 });

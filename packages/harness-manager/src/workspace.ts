@@ -452,8 +452,8 @@ const ENCODED_TASK_ISSUE = /^h-[0-9a-f]{16}$/i;
  * The id is the board's, not the manager's, so the grammar cannot be asked
  * of it: the coordinator mints routed ids as `routed:<request>:<round>:<delegate>`,
  * which no checkout path, branch or run topic can carry. An id that already
- * fits keeps itself, so a run recorded under it is found again. One
- * shaped like an encoding is encoded too, so no id lands on another's.
+ * fits keeps itself. One shaped like an encoding is encoded too, so no id
+ * lands on another's.
  *
  * Every reader of a run keyed this way (a session door's `runOf`) derives the
  * issue through {@link runIssueSegment}, which applies this to the task's

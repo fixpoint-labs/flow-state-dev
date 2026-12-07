@@ -29,13 +29,13 @@ import type { ZodIssue } from "zod";
 import type { TaskInputFollowUp, TaskInputSchema, TaskInputRecord, TaskInputWorker } from "./declaration";
 import { errorText } from "@flow-state-dev/core/helpers";
 
-// FIX-2894; BP-030.
+// FIX-2894.
 /**
  * The metadata key on a task the board filled for a declared flow: the flow
  * and the declaration's fingerprint, `{ flow, declaration }`. Server-written;
  * a caller's filing or patch never reaches it (`callerMetadata`). `null` on a
- * row moved onto a flow that declares nothing. **Absent** on a row filed
- * before rows carried it, which is filled again at its first claim or edit.
+ * row moved onto a flow that declares nothing. A row without it is filled
+ * again at its first claim or edit, as a stale stamp is.
  */
 export const FILLED_FOR = "inputFilledFor";
 

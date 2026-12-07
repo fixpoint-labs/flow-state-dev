@@ -38,8 +38,7 @@ export type RunOwner = z.infer<typeof runOwnerSchema>;
 /**
  * The owner recorded on a row, or `null` when none is.
  *
- * `null` for a row the manager has never run, for any row written before the
- * rule existed, and for a record that does not parse. The last one is
+ * `null` for a row the manager has never run, and for a record that does not parse. The last one is
  * deliberate: the next run records its own principal, which is the same thing
  * that happens to a row nobody has run.
  */

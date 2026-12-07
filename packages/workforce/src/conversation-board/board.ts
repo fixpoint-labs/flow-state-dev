@@ -160,7 +160,7 @@ import {
 import { projectAddressSchema } from "../projects/collections";
 import { namesProject, SET_THE_FILERS_PROJECT } from "../projects/run-project";
 import { parseProjectRef, projectRef, type ProjectAddressRef } from "../projects/workstream-ref";
-import { filingProjectAddressOf, filingProjectOf, filingSessionIdOf, filingWorkstreamOf, stateBeforeWorkProject } from "./filing-session";
+import { filingProjectAddressOf, filingSessionIdOf, filingWorkstreamOf } from "./filing-session";
 import {
   CONVERSATION_LEDGER_ID,
   callerMetadata,
@@ -172,7 +172,7 @@ import {
 import { STEER_TURN_NOT_STARTED, startOwedSteerTurn } from "./steer-turn-start";
 import { holdRoutedSession, routedSessionResources, sessionsHeldElsewhere } from "./routed-session";
 import { conversationDelivery } from "./delivery";
-import { filedProjectOf, filingProjectStampOf, isStamped, pieceOwnerOf, serverFieldsStamp } from "./held-task";
+import { filedProjectOf, filingProjectStampOf, pieceOwnerOf, serverFieldsStamp } from "./held-task";
 import { PLAN_LEDGER_ID, STEP_ATTEMPTS, definePlanning, planLedgerAt, planLedgerResources, type PlanRequestState } from "./plan";
 import { verifiedWorkerOf } from "../workers/verified-worker";
 import type { TaskInputSchema, TaskInputRecord } from "../task-input/declaration";
@@ -523,14 +523,10 @@ async function handedTitleOf(ctx: BlockContext, taskId: string): Promise<Record<
  * project; the run checks the user may work in the stamped one.
  */
 async function filedProjectFor(ctx: BlockContext, root?: Task, input?: unknown): Promise<{ stamp: string | null; own: ProjectAddressRef | undefined }> {
-  if (root !== undefined && !isStamped(root)) {
-    const legacy = legacyProjectOf(ctx.session.state, root);
-    return { stamp: legacy === undefined ? null : projectRef(legacy), own: legacy };
-  }
   const named = root === undefined ? projectNamedIn(input) : undefined;
-  const stamp = isStamped(root) ? (filedProjectOf(root) ?? null) : ((await filingProjectStampOf(ctx)) ?? (named === undefined ? null : projectRef(named)));
+  const stamp = root !== undefined ? (filedProjectOf(root) ?? null) : ((await filingProjectStampOf(ctx)) ?? (named === undefined ? null : projectRef(named)));
   const inherited = stamp === null ? undefined : parseProjectRef(stamp);
-  const own = isStamped(root) ? inherited : (filingProjectAddressOf(ctx.session.state) ?? inherited);
+  const own = root !== undefined ? inherited : (filingProjectAddressOf(ctx.session.state) ?? inherited);
   return { stamp, own };
 }
 
@@ -542,33 +538,16 @@ function projectNamedIn(input: unknown): ProjectAddressRef | undefined {
 
 // FIX-2161.
 /**
- * The project a row filed before rows carried the stamp was filed in:
- * its conversation's as it stood then, before a user could set
- * one (`workProjectId`), else the one its input names, which its session's
- * run read. `undefined` for none.
- */
-function legacyProjectOf(state: unknown, row: Pick<Task, "input">): ProjectAddressRef | undefined {
-  const conversation = filingProjectAddressOf(stateBeforeWorkProject(state));
-  return conversation ?? projectNamedIn(row.input);
-}
-
-// FIX-2161; BP-030.
-/**
  * The project a task's session is handed: the one its row was
  * stamped with when it was filed, so a task waiting on the board keeps it
  * when its conversation's project changes; none for a row filed with none.
- * A row filed before rows carried the stamp is handed what it was handed
- * then, its conversation's project before a user could set one.
- * Not the project its input names, as `legacyProjectOf` falls back to: the
- * run reads that one itself, and the task's session may already exist,
- * created with this value in its readonly `filingProjectId`, so handing a
- * follow-up any other would be refused.
+ * Not the project its input names: the run reads that one itself, and the
+ * task's session may already exist, created with this value in its readonly
+ * `filingProjectId`, so handing a follow-up any other would be refused.
  */
 async function handedProjectOf(ctx: BlockContext, taskId: string): Promise<string | undefined> {
   const ref = await conversationLedgerAt(ctx);
-  const row = ref?.get(taskId);
-  if (isStamped(row)) return filedProjectOf(row);
-  return filingProjectOf(stateBeforeWorkProject(ctx.session.state));
+  return filedProjectOf(ref?.get(taskId));
 }
 
 /**
@@ -1027,7 +1006,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       const root = named?.followUpOf === undefined ? named : ref.get(named.followUpOf);
       if (root?.target !== undefined) return true;
       if (filingWorkstreamOf(ctx.session.state) !== undefined) return true;
-      if (subject.task !== undefined && isStamped(subject.task)) {
+      if (subject.task !== undefined) {
         if (filedProjectOf(subject.task) !== undefined) return true;
       } else if ((await filedProjectFor(ctx, named)).stamp !== null) return true;
       return namesProject(input);
