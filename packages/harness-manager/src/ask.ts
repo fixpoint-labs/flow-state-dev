@@ -33,7 +33,9 @@ export const ASK_MARKER_DIR = join(".fsdev", "ask");
 
 /**
  * The `.gitignore` line a target repository needs, spelled once for the
- * refusal and the tests. Double-star, so it matches at any depth.
+ * refusal and the tests. Double-star, so it matches at any depth: a
+ * root-anchored rule would silently stop covering the marker if its path
+ * ever nested.
  */
 export const ASK_MARKER_IGNORE_RULE = "**/.fsdev/";
 
