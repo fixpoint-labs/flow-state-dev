@@ -25,6 +25,19 @@ import { executeBlock } from "./executeBlock";
 import type { InternalExecutionSeams } from "./internal/seams";
 import { logRuntimeEvent, type RuntimeLogger } from "./logging";
 
+/**
+ * Where a list's fills run.
+ * - `beside-action`: a request or action point; each fill on a top-level path
+ *   of its own beside the action's block.
+ * - `child`: a point a block raised; each fill a child at `parentPath`.
+ *   `scopeId` is the raising sequencer's side-chain scope, so its
+ *   `.waitForSideChain()` waits for `alongside` fills as for `.sideChain()`.
+ *   A handler has none: its `alongside` fills drain with the request.
+ */
+export type FillPlacement =
+  | { kind: "beside-action" }
+  | { kind: "child"; parentPath: string; scopeId?: string };
+
 /** How a list runs: the point, its declared rule, and where its fills go. */
 export type ObserverRunOptions = {
   /** The point's name, for paths and the report. */
@@ -33,12 +46,7 @@ export type ObserverRunOptions = {
   declaration?: Pick<HookDeclaration, "alongside" | "rescue">;
   /** The block that raised it, for the report. */
   raisedBy?: string;
-  /**
-   * The raising block's path for this raise. Set, the fills run as its
-   * children. Left out, each fill runs on a top-level path beside the
-   * action's block.
-   */
-  parentPath?: string;
+  placement: FillPlacement;
   internalSeams: InternalExecutionSeams;
   /** The request's logger. A rescued failure is reported here, and nowhere else. */
   logger?: RuntimeLogger;
@@ -60,8 +68,9 @@ export async function runObserver(
   for (let index = 0; index < fills.length; index += 1) {
     const fill = fills[index]!;
     const path = fillPath(options, index);
-    if (options.declaration?.alongside === true && options.parentPath !== undefined) {
-      runAlongside(fill, input, ctx, path, options);
+    const placement = options.placement;
+    if (placement.kind === "child" && options.declaration?.alongside === true) {
+      runAlongside(fill, input, ctx, path, placement.scopeId ?? path, options);
       continue;
     }
     try {
@@ -74,8 +83,8 @@ export async function runObserver(
 
 /** The path a fill runs at: under the raising block, or beside the action's block. */
 function fillPath(options: ObserverRunOptions, index: number): string {
-  if (options.parentPath !== undefined) {
-    return extendBlockPath(options.parentPath, blockPathSegment("fill", index));
+  if (options.placement.kind === "child") {
+    return extendBlockPath(options.placement.parentPath, blockPathSegment("fill", index));
   }
   // The first keeps the path a single observer has always had.
   return blockPathObserver(index === 0 ? options.point : `${options.point}.${index}`);
@@ -88,7 +97,7 @@ async function dispatchFill(
   path: string,
   options: ObserverRunOptions
 ): Promise<void> {
-  if (options.parentPath !== undefined) {
+  if (options.placement.kind === "child") {
     // As `.tap()` runs a child: a scoped child of the raising block.
     await executeChildBlock(fill, input, ctx, path);
     return;
@@ -112,6 +121,7 @@ function runAlongside(
   input: unknown,
   ctx: ExecutionContext,
   path: string,
+  scopeId: string,
   options: ObserverRunOptions
 ): void {
   const { taskCtx, signalOverride } = sideChainTaskCtx(ctx);
@@ -119,7 +129,7 @@ function runAlongside(
     (error: unknown) => handleFailure(error, fill, taskCtx as ExecutionContext, path, options)
   );
   // Only a hand-built context has no pool, and it resolves no fills.
-  joinSideChainPool(ctx, `hook:${options.point}:${fill.name}`, path, promise);
+  joinSideChainPool(ctx, `hook:${options.point}:${fill.name}`, scopeId, promise);
 }
 
 async function handleFailure(

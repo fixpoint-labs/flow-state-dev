@@ -691,9 +691,10 @@ export async function runRescue(
   return undefined;
 }
 
-function createRuntimeState(): SequencerRuntimeState {
+function createRuntimeState(owner: BlockDefinition<any, any>): SequencerRuntimeState {
   sequencerScopeCounter += 1;
   return {
+    owner,
     stepHistory: [],
     loopCounts: new Map<string, number>(),
     pendingSideChainTasks: [],
@@ -874,8 +875,7 @@ function runSequencerOperations(
     // The running definition's name, not the authored one: a `.as()` copy
     // shares this closure, and its steps and errors must name the copy.
     const sequencerName = self.name;
-    const runtime = createRuntimeState();
-    runtime.owner = self;
+    const runtime = createRuntimeState(self);
     let currentValue: unknown = input;
     // Running BlockValue descriptor for the sequencer's output (FIX-413).
     // Starts as inline because the sequencer's initial value is its input,
@@ -1188,7 +1188,11 @@ function createSequencer<
   // any definition-time traversal. Since a board's drain IS a sequencer, that
   // opacity is what stopped "every dispatcher this flow reaches names an entry
   // that exists" from being checkable at all.
-  childBlocks: readonly BlockDefinition<any, any>[] = []
+  childBlocks: readonly BlockDefinition<any, any>[] = [],
+  // Set by the rebuilds that adapt this same sequencer (`.rescue()`,
+  // `.connectInput()`), so a copy a router selects at run time raises with
+  // the original's fills. A longer chain is a block of its own.
+  hookOwner?: BlockDefinition<any, any>
 ): SequencerDefinition<TInput, TOutput, TStateSchema, TFlowConfigSchema> {
   // The tracked output schema reflects the chain's last step (informational for devtools/composition).
   // We pass undefined to buildBlock's outputSchema so the sequencer itself doesn't validate output —
@@ -1240,6 +1244,7 @@ function createSequencer<
     declaredHooks: operations.flatMap((operation) =>
       operation.declaration === undefined ? [] : [operation.declaration]
     ),
+    hookOwner,
     // A chain-level rescue handler is a child like any other — it runs as a real
     // block and may itself contain a board. It is listed here rather than in
     // `config.rescue` (which `buildBlock` folds in on its own) because a
@@ -1935,7 +1940,9 @@ function createSequencer<
             // Raised as the running sequencer, so a `.as()` copy raises as
             // the copy. The value passes through: fills are taps.
             const path = childBlockPath(ctx, runtime, "hook", stepIndex);
-            await raiseHook(ctx, runtime.owner!, declaration, value, path);
+            // Tagged with this sequencer's scope, so a later
+            // `.waitForSideChain()` waits for `alongside` fills as for `.sideChain()`.
+            await raiseHook(ctx, runtime.owner, declaration, value, path, runtime.scopeId);
             return { value };
           }
         },
@@ -2123,7 +2130,7 @@ function createSequencer<
       // cleanup drain, say), so it is listed among the children like every
       // other — and `handlers` REPLACES the installed set, so a replaced
       // handler disappears from the walkable graph by not being passed.
-      return createSequencer<TInput, TOutput, TStateSchema>(config, operations, handlers, lastOutputSchema, resolvedInputSchema, rescueResources, capabilityRefs, ownDeclaredResources, childBlocks);
+      return createSequencer<TInput, TOutput, TStateSchema>(config, operations, handlers, lastOutputSchema, resolvedInputSchema, rescueResources, capabilityRefs, ownDeclaredResources, childBlocks, definition.hookOwner ?? definition);
     },
 
     branch<TBranches extends Record<string, BranchArm<TOutput>>>(
@@ -2544,7 +2551,8 @@ function createSequencer<
         accumulatedResources,
         capabilityRefs,
         ownDeclaredResources,
-        childBlocks
+        childBlocks,
+        definition.hookOwner ?? definition
       );
     },
 

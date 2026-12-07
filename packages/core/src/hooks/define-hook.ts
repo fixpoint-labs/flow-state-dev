@@ -118,3 +118,15 @@ export function fillBlocksOf(hooks: HookFillsConfig | undefined): BlockDefinitio
   if (hooks === undefined) return [];
   return Object.values(hooks).flatMap((fills) => [...fills]);
 }
+
+/**
+ * Every rescue-handler block a set of declarations lists. Children like any
+ * other, so their resources install and their own hooks resolve.
+ *
+ * @internal
+ */
+export function rescueBlocksOf(declarations: readonly HookDeclaration[] | undefined): BlockDefinition<any, any>[] {
+  return (declarations ?? []).flatMap((declaration) =>
+    typeof declaration.rescue === "object" ? declaration.rescue.map((handler) => handler.block) : []
+  );
+}

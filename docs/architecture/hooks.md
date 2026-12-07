@@ -40,7 +40,9 @@ A block declares a point in one of two ways:
   is dropped.
 - **A handler** lists it: `declares: [h | { hook: h, ...options }]`, then raises
   it mid-execute with `await ctx.hook(h, value)`. A handler can raise only what
-  it declares. A sequencer's own `ctx.hook` refuses; it uses `.hook()`.
+  it declares. Only a handler raises with `ctx.hook()`; any other block's
+  `ctx.hook` refuses, and a sequencer uses `.hook()`. A handler's raise runs its
+  fills as its children; its `alongside` fills drain when the request ends.
 
 The raised value is checked against the hook's `inputSchema`. Each fill also
 checks it against its own input schema.
@@ -52,7 +54,7 @@ The declaration decides; a fill never does (epic ER-3).
 | Option | Effect |
 |---|---|
 | none | Wait for each fill, in order. A failure fails the step, the `.tap()` rule |
-| `alongside: true` | Each fill runs as side-chain work and joins the request's side-chain pool, so it drains before the request ends, as `.sideChain()` does |
+| `alongside: true` | Each fill runs as side-chain work and joins the request's side-chain pool, so it drains before the request ends. Raised by a sequencer's `.hook()`, the fills join under that sequencer's scope, so a later `.waitForSideChain()` waits for them, as for `.sideChain()`. Raised by a handler's `ctx.hook()`, they join the request's pool only: a handler has no sequencer scope, so no barrier waits for them, and they drain when the request ends |
 | `rescue: "report"` | A failed fill writes one `warn` to the request's `RuntimeLogger`, naming the point, the fill and the raising block, and the next fill runs. With no logger, nothing is written; there is no console fallback |
 | `rescue: [handlers]` | `.rescue()`'s handlers: the first whose `when` matches runs with the error. An error no handler matches fails the step |
 
@@ -86,6 +88,24 @@ context provides. It finds the fills for the raising block and declaration and
 hands them to `runObserver` (`engine/src/execution/run-observer.ts`), the one
 runner. Fills run as children of the raising block, so they appear in the trace
 under it. A hand-built context resolved no fills, so a raise there runs nothing.
+
+A handler's `ctx.hook` is bound to that handler while it runs and put back
+after. The engine gives every block its own context, so concurrent handlers
+never share one. A hand-built context (a unit test running blocks directly) is
+one object shared by every block in it, so two handlers raising concurrently
+there, under `.parallel()`, can check a raise against the other handler's
+declarations. Hand-built contexts do not support concurrent raises. They
+resolve no fills, so the only effect is which declarations a refusal checks.
+Binding per invocation would mean running the handler against a derived
+context, which splits the writes the runtime reads back off `ctx` after a block
+returns.
+
+A route a router selects at run time may be an adapted copy
+(`route.connectInput(...)`) that no build walk saw. A copy made by
+`.connectInput()`, `.connectOutput()`, `.rescue()` or `.mapModelOutput()` keeps
+its original as `hookOwner`, and raises with the original's fills. An `.as()`
+copy is a block of its own. A declaration's own `rescue` handlers are children
+of the declaring block, so the walk installs their resources.
 
 ## Points and the doors that fill them
 

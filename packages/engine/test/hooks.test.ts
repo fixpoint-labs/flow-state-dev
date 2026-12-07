@@ -8,7 +8,7 @@
  * with an extra step. Each check reads what the fills themselves wrote while
  * they ran, never the resolved list.
  */
-import { defineFlow, defineHook, handler, sequencer } from "@flow-state-dev/core";
+import { defineFlow, defineHook, handler, router, sequencer } from "@flow-state-dev/core";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
@@ -150,6 +150,28 @@ describe("a sequencer's .hook()", () => {
     // The step after the point did not wait for the fill; the request did.
     expect(log).toEqual(["next:ran", "slow:wrote"]);
   });
+
+  it("alongside, joins the raising sequencer's scope, so .waitForSideChain() waits for the fills as it does for .sideChain()", async () => {
+    const log: string[] = [];
+    const slow = handler({
+      name: "fill-slow",
+      inputSchema: z.any(),
+      execute: async () => {
+        await sleep(30);
+        log.push("slow:wrote");
+      }
+    });
+    const block = sequencer({ name: "review", hooks: { reviewed: [slow] } })
+      .step(judge)
+      .hook(reviewed, { alongside: true })
+      .waitForSideChain()
+      .tap(handler({ name: "next", inputSchema: z.any(), execute: () => { log.push("next:ran"); } }));
+
+    const result = await run(flowOf("hook-alongside-barrier", block));
+
+    expect(result.status).toBe("completed");
+    expect(log).toEqual(["slow:wrote", "next:ran"]);
+  });
 });
 
 describe("a handler's ctx.hook()", () => {
@@ -188,6 +210,29 @@ describe("a handler's ctx.hook()", () => {
 
     expect(result.status).toBe("failed");
     expect(result.error?.message).toMatch(/raised hook "other", which it does not declare/);
+  });
+});
+
+describe("a route a router adapts at run time", () => {
+  it("raises with the fills of the route it was adapted from", async () => {
+    const log: string[] = [];
+    const settle = handler({
+      name: "settle",
+      inputSchema: z.any(),
+      declares: [reviewed],
+      hooks: { reviewed: [recording(log, "a"), recording(log, "b")] },
+      execute: async (_input, ctx) => {
+        await ctx.hook(reviewed, { verdict: "routed" });
+        return { ok: true };
+      }
+    });
+    // The selector hands back a fresh definition the build walk never saw.
+    const pick = router({ name: "pick", inputSchema: z.any(), routes: [settle], execute: () => settle.connectInput((value: unknown) => value) });
+
+    const result = await run(flowOf("hook-adapted-route", pick));
+
+    expect(result.status).toBe("completed");
+    expect(log).toEqual(["a:routed", "b:routed"]);
   });
 });
 

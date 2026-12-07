@@ -96,6 +96,7 @@ import { createModelResolver } from "@flow-state-dev/core/models";
 import type { ModelResolver } from "@flow-state-dev/core";
 import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, summarizeForLog } from "../execution/logging";
 import { runObserver } from "../execution/run-observer";
+import { hookIdentityOf } from "@flow-state-dev/core/internal";
 import { NOOP_INTERNAL_EXECUTION_SEAMS } from "../execution/internal/seams";
 import { createRequestSideChainPool } from "../execution/request-side-chain-pool";
 import { createRequestHost } from "./create-request-host";
@@ -4333,18 +4334,18 @@ export async function createExecutionContext<
       actionName: options.actionName,
       // A running block replaces it with one that raises as that block.
       hook: async (hook) => {
-        throw new Error(`ctx.hook("${hook.name}") was called outside a running block.`);
+        throw new Error(`ctx.hook("${hook.name}"): only a handler raises with ctx.hook(); a sequencer uses .hook().`);
       },
       // The fills this flow resolved for `owner`'s declaration, through the
       // one list runner, as children of the raising block at `path`.
-      _runHook: async (owner, declaration, value, path) => {
-        const fills = flow.hookFills?.get(owner)?.get(declaration);
+      _runHook: async (owner, declaration, value, path, scopeId) => {
+        const fills = flow.hookFills?.get(hookIdentityOf(owner))?.get(declaration);
         if (fills === undefined || fills.length === 0) return;
         await runObserver(fills, value, context as unknown as ExecutionContext, {
           point: declaration.hook.name,
           declaration,
           raisedBy: owner.name,
-          parentPath: path,
+          placement: { kind: "child", parentPath: path, ...(scopeId !== undefined ? { scopeId } : {}) },
           internalSeams: NOOP_INTERNAL_EXECUTION_SEAMS,
           logger: options.logger
         });

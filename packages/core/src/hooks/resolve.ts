@@ -21,6 +21,17 @@ export type HookFills = ReadonlyMap<
 >;
 
 /**
+ * The block a definition's fills are resolved under: its original when it is
+ * an adapted copy (see `BlockDefinition.hookOwner`), else itself. The resolver
+ * keys by it and the engine looks fills up by it.
+ *
+ * @internal
+ */
+export function hookIdentityOf(block: BlockDefinition<any, any>): BlockDefinition<any, any> {
+  return block.hookOwner ?? block;
+}
+
+/**
  * Check and resolve every hook the reachable blocks declare and fill.
  *
  * Refuses, naming the flow:
@@ -61,9 +72,10 @@ export function resolveHookFills(kind: string, blocks: readonly BlockDefinition<
         );
       }
       if (list.length === 0) continue;
-      const byDeclaration = resolved.get(block) ?? new Map();
+      const owner = hookIdentityOf(block);
+      const byDeclaration = resolved.get(owner) ?? new Map();
       for (const declaration of declared) byDeclaration.set(declaration, [...list]);
-      resolved.set(block, byDeclaration);
+      resolved.set(owner, byDeclaration);
     }
   }
   return resolved;

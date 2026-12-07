@@ -15,6 +15,7 @@ import {
 
 /**
  * Raise `declaration` as `owner`, with its fills as children at `path`.
+ * `scopeId` is the raising sequencer's side-chain scope (a handler has none).
  * Refuses a value the hook's `inputSchema` refuses: the raising block passed it.
  */
 export async function raiseHook(
@@ -22,7 +23,8 @@ export async function raiseHook(
   owner: BlockDefinition<any, any>,
   declaration: HookDeclaration,
   value: unknown,
-  path: string
+  path: string,
+  scopeId?: string
 ): Promise<void> {
   const parsed = declaration.hook.inputSchema.safeParse(value);
   if (!parsed.success) {
@@ -32,26 +34,19 @@ export async function raiseHook(
       `Block "${owner.name}" raised hook "${declaration.hook.name}" with a value its inputSchema refuses${at}: ${issue?.message ?? "schema validation failed"}`
     );
   }
-  await ctx._runHook?.(owner, declaration, parsed.data, path);
+  await ctx._runHook?.(owner, declaration, parsed.data, path, scopeId);
 }
 
 /**
- * The `ctx.hook` a block runs with. A handler raises the points it declares;
- * each raise gets its own path under the handler, in the order raised, so a
- * resumed request finds the same paths. Any other kind of block raises with
- * `.hook()` (a sequencer), so its `ctx.hook` refuses.
+ * The `ctx.hook` a handler runs with: it raises the points the handler
+ * declares. Each raise gets its own path under the handler, in the order
+ * raised, so a resumed request finds the same paths. A handler has no
+ * side-chain scope, so its `alongside` fills drain with the request.
  */
 export function boundHook(
   ctx: BlockContext,
   owner: BlockDefinition<any, any>
 ): BlockContext["hook"] {
-  if (owner.kind !== "handler") {
-    return async (hook: HookDefinition) => {
-      throw new Error(
-        `Block "${owner.name}" (${owner.kind}) called ctx.hook("${hook.name}"). Only a handler raises with ctx.hook(); a sequencer uses .hook().`
-      );
-    };
-  }
   let raised = 0;
   return async (hook: HookDefinition, value: unknown) => {
     const declaration = owner.declaredHooks?.find((candidate) => candidate.hook === hook);

@@ -60,3 +60,15 @@ describe("a fill is a child", () => {
     expect(Object.keys(flow.resources ?? {})).toContain("notes");
   });
 });
+
+describe("a declaration's rescue handler is a child", () => {
+  it("is reached by the walk, and its resources install on the flow", () => {
+    const ledger = defineResource({ scope: "session", stateSchema: z.object({ n: z.number().default(0) }) });
+    const recover = handler({ name: "recover", inputSchema: z.any(), resources: { ledger }, execute: () => ({}) });
+    const block = sequencer({ name: "review" }).step(noop).hook(reviewed, { rescue: [{ block: recover }] });
+
+    expect(walkBlockGraph([block])).toContain(recover);
+    const flow = defineFlow({ kind: "rescue-resources", actions: { run: { inputSchema: z.any(), block } } } as never)();
+    expect(Object.keys(flow.resources ?? {})).toContain("ledger");
+  });
+});

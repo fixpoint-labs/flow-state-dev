@@ -821,6 +821,7 @@ async function runRequestObserver(
   if (observer === undefined) return;
   await runObserver([observer], input, ctx, {
     point: options.hook,
+    placement: { kind: "beside-action" },
     internalSeams: options.internalSeams,
     logger: options.logger
   });
