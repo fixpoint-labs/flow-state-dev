@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Retained spec POC for FIX-3136, not production code: the closure's attach count.
+// The inventory it counts against: specs/epics/FIX-3130/SPEC.md → "What's already here, and the debt".
+// The callback-field check below holds that epic's ER-6 (the totality half).
 /**
- * Counts the framework's attach mechanisms against the numbered inventory in
- * `specs/epics/FIX-3130/SPEC.md` → "What's already here, and the debt", read
- * from the source tree, never from a spec.
+ * Counts the framework's attach mechanisms against the epic's numbered
+ * inventory, read from the source tree, never from a spec.
  *
  * Each of the fourteen rows has a probe: the declaration that makes the
  * mechanism exist. A row is present when its probe finds that declaration.
@@ -17,8 +18,8 @@
  * present (8). The pattern is graded, not only the number, so a different 8
  * fails.
  *
- * It also holds ER-6's "no new single-owner callback" (the totality half):
- * every callback-shaped field (`on…`, `before…`, `after…`) declared on the
+ * It also checks that no new single-owner callback appeared: every
+ * callback-shaped field (`on…`, `before…`, `after…`) declared on the
  * attach surfaces must be in `baseline.json`, taken on main before the epic.
  * A name that is not there fails, until someone classifies it there by hand.
  *
@@ -140,7 +141,8 @@ const ROWS = [
 const HOOKS = { n: "H", name: "hooks (defineHook)", fate: "in",
   probe: () => grep(CORE, /export\s+(?:function|const)\s+defineHook\b/) };
 
-/** The attach surfaces ER-6 watches for a new single-owner callback. */
+// The epic's ER-6 watches these surfaces.
+/** The attach surfaces watched for a new single-owner callback. */
 const SURFACES = [
   "packages/core/src/types",
   "packages/core/src/capability",
@@ -192,8 +194,8 @@ if (expect === "before" || expect === "after") {
 // ER-6 totality: no callback-shaped field on an attach surface that the baseline lacks.
 const baseline = new Set(JSON.parse(readFileSync(baselinePath, "utf8")));
 const fresh = callbackFields().filter((name) => !baseline.has(name));
-for (const name of fresh) failures.push(`ER-6: new callback-shaped field ${name} on an attach surface; classify it in baseline.json or make it a hook`);
-console.log(`ER-6: ${callbackFields().length} callback-shaped fields on the attach surfaces, ${fresh.length} not in the baseline`);
+for (const name of fresh) failures.push(`new callback-shaped field ${name} on an attach surface; classify it in baseline.json or make it a hook`);
+console.log(`callback fields: ${callbackFields().length} callback-shaped fields on the attach surfaces, ${fresh.length} not in the baseline`);
 
 if (failures.length > 0) {
   console.log(`\nFAIL\n${failures.map((f) => `  - ${f}`).join("\n")}`);
