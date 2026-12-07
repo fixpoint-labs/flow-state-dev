@@ -47,14 +47,14 @@ Each leg's control removes the fill, so a PASS means the hook carried the job.
 | **Signal** | a: the next turn recalls a fact from the last. b: the error reporter holds the failure once, from each site that settles a notice; a source check finds no import of it, or of subscriptions, under `conversation-board/`. c: a user's line to the EM that links a pull request files a task whose row carries that link (`operator-links.ts:51`); a task the EM filed ends while its notice is owed, and the user's next line takes the ending inside its own request |
 | **Input** | A fact chosen at random per run; a task told to throw; a pull-request link with a random number |
 | **Anti-game** | Assert on what the next turn, the reporter, the filed row and the request's items show, never on a fill's own output |
-| **Control that must fail** | a: `mem.capability.with({ capture: false })`. b: the app removes the report fill. c: the app removes Workforce's user-turn fill. Every leg: today's `main` |
+| **Control that must fail** | a: `mem.capability.with({ capture: false })`. b and c: a load-time patch removes the report fill, or Workforce's user-turn fill. Every leg: today's `main` |
 
 The closure also counts the attach mechanisms in the inventory below: **14 before, 8 after**,
 seven out and hooks in. Any other after-count fails it.
 
 ## What's in the box
 
-![In the box: defineHook and its registry; declaring with .hook() and ctx.hook(); three ways to fill, from block config, a capability preset and a kit slot; request, action and block points as hooks; answerStarted, answerCompleted and taskSettled. Fence: a fill sees a value and never changes it. Composed in by the app: which fills it adds or removes. Replaced in one line: afterAnswer and beforeAnswer options, the routine-seed side table. Not built: stream observers, pipes, gates, generator-loop hooks, the request-end list as a hook](figures/end-state.svg)
+![In the box: defineHook and its registry; declaring with .hook() and ctx.hook(); three ways to fill, from block config, a capability preset and a kit slot; request, action and block points as hooks; answerStarted, answerCompleted and taskSettled. Fence: a fill sees a value and never changes it. Composed in by the app: which fills it adds and which kits it installs. Replaced in one line: afterAnswer and beforeAnswer options, the routine-seed side table. Not built: stream observers, pipes, gates, generator-loop hooks, the request-end list as a hook](figures/end-state.svg)
 
 One mechanism, three doors. The fence is ER-3: hooks are taps, so no two kits fight over a value.
 
@@ -68,7 +68,7 @@ A dated snapshot; live state is Linear.
 
 | Issue | What it delivers | Why the set needs it | Status |
 |---|---|---|---|
-| [FIX-3133](https://linear.app/fixpoint-labs/issue/FIX-3133) · hooks | `defineHook`, checked in the build walk; `.hook()`, `declares` and `ctx.hook()`; block-config fills; the placement rule and order for all three ways in; request, action and block points become hooks, `requestFinished` on `onFinished`'s timing; engine seams and tool observers deleted | The mechanism; every other child fills it | Backlog |
+| [FIX-3133](https://linear.app/fixpoint-labs/issue/FIX-3133) · hooks | `defineHook`, checked in the build walk; `.hook()`, `declares` and `ctx.hook()`, which BP-011 names; block-config fills; the placement rule and order for all three ways in; request, action and block points become hooks, `requestFinished` on `onFinished`'s timing; engine seams and tool observers deleted | The mechanism; every other child fills it | Backlog |
 | [FIX-3134](https://linear.app/fixpoint-labs/issue/FIX-3134) · capability fills | `hooks` in a capability preset, and the refusal of a runtime-selected preset whose `hooks` are on; `answerStarted` / `answerCompleted` defined in core, declared on `agent-run` and Kitchen Sink's sequencer; memory as one capability in three apps; the Claude Code-style lab's `titler()`; the history summary's error text; `afterAnswer` / `beforeAnswer` deleted | The second door, proved by memory | Backlog · blocked by 3133 |
 | [FIX-3135](https://linear.app/fixpoint-labs/issue/FIX-3135) · kit fills | `<kit>.slots.hooks` for the request points and `taskSettled`, carried into every worker flow by `installation.session()`; the user-turn mark as a `requestStarted` fill and the routine seed as a `requestFinished` fill; the board's copies and imports and the seed side table deleted; spend stays a request-end verdict | The third door, proved by the board and the seed | Backlog · blocked by 3133 |
 | [FIX-3136](https://linear.app/fixpoint-labs/issue/FIX-3136) · closure · **required** | Three legs, the attach count, every child's check, the seams | Proves the whole | Backlog · blocked by 3133–3135 |
@@ -126,9 +126,9 @@ the set, eight: the seven that stay, and hooks.
 | Adds | Existing piece considered | How composed |
 |---|---|---|
 | `defineHook` and its registry | `walkBlockGraph` (`core/src/helpers/block-graph.ts:52`); the identity refusal (`capability/merge.ts:321`) | **Reuse**: resolution and refusal run in the build walk; no module-global registry (ER-1) |
-| The fill resolver | Capabilities' ordered dedup (`merge.ts:120-184`); kit list-slot order and `.without()` (`core/src/kit/define-kit.ts:34-35`, :194, :261) | **Reuse**: those orders are ER-2's order; `.without()` removes a kit fill |
+| The fill resolver | Capabilities' ordered dedup (`merge.ts:120-184`); kit list-slot order (`core/src/kit/define-kit.ts:34-35`, :194) | **Reuse**: those orders are ER-2's order |
 | `.hook()` in a sequencer | `.tap()`, `.sideChain()`, `.rescue` (`core/src/blocks/sequencer-methods.ts:290-354`) | **Composed**: a point runs its fills as a tap or a side chain, and its failure mode maps onto `.rescue` (ER-3) |
-| `ctx.hook()` in a handler | The execution scope (`core/src/types/block.ts:711`); the request side-chain pool (`engine/src/execution/request-side-chain-pool.ts:244`) | **Composed**: fills run in the handler's scope; alongside fills join the pool and drain with the request. BP-011 holds: the handler names a point, not a block |
+| `ctx.hook()` in a handler | The execution scope (`core/src/types/block.ts:711`); the request side-chain pool (`engine/src/execution/request-side-chain-pool.ts:244`) | **Composed**: fills run in the handler's scope; alongside fills join the pool and drain with the request. BP-011 names it as the sanctioned way a handler runs fills |
 | Lifecycle points as hooks | `runObserver` (`engine/src/execution/runAction.ts:830`) | **Extended**: runs a list, not one block |
 | `hooks` in a capability preset | The `tools` and `context` presets | **Extended**: the same `.with()` opt-out and dedup |
 | `<kit>.slots.hooks` | `workforce.slots.uses` (`workforce/src/kit/workforce-kit.ts:191`, :236-243) | **Narrowed** to points no capability sits under; answer points go through `slots.uses` (ER-5) |

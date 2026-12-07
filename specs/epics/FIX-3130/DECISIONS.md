@@ -85,10 +85,11 @@ It comes down to the terminal status: an entry on the list holds it back.
 ## D4 · Points are past-tense events; `hooks` fills, `declares` declares
 
 CLAUDE.md fixes lifecycle names in the past tense, so a point is `<subject><Verb>ed`, without
-`on`: `requestStarted`, `requestCompleted`, `requestErrored`, `requestFinished`,
-`actionCompleted`, `actionErrored` (today's two action observers; the request's four names set
-only the pattern), `blockCompleted`, `blockErrored`, `answerStarted` (before the model answers;
-replaces `beforeAnswer`), `answerCompleted` (replaces `afterAnswer`), `taskSettled`. A user's
+`on`. Eight points, each with a user: `requestStarted`, `requestFinished`, `actionErrored`,
+`blockCompleted`, `blockErrored`, `answerStarted` (before the model answers; replaces
+`beforeAnswer`), `answerCompleted` (replaces `afterAnswer`), `taskSettled`. Request
+`onCompleted` / `onErrored` and an action's `onCompleted` have no production user: refused by
+name, naming `requestFinished`. A user's
 turn is no point of its own: Workforce marks it from a `requestStarted` fill. `on` stays the prefix of a single-callback field, which this epic deletes; a
 list reads `hooks: { answerCompleted: [...] }`. `hooks` is what most people write (a factory
 option, a preset, `<kit>.slots.hooks.<name>`); a handler lists its points under `declares`; a
@@ -110,7 +111,7 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
 | ER-3 | The declaration fixes how a point runs (wait, or alongside) and what a failure does (rescued and reported, or fails the step); a fill never chooses. Failing the request stays with the request-end verdicts ([D3](#d3)). Fills are taps: their output is dropped | FIX-3133 | Every child's spec review |
 | ER-4 | A point a capability package fills is defined in core, in `packages/core/src/hooks/points.ts` (`@flow-state-dev/core/hooks`), because memory depends only on core; so are the request, action and block points. A point only a kit fills is defined where it is declared: `taskSettled` in orchestration | FIX-3133 creates · 3134 adds the answer points | FIX-3134's spec review |
 | ER-5 | `<kit>.slots.hooks` fills only points no capability consumer sits under: the request points and `taskSettled`. A kit that wants an answer point uses `workforce.slots.uses` (`workforce/src/kit/workforce-kit.ts:191`), with a capability's fills; it reaches only the built-in agent and coordinator flows (:245-264), so a custom worker flow lists the capability itself | FIX-3135 | FIX-3135's goal check |
-| ER-6 | A deleted option is refused by name, never aliased (BP-034). No child adds a single-owner callback or option where a hook would do | FIX-3136 counts · every child obeys | The closure's count |
+| ER-6 | A deleted option is refused by name, never aliased (BP-034). No child adds a single-owner callback or option where a hook would do | FIX-3136 counts · every child obeys | The closure's count and refusals; a new callback, at spec review |
 
 ## Coordination seams
 
@@ -121,7 +122,7 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
 | `workers/installation.ts` | FIX-3133, 3135 | `workerRequestEnd` keeps the spend verdict on `SESSION_REQUEST_END_HOOK`; the routine seed leaves it for a `requestFinished` fill ([D3](#d3)). `installation.session()` carries the kit's resolved fills; FIX-3135 puts them there and FIX-3133's resolver reads them, refusing as the flow is built (ER-1) |
 | Teammates' host (`labs/teammates/host.mts`) | FIX-3134, [FIX-3025](https://linear.app/fixpoint-labs/issue/FIX-3025) | FIX-3134 changes the host wherever `main` has it when its implementation PR opens. If FIX-3025's split PR is open then, FIX-3134 waits for it to merge and rebases. It never edits both copies |
 | The board's failure report | FIX-3135, [FIX-3118](https://linear.app/fixpoint-labs/issue/FIX-3118) | FIX-3135 turns the report into one Workforce fill on `taskSettled`, and moves the undeliverable report into the `onUndeliverable` Workforce supplies from outside the board. FIX-3118, when it resumes, moves both into its kit. FIX-3135 extracts nothing |
-| Contributor docs | FIX-3133, 3134, 3135 | FIX-3133 writes `docs/architecture/hooks.md` with its own points' rows and deletes `internal-execution-seams.md`; FIX-3134 and FIX-3135 each add their points' rows in their own PR and link the doc from `capabilities.md` and `kits.md` |
+| Contributor docs | FIX-3133, 3134, 3135 | FIX-3133 writes `docs/architecture/hooks.md` with its own points' rows, names `ctx.hook()` in BP-011 and deletes `internal-execution-seams.md`; FIX-3134 and FIX-3135 each add their points' rows in their own PR and link the doc from `capabilities.md` and `kits.md` |
 
 ## Decided in review, recorded so no child reopens them
 
@@ -155,8 +156,10 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
   - *Leg c* grades what a marked turn changes: the filed row carries the user's links, and the
     owed ending is taken inside the user's own request. A reply that mentions the ending passes
     on today's `main`, because a notice turn already wakes the EM.
-  - *Owners.* FIX-3134 builds the runtime-preset refusal (ER-2). The action points are
-    `actionCompleted` and `actionErrored` (D4).
+  - *Owners.* FIX-3134 builds the runtime-preset refusal (ER-2).
+- **Spec-set review round 1, the EM's calls (2026-12-07).** Three points with no user dropped
+  (D4). No kit fill is removed by name; controls are load-time patches. `hooks.at()` stays, the
+  owner's call. FIX-3133 writes `ctx.hook()` into BP-011.
 
 ## What the end-state POC showed
 
@@ -200,5 +203,6 @@ independent run found it argued the wrong direction.
   EM's calls folded. Anchors re-read on `main` at c66a33f0.
 - **Spec set (Dec 7).** Amended by the issue specs' PR, on `main` at 9745fb55: the calls listed
   under *Decided in review*. The inventory still counts 14 before and 8 after: no row moved.
+- **Spec-set review round 1 (Dec 7).** Still 14 → 8: the dropped points were names, not rows.
 
 **Open: none.**

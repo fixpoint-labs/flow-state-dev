@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D2: how a kit fill targets one declaring block. Chosen: workforce.slots.hooks.at(block).taskSettled, with the slot key a string and without dropping one fill by name. Instead of: .at on the slot key. Decides it: the slot key is a string, so String.prototype.at answers .at and returns a character silently. Price: it reads differently from the epic&#x27;s wording. Locks in public names slots.hooks, hooks.at and a new without by fill name for kit fills. Flips if slot keys stop being strings."
+<svg viewBox="0 0 940 418" role="img" aria-label="D2: how a kit fill targets one declaring block. Chosen: workforce.slots.hooks.at(block).taskSettled, with the slot key a string. Instead of: .at on the slot key. Decides it: the slot key is a string, so String.prototype.at answers .at and returns a character silently. Price: it reads differently from the epic&#x27;s wording. A tie: no fill in the set targets one block either way. Locks in public names slots.hooks and hooks.at; owner decision pending on deferring .at. Flips if slot keys stop being strings."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -70,21 +70,21 @@
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
   <g id="row-3">
-    <text class="t-lbl" x="32" y="282">DROPPING</text>
-    <text class="t-lbl" x="32" y="295">ONE FILL</text>
+    <text class="t-lbl" x="32" y="282">A FILL THAT</text>
+    <text class="t-lbl" x="32" y="295">TARGETS ONE</text>
     <text class="mark tie" x="228" y="288">=</text>
-    <text class="t-b" x="248" y="287">without(key, name)</text>
+    <text class="t-b" x="248" y="287">None in this set</text>
     <text class="t-s" x="248" y="305">either way</text>
     <text class="mark tie" x="592" y="288">=</text>
-    <text class="t-b" x="612" y="287">without(key, name)</text>
+    <text class="t-b" x="612" y="287">None in this set</text>
     <text class="t-s" x="612" y="305">either way</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
   <g id="locks-in">
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
-    <text class="t-b" x="32" y="369">slots.hooks, hooks.at, without by name</text>
-    <text class="t-s" x="32" y="387">kit-fill .without() is new</text>
+    <text class="t-b" x="32" y="369">slots.hooks and hooks.at</text>
+    <text class="t-s" x="32" y="387">owner decision pending: defer .at()</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>

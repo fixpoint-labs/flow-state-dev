@@ -25,19 +25,13 @@ Solid edges are what the closure does. Dashed edges lost, and the label says why
   inventory row, and one for hooks (`defineHook` exported from core). The after-check grades the
   pattern (rows 1–7 absent, 8–14 present, hooks present), not only the number, so 8 reached
   another way fails. Re-derived on the base: 14 ([Settled](#settled)).
-- **ER-6's totality half is a baseline of callback-shaped fields.** `baseline.json` holds every
-  `on…`, `before…` and `after…` field declared on the attach surfaces (core's `types/`,
-  `capability/`, `kit/`, `hooks/`; Workforce's `agent-worker-flow.ts` and `kit/`; orchestration's
-  `tasks/notice/`) on the base: 33. A field not in it fails the count until someone classifies it
-  there by hand, so a child cannot add a single-owner callback quietly. It runs in the closure
-  run only, not in CI afterwards.
 - **Each leg has a structural half the base fails and a behavioural half its control fails.** On
   the base, memory is recalled and a failure is reported through the hand wiring, so behaviour
   alone would pass there. The structural halves (no `captureFromItems` under the apps; no board
   import of `error-reporter/` or `subscriptions/`; the stamp on the EM's filed row) are what the
   base fails. The fill-removed controls show the hook is what carries the job after.
-- **Leg a recalls in a new session.** The same session's history would carry the fact, and the
-  check would pass with capture off.
+- **Leg a is FIX-3134's goal, re-run, not a second copy.** It covers the same three apps and
+  recalls in a second session, so history can't carry the fact.
 - **Leg c, as the epic defines it, read against the code.** Marking a user's turn changes two
   things the EM can show: the row a marked turn files carries the links the user typed
   (`operatorLinksStamp`, `conversation-board/operator-links.ts:51`), and a marked turn may take
@@ -59,9 +53,8 @@ Solid edges are what the closure does. Dashed edges lost, and the label says why
 - **One commit.** Every check runs on the same `main` commit after the last child merges. The
   base control is `9745fb55fb`, main when this spec was written; the inventory was read at
   `c66a33f0` and counts the same 14 here.
-- **CI runs the model-free parts.** The count's row probes, the refusals, the source checks and
-  the journey need no model, and the closure PR commits them where CI can run them. The ER-6
-  baseline is not among them.
+- **CI runs the model-free parts.** The count's row probes, the refusals and the source checks
+  need no model, and the closure PR commits them where CI can run them.
 - **The goal DSL's closure gap.** FIX-3132 lists closure goals as not yet on the DSL (the ready
   host answers 401). If `startHost` still lacks that option when this goal is written, the goal
   adds it there, not a hand-rolled start.
@@ -72,10 +65,9 @@ Solid edges are what the closure does. Dashed edges lost, and the label says why
 
 | Run | Result |
 |---|---|
-| `--expect before` on the base | PASS, count 14, every row at its declaration, hooks absent, 33 callback fields |
+| `--expect before` on the base | PASS, count 14, every row at its declaration, hooks absent |
 | `--expect after` on the base (the control) | FAIL, exit 1: rows 1–7 present, hooks absent, count 14 |
-| `--expect after` on a copy with rows 1–7 deleted and `defineHook` added | PASS, count 8, 25 callback fields |
-| the same copy, plus a planted `onAnswered?: BlockDefinition` on the agent options | FAIL, exit 1: ER-6 names `workforce:onAnswered` |
+| `--expect after` on a copy with rows 1–7 deleted and `defineHook` added | PASS, count 8 |
 | the same copy, with `setRoutineSeed` exported again | FAIL, exit 1: row 7 present, count 9 |
 
 The first draft read 12 on the base: two probes missed type bodies whose generics carry a
@@ -92,5 +84,7 @@ Skipped in this spec-set: `epic-agent` runs `analysis` and `reuse-review` over t
 - **Spec set (Dec 7)** — the EM's rulings over the set: the flow-author journey dropped, the
   baseline kept to the closure run, leg b across all five settle sites, the action options
   narrowed to two, the mark a `requestStarted` fill, and leg c's take settled.
+- **Review round 1 (Dec 7)** — leg a made a re-run of FIX-3134's goal; the kit journey and the
+  ER-6 baseline dropped; the fill-removed controls made load-time patches.
 
 **Open: none.**

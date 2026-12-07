@@ -10,7 +10,7 @@ Two engineering calls inside the epic's direction (epic-em). None goes to the ow
 flowchart TD
   I["FIX-3135"] --> D1["D1 · taskSettled on every heard or refused settle"]
   D1 -.->|"rejected · the board keeps a copy and both imports"| X1["only orchestration's entry"]
-  I --> D2["D2 · hooks.at before the point · without by fill name"]
+  I --> D2["D2 · hooks.at before the point"]
   D2 -.->|"rejected · String.prototype.at takes the call"| X2["at on the slot key"]
 ```
 
@@ -21,7 +21,7 @@ flowchart TD
 |---|---|
 | **Instead of** | Declaring it only on orchestration's task-settled entry, as the issue's scope line reads |
 | **Because** | The report rides five settle sites today: the entry, a running turn's take (`take-finished.ts`), a refused turn (`refused-session.ts`), the pass's age-out (`pass.ts:167`) and the write whose filer is gone or unknown (`delivery.ts:279,293`). The entry alone leaves the refused turn's copy and both imports in the board. The last two already call one `onUndeliverable` (`task-settled-entry.ts:213` hands it to the pass), so a raise there would report twice; and only a declaring block raises a point, which the write is not (epic ER-2) |
-| **Locks in** | One input for the three sites: the notice, the row, the board (`boardId`, `session`) and whether it was heard. They wait and fail the step, so an unreported failure keeps the notice owed. In the entry the point runs after admit and before the board's block, because the board acknowledges inside its block. Undeliverable endings report through Workforce's `onUndeliverable`; teardown keeps today's reach. Spend and the board's own handling do not move |
+| **Locks in** | One input for the three sites: the notice, the row, the board (`boardId`, `session`) and whether it was heard. They wait and fail the step, so an unreported failure keeps the notice owed. In the entry the point runs after admit and before the board's block, because the board acknowledges inside its block: a `.hook()` step (`task-settled.ts:490-498`). The take and the refused turn raise it mid-handler with `ctx.hook()`. Undeliverable endings report through Workforce's `onUndeliverable`; teardown keeps today's reach. Spend and the board's own handling do not move |
 
 ![D1: every heard or refused settle, chosen, beside the entry only. Decides it: the board imports neither. Tie: undeliverable endings are reported once by onUndeliverable either way. Price: three declarations and one copy kept outside the board. Flips if onUndeliverable must also tear down](figures/d1-every-settle-site.svg)
 
@@ -31,15 +31,15 @@ It comes down to the imports: the entry alone keeps a copy in the board.
 the pass, which runs in its own block, declares the point, and `onUndeliverable` stops reporting.
 
 <a name="d2"></a>
-## D2 · `workforce.slots.hooks.<point>` is a slot key; targeting reads `hooks.at("<block>").<point>`; `.without(key, fillName)` drops one fill
+## D2 · `workforce.slots.hooks.<point>` is a slot key; targeting reads `hooks.at("<block>").<point>`
 
 | | |
 |---|---|
 | **Instead of** | `workforce.slots.hooks.taskSettled.at("<block>")`, the issue's wording |
-| **Because** | A slot key is a string so it can be a computed `fill` key, and `String.prototype.at` already answers `.at()` there, silently. A kit's own fills are its contribution to its own slot. Today's `.without()` drops a whole contribution; dropping one fill by its block's name is new, and it is leg b's control and FIX-3118's later move. Both are the thinnest form that does the job |
-| **Locks in** | Public names `slots.hooks`, `hooks.at()`, and `.without(slot, name)` on a hooks slot. Unregistered names are refused as the flow is built (ER-1). Order is ER-2's: Workforce's own fills at its install position, the app's last |
+| **Because** | A slot key is a string so it can be a computed `fill` key, and `String.prototype.at` already answers `.at()` there, silently. `.without(slot, fillName)` is deferred: no app removes a Workforce fill, controls are load-time patches, and FIX-3118 moves the report fill into a new kit, removing nothing by name |
+| **Locks in** | Public names `slots.hooks` and `hooks.at()`. **Owner decision pending: defer `.at()`**, which the owner's direction names as optional and no fill in the set needs; until then it stays. Unregistered names are refused as the flow is built (ER-1). Order is ER-2's: Workforce's own fills at its install position, the app's last |
 
-![D2: at before the point name, chosen, beside at on the key. Decides it: String.prototype.at. Price: reads differently from the epic. Locks in a new without by fill name for kit fills. Flips if slot keys stop being strings](figures/d2-at-before-point.svg)
+![D2: at before the point name, chosen, beside at on the key. Decides it: String.prototype.at. Price: reads differently from the epic. Tie: no fill in the set targets one block. Owner decision pending: defer .at(). Flips if slot keys stop being strings](figures/d2-at-before-point.svg)
 
 It comes down to `String.prototype.at`: on the key, `.at("x")` returns a character.
 
@@ -74,6 +74,7 @@ Not run here: as a spec-set member, `epic-agent` runs `analysis` and `reuse-revi
 
 - **Draft** — framed as three hand-wired jobs moved onto kit fills, on `main` at 9745fb55; anchors re-read. Five settle sites found where the issue named one (D1); `.at()` on a string key found to collide (D2).
 - **Coordinator call (Dec 7)** — from the closure's finding, the EM's door also takes finished tasks, reusing the agent flow's answer-again step.
-- **Spec set (Dec 7)** — the EM's rulings over the set: no user-turn point, the mark a `requestStarted` fill on the door; the write-time raise refused, so undeliverable endings keep one copy outside the board; the closure's leg c checks adopted; kit fills carried by `installation.session()`; the seed's failure to the request's log; `.without()` by fill name stated as new.
+- **Spec set (Dec 7)** — the EM's rulings over the set: no user-turn point, the mark a `requestStarted` fill on the door; the write-time raise refused, so undeliverable endings keep one copy outside the board; the closure's leg c checks adopted; kit fills carried by `installation.session()`; the seed's failure to the request's log.
+- **Review round 1 (Dec 7)** — `.without()` by name deferred; the entry raises with `.hook()`; `.at()` held for the owner.
 
 **Open: none.**

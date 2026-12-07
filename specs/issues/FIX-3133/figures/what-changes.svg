@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 470" role="img" aria-label="Before and after, one row per point. Request points: today request.onStarted, onCompleted, onErrored and onFinished each take one block; after, request.hooks takes a list at requestStarted, requestCompleted, requestErrored and requestFinished. Action points: today an entry's onCompleted and onErrored take one block; after, the entry's hooks take a list at actionCompleted and actionErrored. Block points: today onCompleted and onErrored take one function; after, hooks take a list of blocks at blockCompleted and blockErrored. Tool observers: deleted. Engine seams: deleted. New: a sequencer declares its own point with .hook and its config fills it; a handler declares with declares and runs it with ctx.hook. Five mechanisms on the left become one on the right."
+<svg viewBox="0 0 940 470" role="img" aria-label="Before and after, one row per point. Request points: today request.onStarted, onCompleted, onErrored and onFinished each take one block; after, request.hooks takes a list at requestStarted and requestFinished; onCompleted and onErrored are refused, naming requestFinished. Action points: today an entry's onCompleted and onErrored take one block; after, the entry's hooks take a list at actionErrored; onCompleted is refused. Block points: today onCompleted and onErrored take one function; after, hooks take a list of blocks at blockCompleted and blockErrored. Tool observers: deleted. Engine seams: deleted. New: a sequencer declares its own point with .hook and its config fills it; a handler declares with declares and runs it with ctx.hook. Five mechanisms on the left become one on the right."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -38,7 +38,7 @@
     <text class="t-s" x="162" y="81">one block each</text>
     <path class="arrow" d="M514 68 H552"/>
     <rect class="new" x="560" y="46" width="364" height="44" rx="5"/>
-    <text class="t-b" x="572" y="65">request.hooks.requestStarted … Finished</text>
+    <text class="t-b" x="572" y="65">request.hooks.requestStarted / Finished</text>
     <text class="t-s" x="572" y="81">a list; requestFinished keeps onFinished's timing</text>
   </g>
 
@@ -49,8 +49,8 @@
     <text class="t-s" x="162" y="137">one block each</text>
     <path class="arrow" d="M514 124 H552"/>
     <rect class="new" x="560" y="102" width="364" height="44" rx="5"/>
-    <text class="t-b" x="572" y="121">entry.hooks.actionCompleted / Errored</text>
-    <text class="t-s" x="572" y="137">a list</text>
+    <text class="t-b" x="572" y="121">entry.hooks.actionErrored</text>
+    <text class="t-s" x="572" y="137">a list; onCompleted refused, no user</text>
   </g>
 
   <g id="row-block">

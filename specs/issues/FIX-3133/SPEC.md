@@ -41,7 +41,7 @@ never the resolver's output.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/hooks/a-lifecycle-point-takes-a-list/`, written on the goal DSL (`goals/lib/goal.mts`) · model-free, real `createFlowState` on SQLite · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | a: `requestStarted`, `actionCompleted`, `requestFinished`, `blockCompleted` and `blockErrored` each run two fills, plus a sequencer's own `.hook()` and a handler's `ctx.hook()`; every proof present, in ER-2 order; the `requestFinished` proofs see the record already `completed`. b: record `completed`, the second fill's proof present, exactly one `warn` naming `requestFinished` and the fill. c: `request.onFinished` refused, naming `request.hooks.requestFinished`; `tools.onToolStarted` refused, naming a tool block's own `hooks`; a fill on a block that doesn't declare the point refused, naming both |
+| **Signal** | a: over one request that completes and one whose action throws, `requestStarted`, `requestFinished`, `actionErrored`, `blockCompleted` and `blockErrored` each run two fills, plus a sequencer's own `.hook()` and a handler's `ctx.hook()`; every proof present, in ER-2 order; the `requestFinished` proofs see the record already terminal. b: record `completed`, the second fill's proof present, exactly one `warn` naming `requestFinished` and the fill. c: `request.onFinished` and `request.onCompleted` refused, naming `request.hooks.requestFinished`; `tools.onToolStarted` refused, naming a tool block's own `hooks`; a fill on a block that doesn't declare the point refused, naming both |
 | **Input** | Fill names and proof values drawn per run; a different order of fills must pass too |
 | **Anti-game** | Never assert on the resolved list or a spy on the runner: both pass while only one fill runs |
 | **Control that must fail** | `GOAL_CONTROL=first-fill-only` must fail **`a:all-fills-ran`**. `GOAL_CONTROL=report-rethrows` must fail **`b:still-completed`**. Today's `main` fails every leg |
@@ -76,7 +76,9 @@ Same points, same rows. The left column is five mechanisms with one owner each; 
 create *Hooks* concept (after *Composition*) and reference (after *Flows*) pages; update the
 reference pages for flows, blocks, generators, sequencer methods, tools, errors and background
 work, *When something fails* and its figure, the bash catalog page, core's README. In this PR:
-`docs/architecture/hooks.md`, with a table of each point and the door that fills it, holding
+one line in BP-011 (`docs/contributing/best-practices/blocks.md`): `ctx.hook(point)` is the
+sanctioned way for a handler to run fills, and they run through the engine's runner, so they stay
+visible. And `docs/architecture/hooks.md`, with a table of each point and the door that fills it, holding
 this issue's rows (the request, action and block points); FIX-3134 and FIX-3135 add their own
 rows in their PRs. `internal-execution-seams.md` deleted, its five referrers re-pointed.
 

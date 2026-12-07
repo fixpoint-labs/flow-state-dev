@@ -26,13 +26,13 @@ Solid edges are recorded calls; dashed edges lost, and the label says why.
 | | |
 |---|---|
 | **Instead of** | Keeping each point's failure exactly as today: `request.onCompleted` and `action.onCompleted` throw into the failure path (`runAction.ts:2834-2844`), `onFinished` throws after the client was told *completed* (:2984), and the error-path points swallow in silence (:866) |
-| **Because** | Epic ER-3 and D3 leave failing a request to the request-end verdicts. No production code sets a completed observer, so nothing relies on that throw. `requestStarted` still fails the request: nothing has run yet, and the three worker resolvers on `onStarted` need it (`agent-worker-flow.ts:1403`, `em.mts:358`, `landing-control.ts:103`) |
+| **Because** | Epic ER-3 and D3 leave failing a request to the request-end verdicts. No production code sets a completed observer, so the completed points are dropped (epic D4). `requestStarted` still fails the request: nothing has run yet, and the three worker resolvers on `onStarted` need it (`agent-worker-flow.ts:1403`, `em.mts:358`, `landing-control.ts:103`) |
 | **Locks in** | The table below, declared on each point in `@flow-state-dev/core/hooks`. A rescued fill writes one `warn` to the request's `RuntimeLogger`, and the next fill still runs. A team that must veto a finished request writes a request-end verdict |
 
 | Point | Runs | A fill's failure |
 |---|---|---|
 | `requestStarted` | wait | fails the request, as today |
-| `actionCompleted`, `requestCompleted`, `actionErrored`, `requestErrored`, `requestFinished` | wait | rescued and logged |
+| `actionErrored`, `requestFinished` | wait | rescued and logged |
 | `blockCompleted` | wait | fails the block, as today (the step) |
 | `blockErrored` | wait | rescued and logged; never runs for a suspension |
 
@@ -95,7 +95,8 @@ not into a second issue.
 - **`blockErrored` skips a suspension**, as `.rescue()` does; the harness manager's own
   `instanceof SuspensionError` guard (`manager.ts:3474`) goes.
 - **Old names are refused, not aliased** (ER-6, BP-034): `request.on*`, an entry's `onCompleted`
-  / `onErrored`, a block's `onCompleted` / `onErrored`, `tools.onTool*`. `HookHandler` and
+  / `onErrored`, a block's `onCompleted` / `onErrored`, `tools.onTool*`. The three with no
+  point (epic D4) name `request.hooks.requestFinished`; their two goal fixtures move to it. `HookHandler` and
   `ToolLifecycleEvent` leave core's exports. The glossary's **Hook** entry sweeps the deleted
   identifiers so none comes back, and says what a hook is not: a React hook, a view, a kit's
   `onStarted`, the request-end list's type.
@@ -109,6 +110,8 @@ not into a second issue.
   ending is written. Refused: ER-2 lets only a declaring block raise a point, and widening it for
   one site would make every point raisable from anywhere. That report stays in the
   `onUndeliverable` Workforce supplies (FIX-3135).
+- **`ctx.hook()` only mid-handler** (`takeFinishedTasks`' loop, `settleRefusedSession`); a
+  sequencer step uses `.hook()`.
 - **New goals use the goal DSL**, as every goal in the set does. The DSL lands with PR #6149
   (FIX-3098), still open on 2026-12-07; FIX-3132, in Backlog, migrates the older goals. A goal
   written before #6149 merges stacks on it.
@@ -138,5 +141,6 @@ lifecycle and scopes that user code can't reach, and five mechanisms removed for
 - **Spec set (Dec 7)** — the EM's rulings over the set: the kit-fill channel through
   `installation.session()`, the write-time raise refused, `GeneratorCompletedMeta` left out,
   each child writing its own rows of `hooks.md`, and #6209's state re-checked.
+- **Review round 1 (Dec 7)** — three unused points dropped; BP-011 named.
 
 **Open: none.**

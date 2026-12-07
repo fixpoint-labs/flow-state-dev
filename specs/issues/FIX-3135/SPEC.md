@@ -9,7 +9,7 @@
 | **maintains Workforce's conversation board** | Reports a failed task in three places and ends its subscriptions, importing the Error Reporter and subscriptions | Settles notices. The report and the teardown are Workforce fills on `taskSettled`, and the undeliverable report sits in the `onUndeliverable` Workforce supplies from outside; the board imports neither |
 | **writes to the devteam EM** while a task it filed finishes | The turn is never marked a user's turn, and the EM's door has no answer-again step | Marked, like every other door: a task it files carries the user's links, and an owed ending is taken in that request |
 | **writes a custom worker flow** | Must remember to tap `markUserTurnStep` at its door; forgetting is silent | Writes nothing: its `respond` door is marked by Workforce's `requestStarted` fill, keyed on the door contract hire already checks |
-| **installs Workforce and wants a step when a task settles, or a request ends** | Edits Workforce, or can't | Fills `workforce.slots.hooks.taskSettled` (or `requestFinished`), or drops one of Workforce's own fills with `.without()` |
+| **installs Workforce and wants a step when a task settles, or a request ends** | Edits Workforce, or can't | Fills `workforce.slots.hooks.taskSettled` (or `requestFinished`) |
 | **talks only to a worker** | Routines are seeded through a symbol on the session config and a side table | Seeded by a `requestFinished` fill on every worker flow the kit installs; spend stays where it is |
 
 ## The goal, and how we'll know it's met
@@ -40,7 +40,7 @@ The check reads what the reporter holds, the stored row and the request's items,
 | **Signal** | b: for a failure settled at each of the five sites (the entry, a running turn's take, a refused turn, the pass's age-out, the write whose filer is gone), the Error Reporter holds exactly one occurrence; a source check finds no import of `error-reporter/` or `subscriptions/` under `conversation-board/`. c: the row the EM files from a user's line that links a pull request carries that link (`OPERATOR_LINKS`, `operator-links.ts:51`); a task the EM filed ends while its notice is owed, and the user's next line's request holds the ending's line and its `getTask` read |
 | **Input** | A task told to throw, with a random marker in its error; a pull-request link with a random number; an EM task whose result carries a random marker |
 | **Anti-game** | Assert on the reporter's rows, the stored row and the request's items. A reply that mentions the ending doesn't count: a notice turn already carries it on today's `main` |
-| **Control that must fail** | b: `.without(workforce.slots.hooks.taskSettled, "workforce-report-task-failure")` FAILs *one occurrence* at the three hook sites. c: `.without(workforce.slots.hooks.requestStarted, "workforce-mark-user-turn")` FAILs *links stamped* and *ending taken*. Today's `main` FAILs *no board import* and *links stamped* |
+| **Control that must fail** | Load-time patches (`goals/lib/module-patch`). b: the report fill removed FAILs *one occurrence* at the three hook sites. c: the mark fill removed FAILs *links stamped* and *ending taken*. Today's `main` FAILs *no board import* and *links stamped* |
 
 ## What changes
 
@@ -54,8 +54,6 @@ Left is today, right is after. Every arrow into Workforce's fills crosses one li
   createFlowState({
     kits: [workforce({ agent: { model } })],
 +   fill: { [workforce.slots.hooks.taskSettled]: [notifyOnCall] },
-+   // or drop one of Workforce's own fills:
-+   // kits: [workforce({ agent: { model } }).without(workforce.slots.hooks.taskSettled, "workforce-report-task-failure")]
   });
 ```
 
@@ -71,7 +69,7 @@ The answer-again step is the agent flow's own (`agent-worker-flow.ts:1387-1388`)
 
 **The mark.** Workforce's `requestStarted` fill runs `markUserTurn` when the request's `actionName` is the flow's door under the worker-door contract. `doorProblem` (`worker-door.ts:80`) exports the test it applies, and the fill calls it on the running flow's actions. Not `userMessage`: the task entry sets it too (`task-entry.ts:417-427`). Hire already refuses a worker flow whose door isn't `respond`, so no door can be missed.
 
-**Docs:** update the Workforce kit README and the kits reference page with the `hooks` slot (the points, `.at()`, `.without()`), in this issue's changeset, beside FIX-3133's hooks story. In the PR: `taskSettled`'s row and the kit door in `docs/architecture/hooks.md`, and a link to it from `docs/architecture/kits.md`. No new page.
+**Docs:** update the Workforce kit README and the kits reference page with the `hooks` slot (the points, `.at()`), in this issue's changeset, beside FIX-3133's hooks story. In the PR: `taskSettled`'s row and the kit door in `docs/architecture/hooks.md`, and a link to it from `docs/architecture/kits.md`. No new page.
 
 ## How a settled notice reaches its report
 
@@ -108,12 +106,12 @@ Five sites settle a notice. Three raise the point ([D1](DECISIONS.md#d1)); the t
 | `finishedTasksAnswerAgain` + `board.planned` (FIX-2159) | **Reused** on the EM's door |
 | The seed side table (`routines-options.ts:28-38`, set `register.ts:109`) and its call in `workerRequestEnd` (`installation.ts:1082`) | **Removed**; a `requestFinished` fill. Amends [FIX-2624](../FIX-2624/DECISIONS.md) (where the seed runs) and keeps [FIX-2145](../FIX-2145/DECISIONS.md#decided-not-asked)'s reach for spend |
 | `installation.session()`, which every worker flow spreads ([FIX-2145](../FIX-2145/DECISIONS.md#decided-not-asked)) | **Extended**: carries the kit's resolved fills, which FIX-3133's resolver reads |
-| Kit slots and `.without()` ([FIX-2626](../FIX-2626/DECISIONS.md)) | **Extended** with a `hooks` slot per kit |
+| Kit slots ([FIX-2626](../FIX-2626/DECISIONS.md)) | **Extended** with a `hooks` slot per kit |
 | Anything else that marks a user turn or reports a task | **None.** Searched `markUserTurn`, `sendTaskReport`, `INTAKE_ENTRY`, `endTaskSubscriptions` across `packages/` and `labs/` |
 
 | Adds | Existing piece considered | How composed |
 |---|---|---|
-| `<kit>.slots.hooks` | `slot.list`, `.without()`, `workforce.slots.uses` | **Extends** the list slot's order; a new `.without()` by fill name; narrowed by ER-5 |
+| `<kit>.slots.hooks` | `slot.list`, `workforce.slots.uses` | **Extends** the list slot's order; narrowed by ER-5 |
 | A kit's own fills | `contributes` (fills only required kits) | **Extends** the install's return; the kit's own fills sit in its install position (ER-2) |
 | The kit-fill channel | `installation.session()` and its `SESSION_REQUEST_END_HOOK` | **Extended**: the session config carries the fills into worker flows the kit didn't define |
 | The door test | `doorProblem` (`worker-door.ts:80`) | **Extended**: exports the test it applies, so the mark keys on what hire checks |
@@ -121,7 +119,7 @@ Five sites settle a notice. Three raise the point ([D1](DECISIONS.md#d1)); the t
 | The debt | |
 |---|---|
 | **Removes** | Two of the board's three report copies, two cross-area imports, the seed side table and its request-end call, three per-door marks, the EM bug |
-| **Adds** | One slot kind, `.without()` by fill name, and the fills on the session config. Permanent by design |
+| **Adds** | One slot kind, and the fills on the session config. Permanent by design |
 | **Leaves** | One report copy, Workforce's `onUndeliverable`, for endings no conversation hears, named in the closure. Plan-board failures stay unreported, as today |
 
 **Net: down.** Two copies, a side table and three marks go; one slot comes in, and the third copy leaves the board.
@@ -132,7 +130,7 @@ Five sites settle a notice. Three raise the point ([D1](DECISIONS.md#d1)); the t
 
 **[The debt](#whats-already-here-and-the-debt), net down.** If wrong: a hooks slot beside copies it didn't remove.
 
-**Not put to you.** D1 and D2 are engineering calls inside the epic's direction (epic-em): [D1](DECISIONS.md#d1) `taskSettled` on every heard or refused settle · [D2](DECISIONS.md#d2) `.at()` before the point name, `.without()` by fill name.
+**Not put to you.** D1 and D2 are engineering calls inside the epic's direction (epic-em): [D1](DECISIONS.md#d1) `taskSettled` on every heard or refused settle · [D2](DECISIONS.md#d2) `.at()` before the point name. Owner decision pending: defer `.at()`.
 
 **Open: none.**
 
