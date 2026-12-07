@@ -71,6 +71,15 @@ function takesUserMessage(action: ActionLike | undefined): boolean {
 const SHAPE = `a public action with \`userMessage\` and a \`{ message }\` input`;
 
 /**
+ * Whether `actionName` is the door of a flow with `actions`: `respond`, a
+ * public action that takes a user's message. The test {@link doorProblem}
+ * applies, so what hire checks is what Workforce's user-turn mark keys on.
+ */
+export function isWorkerDoor(actionName: string, actions: Readonly<Record<string, unknown>>): boolean {
+  return actionName === RESPOND_ACTION && takesUserMessage((actions as Readonly<Record<string, ActionLike>>)[actionName]);
+}
+
+/**
  * Why `name`'s public actions have no door in order, or `undefined` when
  * `respond` is its one door.
  *

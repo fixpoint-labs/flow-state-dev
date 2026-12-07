@@ -25,7 +25,9 @@ export { isTaskTurn } from "./task-board/task-turn";
 // entry any flow that hands rows out declares.
 export {
   taskSettledEntry,
+  taskSettledHook,
   taskSettledInputSchema,
   type TaskSettledEntryOptions,
-  type TaskSettledInput
+  type TaskSettledInput,
+  type TaskSettledValue
 } from "./tasks/notice/task-settled-entry";

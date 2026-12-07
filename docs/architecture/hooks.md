@@ -9,11 +9,12 @@ flowchart LR
   subgraph sources["Sources, in ER-2 order"]
     S1["1 · the declaring block's own hooks config"]
     S2["2 · capabilities in uses order (FIX-3134)"]
-    S3["3 · kit fills in install order (FIX-3135)"]
+    S3["3 · kit fills in install order, the app's last (session config)"]
   end
   sources --> R["the resolver, in defineFlow's second walk"]
   R -->|"refuses"| X1["two hooks with one name"]
   R -->|"refuses"| X2["a fill on a block that does not declare the point"]
+  R -->|"refuses"| X3["a kit fill .at(name) that names no declaring block, or two"]
   R --> L["each declaring block · each declaration · its ordered list"]
   L --> E["runObserver, the engine's one list runner"]
   E -->|"wait (default)"| W["each fill in order"]
@@ -24,8 +25,9 @@ flowchart LR
   M -->|"handlers"| H[".rescue()'s handlers; no match fails the step"]
 ```
 
-Today the block's own config is the one source. Later sources join the resolver
-in their ER-2 position and change neither placement nor order.
+Two sources join the resolver today: the block's own config, then a kit's
+fills. Capabilities join between them, in their ER-2 position, and change
+neither placement nor order.
 
 ## Defining and declaring a point
 
@@ -80,6 +82,40 @@ A fill for a point the block doesn't declare is refused as the flow is built,
 naming the block and the point. Fills are the declaring block's children: the
 flow walks them like any child, so their resources install.
 
+### From a kit
+
+A kit declares a `hooks` slot over the points it lets other kits and the app
+fill (`slot.hooks({ taskSettled: taskSettledHook, ... })`), and the factory
+gives one slot key per point:
+
+```ts
+createFlowState({
+  kits: [workforce({ agent: { model } })],
+  fill: {
+    [workforce.slots.hooks.taskSettled]: [notifyOnCall],
+    [workforce.slots.hooks.at("task-settled").taskSettled]: [audit],
+  },
+});
+```
+
+`.at(name)` sits before the point because a slot key is a string, and a
+string's own `.at()` would answer `slots.hooks.taskSettled.at("x")` with a
+character. It narrows the fill to the one declaring block with that name. Block
+names can repeat, so a flow with two declaring blocks of that name refuses it,
+naming both, and a flow with none refuses it too. `.at()` on a request point is
+refused: the request raises it, not a block.
+
+The engine merges the slot as it merges a list: kits in install order, the
+app's last (`planKits`, `engine/src/flowstate/kits.ts`). A kit installs flows
+it never defined, so the fills reach a flow on its session config, under the
+framework-only `SESSION_HOOK_FILLS` (`core/src/hooks/kit-fills.ts`), and
+`defineFlow` reads them there. Workforce's `installation.session()`, which every
+worker flow spreads, carries Workforce's own fills, then the slot's. A kit's
+request-point fills join `lifecycleFills` after the flow's own `request.hooks`;
+the rest join each declaring block's list after its own config. A kit's slot
+takes only points no capability sits under: the request points and its own
+(epic ER-5). An answer point comes through a capability instead.
+
 ## Where it runs
 
 `defineFlow` resolves every fill in the walk it already runs for resources
@@ -131,6 +167,23 @@ of the declaring block, so the walk installs their resources.
 | `actionErrored` | the request, when it fails, with `{ requestId, actionName, error }` | an entry's `hooks` | wait | rescued and reported |
 | `blockCompleted` | every block, once its output passes its schema, with the output | the block's `hooks` | wait | fails the block, and `blockErrored` then runs |
 | `blockErrored` | every block, when it throws anything but a suspension, with the error | the block's `hooks` | wait | rescued and reported |
+| `orchestration.taskSettled` | orchestration's `onTaskSettled` entry (its `task-settled` step, after the notice is taken and before the flow's block), and Workforce's running-turn take (`take-finished.ts`), with `{ notice, row, board, heard }` | the declaring block's `hooks`, a kit's `hooks` slot (`workforce.slots.hooks.taskSettled`) | wait | fails the step, so the notice stays owed and is sent again |
+
+`orchestration.taskSettled` is defined in orchestration (`taskSettledHook`,
+`tasks/notice/task-settled-entry.ts`), where it is declared, and carries the
+package's prefix. Workforce fills it with a final failure's report
+(`workforce-report-task-failure`) and a failed or cancelled task's subscriptions
+ending (`workforce-end-task-subscriptions`), so the conversation board imports
+neither. An ending no conversation hears (a filer that is gone, a notice aged
+out) raises nothing: Workforce's `onUndeliverable` reports it
+(`workforce/src/board-delivery.ts`). A refused turn's failures are reported
+before its notices are settled (`error-reporter/refused-failures.ts`), and raise
+nothing either: the refused turn runs inside whichever block loads the worker.
+
+Workforce also fills the request points on every worker flow: `requestStarted`
+marks a request on the flow's door (`respond`, the worker-door contract hire
+checks) as a user's turn, and `requestFinished` seeds the app's declared
+routines.
 
 The lifecycle points live in `core/src/hooks/lifecycle.ts`, each with its
 declaration. Once the action's block has returned, no fill fails the request

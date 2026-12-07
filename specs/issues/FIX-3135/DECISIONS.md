@@ -37,9 +37,9 @@ the pass, which runs in its own block, declares the point, and `onUndeliverable`
 |---|---|
 | **Instead of** | `workforce.slots.hooks.taskSettled.at("<block>")`, the issue's wording |
 | **Because** | A slot key is a string so it can be a computed `fill` key, and `String.prototype.at` already answers `.at()` there, silently. `.without(slot, fillName)` is deferred: no app removes a Workforce fill, controls are load-time patches, and FIX-3118 moves the report fill into a new kit, removing nothing by name |
-| **Locks in** | Public names `slots.hooks` and `hooks.at()`. **Owner decision pending: defer `.at()`**, which the owner's direction names as optional and no fill in the set needs; until then it stays. Unregistered names are refused as the flow is built (ER-1). Order is ER-2's: Workforce's own fills at its install position, the app's last |
+| **Locks in** | Public names `slots.hooks` and `hooks.at()`. **Owner decision (Dec 7): keep `.at()`.** Block names can repeat, so an `.at(name)` that matches more than one declaring block in a flow is refused as the flow is built, naming them, and one that matches none is refused too. Unregistered names are refused as the flow is built (ER-1). Order is ER-2's: Workforce's own fills at its install position, the app's last |
 
-![D2: at before the point name, chosen, beside at on the key. Decides it: String.prototype.at. Price: reads differently from the epic. Tie: no fill in the set targets one block. Owner decision pending: defer .at(). Flips if slot keys stop being strings](figures/d2-at-before-point.svg)
+![D2: at before the point name, chosen, beside at on the key. Decides it: String.prototype.at. Price: reads differently from the epic. Tie: no fill in the set targets one block. Owner decision: keep .at(). Flips if slot keys stop being strings](figures/d2-at-before-point.svg)
 
 It comes down to `String.prototype.at`: on the key, `.at("x")` returns a character.
 
@@ -76,5 +76,6 @@ Not run here: as a spec-set member, `epic-agent` runs `analysis` and `reuse-revi
 - **Coordinator call (Dec 7)** — from the closure's finding, the EM's door also takes finished tasks, reusing the agent flow's answer-again step.
 - **Spec set (Dec 7)** — the EM's rulings over the set: no user-turn point, the mark a `requestStarted` fill on the door; the write-time raise refused, so undeliverable endings keep one copy outside the board; the closure's leg c checks adopted; kit fills carried by `installation.session()`; the seed's failure to the request's log.
 - **Review round 1 (Dec 7)** — `.without()` by name deferred; the entry raises with `.hook()`; `.at()` held for the owner.
+- **Implementation (Dec 7)** — the owner keeps `.at()`; an `.at(name)` matching two declaring blocks, or none, is refused at build.
 
 **Open: none.**

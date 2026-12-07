@@ -35,7 +35,7 @@
  * names this entry as its pass (the default): it pays what this session's
  * boards still owe ({@link payBoardDebts}) and settles the wake.
  */
-import { handler, sequencer } from "@flow-state-dev/core";
+import { defineHook, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition, ConcurrencyConfig } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { Task } from "../schema/task";
@@ -66,10 +66,58 @@ export const taskSettledInputSchema = z
 /** A notice, as a flow's block takes it. */
 export type TaskSettledInput = z.infer<typeof taskSettledInputSchema>;
 
+/** A row as plain data, so it can be recorded as a step's output or a fill's input. */
+function plainRow(row: Task): Task {
+  return JSON.parse(JSON.stringify(row)) as Task;
+}
+
+/** What `orchestration.taskSettled` is raised with. */
+export const taskSettledValueSchema = z.object({
+  /** The notice being settled. */
+  notice: taskSettledInputSchema,
+  /**
+   * The task's row, as the settling request read it: a plain copy, since a
+   * stored row can't be recorded as it is read.
+   */
+  row: z
+    .custom<Task>((value) => typeof value === "object" && value !== null && typeof (value as { id?: unknown }).id === "string")
+    .transform(plainRow),
+  /** The board the row is on: its id, and the session whose board it is. */
+  board: z.object({ boardId: z.string(), session: z.string() }),
+  /**
+   * `true` when the filer hears the ending (it takes the notice), `false`
+   * when the notice is settled without being heard (the filer's turns are
+   * refused). A fill that acts for the filer acts only on a heard one.
+   */
+  heard: z.boolean()
+});
+
+/** What a `taskSettled` fill takes: the notice as every settle site holds it. */
+export type TaskSettledValue = Omit<z.infer<typeof taskSettledValueSchema>, "notice"> & { readonly notice: TaskNotice };
+
+/**
+ * `orchestration.taskSettled`: a filer's notice of a task's ending is being
+ * settled, heard or refused, before it is acknowledged. Raised on this entry
+ * after the notice is taken and before the flow's block, and by any site that
+ * settles a notice in the filer's name (a running turn that takes one itself,
+ * a refused turn). Its fills wait, and a failure fails the step, so the notice
+ * stays owed and is sent again: a fill that must happen once per ending (a
+ * failure report) throws until it has.
+ *
+ * Not raised for an ending no conversation hears (the pass's age-out, a write
+ * whose filer is gone): those reach the board's `onUndeliverable`.
+ */
+export const taskSettledHook = defineHook({ name: "orchestration.taskSettled", inputSchema: taskSettledValueSchema });
+
 /** What `onTaskSettled` takes: a notice, or nothing (a wake: pay what is owed). */
 const entryInputSchema = z.union([taskSettledInputSchema, z.object({}).strict()]);
 
-const admittedSchema = z.object({ owed: z.boolean(), notice: taskSettledInputSchema.optional() });
+const admittedSchema = z.object({
+  owed: z.boolean(),
+  notice: taskSettledInputSchema.optional(),
+  /** Set with an owed notice: the value `taskSettled` is raised with. */
+  settled: taskSettledValueSchema.optional()
+});
 
 /** What {@link taskSettledEntry} is built from. */
 export interface TaskSettledEntryOptions {
@@ -244,7 +292,11 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
       // away, so the notice doesn't age out while it is delivered.
       if (taken === "busy") return notNow();
       if (taken === "gone") return { owed: false };
-      return { owed: true, notice: taken };
+      return {
+        owed: true,
+        notice: taken,
+        settled: { notice: taken, row: plainRow(row), board: { boardId: notice.boardId, session: ctx.session.identity.id }, heard: true }
+      };
     }
   });
 
@@ -261,8 +313,20 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
     }
   });
 
+  /**
+   * The `taskSettled` point, after the notice is taken and before the flow's
+   * block: the block acknowledges inside itself on some flows, and a fill must
+   * run before that, so a failed fill leaves the notice owed.
+   */
+  const settledPoint = sequencer({ name: "task-settled", inputSchema: taskSettledValueSchema }).hook(taskSettledHook);
+
   const block = sequencer({ name: "on-task-settled", inputSchema: entryInputSchema })
     .step(admit)
+    .tapIf(
+      (admitted: z.infer<typeof admittedSchema>) => admitted.owed,
+      (admitted: z.infer<typeof admittedSchema>) => admitted.settled as TaskSettledValue,
+      settledPoint
+    )
     .tapIf(
       (admitted: z.infer<typeof admittedSchema>) => admitted.owed,
       (admitted: z.infer<typeof admittedSchema>) => admitted.notice as TaskSettledInput,

@@ -50,7 +50,7 @@ const say = (line: string) => console.log(`[${SLUG}] ${line}`);
 const FLOW = "packages/workforce/src/error-reporter/flow.ts";
 const REPORTS = "packages/workforce/src/error-reporter/reports.ts";
 const REPORTER_SRC = "packages/workforce/src/error-reporter/reporter.ts";
-const OWED = "packages/workforce/src/conversation-board/report-owed.ts";
+const OWED = "packages/workforce/src/error-reporter/report-owed.ts";
 const COORDINATOR_SRC = "packages/workforce/src/coordinator/coordinator-flow.ts";
 const POST_SRC = "packages/workforce/src/coordinator/delegated-post.ts";
 const HOST = "packages/shift-manager/teams/devteam/host.mts";

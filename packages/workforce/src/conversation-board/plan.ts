@@ -55,7 +55,7 @@ import {
 import { taskLedgerResources } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
 import { CONVERSATION_BOARD_CLIENT_FIELDS, ledgerIn } from "./ledger";
-import { conversationDelivery } from "./delivery";
+import { boardDelivery } from "../board-delivery";
 import { taskMessage } from "./task-message";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
@@ -77,7 +77,7 @@ const planLedger = Object.assign(
   defineTaskCollection({
     id: PLAN_LEDGER_ID,
     scope: "session",
-    delivery: { ...conversationDelivery(PLAN_LEDGER_ID), notices: false }
+    delivery: { ...boardDelivery(PLAN_LEDGER_ID), notices: false }
   }),
   { client: { state: { read: true }, expose: CONVERSATION_BOARD_CLIENT_FIELDS } }
 );

@@ -47,7 +47,7 @@ import {
 import { FILED_HOP, FILED_MARKER, FILED_PROJECT, FILED_SERVER_FIELDS, OPERATOR_LINKS, PIECE_OF, SPLIT_MARKER } from "./board-entries";
 import { filedCascadeOver } from "./cascade";
 import { boardSessionFromBirthState } from "./birth-state-board";
-import { conversationDelivery } from "./delivery";
+import { boardDelivery } from "../board-delivery";
 import { INFERRED_FORWARD_METADATA } from "../messages/hop";
 import { FILLED_FOR } from "../task-input/filing-check";
 
@@ -121,7 +121,7 @@ export const conversationLedger = Object.assign(
     scope: "session",
     // Each ending reaches the session that filed it (FIX-2078): orchestration
     // records the notice in the ending's write and delivers it.
-    delivery: conversationDelivery(CONVERSATION_LEDGER_ID),
+    delivery: boardDelivery(CONVERSATION_LEDGER_ID),
     settings: CONVERSATION_BOARD_SETTINGS,
     // The tasks a task's session filed are cancelled with its failure, retry
     // or cancel (FIX-2080 D2).

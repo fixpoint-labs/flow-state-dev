@@ -103,7 +103,6 @@ import {
 import { WORKER_DISCOVER_KEY } from "./worker-discovery";
 import { workerSkillSchema, workerConfigSchema } from "./worker-config";
 import { turnConfigOf, verifiedWorkerOf } from "./workers/verified-worker";
-import { markUserTurnStep } from "./standing-rules/user-turn";
 import { standingRulesCapability } from "./standing-rules/rules-capability";
 import { STANDING_RULES_ACTION, standingRulesAction } from "./standing-rules/rules-action";
 import { setWorkProjectAction } from "./projects/work-project";
@@ -1471,8 +1470,10 @@ function defineAgentFlowAround(
    */
   const taskEntry = workerTaskEntry({ name: "agent-task-turn", turn: run });
 
-  // Only this door marks a user turn. Task, notice and workstream entries run `run` unmarked.
-  const userTurn = sequencer({ name: "agent-user-turn", inputSchema }).tap(markUserTurnStep).step(run);
+  // The door's turn. Workforce's `requestStarted` fill marks it a user's turn
+  // (`markUserTurnFill`): only `respond` is marked, so task, notice and
+  // workstream entries run `run` unmarked.
+  const userTurn = sequencer({ name: "agent-user-turn", inputSchema }).step(run);
   // The user's turn fields, beside the message, when the app declares any.
   const door = doorFields(installation !== undefined ? inputSchema.strict() : inputSchema, installation?.sessionFields ?? {});
 

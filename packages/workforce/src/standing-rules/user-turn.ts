@@ -4,8 +4,8 @@
  * a marked turn is offered the rule tools, and a rule tool refuses on any
  * other.
  *
- * An allowlist, set on each door a user's message comes through: the
- * agent flow's public `run` action and the coordinator's round-0 post. Every
+ * An allowlist, set on each worker flow's door (`respond`) by Workforce's
+ * `requestStarted` fill ({@link markUserTurnFill}). Every
  * other entry point (a task turn, a coordinator's post to a delegate, a
  * delegate's answer reaching a coordinator, a task-ended notice, a
  * workstream's open) never sets it, so an entry point added later is safe by
@@ -15,7 +15,8 @@
 import { handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { messageTurnStateSchema, newChainId, sessionUserLinesOf, startTurnAtHop, USER_LINES_STATE } from "../messages/hop";
+import { messageTurnStateSchema, newChainId, sessionUserLinesOf, startTurnAtHop, turnStarted, USER_LINES_STATE } from "../messages/hop";
+import { isWorkerDoor } from "../worker-door";
 import { FILING_SESSION_STATE_KEY, TASK_ID_STATE_KEY } from "../workers/keys";
 import { USER_TURN_STATE } from "./user-turn-read";
 
@@ -51,13 +52,25 @@ export async function markUserTurn(ctx: BlockContext): Promise<void> {
   }));
 }
 
-/** {@link markUserTurn} as a step, for a door whose message passes through untouched. */
-export const markUserTurnStep = handler({
+/**
+ * {@link markUserTurn} on every worker flow's door: Workforce's
+ * `requestStarted` fill, which the kit puts on every flow that spreads
+ * `installation.session()`. It marks a request whose action is the flow's
+ * door under the worker-door contract (`respond`, taking a user's message:
+ * the test hire checks), so no door can be missed and no internal entry is
+ * marked. A request that resumes keeps the mark it was given and is not
+ * counted again.
+ */
+export const markUserTurnFill = handler({
   name: "workforce-mark-user-turn",
-  inputSchema: z.unknown(),
+  inputSchema: z.object({ actionName: z.string() }).passthrough(),
   outputSchema: z.object({}),
   requestStateSchema: userTurnStateSchema,
-  execute: async (_input, ctx) => {
+  execute: async ({ actionName }, ctx) => {
+    const actions = (ctx as { readonly flow?: { readonly actions?: Readonly<Record<string, unknown>> } }).flow?.actions ?? {};
+    if (!isWorkerDoor(actionName, actions)) return {};
+    // Started at its hop already: this request was marked before it resumed.
+    if (turnStarted(ctx)) return {};
     await markUserTurn(ctx);
     return {};
   }

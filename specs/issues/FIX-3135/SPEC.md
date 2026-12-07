@@ -130,7 +130,7 @@ Five sites settle a notice. Three raise the point ([D1](DECISIONS.md#d1)); the t
 
 **[The debt](#whats-already-here-and-the-debt), net down.** If wrong: a hooks slot beside copies it didn't remove.
 
-**Not put to you.** D1 and D2 are engineering calls inside the epic's direction (epic-em): [D1](DECISIONS.md#d1) `taskSettled` on every heard or refused settle · [D2](DECISIONS.md#d2) `.at()` before the point name. Owner decision pending: defer `.at()`.
+**Not put to you.** D1 and D2 are engineering calls inside the epic's direction (epic-em): [D1](DECISIONS.md#d1) `taskSettled` on every heard or refused settle · [D2](DECISIONS.md#d2) `.at()` before the point name. Owner decision (Dec 7): keep `.at()`; an `.at(name)` that names more than one declaring block in a flow, or none, is refused as the flow is built.
 
 **Open: none.**
 
