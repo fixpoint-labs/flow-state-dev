@@ -370,7 +370,7 @@ A board keeps the results of its workers' tool calls for the length of one run a
 | What is kept | Every successful result. An error is never kept. |
 | `ttl` | Milliseconds. Default 5 minutes. |
 
-A call that starts while an identical one is running in the same generator waits for it; identical calls a model issues together in one step both run. A served result emits a normal `tool_output` item with `cached: true` and `cacheAgeMs`, and one served to a different task than the one that made the call also carries `sourceTask: { collectionId, taskId }`.
+A call that starts while an identical one is running in the same generator waits for it; identical calls a model issues together in one step both run. A served result emits a normal `tool_output` item with `cached: true` and `cacheAgeMs`. A served result also carries `sourceTask: { collectionId, taskId }`, the task whose call made the result.
 
 ## Assignees that dispatch
 

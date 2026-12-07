@@ -93,7 +93,7 @@ An access level, set by the workspace host with `localRepoWorkspaceHost({ access
 
 Codex signs in with a `CODEX_API_KEY`, a key saved with `codex login --with-api-key`, or a ChatGPT sign-in made with `codex login`.
 
-Before each coding task the harness kit's readiness check runs. If Codex cannot run, the task fails at once with the reason and the remedy (run `codex login`, or set `CODEX_API_KEY`), and it never falls back to another agent. An app on a machine that was never signed in starts anyway, and the `readiness` row reads not ready. A ready row in the harness kit's [`readiness` view](../../reference/kits.md#readiness) carries `credential`: `"api-key"` for either kind of key, `"login"` for a ChatGPT sign-in. `probeCodexAccount` reports the same field. The check looks for where a credential would come from, so a key Codex later rejects reads as ready.
+Before each coding task the harness kit's readiness check runs. If Codex cannot run, the task fails at once with the reason and the remedy (run `codex login`, or set `CODEX_API_KEY`), and it never falls back to another agent. An app on a machine that was never signed in starts anyway, and the `readiness` row reads not ready. A ready row in the harness kit's [`readiness` view](../../reference/kits.md#readiness) carries `credential`: `"api-key"` for either kind of key, `"login"` for a ChatGPT sign-in. `probeCodexAccount` reports where the account came from as `source`. The check looks for where a credential would come from, so a key Codex later rejects reads as ready.
 
 ## As a step
 

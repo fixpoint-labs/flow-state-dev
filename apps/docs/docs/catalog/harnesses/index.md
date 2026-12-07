@@ -96,7 +96,7 @@ A task's harness, model and plan setting are its run settings. The server writes
 
 With none of those, the task runs on the `harness:` line of its worker's file. The first run freezes the settings for the task's whole life, so a retry or a line typed to the run a week later reaches the same agent and model.
 
-To fix a worker to one agent, give its file a `lock:`, such as `lock: { harness: codex }`. A task that would run on anything else is refused when it is filed, naming the worker, and is never moved to fit. [The kits reference](../../reference/kits.md#run-settings) has the order in full, how a model is checked, and what a lock can fix.
+To fix a worker to one agent, give its file a `lock:` block with `harness: codex` on the line under it. A task that would run on anything else is refused when it is filed, naming the worker, and is never moved to fit. [The kits reference](../../reference/kits.md#run-settings) has the order in full, how a model is checked, and what a lock can fix.
 
 ### Code with
 

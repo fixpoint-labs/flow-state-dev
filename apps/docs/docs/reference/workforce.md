@@ -151,12 +151,13 @@ The `respond` action of the `agent` and `coordinator` flows takes an optional `f
 | `workforce.setSessionFields(sessionId, fields)` | Writes fields with no line sent. Resolves to what the server stored, as each schema parsed it. If a turn sent after this call has already written a turn field, that field is left out of the result |
 | `workforce.startSession(worker, { fields })` | Opens a new conversation and writes its fields before it resolves |
 
-`workforce` here is the client from `createWorkforceClient`. A send whose `fields` are refused is refused whole: neither the fields nor the message is stored. A refused `setSessionFields` stores nothing. Each message starts `Refused: `.
+`workforce` here is the client from `createWorkforceClient`. A send whose `fields` are refused is refused whole: neither the fields nor the message is stored. A refused `setSessionFields` stores nothing. The first two refusals below come from checking the send's input and carry no prefix. The rest start `Refused: `.
 
 | What was sent | The refusal |
 | --- | --- |
 | A turn's `fields` naming a field that is not a turn field, an open or undeclared one included | `"<name>" is no field a turn writes; the turn fields are "<a>", "<b>".` |
-| A value its schema does not parse | The schema's own messages, naming the field |
+| A turn's `fields` with a value its schema does not parse | The schema's own messages, under the field's name |
+| `setSessionFields` with a value its schema does not parse | `"<name>": <the schema's messages>.` |
 | `setSessionFields` naming an undeclared field | `"<name>" is no session field this app declares.` |
 | `setSessionFields` naming a server field | `"<name>" is written only by the app's own code, and can't be set.` |
 | An open field that already has a value | `"<name>" is set when the session opens, and it already has one.` |
@@ -192,7 +193,7 @@ Over the raw action API, `send` returns when the write starts, not when it ends.
 
 | | |
 | --- | --- |
-| Who gets the tools | A worker whose file sets `capabilities: { hireWorkers: [tools] }`, or whose `tools:` line names `hire` or `fire` |
+| Who gets the tools | A worker whose file sets `hireWorkers: [tools]` under `capabilities:`, or whose `tools:` line names `hire` or `fire` |
 | When they run | Only on a turn the user's own message started. On any other turn: `A worker is <hired\|fired> only on a turn the user's own message started; this one can't. Nothing was written.` |
 | Approval | Each call waits for the user's approval, and a rejection writes nothing |
 | Without durable execution | Both are refused: `This server can't ask the user to approve, and a worker is <hired\|fired> only on their yes. Nothing was written.` |
@@ -297,7 +298,7 @@ A `no_project` refusal reads `"<assignee>" works in a project's files, and this 
 | `roles` | See above |
 | `showSettings` | The flow's settings a user may see on the roster row. A name that is part of every worker's configuration (`instructions`, `skills`), a key the hire reads itself, or one the flow does not declare in its `configSchema` is refused |
 | `retiredSettings` | Names of settings the flow has retired. A worker stored with one is read without it. A hire or an edit naming one is refused, naming the setting and the flow, and writes nothing |
-| `settingsOnSave` | A function from the settings a save would store to the settings it stores, run on the hire and each edit of a user's own worker. Its result is checked as the save's own. A standard worker's copy is never rewritten. `workerFlow` only |
+| `settingsOnSave` | A function from the settings a save would store to the settings it stores, run on the hire and each edit of a user's own worker. Its result is checked as the save's own. A standard worker's copy is never rewritten |
 
 The built-in `agent` declares a fixed set of settings. `defineAgentWorkerFlow({ settings })` adds app settings a worker's file may set, such as an icon or a color, and a name the flow already uses is refused. Name an added setting in the flow's `showSettings` and its value appears in the worker's roster entry, under `settings`, for a screen to read. The agent flow never reads an added setting, so it cannot change how a worker runs.
 
@@ -903,7 +904,7 @@ A card's row is the conversation board's client row. Its fields, and the ones ne
 
 Long-term memory belongs to the user and is shared across that user's workers on `agent`. A worker carrying memory records nothing of its own without `afterAnswer`, so it stays empty.
 
-**Conversation window.** A worker on `agent`, and the coordinator's own turn, read the last 50 turns word for word. As the conversation nears 50 turns, the oldest turns, up to a quarter of the window (about 12) at a time, are replaced by a running summary. The summary stands in for the folded turns and is kept in the conversation from then on. A worker turns it off with `defaults: { historySummary: false }`.
+**Conversation window.** A worker on `agent`, and the coordinator's own turn, read the last 50 turns word for word. As the conversation nears 50 turns, the oldest turns, up to a quarter of the window (about 12) at a time, are replaced by a running summary. The summary stands in for the folded turns and is kept in the conversation from then on. A worker turns it off with `historySummary: false` under `defaults:` in its file.
 
 ### Skills
 

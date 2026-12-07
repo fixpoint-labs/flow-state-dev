@@ -103,7 +103,8 @@ A locked worker's tasks are never changed to fit: a task that would run with ano
 ---
 description: Answers questions about the code. Never changes it.
 flow: coder
-lock: { mode: answer }
+lock:
+  mode: answer
 ---
 
 Read the code and answer the question. Cite the files you read.

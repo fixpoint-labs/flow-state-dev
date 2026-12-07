@@ -108,7 +108,7 @@ export const codingAgents = [claudeCodeHarness(), codexHarness({ model: "gpt-6-l
 
 Pass it as `fill: { [harnesses.slots.harnesses]: codingAgents }`. In this app, moving `engineering.coder` to Codex changes its `harness:` line to `codex`. The flow does not change, and what differs between agents lives inside each value.
 
-The worker's line is a fallback. The server decides which agent a task runs on when the task is filed, and whoever files it can't choose. A task filed from inside a coding run stays on that run's agent. Otherwise it takes the agent a user picked for the conversation, called *Code with*, then the kit's `defaultHarness`. The worker's `harness:` line applies when none of those names one. To hold a worker to one agent whatever was picked, give its file `lock: { harness: codex }`, and a task that would run elsewhere is refused, naming the worker.
+The worker's line is a fallback. The server decides which agent a task runs on when the task is filed, and whoever files it can't choose. A task filed from inside a coding run stays on that run's agent. Otherwise it takes the agent a user picked for the conversation, called *Code with*, then the kit's `defaultHarness`. The worker's `harness:` line applies when none of those names one. To hold a worker to one agent whatever was picked, give its file a `lock:` block with `harness: codex` under it, and a task that would run elsewhere is refused, naming the worker.
 
 Whatever a task starts on, it keeps. Its first run freezes the agent, the model and the mode, which says what work the task is. A retry, or a line you type to the run later, reaches the same ones.
 

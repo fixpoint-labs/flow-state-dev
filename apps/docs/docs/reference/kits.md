@@ -370,9 +370,10 @@ Read what you need and answer in full.
 ```
 
 - A filing or a move onto the worker that differs on a locked field is refused with `harness_locked`, `mode_locked`, `model_locked` or `plan_locked`. The message names the worker, its value and the one asked for. The task is never changed to fit.
-- The lock compares the values the task would run with: the harness it carries, else the worker's `harness:` line, and its own mode, else `defaultMode`. [Run settings](#run-settings) says which harness a task carries.
+- The lock compares the values the task would run with: the harness it carries, else the worker's `harness:` line, else the kit's `defaultHarness`, and its own mode, else `defaultMode`. [Run settings](#run-settings) says which harness a task carries.
 - A model is compared whole. The same id with other `params` is refused.
 - The lock is checked again at claim, so a lock added after a task was filed refuses it there.
+- Write the lock as an indented block, as above. An inline `lock: { ... }` is read as a string and refused.
 - A lock naming a harness or mode the app doesn't have stops the app at `ready()`.
 - Hiring a coder with `settings: { harness: "cursor" }` stores `lock: { harness: "cursor" }` with it, and an edit to its harness moves the lock.
 
@@ -486,7 +487,7 @@ A kit's `contributes` can refuse too, and that throws from `createFlowState` as 
 | A mode's `workspace` that isn't a workspace host | `coder: mode "<name>" names a workspace that isn't a workspace host` |
 | A mode's `requires` naming an unknown field | `coder: mode "<name>" requires "<field>", which a task doesn't carry; a mode can require "issue", "project".` |
 | A `defaultMode` that isn't registered | `coder: the default mode is "<name>", which is not registered; its modes are <names>.` |
-| A `worker.settings` or `worker.actions` name the flow already has | ``coder: the app's `worker.settings` declares "<name>", which the flow already declares.``, or the same for `worker.actions` and `respond` or `harness` |
+| A `worker.settings` or `worker.actions` name the flow already has | ``coder: the app's `worker.settings` declares "<name>", which the flow already declares.`` For `worker.actions` naming `respond` or `harness`: ``coder: the app's `worker.actions` declares "<name>", which the flow already serves.`` |
 
 A worker whose `harness:` or `lock:` names a harness or mode the app doesn't have is refused at `ready()`, below. That includes `claude-code-plan` when the app did not fill `claudeCodeHarness({ plan: true })`.
 

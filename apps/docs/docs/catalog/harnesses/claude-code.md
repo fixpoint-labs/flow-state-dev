@@ -52,7 +52,7 @@ export default createFlowState({
 });
 ```
 
-`workspace` is where runs get their checkouts. When the host removes a checkout, `claudeCodeStateRemover()` deletes the transcript folder Claude Code kept for it, when every transcript in the folder ran in that checkout.
+When the host removes a checkout, `claudeCodeStateRemover()` deletes the transcript folder Claude Code kept for it, when every transcript in the folder ran in that checkout.
 
 A worker names a harness by its id, `claude-code`:
 
@@ -119,7 +119,7 @@ export async function assertClaudeCodeCanRun(): Promise<void> {
 }
 ```
 
-The probe spends no model turn and never throws. Pass the `env` the run will get. It reports where a credential would come from, not that it works: a key that is set but rejected reads `account`. `listClaudeCodeModels({ env })` asks the same way for the models Claude Code offers.
+The probe spends no model turn and never throws. It reports where a credential would come from, not that it works: a key that is set but rejected reads `account`. `listClaudeCodeModels({ env })` asks the same way for the models Claude Code offers.
 
 ## As a step
 
@@ -166,7 +166,7 @@ export default defineFlow({
 
 Call the `tidy` action with `{ prompt: "Tidy the imports in src/." }`. The handle adds `resultSubtype` and `toolsObserved`, which are Claude Code's own, to the [shared fields](../../reference/harness-runs.md#the-result-handle). Its `usage.inputTokens` is the whole prompt, cache reads and writes included.
 
-A run that fails or hits its turn or budget limit returns a handle, not an exception. `outcome` is `finished`, `stopped-at-limit` or `failed`, and a limited or failed run has `status: "errored"` and an `error` item. A run you cancel throws `ClaudeCodeAgentAbortedError` and returns no handle.
+A run Claude Code ends itself returns a handle, even when it failed or hit its turn or budget limit. `outcome` is `finished`, `stopped-at-limit` or `failed`, or `null` when Claude Code gave no final result, and a limited or failed run has `status: "errored"` and an `error` item. Two cases return no handle: a Claude Code process that fails throws `ClaudeCodeAgentRunError`, and a run you cancel throws `ClaudeCodeAgentAbortedError`.
 
 ## Continuing a session
 
@@ -191,7 +191,7 @@ Claude Code's stream becomes items in the flow's stream as the run goes:
 
 When the run ends, a kept status says `Claude Code agent run completed in ...` or `... errored (<reason>).`
 
-File operations and pull requests are not items. A harness run records the files its file tools touched (`observed-file-ops`, never their contents), Claude Code's to-do list (`observed-plan`) and the pull requests it opened (`observed-pull-requests`) as resources on the session that ran. Read them the way [Resources](../../concepts/resources.md) shows.
+File operations and pull requests are not items. A harness run records the files its file tools touched (`observed-file-ops`, never their contents), Claude Code's to-do list (`observed-plan`) and the pull requests it opened (`observed-pull-requests`) as resources on the session that ran.
 
 ## Approving tools
 
