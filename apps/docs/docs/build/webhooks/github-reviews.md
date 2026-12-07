@@ -6,8 +6,7 @@ description: "Mount workforce's GitHub service flow so a coding run hears review
 
 # Hear GitHub reviews in a coding run
 
-A coding run opens a pull request, and a teammate leaves a review requesting a change. You want
-the run to hear that review without anyone pasting it back in. By the end, each run's session
+A coding run opens a pull request, and a teammate leaves a review requesting a change. By the end, each run's session
 gets the reviews, comments and failed checks on the pull request it opened, and can answer them,
 until that pull request merges or closes.
 
@@ -117,8 +116,9 @@ capabilities:
 Plan the work with the user. Change the trusted reviewers only when they say so.
 ```
 
-Tell the lead *"Also trust greptile-apps[bot] as a reviewer."* The list changes only when the operator typed the message, the message names each account, and
-the operator then approves the change in the app's Inbox screen. Once saved, the list wins over `GITHUB_REVIEWERS`, an empty list included.
+Tell the lead *"Also trust greptile-apps[bot] as a reviewer."* The list changes only when the operator typed the message, the message names each account and
+is judged to ask for the change itself, not to repeat text copied in from elsewhere, and the
+operator then approves the change in the app's Inbox screen. Once saved, the list wins over `GITHUB_REVIEWERS`, an empty list included.
 
 ## 3. Register the webhook on GitHub
 
@@ -130,8 +130,7 @@ In the repository settings, add a webhook:
 - **Events:** Pull requests, Pull request reviews, Pull request review comments, Issue comments
   and Check runs.
 
-A failed check reaches the run whoever ran it, GitHub Actions, Vercel or any other app, so
-`github-actions[bot]` never needs listing. The run gets the check's name, outcome, head commit and
+A failed check reaches the run whoever ran it, so `github-actions[bot]` never needs listing. The run gets the check's name, outcome, head commit and
 link. One that passed, was skipped, came back neutral or was cancelled doesn't reach it.
 
 ## 4. Let the run answer
@@ -149,8 +148,8 @@ link on the first line, the reply below. Add `.fsdev/` to the repository's
 An inline review comment gets a reply under it. A conversation comment or a review's summary gets
 a pull request comment that links it. The session says what was posted and why a draft wasn't.
 
-A draft file that is a symlink, points outside the checkout, or is over 32 KB is skipped. Nothing
-is posted to a pull request that has merged or closed.
+A draft file that is a symlink, points outside the checkout, or is over 32 KB is skipped. A turn that only
+answers on a pull request that has merged or closed posts nothing.
 
 Replies post as the operator, and comments from the operator's account are not delivered to the
 run. Where the coding agents have a GitHub account of their own, pass its token as

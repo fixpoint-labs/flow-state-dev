@@ -9,7 +9,7 @@ import States from "./figures/harness-run-states.svg";
 
 # Harness runs
 
-A harness run is one coding agent (Claude Code, Codex or Cursor) working on one task in a checkout of its own. A task is a unit of work filed on a board, such as "fix the refund rounding bug". The `harnesses` kit turns each such task into a supervised run: its own checkout, checks, and a review before the task completes.
+A harness run is one coding agent (Claude Code, Codex or Cursor) working on one task in a checkout of its own. A task is a unit of work filed on a board, such as "fix the refund rounding bug". The `harnesses` kit turns each such task into a supervised run: its own checkout, the checks you configure and, when asked for, a review before the task completes.
 
 [Coding harnesses](../concepts/coding-harnesses.md) explains the idea. This page is the exact surface.
 

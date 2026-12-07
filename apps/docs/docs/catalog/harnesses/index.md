@@ -88,7 +88,7 @@ Anything short of done fails the attempt, and the next attempt's brief says why.
 
 ### Which agent a task runs on
 
-A task's harness, model and plan setting are its run settings. The server writes them when the task is filed, and whoever files the task can't set them. They come from the first of these that applies:
+A task's harness, its model and whether it only plans are its run settings. The server writes them when the task is filed, and whoever files the task can't set them. They come from the first of these that applies:
 
 1. The coding run the task was filed from. A run that hands work on keeps it on its own agent.
 2. The conversation's *Code with* pick, below.
@@ -206,11 +206,11 @@ export default createFlowState({
 
 ## Slots it fills and views it serves
 
-The kit requires `workforce`. It fills four of Workforce's slots: `workerFlows` with the `coder` flow, which every coding worker runs; `flows` with the `harnesses` flow; `sessionFields` with `codeWith` and `codingRun`, which the server writes; and `uses` with a capability that tells a worker which agents are ready and which one coding work runs on.
+The kit requires `workforce`. It fills four of Workforce's slots: `workerFlows` with the `coder` flow, which every coding worker runs; `flows` with the `harnesses` flow; `sessionFields` with `codeWith`, and `codingRun`, a field the server writes; and `uses` with a capability that tells a worker which agents are ready and which one coding work runs on.
 
-The `harnesses` flow, served through Workforce, holds the kit's views:
+The `harnesses` flow holds the kit's views:
 
-- `readiness`, read with no session, has a row per agent filled, saying whether this machine can run it and what to do if not. A ready row says whether a run signs in with a login or an API key. With `exposeAccount: true` it also names the account, which suits a host whose one user owns the machine.
+- `readiness`, read with no session, has a row per agent filled, saying whether this machine can run it and what to do if not. A ready row says whether a run signs in with a login or an API key. With `exposeAccount: true` it also names the account, for a host whose one user owns the machine.
 - `models` lists one agent's models and its default.
 - `codingBoard` lists a conversation's coding tasks, with the agent each runs on.
 

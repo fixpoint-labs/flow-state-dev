@@ -62,7 +62,7 @@ A delegate must be on your own roster. Another user's worker gets the same `unkn
 
 ### What a delegate takes
 
-A task can carry structured `input` beside its goal. Workers on the built-in flows take any object. A worker flow you write declares what its tasks take on its `work` action, the action a task filed for one of its workers runs. Say `desk.researcher` runs on a `research` flow of your own:
+A task can carry structured `input` beside its goal. Workers on the built-in flows take any object. A worker flow you write declares what its tasks take on its `work` entry, the action a task filed for one of its workers runs. Say `desk.researcher` runs on a `research` flow of your own:
 
 ```ts title="src/flows/research/work.ts"
 import { taskInputSchema, workerTaskEntry } from "@flow-state-dev/workforce";

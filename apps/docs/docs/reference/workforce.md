@@ -147,7 +147,7 @@ The `respond` action of the `agent` and `coordinator` flows takes an optional `f
 
 | Client call | What it does |
 | --- | --- |
-| `workforce.send(sessionId, message, { fields })` | Sends the turn's fields with the line. It rejects before sending when the session's door takes no fields, read from the inventory's `doorTakesFields`, or when the inventory can't be read |
+| `workforce.send(sessionId, message, { fields })` | Sends the turn's fields with the line. It rejects before sending when the worker flow's `respond` action takes no `fields` (the inventory's `doorTakesFields`), or when the inventory can't be read |
 | `workforce.setSessionFields(sessionId, fields)` | Writes fields with no line sent. Resolves to what the server stored, as each schema parsed it. If a turn sent after this call has already written a turn field, that field is left out of the result |
 | `workforce.startSession(worker, { fields })` | Opens a new conversation and writes its fields before it resolves |
 
@@ -933,7 +933,7 @@ It returns the routines' GitHub provider for that one user, plus `reviewReplies`
 | `apiUrl` | GitHub's REST API root. Default GitHub's own |
 | `reviewers` | The trusted reviewers, from `githubTrustedReviewers(...)` |
 | `interestModel` | The model a routine's `interest` screen is judged on. Absent, a routine listing `interest` is refused |
-| `agentToken` | A token of the account the host's coding agents act as. Events that account wrote are then treated as the agent's own, so comments the operator writes are delivered. Replies post with this token. Every read uses `token` |
+| `agentToken` | A token of the account the host's coding agents act as. Without it, replies post as the operator, and the operator's own comments on a followed pull request are not delivered. With it, replies post from this account, its comments are dropped as the agent's own, and the operator's are delivered. Every read uses `token` |
 
 `reviewReplies` posts a coding run's replies to review comments. Hand it to the harness kit as `harnesses({ replies })`, or to `harnessManager({ replies })`. A reply posts only when all of these hold:
 

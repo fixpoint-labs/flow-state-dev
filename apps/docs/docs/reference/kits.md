@@ -121,7 +121,7 @@ A harness value is one coding agent, as a plain object: the `Harness` type from 
 | `usage(options?)` | no | Reads how much of its subscription the machine has used |
 | `access` | no | The value's own access level: `"read-only"`, `"contained"` or `"full"`. Every run of it is narrowed to at most this |
 
-- `claudeCodeHarness()` has the id `claude-code` and names no `defaultModel`. `claudeCodeHarness({ plan: true })` has the id `claude-code-plan` and `access: "read-only"`. Fill both for an app with workers of each kind.
+- `claudeCodeHarness()` has the id `claude-code` and names no `defaultModel`. `claudeCodeHarness({ plan: true })` has the id `claude-code-plan` and `access: "read-only"`. Fill both for an app with workers that change code and workers that only plan.
 - `codexHarness({ model })` and `cursorHarness({ model })` set `defaultModel`. `cursorHarness()` with no model names `"default"`, Cursor's own pick.
 - Each factory takes `access`, and `extraEnv`: variables set on every run, as values.
 - A model is a `HarnessModel`: an id, or `{ id, params }`. Two values with one id and different `params` are different models. `harnessModelId(model)` and `harnessModelLabel(model)` read one, and `harnessModelSchema` checks one.
@@ -221,7 +221,7 @@ A drop can break a worker that depended on it. A worker file that says `flow: co
 
 ## The harness kit
 
-`harnesses(config)` from `@flow-state-dev/harness-manager/kit` runs coding tasks on the harness values in its slot. It installs no flow of its own. It fills four of Workforce's slots: `workerFlows` with the `coder` flow, which every coding worker's file names in `flow:`; `flows` with the `harnesses` flow, which holds the kit's views; `sessionFields` with `codeWith` and `codingRun`, a field the server writes with a coding run's settings; and `uses` with harness readiness. [Harnesses](../catalog/harnesses/index.md) is the guide, and [Harness runs](./harness-runs.md) covers one run.
+`harnesses(config)` from `@flow-state-dev/harness-manager/kit` runs coding tasks on the harness values in its slot. Its flows are served through Workforce's slots. It fills four of them: `workerFlows` with the `coder` flow, which every coding worker's file names in `flow:`; `flows` with the `harnesses` flow, which holds the kit's views; `sessionFields` with `codeWith` and `codingRun`, a field the server writes with a coding run's settings; and `uses` with harness readiness. [Harnesses](../catalog/harnesses/index.md) is the guide, and [Harness runs](./harness-runs.md) covers one run.
 
 ### Options
 
@@ -230,7 +230,7 @@ A drop can break a worker that depended on it. A worker file that says `flow: co
 | Option | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `workspace` | `WorkspaceHost` | required | Where each run works and where its files come from, such as `localRepoWorkspaceHost({ root, repo, baseRef })` from `@flow-state-dev/workspace`. See [workspace options](./harness-runs.md#workspace-options) |
-| `defaultHarness` | harness id | none | The harness written on a coding task filed outside any coding run and with no *Code with* pick. It is used before the worker's `harness:` line. See [Run settings](#run-settings) |
+| `defaultHarness` | harness id | none | The harness written on a coding task filed outside any coding run and with no *Code with* pick. It wins over the worker's `harness:` line. See [Run settings](#run-settings) |
 | `modes` | record of name to mode | the kit's `default` mode | The kinds of work a task can name. See [Modes](#modes) |
 | `defaultMode` | mode name | `default` | The mode written on a task that names none |
 | `project` | boolean | `false` | A task works in its session's project: it needs one, runs in its checkout and passes the project's checks in place of `checks` |
@@ -399,7 +399,7 @@ export const sendWithCoder = (client: Client, sessionId: string, text: string, p
 
 - `setSessionFields` writes the pick with no message sent. `send` with `fields` writes it as the turn starts. Either can write it again later.
 - The pick is checked where it is written. A harness the app didn't fill, a model the harness doesn't list, or a `plan` that isn't a boolean refuses the whole request: neither the pick nor the message is stored. A model equal to the harness's own `defaultModel` is taken without reading the list.
-- `plan` on a pick is stored and not read. A task filed under a pick of a plan harness stores `plan: true`.
+- Setting `plan` on a pick has no effect. Whether a task plans follows its harness: a task filed under a pick of a plan harness stores `plan: true`, and any other stores `plan: false`.
 - The pick belongs to the conversation it was written on. A coding task filed from that conversation, or from work it started, carries the pick in force at filing.
 
 The `models` view on the `harnesses` flow feeds a model picker. Its input is `{ harness, refresh? }`, and `refresh: true` reads the harness's list again. It answers a `HarnessModelsView`:
