@@ -24,9 +24,6 @@ import {
 import { createResponseEmitter } from "../src/host";
 import { retryWithPolicy } from "../src/execution/retry";
 import { normalizeError } from "../src/errors/normalize-error";
-import {
-  NOOP_INTERNAL_EXECUTION_SEAMS
-} from "../src/execution/internal/seams";
 import { isRetryableUnderPolicy, mergeRetryPolicy, oneOffSessionId } from "@flow-state-dev/core/helpers";
 
 /** A bare model function as a `ModelResolver`; these tests never resolve an id. */
@@ -2347,66 +2344,14 @@ describe("execution runtime", () => {
     expect(debugCalls).toContain("[flow-state] block execution completed");
   });
 
-  it("keeps execution behavior unchanged with explicit no-op seams", async () => {
-    const { ctx } = await createRuntimeContext("req_seam_parity");
-    const block = handler({
-      name: "seam-handler",
-      inputSchema: z.number(),
-      outputSchema: z.number(),
-      execute: (value) => value + 4
-    });
-
-    const baseline = await executeBlock({
-      block,
-      input: 2,
-      ctx
-    });
-    const withNoopSeams = await executeBlock({
-      block,
-      input: 2,
-      ctx,
-      internalSeams: NOOP_INTERNAL_EXECUTION_SEAMS
-    });
-
-    expect(withNoopSeams.output).toBe(baseline.output);
-    expect(baseline.items.at(-1)?.type).toBe("block_trace");
-    expect(withNoopSeams.items.at(-1)?.type).toBe("block_trace");
-    // FIX-413: block_output items carry BlockValue<T>, not the raw T. Handlers
-    // are leaves — always inline.
-    expect(withNoopSeams.items.at(-1)).toMatchObject({
-      blockName: "seam-handler",
-      output: { kind: "inline", value: baseline.output }
-    });
-    expect(withNoopSeams.error).toEqual(baseline.error);
-  });
-
-  it("allows internal seam interception on normalized block errors", async () => {
-    const { ctx } = await createRuntimeContext("req_seam_error");
-    const failing = handler({
-      name: "failing-block",
-      inputSchema: z.number(),
-      outputSchema: z.number(),
-      execute: () => {
-        throw new Error("original");
-      }
-    });
-
-    const result = await executeBlock({
-      block: failing,
-      input: 1,
-      ctx,
-      internalSeams: {
-        interceptNormalizedError: (error) =>
-          new FlowError(`intercepted:${error.message}`, {
-            code: "intercepted_error",
-            retryable: false,
-            scope: "block"
-          })
-      }
-    });
-
-    expect(result.error?.code).toBe("intercepted_error");
-    expect(result.error?.message).toBe("intercepted:original");
+  // The seams are removed. A caller still passing them must fail, not run with
+  // its interceptors silently dropped.
+  it("refuses the removed seams option by name", async () => {
+    const { ctx } = await createRuntimeContext("req_seams_refused");
+    const block = handler({ name: "h", inputSchema: z.number(), outputSchema: z.number(), execute: (n) => n });
+    await expect(
+      executeBlock({ block, input: 1, ctx, internalSeams: {} } as Parameters<typeof executeBlock>[0]) // retired-name-refusal: refusal test
+    ).rejects.toThrow(/executeBlock options set "internalSeams", which was removed\..*hook point/); // retired-name-refusal: refusal test
   });
 });
 

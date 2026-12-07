@@ -11,6 +11,7 @@
  */
 import { generator, type GeneratorConfig } from "../blocks/generator";
 import { mergeDeclaredResources } from "../blocks/internal/build-block";
+import { rejectToolObservers } from "./retired-tool-observers";
 import { isBlockDefinition } from "../blocks/internal/utils";
 import { isViewDefinition } from "./defineView";
 import type { AuthenticationConfig } from "../types/auth";
@@ -485,12 +486,7 @@ function mergeToolsConfig(base: ToolsConfig | undefined, override: ToolsConfig |
             ...override.defaults
           };
 
-  return {
-    defaults,
-    onToolStarted: override?.onToolStarted ?? base?.onToolStarted,
-    onToolCompleted: override?.onToolCompleted ?? base?.onToolCompleted,
-    onToolErrored: override?.onToolErrored ?? base?.onToolErrored
-  };
+  return { defaults };
 }
 
 function mergeConfig<TConfig extends object | undefined>(base: TConfig, override: TConfig): TConfig {
@@ -628,8 +624,7 @@ function mergeActions(
  * Apply the flow's `tools` config to every webhook handler block, mirroring
  * `mergeActions` for caller actions. A webhook binding is an action in webhook
  * form, so a generator handler must see the flow-level `tools` (tool
- * timeout/concurrency/retry defaults, `onToolStarted`/`onToolCompleted`
- * observers) exactly as it would as a caller action. `withFlowTools` only
+ * timeout and retry defaults) exactly as it would as a caller action. `withFlowTools` only
  * rewrites a root generator block (a no-op otherwise), so non-generator
  * handlers pass through. Returns the input unchanged when the flow declares no
  * webhooks or no flow-level tools — those flows are wholly unaffected (same
@@ -1435,6 +1430,8 @@ function normalizeFlowConfig(
 
   const requireUser = authentication?.requireUser ?? true;
 
+  rejectToolObservers(definition.tools, `Flow "${definition.kind}"`, "tools");
+  rejectToolObservers(options?.tools, `Flow "${definition.kind}" instance options`, "tools");
   const tools = mergeToolsConfig(definition.tools, options?.tools);
   const kind = options?.kind ?? definition.kind;
   const actions = mergeActions(definition.actions, options?.actions, tools);

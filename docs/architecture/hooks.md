@@ -117,6 +117,20 @@ therefore never injects that raise's recorded output into a later one. Raises
 of one hook still rely on call order. A declaration's own `rescue` handlers are children
 of the declaring block, so the walk installs their resources.
 
+## No middleware
+
+A hook is the one way to attach blocks at a point. There is no middleware, no
+tool observer and no execution seam.
+
+| Former middleware use | Use instead |
+|---|---|
+| Timing, logging | A structured `logger`, or a fill on a point the block declares |
+| Per-generator metrics | `block_trace` and `TraceStore` |
+| Input or output transformation | `.tap()`, handler logic |
+| Authentication, policy | The HTTP layer, or explicit block logic |
+| Rate limiting, short-circuit | Router branching, handler guards |
+| Error reporting | The `errorCapture` sink |
+
 ## Points and the doors that fill them
 
 | Point | Declared by | Filled through | Runs | A fill's failure |
