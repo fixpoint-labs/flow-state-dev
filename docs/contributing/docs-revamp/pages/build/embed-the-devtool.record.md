@@ -40,6 +40,8 @@ Written by `docs-writer` (sonnet), 590 words. Scenario: A support desk app gets 
 
 - After the loop (review): the open pass 4 finding is closed: the prose says `currentUser` (`src/lib/current-user.ts`) and `isStaff` (`src/lib/is-staff.ts`) are the reader's own helpers and what each returns. With typed stubs for just those two (and `*.css`) the four examples type-check; `userIdControl="bogus"` fails with TS2322, so the check reaches the `DevToolPanel` types. 610 words. Page sha256 f5de68be64a0.
 
+- After the release docs pass for 2026-12-07, page sha256 8333496e45b1: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 a6880f4696f7, and the 6 Reference row(s) pass 6 moved.
@@ -49,6 +51,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 a68
 - Page: "In production, ... Block detail is thin unless you set FSDEV_TRACE_OBSERVABILITY=true" is true in production, but the page frames it as a production setting while the row said default off generally. Also "userIdControl=\"host\" hides the user-id field in the panel's Settings" is incomplete. Untrue: With userIdControl="host" the Settings sheet hides both the User ID field and the Bearer token field, and the Save button, and shows only "User ID is owned by the host application." The page's statement is true but omits that the bearer-token field is hidden too. (packages/devtool/src/react/components/shared/settings-sheet.tsx:37-73)
 
 - Re-run after the review edit: no claim about behaviour changed. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 8333496e45b1): every line the pass added or changed was checked against packages/ by a read-only code reader, about 1 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

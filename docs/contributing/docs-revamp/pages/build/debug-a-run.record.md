@@ -38,6 +38,8 @@ Written by `docs-writer` (sonnet), 1541 words. Scenario: The support desk's repl
 - After the loop (review): step 4 no longer points at an Input section or a Connected Input section on `draft-reply`. A step's input is recorded as a reference to the step before, and the panel draws Input only for an inline value (`packages/devtool/src/react/components/detail/item-detail.tsx:146-149`; `packages/core/src/blocks/sequencer.ts` `inputDescriptorFromPrevPath`). Connected Input fills only from a block's own `connectInput` (`packages/core/src/blocks/internal/build-block.ts:336-353`), not a sequencer step's connector. The page now reads the object from `clean-message`'s Output and the row's `in` preview.
 - After the loop (review): step 5 no longer promises per-step state buttons, since the trace keeps one state snapshot per sequencer (`packages/devtool/src/react/components/detail/sequencer-state-panel.tsx` header), and says `ticketCount` and `ticketNotes` appear only once added from the linked pages, since the page's flow declares neither.
 
+- After the release docs pass for 2026-12-07, page sha256 379d2e23902d: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 99db4160edc2, and the 10 Reference row(s) pass 6 moved.
@@ -46,6 +48,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 99d
 - Reference row 1: If it exits with `No flows found`, your flows are not in `src/flows/` or `flows/`, "the two places it looks." Untrue: After those two, discovery also scans monorepo subdirectories (`packages/*`, `examples/*`, `apps/*`, `labs/*`) for `src/flows/` and `flows/`. With `--flow-dir` it searches only the directories given. The `No flows found` message prints the searched directories. (/home/user/flow-state-dev/packages/fsdev/src/resolve-flow.ts:64-71; message at /home/user/flow-state-dev/packages/fsdev/src/commands/dev.ts:393-396) The row is recorded corrected.
 - Reference row 2: The DevTool acts as one user, `devuser` unless you configure another, "the same user `fsdev run` writes as." Untrue: `fsdev run` defaults to the user the app's resolver returns, and falls back to `devuser` only if the app has no resolver or `--org` is passed. `--user` overrides it. So the two share `devuser` only in the no-resolver case. (/home/user/flow-state-dev/packages/fsdev/src/commands/run.ts:139) The row is recorded corrected.
 - Reference row 7: "`fsdev dev` turns [the debug endpoints] on for a local address and off when you bind it to another `--host`." Untrue: This holds only with an fsdev config. With no config (flow discovery), `fsdev dev` refuses a non-loopback `--host` outright with "Refusing to bind ...: a non-loopback host needs an fsdev config", so there is no running server with the endpoints off. With a config on a non-loopback host it forces `FSDEV_DEBUG_ENDPOINTS=0`. (/home/user/flow-state-dev/packages/fsdev/src/commands/dev.ts:288-294 (config path) and :382-390 (discovery path refuses)) The row is recorded corrected.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 379d2e23902d): every line the pass added or changed was checked against packages/ by a read-only code reader, about 18 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

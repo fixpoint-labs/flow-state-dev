@@ -51,6 +51,8 @@ Written by `docs-writer` (sonnet), 2291 words. Scenario: The support app that in
 
 - After PR review: both config examples pass `process.cwd()` to `localRepositories` and `source` instead of `"."`, which `localWorkspaceHost` refuses as `invalid-remote` because it matches listed repositories by absolute path. No other line changed. 2315 words. Page sha256 c101af59672b.
 
+- After the release docs pass for 2026-12-07, page sha256 29601355b56b: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 b7a1e89ba03a, and the 8 Reference row(s) pass 6 moved.
@@ -71,6 +73,8 @@ Final fact check of the page as it closed, sha256 ed3f296bc6e8: 1 untrue, fixed 
 - Re-run after the review edit: each changed claim was read against the cited code by a code reader. No untrue claim remains open.
 
 - Re-run after the review edit: checked against `packages/workspace/src/local-host.ts:681,1427-1431`. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 29601355b56b): every line the pass added or changed was checked against packages/ by a read-only code reader, about 70 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

@@ -92,6 +92,8 @@ The roster shows what "their own rows" means when the answer joins two stores. I
 
 Say Alice edits a standard worker. It appears once in her roster, as her copy: marked `standard: true` and `edited: true`, on the standard file's team. The edited copy lives in Alice's own collection. Bob has not edited it, so his roster lists the unedited standard worker.
 
+A user's rows can also sit in their sessions, such as the notes each conversation with a worker leaves behind. A view can read one of the caller's other sessions, or one collection across all of them, and it refreshes when any of those sessions is written. The [reference](../reference/views.md#reading-other-sessions-from-a-view) shows both reads.
+
 ## What it gets you
 
 - **No refresh code.** The sidebar calls `useView` once and a hire redraws it.

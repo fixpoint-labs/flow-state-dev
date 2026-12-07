@@ -39,6 +39,8 @@ Written by `docs-writer` (sonnet), 3634 words. Scenario: The support desk's `ord
 
 - After the loop (review): the owner's review found the opening examples contrived. docs-writer rewrote them: a user-scoped `customerOrders` collection of the customer's orders (new `resources/orders.ts`) replaces the session `orderLog` resource that nothing used; `lookUpOrder` declares it and reads the order with `ctx.resources.orders.getOptional(input.orderId)` instead of returning a made-up status; the `orders` capability declares the same reference. The intro sentence names the new parts. All seven TypeScript examples type-check together under `tsc --strict` against packages/core (exit 0; a renamed accessor fails with TS2339). 2807 words. Page sha256 ea28db9af50d.
 
+- After the release docs pass for 2026-12-07, page sha256 8ad6723e7b8d: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 3336463b4c02, and the 15 Reference row(s) pass 6 moved.
@@ -57,6 +59,8 @@ Final fact check of the page as it closed, sha256 c2cbe6957490: 3 untrue, fixed 
 - Re-run after the review edit: neither change adds a claim about behaviour; the `itemVisibility` default still links to the Visibility section of Items, which states it. No untrue claim remains open.
 
 - Re-run after the owner's example review: no claim about behaviour changed. The example relies on `getOptional` returning `undefined` for a missing key and a handle's `state` being a synchronous getter, both on the Resources page, and on a capability and a block sharing one resource reference, which this page states.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 8ad6723e7b8d): every line the pass added or changed was checked against packages/ by a read-only code reader, about 22 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

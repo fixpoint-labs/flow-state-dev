@@ -37,46 +37,57 @@ The repository has to be a `file://` address whose committed `.gitignore` ignore
 
 ## What it installs
 
-<Figure svg={Installs} caption="Three kits, with coders filling the harness slot" description={"A large box for the app claude-code-style holds four things. On the left, a kit called workforce, which provides the desk team's workers and the agent flow. In the middle, a kit called harnesses, which provides the coder flow and a readiness view, and carries a highlighted row, slot: harnesses, where coders plug in. On the right, three boxes stacked: claudeCode with plan true, a kit that fills the slot itself, then codexHarness and cursorHarness, values put in by fill. An arrow from each of the three runs to the harnesses kit, meaning it fills a slot."} />
+<Figure svg={Installs} caption="Two kits, with coders filling the harness slot" description={"A large box for the app claude-code-style holds four things. On the left, a kit called workforce, which provides the desk team's workers and the agent flow. In the middle, a kit called harnesses, which provides the coder flow and a readiness view, and carries a highlighted row, slot: harnesses, where coders plug in. On the right, three boxes stacked: claudeCodeHarness, put in twice, once with plan true, then codexHarness and cursorHarness. Each is a value put in by fill. An arrow from each of the three runs to the harnesses kit, meaning it fills a slot."} />
 
-A kit is a feature an app installs in one line of config, and a slot is an opening one kit leaves for others. The app's config is three kits and a `fill`. The config below is trimmed for copying into your own app. It writes the model and the repository path out directly, while the app itself reads them from the settings above.
+A kit is a feature an app installs in one line of config, and a slot is an opening one kit leaves for others. The app's config is two kits and a `fill`. The config below is trimmed for copying into your own app. It writes the model and the repository path out directly, while the app itself reads them from the settings above.
 
 ```ts title="fsdev.config.ts"
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { claudeCode } from "@flow-state-dev/claude-code";
+import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
 import { cursorHarness } from "@flow-state-dev/cursor";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { projectWorkspace } from "@flow-state-dev/workforce";
-import { localWorkspaceHost } from "@flow-state-dev/workspace";
+import { localWorkspaceHost, sessionRepositorySource } from "@flow-state-dev/workspace";
+import { z } from "zod";
 
+const repositories = ["/home/you/code/shop"];
 const workspace = localWorkspaceHost({
   root: ".fsdev/runs",
   remotes: { allow: ["file"] },
-  localRepositories: ["/home/you/code/shop"],
-  source: projectWorkspace(),
+  localRepositories: repositories,
+  source: sessionRepositorySource({ field: "repository", repositories }),
 });
 
 export default createFlowState({
   kits: [
     workforce({
-      directory: fileURLToPath(new URL("./workforce", import.meta.url)),
+      directory: join(dirname(fileURLToPath(import.meta.url)), "workforce"),
       agent: { model: "openai/gpt-6-luna" },
     }),
-    harnesses({ workspace, project: true, logReadiness: true }),
-    claudeCode({ plan: true }),
+    harnesses({ workspace, logReadiness: true }),
   ],
-  fill: { [harnesses.slots.harnesses]: [codexHarness(), cursorHarness()] },
+  fill: {
+    [workforce.slots.sessionFields]: { repository: { schema: z.string().min(1), written: "open" } },
+    [harnesses.slots.harnesses]: [
+      claudeCodeHarness(),
+      claudeCodeHarness({ plan: true }),
+      codexHarness({ access: "contained" }),
+      cursorHarness(),
+    ],
+  },
   stores: { default: { primary: sqliteStores({ filename: ".fsdev/lab.db" }) } },
   durable: true,
   resolvePrincipal: () => ({ userId: "u_lab", orgId: "shop" }),
 });
 ```
 
-`workforce` reads the workers from the `workforce/` folder. `harnesses` adds the `coder` flow, the one flow every coding worker runs on. `claudeCode` is a kit that fills the harness slot itself. Codex is not a kit: `codexHarness()` returns a plain value, and the app puts it in `fill`. `source: projectWorkspace()` says each run's files come from the project the task belongs to. The [Harness runs reference](../../reference/harness-runs.md) lists what the kit adds and how each agent fills the slot.
+`workforce` reads the workers from the `workforce/` folder. `harnesses` adds the `coder` flow, the one flow every coding worker runs on. The coding agents are not kits: `claudeCodeHarness()`, `codexHarness()` and `cursorHarness()` each return a plain value, and `fill` puts them in the kit's `harnesses` slot. Claude Code is there twice. `claudeCodeHarness({ plan: true })` is a second harness, `claude-code-plan`, whose runs read and answer with a plan. `access: "contained"` keeps a Codex run's writes inside its checkout.
+
+The other `fill` entry declares a session field, `repository`. The server writes it once, when a session opens on a project, and `sessionRepositorySource` reads it, so each run works in its session's repository. The [Harness runs reference](../../reference/harness-runs.md) lists what the kit adds and how each agent fills the slot, and the [Workforce reference](../../reference/workforce.md#session-fields) covers session fields.
 
 A worker that names a harness nobody filled is refused when the app starts; the [Kits reference](../../reference/kits.md) shows the error. A harness this machine cannot run fails the task at once and says why, and the task never moves to another harness. The [Harness runs reference](../../reference/harness-runs.md) covers the environment a run starts with.
 
@@ -120,4 +131,4 @@ The [Harness runs reference](../../reference/harness-runs.md) has the detail on 
 
 - [Coding harnesses](../../concepts/coding-harnesses.md): what a harness is and what the `coder` flow does with one.
 - [Harnesses](../harnesses/index.md): the kit's options, and the other agents it fills.
-- [Kits and slots](../../concepts/kits-and-slots.md): how `fill` and `claudeCode` meet in a slot.
+- [Kits and slots](../../concepts/kits-and-slots.md): how `fill` puts a value such as `claudeCodeHarness()` in a slot.

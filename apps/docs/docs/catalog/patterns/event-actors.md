@@ -112,7 +112,6 @@ import { entrySchema } from "./blocks/entry-schema";
 
 export const feedbackFlow = defineFlow({
   kind: "feedback",
-  requireUser: true,
   actions: {
     emit: {
       inputSchema: entrySchema,

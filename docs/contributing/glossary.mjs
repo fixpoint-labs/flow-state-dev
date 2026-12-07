@@ -1118,8 +1118,8 @@ const EXEMPTIONS = [
   },
   {
     path: /^apps\/docs\/docs\/reference\/upgrading\/\d{4}-\d{2}-\d{2}\.md$/,
-    rules: ["buildItemRenderStream", "ItemRenderSegment", "BuildItemRenderStreamOptions", "human-reasons"],
-    why: "a release's Upgrading page: it names each removed export and retired reason beside what replaces it (docs/contributing/release-docs.md, The Upgrading page)",
+    rules: ["board-partition-names"],
+    why: "a release's Upgrading page: it names each removed export beside what replaces it (docs/contributing/release-docs.md, The Upgrading page)",
   },
   {
     path: /^\.changeset\/one-conversation-model\.md$/,

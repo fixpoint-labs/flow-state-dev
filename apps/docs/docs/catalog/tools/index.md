@@ -17,7 +17,7 @@ A tool is a handler block a generator can call. The generator shows the model th
 | `tools.search()` | Web search through a provider | Needs at least one search API key |
 | `tools.fetch()` | Fetch one page as markdown | None |
 | `tools.crawl()` | Crawl a site from a root URL, returning markdown per page | None |
-| `createBashCapability()` | Run bash commands in a sandbox; files from your resource collections are copied in and changes are copied back | Needs the optional `just-bash` package |
+| `createBashCapability()` | Run bash commands in a sandbox; files from your resource collections are copied in and changes are copied back | Needs the optional `just-bash` package to run commands |
 | `createMcpCapability()` | Expose the tools of MCP servers | Needs the optional `@ai-sdk/mcp` package |
 
 Search, fetch and crawl go in a generator's `tools` array. Bash and MCP attach through `uses`; see [Bash](./bash.md) and [MCP](./mcp.md).
@@ -75,7 +75,7 @@ The [Search](./search.md), [Fetch](./fetch.md) and [Crawl](./crawl.md) pages lis
 
 ## Cache a tool's results
 
-A tool block can declare `cacheable`, so identical calls reuse the first result instead of running again. Pass `true` for the defaults, or an object to set scope, TTL, the cache key or a per-call guard.
+A tool block can declare `cacheable`. On a [task board](../../concepts/tasks-and-boards.md), identical calls then reuse the first result instead of running again. Pass `true` for the defaults, or `{ ttl }` to set how long a result is kept, in milliseconds.
 
 ```ts title="src/flows/research/tools/exchange-rate.ts"
 import { handler } from "@flow-state-dev/core";
@@ -86,7 +86,7 @@ export const exchangeRate = handler({
   description: "Look up the current exchange rate for a currency pair.",
   inputSchema: z.object({ pair: z.string() }),
   outputSchema: z.object({ rate: z.number() }),
-  cacheable: { ttl: 60_000 }, // 60 seconds, default scope
+  cacheable: { ttl: 60_000 }, // 60 seconds
   execute: async (input) => {
     const res = await fetch(`https://rates.example.com/${input.pair}`);
     return { rate: (await res.json()).rate };
@@ -94,11 +94,11 @@ export const exchangeRate = handler({
 });
 ```
 
-Caching applies when the block is a tool in a generator's `tools` slot and a tool cache is installed: add `createToolCacheCapability()` from `@flow-state-dev/core` to the generator's `uses`. A [task board](../../concepts/tasks-and-boards.md) installs one for you when a worker's tool declares `cacheable`. Anywhere else, `cacheable` has no effect.
+Only a task board caches. When a block doing a board's task calls `exchangeRate` twice with the same arguments, the second call gets the stored result. Two calls match when their arguments are the same, whatever the key order. On a generator outside a board, `cacheable` has no effect and the tool runs on every call.
 
-Scope is `run` (default), `request`, or `session`. `session` reuses results across every request in the session; `request` reuses them within one request. `run` is one task board run, and on a generator you wired yourself it behaves like `request`. Errors are never cached: if `execute` throws, the next call runs the block again.
+Every successful result is stored for the length of the board's run, or for `ttl` if that is shorter. The default `ttl` is 5 minutes. Errors are never cached: if `execute` throws, the next call runs the block again. `taskBoard({ toolCache: false })` turns caching off for a board.
 
-Don't mark a tool cacheable if it changes state, depends on time or randomness its arguments don't capture, or if a stale result would do real harm.
+Don't mark a tool cacheable if it changes state, depends on time or randomness its arguments don't capture, or if a stale result would do real harm. The [Tools reference](../../reference/tools.md#caching-a-tools-result) has the key rules.
 
 ## Next steps
 
@@ -106,4 +106,5 @@ Don't mark a tool cacheable if it changes state, depends on time or randomness i
 - [Fetch tool](./fetch.md) and [Crawl tool](./crawl.md): read one page or a whole site
 - [Bash tool](./bash.md): sandboxed commands over your resource collections
 - [MCP tools](./mcp.md): give an MCP server's tools to a generator
+- [Workspace](./workspace.md): the package bash uses to copy files in and out, and the checkouts coding runs work in
 - [Coding agents](../harnesses/index.md): run Claude Code, Codex or Cursor as a block

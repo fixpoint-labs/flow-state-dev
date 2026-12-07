@@ -43,6 +43,8 @@ Written by `docs-writer` (sonnet), 1396 words. Scenario: fix-cart-test, filed fo
 - After the loop (security review): the security review was taken: the verdict paragraph says the judge holds a task only at 70% confidence or more, that a judge that errors leaves the checks to decide, and that an open pull request holds the task even on not done. Page sha256 2b8205b1168b: the page check exits 0, the brand lint has 0 findings, and the edited examples type-check.
 - After the loop (review): drift fix: the kit's key list adds `idleTimeoutMs`, which stops a run after 20 minutes with no output, and says `runTimeoutMs` is an optional cap on total run time, 4 hours by default, `0` off (packages/harness-manager/src/kit/harnesses-kit.ts:62-64, packages/harness-manager/src/kit/coder-flow.ts:99-102, packages/harness-manager/src/run-stops.ts:24, :31, :40-43). `codingDrainBudgetMs` takes `idleTimeoutMs` too (packages/harness-manager/src/kit/coder-flow.ts:166-178). 1220 words. The One run figure's label and description now name `idleTimeoutMs` as the run's limit, not `runTimeoutMs` (Gitar review). Page sha256 e1b963c179f2.
 
+- After the release docs pass for 2026-12-07, page sha256 ab608e5c86ac: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 e3a8d98af8a0, and the 17 Reference row(s) pass 6 moved.
@@ -54,6 +56,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 e3a
 - Re-run after the review edit: the review edit checked against the code, all true. `@anthropic-ai/claude-agent-sdk` is an optional peer of `@flow-state-dev/claude-code` (`packages/claude-code/package.json:57-64`) and `@openai/codex-sdk` 0.164.0 of `@flow-state-dev/codex` (`packages/codex/package.json:60-67`); `@flow-state-dev/orchestration` exports `./inbox` (`packages/orchestration/package.json:44`) and Workforce does not re-export it (`packages/workforce/package.json:26-59`).
 - Re-run after the review edit: the review edit checked against the code, true. A not-done or ask under the floor counts as done (`packages/harness-manager/src/manager.ts:483-486`, `GOAL_JUDGE_FLOOR = 0.7` at `goal-judge.ts:35`); a judge that throws or times out gives no verdict and the run settles on its checks (`manager.ts:3550-3585`); a run that opened a pull request settles on it, a not-done included (`manager.ts:625-627,3742-3745`).
 - Re-run after the review edit: `DEFAULT_IDLE_TIMEOUT_MS` is 20 minutes (packages/harness-manager/src/run-stops.ts:24); unset cap is 4 hours and `0` turns it off (run-stops.ts:31, :40-43); the kit schema accepts `idleTimeoutMs` positive and `runTimeoutMs` nonnegative and is strict (harnesses-kit.ts:62-67); `codingDrainBudgetMs` picks `idleTimeoutMs` (coder-flow.ts:167, :174).
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 ab608e5c86ac): every line the pass added or changed was checked against packages/ by a read-only code reader, about 35 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

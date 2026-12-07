@@ -43,6 +43,8 @@ Written by `docs-writer` (sonnet), 7051 words. Scenario: The support desk: `refu
 
 - After the security review (owner-approved): the order stand-ins take the caller. `findOrder(orderId, caller)` returns nothing and `refundOrder(orderId, caller)` throws for an order the caller may not see; blocks pass `ctx.session.identity`, a projected read hook passes `ctx.userId`/`ctx.orgId`. Examples that read `order.status` directly gained a not-found branch. The changed examples type-check against the real core types with only `src/lib/orders.ts` stubbed; dropping `caller` fails with TS2554. 7739 words. Page sha256 95f6929334fb.
 
+- After the release docs pass for 2026-12-07, page sha256 a53f69b1668f: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 e3b0c44298fc, and the 4 Reference row(s) pass 6 moved.
@@ -64,6 +66,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 e3b
 - Re-run on the rows moved from B-26 and B-31: every added or changed line checked against packages/ by a read-only code reader. Untrue or imprecise claims corrected on the page before commit: scope ids for `user`/`org` include the flow id when flow-isolated (`packages/engine/src/stores/scope-keys.ts:177-181,415-430`); Block eager also covers an eager resource not yet loaded (`createExecutionContext.ts:2196-2206,2285-2299`). No untrue claim remains open.
 
 - Re-run after the security edit: checked against `packages/core/src/types/block.ts:353`, `packages/core/src/types/scope.ts:9-13,298`, `packages/engine/src/context/createExecutionContext.ts:1056-1058,3313-3320` and `packages/core/src/types/projected-resource-collection.ts:96-110`. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 a53f69b1668f): every line the pass added or changed was checked against packages/ by a read-only code reader, about 45 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

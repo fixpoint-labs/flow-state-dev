@@ -37,6 +37,8 @@ Written by `docs-writer` (sonnet), 3281 words. Scenario: A support app with thre
 
 - After the Reference rows moved from K-42 landed (and the fact-check corrections below): check-docs-page and brand lint pass; no TypeScript example changed. 3393 words. Page sha256 6ad173f765b7.
 
+- After the release docs pass for 2026-12-07, page sha256 790fea111871: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 8b346ede5600, and the 35 Reference row(s) pass 6 moved.
@@ -55,6 +57,8 @@ Final fact check of the page as it closed, sha256 3e0e632169ef: 2 untrue, fixed 
 - Re-run after the review edit: each finding was checked against the code by a read-only reviewer before the fix, and the fix re-read the cited lines. No untrue claim remains open.
 
 - Re-run on the rows moved from K-42: every added or changed line checked against packages/ by a read-only code reader. Untrue or imprecise claims corrected on the page before commit: a generator with no `itemVisibility` counts as `{ client: true, history: true }` (`packages/core/src/capability/types.ts:286-294`, `packages/core/src/blocks/internal/resolve-capabilities.ts:45-53`); `supervisor` marks only its default reviewer (`packages/patterns/src/supervisor/index.ts:164,233`); a skill added to the source is copied the next time seeding runs (`packages/orchestration/src/skills/seeding.ts:24-80`). No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 790fea111871): every line the pass added or changed was checked against packages/ by a read-only code reader, about 10 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

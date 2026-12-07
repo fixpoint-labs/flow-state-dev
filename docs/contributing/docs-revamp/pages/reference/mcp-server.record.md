@@ -42,6 +42,8 @@ Written by `docs-writer` (sonnet), 2343 words. Scenario: The support desk: a `su
 
 - After the owner's decision (an agent principal may see its organization's orders): the page says `lookUpOrder` runs as the resolver's `support-agent` principal of `acme` and that `findOrder` returns any order in that organization, where a customer sees only their own. Stand-in contract, not framework behaviour. 2448 words. Page sha256 95f2d78cb117.
 
+- After the release docs pass for 2026-12-07, page sha256 fc6061b13745: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 c50b0b52bf2b, and the 30 Reference row(s) pass 6 moved.
@@ -56,6 +58,8 @@ Final fact check of the page as it closed, sha256 691fca98047b: 1 untrue, fixed 
 - Re-run after the owner's example review: the changed examples were type-checked and read against the APIs they use; stand-in functions from `src/lib/` are app code the page doesn't show. No untrue claim remains open.
 
 - Re-run after the security edit: checked against `packages/core/src/types/block.ts:353`, `packages/core/src/types/scope.ts:9-13,298`, `packages/engine/src/context/createExecutionContext.ts:1056-1058,3313-3320` and `packages/core/src/types/projected-resource-collection.ts:96-110`. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 fc6061b13745): every line the pass added or changed was checked against packages/ by a read-only code reader, about 3 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 
