@@ -243,13 +243,13 @@ A drop can break a worker that depended on it. A worker file that says `flow: co
 | `review` | boolean | `false` | A run that committed waits for a user's review before its task completes. A worker's `review: true` turns review on when this is off. A worker's `review: false` does not turn it off when this is on |
 | `pullRequests` | boolean | `true` | A task whose run opened a pull request waits for it to merge or close |
 | `approveTools` | boolean | `false` | A run asks the user before its tool calls. Needs a harness that asks per call, which Claude Code does, and a host with durable execution |
-| `replies` | a review-reply poster | none | The poster a run's replies to review comments go through, such as Workforce's `operatorGitHub(…).reviewReplies` |
+| `replies` | a review-reply poster | none | The poster a run's replies to review comments go through, such as Workforce's [`operatorGitHub(…).reviewReplies`](./workforce.md#operatorgithuboptions) |
 
 | Option | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `idleTimeoutMs` | positive integer | 20 minutes | How long a run's harness may send nothing before the run is stopped and the attempt fails |
 | `runTimeoutMs` | integer, 0 or more | 4 hours | A cap on one run's total time. `0` turns it off |
-| `onPullRequestRecorded` | function | none | A function that returns what watches each pull request a run opens, such as Workforce's `(installation) => followPullRequest({ providers, installation })`, so the run's session receives its reviews, comments and CI. See [Harness runs](./harness-runs.md) |
+| `onPullRequestRecorded` | function | none | A function that returns what watches each pull request a run opens, such as Workforce's `(installation) => followPullRequest({ providers, installation })`, so the run's session receives its reviews, comments and CI. See [Harness runs](./harness-runs.md#following-a-runs-pull-requests) |
 | `worker` | `{ settings?, resources?, actions? }` | none | What the app adds to the `coder` flow: `settings` a worker's file may set (a Zod schema by key), `resources` the flow declares, and `actions` it serves beside its own, as `(installation) => actions`. They do not change how a run behaves |
 | `logReadiness` | boolean | `false` | Checks every harness at start and logs a table. A missing sign-in never stops the app |
 | `exposeAccount` | boolean | `false` | Gives the `readiness` view's callers who each harness is signed in as. See [Readiness](#readiness) |

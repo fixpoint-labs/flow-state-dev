@@ -115,7 +115,7 @@ export const askCodex = (client: Client, sessionId: string, text: string) =>
   });
 ```
 
-Coding tasks filed from that conversation run on Codex until a later message picks something else. A pick naming an agent the app didn't fill, or a model that agent doesn't list, refuses the whole request, message included. `modelsFor` reads the list a model picker shows.
+Coding tasks filed from that conversation run on Codex until a later message picks something else. A pick naming an agent the app didn't fill, or a model that agent doesn't list, refuses the whole request, message included. `modelsFor` reads the list a [model picker](../../reference/kits.md#code-with) shows.
 
 ### Modes
 
@@ -173,7 +173,7 @@ export const workspace = localWorkspaceHost({
 });
 ```
 
-Pass it as `harnesses({ workspace, project: true })`. [Projects](../workforce/projects.md) covers a project with a repository, one without, and the project's checks.
+Pass it as `harnesses({ workspace, project: true })`. [Projects](../workforce/projects.md) covers the project, and the [Workforce reference](../../reference/workforce.md#projects-and-workstreams) its repository and checks.
 
 ## Slots it opens
 
@@ -212,7 +212,7 @@ The `harnesses` flow holds the kit's views:
 
 - `readiness`, read with no session, has a row per agent filled, saying whether this machine can run it and what to do if not. A ready row says whether a run signs in with a login or an API key. With `exposeAccount: true` it also names the account, for a host whose one user owns the machine.
 - `models` lists one agent's models and its default.
-- `codingBoard` lists a conversation's coding tasks, with the agent each runs on.
+- [`codingBoard`](../../reference/harness-runs.md#the-coding-board) lists a conversation's coding tasks, with the agent each runs on.
 
 Before each task starts, the `coder` flow checks that its agent can run on this machine. If it can't, the task fails at once with the reason and what to run to fix it, and it never moves to another agent. A worker file whose `harness:` names an agent nobody filled stops the app at start, naming that agent.
 

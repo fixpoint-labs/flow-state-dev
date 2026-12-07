@@ -53,7 +53,7 @@ export default createFlowState({
 
 `workspace` is where runs get their checkouts. When the host removes a checkout, `cursorStateRemover()` deletes what Cursor kept for that path: its agents and their transcripts.
 
-A run uses the model its task or session picked. With none picked it uses the harness's `model`, and with no `model` it uses `"default"`, Cursor's own pick. `extraEnv` sets variables on every run beside the ones Cursor needs, such as the GitHub account from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`. Options and defaults are in [Harness runs](../../reference/harness-runs.md).
+A run uses the model its task or session picked. With none picked it uses the harness's `model`, and with no `model` it uses `"default"`, Cursor's own pick. `extraEnv` sets variables on every run beside the ones Cursor needs, such as the [GitHub account](../../concepts/coding-harnesses.md#whose-name-is-on-the-commits) from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`. Options and defaults are in [Harness runs](../../reference/harness-runs.md).
 
 A worker names the harness by its id, `cursor`:
 

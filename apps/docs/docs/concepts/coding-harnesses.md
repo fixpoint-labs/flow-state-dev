@@ -150,6 +150,7 @@ A coding worker is a [worker](./workers.md) on the `coder` flow. A lead that del
 
 ## Next
 
+- [Harnesses](../catalog/harnesses/index.md) is the kit's page: install it, modes, *Code with* and its views.
 - [Harness runs](../reference/harness-runs.md) has run states, the verdict contract, access levels and per-agent differences.
 - [The harness kit](../reference/kits.md#the-harness-kit) has every option, modes, run settings, locks and *Code with*.
 - [Workers](./workers.md) covers the file that makes `engineering.coder`.

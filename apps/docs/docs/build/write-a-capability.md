@@ -211,7 +211,7 @@ The capability stores nothing itself. The resource lives in the flow's store, wh
 
 Call the factory once, in this file, and have every block import `orders`. If two blocks each called `createOrdersCapability({ scope: "session" })` in their own files, each call would make its own `orderLog`, and building the flow would throw `Resource conflict`.
 
-A plain value, such as a limit, can go through `.with()` instead; see the [reference](../reference/capabilities.md).
+A plain value, such as a limit, can go through `.with()` instead; see the [reference](../reference/capabilities.md#with).
 
 ## Next
 

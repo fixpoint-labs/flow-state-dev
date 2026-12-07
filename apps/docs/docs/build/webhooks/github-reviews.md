@@ -16,7 +16,7 @@ the list is heard as it is. A user on the list is heard only while they can also
 repository.
 
 This page builds on a server with workforce and the harness kit
-([Coding harnesses](../../catalog/harnesses/index.md)).
+([Harnesses](../../catalog/harnesses/index.md)).
 
 ## 1. Set up the reviewer list and the GitHub connection
 
@@ -87,7 +87,7 @@ GITHUB_REVIEWERS=octocat,dependabot[bot]
 GITHUB_WEBHOOK_SECRET=a-long-random-string
 ```
 
-`operatorGitHub` reads GitHub as one user, the operator, with `GITHUB_TOKEN` or, without one,
+[`operatorGitHub`](../../reference/workforce.md#operatorgithuboptions) reads GitHub as one user, the operator, with `GITHUB_TOKEN` or, without one,
 what `gh auth token` prints. Only the operator's runs follow their pull requests, and another
 user's run says so in its session. `readOperatorGitHubToken()` says where
 the token came from, and `checkGitHubToken(token)` asks GitHub whose it is.
@@ -152,7 +152,7 @@ A draft file that is a symlink, points outside the checkout, or is over 32 KB is
 answers on a pull request that has merged or closed posts nothing.
 
 Replies post as the operator, and comments from the operator's account are not delivered to the
-run. Where the coding agents have a GitHub account of their own, pass its token as
+run. Where the coding agents have a [GitHub account of their own](../../concepts/coding-harnesses.md#whose-name-is-on-the-commits), pass its token as
 `operatorGitHub({ agentToken })`: replies post from that account, its comments are dropped, and the operator's are heard. The checks above always use the operator's token.
 
 ## 5. Check it worked

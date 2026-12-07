@@ -106,7 +106,7 @@ Without one, a run commits and comments as you. A run ignores comments from the 
 
 Set `TEAMMATES_AGENT_GITHUB_TOKEN` (a token of the agents' account with write access to the repository), `TEAMMATES_AGENT_GIT_NAME` and `TEAMMATES_AGENT_GIT_EMAIL`. Every run then commits and pushes as that account, and the app opens each pull request and posts the run's review replies with it. Set all three or none: with only some set, the app stops at start.
 
-Then add your own GitHub login to the trusted reviewers, the stored list of accounts whose reviews and comments reach a run. `GITHUB_REVIEWERS`, read at start, is that list until it is first saved. After that, ask Chief of Staff to add you, and approve the request when it shows in the conversation.
+Then add your own GitHub login to the [trusted reviewers](../../build/webhooks/github-reviews.md), the stored list of accounts whose reviews and comments reach a run. `GITHUB_REVIEWERS`, read at start, is that list until it is first saved. After that, ask Chief of Staff to add you, and approve the request when it shows in the conversation.
 
 ## What it installs
 

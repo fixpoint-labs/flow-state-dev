@@ -60,7 +60,7 @@ harness: codex
 Do what the task describes. Keep the change small.
 ```
 
-The kit supplies the directory, the conversation to resume and the progress feed. A run starts with only the environment variables Codex needs, so a server secret not on that list is left out. `extraEnv` sets more on every run, such as the GitHub account from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`. That list limits what the run starts with, not what it can read.
+The kit supplies the directory, the conversation to resume and the progress feed. A run starts with only the environment variables Codex needs, so a server secret not on that list is left out. `extraEnv` sets more on every run, such as the [GitHub account](../../concepts/coding-harnesses.md#whose-name-is-on-the-commits) from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`. That list limits what the run starts with, not what it can read.
 
 A run uses the model its task or session picked. With none picked, it uses the one you name, as in `codexHarness({ thread: { model: "gpt-6" } })`, or else Codex's default. `codexHarness({ recordPlan: true })` writes Codex's to-do list into the run's plan record, `observed-plan`, whenever Codex updates the list. Read it through the kit's `recordedWork` view, covered in [Harness runs](../../reference/harness-runs.md#what-a-run-records).
 

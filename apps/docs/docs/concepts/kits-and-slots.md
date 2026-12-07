@@ -110,7 +110,7 @@ export const harnesses = defineKit({
 
 `install` can return a second thing beside `flows`: `onStarted(host)`, a function the app runs once per process when it begins serving. Serving means its HTTP router is built, or a job-queue worker starts processing. A process that serves nothing, such as a one-off `fsdev run`, never runs it.
 
-`workforce` uses it to check its schedule indexes, the lists that say which of each user's routines are due. A routine is a task a worker starts on a clock or an event. An entry lost or reset while the app was down is put back. Start-up does not wait for `onStarted`. The [Kits reference](../reference/kits.md) has what `host` offers.
+`workforce` uses it to check its schedule indexes, the lists that say which of each user's routines are due. A routine is a task a worker starts on a clock or an event. An entry lost or reset while the app was down is put back. Start-up does not wait for `onStarted`. The [Kits reference](../reference/kits.md#definekit-fields) has what `host` offers.
 
 ## Filling a slot from your app
 

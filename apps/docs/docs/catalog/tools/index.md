@@ -106,4 +106,5 @@ Don't mark a tool cacheable if it changes state, depends on time or randomness i
 - [Fetch tool](./fetch.md) and [Crawl tool](./crawl.md): read one page or a whole site
 - [Bash tool](./bash.md): sandboxed commands over your resource collections
 - [MCP tools](./mcp.md): give an MCP server's tools to a generator
+- [Workspace](./workspace.md): the package bash uses to copy files in and out, and the checkouts coding runs work in
 - [Coding agents](../harnesses/index.md): run Claude Code, Codex or Cursor as a block

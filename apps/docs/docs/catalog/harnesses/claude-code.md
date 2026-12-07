@@ -68,7 +68,7 @@ Do what the task describes. Keep the change small.
 
 A `claude-code` run uses `Read`, `Write`, `Edit` and `Bash` without asking, and edits are approved. `extraAllowedTools` adds to that list. `Skill`, `Grep` and `Glob` are offered to a run only when you name them there, and naming `Grep` and `Glob` skips their path prompts, for paths outside the working directory too. `disableSkillShellExecution: true` keeps shell snippets in skill files from running.
 
-The run loads the checkout's `CLAUDE.md` and `.claude/settings.json` and no other settings file, and hooks do not run. It starts with only the environment variables Claude Code needs. `extraEnv` sets more on every run, such as the GitHub account from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`.
+The run loads the checkout's `CLAUDE.md` and `.claude/settings.json` and no other settings file, and hooks do not run. It starts with only the environment variables Claude Code needs. `extraEnv` sets more on every run, such as the [GitHub account](../../concepts/coding-harnesses.md#whose-name-is-on-the-commits) from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`.
 
 `claudeCodeHarness({ plan: true })` is a second value with the id `claude-code-plan`, for a worker that reads and plans and changes nothing. Its runs are always `read-only`, the narrowest of the levels below.
 
@@ -195,7 +195,7 @@ File operations and pull requests are not items. A harness run records the files
 
 ## Approving tools
 
-A harness run never stops to ask a user unless approvals are on. Turn them on with `harnesses({ workspace, approveTools: true })`. A call to a tool the harness does not pre-allow then shows as an approval, such as "Allow WebFetch?", in the user's Inbox, the list of things waiting on a user. Approvals need durable execution. [Harness runs](../../reference/harness-runs.md) covers `onToolApproval` and what each answer does to the turn.
+A harness run never stops to ask a user unless approvals are on. Turn them on with `harnesses({ workspace, approveTools: true })`. A call to a tool the harness does not pre-allow then shows as an approval, such as "Allow WebFetch?", in the user's Inbox, the list of things waiting on a user. Approvals need durable execution. [Harness runs](../../reference/harness-runs.md#tool-approval) covers `onToolApproval` and what each answer does to the turn.
 
 ## Next
 
