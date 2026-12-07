@@ -167,7 +167,7 @@ describe("a pick, where it is written", () => {
 
 describe("a coding task filed from a session no user writes to", () => {
   const resolved = resolveCoderModes({}, { name: "default", instructions: () => "kit", doneWhen: { check: () => true } }, "coder");
-  const declaration = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"], defaultPlan: false });
+  const declaration = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"] });
   /** `listedLineageId`: the incarnation the list finds, when the session was made again between the two reads. */
   type Peer = { state: Record<string, unknown>; lineageId: string; shown?: Record<string, unknown>; listedLineageId?: string };
   /**
@@ -202,7 +202,7 @@ describe("a coding task filed from a session no user writes to", () => {
       researcher: { state: { workerId: "core.researcher", taskId: "t1", filingSessionId: await link("conversation", "l1") }, lineageId: "l2" },
     };
     const state = { workerId: "core.helper", taskId: "t2", filingSessionId: await link("researcher", "l2") };
-    expect(await fill(filing(state, peers))).toEqual({ harness: "cursor", model: "grok-5" });
+    expect(await fill(filing(state, peers))).toEqual({ harness: "cursor", model: "grok-5", plan: false });
   });
 
   // D3 step 6 holds below a coding run too: its settings choose the coder, never whether a root exists.

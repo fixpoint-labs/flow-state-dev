@@ -16,8 +16,9 @@
  *   they are that run's; below one, the run's stamped on each task filed
  *   below it (`carriedRun`), once the filing traces to its conversation; otherwise the conversation's *Code with* pick
  *   (`conversationPick`), and with none the server's default, the kit's
- *   `defaultHarness`, its default model and the plan setting it implies (on
- *   only for a plan harness, {@link isPlanHarness}). A follow-up carries none
+ *   `defaultHarness` and its default model. Under a pick or the default, the
+ *   plan setting is the one the harness implies (on only for a plan harness,
+ *   {@link isPlanHarness}), so a stored task says what its run is. A follow-up carries none
  *   of those when it continues its chain's run: it carries what the task that
  *   opened that run stores ({@link chainSettings}), so a stored task names the
  *   coder it runs on. A plan harness runs every
@@ -282,8 +283,8 @@ function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: R
  * when the worker's lock takes it. The harness compared is the task's own,
  * then the worker's `harness:`, then the kit's default; the model, the task's
  * (at a claim, the one it runs: its frozen model), compared whole, params
- * included; the plan setting, the task's (the filler's, or at a claim the one
- * it runs); the mode, the task's, then the app's default. The filing check and the claim both ask it, so a
+ * included; the plan setting, the one the task runs with ({@link taskPlan}):
+ * always on for a plan harness, else the task's; the mode, the task's, then the app's default. The filing check and the claim both ask it, so a
  * lock set after a task was filed refuses it at claim.
  *
  * @throws TaskWriteRefusedError `lock_unreadable` for a lock that can't be read.
@@ -291,13 +292,14 @@ function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: R
 export function taskLockProblem(
   worker: { readonly id: string; readonly config: Readonly<Record<string, unknown>> },
   input: TaskInputRecord,
-  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses">,
+  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses" | "planHarnesses">,
 ): { code: string; text: string } | undefined {
   const schema = workerLockSchema(options.harnesses, Object.keys(options.modes.modes));
+  const harness = taskHarness(input, worker, options.defaultHarness);
   return lockProblem(worker.id, lockOf(worker, schema), {
-    harness: taskHarness(input, worker, options.defaultHarness),
+    harness,
     model: input.model as HarnessModel | undefined,
-    plan: input.plan === true,
+    plan: taskPlan(input, harness !== undefined && options.planHarnesses?.includes(harness) === true),
     mode: modeIn(input, options.modes),
   });
 }
@@ -341,20 +343,25 @@ export interface CodingTaskInputOptions {
   readonly defaultModel?: () => HarnessModel | undefined;
   /** The ids the kit was filled with, for the lock. */
   readonly harnesses: readonly string[];
-  /** Whether the default harness is a plan harness ({@link isPlanHarness}): the plan setting a filing outside any coding run carries. */
-  readonly defaultPlan?: boolean;
+  /**
+   * The ids of the plan harnesses among `harnesses` ({@link isPlanHarness}):
+   * a filing under a pick or the default carries plan on only for one of
+   * them, and a lock compares a task on one as a plan run.
+   */
+  readonly planHarnesses?: readonly string[];
   /** A coding task needs a project to work in (the kit's `project`). */
   readonly project?: boolean;
 }
 
 /**
  * The run settings a filing carries, decided once per call: the filing coding
- * run's when the request runs one, else the server's default. Recorded with
- * the call, so a replay stores what the first attempt decided.
+ * run's when the request runs one, else the conversation's pick or the
+ * server's default, each with the plan setting its harness implies. Recorded
+ * with the call, so a replay stores what the first attempt decided.
  */
 async function filledSettings(
   ctx: BlockContext,
-  { defaultHarness, defaultModel, defaultPlan }: Pick<CodingTaskInputOptions, "defaultHarness" | "defaultModel" | "defaultPlan">,
+  { defaultHarness, defaultModel, planHarnesses }: Pick<CodingTaskInputOptions, "defaultHarness" | "defaultModel" | "planHarnesses">,
 ): Promise<RunSettings> {
   // The order: the run this request runs; the root check; the run above; the conversation's pick; the default.
   const decide = async (): Promise<RunSettings> => {
@@ -365,12 +372,13 @@ async function filledSettings(
     // Below a coding run: its settings, stamped on each task filed below it, over any pick and never a default.
     const above = await carriedRun(ctx);
     if (above !== undefined) return above;
-    if (picked !== undefined) return picked.model === undefined ? { harness: picked.harness } : { harness: picked.harness, model: picked.model };
-    if (defaultHarness === undefined) return {};
-    const model = defaultModel?.();
-    // The plan setting the default harness implies: a filer can't turn plan mode on or off.
-    const plan = defaultPlan === true;
-    return model === undefined ? { harness: defaultHarness, plan } : { harness: defaultHarness, model, plan };
+    // The pick's harness and model, else the default's; a pick's own `plan` is inert.
+    const harness = picked?.harness ?? defaultHarness;
+    if (harness === undefined) return {};
+    const model = picked === undefined ? defaultModel?.() : picked.model;
+    // The plan setting the harness implies: neither a filer nor a pick turns plan mode on or off.
+    const plan = planHarnesses?.includes(harness) === true;
+    return model === undefined ? { harness, plan } : { harness, model, plan };
   };
   const call = toolCallOf(ctx);
   return call !== undefined && ctx.runOnce !== undefined ? ctx.runOnce(`fsd.coder.run-settings:${call.logicalId}`, decide) : decide();
