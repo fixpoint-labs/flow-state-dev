@@ -11,7 +11,7 @@
  */
 import { handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration";
+import { taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration/internal";
 import { CONVERSATION_LEDGER_ID } from "../conversation-board/ledger";
 import { sendTaskReport } from "./report-owed";
 

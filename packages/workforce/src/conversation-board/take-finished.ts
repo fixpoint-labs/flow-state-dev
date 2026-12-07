@@ -45,6 +45,7 @@ import {
   owedNotices,
   owesAnyNotice,
   readCommittedTask,
+  taskSettledHook,
   taskSettledValue,
 } from "@flow-state-dev/orchestration/internal";
 import {
@@ -58,7 +59,6 @@ import { isUserTurn } from "../standing-rules/user-turn-read";
 import { taskChainResources } from "./chain";
 import { CONVERSATION_LEDGER_ID, conversationLedgerResources, conversationLedgerAt } from "./ledger";
 import { conversationBoardStateSchema, settleTakenNotice } from "./task-settled";
-import { taskSettledHook } from "@flow-state-dev/orchestration";
 import { noteTaskEndingRead, taskEndingReadsStateSchema } from "./task-ending-read";
 import { ENDING_FOR_THE_MODEL, resultLineOf, writeResultLine } from "./result-line";
 

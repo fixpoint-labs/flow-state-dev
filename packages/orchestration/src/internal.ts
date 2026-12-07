@@ -76,7 +76,9 @@ export {
   noticeDueAt,
   resendNowPatch,
 } from "./tasks/notice/task-notice";
-export { takeOwedNotice, taskSettledValue } from "./tasks/notice/task-settled-entry";
+// The `orchestration.taskSettled` point and its value: framework packages
+// declare and fill it; an app fills it through a kit's hooks slot, by its key.
+export { takeOwedNotice, taskSettledHook, taskSettledValue, type TaskSettledValue } from "./tasks/notice/task-settled-entry";
 export { payBoardDebts, settlePassWake, type BoardDebts, type PayBoardDebtsOptions } from "./tasks/notice/pass";
 
 // The lease-renewal async-context seam (Node-only: `node:async_hooks`).

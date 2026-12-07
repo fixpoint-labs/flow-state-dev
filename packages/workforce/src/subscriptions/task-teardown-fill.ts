@@ -8,7 +8,7 @@
  * A refused turn raises no `taskSettled`, so it ends nothing.
  */
 import { handler } from "@flow-state-dev/core";
-import { taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration";
+import { taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration/internal";
 import { CONVERSATION_LEDGER_ID } from "../conversation-board/ledger";
 import { subscriptionResources } from "./rows";
 import { endTaskSubscriptions } from "./subscribe";

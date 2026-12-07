@@ -11,7 +11,7 @@
  */
 import type { HookSlotFill } from "@flow-state-dev/core";
 import { REQUEST_FINISHED, REQUEST_STARTED } from "@flow-state-dev/core/internal";
-import { taskSettledHook } from "@flow-state-dev/orchestration";
+import { taskSettledHook } from "@flow-state-dev/orchestration/internal";
 import { reportTaskFailureFill } from "../error-reporter/task-failure-fill";
 import { routineSeedFill } from "../routines/seed-fill";
 import { markUserTurnFill } from "../standing-rules/user-turn";

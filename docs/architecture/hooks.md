@@ -172,7 +172,7 @@ of the declaring block, so the walk installs their resources.
 | `blockErrored` | every block, when it throws anything but a suspension, with the error | the block's `hooks` | wait | rescued and reported |
 | `orchestration.taskSettled` | orchestration's `onTaskSettled` entry (its `task-settled` step, after the notice is taken and before the flow's block), and Workforce's running-turn take (`take-finished.ts`), with `{ notice, task, board }` | the declaring block's `hooks`, a kit's `hooks` slot (`workforce.slots.hooks.taskSettled`) | wait | fails the step, so the notice stays owed and is sent again |
 
-`orchestration.taskSettled` is defined in orchestration (`taskSettledHook`,
+`orchestration.taskSettled` is defined in orchestration (`taskSettledHook`, on `@flow-state-dev/orchestration/internal`,
 `tasks/notice/task-settled-entry.ts`), where it is declared, and carries the
 package's prefix. Workforce fills it with a final failure's report
 (`workforce-report-task-failure`) and a failed or cancelled task's subscriptions

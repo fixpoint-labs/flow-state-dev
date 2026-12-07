@@ -15,7 +15,8 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { defineFlow, handler, sequencer, type HookSlotFill } from "@flow-state-dev/core";
 import { REQUEST_FINISHED, REQUEST_STARTED, SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
-import { taskSettledEntry, taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration";
+import { taskSettledEntry } from "@flow-state-dev/orchestration";
+import { taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration/internal";
 
 const reports = vi.hoisted(() => ({ outcome: "taken" as "taken" | "not-taken", sent: [] as string[] }));
 vi.mock("../src/error-reporter/report-owed", async (original) => ({
