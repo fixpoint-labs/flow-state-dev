@@ -382,20 +382,15 @@ async function filledSettings(
  * its root or, in another mode than its root's, the earliest follow-up filed
  * in it. That task's first claim froze the run's settings from them, and a
  * follow-up in its mode runs on what it froze, whatever its own filing would
- * resolve to. Read as stored, a missing value too, and only off a row
- * `stamped` says this check filled. `undefined` when no such task is on the
- * board: the follow-up opens a run of its own.
+ * resolve to. Read as stored, a missing value too, and only off a row this
+ * check filled ({@link isCheckedCodingTask}). `undefined` when no such task is
+ * on the board: the follow-up opens a run of its own.
  */
-function chainSettings(
-  { of, board }: TaskInputFollowUp,
-  mode: string,
-  resolved: ResolvedModes,
-  stamped: (task: Task) => boolean,
-): RunSettings | undefined {
+function chainSettings({ of, board }: TaskInputFollowUp, mode: string, resolved: ResolvedModes): RunSettings | undefined {
   const named = board.get(of);
   const root = named?.followUpOf === undefined ? named : board.get(named.followUpOf);
   if (root === undefined) return undefined;
-  const inMode = (task: Task) => stamped(task) && modeIn((task.input ?? {}) as TaskInputRecord, resolved) === mode;
+  const inMode = (task: Task) => isCheckedCodingTask(task) && modeIn((task.input ?? {}) as TaskInputRecord, resolved) === mode;
   const opener = inMode(root)
     ? root
     : board
@@ -412,7 +407,7 @@ function chainSettings(
  */
 export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchema {
   const { modes: resolved } = options;
-  const declaration: TaskInputSchema = taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, {
+  return taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, {
     serverOwned: SERVER_OWNED,
     refuse: (sent) => {
       // A silent drop would turn feature work into the default mode; a translation would keep a name that is going.
@@ -425,7 +420,7 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
       if (at === "claim") return {};
       // Resolved first, so a filing with no root is refused as any other is.
       const own = await filledSettings(ctx, options);
-      const chain = followUp === undefined ? undefined : chainSettings(followUp, modeIn(input, resolved), resolved, (task) => stampMatches(task, CODER_FLOW, declaration));
+      const chain = followUp === undefined ? undefined : chainSettings(followUp, modeIn(input, resolved), resolved);
       return { ...(chain ?? own) };
     },
     check: (input, { worker }) => {
@@ -442,5 +437,4 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
     },
     ...(options.project === true ? { project: "required" as const } : {}),
   });
-  return declaration;
 }
