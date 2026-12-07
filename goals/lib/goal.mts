@@ -63,7 +63,7 @@ interface ControlSpec {
 }
 
 /** What every leg body is handed, beside what `setup` returned. */
-export interface LegContext {
+interface LegContext {
   /** The active control's name, `""` when none. */
   control: string;
   /** A scratch directory unique to this run. */
@@ -288,6 +288,6 @@ export function goal(title: string, meta: GoalMeta): Goal {
 }
 
 /** The directory of the goal file `url` names: `here(import.meta.url)`. */
-export function here(url: string, ...segments: string[]): string {
+function here(url: string, ...segments: string[]): string {
   return join(fileURLToPath(new URL(".", url)), ...segments);
 }

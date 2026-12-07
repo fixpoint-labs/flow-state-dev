@@ -22,15 +22,15 @@ import type { BlockDefinition } from "../types/block";
 const requestValue = z.object({ requestId: z.string(), actionName: z.string() }).passthrough();
 
 /** Raised before the action's block runs, with `{ requestId, actionName }`. */
-export const requestStartedHook = defineHook({ name: "requestStarted", inputSchema: requestValue });
+const requestStartedHook = defineHook({ name: "requestStarted", inputSchema: requestValue });
 /** Raised once a run ends, whatever the ending, with its `status` (and `output` or `error`). */
-export const requestFinishedHook = defineHook({ name: "requestFinished", inputSchema: requestValue });
+const requestFinishedHook = defineHook({ name: "requestFinished", inputSchema: requestValue });
 /** Raised when the action's request fails, with `{ requestId, actionName, error }`. */
-export const actionErroredHook = defineHook({ name: "actionErrored", inputSchema: requestValue });
+const actionErroredHook = defineHook({ name: "actionErrored", inputSchema: requestValue });
 /** Raised after a block's output passes its schema, with that output. */
-export const blockCompletedHook = defineHook({ name: "blockCompleted", inputSchema: z.unknown() });
+const blockCompletedHook = defineHook({ name: "blockCompleted", inputSchema: z.unknown() });
 /** Raised when a block throws anything but a suspension, with the error. */
-export const blockErroredHook = defineHook({ name: "blockErrored", inputSchema: z.unknown() });
+const blockErroredHook = defineHook({ name: "blockErrored", inputSchema: z.unknown() });
 
 /** How each lifecycle point runs. The runtime raises each with its own declaration. */
 export const REQUEST_STARTED: HookDeclaration = toHookDeclaration("request", requestStartedHook);
