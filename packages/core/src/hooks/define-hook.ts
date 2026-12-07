@@ -76,7 +76,11 @@ export function defineHook<TSchema extends ZodTypeAny>(config: {
   return Object.freeze({ kind: "hook" as const, name: config.name, inputSchema: config.inputSchema });
 }
 
-/** True when `value` is a hook made by {@link defineHook}. */
+/**
+ * True when `value` is a hook made by {@link defineHook}.
+ *
+ * @internal
+ */
 export function isHookDefinition(value: unknown): value is HookDefinition {
   return typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "hook";
 }

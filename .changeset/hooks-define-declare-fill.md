@@ -18,4 +18,4 @@ sequencer({ name: "review", hooks: { reviewed: [notify] } }).step(judge).hook(re
 handler({ name: "settle", declares: [reviewed], execute: async (r, ctx) => { await ctx.hook(reviewed, r) } });
 ```
 
-Docs: the epic's story lands with the rest of FIX-3133 (a *Hooks* concept page after *Composition* and a reference page after *Flows*; the sequencer methods and blocks reference pages gain `.hook()`, `declares`, `ctx.hook()` and `hooks`).
+Docs: packages/core/README.md names `defineHook` (with `.hook()`, `declares`, `ctx.hook()` and the `hooks` config) and the `@flow-state-dev/core/hooks` subpath. The epic's story lands with the rest of FIX-3133 (a *Hooks* concept page after *Composition* and a reference page after *Flows*; the sequencer methods and blocks reference pages gain `.hook()`, `declares`, `ctx.hook()` and `hooks`).
