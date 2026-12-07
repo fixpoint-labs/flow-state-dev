@@ -95,9 +95,17 @@ export interface InventoryActionRequest {
 export interface InventoryWorkerWriter {
   /** A flow kind carrying {@link INVENTORY_REGISTER_WORKERS}. */
   flowKind: string;
-  /** The session to run the write in. Defaults to one per writer flow, org and user: `inventory-binder-` and a digest of the three. */
+  /** The session to run the write in. Defaults to one per writer flow, org and user: `fsd-internal.inventory-binder-` and a digest of the three. */
   sessionId?: string;
 }
+
+/**
+ * The engine's reserved prefix for an internal session: one no client can
+ * create or send to. Spelled here because this module runs wherever the
+ * binder is imported and takes nothing from the engine; the reservation test
+ * sends the derived id through the engine's routes, so the two cannot drift.
+ */
+const INTERNAL_SESSION_PREFIX = "fsd-internal.";
 
 /**
  * The session the worker write runs in when the caller names none: one per
@@ -111,14 +119,21 @@ export interface InventoryWorkerWriter {
  * file after the session id, and three ids that each fit a filename do not fit
  * one together.
  *
+ * Anyone who knows the three can compute the id, so it is an internal
+ * session's: it carries the engine's reserved `fsd-internal.` prefix. No
+ * client can create a session under that prefix or send an action to one, on
+ * any flow, and so none can hold this session ahead of the boot. The boot's
+ * own `runAction` door is not a client.
+ *
  * Not on the package root: a caller who needs to know the id passes its own
- * `workerWriter.sessionId`.
+ * `workerWriter.sessionId`. That id is the caller's to keep to itself:
+ * nothing reserves it.
  *
  * @param writer The writer flow's kind, and the org and user the write is made as.
- * @returns The session id: `inventory-binder-` and 32 hex characters.
+ * @returns The session id: `fsd-internal.inventory-binder-` and 32 hex characters.
  */
 export async function inventoryWorkerWriterSession(writer: { flowKind: string; orgId: string; userId: string }): Promise<string> {
-  return `inventory-binder-${await sha256Hex(JSON.stringify([writer.flowKind, writer.orgId, writer.userId]), 16)}`;
+  return `${INTERNAL_SESSION_PREFIX}inventory-binder-${await sha256Hex(JSON.stringify([writer.flowKind, writer.orgId, writer.userId]), 16)}`;
 }
 
 export interface OpenInventoryOptions {

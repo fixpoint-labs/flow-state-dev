@@ -379,6 +379,12 @@ export const ENTRIES = [
     retires: [],
   },
   {
+    term: "Internal session",
+    means: "A session reserved to the server's own runs, for an id server code derives from values a caller can know (a Workforce boot's inventory writer session: its writer flow, org and user). Its id carries the reserved prefix `fsd-internal.` (colon-free, beside `fsd-schedule.` and `fsd-write.`): no client creates it or sends to it on any flow, a transport dispatch names it only from the `internal` source, an in-process `runAction` runs in it, and its owner lists and reads it.",
+    decision: "FIX-3141",
+    retires: [],
+  },
+  {
     term: "Schedule session option",
     means: "Where a schedule's fires run: `session: \"per-fire\"` (the default, a one-off run per fire) or `session: \"per-schedule\"` (one schedule session), on a schedule or on `createResourceCollectionScheduleResolver`. A preset, never an id; not the flow's `session` config, which declares the flow's session state and retention.",
     decision: "FIX-2886 D1",
