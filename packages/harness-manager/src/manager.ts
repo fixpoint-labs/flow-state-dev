@@ -2473,7 +2473,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (error instanceof HeldOnQuestion) throw error;
       // A failure before the row was opened has nothing to fence against or clear.
       if (state?.topic != null && state.taskId != null && state.attempt != null) {
-        // **The one refusal deliberately not read**: this re-throws anyway, and a
+        // **The one refusal that is deliberately not read**: this re-throws anyway, and a
         // superseded attempt recording nothing is correct.
         await writeRunRecord(
           ctx,
