@@ -301,17 +301,16 @@ describe("the plan setting a task filed under a Code with pick carries", () => {
     expect(refusal(await app.file("core.sketcher"))).toMatch(/^plan_locked: worker "core.sketcher" always runs with plan true; this task asked for false\./);
   });
 
-  // The claim compares the plan the run takes, always on for a plan harness. A filing that compared
-  // the stored value alone would refuse a task storing none that its claim takes.
-  it("is compared by a lock as its claim resolves it: a task storing none on a plan harness runs with plan", () => {
+  // A filing can't read what a chain's run froze, so its lock compares the plan the task stores and
+  // never one inferred from the worker's harness today: a follow-up of a run frozen on a harness that
+  // edits stores none, and its claim, on the frozen settings, satisfies a lock to plan off.
+  it("is compared by a lock at filing as stored, whatever the worker's own harness implies now", async () => {
     const resolved = resolveCoderModes(shiftManager, { name: "default", instructions: brief("kit"), doneWhen: { check: () => true } }, "coder");
-    const sketcher = { id: "core.sketcher", config: { harness: "cursor", lock: { plan: true } } };
-    const options = { modes: resolved, harnesses: ["codex", "cursor"], planHarnesses: ["cursor"] };
-    expect(taskLockProblem(sketcher, {}, options)).toBeUndefined();
-    expect(taskLockProblem(sketcher, { harness: "cursor" }, options)).toBeUndefined();
-    // On a harness that edits, the task's own stands, and a lock to plan refuses one storing none.
-    expect(taskLockProblem(sketcher, { harness: "codex" }, options)?.code).toBe("plan_locked");
-    expect(taskLockProblem({ id: "core.editor", config: { harness: "cursor", lock: { plan: false } } }, {}, options)?.code).toBe("plan_locked");
+    const declaration = codingTaskInput({ modes: resolved, harnesses: ["codex", "cursor"], planHarnesses: ["cursor"] });
+    const editor = { id: "core.editor", config: { harness: "cursor", lock: { plan: false } } };
+    const check = (input: Record<string, unknown>) => declaration.check!(input, { worker: editor } as never);
+    expect(await check({})).toEqual({ mode: "answer" });
+    expect(() => check({ harness: "cursor", plan: true })).toThrow(/^worker "core.editor" always runs with plan false; this task asked for true\./);
   });
 });
 

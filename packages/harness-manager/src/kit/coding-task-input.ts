@@ -283,8 +283,8 @@ function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: R
  * when the worker's lock takes it. The harness compared is the task's own,
  * then the worker's `harness:`, then the kit's default; the model, the task's
  * (at a claim, the one it runs: its frozen model), compared whole, params
- * included; the plan setting, the one the task runs with ({@link taskPlan}):
- * always on for a plan harness, else the task's; the mode, the task's, then the app's default. The filing check and the claim both ask it, so a
+ * included; the plan setting, the task's (the filler's, or at a claim the one
+ * it runs); the mode, the task's, then the app's default. The filing check and the claim both ask it, so a
  * lock set after a task was filed refuses it at claim.
  *
  * @throws TaskWriteRefusedError `lock_unreadable` for a lock that can't be read.
@@ -292,14 +292,13 @@ function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: R
 export function taskLockProblem(
   worker: { readonly id: string; readonly config: Readonly<Record<string, unknown>> },
   input: TaskInputRecord,
-  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses" | "planHarnesses">,
+  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses">,
 ): { code: string; text: string } | undefined {
   const schema = workerLockSchema(options.harnesses, Object.keys(options.modes.modes));
-  const harness = taskHarness(input, worker, options.defaultHarness);
   return lockProblem(worker.id, lockOf(worker, schema), {
-    harness,
+    harness: taskHarness(input, worker, options.defaultHarness),
     model: input.model as HarnessModel | undefined,
-    plan: taskPlan(input, harness !== undefined && options.planHarnesses?.includes(harness) === true),
+    plan: input.plan === true,
     mode: modeIn(input, options.modes),
   });
 }
@@ -346,7 +345,7 @@ export interface CodingTaskInputOptions {
   /**
    * The ids of the plan harnesses among `harnesses` ({@link isPlanHarness}):
    * a filing under a pick or the default carries plan on only for one of
-   * them, and a lock compares a task on one as a plan run.
+   * them.
    */
   readonly planHarnesses?: readonly string[];
   /** A coding task needs a project to work in (the kit's `project`). */
