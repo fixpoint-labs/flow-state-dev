@@ -1524,7 +1524,17 @@ function normalizeFlowConfig(
   // merged one. Collecting from `definition.*` would read the blocks the flow was
   // authored with rather than the blocks it will execute — missing an override's
   // declarations, and keeping a replaced block's.
-  const requestMerged = mergeConfig(definition.request, options?.request);
+  // `hooks` merges per point: a copy that fills one point keeps the base's others.
+  const requestOverride = options?.request as { hooks?: RequestHooksConfig } | undefined;
+  const requestMerged = mergeConfig(
+    definition.request,
+    requestOverride?.hooks === undefined
+      ? options?.request
+      : ({
+          ...requestOverride,
+          hooks: { ...(definition.request as { hooks?: RequestHooksConfig } | undefined)?.hooks, ...requestOverride.hooks }
+        } as typeof definition.request)
+  );
   validateLifecycleHooks(
     kind,
     requestMerged,
