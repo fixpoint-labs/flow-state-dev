@@ -14,7 +14,7 @@
  *   and the debt to tell its filer land together or not at all, and delivers
  *   it (`./delivery`). Only the filer's delivery clears it.
  * - **A report** the Error Reporter is owed for a task that failed for good
- *   rides that notice (`./report-owed`): no marker of its own.
+ *   rides that notice (Workforce's `taskSettled` fill): no marker of its own.
  * - **A start** is no marker at all: it is the row's own state. A row that is
  *   pending, assigned and claimable is owed a board run, so whatever wrote it
  *   that way (an add, an assign, a retry, an answered park) wrote the debt in
@@ -47,7 +47,7 @@ import {
 import { FILED_HOP, FILED_MARKER, FILED_PROJECT, FILED_SERVER_FIELDS, OPERATOR_LINKS, PIECE_OF, SPLIT_MARKER } from "./board-entries";
 import { filedCascadeOver } from "./cascade";
 import { boardSessionFromBirthState } from "./birth-state-board";
-import { boardDelivery } from "../board-delivery";
+import { conversationDelivery } from "./delivery";
 import { INFERRED_FORWARD_METADATA } from "../messages/hop";
 import { FILLED_FOR } from "../task-input/filing-check";
 
@@ -121,7 +121,7 @@ export const conversationLedger = Object.assign(
     scope: "session",
     // Each ending reaches the session that filed it (FIX-2078): orchestration
     // records the notice in the ending's write and delivers it.
-    delivery: boardDelivery(CONVERSATION_LEDGER_ID),
+    delivery: conversationDelivery(CONVERSATION_LEDGER_ID),
     settings: CONVERSATION_BOARD_SETTINGS,
     // The tasks a task's session filed are cancelled with its failure, retry
     // or cancel (FIX-2080 D2).

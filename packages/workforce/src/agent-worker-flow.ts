@@ -80,6 +80,7 @@ import { buildLoadCatalogContext, pushActiveSkill } from "@flow-state-dev/orches
 import { z } from "zod";
 import { WORKER_TASK_ENTRY } from "./worker-task-entry";
 import { doorTask, RESPOND_ACTION } from "./worker-door";
+import { markUserTurnFill } from "./standing-rules/user-turn";
 import { declareBuiltInRoles } from "./worker-roles";
 import { routedLinesStateSchema, routedTaskHistory } from "./coordinator/routed-brief";
 import { taskEndingReadsStateSchema, withTaskEndingReads } from "./conversation-board/task-ending-read";
@@ -1470,10 +1471,15 @@ function defineAgentFlowAround(
    */
   const taskEntry = workerTaskEntry({ name: "agent-task-turn", turn: run });
 
-  // The door's turn. Workforce's `requestStarted` fill marks it a user's turn
-  // (`markUserTurnFill`): only `respond` is marked, so task, notice and
-  // workstream entries run `run` unmarked.
-  const userTurn = sequencer({ name: "agent-user-turn", inputSchema }).step(run);
+  // The door's turn, marked a user's turn by `markUserTurnFill`: on an
+  // installation, Workforce's `requestStarted` fill runs it; with none, no
+  // session carries that fill, so the door taps it itself (the standing-rule
+  // tools are offered only on a marked turn). Only `respond` is marked, so
+  // task, notice and workstream entries run `run` unmarked.
+  const userTurn =
+    installation === undefined
+      ? sequencer({ name: "agent-user-turn", inputSchema }).tap(() => ({ actionName: RESPOND_ACTION }), markUserTurnFill).step(run)
+      : sequencer({ name: "agent-user-turn", inputSchema }).step(run);
   // The user's turn fields, beside the message, when the app declares any.
   const door = doorFields(installation !== undefined ? inputSchema.strict() : inputSchema, installation?.sessionFields ?? {});
 

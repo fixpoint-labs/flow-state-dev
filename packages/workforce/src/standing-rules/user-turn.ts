@@ -16,12 +16,12 @@ import { handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { messageTurnStateSchema, newChainId, sessionUserLinesOf, startTurnAtHop, turnStarted, USER_LINES_STATE } from "../messages/hop";
-import { isWorkerDoor } from "../worker-door";
+import { RESPOND_ACTION } from "../worker-door";
 import { FILING_SESSION_STATE_KEY, TASK_ID_STATE_KEY } from "../workers/keys";
 import { USER_TURN_STATE } from "./user-turn-read";
 
 /** The request state the mark is kept in. */
-export const userTurnStateSchema = z.object({ [USER_TURN_STATE]: z.boolean().optional() }).merge(messageTurnStateSchema);
+const userTurnStateSchema = z.object({ [USER_TURN_STATE]: z.boolean().optional() }).merge(messageTurnStateSchema);
 
 // FIX-1989 D2; FIX-2106; FIX-2238.
 /**
@@ -55,11 +55,11 @@ export async function markUserTurn(ctx: BlockContext): Promise<void> {
 /**
  * {@link markUserTurn} on every worker flow's door: Workforce's
  * `requestStarted` fill, which the kit puts on every flow that spreads
- * `installation.session()`. It marks a request whose action is the flow's
- * door under the worker-door contract (`respond`, taking a user's message:
- * the test hire checks), so no door can be missed and no internal entry is
- * marked. A request that resumes keeps the mark it was given and is not
- * counted again.
+ * `installation.session()`. It marks a request on the flow's door,
+ * `respond`: hire refuses a worker flow whose one door isn't `respond`
+ * (`doorProblem`), so no door can be missed and no internal entry is marked.
+ * An agent flow built with no installation taps it on its own door. A
+ * request that resumes keeps the mark it was given and is not counted again.
  */
 export const markUserTurnFill = handler({
   name: "workforce-mark-user-turn",
@@ -67,8 +67,7 @@ export const markUserTurnFill = handler({
   outputSchema: z.object({}),
   requestStateSchema: userTurnStateSchema,
   execute: async ({ actionName }, ctx) => {
-    const actions = (ctx as { readonly flow?: { readonly actions?: Readonly<Record<string, unknown>> } }).flow?.actions ?? {};
-    if (!isWorkerDoor(actionName, actions)) return {};
+    if (actionName !== RESPOND_ACTION) return {};
     // Started at its hop already: this request was marked before it resumed.
     if (turnStarted(ctx)) return {};
     await markUserTurn(ctx);

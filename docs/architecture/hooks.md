@@ -103,7 +103,10 @@ string's own `.at()` would answer `slots.hooks.taskSettled.at("x")` with a
 character. It narrows the fill to the one declaring block with that name. Block
 names can repeat, so a flow with two declaring blocks of that name refuses it,
 naming both, and a flow with none refuses it too. `.at()` on a request point is
-refused: the request raises it, not a block.
+refused: the request raises it, not a block. A point more than one block
+raises (`taskSettled`: the notice entry's `task-settled` step and a running
+turn's take) runs an `.at()` fill on that block's raises only; leave `.at()` off
+to reach every raise.
 
 The engine merges the slot as it merges a list: kits in install order, the
 app's last (`planKits`, `engine/src/flowstate/kits.ts`). A kit installs flows
@@ -167,18 +170,20 @@ of the declaring block, so the walk installs their resources.
 | `actionErrored` | the request, when it fails, with `{ requestId, actionName, error }` | an entry's `hooks` | wait | rescued and reported |
 | `blockCompleted` | every block, once its output passes its schema, with the output | the block's `hooks` | wait | fails the block, and `blockErrored` then runs |
 | `blockErrored` | every block, when it throws anything but a suspension, with the error | the block's `hooks` | wait | rescued and reported |
-| `orchestration.taskSettled` | orchestration's `onTaskSettled` entry (its `task-settled` step, after the notice is taken and before the flow's block), and Workforce's running-turn take (`take-finished.ts`), with `{ notice, task, board, heard }` | the declaring block's `hooks`, a kit's `hooks` slot (`workforce.slots.hooks.taskSettled`) | wait | fails the step, so the notice stays owed and is sent again |
+| `orchestration.taskSettled` | orchestration's `onTaskSettled` entry (its `task-settled` step, after the notice is taken and before the flow's block), and Workforce's running-turn take (`take-finished.ts`), with `{ notice, task, board }` | the declaring block's `hooks`, a kit's `hooks` slot (`workforce.slots.hooks.taskSettled`) | wait | fails the step, so the notice stays owed and is sent again |
 
 `orchestration.taskSettled` is defined in orchestration (`taskSettledHook`,
 `tasks/notice/task-settled-entry.ts`), where it is declared, and carries the
 package's prefix. Workforce fills it with a final failure's report
 (`workforce-report-task-failure`) and a failed or cancelled task's subscriptions
-ending (`workforce-end-task-subscriptions`), so the conversation board imports
-neither. An ending no conversation hears (a filer that is gone, a notice aged
-out) raises nothing: Workforce's `onUndeliverable` reports it
-(`workforce/src/board-delivery.ts`). A refused turn's failures are reported
-before its notices are settled (`error-reporter/refused-failures.ts`), and raise
-nothing either: the refused turn runs inside whichever block loads the worker.
+ending (`workforce-end-task-subscriptions`), so the board's own settle paths
+call neither. An ending no conversation hears (a filer that is gone, a notice
+aged out) raises nothing: the board's `onUndeliverable` reports it
+(`conversation-board/delivery.ts`, still importing the report until the ledger
+is built per installation). A refused turn's failures are reported through the
+same report function before its notices are settled
+(`error-reporter/refused-failures.ts`), and raise nothing either: the refused
+turn runs inside whichever block loads the worker.
 
 Workforce also fills the request points on every worker flow: `requestStarted`
 marks a request on the flow's door (`respond`, the worker-door contract hire

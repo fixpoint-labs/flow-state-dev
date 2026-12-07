@@ -66,46 +66,52 @@ export const taskSettledInputSchema = z
 /** A notice, as a flow's block takes it. */
 export type TaskSettledInput = z.infer<typeof taskSettledInputSchema>;
 
-/** A task as plain data, so it can be recorded as a step's output or a fill's input. */
-function plainTask(task: Task): Task {
-  return JSON.parse(JSON.stringify(task)) as Task;
-}
-
-/** What `orchestration.taskSettled` is raised with. */
-export const taskSettledValueSchema = z.object({
+/** What `orchestration.taskSettled` is raised with. Built by {@link taskSettledValue}. */
+const taskSettledValueSchema = z.object({
   /** The notice being settled. */
   notice: taskSettledInputSchema,
-  /**
-   * The task, as the settling request read it: a plain copy, since a
-   * stored row can't be recorded as it is read.
-   */
-  task: z
-    .custom<Task>((value) => typeof value === "object" && value !== null && typeof (value as { id?: unknown }).id === "string")
-    .transform(plainTask),
-  /** The board the row is on: its id, and the session whose board it is. */
-  board: z.object({ boardId: z.string(), session: z.string() }),
-  /**
-   * `true` when the filer hears the ending (it takes the notice), `false`
-   * when the notice is settled without being heard (the filer's turns are
-   * refused). A fill that acts for the filer acts only on a heard one.
-   */
-  heard: z.boolean()
+  /** The task, as the settling request read it, as plain data. */
+  task: z.custom<Task>((value) => typeof value === "object" && value !== null && typeof (value as { id?: unknown }).id === "string"),
+  /** The board the task is on: its id, and the session whose board it is. */
+  board: z.object({ boardId: z.string(), session: z.string() })
 });
 
 /** What a `taskSettled` fill takes: the notice as every settle site holds it. */
 export type TaskSettledValue = Omit<z.infer<typeof taskSettledValueSchema>, "notice"> & { readonly notice: TaskNotice };
 
 /**
- * `orchestration.taskSettled`: a filer's notice of a task's ending is being
- * settled, heard or refused, before it is acknowledged. Raised on this entry
- * after the notice is taken and before the flow's block, and by any site that
- * settles a notice in the filer's name (a running turn that takes one itself,
- * a refused turn). Its fills wait, and a failure fails the step, so the notice
- * stays owed and is sent again: a fill that must happen once per ending (a
- * failure report) throws until it has.
+ * The value every site that settles a notice raises `taskSettled` with, or
+ * reports with: the one builder, so the sites can't drift. The task is copied
+ * as plain data, since a stored task can't be recorded as it is read, and the
+ * notice's list of cancelled dependents is copied as a list the schema takes.
  *
- * Not raised for an ending no conversation hears (the pass's age-out, a write
- * whose filer is gone): those reach the board's `onUndeliverable`.
+ * @internal On `@flow-state-dev/orchestration/internal`, for Workforce's settle sites.
+ */
+export function taskSettledValue(input: {
+  readonly notice: TaskNotice | TaskSettledInput;
+  readonly task: Task;
+  readonly boardId: string;
+  readonly session: string;
+}): z.input<typeof taskSettledValueSchema> {
+  const { cancelled, ...notice } = input.notice;
+  return {
+    notice: { ...notice, ...(cancelled !== undefined ? { cancelled: [...cancelled] } : {}) },
+    task: JSON.parse(JSON.stringify(input.task)) as Task,
+    board: { boardId: input.boardId, session: input.session }
+  };
+}
+
+/**
+ * `orchestration.taskSettled`: a filer is hearing a task's ending, and its
+ * notice is being settled, before it is acknowledged. Raised on this entry
+ * after the notice is taken and before the flow's block, and by any site that
+ * hears a notice in the filer's name (a running turn that takes one itself).
+ * Its fills wait, and a failure fails the step, so the notice stays owed and
+ * is sent again: a fill that must happen once per ending (a failure report)
+ * throws until it has.
+ *
+ * Not raised for an ending the filer never hears (a refused turn, the pass's
+ * age-out, a write whose filer is gone).
  */
 export const taskSettledHook = defineHook({ name: "orchestration.taskSettled", inputSchema: taskSettledValueSchema });
 
@@ -295,7 +301,7 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
       return {
         owed: true,
         notice: taken,
-        settled: { notice: taken, task: plainTask(row), board: { boardId: notice.boardId, session: ctx.session.identity.id }, heard: true }
+        settled: taskSettledValue({ notice: taken, task: row, boardId: notice.boardId, session: ctx.session.identity.id })
       };
     }
   });

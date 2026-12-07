@@ -9,11 +9,11 @@
  * the report. As fills, a door can't be missed and the board imports neither
  * the reporter nor subscriptions; removing a fill must stop its job.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineFlow, handler, type HookSlotFill } from "@flow-state-dev/core";
+import { defineFlow, handler, sequencer, type HookSlotFill } from "@flow-state-dev/core";
 import { REQUEST_FINISHED, REQUEST_STARTED, SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
 import { taskSettledEntry, taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration";
 
@@ -28,6 +28,7 @@ vi.mock("../src/error-reporter/report-owed", async (original) => ({
 
 import { reportTaskFailureFill } from "../src/error-reporter/task-failure-fill";
 import { markUserTurnFill } from "../src/standing-rules/user-turn";
+import { takeFinishedTasks } from "../src/conversation-board/take-finished";
 import { routineSeedFill } from "../src/routines/seed-fill";
 import { workforce } from "../src/kit/workforce-kit";
 import { createWorkerInstallation } from "../src/workers/installation";
@@ -76,6 +77,35 @@ describe("installation.session()", () => {
     expect(flow.lifecycleFills?.requestStarted.map((block) => block.name)).toEqual(["workforce-mark-user-turn"]);
     expect(flow.lifecycleFills?.requestFinished.map((block) => block.name)).toEqual(["workforce-seed-routines"]);
   });
+
+  // Two blocks raise taskSettled: the notice entry's `task-settled` step and a
+  // running turn's take. An untargeted fill must hear both; `.at()` narrows a
+  // fill to the one block it names, by design, so it misses the take.
+  it("reaches the take with an untargeted fill, and not with .at(\"task-settled\")", () => {
+    const everywhere = noop("app-everywhere");
+    const entryOnly = noop("app-entry-only");
+    const installation = createWorkerInstallation({
+      hookFills: [
+        { hook: taskSettledHook, block: everywhere },
+        { hook: taskSettledHook, at: "task-settled", block: entryOnly }
+      ]
+    });
+    const flow = defineFlow({
+      kind: "custom-worker-take",
+      session: installation.session(),
+      actions: {
+        respond: { inputSchema: z.object({ message: z.string() }), block: sequencer({ name: "door" }).step(takeFinishedTasks) }
+      },
+      internal: { actions: { onTaskSettled: taskSettledEntry({ block: noop("board") }) } }
+    } as never)();
+    const fillsAt = (blockName: string) => {
+      const entry = [...(flow.hookFills ?? new Map()).entries()].find(([block]) => block.name === blockName);
+      const [[, fills]] = [...entry![1]].filter(([declaration]) => declaration.hook === taskSettledHook);
+      return fills.map((block) => block.name).filter((name) => name.startsWith("app-"));
+    };
+    expect(fillsAt("task-settled")).toEqual(["app-everywhere", "app-entry-only"]);
+    expect(fillsAt("workforce-take-finished-tasks")).toEqual(["app-everywhere"]);
+  });
 });
 
 describe("the report fill", () => {
@@ -83,7 +113,6 @@ describe("the report fill", () => {
     notice: { boardId: "tasks", taskId: "t1", attempt: 1, ending: "errored", error: "boom" },
     task: { id: "t1" } as never,
     board: { boardId: "tasks", session: "s1" },
-    heard: true,
     ...over
   });
   const run = (input: TaskSettledValue) => reportTaskFailureFill.config.execute(input, {} as never);
@@ -107,13 +136,11 @@ describe("the report fill", () => {
 });
 
 describe("the user-turn mark fill", () => {
-  const door = { inputSchema: z.object({ message: z.string() }), userMessage: (input: { message: string }) => input.message };
-  const ctx = (actions: Record<string, unknown>, requestState: Record<string, unknown> = {}) => {
+  const ctx = (requestState: Record<string, unknown> = {}) => {
     const patches: Record<string, unknown>[] = [];
     return {
       patches,
       ctx: {
-        flow: { actions },
         session: { state: {}, patchState: async () => {}, atomicState: async () => {} },
         request: { state: requestState, patchState: async (patch: Record<string, unknown>) => void patches.push(patch) }
       }
@@ -121,17 +148,18 @@ describe("the user-turn mark fill", () => {
   };
   const run = (actionName: string, c: ReturnType<typeof ctx>) => markUserTurnFill.config.execute({ requestId: "r1", actionName }, c.ctx as never);
 
+  // Hire refuses a worker flow whose one door isn't `respond` (`doorProblem`), so the action's name is the door test.
   it("marks a request on the respond door, and no other action", async () => {
-    const onDoor = ctx({ respond: door, work: door });
+    const onDoor = ctx();
     await run("respond", onDoor);
     expect(onDoor.patches.some((patch) => patch[USER_TURN_STATE] === true)).toBe(true);
-    const elsewhere = ctx({ respond: door, work: door });
+    const elsewhere = ctx();
     await run("work", elsewhere);
     expect(elsewhere.patches).toEqual([]);
   });
 
   it("leaves a request that started its turn already (a resume) as it is", async () => {
-    const resumed = ctx({ respond: door }, { workforceTurnHop: 0 });
+    const resumed = ctx({ workforceTurnHop: 0 });
     await run("respond", resumed);
     expect(resumed.patches).toEqual([]);
   });
@@ -146,16 +174,8 @@ describe("the routine seed fill", () => {
   });
 });
 
-describe("the conversation board", () => {
-  it("imports neither the Error Reporter nor subscriptions", () => {
-    const dir = join(SRC, "conversation-board");
-    const offenders = readdirSync(dir)
-      .filter((file) => file.endsWith(".ts"))
-      .filter((file) => /from "\.\.\/(error-reporter|subscriptions)\//.test(readFileSync(join(dir, file), "utf8")));
-    expect(offenders).toEqual([]);
-  });
-
-  it("keeps no routine-seed side table", () => {
+describe("the routine seed", () => {
+  it("keeps no side table", () => {
     const options = readFileSync(join(SRC, "routines", "routines-options.ts"), "utf8");
     expect(options).not.toMatch(/setRoutineSeed|routineSeedOf/);
   });

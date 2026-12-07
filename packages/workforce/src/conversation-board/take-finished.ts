@@ -45,6 +45,7 @@ import {
   owedNotices,
   owesAnyNotice,
   readCommittedTask,
+  taskSettledValue,
 } from "@flow-state-dev/orchestration/internal";
 import {
   isTerminalStatus,
@@ -119,13 +120,10 @@ export const takeFinishedTasks = handler({
         try {
           // Before it is acknowledged, as the notice entry raises it: a fill
           // that fails (a report the intake didn't take) leaves it owed.
-          const { cancelled, ...settled } = notice;
-          await ctx.hook(taskSettledHook, {
-            notice: { ...settled, ...(cancelled !== undefined ? { cancelled: [...cancelled] } : {}) },
-            task: row,
-            board: { boardId: CONVERSATION_LEDGER_ID, session: ctx.session.identity.id },
-            heard: true
-          });
+          await ctx.hook(
+            taskSettledHook,
+            taskSettledValue({ notice, task: row, boardId: CONVERSATION_LEDGER_ID, session: ctx.session.identity.id })
+          );
           first = await settleTakenNotice(ctx, ref, row, notice);
         } catch (error) {
           // Left taken by this request: the queued copy takes it over after the turn.

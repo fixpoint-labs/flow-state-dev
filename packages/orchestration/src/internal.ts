@@ -76,7 +76,7 @@ export {
   noticeDueAt,
   resendNowPatch,
 } from "./tasks/notice/task-notice";
-export { takeOwedNotice } from "./tasks/notice/task-settled-entry";
+export { takeOwedNotice, taskSettledValue } from "./tasks/notice/task-settled-entry";
 export { payBoardDebts, settlePassWake, type BoardDebts, type PayBoardDebtsOptions } from "./tasks/notice/pass";
 
 // The lease-renewal async-context seam (Node-only: `node:async_hooks`).

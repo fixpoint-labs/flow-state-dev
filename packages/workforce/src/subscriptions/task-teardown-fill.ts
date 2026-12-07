@@ -4,8 +4,8 @@
  * task's events. A completed task's stay, so its session hears its pull
  * request until the pull request closes (`endTaskSubscriptions`).
  *
- * The reach is today's: only a notice the conversation hears, on its own
- * board. A notice settled unheard (a refused turn's) ends nothing.
+ * The reach is today's: a notice the conversation hears, on its own board.
+ * A refused turn raises no `taskSettled`, so it ends nothing.
  */
 import { handler } from "@flow-state-dev/core";
 import { taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration";
@@ -18,8 +18,8 @@ export const endTaskSubscriptionsFill = handler({
   name: "workforce-end-task-subscriptions",
   inputSchema: taskSettledHook.inputSchema,
   resources: subscriptionResources,
-  execute: async ({ notice, board, heard }: TaskSettledValue, ctx) => {
-    if (!heard || board.boardId !== CONVERSATION_LEDGER_ID) return {};
+  execute: async ({ notice, board }: TaskSettledValue, ctx) => {
+    if (board.boardId !== CONVERSATION_LEDGER_ID) return {};
     if (notice.ending === "errored" || notice.ending === "cancelled") {
       await endTaskSubscriptions(ctx, notice.taskId, notice.ending, notice.attempt);
     }

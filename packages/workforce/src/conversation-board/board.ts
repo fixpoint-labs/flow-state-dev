@@ -171,7 +171,7 @@ import {
 } from "./ledger";
 import { STEER_TURN_NOT_STARTED, startOwedSteerTurn } from "./steer-turn-start";
 import { holdRoutedSession, routedSessionResources, sessionsHeldElsewhere } from "./routed-session";
-import { boardDelivery } from "../board-delivery";
+import { conversationDelivery } from "./delivery";
 import { filedProjectOf, filingProjectStampOf, pieceOwnerOf, serverFieldsStamp } from "./held-task";
 import { PLAN_LEDGER_ID, STEP_ATTEMPTS, definePlanning, planLedgerAt, planLedgerResources, type PlanRequestState } from "./plan";
 import { verifiedWorkerOf } from "../workers/verified-worker";
@@ -1961,7 +1961,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
   const readResolver: TaskCollectionResolver = (ctx) => reachBoard(ctx, false, false);
 
   /** The repairs a pass runs before its drain, and again after (`payBoardDebts`). */
-  const delivery = boardDelivery(CONVERSATION_LEDGER_ID);
+  const delivery = conversationDelivery(CONVERSATION_LEDGER_ID);
   const repairs = async (ctx: BlockContext, ref: TaskCollectionRef, filing: string, resend = true): Promise<number | undefined> => {
     const debts = await payBoardDebts(ctx, ref, {
       noticeEntry: delivery.noticeEntry!,
