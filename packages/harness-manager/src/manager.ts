@@ -400,10 +400,10 @@ export interface ManagerOptions {
   boardCollection?: DefinedTaskCollection;
   /**
    * Read each run's board from its claim, for a worker that takes tasks from
-   * many boards; every read and write still goes through the attempt fence. On
-   * a board other than {@link boardCollectionId} a refused run fails the row
-   * for good instead of cancelling it. Called on every fenced read and write,
-   * so keep it cheap.
+   * many boards; every read and write still goes through the attempt fence. A
+   * claim naming {@link boardCollectionId} with no board session runs as the
+   * fixed board; on any other, a refused run fails the row for good instead of
+   * cancelling it. Called on every fenced read and write, so keep it cheap.
    */
   ledgers?: HarnessLedgers;
   /**
