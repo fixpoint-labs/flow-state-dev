@@ -2,11 +2,16 @@
 /**
  * A coding task asked for on a harness that can't run here fails minutes later,
  * after the teammate has filed it. So the composer says so before you send, and
- * offers the harnesses that can. The line you send goes as typed: the lab's
- * default is in Lead's own context, so the composer adds no `Coding harness:`
- * line. Each case fails if the warning stops showing for a
- * harness that can't run, shows for one that can (or whose check got no answer),
- * or if the composer adds anything to the line that is sent.
+ * offers the harnesses that can.
+ *
+ * *Code with* is the coder a conversation's coding tasks run on. A pick made in
+ * it goes beside the line, as the `codeWith` field the server writes on the
+ * conversation; the line itself goes as typed. Each case fails if the warning
+ * stops showing for a harness that can't run, shows for one that can (or whose
+ * check got no answer), if the composer adds anything to the line, if a pick
+ * is sent anywhere but in the send's fields, if a line with no new pick sends
+ * one (it would write over what the conversation holds), or if the picker
+ * shows anything but the conversation's own pick once it holds one.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +31,13 @@ const chip = (harness: string, label: string, state: "ready" | "no" | "unanswere
 });
 
 const CHIPS = [chip("claude-code", "Claude Code", "ready"), chip("codex", "Codex", "ready"), chip("cursor", "Cursor", "no")];
+
+/** Claude Code's models, as the harnesses flow's models view answers them. */
+const MODELS = {
+  harness: "claude-code",
+  defaultModel: "sonnet",
+  list: { status: "models" as const, models: [{ id: "sonnet", label: "Sonnet", isDefault: true }, { id: "opus", label: "Opus", isDefault: false }] },
+};
 
 describe("harnessWarning", () => {
   it("warns about a harness that can't run, naming the fix and the ones that can", () => {
@@ -48,6 +60,10 @@ describe("the composer", () => {
     );
     return onSend;
   };
+  const send = async (line: string) => {
+    fireEvent.change(screen.getByLabelText("Message Lead"), { target: { value: line } });
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Send" })));
+  };
 
   // The picker reads like a choice of what the teammate answers on unless it says otherwise; it only picks where coding tasks start.
   it("says the picker chooses where coding tasks start, not the model the teammate replies on", () => {
@@ -60,15 +76,61 @@ describe("the composer", () => {
     expect(screen.getByRole("menu", { name: "Start coding tasks on" })).toBeTruthy();
   });
 
-  it("warns before send when the default harness can't run, and sends the line as typed, a pick or not", async () => {
+  it("warns before send when the default harness can't run; the harness picked instead goes beside the line, which is sent as typed", async () => {
     const onSend = open();
     const warning = screen.getByTestId("harness-warning");
     expect(warning.textContent).toContain("Cursor can't run coding tasks here: Set CURSOR_API_KEY");
     fireEvent.click(within(warning).getByRole("button", { name: "Claude Code" }));
     expect(screen.queryByTestId("harness-warning")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Message Lead"), { target: { value: "add day dividers" } });
-    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Send" })));
-    expect(onSend).toHaveBeenCalledWith("add day dividers", []);
+    await send("add day dividers");
+    expect(onSend).toHaveBeenCalledWith("add day dividers", [], { codeWith: { harness: "claude-code" } });
+  });
+
+  it("shows the pick the conversation holds over the lab's default, and sends no field for it", async () => {
+    // After a reload the picker reads the conversation's pick; sending it again would be a write nobody asked for.
+    const onSend = vi.fn(async () => {});
+    render(
+      <Composer sessionId="s1" workerName="Lead" running={false} onStop={() => {}} onSend={onSend} harnesses={CHIPS} defaultHarness="cursor" codeWith={{ harness: "codex", model: "gpt-6-luna" }} />,
+    );
+    expect(screen.getByRole("button", { name: "Code with Codex, gpt-6-luna, ready" })).toBeTruthy();
+    expect(screen.queryByTestId("harness-warning")).toBeNull();
+    await send("fix the typo");
+    expect(onSend).toHaveBeenCalledWith("fix the typo", []);
+  });
+
+  it("lists the current harness's models when opened; a picked model goes beside the next line, once", async () => {
+    const onSend = vi.fn(async () => {});
+    const readModels = vi.fn(async () => MODELS);
+    const view = (codeWith: { harness: string; model?: string } | null) => (
+      <Composer sessionId="s1" workerName="Lead" running={false} onStop={() => {}} onSend={onSend} harnesses={CHIPS} defaultHarness="claude-code" codeWith={codeWith} readModels={readModels} />
+    );
+    const { rerender } = render(view(null));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Code with Claude Code, ready" })));
+    expect(readModels).toHaveBeenCalledWith("claude-code");
+    const models = within(screen.getByRole("group", { name: "Claude Code's models" })).getAllByRole("menuitemradio");
+    expect(models.map((m) => m.textContent)).toEqual(["Claude Code's default", "Sonnetdefault", "Opus"]);
+    fireEvent.click(models[2]!);
+    expect(screen.getByRole("button", { name: "Code with Claude Code, opus, ready" })).toBeTruthy();
+    await send("add day dividers");
+    expect(onSend).toHaveBeenLastCalledWith("add day dividers", [], { codeWith: { harness: "claude-code", model: "opus" } });
+    // The conversation holds it now: the next line carries no field.
+    rerender(view({ harness: "claude-code", model: "opus" }));
+    await send("and the footer");
+    expect(onSend).toHaveBeenLastCalledWith("and the footer", []);
+    // A pick the server changed since (a re-run on another coder) shows, not the one made here.
+    rerender(view({ harness: "codex" }));
+    expect(screen.getByRole("button", { name: "Code with Codex, ready" })).toBeTruthy();
+  });
+
+  it("drops the model when another harness is picked: a model belongs to the harness it was picked on", async () => {
+    const onSend = vi.fn(async () => {});
+    render(
+      <Composer sessionId="s1" workerName="Lead" running={false} onStop={() => {}} onSend={onSend} harnesses={CHIPS} defaultHarness="cursor" codeWith={{ harness: "claude-code", model: "opus" }} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Code with Claude Code, opus, ready" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Start coding tasks on" })).getByRole("menuitemradio", { name: /Codex/ }));
+    await send("fix the typo");
+    expect(onSend).toHaveBeenCalledWith("fix the typo", [], { codeWith: { harness: "codex" } });
   });
 
   it("works from the keyboard: opening focuses the current choice, arrows move, Esc closes back to the trigger", () => {
@@ -89,10 +151,9 @@ describe("the composer", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("sends a line as typed when the default harness is kept", async () => {
+  it("sends a line as typed, with no field, when nothing was picked", async () => {
     const onSend = open();
-    fireEvent.change(screen.getByLabelText("Message Lead"), { target: { value: "how is it going?" } });
-    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Send" })));
+    await send("how is it going?");
     expect(onSend).toHaveBeenCalledWith("how is it going?", []);
   });
 });

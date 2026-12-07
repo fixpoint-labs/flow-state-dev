@@ -17,14 +17,14 @@ import type { SessionField } from "@flow-state-dev/workforce";
 import { conversationOf, serverFieldOf, TASK_FLOW_STATE_KEY } from "@flow-state-dev/workforce/internal";
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
+import { CODE_WITH_FIELD } from "../code-with-field";
 import { CODER_FLOW } from "../coder-flow-name";
 import { singleFlight } from "../single-flight";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import { listsModel } from "./model-check";
 import { quotedList } from "./quoted-list";
 
-/** The session field's name. */
-export const CODE_WITH_FIELD = "codeWith";
+export { CODE_WITH_FIELD };
 
 /** A *Code with* pick: the harness, by id, and optionally one of its models and the plan setting. */
 export const codeWithSchema = z

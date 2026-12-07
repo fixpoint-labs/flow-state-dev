@@ -22,7 +22,7 @@ import { answered, approval, call, drawLines, filed, linesOf, message, received,
 
 afterEach(cleanup);
 
-const CODER = "teammates.claude-code";
+const CODER = "teammates.coder";
 const WRITER = "teammates.writer";
 
 describe("a task's ending", () => {

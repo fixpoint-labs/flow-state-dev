@@ -9,7 +9,7 @@ stopped, and sees how long each running task has worked on this attempt, from th
 panel, without opening the task or asking a model.
 
 **Input:** coding tasks filed on Lead's conversation board through its own `createTask`
-action, as a screen files one, for `teammates.cursor` on the lab's scripted harness
+action, as a screen files one, for `teammates.coder` on the lab's scripted harness
 (`GOAL_HARNESS=stub`, a 4-minute pause before each step). It is **held-out**: no worker file, flow
 or page names the tasks' titles or goals.
 

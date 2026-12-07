@@ -3,7 +3,8 @@
  * A coding task's popup is where you stop, steer and re-run it, with no model
  * turn in between. Its buttons follow the row's board status: Cancel and a
  * Steer box while it runs, Retry and one Re-run per other harness once it
- * failed or was cancelled. A failed task's reason shows as an error, never in
+ * failed or was cancelled. A Re-run moves the conversation's *Code with* to
+ * that harness first, since the server fills a task's coder from that pick. A failed task's reason shows as an error, never in
  * the Result box. Without these, the only way to stop a run going wrong, or
  * to try a failed task on another harness, is to type it to Lead
  * and hope its turn does what you meant.
@@ -32,27 +33,33 @@ const BOARD = `conversation:${LEAD}`;
 const TASK = "Coding task: Fix the typo in the README's first line";
 const BRIEF = "Only the first line. ".repeat(1_200);
 
-/** A coding task of Lead's conversation on `harness`'s worker, with a long brief the board keeps whole. */
+/** A coding task of Lead's conversation that runs on `harness`, with a long brief the board keeps whole. */
 const coding = (id: string, harness: string, fields: Partial<CodingBoardTask> = {}) =>
-  codingTask({ id, assignee: `teammates.${harness}`, harness, title: "Fix the typo in the README's first line", goal: "Fix the typo in the README's first line.", status: "in_progress", ...fields });
+  codingTask({ id, assignee: "teammates.coder", harness, title: "Fix the typo in the README's first line", goal: "Fix the typo in the README's first line.", status: "in_progress", ...fields });
 
 /** The board's action a POST sent, and its input. */
 const actionOf = (posted: Posted) => ({ action: posted.path.split("/").at(-1)!, input: posted.body.input as Record<string, any> });
 
 /** The lab on a stand-in board that holds `rows` and answers each action as the board would. */
 function onBoard(rows: CodingBoardTask[]) {
+  // The conversation's *Code with* pick, as the server holds it: a filed task runs on it.
+  let picked = "cursor";
   const server = stubServer({
     board: { [BOARD]: rows },
     answer: (posted) => {
       const { action, input } = actionOf(posted);
       const board = server.board[BOARD]!;
+      if (action === "setSessionFields") {
+        picked = input.fields.codeWith.harness;
+        return { fields: input.fields };
+      }
       const at = board.findIndex((task) => task.id === input.id);
       if (action === "getTask_tasks") return { ok: true, task: { ...board[at], context: BRIEF, labels: ["docs"], priority: 2 } };
       if (action === "updateTask_tasks" && input.status === "cancelled") board[at] = { ...board[at]!, status: "cancelled", completedAt: Date.now() };
       if (action === "createTask_tasks") {
         const same = board.find((task) => task.assignee === input.assignee && task.goal === input.goal && task.status === "in_progress");
         if (same !== undefined) return { ok: false, error: `already_open: task "${same.title}" (${same.id}) is this same work for ${input.assignee}. Nothing was filed.` };
-        board.push(coding(`t${board.length + 1}`, String(input.assignee).replace("teammates.", "")));
+        board.push(coding(`t${board.length + 1}`, picked));
         return { ok: true, taskId: `t${board.length}` };
       }
       return { ok: true };
@@ -169,7 +176,18 @@ describe("a coding task's popup has its buttons", () => {
     expect(buttons(popup)).toEqual(["Retry", "Re-run on Claude Code", "Re-run on Codex"]);
   });
 
-  it("Re-run reads the brief whole and files one new task on that harness's worker, the old one unchanged; pressed again, the board's refusal shows", async () => {
+  it("offers no Re-run for a failed task whose worker left the roster: nothing can be filed for it, so no pick moves", async () => {
+    // A task filed for a coding worker the lab no longer has: a re-run copies its assignee, and nothing runs for a worker that is gone.
+    const server = onBoard([coding("t1", "cursor", { assignee: "teammates.cursor", status: "errored", error: "Cursor isn't set up on this machine." })]);
+    window.history.replaceState(null, "", `/?worker=${LEAD}&session=${BOARD}&task=t1`);
+    render(<TestProvider server={scriptedServer({ speed: 0.05 })} client={server.client}><App /></TestProvider>);
+    const popup = await screen.findByRole("dialog", undefined, POPUP_READ);
+    await within(popup).findByRole("alert", { name: "Error" }, { timeout: 2000 });
+    expect(buttons(popup).filter((label) => label.startsWith("Re-run"))).toEqual([]);
+    expect(server.posts.map(actionOf).map((sent) => sent.action)).not.toContain("setSessionFields");
+  });
+
+  it("Re-run moves the conversation's Code with to that harness, then files one new task with the brief whole, the old one unchanged; pressed again, the board's refusal shows", async () => {
     const server = onBoard([coding("t1", "codex", { status: "errored", error: "Codex has no credential." })]);
     const popup = await openTask(server);
     await within(popup).findByRole("alert", { name: "Error" }, { timeout: 2000 });
@@ -178,10 +196,13 @@ describe("a coding task's popup has its buttons", () => {
     fireEvent.click(within(popup).getByRole("button", { name: "Re-run on Claude Code" }));
     expect((await within(popup).findByTestId("task-action-outcome")).textContent).toBe("Filed again on Claude Code.");
     const sent = server.posts.map(actionOf);
-    // The brief is read whole first, then filed again with it, a line naming the task it re-runs added.
-    expect(sent.map((s) => s.action)).toEqual(["getTask_tasks", "createTask_tasks"]);
-    const filed = sent[1]!.input;
-    expect(filed).toMatchObject({ goal: old.goal, title: old.title, assignee: "teammates.claude-code", labels: ["docs"], priority: 2 });
+    // The brief is read whole first; the pick moves; then the task is filed again, a line naming the task it re-runs added.
+    expect(sent.map((s) => s.action)).toEqual(["getTask_tasks", "setSessionFields", "createTask_tasks"]);
+    expect(sent[1]!.input).toEqual({ fields: { codeWith: { harness: "claude-code" } } });
+    const filed = sent[2]!.input;
+    expect(filed).toMatchObject({ goal: old.goal, title: old.title, assignee: "teammates.coder", labels: ["docs"], priority: 2 });
+    // The conversation's own picker follows: its next coding task runs there too.
+    expect(await screen.findByRole("button", { name: "Code with Claude Code, ready" })).toBeTruthy();
     expect(filed.context.startsWith(BRIEF)).toBe(true);
     expect(filed.context.slice(BRIEF.length)).toBe('\n\nThis re-runs the task "Fix the typo in the README\'s first line", which failed on Codex.');
     const [before, ...after] = server.board[BOARD]!;

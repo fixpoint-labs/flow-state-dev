@@ -30,7 +30,7 @@ const NOW = Date.now();
 const MIN = 60_000;
 
 const coding = (id: string, over: Partial<CodingBoardTask>, completedAt?: number): CodingBoardTask =>
-  codingTask({ id, assignee: "teammates.cursor", harness: "cursor", title: `Task ${id}`, status: "in_progress", startedAt: NOW - 10 * MIN, ...(completedAt === undefined ? {} : { completedAt }), ...over });
+  codingTask({ id, assignee: "teammates.coder", harness: "cursor", title: `Task ${id}`, status: "in_progress", startedAt: NOW - 10 * MIN, ...(completedAt === undefined ? {} : { completedAt }), ...over });
 
 const TASKS: CodingBoardTask[] = [
   coding("t-open", { run: { sessionId: "run-a", requestId: "q-a", attempt: 1 }, pullRequests: [7] }),

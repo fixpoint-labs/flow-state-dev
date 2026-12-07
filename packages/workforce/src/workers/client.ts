@@ -203,6 +203,16 @@ export interface WorkforceClient {
    */
   startSession(worker: string, options?: { fields?: Record<string, unknown> }): Promise<SessionSummary>;
   /**
+   * Write the user's session fields on their own conversation `sessionId`,
+   * with no line sent, through its flow's `setSessionFields`: a turn field
+   * (`written: "turn"`) may be written again, an open field only once. The
+   * write waits for a turn in flight, so it never changes what that turn
+   * files, and this call waits with it, however long that turn runs. Resolves
+   * to what was written: a turn field a turn sent meanwhile wrote itself is
+   * left out. A refused field rejects, naming why, and nothing is written.
+   */
+  setSessionFields(sessionId: string, fields: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /**
    * Send `message` to the user's session `sessionId` through the worker
    * flow's door (`respond`), with any uploaded `attachments`. The client sets
    * the send's request id before anything is awaited, so it is known before
@@ -509,10 +519,10 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
     return pending;
   };
 
-  /** Run one action in `sessionId` on `flow` and return its output, or reject with the reason it failed. */
-  const runIn = async (flow: string, sessionId: string, action: string, input: unknown): Promise<unknown> => {
+  /** Run one action in `sessionId` on `flow` and return its output, or reject with the reason it failed; `timeoutMs: null` waits with no limit. */
+  const runIn = async (flow: string, sessionId: string, action: string, input: unknown, timeoutMs: number | null = ACTION_TIMEOUT_MS): Promise<unknown> => {
     const started = await fsd.flow(flow).send(action, input, { sessionId });
-    const settled = await started.result({ pollMs: ACTION_POLL_MS, timeoutMs: ACTION_TIMEOUT_MS }).catch((error: unknown) => {
+    const settled = await started.result({ pollMs: ACTION_POLL_MS, ...(timeoutMs === null ? {} : { timeoutMs }) }).catch((error: unknown) => {
       if (error instanceof ClientHttpError && error.status === 0) throw new Error(`${action} did not finish in time.`);
       throw error;
     });
@@ -596,6 +606,11 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
       const fields = startOptions?.fields;
       if (fields !== undefined && Object.keys(fields).length > 0) await runIn(flow, created.id, SET_SESSION_FIELDS_ACTION, { worker, fields });
       return created;
+    },
+    setSessionFields: async (sessionId, fields) => {
+      // No clock: the write is held behind a turn in flight, and a caller that gave up could not stop it landing later.
+      const output = (await runIn(await flowOfSession(sessionId), sessionId, SET_SESSION_FIELDS_ACTION, { fields }, null)) as { fields: Record<string, unknown> };
+      return output.fields;
     },
     send: (async (
       sessionId: string,

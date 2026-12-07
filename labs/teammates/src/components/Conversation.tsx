@@ -26,7 +26,8 @@ import { LineContext, stillRunningLine, type LineContextValue } from "@flow-stat
 import { drawsLine, Line, PullRequestStatesProvider, teammatesRenderers, ToolCallsOf, useLinesNames } from "./lines";
 import { answerIn, type Popup } from "./Popups";
 import { WaitingCard } from "./WaitingCard";
-import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import { harnessModelsViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import { pickIn, useCodeWith } from "../lib/code-with";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { taskStatus, workerOf } from "../lib/task";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -109,7 +110,11 @@ export function Conversation({
   const stale = isFeedStale(connection);
   const mark = followed?.mark;
   // The flow the conversation runs on: what an approval's answer goes through (react's `useApproval`).
-  const flow = useAppClient().conversations.flows.get(sessionId);
+  const { client, conversations } = useAppClient();
+  const flow = conversations.flows.get(sessionId);
+  // *Code with*: the pick this conversation holds, and the picker's read of one harness's models.
+  const codeWith = useCodeWith(sessionId);
+  const readModels = useCallback(async (harness: string) => (await client.view(harnessModelsViewRef(), { harness })).value, [client]);
   const lines = view?.lines ?? [];
   // The worker's open messages, and the answers to the newest lines it sent: an older line shows no status, never a wrong one.
   const answered = sentIds(lines).slice(-ANSWERED_LINES_MAX);
@@ -434,11 +439,16 @@ export function Conversation({
         harnesses={harnesses}
         // The lab's default coder, where Lead starts coding work; the teammate's own model when it has one set (in Edit teammate), else the lab's.
         defaultHarness={context?.harness}
+        codeWith={codeWith}
+        readModels={readModels}
         replyModel={model}
-        onSend={(text, attachments) => {
+        onSend={async (text, attachments, fields) => {
           // Your own line takes you to the end, wherever you had scrolled to.
           feed.sent();
-          return calls.send(sessionId, text, attachments);
+          await calls.send(sessionId, text, attachments, fields);
+          // The server wrote the pick the line carried: the conversation holds it from here on.
+          const sent = pickIn(fields);
+          if (sent !== null) conversations.setPick(sessionId, sent);
         }}
       />
     </main>

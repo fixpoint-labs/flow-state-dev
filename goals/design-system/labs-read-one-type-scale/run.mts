@@ -503,7 +503,7 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
   const user = "u_type";
   // The scripted coder ends each run with the report this goal writes before it: a scratch patch, applied as the lab loads.
   const final = join(dir, "final-message.md");
-  const patch = modulePatchEnv([{ module: "packages/harness-manager/src/scripted-harness.ts", from: String.raw`finalMessage: "A scripted run, no model: it wrote SCRIPTED-RUN\.md\.",`, to: `finalMessage: () => process.getBuiltinModule("node:fs").readFileSync(process.env.GOAL_FINAL_FILE, "utf8"),` }], REPO_ROOT);
+  const patch = modulePatchEnv([{ module: "packages/harness-manager/src/scripted-harness.ts", from: String.raw`finalMessage: \(run\) => scriptedReport\(run, reportsAs\),`, to: `finalMessage: () => process.getBuiltinModule("node:fs").readFileSync(process.env.GOAL_FINAL_FILE, "utf8"),` }], REPO_ROOT);
   const lab = await startTeammates(dir, user, { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: "300", ...NO_MODEL, ...patch, GOAL_FINAL_FILE: final }, workdir, built.pages);
   try {
     const fsd = createClient({ userId: user, baseUrl: lab.origin });
@@ -516,7 +516,7 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
     const reviewOf = (task: Task | undefined) => task?.holds?.find((h) => h.source.kind === "suspension" && h.ask.kind === "review");
     const file = async (title: string, report: string): Promise<Task> => {
       writeFileSync(final, report);
-      const sent = await fsd.flow(flow).send(taskActionName("createTask", "tasks"), { title, goal: `${title}, and commit it.`, assignee: "teammates.cursor" }, { sessionId: session.id });
+      const sent = await fsd.flow(flow).send(taskActionName("createTask", "tasks"), { title, goal: `${title}, and commit it.`, assignee: "teammates.coder" }, { sessionId: session.id });
       await sent.wait({ timeoutMs: 60_000 });
       for (const until = Date.now() + 120_000; Date.now() < until; await sleep(500)) {
         const held = (await tasks()).find((t) => t.title === title && reviewOf(t) !== undefined);

@@ -53,6 +53,8 @@ import { errorText } from "@flow-state-dev/core/helpers";
 // FIX-2624.
 /** The harness kit's readiness view, on the flow it serves it on, read by scope with no session. */
 const READINESS_VIEW = harnessReadinessViewRef("harnesses");
+/** No harness rows: the readiness read hasn't answered yet. */
+const NO_HARNESSES: readonly never[] = [];
 
 /** What `?` lists: every key the lab has. */
 const KEYS = [
@@ -196,7 +198,6 @@ export function App() {
     return lookOfRow(found === undefined ? { id, name: id } : { id, name: displayName(found), icon: settingOf(found, "icon"), color: settingOf(found, "color") });
   }, [workers]);
   const teammates = workers.filter((w) => !takesTasks(w));
-  const coders = useMemo(() => workers.filter(takesTasks), [workers]);
   const groups = useMemo(() => sidebarGroups(teammates, context), [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
   // A user's pick: a step Back returns from, and the teammate opens with the cursor in its composer.
@@ -404,7 +405,7 @@ export function App() {
             }}
           />
           <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
-          {popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} coders={coders} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}
+          {popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} harnesses={harnesses ?? NO_HARNESSES} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}
         </div>
       </TaskAnchorsProvider>
     </SessionOverlayProvider>
