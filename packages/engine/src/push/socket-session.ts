@@ -129,10 +129,9 @@ export function openPushSocket(options: OpenPushSocketOptions): PushSocket {
   // out with none, and every `resource` notice goes to a scope-wide
   // subscription on the bare scope topic, as an owner-private row's already
   // does: a collection entry's path is an id too. Every one, not just those
-  // whose ids mark an entry: a publisher from before ids (a process mid-deploy
-  // on a shared bus) sends an entry's path with no ids, and the socket can't
-  // tell an entry's path from a single resource's name (BP-030). A single
-  // resource's watchers read once more for it. A subscription narrowed to the
+  // whose ids mark an entry: a notice's topic alone can't tell an entry's path
+  // from a single resource's name. A single resource's watchers read once
+  // more for it. A subscription narrowed to the
   // resource keeps the path its client named.
   const idsOff = (scope: BusTopic["scope"]): boolean => options.noticeIds?.[scope === "owner" ? "user" : scope] === false;
   const hear = (notice: ChangeNotice, subscribed: BusTopic): void => {

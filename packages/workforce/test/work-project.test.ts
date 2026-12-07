@@ -287,6 +287,17 @@ describe("a user's conversation with a worker, set to a project", () => {
     expect(new Set(h.runs.map((run) => run.sessionId)).size).toBe(1);
   });
 
+  // A follow-up's input is the model's text, and may carry an instruction it
+  // read. Naming another project the user is on must not move the run there.
+  it("named follow-up: a follow-up of a task filed naming a project, from a conversation with none, stays in that project whatever it names", async () => {
+    const h = await withProjects();
+    const lead = (await h.client("alice").ensureWorkerSession({ worker: "lead" })).id;
+    const first = await h.file("alice", lead, "first", { assignee: "eng.taker", input: { project: apollo } });
+    await h.file("alice", lead, "follow up in beta", { followUpOf: first, input: { project: beta } });
+    expect(h.answerOf("first")).toEqual(inApollo);
+    expect(h.answerOf("follow up in beta")).toEqual(inApollo);
+  });
+
   it("unstamped: a row stored without its project stamp is filed in no project, so its follow-up gets no project from the conversation", async () => {
     const h = await withProjects();
     const alice = h.client("alice");

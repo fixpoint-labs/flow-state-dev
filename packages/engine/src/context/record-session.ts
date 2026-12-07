@@ -18,7 +18,6 @@
 
 /** The session fact a re-entered record carries. */
 export type SessionNamedRecord = {
-  // BP-030.
   /** `null` and `undefined` both mean "recorded before every request named its session". */
   readonly sessionId?: string | null;
 };

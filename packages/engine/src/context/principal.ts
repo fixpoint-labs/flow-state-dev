@@ -1,4 +1,4 @@
-// FIX-2942; BP-030; BP-031.
+// FIX-2942; BP-031.
 /**
  * The one principal a run carries, and the one owner comparison every door
  * applies to it.
@@ -22,8 +22,7 @@ import { tenantMatches } from "../stores/scope-keys";
  * `resolvedBy` names the resolver that produced it, with the host settings
  * applied to its answer (`requireUser`, `defaultUserId`): a value, so it rides
  * a runner's envelope. Absent on a principal no resolver produced (a
- * schedule's named person, a record stored before the field), and an absent
- * value matches nothing.
+ * schedule's named person), and an absent value matches nothing.
  */
 export interface Principal extends ResolvedPrincipal {
   readonly tenantId?: string;

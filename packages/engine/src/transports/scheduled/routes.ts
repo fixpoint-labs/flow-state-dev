@@ -99,8 +99,8 @@ export async function handleDispatch(
     throw err;
   }
 
-  // Refused, not ignored (BP-030): a host that relied on its own key learns
-  // at upgrade that the scheduled time is the key now.
+  // Refused by name, not ignored (BP-034): a host that relied on its own key
+  // learns at upgrade that the scheduled time is the key now.
   if (body.idempotencyKey !== undefined) {
     return jsonResponse(400, {
       error: "idempotency_key_removed",

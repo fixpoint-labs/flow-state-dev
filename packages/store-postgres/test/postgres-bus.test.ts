@@ -286,9 +286,9 @@ describe("the Postgres bus · a notice's ids", () => {
     expect(other).toEqual([]);
   });
 
-  // BP-030: a process from before ids sends an entry's notice with its path and no ids. A host with
-  // org ids off must still send a scope-wide socket no entry path.
-  it("delivers a pre-ids process's entry notice to a scope-wide socket with no path, where org ids are off", async () => {
+  // An entry's notice published with its path and no ids. A host with org ids off must still send a
+  // scope-wide socket no entry path.
+  it("delivers an entry notice with no ids to a scope-wide socket with no path, where org ids are off", async () => {
     const network = new FakeNotifyNetwork();
     const bus = busOn(network);
     const registry = createFlowRegistry();

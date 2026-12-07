@@ -376,7 +376,6 @@ export async function resolveActiveDispatchRuns(
   return active;
 }
 
-// BP-030.
 /**
  * Project the two labels the dispatch seam stamps onto the row.
  *
@@ -387,9 +386,9 @@ export async function resolveActiveDispatchRuns(
  * issue's to build.
  *
  * Both stay optional on the wire, and the guard is `== null` rather than a
- * truthiness check: a child written before the fields existed reads
- * `undefined`, a store that nulls absent keys hands back `null`, and both mean
- * *unlabelled* — a row a UI shows without a name, never an error. An ordinary
+ * truthiness check: a store that nulls absent keys hands back `null`, which
+ * means *unlabelled* as `undefined` does — a row a UI shows without a name,
+ * never an error. An ordinary
  * child session that is not background work has neither, which is the same
  * signal a client needs to decide whether a row is labelable.
  *

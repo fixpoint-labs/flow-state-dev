@@ -1,4 +1,3 @@
-// FIX-2878; epic FIX-2876 ER-12.
 /**
  * The model check a coding task's first claim runs, once: the model the task
  * carries must be one its harness lists, the whole selection (a variant's

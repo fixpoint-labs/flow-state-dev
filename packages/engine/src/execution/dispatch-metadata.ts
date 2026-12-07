@@ -27,11 +27,9 @@ import { isFrameworkStampedSource } from "./transport-sources";
 export type DispatchStamp = {
   readonly type: "internal" | "task";
   readonly action: string;
-  // BP-030.
   /**
    * The flow the entry was resolved on, present only when the dispatch crossed
-   * a flow boundary. Absent is same-flow — including on every record written
-   * before cross-flow addressing shipped, which is the same reading.
+   * a flow boundary. Absent is same-flow.
    */
   readonly flowKind?: string;
   /**
@@ -46,14 +44,12 @@ export type DispatchStamp = {
   readonly from: {
     readonly block: string;
     readonly sessionId: string;
-    // BP-030.
     /**
-     * The sender incarnation at stamp time. Optional so a record written
-     * before the field shipped still parses. `{ from: true }`
-     * compares it against the live session when present, so a deleted and
-     * recreated sender is not treated as who dispatched this request.
+     * The sender incarnation at stamp time. `{ from: true }` compares it
+     * against the live session, so a deleted and recreated sender is not
+     * treated as who dispatched this request.
      */
-    readonly lineageId?: string;
+    readonly lineageId: string;
   };
   readonly key?: string;
   /**
@@ -67,16 +63,18 @@ export type DispatchStamp = {
   readonly recipientLineageId?: string;
 };
 
-// BP-030.
 /**
  * Read the dispatch stamp off a request, **only** when the runtime stamped a
  * dispatch source. Returns `undefined` for every other source, including a
  * caller who wrote a perfectly shaped `metadata.dispatch` into an HTTP body.
  *
- * Shape-checked rather than cast: the bag has survived a store round-trip and
- * may have been written by an older release, so a missing field is a real
- * state, and every consumer treats "no stamp" as "not a dispatched
- * request", which is the safe reading.
+ * Shape-checked rather than cast: the bag has survived a store round-trip, so
+ * a stamp in any other shape (one an earlier release wrote included) reads as
+ * none. "No stamp" is not safe on its own for a request the runtime did
+ * stamp: the recipient guard and a waiter both read the stamp, so a run
+ * checks {@link hasUnreadableDispatchStamp} first and refuses such a request
+ * by name. A waiter on it is not resumed by its end and waits out its
+ * deadline.
  */
 export function readDispatchStamp(
   source: string | undefined,
@@ -85,24 +83,16 @@ export function readDispatchStamp(
   if (!isFrameworkStampedSource(source)) return undefined;
   const dispatch = (metadata as { dispatch?: unknown } | undefined)?.dispatch;
   if (dispatch === null || typeof dispatch !== "object") return undefined;
-  const candidate = dispatch as Partial<DispatchStamp> & { readonly target?: unknown };
-  const action =
-    typeof candidate.action === "string"
-      ? candidate.action
-      : typeof candidate.target === "string"
-        ? candidate.target
-        : undefined;
+  const candidate = dispatch as Partial<DispatchStamp>;
   if (
     (candidate.type !== "internal" && candidate.type !== "task") ||
-    action === undefined ||
+    typeof candidate.action !== "string" ||
     candidate.from === null ||
     typeof candidate.from !== "object" ||
     typeof candidate.from.block !== "string" ||
-    typeof candidate.from.sessionId !== "string"
+    typeof candidate.from.sessionId !== "string" ||
+    typeof candidate.from.lineageId !== "string"
   ) {
-    return undefined;
-  }
-  if (candidate.from.lineageId !== undefined && typeof candidate.from.lineageId !== "string") {
     return undefined;
   }
   if (candidate.flowKind !== undefined && typeof candidate.flowKind !== "string") {
@@ -114,5 +104,20 @@ export function readDispatchStamp(
   if (candidate.recipientLineageId !== undefined && typeof candidate.recipientLineageId !== "string") {
     return undefined;
   }
-  return { ...candidate, action } as DispatchStamp;
+  return candidate as DispatchStamp;
+}
+
+/** The reason a framework-stamped request whose stamp can't be read is refused. */
+export const UNREADABLE_DISPATCH_STAMP = "unreadable_dispatch_stamp" as const;
+
+/**
+ * Whether the runtime stamped this request (a dispatch source carrying
+ * `metadata.dispatch`) but {@link readDispatchStamp} can't read the stamp: one
+ * an earlier release wrote. Such a request is refused by name, never run as an
+ * unguarded one.
+ */
+export function hasUnreadableDispatchStamp(source: string | undefined, metadata: unknown): boolean {
+  if (!isFrameworkStampedSource(source)) return false;
+  const dispatch = (metadata as { dispatch?: unknown } | null | undefined)?.dispatch;
+  return dispatch !== undefined && readDispatchStamp(source, metadata) === undefined;
 }

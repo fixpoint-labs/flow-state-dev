@@ -1,4 +1,3 @@
-// FIX-2725; FIX-2796.
 /**
  * The client's handles on the coding board, recorded work and run changes views: each
  * flow's address and view name, typed by the view through a type import.
@@ -25,7 +24,6 @@ export const RUN_CHANGES_VIEW = "changes";
 /** A conversation's coding board: `useView(codingBoardViewRef(), { sessionId })`, at user scope. */
 export const codingBoardViewRef = () => viewRef<CodingBoardView>(HARNESSES_FLOW, CODING_BOARD_VIEW);
 
-// FIX-2879.
 /** One harness's models, for a picker: `client.view(harnessModelsViewRef(), { harness })`, at user scope. */
 export const harnessModelsViewRef = () => viewRef<HarnessModelsViewDefinition>(HARNESSES_FLOW, MODELS_VIEW);
 

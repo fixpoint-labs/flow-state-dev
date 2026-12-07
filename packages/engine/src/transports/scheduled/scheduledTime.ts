@@ -102,11 +102,9 @@ function isStale(cron: string, timezone: string, at: number, now: number): boole
   return before !== null && at < before;
 }
 
-// BP-030.
 /**
- * The one record a schedule keeps: the latest time it fired. A record written
- * before it was a floor also carries the cron and zone it fired under; those
- * are read past, never compared.
+ * The one record a schedule keeps: the latest time it fired. Any other field
+ * on it is never read.
  */
 interface FiredRecord {
   lastFiredAt: number;

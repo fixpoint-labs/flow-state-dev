@@ -1,82 +1,45 @@
-// FIX-1179 / FIX-1246; LAB-139; LAB-154.
 /**
- * `runs/**` — one row per issue-phase, and the fence that keeps it honest.
+ * `runs/**`: one row per issue-phase, and the fence that keeps it honest.
  *
- * The row is conductor's own bookkeeping: which checkout a run was given, which
- * harness session it was, how the last attempt ended and why. It is **not** the
- * association a resume reads from — that is a typed top-level field on the task
- * and is designed separately. Nothing here stands in for it.
+ * The row is the manager's own bookkeeping: which checkout a run was given,
+ * which harness session it was, how the last attempt ended and why. It is
+ * **not** the task-owned resume association, which is a typed field on the
+ * task and designed separately.
  *
  * ## Two vocabularies, never interchangeable
  *
  * The collection's pattern prefix is prepended for you, so a call that already
  * spells `runs/` writes `runs/runs/…` that no prefix filter then matches.
  *
- * - **Bare topic** — `<epic>/<issue>/<phase>`. Every collection call takes this.
- * - **Storage key** — `runs/<epic>/<issue>/<phase>`. What the collection
+ * - **Bare topic**: `<epic>/<issue>/<phase>`. Every collection call takes this.
+ * - **Storage key**: `runs/<epic>/<issue>/<phase>`. What the collection
  *   produces, what `ref.path` returns, what a route's `topicPrefix=` carries.
  *
  * `**` and not `*`: a single wildcard matches exactly one segment, so a
- * multi-segment topic would resolve nothing on every read and every write.
+ * multi-segment topic would resolve nothing.
  *
  * ## `user`-scoped, same principal as the board
  *
- * This was session-scoped with lineage sharing, on the reasoning that the run
- * record has no need to outlive the session that wrote it. That reasoning was
- * wrong, and the way it was wrong is worth keeping written down.
+ * So a `status` call from any later coordinator session (the CLI mints one per
+ * invocation) reads what the run did, not just the board row. A
+ * lineage-shared session scope would answer `run: null` from a new session.
+ * **Retention is a named limit:** nothing prunes these rows.
  *
- * `sharedToLineage` gives one identity across *a* session's lineage, and a
- * new coordinator session is a different lineage root. So a `status` call from
- * a new session returned the board row and `run: null` — measured, not
- * theorised — losing the failure reason, the harness session, the cost and the
- * checkout. The board row said the job was done and the record of what it did
- * was simply absent. **A silent partial answer**, which is the same family of
- * defect this whole lab exists to remove.
+ * ## The session id IS read back
  *
- * It reached ordinary use, too: the CLI mints a fresh session per invocation
- * unless one is named, so the documented `seed` / `wake` / `status` sequence
- * was three lineages.
+ * The next attempt resumes from this row's harness session. Three rules make
+ * that safe:
  *
- * The board is `user`-scoped so a later coordinator session still sees the job
- * (D-4). This issue's success criterion is that what the run DID is readable
- * afterwards without opening a transcript. A companion ledger at a different
- * scope cannot satisfy that, so it sits at the same scope as the board.
+ * - **`sessionId` is the session the harness CONFIRMED.** The harness's own
+ *   session hook is its sole writer; nothing writes back the id that was sent.
+ * - **Every attempt's opening write clears it** (`ATTEMPT_SCOPED_CLEAR`), so an
+ *   attempt whose harness never named a session leaves it `null`.
+ * - **There is no fallback** from a run handle, which can still carry a dead
+ *   id after a refused resume.
  *
- * **Retention is a named limit.** Nothing prunes these rows, and at
- * `user` scope they outlive every session. Acceptable while a conductor runs
- * one issue at a time; a board driving many issues over a long life needs a
- * retention policy, which is deliberately not built here.
- *
- * ## The session id IS read back, and the rules that make that safe
- *
- * **This ledger is where an attempt's harness session lives, and the next
- * attempt resumes from it**. It was observability-only before that,
- * and the note here said so; the note is gone rather than softened, because a
- * contract that describes the opposite of the code instructs the next
- * maintainer to preserve the wrong thing.
- *
- * Three rules make the read safe, and all three are load-bearing:
- *
- * - **`sessionId` means the session the harness CONFIRMED it was in.** The
- *   harness's own session hook is its sole writer, firing when the vendor names
- *   the session. Nothing writes back the id that was *sent* — not the verdict,
- *   not a failure path.
- * - **Every attempt's opening write clears it** (see `ATTEMPT_SCOPED_CLEAR`).
- *   So an attempt whose harness never named a session leaves it `null`.
- * - **There is no fallback.** An empty field is never backfilled from a run
- *   handle. A resume the vendor refused can return a handle still carrying the
- *   dead id, and recording that is what made a dead session resume forever.
- *
- * Together those make a lost session self-heal: it is asked for once, and the
- * attempt after that starts fresh.
- *
- * **This is still not the task-owned resume association.** That is a typed
- * top-level field on the task and is designed separately; nothing here
- * stands in for it, and nothing drains this in its place. What this row carries is the manager's own record of its own runs.
- *
- * The checkout path is still **derived** from the durable task rather than read
- * back from here (see `./workspace`). This row records a copy. That has not
- * changed and does not change with the scope: a copy, never a source.
+ * Together they make a lost session self-heal: asked for once, then the next
+ * attempt starts fresh. The checkout path is still **derived** from the
+ * durable task (see `./workspace`); this row records a copy, never a source.
  */
 import { defineResourceCollection } from "@flow-state-dev/core";
 import { harnessModelSchema } from "@flow-state-dev/core/harness";
@@ -119,7 +82,6 @@ export const heldSchema = z.object({
 });
 export type HeldRecord = z.infer<typeof heldSchema>;
 
-// BR-27.
 /**
  * Refuse a record whose two place roots cannot occur together: `held` set
  * with `place` `null`. `place` is written before any hold, so this pair is a
@@ -134,24 +96,17 @@ export function assertPlaceAndHeld(record: { place?: unknown; held?: unknown } |
   }
 }
 
-// BP-023.
 /**
- * One issue-phase's run record.
- *
- * Every field is `.nullable().default(null)` so a row written by an
- * older shape still parses, and so the **attempt-scoped** half can be cleared
- * to `null` rather than merely omitted — `upsert` patch-merges, so an omitted
- * field survives from the previous attempt's write.
+ * One issue-phase's run record. Every field is `.nullable().default(null)` so
+ * the **attempt-scoped** half can be cleared to `null` rather than omitted:
+ * `upsert` patch-merges, so an omitted field survives the previous attempt.
  */
 export const runRecordStateSchema = z.object({
   /**
-   * The board row's `attempts` at the moment this attempt opened the row.
-   *
-   * A monotonic backstop under the board-claim fence below, not the fence
-   * itself. See {@link writeRunRecord}.
+   * The board row's `attempts` when this attempt opened the row: a monotonic
+   * backstop under the board-claim fence. See {@link writeRunRecord}.
    */
   attempt: z.number().nullable().default(null),
-  // FIX-2133 D3.
   /**
    * The row's turn generation when this run opened the record.
    * Two turns can share an attempt (an answered question owes one more), so a
@@ -172,7 +127,6 @@ export const runRecordStateSchema = z.object({
   runKey: z.string().nullable().default(null),
   /** The board task this row describes. */
   taskId: z.string().nullable().default(null),
-  // FIX-2578.
   /**
    * The requests that ran this task's turns, oldest first, kept across its
    * attempts and turns: a pull request on the session's record
@@ -181,7 +135,6 @@ export const runRecordStateSchema = z.object({
    * by a manager that doesn't.
    */
   requestIds: z.array(z.string()).nullable().default(null),
-  // FIX-2781.
   /**
    * The pull requests a person's accept on this task landed on (their
    * `pullRequestKey`s), kept across its attempts and turns: the only ones a
@@ -191,7 +144,6 @@ export const runRecordStateSchema = z.object({
    * over. `null` reads as none.
    */
   landedPullRequests: z.array(z.string()).nullable().default(null),
-  // FIX-2578.
   /**
    * The output the turn that held the task on its pull requests would have
    * settled with, on that attempt: what a wake that finds them
@@ -200,7 +152,6 @@ export const runRecordStateSchema = z.object({
    * `null` until a turn holds.
    */
   waitOutput: z.object({ attempt: z.number(), output: z.unknown() }).nullable().default(null),
-  // FIX-2578.
   /**
    * The external wait whose wake a turn last read the pull requests for:
    * a wait is woken once, so a later turn of the task (a retry,
@@ -208,7 +159,6 @@ export const runRecordStateSchema = z.object({
    * wake.
    */
   wokeFor: z.string().nullable().default(null),
-  // FIX-2900.
   /**
    * What the wake {@link wokeFor} names found, written in the same write: the
    * lead a person's words reach the run under when its pull requests had
@@ -302,7 +252,6 @@ export const runRecordStateSchema = z.object({
     })
     .nullable()
     .default(null),
-  // BR-27.
   /**
    * The run's last hold, written after its pack was stored and before the pack
    * it replaced is dropped. A failed hold keeps the last good one's fields and
@@ -324,7 +273,6 @@ export const runRecordStateSchema = z.object({
    * incidental — see the module header.
    */
   sessionId: z.string().nullable().default(null),
-  // FIX-2878 D1, D2.
   /**
    * The run settings the task's first claim froze: the harness, the model
    * (`null` for the harness's default), the plan setting (always `true` on a
@@ -340,7 +288,6 @@ export const runRecordStateSchema = z.object({
   frozenPlan: z.boolean().nullable().default(null),
   frozenReview: z.boolean().nullable().default(null),
   frozenMode: z.string().nullable().default(null),
-  // FIX-2878.
   /**
    * Why the first claim refused the model the task carried (one its harness
    * doesn't list, or a list that failed), naming it: the run froze the
@@ -389,38 +336,24 @@ export const runRecordStateSchema = z.object({
 export type RunRecordState = z.infer<typeof runRecordStateSchema>;
 
 /**
- * The collection. Not client-readable, deliberately: the read surface is the
- * flow's zero-model `status` action, which reads the board row beside these
- * fields server-side. A second read surface would be a second answer, and this
- * one could not carry the half that decides completion.
+ * The collection. Not client-readable: the read surface is the flow's
+ * zero-model `status` action, which reads the board row beside these fields.
  */
 export const runRecordCollection = defineResourceCollection({
   pattern: `${RUNS}/**`,
-  // Same principal as the board, so a `status` call from any coordinator
-  // session answers with the run row rather than `null`. `sharedToLineage`
-  // is not passed and would be rejected here — `user` scope already spans every
-  // session the principal touches, which is a superset of what lineage sharing
-  // gave and is what the child session needs too.
+  // Same principal as the board, so any coordinator session reads the row.
   scope: "user",
   prefetchMode: "lazy",
   stateSchema: runRecordStateSchema,
 });
 
 /**
- * The bare topic for one run. Never carries the `runs/` prefix.
+ * The bare topic for one run (never the `runs/` prefix): `<epic>/<issue>/<phase>`.
  *
- * **Led by the epic**, for the reason D-4 partitions the board: `runs/**` is one
- * collection every epic writes, and a later coordinator session of *this* epic
- * must read *this* epic's row. Without the discriminator, two epics driving one
- * issue-phase resolve the same topic and either manager overwrites the other's
- * checkout, session, cost and outcome — `run:` present and belonging to someone
- * else, which is a silent WRONG answer rather than the missing one the scope
- * fold closed.
- *
- * The rule this applies: a key two boards write, whose reader is a JOB, needs
- * the board's discriminator. A key whose reader is a PERSON does not.
- *
- * Three segments, which `runs/**` matches and `runs/*` would not.
+ * **Led by the epic**: `runs/**` is one collection every epic writes, so
+ * without it two epics driving one issue-phase would overwrite each other's
+ * row. A key two boards write, whose reader is a job, needs the board's
+ * discriminator.
  */
 export function runTopic(epic: string, issue: string, phase: string): string {
   return `${epic}/${issue}/${phase}`;
@@ -434,20 +367,10 @@ export function runTopicPrefix(epic: string, issue: string): string {
 /**
  * The fields an attempt can only fill in once the run has reported something.
  *
- * Cleared to `null` by the opening upsert — **unconditionally, at the open**
- * rather than on each exit. One convergence point instead of an obligation
- * every exit path has to remember, and the exit that most needs it (a throw,
- * which carries no session id at all) is exactly the one with no tidy handler
- * to put it in. Without this, a debugger following the row's session id after a
- * thrown attempt lands in the PREVIOUS attempt's session, with nothing on the
- * row saying so.
- *
- * **The list is derived from what the verdict can carry, not maintained beside
- * it.** Everything the run reports when it gets far enough — session id,
- * terminal text, usage, cost — belongs here, plus the two runtime ids and the
- * reason. A field that is attempt-scoped and missing from this object is a row
- * that lies about that field alone, silently, and only on the attempts that
- * could not report it. Add to the verdict, add here.
+ * Cleared to `null` by the opening upsert, **unconditionally, at the open**,
+ * so a thrown attempt (which carries no session id) never leaves the previous
+ * attempt's session on the row. **Add to the verdict, add here**: a field
+ * missing from this list lies on every attempt that could not report it.
  */
 const ATTEMPT_SCOPED_CLEAR = {
   sessionId: null,
@@ -470,7 +393,6 @@ export interface AttemptIdentity {
   taskId: string;
   /** `attempts` as the board packed it into this worker's input at claim time. */
   attempt: number;
-  // FIX-2133 D3.
   /**
    * The turn generation of the claim this run holds. Two turns
    * can share an attempt, so a write is refused once a later turn is claimed.
@@ -510,12 +432,9 @@ interface ClaimView {
 }
 
 /**
- * The statuses in which an attempt still owns its task.
- *
- * The counter alone is not ownership: `reclaim()` returns a task to `pending`
- * without touching `attempts`, so in the window between a reclaim and the next
- * claim a displaced worker matches the counter by construction. This mirrors
- * the substrate's own `ATTEMPT_OWNED_STATUSES` rather than guessing at it.
+ * The statuses in which an attempt still owns its task. The counter alone is
+ * not ownership: `reclaim()` returns a task to `pending` without touching
+ * `attempts`. Mirrors the substrate's `ATTEMPT_OWNED_STATUSES`.
  */
 const ATTEMPT_OWNED_STATUSES = new Set(["in_progress"]);
 
@@ -526,29 +445,15 @@ function readClaim(state: unknown): ClaimView | undefined {
 }
 
 /**
- * The substrate's lease rule, mirrored here for the same reason
- * {@link ATTEMPT_OWNED_STATUSES} is: this file reads the board through a
- * structural interface and does not import the `Task` type.
+ * The substrate's lease rule, mirrored here. The substrate refuses a
+ * settlement on a lapsed lease as `"lost-claim"`, so a fence without this
+ * conjunct would admit a write that leaves the run record `succeeded` while
+ * the board row stays open.
  *
- * **Why the fence needs it as well as the status.** The substrate refuses a
- * settlement on a lapsed lease exactly as it refuses one on a lost claim —
- * both return `"lost-claim"`. A fence that mirrors only the status half admits
- * the write the substrate would reject, and the two then disagree in the one
- * direction that matters: the board row stays open while the run record reads
- * `succeeded`. That disagreement is the lying status row this package exists to
- * remove, so the conjunct is taken from the same rule rather than reasoned
- * about separately.
- *
- * Only `in_progress` rows can lapse, which is the behaviour the substrate has
- * too.
- *
- * **The clock is the wall clock, and that is a limit.** A lease is a
- * comparison, and a comparison needs one clock; the board collection's own is
- * the right one. It is not reachable here — the fence reads the board as a
- * plain resource collection, which exposes no `now()`. The board's clock
- * defaults to `Date.now` and this package injects no other, so today the two agree.
- * If one is ever injected, this comparison is what breaks: a live attempt would
- * read as lapsed and a lapsed one as live.
+ * **The clock is the wall clock, and that is a limit.** The board's own clock
+ * isn't reachable through a plain resource collection. It defaults to
+ * `Date.now` and nothing injects another; if one is ever injected, this
+ * comparison breaks.
  */
 function leaseHasLapsed(claim: ClaimView, now: number): boolean {
   if (claim.status !== "in_progress") return false;
@@ -556,65 +461,26 @@ function leaseHasLapsed(claim: ClaimView, now: number): boolean {
 }
 
 /**
- * Write one attempt's fields onto its issue-phase row — or refuse, if this
+ * Write one attempt's fields onto its issue-phase row, or refuse if this
  * attempt is no longer the live one (obligation A).
  *
- * ## The fence reads the BOARD, not this row
+ * **The fence reads the BOARD, not this row.** A lapsed lease does not stop
+ * the attempt that held it, and a row-local fence must permit same-attempt
+ * writes, so a displaced attempt could write while its replacement waits for
+ * the checkout. An attempt is live exactly when the board's counter still
+ * matches the one it was handed AND the row is in a status an attempt owns AND
+ * its lease has not lapsed, the substrate's own three. The row-local check
+ * stays underneath as a monotonic backstop.
  *
- * A lapsed lease does not terminate the attempt that held it, so two attempts
- * can be alive at once and the board's own write fence covers task settlement
- * only — it reaches neither this record nor the working tree.
+ * Two limits, both framework surface:
  *
- * The obvious fence is row-local: stamp the attempt on the row and refuse a
- * write from a lower one. **It does not hold, and the reason is an ordering
- * rather than a bug in the idea.** A row-local fence has to permit
- * same-attempt progress, or the live attempt could never write at all — so a
- * displaced attempt writing while the row still carries *its own* marker is
- * permitted, and there is a real window in which that is the state of the
- * world: the replacement attempt spends it waiting for ownership of the
- * checkout, so it has not reached this row yet.
- *
- * So the authority is the board row, which has carried the replacement's claim
- * since the moment it was made — `attempts` was incremented inside the claim
- * write, before anything was dispatched. An attempt is live exactly when the
- * board's counter still matches the one it was handed AND the row is in a
- * status an attempt owns AND its lease has not lapsed — the same three the
- * substrate settles on. Same-attempt progress is permitted by equality, so the
- * live attempt writes freely.
- *
- * The row-local check is kept underneath as a monotonic backstop for the window
- * where the board read itself could be stale. Neither is sufficient alone.
- *
- * ## What this does not close — two limits, and they are different
- *
- * **ABA.** A task deleted and recreated under the same issue-phase while a
- * displaced worker is still alive resets the counter, so an attempt-aware or
- * monotonic fence can accept a stale write from the old incarnation. Closing
- * that would need the task board to pass claim identity (`incarnationId`)
- * through to the worker, which it does not — `TaskWorkerInput` carries neither
- * that nor `createdAt`. Framework work, outside this package's boundary. On a
- * board read from the claim it is closed where the row carries an
- * incarnation: the manager keeps the one its run opened on
- * ({@link AttemptIdentity.incarnationId}) and refuses a write to a row of
- * another.
- *
- * **The read-then-write window.** The reads above and the upsert below are not
- * one atomic operation. A replacement claim landing between them lets the
- * displaced attempt's write through: it read `attempts === N`, the board moved
- * to `N + 1`, and the write applies anyway. Closing *that* needs a conditional
- * resource write — a compare-and-swap the collection API does not offer — so it
- * is also framework surface rather than something ordering inside this file can
- * fix.
- *
- * **What bounds it**, and why it is a narrow stale field rather than a lost
- * run: the board row is untouched (the substrate fences settlement itself, so
- * completion is never affected), the monotonic check makes the damage
- * non-repeating once the replacement has written, and the replacement's own
- * opening upsert overwrites every attempt-scoped field on the way in. So the
- * observable worst case is a run-record field that is briefly the displaced
- * attempt's, corrected when the live attempt opens the row.
- *
- * Both are named here so neither is mistaken for a bug or for a task.
+ * - **ABA.** A task deleted and recreated under the same id resets the
+ *   counter. Closed on a board read from the claim where the row carries an
+ *   incarnation ({@link AttemptIdentity.incarnationId}).
+ * - **The read-then-write window.** The reads and the upsert are not atomic;
+ *   closing it needs a compare-and-swap the collection API lacks. The damage
+ *   is bounded: settlement is fenced by the substrate, and the replacement's
+ *   opening upsert overwrites every attempt-scoped field.
  *
  * @param opens Whether this is an attempt's open ({@link openRunRecord}), the
  *   one write that may take over a record another task wrote (a follow-up's).
@@ -691,35 +557,19 @@ export async function writeRunRecord(
   return "applied";
 }
 
-// FIX-1690.
 /**
- * Open the row for a new attempt: record what this attempt already knows, and
- * clear everything it cannot yet report.
+ * Open the row for a new attempt: record what it already knows, and clear
+ * everything it cannot yet report.
  *
- * **Called before the attempt waits for anything.** Two defects live in the
- * gap between a claim and this write, and both close by moving it first:
+ * **Called before the attempt waits for anything**, so the row never describes
+ * a displaced attempt while its replacement waits for the checkout, and an
+ * attempt that dies during provisioning has already cleared the last one's
+ * session, cost and reason. Safe only because **nothing reads this row for
+ * previous-attempt data**: that arrives on `ModeRunContext`.
  *
- * - the replacement attempt's marker reaches the row before it blocks on
- *   checkout ownership, so the row never sits describing the attempt that was
- *   displaced; and
- * - an attempt that dies during provisioning or prompt construction has
- *   already cleared the previous attempt's session, cost and reason, so the
- *   board's new failure count and this row cannot disagree about which run
- *   they describe.
- *
- * Ordering it before the prompt is safe **only because nothing reads this row
- * for previous-attempt data.** That was not true when the claim was first
- * written: the implement prompt read `sessionId` off the row to name the last
- * attempt's harness session, and the clear meant it always saw `null`. The
- * carry-forward a mode needs now arrives on `ModeRunContext` — the failure
- * reason from the board's own `feedback`, the previous session captured by the
- * manager before this write. A phase reading this row for anything the clear
- * touches is the same defect returning.
- *
- * **The attempt's own session is known at the open**, so it is written here and
- * not left for the verdict: an attempt a person's turn stopped never reaches
- * the verdict, and the door finds the row of a run whose next attempt has not
- * linked yet by this field.
+ * The attempt's own session is written here, not left for the verdict: an
+ * attempt a person's turn stopped never reaches the verdict, and the door finds
+ * the row by this field.
  */
 export async function openRunRecord(
   ctx: CollectionHoldingContext,
@@ -771,7 +621,6 @@ export function chainRootOf(task: { readonly id: string; readonly followUpOf?: s
   return task.followUpOf ?? task.id;
 }
 
-// FIX-2878 D1.
 /** The run settings a task's first claim freezes on its run record. */
 export const frozenRunSettingsSchema = z.object({
   harness: z.string(),
@@ -779,7 +628,6 @@ export const frozenRunSettingsSchema = z.object({
   plan: z.boolean().nullable(),
   review: z.boolean(),
   mode: z.string(),
-  // FIX-2878.
   /** Why the claim refused the task's own model, naming it, when it froze the harness's default instead. */
   modelRefused: z.string().nullable().optional(),
 });
@@ -787,7 +635,6 @@ export const frozenRunSettingsSchema = z.object({
 /** What {@link frozenRunSettingsSchema} holds. */
 export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
 
-// FIX-2878 amendment, 2026-11-29: follow-up chains.
 /**
  * The run settings a run record froze, or `undefined` for a row that froze
  * none: one no claim opened yet. With
@@ -851,18 +698,14 @@ function sessionConfirmedBy(
   return record.sessionId;
 }
 
-// FIX-1735.
 /**
  * The session attempt `attempt` (or a later one) has confirmed, as STORED now,
  * or `null` while it has confirmed none.
  *
- * {@link readRunRecord} answers from what this request read first, which is right
- * for a decision made once and wrong for a wait: the harness confirms its
- * session from another request, and this one would never see it. A conditional
- * update that returns what it finds and changes nothing reads the committed
- * row, and writes nothing. A row this request never saw stays unseen, since
- * its absence is remembered too; the door keeps its turn before it reads, so
- * an attempt that opens a row it never saw takes that turn itself.
+ * {@link readRunRecord} answers from what this request read first, which is
+ * wrong for a wait: the harness confirms its session from another request. A
+ * no-op conditional update reads the committed row. A row this request never
+ * saw stays unseen, so the door keeps its turn before it reads.
  */
 export async function readConfirmedSession(
   ctx: CollectionHoldingContext,
@@ -877,19 +720,17 @@ export async function readConfirmedSession(
   return sessionId ?? null;
 }
 
-/**
- * The slice of a collection ref this module uses, resolved by accessor key.
- *
- * Structural rather than typed against `ResourceCollectionRef` so the board's
- * ledger — whose row shape is the substrate's `Task`, not ours — resolves
- * through the same helper.
- */
 /** One row as {@link ReadableCollection.getOptional} hands it back: its state, and the write a committed read runs through. */
 interface ReadResource extends UpdateStateRunner<Record<string, unknown>> {
   state: unknown;
   path: string;
 }
 
+/**
+ * The slice of a collection ref this module uses. Structural, so the board's
+ * ledger (whose rows are the substrate's `Task`) resolves through the same
+ * helper.
+ */
 interface ReadableCollection {
   getOptional(key: string): Promise<ReadResource | undefined>;
   upsert(key: string, update: Record<string, unknown>): Promise<unknown>;

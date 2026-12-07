@@ -217,7 +217,7 @@ describe("declarations that disagree on their resolver, one on the host fallback
     registry.register(threadsFlow({ authenticated: false, kind: "digest" }) as never);
     const stores = createInMemoryStores();
     const host = createInboundTransportHost({ registry, stores, resolvePrincipal: defaultBodyUserIdPrincipalResolver, runtimeConfig: {} });
-    const sessionId = writeSessionId({ scope: "user", key: "pins", writer: DEFAULT_WRITE_FLOW }, { userId: "alice", orgId: ORG_A });
+    const sessionId = writeSessionId({ scope: "user", key: "pins", writer: DEFAULT_WRITE_FLOW, admittedBy: "threads" }, { userId: "alice", orgId: ORG_A });
     const handle = host.dispatch(
       asServerResourceSend({
         source: "http",
@@ -235,6 +235,34 @@ describe("declarations that disagree on their resolver, one on the host fallback
     expect(settled.status).toBe("failed");
     expect(settled.result?.error?.code).toBe("not_writable");
     expect(settled.result?.error?.message).toMatch(/"threads".*"digest"|"digest".*"threads"/);
+    expect(await stores.resourceState.get("user", `alice:~org:${ORG_A}`, "pins")).toBeUndefined();
+  });
+});
+
+describe("a default write session in an earlier release's shape", () => {
+  it("is refused: one whose id names no admitting instance writes nothing", async () => {
+    const registry = createFlowRegistry();
+    registry.register(threadsFlow({ authenticated: true }) as never);
+    const stores = createInMemoryStores();
+    const host = createInboundTransportHost({ registry, stores, resolvePrincipal: defaultBodyUserIdPrincipalResolver, runtimeConfig: {} });
+    // Three parts: the id a default write session had before it recorded the instance that admitted it.
+    const sessionId = writeSessionId({ scope: "user", key: "pins", writer: DEFAULT_WRITE_FLOW }, { userId: "alice", orgId: ORG_A });
+    const handle = host.dispatch(
+      asServerResourceSend({
+        source: "http",
+        flowKind: DEFAULT_WRITE_FLOW,
+        action: "set",
+        input: { state: { pinned: ["x"] }, version: 0 },
+        sessionId,
+        requestId: "req_unadmitted",
+        orgId: ORG_A,
+        principal: { userId: "alice", orgId: ORG_A }
+      }) as never
+    );
+    await handle.accepted;
+    const settled = await settle(stores, "req_unadmitted");
+    expect(settled.status).toBe("failed");
+    expect(settled.result?.error?.code).toBe("not_writable");
     expect(await stores.resourceState.get("user", `alice:~org:${ORG_A}`, "pins")).toBeUndefined();
   });
 });
@@ -485,7 +513,7 @@ describe("a send through a flow of the app's own (runBy: { flow })", () => {
     expect(done.flowKind).toBe("planner");
     expect(done.sessionId).toBe(expected);
     expect((await stores.session.get(expected))?.flowKind).toBe("planner");
-    expect(await stores.session.get(writeSessionId({ scope: "org", key: "plan", writer: DEFAULT_WRITE_FLOW }, { userId: "alice", orgId: ORG_A }))).toBeUndefined();
+    expect(await stores.session.get(writeSessionId({ scope: "org", key: "plan", writer: DEFAULT_WRITE_FLOW, admittedBy: "board" }, { userId: "alice", orgId: ORG_A }))).toBeUndefined();
   });
 
   it("refuses a send when the flow runBy names doesn't declare the resource, and writes nothing", async () => {

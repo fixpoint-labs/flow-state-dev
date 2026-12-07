@@ -275,9 +275,9 @@ export const taskDispatchInputSchema = z.object({
    * (`ctx.resources.at`), never its own; absent for every other ledger.
    */
   session: z.string().min(1).optional(),
-  // BP-030: a dispatch an older release sent names the partition its ledger
-  // kept the row in. Those ledgers are gone, so such a dispatch is refused by
-  // name rather than read as one with no board session.
+  // A dispatch an older release sent names the partition its ledger kept the
+  // row in. Those ledgers are gone, so such a dispatch is refused by name
+  // rather than read as one with no board session (BP-034).
   partition: z
     .undefined({
       invalid_type_error:

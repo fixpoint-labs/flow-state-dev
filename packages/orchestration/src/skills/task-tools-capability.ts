@@ -55,7 +55,7 @@ import { defineCapability, FlowError, handler, SuspensionTimeoutError, type Defi
 import type { ActionConfig, BlockContext, BlockDefinition, ViewRunContext } from "@flow-state-dev/core/types";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import type { FileContent } from "@flow-state-dev/core/items";
-import { discardAttachmentsForUser, keepAttachmentsForUser } from "@flow-state-dev/core/internal";
+import { discardAttachmentsForUser, keepAttachmentsForUser, runningSessionOf } from "@flow-state-dev/core/internal";
 import { z } from "zod";
 import {
   ticketForClaim,
@@ -683,7 +683,7 @@ async function claimedRowOf(
     if (stamped.collectionId !== ledger.collectionId || stamped.session !== ledger.session) return undefined;
     return { claim: stamped, ledger, row: ledger.get(stamped.taskId) };
   }
-  const sessionId = ctx.session?.identity?.id;
+  const sessionId = runningSessionOf(ctx)?.id;
   const requestId = ctx.request.identity.id;
   if (sessionId === undefined) return undefined;
   // Any status: a row this turn held and that has since settled or been

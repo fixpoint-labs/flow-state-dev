@@ -290,10 +290,9 @@ describe("client.sessions.children", () => {
     );
   });
 
-  it("reads back a row that carries no labels and no status (BP-030)", async () => {
-    // A server that predates the labels, or a ChildSession that has not run
-    // anything yet. Absent must stay absent — never an empty name, never a
-    // defaulted status.
+  it("reads back a row that carries no labels and no status", async () => {
+    // An unlabelled ChildSession that has not run anything yet. Absent must
+    // stay absent — never an empty name, never a defaulted status.
     const bare = {
       id: "dsx_bare",
       parentSessionId: "sess_1",

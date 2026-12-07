@@ -120,12 +120,12 @@ export function withActiveRequestSourceDefault<T extends ActiveRequestEntry | un
   return { ...(entry as ActiveRequestEntry), source: "http" } as T;
 }
 
-// BP-030; FIX-999.
+// FIX-999.
 /**
  * Read a request registry's cross-process sharedness declaration, fail-closed.
  *
- * An adapter compiled against the contract before the declaration existed
- * reports `undefined`, and this returns `false` for it — an `== null` guard. The direction matters: liveness answers "is this request
+ * An adapter that declares nothing reports `undefined`, and this returns
+ * `false` for it. The direction matters: liveness answers "is this request
  * running?" from registry entries, and on a per-process registry another
  * process's healthy request is simply absent. Guessing `true` would report live
  * work dead, which is the answer that causes double execution. Guessing `false`

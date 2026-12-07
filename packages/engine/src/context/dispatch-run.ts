@@ -158,8 +158,7 @@ export type AdoptionVerdict =
   | { adoptable: true }
   | { adoptable: false; mismatch: AdoptionMismatch };
 
-// BP-030.
-/** `null` and `undefined` both mean "absent" on a persisted record. */
+/** `null` and `undefined` both mean "absent" on a persisted record: a store may null absent keys. */
 function sameOptional(a: string | undefined | null, b: string | undefined | null): boolean {
   const left = a == null ? undefined : a;
   const right = b == null ? undefined : b;

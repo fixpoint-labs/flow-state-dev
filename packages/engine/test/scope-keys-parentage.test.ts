@@ -50,7 +50,7 @@ describe("matchesParentageFilter", () => {
     });
   });
 
-  describe("BP-030 — a record persisted before the field existed", () => {
+  describe("a record with no parent", () => {
     it("reads an absent parent as top-level", () => {
       expect(matchesParentageFilter({ parentage: "top-level" }, undefined)).toBe(true);
     });

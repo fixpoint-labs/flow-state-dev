@@ -35,7 +35,7 @@ function resolveTraceMaxRequests(explicit?: number): number {
 export type SQLiteStoreOptions = {
   /** File path to the SQLite database, or ":memory:" for in-memory */
   filename: string;
-  /** Skip schema DDL (CREATE TABLE/INDEX + project→org rename migrations) on
+  /** Skip schema DDL (the older-schema check + CREATE TABLE/INDEX) on
    *  construction. Default `false`. Set to `true` when migrations are run
    *  out-of-band (e.g. as a deploy step). Per-connection PRAGMAs (busy_timeout,
    *  synchronous, foreign_keys, etc.) are always applied — they are required
