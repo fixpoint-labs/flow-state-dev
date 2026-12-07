@@ -29,6 +29,8 @@ import { cacheTokensOf } from "../helpers/cache-tokens";
 import { isInlineConfig, resolveCallShape } from "./internal/arg-shapes";
 import type { StepOutcome } from "./internal/arg-shapes";
 import { runSideChain, runChild } from "./internal/sequencer-kernel";
+import { toHookDeclaration, type HookDeclaration, type HookDeclarationOptions, type HookDefinition } from "../hooks/define-hook";
+import { raiseHook } from "../hooks/raise";
 import type { DeclaredResources } from "../types/block";
 import { getEmitterItemCount, isBlockDefinition, matchesRescueHandler, toError } from "./internal/utils";
 import { withTimeout } from "../helpers/with-timeout";
@@ -101,6 +103,11 @@ type SequencerOperation = {
    * `.as()` copy's step is named for the copy, not the original.
    */
   nameFor?: (sequencerName: string) => string;
+  /**
+   * The point a `.hook()` step declares. Carried on the operation so every
+   * rebuild, which hands over the operations, keeps the declaration.
+   */
+  declaration?: HookDeclaration;
   run: (
     value: unknown,
     ctx: BlockContext,
@@ -684,9 +691,10 @@ export async function runRescue(
   return undefined;
 }
 
-function createRuntimeState(): SequencerRuntimeState {
+function createRuntimeState(owner: BlockDefinition<any, any>): SequencerRuntimeState {
   sequencerScopeCounter += 1;
   return {
+    owner,
     stepHistory: [],
     loopCounts: new Map<string, number>(),
     pendingSideChainTasks: [],
@@ -823,17 +831,31 @@ export function dispatchSideChainTask(
   name: string,
   rawPromise: Promise<unknown>
 ): void {
-  const pool = ctx._requestSideChainPool;
-  if (pool !== undefined) {
-    pool.addTask({ promise: rawPromise, meta: { name, scopeId: runtime.scopeId } });
-    return;
-  }
+  if (joinSideChainPool(ctx, name, runtime.scopeId, rawPromise)) return;
 
   // Fallback: per-sequencer auto-await path (unit-test contexts).
   const wrapped = rawPromise
     .then((result): SideChainResult => ({ name, status: "fulfilled", value: result }))
     .catch((error): SideChainResult => ({ name, status: "rejected", reason: toError(error) }));
   runtime.pendingSideChainTasks.push({ name, promise: wrapped });
+}
+
+/**
+ * Add a background promise to the request's side-chain pool, tagged `scopeId`,
+ * so the request drains it before it ends. False when the context has no pool
+ * (a hand-built context). The one place work joins the pool: `.sideChain()` and
+ * a hook declared `alongside` both come here.
+ */
+export function joinSideChainPool(
+  ctx: BlockContext,
+  name: string,
+  scopeId: string,
+  rawPromise: Promise<unknown>
+): boolean {
+  const pool = ctx._requestSideChainPool;
+  if (pool === undefined) return false;
+  pool.addTask({ promise: rawPromise, meta: { name, scopeId } });
+  return true;
 }
 
 /**
@@ -848,9 +870,12 @@ function runSequencerOperations(
   rescueHandlers: RescueHandlerSpec[],
   durable: boolean,
   stateSchema: ZodTypeAny | undefined
-): (input: unknown, ctx: BlockContext, sequencerName: string) => Promise<SequencerInnerResult> {
-  return async (input: unknown, ctx: BlockContext, sequencerName: string): Promise<SequencerInnerResult> => {
-    const runtime = createRuntimeState();
+): (input: unknown, ctx: BlockContext, self: BlockDefinition<any, any>) => Promise<SequencerInnerResult> {
+  return async (input: unknown, ctx: BlockContext, self: BlockDefinition<any, any>): Promise<SequencerInnerResult> => {
+    // The running definition's name, not the authored one: a `.as()` copy
+    // shares this closure, and its steps and errors must name the copy.
+    const sequencerName = self.name;
+    const runtime = createRuntimeState(self);
     let currentValue: unknown = input;
     // Running BlockValue descriptor for the sequencer's output (FIX-413).
     // Starts as inline because the sequencer's initial value is its input,
@@ -1093,14 +1118,12 @@ function runSequencerOperations(
  * `superRefine`) that `safeParse` would silently skip.
  */
 function wrapWithOutputValidation(
-  inner: (input: unknown, ctx: BlockContext, sequencerName: string) => Promise<SequencerInnerResult>,
+  inner: (input: unknown, ctx: BlockContext, self: BlockDefinition<any, any>) => Promise<SequencerInnerResult>,
   outputSchema: ZodTypeAny | undefined
 ): (input: unknown, ctx: BlockContext, self: BlockDefinition<any, any>) => Promise<unknown> {
   return async (input, ctx, self) => {
-    // The running definition's name, not the authored one: a `.as()` copy
-    // shares this closure, and its steps and errors must name the copy.
     const sequencerName = self.name;
-    const { value, lastStepName } = await inner(input, ctx, sequencerName);
+    const { value, lastStepName } = await inner(input, ctx, self);
     if (outputSchema === undefined) {
       return value;
     }
@@ -1165,7 +1188,11 @@ function createSequencer<
   // any definition-time traversal. Since a board's drain IS a sequencer, that
   // opacity is what stopped "every dispatcher this flow reaches names an entry
   // that exists" from being checkable at all.
-  childBlocks: readonly BlockDefinition<any, any>[] = []
+  childBlocks: readonly BlockDefinition<any, any>[] = [],
+  // Set by the rebuilds that adapt this same sequencer (`.rescue()`,
+  // `.connectInput()`), so a copy a router selects at run time raises with
+  // the original's fills. A longer chain is a block of its own.
+  hookOwner?: BlockDefinition<any, any>
 ): SequencerDefinition<TInput, TOutput, TStateSchema, TFlowConfigSchema> {
   // The tracked output schema reflects the chain's last step (informational for devtools/composition).
   // We pass undefined to buildBlock's outputSchema so the sequencer itself doesn't validate output —
@@ -1197,6 +1224,7 @@ function createSequencer<
       ...(sequencerStateSchema !== undefined ? { sequencerStateSchema } : {}),
       container: config.container,
       activeStatusMessage: config.activeStatusMessage,
+      hooks: config.hooks,
       // Carried through like every other declared slot. Unlike the three leaf
       // builders, which spread their config, this one is rebuilt from an
       // explicit field list — so a slot omitted HERE is dropped at run time
@@ -1212,6 +1240,11 @@ function createSequencer<
     declaredResources: accumulatedResources,
     ownDeclaredResources,
     resolvedCapabilities: capabilityRefs,
+    // Read off the operations, which every rebuild hands over whole.
+    declaredHooks: operations.flatMap((operation) =>
+      operation.declaration === undefined ? [] : [operation.declaration]
+    ),
+    hookOwner,
     // A chain-level rescue handler is a child like any other — it runs as a real
     // block and may itself contain a board. It is listed here rather than in
     // `config.rescue` (which `buildBlock` folds in on its own) because a
@@ -1897,6 +1930,26 @@ function createSequencer<
       );
     },
 
+    hook(hook: HookDefinition, options?: HookDeclarationOptions): SequencerDefinition<TInput, TOutput, TStateSchema> {
+      const declaration = toHookDeclaration(config.name, hook, options);
+      return extend<TOutput>(
+        {
+          name: `hook:${hook.name}`,
+          declaration,
+          run: async (value, ctx, runtime, stepIndex) => {
+            // Raised as the running sequencer, so a `.as()` copy raises as
+            // the copy. The value passes through: fills are taps.
+            const path = childBlockPath(ctx, runtime, "hook", stepIndex);
+            // Tagged with this sequencer's scope, so a later
+            // `.waitForSideChain()` waits for `alongside` fills as for `.sideChain()`.
+            await raiseHook(ctx, runtime.owner, declaration, value, path, runtime.scopeId);
+            return { value };
+          }
+        },
+        lastOutputSchema
+      );
+    },
+
     waitForSideChain(options?: WaitForSideChainOptions): SequencerDefinition<TInput, TOutput, TStateSchema> {
       return extend<TOutput>(
         {
@@ -2077,7 +2130,7 @@ function createSequencer<
       // cleanup drain, say), so it is listed among the children like every
       // other — and `handlers` REPLACES the installed set, so a replaced
       // handler disappears from the walkable graph by not being passed.
-      return createSequencer<TInput, TOutput, TStateSchema>(config, operations, handlers, lastOutputSchema, resolvedInputSchema, rescueResources, capabilityRefs, ownDeclaredResources, childBlocks);
+      return createSequencer<TInput, TOutput, TStateSchema>(config, operations, handlers, lastOutputSchema, resolvedInputSchema, rescueResources, capabilityRefs, ownDeclaredResources, childBlocks, definition.hookOwner ?? definition);
     },
 
     branch<TBranches extends Record<string, BranchArm<TOutput>>>(
@@ -2498,7 +2551,8 @@ function createSequencer<
         accumulatedResources,
         capabilityRefs,
         ownDeclaredResources,
-        childBlocks
+        childBlocks,
+        definition.hookOwner ?? definition
       );
     },
 

@@ -51,6 +51,7 @@ import { validateConcurrencyConfig } from "../types/concurrency";
 import { validateWebhookConfig, type WebhookConfig, type WebhookEventBinding } from "../types/webhooks";
 import { hasZodObjectCatchall, introspectStateKeys, isZodObject } from "../helpers/zod-introspect";
 import { walkBlockGraph } from "../helpers/block-graph";
+import { resolveHookFills } from "../hooks/resolve";
 import { warnOnceDev } from "../helpers/deprecation";
 import { mergeFlowScopeStateSchemas } from "./scope-state-schemas";
 import {
@@ -1538,6 +1539,10 @@ function normalizeFlowConfig(
   // into the schema each scope's reads fill defaults from. Refuses here, at
   // definition, when two of them disagree on a field.
   const scopeStateSchemas = mergeFlowScopeStateSchemas(kind, { session, user, org }, declaredReachable);
+  // Off the same walk: every hook the flow reaches, registered by identity,
+  // and each declaration's fills in order. Refuses here, at definition, a
+  // second hook with one name and a fill on a block that does not declare it.
+  const hookFills = resolveHookFills(kind, declaredReachable);
   const flowOwnResources = options?.resources ?? definition.resources;
   // Accessor keys declared in the flow's OWN `resources` map, captured before
   // block-tree/capability resources bubble up and merge in (FIX-688). The
@@ -1611,7 +1616,8 @@ function normalizeFlowConfig(
     costEstimator: options?.costEstimator ?? definition.costEstimator,
     isolateUserState,
     isolateOrgState,
-    scopeStateSchemas
+    scopeStateSchemas,
+    hookFills
   };
 }
 
@@ -1702,6 +1708,7 @@ export function defineFlow<
     flowLevelResourceKeys: baseInstance.flowLevelResourceKeys,
     // Mirrored so a blueprint the registry admits in place of an instance
     // fills its blocks' defaults like a minted copy does.
-    scopeStateSchemas: baseInstance.scopeStateSchemas
+    scopeStateSchemas: baseInstance.scopeStateSchemas,
+    ...(baseInstance.hookFills !== undefined ? { hookFills: baseInstance.hookFills } : {})
   });
 }

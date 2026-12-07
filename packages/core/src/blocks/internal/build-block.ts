@@ -22,6 +22,8 @@ import { getBaseCapability } from "../../capability/merge";
 import { matchesRescueHandler, toError } from "./utils";
 import { emitToolOutputAround } from "./emit-tool-output";
 import { SuspensionError } from "../../errors/suspension-error";
+import { fillBlocksOf, rescueBlocksOf, type HookDeclaration } from "../../hooks/define-hook";
+import { boundHook } from "../../hooks/raise";
 
 // FIX-435.
 /**
@@ -129,6 +131,10 @@ export type BuildBlockOptions<
    * time — `defineFlow` walks it to find every dispatcher the flow can reach.
    */
   childBlocks?: readonly BlockDefinition<any, any>[];
+  /** The points this block declares. See `BlockDefinition.declaredHooks`. */
+  declaredHooks?: readonly HookDeclaration[];
+  /** The block whose fills this one raises with. See `BlockDefinition.hookOwner`. */
+  hookOwner?: BlockDefinition<any, any>;
   /**
    * A generator's authored static `tools` array. See
    * `BlockDefinition.staticTools`.
@@ -230,9 +236,16 @@ export function buildBlock<
   // `.rescue([a]).rescue([b])` correct: the rebuild hands over the same
   // non-rescue children and the new config, and `a` simply is not among the
   // handlers any more, so nothing has to remember to remove it.
+  //
+  // Hook fills are folded in the same way, from `config.hooks`: a fill runs as
+  // a real block in the request, so the flow walks it like any child and its
+  // resources install.
   const childBlocks: readonly BlockDefinition<any, any>[] = [
     ...(options.childBlocks ?? []),
-    ...(config.rescue ?? []).map((handler) => handler.block)
+    ...(config.rescue ?? []).map((handler) => handler.block),
+    ...fillBlocksOf(config.hooks),
+    // A declaration's own rescue handlers run as real blocks too.
+    ...rescueBlocksOf(options.declaredHooks)
   ];
 
   /**
@@ -257,6 +270,9 @@ export function buildBlock<
       ownDeclaredResources: definition.ownDeclaredResources,
       resolvedCapabilities: options.resolvedCapabilities,
       childBlocks: options.childBlocks,
+      declaredHooks: options.declaredHooks,
+      // An adapted copy raises with its original's fills.
+      hookOwner: definition.hookOwner ?? definition,
       staticTools: options.staticTools,
       dispatch: definition.dispatch,
       modelOutputMapper: options.modelOutputMapper,
@@ -274,10 +290,20 @@ export function buildBlock<
     declaredResources: options.declaredResources,
     ownDeclaredResources: options.ownDeclaredResources,
     childBlocks,
+    ...(options.declaredHooks !== undefined && options.declaredHooks.length > 0
+      ? { declaredHooks: options.declaredHooks }
+      : {}),
+    ...(options.hookOwner !== undefined ? { hookOwner: options.hookOwner } : {}),
     ...(options.staticTools !== undefined ? { staticTools: options.staticTools } : {}),
     ...(options.dispatch !== undefined ? { dispatch: options.dispatch } : {}),
     _modelOutputMapper: options.modelOutputMapper,
     async run(rawInput: TInput, ctx: BlockContext): Promise<TOutput> {
+      // A handler's `ctx.hook` raises as THIS handler. Put back on the way
+      // out, because a hand-built context is shared by every block that runs
+      // in it. Any other kind keeps the engine's refusal: only a handler
+      // raises with ctx.hook(); a sequencer uses .hook().
+      const outerHook = ctx.hook;
+      if (kind === "handler") ctx.hook = boundHook(ctx, definition);
       try {
         // FIX-688 Wave 3: load this block's OWN declared resources into the
         // per-scope cache before it runs, so single resources (eager or lazy)
@@ -411,6 +437,8 @@ export function buildBlock<
         }
 
         throw normalizedError;
+      } finally {
+        if (kind === "handler") ctx.hook = outerHook;
       }
     },
     connectInput<TFrom>(mapper: ConnectorFn<TFrom, TInput>): BlockDefinition<ZodTypeAny, TOutputSchema> {
@@ -452,7 +480,9 @@ export function buildBlock<
           ...runtimeConfig,
           name: asOptions.name ?? runtimeConfig.name,
           description: asOptions.description ?? runtimeConfig.description
-        }
+        },
+        // A copy under a new name is a block of its own: the walk sees it.
+        hookOwner: undefined
       });
       // A sequencer stamps its tracked output schema on the built block after
       // `buildBlock`, outside `runtimeConfig`; carry that stamp to the copy.
