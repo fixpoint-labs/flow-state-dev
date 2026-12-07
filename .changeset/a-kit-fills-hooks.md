@@ -3,6 +3,7 @@
 "@flow-state-dev/engine": patch
 "@flow-state-dev/orchestration": minor
 "@flow-state-dev/workforce": minor
+"@flow-state-dev/shift-manager": patch
 ---
 
 A kit fills hooks: a `hooks` slot puts blocks on named points in every flow the kit installs (FIX-3135).
@@ -12,4 +13,4 @@ A kit fills hooks: a `hooks` slot puts blocks on named points in every flow the 
 - **The workforce kit's `hooks` slot** takes `requestStarted`, `requestFinished` and `taskSettled`, on every worker flow, built-in or the app's own (any flow that spreads `installation.session()`). Workforce's own fills run first on each point: a user's message on a worker's `respond` door is marked a user's turn, the app's declared routines are seeded when a worker request ends, and a task that failed for good is reported to the Error Reporter and its subscriptions end as its conversation settles the notice. A custom worker flow no longer marks its door: its `respond` door is marked for it, and a door tapped with the old mark step should drop the tap. An answer point is not in this slot: add a capability to `workforce.slots.uses` instead.
 - **The devteam EM** takes the tasks that finished while it answered in the same request as a user's line, as the built-in agent flow does.
 
-Docs: packages/workforce/README.md (the kit's `hooks` slot: its three points, what Workforce's own fills do on each, `.at()`, and that a custom worker flow's door is marked for it) and the kits reference page in apps/docs (the `hooks` slot kind, `slot.hooks`, `.at()` before the point and its refusals), beside the hooks story FIX-3133's changeset carries; the orchestration page that documents `taskSettledEntry` gains `orchestration.taskSettled`.
+Docs: packages/workforce/README.md (the kit's `hooks` slot: its three points, what Workforce's own fills do on each, `.at()`, and that a custom worker flow's door is marked for it) and the kits reference page in apps/docs (the `hooks` slot, `slot.hooks`, `.at()` before the point and its refusals), beside the hooks story FIX-3133's changeset carries; the orchestration page that documents `taskSettledEntry` gains `orchestration.taskSettled`.

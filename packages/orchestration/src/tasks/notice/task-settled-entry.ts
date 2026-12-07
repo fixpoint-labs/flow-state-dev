@@ -76,7 +76,7 @@ export const taskSettledValueSchema = z.object({
   /** The notice being settled. */
   notice: taskSettledInputSchema,
   /**
-   * The task's row, as the settling request read it: a plain copy, since a
+   * The task, as the settling request read it: a plain copy, since a
    * stored row can't be recorded as it is read.
    */
   row: z
