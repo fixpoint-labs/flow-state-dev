@@ -151,8 +151,11 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
     ER-2 is not widened. Workforce supplies `onUndeliverable` (today `conversation-board/delivery.ts:67-81`)
     from outside the board, and the closure names it as the one remaining copy.
   - *The kit-fill channel.* Kit fills reach worker flows the kit didn't define through
-    `installation.session()` (ER-2). Hire copies flows (`workers/register.ts:115`); a copy keeps
-    its definition's fills.
+    `installation.session()` (ER-2), not through hire's copy (`workers/register.ts:113-117`):
+    #6209 (FIX-3099, approved) limits a copy to `id`, `config` and `resources`, and this epic
+    doesn't reopen that allow-list or put fills in each builder. The reach is the same: every flow
+    that spreads the session is a `workerFlows` entry hire copies (`landing-control.ts:101`,
+    `coder-flow.ts:696`, the built-in agent and coordinator, the devteam's EM). Review round 1.
   - *Leg c* grades what a marked turn changes: the filed row carries the user's links, and the
     owed ending is taken inside the user's own request. A reply that mentions the ending passes
     on today's `main`, because a notice turn already wakes the EM.
