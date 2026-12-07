@@ -766,6 +766,8 @@ export function system(config: MemorySystemConfig): MemorySystem {
 
   // Built inside the capability's construction, so its `capture` preset can
   // carry `captureFromItems` and `mem.capability === memCap` still holds.
+  // `buildMemoryCapability` calls the callback exactly once, synchronously,
+  // before it returns, so the three below are assigned by the time they are read.
   let blocksConfig!: ReturnType<typeof blocksConfigOf>
   let capture!: ReturnType<typeof memorySystemCapture>
   let captureFromItems!: MemorySystem['captureFromItems']

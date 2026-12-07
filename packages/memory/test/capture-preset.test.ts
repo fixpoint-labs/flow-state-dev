@@ -9,7 +9,8 @@
  * and the point, not an empty store.
  */
 import { createTestContext, mockGenerator, testFlow } from '@flow-state-dev/testing'
-import { answerCompleted, defineFlow, generator, handler, sequencer } from '@flow-state-dev/core'
+import { defineFlow, generator, handler, sequencer } from '@flow-state-dev/core'
+import { answerCompleted } from '@flow-state-dev/core/internal'
 import { resolveActivePresets } from '@flow-state-dev/core/capability'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'

@@ -263,6 +263,13 @@ function createConfiguredRef(
   if ("__config" in receiver) {
     configured.__config = receiver.__config;
   }
-  Object.assign(configured, patch);
+  // Preset toggles compose per key: a later `.with()` sets the presets it names
+  // and keeps the receiver's others, so an earlier `false` is never undone by
+  // a call that doesn't mention it. Config is one value and is replaced whole.
+  if ("__presetOverrides" in patch) {
+    configured.__presetOverrides = { ...(configured.__presetOverrides ?? {}), ...(patch.__presetOverrides as object) };
+  } else {
+    Object.assign(configured, patch);
+  }
   return configured;
 }

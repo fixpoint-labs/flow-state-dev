@@ -120,3 +120,27 @@ describe("a capability preset's hooks", () => {
     expect(() => flowOf("cap-outer", outer)).toThrow(/"outer" does not declare/);
   });
 });
+
+// `.asTool()` wraps a block in a transparent handler that runs it. The inner
+// block raises its own points with its capability's fills; the wrapper must
+// not install them again, or a `blockCompleted` fill runs twice and a fill for
+// a point only the inner block declares refuses the wrapper.
+describe("a capability-filled block wrapped with .asTool()", () => {
+  it("runs the capability's blockCompleted fill once, on the inner block", async () => {
+    const log: string[] = [];
+    const cap = filling("audit", "blockCompleted", [recording(log, "cap")]);
+    const inner = handler({ name: "judged", inputSchema: z.any(), uses: [cap], execute: () => ({ verdict: "kept" }) });
+    const result = await run(flowOf("cap-as-tool", sequencer({ name: "outer" }).step(inner.asTool())));
+    expect(result.status).toBe("completed");
+    expect(log).toEqual(["cap:kept"]);
+  });
+
+  it("builds when the capability fills a point only the inner block declares", async () => {
+    const log: string[] = [];
+    const cap = filling("audit", "reviewed", [recording(log, "cap")]);
+    const inner = sequencer({ name: "review", uses: [cap] }).step(judge).hook(reviewed);
+    const result = await run(flowOf("cap-as-tool-custom", sequencer({ name: "outer" }).step(inner.asTool())));
+    expect(result.status).toBe("completed");
+    expect(log).toEqual(["cap:ship"]);
+  });
+});

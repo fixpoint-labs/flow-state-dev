@@ -11,7 +11,9 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineCapability } from "../src/capability/define-capability";
-import { resolveActivePresets } from "../src/capability/merge";
+import { getBaseCapability, resolveActivePresets } from "../src/capability/merge";
+import { defineFlow } from "../src/flow/defineFlow";
+import { answerCompleted } from "../src/hooks/points";
 import { generator } from "../src/blocks/generator";
 import { handler } from "../src/blocks/handler";
 import { sequencer } from "../src/blocks/sequencer";
@@ -89,6 +91,22 @@ describe("splitHookCapabilities", () => {
     expect(() => sequencer({ name: "declares", uses: [remembering] })).toThrow(/declares context/);
     const { declaring } = splitHookCapabilities([remembering]);
     expect(() => sequencer({ name: "declares", uses: declaring })).not.toThrow();
+  });
+
+  // An app may compose memory through a capability of its own. Normal merging
+  // flattens that bundle, so the nested capture reaches whichever block lists
+  // the bundle: the split must read the same closure, or the generator gets a
+  // fill it does not declare and the declaring block gets nothing.
+  it("splits a fill-carrying capability another capability composes, so the flow builds and the fill sits on the declaring block", () => {
+    const bundle = defineCapability({ name: "bundle", uses: [remembering] });
+    const { answering, declaring } = splitHookCapabilities([bundle]);
+    expect(declaring.map((ref) => [getBaseCapability(ref).name, active(ref)])).toEqual([["remembering", ["record"]]]);
+
+    const answer = generator({ name: "answer", model: "intent/utility", prompt: "p", uses: answering });
+    const run = sequencer({ name: "run", uses: declaring }).step(answer).hook(answerCompleted);
+    expect(() => defineFlow({ kind: "bundled", actions: { run: { block: run } } } as never)()).not.toThrow();
+    // And the generator's own merge keeps the copy with capture off.
+    expect(answer.capabilityHooks).toBeUndefined();
   });
 
   it("refuses a preset that carries hooks beside the generator's surface, which can land on neither block alone", () => {

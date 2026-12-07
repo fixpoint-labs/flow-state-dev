@@ -24,7 +24,7 @@ import { SuspensionError } from "../../errors/suspension-error";
 import { fillBlocksOf, rescueBlocksOf, type HookDeclaration } from "../../hooks/define-hook";
 import { blockPathHook, boundHook } from "../../hooks/raise";
 import { BLOCK_COMPLETED, BLOCK_ERRORED, refuseRetiredBlockFields } from "../../hooks/lifecycle";
-import { fillsPoint } from "../../hooks/resolve";
+import { filledPointsOf } from "../../hooks/resolve";
 import { extendBlockPath, ROOT_BLOCK_PATH } from "./block-instance-id";
 
 // FIX-435.
@@ -143,6 +143,12 @@ export type BuildBlockOptions<
    */
   completedRaisedByExecute?: boolean;
   /**
+   * A transparent wrapper (`.asTool()`): it forwards its inner block's
+   * capabilities and resources, but installs none of their fills. The inner
+   * block raises its own points with them.
+   */
+  transparent?: boolean;
+  /**
    * A generator's authored static `tools` array. See
    * `BlockDefinition.staticTools`.
    */
@@ -214,7 +220,7 @@ async function raiseBlockPoint(
   value: unknown
 ): Promise<void> {
   if (ctx._runHook === undefined) return;
-  if (!fillsPoint(definition, declaration.hook.name)) return;
+  if (!definition.filledPoints?.has(declaration.hook.name)) return;
   const base = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
   const path = extendBlockPath(base, blockPathHook(declaration.hook.name, 0));
   await ctx._runHook(definition, declaration, value, path);
@@ -274,7 +280,9 @@ export function buildBlock<
   // resources install.
   // A capability's preset fills are children too, read once here from the
   // block's resolved capabilities; the fill resolver reads the same list.
-  const capabilityHooks = capabilityHookFills(options.resolvedCapabilities ?? []);
+  const capabilityHooks = options.transparent === true ? [] : capabilityHookFills(options.resolvedCapabilities ?? []);
+  // The points a source fills, read on every block completion and error.
+  const filledPoints = filledPointsOf(config.hooks, capabilityHooks);
   const childBlocks: readonly BlockDefinition<any, any>[] = [
     ...(options.childBlocks ?? []),
     ...(config.rescue ?? []).map((handler) => handler.block),
@@ -310,6 +318,7 @@ export function buildBlock<
       // An adapted copy raises with its original's fills.
       hookOwner: definition.hookOwner ?? definition,
       completedRaisedByExecute: options.completedRaisedByExecute,
+      transparent: options.transparent,
       staticTools: options.staticTools,
       dispatch: definition.dispatch,
       modelOutputMapper: options.modelOutputMapper,
@@ -331,6 +340,7 @@ export function buildBlock<
       ? { declaredHooks: options.declaredHooks }
       : {}),
     ...(capabilityHooks.length > 0 ? { capabilityHooks } : {}),
+    ...(filledPoints.size > 0 ? { filledPoints } : {}),
     ...(options.hookOwner !== undefined ? { hookOwner: options.hookOwner } : {}),
     ...(options.staticTools !== undefined ? { staticTools: options.staticTools } : {}),
     ...(options.dispatch !== undefined ? { dispatch: options.dispatch } : {}),
@@ -592,6 +602,8 @@ export function buildBlock<
         declaredResources: definition.declaredResources,
         ownDeclaredResources: definition.ownDeclaredResources,
         resolvedCapabilities: options.resolvedCapabilities,
+        // The inner block raises its own points with its capabilities' fills.
+        transparent: true,
         childBlocks: [definition],
       });
     },

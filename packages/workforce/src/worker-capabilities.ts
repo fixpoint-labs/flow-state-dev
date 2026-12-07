@@ -54,6 +54,7 @@ import {
   getBaseCapability,
   resolveActivePresets
 } from "@flow-state-dev/core/capability";
+import { presetFills } from "@flow-state-dev/core/internal";
 
 /**
  * What a worker file's `capabilities:` key parses to — capability name to the
@@ -263,7 +264,7 @@ export function catalogWorkerCapabilities(uses: UsesSlot | undefined): WorkerCap
     for (const name of declared) {
       const keys = buildTimeOnlySurface(presetDefs[name]!);
       if (keys.length > 0) buildTimeOnly.set(name, keys);
-      if (FILL_KEYS.some((key) => presetDefs[name]![key] !== undefined)) fills.add(name);
+      if (presetFills(presetDefs[name]!)) fills.add(name);
       const tools = presetDefs[name]!.tools;
       if (tools !== undefined) presetTools.set(name, tools);
     }

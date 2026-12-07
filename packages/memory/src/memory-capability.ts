@@ -17,7 +17,8 @@
  * registered at the flow level without divergence.
  */
 
-import { answerCompleted, defineCapability } from '@flow-state-dev/core'
+import { defineCapability } from '@flow-state-dev/core'
+import { answerCompleted } from '@flow-state-dev/core/internal'
 import type { BlockDefinition, DefinedCapability, CapabilityRef } from '@flow-state-dev/core'
 import type { Edge, NodeRef, TraversalOpts } from '@flow-state-dev/core/graph'
 import { canonicalizeSubject, edgesOf } from './internal/helpers'
@@ -163,14 +164,15 @@ export function buildMemoryCapability(
    * Builds the block the `capture` preset puts on `answerCompleted`, from the
    * resolved configs, hygiene and resources this function makes first.
    * `system()` passes one; `createMemoryCapability` does not, so its
-   * capability has no `capture` preset and places on any block.
+   * capability has no `capture` preset and places on any block. Called
+   * exactly once, synchronously, before the capability is defined.
    */
   buildCapture?: (parts: {
     resolved: ResolvedMemoryConfigs
     hygiene: false | ResolvedHygieneConfig
     userResources: MemoryCapabilityResources['userResources']
   }) => BlockDefinition<any, any>,
-): BuiltMemoryCapability & { captureBlock?: BlockDefinition<any, any> } {
+): BuiltMemoryCapability {
   // Validate: semantic requires episodic
   if (options.semantic && !options.episodic) {
     throw new Error('Semantic memory requires episodic memory to be configured')
@@ -426,7 +428,7 @@ export function buildMemoryCapability(
     ...(connectToolBlock ? { connectToolBlock } : {}),
   }) as MemoryCapability
 
-  return { capability, resolved, hygiene, recall, ...(captureBlock ? { captureBlock } : {}) }
+  return { capability, resolved, hygiene, recall }
 }
 
 /**

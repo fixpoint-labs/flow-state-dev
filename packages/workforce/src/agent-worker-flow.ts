@@ -60,8 +60,8 @@
  * the paragraph above.
  */
 
-import { answerCompleted, answerStarted, defineFlow, generator, handler, sequencer, MANIFEST_DOMAINS } from "@flow-state-dev/core";
-import { splitHookCapabilities } from "@flow-state-dev/core/internal";
+import { defineFlow, generator, handler, sequencer, MANIFEST_DOMAINS } from "@flow-state-dev/core";
+import { answerCompleted, answerStarted, splitHookCapabilities } from "@flow-state-dev/core/internal";
 import { flattenCapabilities, getBaseCapability, resolveActivePresets } from "@flow-state-dev/core/capability";
 import { withOutcome } from "@flow-state-dev/core/helpers";
 import type {
@@ -1133,6 +1133,8 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // hooks presets on `agent-run`, which declares the answer points, and its
   // generator surface on the answering generators, which declare none. The
   // app lists it once; the split is the one writer of both copies.
+  // The history summary rides the same pass for placement only: it carries no
+  // fills today, so it stays whole on the generator, where its context belongs.
   const split = splitHookCapabilities([...usesEntries, ...(summary !== undefined ? [summary.uses] : [])]);
 
   const answerWith = (binding: ReturnType<typeof skills.with>, name: string) =>

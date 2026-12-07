@@ -67,7 +67,7 @@ import type {
   UsesEntry,
 } from "../capability/types";
 
-import { resolveActivePresets, flattenCapabilities, getBaseCapability } from "../capability/merge";
+import { resolveActivePresets, flattenCapabilities, getBaseCapability, presetFills } from "../capability/merge";
 import type { MaybePromise } from "../schema/common";
 import { buildBlock } from "./internal/build-block";
 import {
@@ -187,7 +187,7 @@ async function collectOwnPresets(
   for (const { name, preset } of resolveActivePresets(cap)) {
     // Fills resolve when the flow is built, never per run: a hook-carrying
     // preset selected here would run nowhere. Refused by name (epic ER-2).
-    if (preset.hooks !== undefined && Object.keys(preset.hooks).length > 0) {
+    if (presetFills(preset)) {
       throw new Error(
         `Capability "${base.name}" preset "${name}" carries hooks, but was reached through a dynamic uses ` +
         `resolver. Hooks resolve when the flow is built: list the capability on a static uses entry, or ` +

@@ -1307,6 +1307,12 @@ export interface BlockDefinition<
    */
   capabilityHooks?: readonly import("../capability/merge").CapabilityHookFills[];
   /**
+   * @internal The names of the points this block's config and capabilities
+   * fill, computed once when it is built. A block lifecycle point is raised
+   * only when it is here.
+   */
+  filledPoints?: ReadonlySet<string>;
+  /**
    * @internal The block whose resolved fills this definition raises with,
    * when it is an adapted copy of it (`.connectInput()`, `.connectOutput()`,
    * `.rescue()`, `.mapModelOutput()`): a router may select such a copy at run

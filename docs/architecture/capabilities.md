@@ -20,7 +20,9 @@ whose preset-named keys turn presets on or off (or reshape them with a function)
 and whose other keys are the open config value (see *Open config resolver*
 below). `cap.with({ tools: false })` turns a preset off;
 `skills.with({ allowed: ["research"], dynamicActivation: true })` sets config
-and turns a preset on in the same call. A key that names neither a preset nor a
+and turns a preset on in the same call. A chained `.with()` composes preset
+toggles per key (`cap.with({ a: false }).with({ b: false })` leaves both off)
+and replaces config whole when it carries config. A key that names neither a preset nor a
 config field throws at the call site, and a preset name that collides with a
 config field name is a `defineCapability` error, so the routing is never
 ambiguous.

@@ -21,7 +21,8 @@
  * reaches the session's record, and the page, as its call settles. The
  * background workers hold no bash tool, so their requests carry no recorder.
  */
-import { answerCompleted, sequencer, utility } from "@flow-state-dev/core";
+import { sequencer, utility } from "@flow-state-dev/core";
+import { answerCompleted } from "@flow-state-dev/core/hooks";
 import { pullRequestRecorder } from "@flow-state-dev/core/harness";
 import {
   applyRequestedMode,
@@ -46,6 +47,9 @@ const autoTitle = utility.sessionTitleGenerator({
 export const runSequencer = sequencer({
   name: "run",
   inputSchema,
+  // Off: the three default-on presets that carry generator surface (context,
+  // the recall tool), which a sequencer refuses. A new one that does (`connect`
+  // when relations are on) is refused here by name: turn it off too.
   uses: [mem.capability.with({ digest: false, working: false, recall: false })],
 })
   .tap(pullRequestRecorder())
