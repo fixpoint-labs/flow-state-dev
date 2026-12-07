@@ -31,9 +31,7 @@
  * Verdicts stay `runGoal`'s: PASS / FAIL / CAN'T TELL, and `over` is `tell.over`
  * with the leg's name in front.
  */
-import { join } from "node:path";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { fileURLToPath } from "node:url";
 import { goalTmpDir } from "./paths.mts";
 import { runPatchedGoal, type ModulePatch } from "./module-patch.mts";
 import { runGoal, type TellOptions } from "./verdict.mts";
@@ -285,9 +283,4 @@ function slugOf(title: string): string {
 /** Start declaring a goal. Finish with `.run()`. */
 export function goal(title: string, meta: GoalMeta): Goal {
   return new Goal(title, meta);
-}
-
-/** The directory of the goal file `url` names: `here(import.meta.url)`. */
-function here(url: string, ...segments: string[]): string {
-  return join(fileURLToPath(new URL(".", url)), ...segments);
 }
