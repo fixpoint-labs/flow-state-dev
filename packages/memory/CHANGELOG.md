@@ -1,5 +1,62 @@
 # @flow-state-dev/memory
 
+## 0.3.0
+
+### Minor Changes
+
+- 06716a5: Removes unused public API (FIX-3099).
+
+  - **`MemoryProvider` and the `formatContext` alias are removed.** Nothing accepted the interface, and `formatContext` was the same function as `contextFormatter`. Use `memorySystem.contextFormatter` (FIX-3099).
+  - **The recall-strategy registry is removed.** `resolveStrategy`, `BuiltInStrategyName` and `ResolveStrategyOptions` are gone, and `tool.strategy` takes a `RetrievalStrategy` object only (the `'llm-filter'` name is no longer accepted). Omit it for the built-in, or pass `createLlmFilterStrategy({ model })` (FIX-3099).
+  - **`createLlmFilterStrategy`'s `exactPhrasePassThrough` is removed.** Nothing set it; the exact-phrase pass-through is always on (FIX-3099).
+  - **Unused memory tunables are removed.** `system()` no longer takes `consolidationModel`, `pruneModel` or `maxAssistantChars`, and `workingMemoryObserve` / `workingMemoryCapture` no longer take `maxExtractPerTurn`. Consolidation and prune run on `model`; `captureFromItems` keeps 500 characters of assistant text; the observer extracts up to 3 items a turn (FIX-3099).
+
+### Patch Changes
+
+- 76c5d59: Memory capture's bookkeeping is steadier without semantic memory (FIX-3099).
+
+  - **The observer prompt leaves out a message with no text.** A message made only of file parts (a handler's `ctx.emit.message([{ type: "file", ... }])`) reached the `memory/observe` prompt as its serialized content parts, base64 data included. It is now left out.
+  - **Without semantic memory, `memory/tick` no longer resets the consolidation counters.** It reset `episodicWritesSinceLastConsolidation`, `evictedPersistentSinceLastConsolidation` and `lastConsolidationTurn` in the `memorySystem` session state, though nothing reads them when there is no semantic tier to consolidate into. They now keep counting, as the DevTool's resource view shows. A system that later turns semantic memory on for the same session starts with the counts carried, so its first consolidation can run at the first eligible turn. `memory/tick` declares only the `workingMemory` resource now.
+
+- Updated dependencies [ffaee03]
+- Updated dependencies [837c908]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [bad8114]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [3a21218]
+- Updated dependencies [73b98c3]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [572d549]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [896bb14]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [4d46510]
+- Updated dependencies [a29aa99]
+- Updated dependencies [136e348]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [d714b9f]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+  - @flow-state-dev/core@0.7.0
+
 ## 0.2.3
 
 ### Patch Changes
