@@ -1301,6 +1301,12 @@ export interface BlockDefinition<
    */
   declaredHooks?: readonly HookDeclaration[];
   /**
+   * @internal The fills this block's capabilities carry, from the active
+   * presets of what its own `uses` lists, in `uses` order. The fill resolver
+   * reads them after the block's own `hooks` config.
+   */
+  capabilityHooks?: readonly import("../capability/merge").CapabilityHookFills[];
+  /**
    * @internal The block whose resolved fills this definition raises with,
    * when it is an adapted copy of it (`.connectInput()`, `.connectOutput()`,
    * `.rescue()`, `.mapModelOutput()`): a router may select such a copy at run

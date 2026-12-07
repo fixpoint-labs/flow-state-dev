@@ -244,3 +244,11 @@ export {
   BLOCK_COMPLETED,
   BLOCK_ERRORED
 } from "../hooks/lifecycle";
+
+/**
+ * Split a `uses` list so each preset of a fill-carrying capability lands on
+ * one block: its hooks presets on the block that declares the point, its
+ * generator surface on the generator.
+ */
+export { splitHookCapabilities } from "../capability/split";
+export type { SplitHookCapabilities } from "../capability/split";

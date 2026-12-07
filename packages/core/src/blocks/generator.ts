@@ -184,7 +184,16 @@ async function collectOwnPresets(
   }
 
   const { contextEntries, historyEntries, tools, controlTools } = surface;
-  for (const { preset } of resolveActivePresets(cap)) {
+  for (const { name, preset } of resolveActivePresets(cap)) {
+    // Fills resolve when the flow is built, never per run: a hook-carrying
+    // preset selected here would run nowhere. Refused by name (epic ER-2).
+    if (preset.hooks !== undefined && Object.keys(preset.hooks).length > 0) {
+      throw new Error(
+        `Capability "${base.name}" preset "${name}" carries hooks, but was reached through a dynamic uses ` +
+        `resolver. Hooks resolve when the flow is built: list the capability on a static uses entry, or ` +
+        `turn the preset off (.with({ ${name}: false })).`
+      );
+    }
     if (preset.context) {
       const entries = Array.isArray(preset.context) ? preset.context : [preset.context];
       contextEntries.push(...entries);

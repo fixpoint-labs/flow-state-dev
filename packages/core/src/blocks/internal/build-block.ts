@@ -17,13 +17,14 @@ import type { DefinedResourceCollection } from "../../types/resource-collection"
 import type { JsonObject } from "../../schema/common";
 import type { CapabilityRef } from "../../capability/types";
 import type { DispatchAddress } from "../../types/dispatch";
-import { getBaseCapability } from "../../capability/merge";
+import { capabilityHookFills, getBaseCapability } from "../../capability/merge";
 import { matchesRescueHandler, toError } from "./utils";
 import { emitToolOutputAround } from "./emit-tool-output";
 import { SuspensionError } from "../../errors/suspension-error";
 import { fillBlocksOf, rescueBlocksOf, type HookDeclaration } from "../../hooks/define-hook";
 import { blockPathHook, boundHook } from "../../hooks/raise";
 import { BLOCK_COMPLETED, BLOCK_ERRORED, refuseRetiredBlockFields } from "../../hooks/lifecycle";
+import { fillsPoint } from "../../hooks/resolve";
 import { extendBlockPath, ROOT_BLOCK_PATH } from "./block-instance-id";
 
 // FIX-435.
@@ -199,11 +200,12 @@ export function stampInformationalOutputSchema(block: BlockDefinition<any, any>,
 
 /**
  * Raise one of a block's own lifecycle points, as `definition`, with its fills
- * as children at `<block path>/hook[<point>][0]`. Raised only when the running
- * block's own config fills the point: a block with none raises nothing, so a
- * block no build walk saw (a tool a function returns at run time) runs as it
- * did, and one with fills the walk never reached is refused by the runner. A
- * context with no runner (a unit harness) resolved no fills, so nothing runs.
+ * as children at `<block path>/hook[<point>][0]`. Raised only when a source the
+ * fill resolver reads fills the point (the block's own config, or a capability
+ * its `uses` lists): a block with none raises nothing, so a block no build walk
+ * saw (a tool a function returns at run time) runs as it did, and one with
+ * fills the walk never reached is refused by the runner. A context with no
+ * runner (a unit harness) resolved no fills, so nothing runs.
  */
 async function raiseBlockPoint(
   ctx: BlockContext,
@@ -212,8 +214,7 @@ async function raiseBlockPoint(
   value: unknown
 ): Promise<void> {
   if (ctx._runHook === undefined) return;
-  const own = definition.config.hooks?.[declaration.hook.name];
-  if (own === undefined || own.length === 0) return;
+  if (!fillsPoint(definition, declaration.hook.name)) return;
   const base = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
   const path = extendBlockPath(base, blockPathHook(declaration.hook.name, 0));
   await ctx._runHook(definition, declaration, value, path);
@@ -271,10 +272,14 @@ export function buildBlock<
   // Hook fills are folded in the same way, from `config.hooks`: a fill runs as
   // a real block in the request, so the flow walks it like any child and its
   // resources install.
+  // A capability's preset fills are children too, read once here from the
+  // block's resolved capabilities; the fill resolver reads the same list.
+  const capabilityHooks = capabilityHookFills(options.resolvedCapabilities ?? []);
   const childBlocks: readonly BlockDefinition<any, any>[] = [
     ...(options.childBlocks ?? []),
     ...(config.rescue ?? []).map((handler) => handler.block),
     ...fillBlocksOf(config.hooks),
+    ...capabilityHooks.flatMap((entry) => fillBlocksOf(entry.hooks)),
     // A declaration's own rescue handlers run as real blocks too.
     ...rescueBlocksOf(options.declaredHooks)
   ];
@@ -325,6 +330,7 @@ export function buildBlock<
     ...(options.declaredHooks !== undefined && options.declaredHooks.length > 0
       ? { declaredHooks: options.declaredHooks }
       : {}),
+    ...(capabilityHooks.length > 0 ? { capabilityHooks } : {}),
     ...(options.hookOwner !== undefined ? { hookOwner: options.hookOwner } : {}),
     ...(options.staticTools !== undefined ? { staticTools: options.staticTools } : {}),
     ...(options.dispatch !== undefined ? { dispatch: options.dispatch } : {}),

@@ -27,6 +27,7 @@ import type {
   PresetDef,
 } from "./types";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
+import type { HookFillsConfig } from "../hooks/define-hook";
 
 // ---------------------------------------------------------------------------
 // Base capability recovery (for diamond-dependency dedup)
@@ -501,6 +502,16 @@ export function mergeSurfaceInto(
   // "config" rather than a preset name (FIX-915); presets keep their name.
   const source = sourceKind === "config" ? "config" : `preset "${presetName}"`;
 
+  // Hooks are read per preset by `capabilityHookFills`, as the flow is built.
+  // A config resolver's surface has no preset to name, so a fill there would
+  // be dropped in silence: refuse it.
+  if (sourceKind === "config" && surface.hooks !== undefined) {
+    throw new Error(
+      `Capability "${capName}" config returns hooks. Put a capability's fills in a preset ` +
+      `(presets: { <name>: { hooks } }), so .with({ <name>: false }) can turn them off.`
+    );
+  }
+
   // Resources — valid on all block kinds. Flat map; resource scope is
   // intrinsic via `defineResource({ scope })` (FIX-435).
   if (surface.resources) {
@@ -632,6 +643,46 @@ export function mergeSurfaceInto(
     }
     acc.caching = surface.caching;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Hook fills a capability's active presets carry
+// ---------------------------------------------------------------------------
+
+/** One active preset's fills, from a capability a block lists in `uses`. */
+export type CapabilityHookFills = {
+  /** The capability's name, for a refusal. */
+  readonly capability: string;
+  /** The preset carrying them, for a refusal. */
+  readonly preset: string;
+  /** Hook name to the blocks that fill it, in order. */
+  readonly hooks: HookFillsConfig;
+};
+
+/**
+ * The fills a block's capabilities carry, in `uses` order and, within one
+ * capability, in preset order. `caps` is the block's resolved list (flattened,
+ * deduplicated, filtered by `itemVisibility`), so a capability reached twice
+ * fills once. The fill resolver reads these after the block's own `hooks`
+ * config (epic ER-2); the block walks their blocks as children.
+ *
+ * @internal
+ */
+export function capabilityHookFills(caps: readonly CapabilityRef[]): CapabilityHookFills[] {
+  const found: CapabilityHookFills[] = [];
+  for (const cap of caps) {
+    const base = getBaseCapability(cap);
+    for (const { name, preset } of resolveActivePresets(cap)) {
+      if (preset.hooks === undefined) continue;
+      for (const [point, list] of Object.entries(preset.hooks)) {
+        if (!Array.isArray(list)) {
+          throw new Error(`Capability "${base.name}" preset "${name}": hooks.${point} must be a list of blocks.`);
+        }
+      }
+      found.push({ capability: base.name, preset: name, hooks: preset.hooks });
+    }
+  }
+  return found;
 }
 
 // ---------------------------------------------------------------------------

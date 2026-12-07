@@ -64,7 +64,7 @@ import { digestRegenerate } from './digest-blocks'
 import { createMemoryContextFormatter } from './formatter'
 import { createRecallTool } from './tools/recall-tool'
 import type { createConnectTool } from './tools/connect-tool'
-import { buildMemoryCapability } from './memory-capability'
+import { buildMemoryCapability, type BuiltMemoryCapability, type MemoryCapability } from './memory-capability'
 import type { RetrievalStrategy } from './tools/types'
 
 // ---------------------------------------------------------------------------
@@ -742,26 +742,57 @@ export function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
  * ```
  */
 export function system(config: MemorySystemConfig): MemorySystem {
-  // Build the composed memory capability first. It validates tier
-  // dependencies and the required model, resolves the tier configs, and owns
-  // the resource references. system() reuses its resources, tiers, and recall
-  // tool below so the same defineResource() references flow everywhere
-  // (FIX-435) and `mem.capability === memCap` holds by construction.
-  const built = buildMemoryCapability({
+  // The lifecycle blocks' config, on the capability's own resolved tier
+  // configs and defineResource() references (FIX-435: no divergent refs for
+  // one accessor key).
+  const blocksConfigOf = (
+    resolved: BuiltMemoryCapability['resolved'],
+    hygiene: BuiltMemoryCapability['hygiene'],
+    userResources: MemoryCapability['userResources'],
+  ) => ({
+    name: config.name,
     model: config.model,
-    working: config.working,
-    episodic: config.episodic,
-    semantic: config.semantic,
-    digest: config.digest,
-    tool: config.tool,
-    hygiene: config.hygiene,
+    working: resolved.resolvedWorking,
+    episodic: resolved.episodicConfig,
+    _episodicResource: userResources.episodicMemory,
+    semantic: resolved.semanticConfig,
+    _semanticResource: userResources.semanticMemory,
+    digest: resolved.digestConfig,
+    _digestResource: userResources.digestMemory,
+    source: config.source,
+    hygiene: hygiene === false ? undefined : hygiene,
+    evaluator: config.evaluator,
   })
+
+  // Built inside the capability's construction, so its `capture` preset can
+  // carry `captureFromItems` and `mem.capability === memCap` still holds.
+  let blocksConfig!: ReturnType<typeof blocksConfigOf>
+  let capture!: ReturnType<typeof memorySystemCapture>
+  let captureFromItems!: MemorySystem['captureFromItems']
+  const built = buildMemoryCapability(
+    {
+      model: config.model,
+      working: config.working,
+      episodic: config.episodic,
+      semantic: config.semantic,
+      digest: config.digest,
+      tool: config.tool,
+      hygiene: config.hygiene,
+    },
+    ({ resolved, hygiene, userResources }) => {
+      blocksConfig = blocksConfigOf(resolved, hygiene, userResources)
+      capture = memorySystemCapture(blocksConfig)
+      // The self-serving variant that reads from session items: the capture preset's fill.
+      captureFromItems = capture.connectInput(buildItemsConnector(DEFAULT_OBSERVER_CONFIG.maxAssistantChars))
+      return captureFromItems
+    },
+  )
   const memCap = built.capability
 
   // Reuse the resolved tier configs, hygiene, and recall helper the capability
   // already produced — single resolution pass, no drift between the capability
   // and the lifecycle blocks below.
-  const { resolvedWorking, episodicConfig, semanticConfig, digestConfig } = built.resolved
+  const { episodicConfig, semanticConfig, digestConfig } = built.resolved
   const hygiene = built.hygiene
 
   // Operator-visibility warning: the janitor is being asked to run but
@@ -781,28 +812,9 @@ export function system(config: MemorySystemConfig): MemorySystem {
     )
   }
 
-  // Source the typed resource references from the composed capability so the
-  // lifecycle blocks below share the exact same defineResource() references
-  // the capability bundled (FIX-435 — no divergent refs for one accessor key).
   const episodicResource = memCap.userResources.episodicMemory
   const semanticResource = memCap.userResources.semanticMemory
   const digestResource = memCap.userResources.digestMemory
-
-  // Build blocks config — pass shared resources to avoid resource conflicts
-  const blocksConfig = {
-    name: config.name,
-    model: config.model,
-    working: resolvedWorking,
-    episodic: episodicConfig,
-    _episodicResource: episodicResource,
-    semantic: semanticConfig,
-    _semanticResource: semanticResource,
-    digest: digestConfig,
-    _digestResource: digestResource,
-    source: config.source,
-    hygiene: hygiene === false ? undefined : hygiene,
-    evaluator: config.evaluator,
-  }
 
   // Build the janitor block exposed as `mem.janitor` (manual scheduling /
   // direct invocation). Auto-wired pipelines (consolidation, capture) build
@@ -813,9 +825,6 @@ export function system(config: MemorySystemConfig): MemorySystem {
   const janitorBlock = hygiene && (semanticConfig || episodicConfig)
     ? memorySystemJanitor({ ...blocksConfig, hygiene })
     : undefined
-
-  // Create capture pipeline
-  const capture = memorySystemCapture(blocksConfig)
 
   // Create standalone consolidation and prune sequencers (when semantic configured)
   const consolidate = semanticConfig
@@ -834,9 +843,6 @@ export function system(config: MemorySystemConfig): MemorySystem {
     digest: !!digestConfig,
     working: true,
   })
-
-  // Create captureFromItems — self-serving variant that reads from session items
-  const captureFromItems = capture.connectInput(buildItemsConnector(DEFAULT_OBSERVER_CONFIG.maxAssistantChars))
 
   // Assemble the system
   const result: MemorySystem = {
