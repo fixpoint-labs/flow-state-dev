@@ -18,7 +18,8 @@
  */
 
 import { defineCapability } from '@flow-state-dev/core'
-import type { DefinedCapability, CapabilityRef } from '@flow-state-dev/core'
+import { answerCompleted } from '@flow-state-dev/core/internal'
+import type { BlockDefinition, DefinedCapability, CapabilityRef } from '@flow-state-dev/core'
 import type { Edge, NodeRef, TraversalOpts } from '@flow-state-dev/core/graph'
 import { canonicalizeSubject, edgesOf } from './internal/helpers'
 
@@ -159,6 +160,18 @@ export interface BuiltMemoryCapability {
  */
 export function buildMemoryCapability(
   options: CreateMemoryCapabilityOptions,
+  /**
+   * Builds the block the `capture` preset puts on `answerCompleted`, from the
+   * resolved configs, hygiene and resources this function makes first.
+   * `system()` passes one; `createMemoryCapability` does not, so its
+   * capability has no `capture` preset and places on any block. Called
+   * exactly once, synchronously, before the capability is defined.
+   */
+  buildCapture?: (parts: {
+    resolved: ResolvedMemoryConfigs
+    hygiene: false | ResolvedHygieneConfig
+    userResources: MemoryCapabilityResources['userResources']
+  }) => BlockDefinition<any, any>,
 ): BuiltMemoryCapability {
   // Validate: semantic requires episodic
   if (options.semantic && !options.episodic) {
@@ -262,6 +275,16 @@ export function buildMemoryCapability(
 
   const recall = buildRecall(resolved, hygiene)
 
+  const userResources: MemoryCapabilityResources['userResources'] = {
+    ...(episodicResource ? { episodicMemory: episodicResource } : {}),
+    ...(semanticResource ? { semanticMemory: semanticResource } : {}),
+    ...(digestResource ? { digestMemory: digestResource } : {}),
+  }
+
+  // The write half, built on the same resources before the capability that
+  // carries it as its `capture` preset.
+  const captureBlock = buildCapture?.({ resolved, hygiene, userResources })
+
   // Compose the unified memory capability
   const capUses: CapabilityRef[] = [wmCapability]
   if (epCapability) capUses.push(epCapability)
@@ -364,22 +387,30 @@ export function buildMemoryCapability(
       connect: connectToolBlock
         ? { tools: () => [connectToolBlock] }
         : {},
-      // Connect joins the default-on set only when relations is enabled.
-      default: relationsEnabled
-        ? ['digest', 'working', 'recall', 'connect']
-        : ['digest', 'working', 'recall'],
+      /**
+       * Record each answer into memory: the capture pipeline fills
+       * `answerCompleted`, which the block running the answer declares.
+       * Default-on, on `system()`'s capability only. `.with({ capture: false })`
+       * turns the write half off. A block listing memory with capture on that
+       * does not declare `answerCompleted` is refused as the flow is built.
+       */
+      // Typed out of the preset keys: present on `system()`'s capability only.
+      ...((captureBlock ? { capture: { hooks: { [answerCompleted.name]: [captureBlock] } } } : {}) as Record<never, never>),
+      // Connect joins the default-on set only when relations is enabled;
+      // capture whenever the capability carries it.
+      default: [
+        'digest',
+        'working',
+        'recall',
+        ...(relationsEnabled ? ['connect'] : []),
+        ...(captureBlock ? ['capture'] : []),
+      ],
     },
   })
 
   const sessionResources: MemoryCapabilityResources['sessionResources'] = {
     workingMemory: workingMemoryResource,
     memorySystem: memorySystemResource,
-  }
-
-  const userResources: MemoryCapabilityResources['userResources'] = {
-    ...(episodicResource ? { episodicMemory: episodicResource } : {}),
-    ...(semanticResource ? { semanticMemory: semanticResource } : {}),
-    ...(digestResource ? { digestMemory: digestResource } : {}),
   }
 
   const tiers: MemoryCapability['tiers'] = {

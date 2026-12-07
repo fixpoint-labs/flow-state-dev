@@ -8,7 +8,7 @@ hand for each job that wants to run at a point.
 flowchart LR
   subgraph sources["Sources, in ER-2 order"]
     S1["1 · the declaring block's own hooks config"]
-    S2["2 · capabilities in uses order (FIX-3134)"]
+    S2["2 · capabilities in the block's own uses, in uses order"]
     S3["3 · kit fills in install order, the app's last (session config)"]
   end
   sources --> R["the resolver, in defineFlow's second walk"]
@@ -25,8 +25,8 @@ flowchart LR
   M -->|"handlers"| H[".rescue()'s handlers; no match fails the step"]
 ```
 
-Two sources join the resolver today: the block's own config, then a kit's
-fills. Capabilities join between them, in their ER-2 position, and change
+All three sources fill: the block's own config, then the capabilities its own
+`uses` lists, then a kit's fills. Each keeps its ER-2 position and changes
 neither placement nor order.
 
 ## Defining and declaring a point
@@ -81,6 +81,46 @@ sequencer({ name: "review", hooks: { reviewed: [notify, audit] } })
 A fill for a point the block doesn't declare is refused as the flow is built,
 naming the block and the point. Fills are the declaring block's children: the
 flow walks them like any child, so their resources install.
+
+## Filling a point from a capability
+
+A capability preset carries `hooks` beside `tools` and `context`:
+
+```ts
+const audit = defineCapability({
+  name: "audit",
+  presets: { record: { hooks: { reviewed: [notify] } } }
+});
+
+sequencer({ name: "review", uses: [audit] }).step(judge).hook(reviewed);
+```
+
+A capability fills only a block whose own `uses` lists it and that declares the
+point (epic D2). It never reaches an outer or inner block, and a block that
+lists it without declaring the point is refused as the flow is built, naming
+the capability, the preset and the point. `.with({ record: false })` turns the
+fills off. The resolver reads the block's resolved capabilities, so a
+capability reached twice fills once, and their fills run after the block's own
+config, in `uses` order. The fills are the block's children, walked like the
+config's.
+
+Fills resolve only when the flow is built. A preset carrying `hooks` that a
+dynamic `uses` entry has on is refused by name when the entry resolves; a
+worker file in Workforce naming one is refused at the mint. A capability that
+only defines such a preset is not refused.
+
+A block's lifecycle points are raised when either source fills them (`filledPoints`,
+which `filledPointsOf` computes from the same two sources the resolver reads), so a capability-only fill on
+`blockCompleted` runs.
+
+**Listing one capability on two blocks.** A sequencer refuses a capability's
+generator surface (`context`, `tools`), and a generator usually declares no
+point. A flow that answers with a generator inside a sequencer that declares the
+point lists a fill-carrying capability twice: on the sequencer with its
+generator presets off, on the generator with its hooks presets off.
+`splitHookCapabilities` (`core/internal`) writes both copies for Workforce's
+agent flow; a hand-built flow writes them itself. `.with()` keeps the base
+identity, so resources install once.
 
 ### From a kit
 
@@ -184,6 +224,8 @@ tool observer and no execution seam.
 | `actionErrored` | the request, when it fails, with `{ requestId, actionName, error }` | an entry's `hooks` | wait | rescued and reported |
 | `blockCompleted` | every block, once its output passes its schema, with the output | the block's `hooks` | wait | fails the block, and `blockErrored` then runs |
 | `blockErrored` | every block, when it throws anything but a suspension, with the error | the block's `hooks` | wait | rescued and reported |
+| `answerStarted` | Workforce's `agent-run`, before the worker answers, with the turn's input | the agent option `hooks`, then capabilities in `agent.uses` | wait | fails the turn |
+| `answerCompleted` | Workforce's `agent-run`, after the worker answers, with the answer text; Kitchen Sink's `run` sequencer | the agent option `hooks`, then capabilities (memory's `capture`) | alongside | in a task, fails the attempt unless its result goes to the conversation; never fails a conversation turn |
 | `orchestration.taskSettled` | orchestration's `onTaskSettled` entry (its `task-settled` step, after the notice is taken and before the flow's block), and Workforce's running-turn take (`take-finished.ts`), with `{ notice, task, board }` | the declaring block's `hooks`, a kit's `hooks` slot (`workforce.slots.hooks.taskSettled`) | wait | fails the step, so the notice stays owed and is sent again |
 
 `orchestration.taskSettled` is defined in orchestration (`taskSettledHook`, on `@flow-state-dev/orchestration/internal`,
@@ -205,7 +247,9 @@ checks) as a user's turn, and `requestFinished` seeds the app's declared
 routines.
 
 The lifecycle points live in `core/src/hooks/lifecycle.ts`, each with its
-declaration. Once the action's block has returned, no fill fails the request
+declaration. The answer points live in `core/src/hooks/points.ts` and are
+public (`@flow-state-dev/core/hooks`): a capability package fills them and
+depends only on core, and the declaring block chooses how they run. Once the action's block has returned, no fill fails the request
 (FIX-3133 D1); only `requestStarted`, which runs before anything else, can. A
 request or action point's fill runs on a top-level path beside the action's
 block (`observer[requestFinished]`, then `observer[requestFinished.1]`); a

@@ -291,8 +291,8 @@ checkout that doesn't. The checkout's own branch and working tree are never chan
 `openTeammates` with the variables above. What each piece is for:
 
 - **Lead, researcher and writer** run on the workforce kit's built-in `agent` flow, so each has
-  `sendMessage` and one conversation where messages land. Memory is composed in through `uses`
-  (read) and `afterAnswer` (record each turn). What was said before the history window is kept by
+  `sendMessage` and one conversation where messages land. Memory is listed once in `uses`:
+  it reads, and its capture records each turn on the flow's `answerCompleted` point. What was said before the history window is kept by
   the built-in flow, which folds older turns into a summary by default, so the lab wires none of
   its own. The flow's tool catalog holds web search and fetch, and the working folder's source
   reads; each worker's `tools:` line picks its own from them. Each teammate's `icon:` and `color:`

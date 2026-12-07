@@ -461,7 +461,7 @@ function buildHost(filename: string) {
         if (first) throw new Error("memory-capture timed out");
       }
     });
-    return (built = { desk: deskFlow, doer: doerFlow, agent: defineAgentWorkerFlow({ installation, afterAnswer: memoryCapture }) });
+    return (built = { desk: deskFlow, doer: doerFlow, agent: defineAgentWorkerFlow({ installation, hooks: { answerCompleted: [memoryCapture] } }) });
   };
 
   const state = createFlowState({
