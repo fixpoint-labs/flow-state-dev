@@ -22,8 +22,8 @@ import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 import {
   INVENTORY_REGISTER_WORKERS,
-  INVENTORY_WORKER_WRITER_SESSION,
   defineWorkerInventoryCollection,
+  inventoryWorkerWriterSession,
   inventoryWriterActions,
   openInventory,
   type InventoryBinding,
@@ -36,6 +36,8 @@ const OTHER_ORG = "org_other";
 
 /** The flow carrying the worker writer. */
 const WRITER_KIND = "inventory-writer";
+/** A second app's flow carrying the worker writer. */
+const SECOND_WRITER_FLOW = "second-inventory-writer";
 /** A flow that deliberately does NOT carry the inventory writer. */
 const SILENT_FLOW = "silent";
 
@@ -65,6 +67,13 @@ const writerFlow = defineFlow({
  * rather than about the roster.
  */
 const silentFlow = defineFlow({ kind: SILENT_FLOW, actions: { ping } } as never);
+
+/** A second app's writer: the same writer on a flow of its own. */
+const secondWriterFlow = defineFlow({
+  kind: SECOND_WRITER_FLOW,
+  actions: { ping },
+  internal: { actions: { ...inventoryWriterActions() } }
+} as never);
 
 /**
  * The reader: a flow that is **not** the writer, declaring its own instance of
@@ -101,6 +110,7 @@ const readerFlow = defineFlow({
 async function host(adapter: unknown = inMemoryStores()) {
   const byFlow: Record<string, any> = {
     [WRITER_KIND]: (writerFlow as any)(),
+    [SECOND_WRITER_FLOW]: (secondWriterFlow as any)(),
     [SILENT_FLOW]: (silentFlow as any)()
   };
   const reader = (readerFlow as any)();
@@ -383,6 +393,58 @@ describe("a worker writer flow that does not carry the writer", () => {
   });
 });
 
+describe("two apps on one store", () => {
+  /**
+   * A session belongs to one user, one org and one flow for its whole life, so
+   * a writer session shared by a whole store would be the first app's alone:
+   * the second app's boot would be refused as a stranger to it, and that app
+   * would not open. Each case boots a second writer that differs from the
+   * first in exactly one of the three, with neither naming a session.
+   */
+  const second = [
+    { differs: "user", who: { userId: "u_other_app", orgId: ORG_ID }, flowKind: WRITER_KIND },
+    { differs: "org", who: { userId: USER_ID, orgId: OTHER_ORG }, flowKind: WRITER_KIND },
+    { differs: "writer flow", who: { userId: USER_ID, orgId: ORG_ID }, flowKind: SECOND_WRITER_FLOW }
+  ] as const;
+
+  it.each(second)("opens the second app's inventory when its $differs is another one", async ({ who, flowKind }) => {
+    const lab = await host();
+    try {
+      const first = await bind(lab);
+      expect(first.problems).toEqual([]);
+
+      const other: InventoryWorker[] = [{ id: "ops.clerk", kind: "agent", actions: {} }];
+      const opened = await openInventory(
+        { workers: other },
+        { run: lab.run as never, workerWriter: { flowKind }, ...who }
+      );
+
+      expect(opened.problems).toEqual([]);
+      expect(await lab.keys(who.orgId)).toContain("inventory/workers/ops.clerk");
+      // The first app's rows are still where it wrote them.
+      expect(await lab.keys(ORG_ID)).toEqual(expect.arrayContaining(["inventory/workers/eng.coder", "inventory/workers/eng.lead"]));
+    } finally {
+      await lab.dispose();
+    }
+  });
+
+  it("reuses one session per writer, so a second boot of the same app opens no other", async () => {
+    const lab = await host();
+    try {
+      const sessions: string[] = [];
+      const run = (request: { sessionId: string }) => (sessions.push(request.sessionId), lab.run(request as never));
+      const open = () => openInventory({ workers: WORKERS }, { run: run as never, userId: USER_ID, orgId: ORG_ID, workerWriter: { flowKind: WRITER_KIND } });
+
+      expect((await open()).problems).toEqual([]);
+      expect((await open()).problems).toEqual([]);
+
+      expect(sessions[1]).toBe(sessions[0]);
+    } finally {
+      await lab.dispose();
+    }
+  });
+});
+
 describe("the registration action itself", () => {
   it("registerWorkersInInventory cannot be reached through the public door", async () => {
     const lab = await host();
@@ -391,7 +453,7 @@ describe("the registration action itself", () => {
       // request would — no `source`, which resolves as `"http"` (public).
       // This action's whole input is the row data, so a public hit on it would
       // let a caller write any worker it chose.
-      const attempt = await lab.act(INVENTORY_WORKER_WRITER_SESSION, INVENTORY_REGISTER_WORKERS, {
+      const attempt = await lab.act(inventoryWorkerWriterSession({ flowKind: WRITER_KIND, orgId: ORG_ID, userId: USER_ID }), INVENTORY_REGISTER_WORKERS, {
         workers: [{ id: "attacker.fake", kind: "agent" }]
       });
       expect(attempt.error).toBeDefined();

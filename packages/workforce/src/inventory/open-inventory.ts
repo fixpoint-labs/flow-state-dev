@@ -94,17 +94,25 @@ export interface InventoryActionRequest {
 export interface InventoryWorkerWriter {
   /** A flow kind carrying {@link INVENTORY_REGISTER_WORKERS}. */
   flowKind: string;
-  /** The session to run the write in. Defaults to {@link INVENTORY_WORKER_WRITER_SESSION}. */
+  /** The session to run the write in. Defaults to {@link inventoryWorkerWriterSession}: one per writer flow, org and user. */
   sessionId?: string;
 }
 
 /**
- * The session the worker write runs in when the caller names none.
+ * The session the worker write runs in when the caller names none: one per
+ * writer flow, org and user.
  *
- * An ordinary session on the writer's flow, created on the first boot and
- * reused after.
+ * A session belongs to one user, one org and one flow for its whole life, so
+ * the id carries all three. Two apps that share a store each get a session of
+ * their own, and one app gets the same session on every boot. Each part is
+ * URI-encoded, so the `,` between them is never part of one.
+ *
+ * @param writer The writer flow's kind, and the org and user the write is made as.
+ * @returns The session id: `inventory-binder,<flowKind>,<orgId>,<userId>`.
  */
-export const INVENTORY_WORKER_WRITER_SESSION = "inventory-binder";
+export function inventoryWorkerWriterSession(writer: { flowKind: string; orgId: string; userId: string }): string {
+  return ["inventory-binder", writer.flowKind, writer.orgId, writer.userId].map(encodeURIComponent).join(",");
+}
 
 export interface OpenInventoryOptions {
   /**
@@ -277,7 +285,7 @@ export async function openInventory(
         userId: options.userId,
         orgId,
         flowKind: writer.flowKind,
-        sessionId: writer.sessionId ?? INVENTORY_WORKER_WRITER_SESSION,
+        sessionId: writer.sessionId ?? inventoryWorkerWriterSession({ flowKind: writer.flowKind, orgId, userId: options.userId }),
         // The worker writer lives in `internal.actions` only — see
         // `InventoryActionRequest.source`.
         source: "internal"
