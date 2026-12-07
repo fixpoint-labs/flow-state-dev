@@ -78,16 +78,16 @@ Every rule has one owner; read a row to see where it is built and where it is on
 | ER-3 | Every vocabulary check reads every contributor tree: `packages`, `apps`, `labs`, `examples`, `docs/architecture`, `docs/contributing`, `.agents`, `goals`, the root `CLAUDE.md`, `AGENTS.md` and `CONTRIBUTING.md`, and the pending notes in `.changeset`. Every tracked file is read or excluded by a named rule; history (specs, `CHANGELOG.md`, `docs/internal/`) is excluded so. A retired *name* is refused in every tree; a retired English *meaning* only in code and published pages | FIX-2354 builds · FIX-2601 uses | FIX-2354's control; closure leg a |
 | ER-4 | No new checker. The sweep, the Workforce guard and the side-chain check read the glossary, or merge; nothing is added beside them | FIX-2601 | The spec set's reuse review |
 | ER-5 | The resource entry is the owner's 2026-11-06 table as written. A child that finds it wrong comments up on the epic rather than deciding | FIX-2601 builds · FIX-2479 uses | FIX-2479's spec review |
-| ER-6 | Once the tree is renamed, the resource rule reads the whole tree at zero open, not only added lines | FIX-2479 | Closure leg b |
+| ER-6 | The resource rule reads the whole tree at zero open for exported `Row` names, `Row` type parameters and the six retired phrases. A `row` local, parameter or property is refused only when a change adds one: a file may not declare more than its base did. Once FIX-2632 renames the existing ones, locals go whole-tree too | FIX-2479 builds · FIX-2631 extends (type parameters, phrases, added names) · FIX-2632 takes locals whole-tree | Closure leg b; FIX-2631's goal check |
 | ER-7 | A published page (`apps/docs`, a package README) changes only through `/release-docs` from a changeset, or a `docs-fix` PR for a page already released | FIX-2479 builds (its changeset) · FIX-2354 uses (its three page lines) | Each child's PR checks |
 
 ## Coordination seams
 
 | Seam | Between | Rule |
 |---|---|---|
-| The glossary's tree map and entries (today's `rules.mjs`: `ROOTS`, each rule's `files`, `COLLECTION_ITEM`) | FIX-2601, FIX-2354, FIX-2479 | FIX-2601 moves them into the glossary first (D3), with each entry's name-or-meaning reach. FIX-2354 widens the map; FIX-2479 turns the resource entry to the whole tree |
+| The glossary's tree map and entries (today's `rules.mjs`: `ROOTS`, each rule's `files`, `COLLECTION_ITEM`) | FIX-2601, FIX-2354, FIX-2479 | FIX-2601 moves them into the glossary first (D3), with each entry's name-or-meaning reach. FIX-2354 widens the map; FIX-2479 turns the resource entry to the whole tree, except locals (ER-6) |
 | The guard's `process` area, which excludes `docs/contributing/` and `.agents/` | FIX-2354, FIX-2601 | FIX-2354 brings them into scope. FIX-2601's glossary reading must not exclude them again |
-| The resource entry | FIX-2601, FIX-2479 | FIX-2601 writes it for added lines; FIX-2479 turns it to the whole tree in its own PR (ER-6) |
+| The resource entry | FIX-2601, FIX-2479, FIX-2631 | FIX-2601 writes it for added lines; FIX-2479 turns exported names to the whole tree in its own PR; FIX-2631 adds type parameters and phrases there, and locals by added names until FIX-2632 (ER-6) |
 | `docs/contributing/architecture-reference.md` | FIX-2354, FIX-2479 | FIX-2354 renames `isInProcessDispatcher`; FIX-2479 changes "row" to "resource". The one that lands second rebases |
 | The published glossary's term list | FIX-2601, `/release-docs` | FIX-2601 moves the list into the glossary; the page itself is written only at release |
 
@@ -178,5 +178,9 @@ independent analyst the skill asks for. A fresh pass in the spec-set review cove
   map without widening it, so FIX-2354 stays. FIX-2479's count is about eighty names, not twenty.
 - **Amended after merge (2026-11-07)** — the owner set the wire-value rule: rename before 1.0
   (FIX-2479 D3). It closes the fork FIX-2479 and FIX-2354 left open.
+- **ER-6 amended (2026-12-07)** — FIX-2631 found about 2,170 local `row` names FIX-2479 never
+  renamed. The owner staged them: FIX-2631 stops new ones (#4979, #4981), and FIX-2632 renames
+  the rest package by package. Until then locals are read by added names, not the whole tree
+  ([FIX-2631 analysis](../../issues/FIX-2631/DECISIONS.md#analysis), item 7).
 
 **Open: none.**
