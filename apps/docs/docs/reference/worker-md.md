@@ -190,7 +190,7 @@ A coordinator file it cannot run is refused the same way: `rounds` above 3, an u
 | Edit | Takes effect |
 | --- | --- |
 | A `WORKER.md` | At the next app start. `fsdev dev --watch` (only when the server listens on localhost) restarts the app when a file the config loaded changes; plain `fsdev dev` does not. |
-| A user editing a standard worker | The next turn. The edit saves the user's own copy under the same id; the standard file is not touched. The copy reads the file's body, `capabilities` and `tools` on every turn, so a change to those in the file reaches it at the next app start. |
+| A user editing a standard worker | The next turn. The edit saves the user's own copy under the same id; the standard file is not touched. The copy takes its body, `capabilities` and `tools` from the file, so a change to those reaches it at the next app start. |
 
 ## Next
 

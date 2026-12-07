@@ -62,7 +62,7 @@ A delegate must be on your own roster. Another user's worker gets the same `unkn
 
 ### What a delegate takes
 
-A task can carry structured `input` beside its goal. Workers on the built-in flows take any object. A worker flow you write can declare what its tasks take, on the `work` entry its tasks arrive through. Say `desk.researcher` runs on a `research` flow of your own:
+A task can carry structured `input` beside its goal. Workers on the built-in flows take any object. A worker flow you write declares what its tasks take on its `work` action, the action a task filed for one of its workers runs. Say `desk.researcher` runs on a `research` flow of your own:
 
 ```ts title="src/flows/research/work.ts"
 import { taskInputSchema, workerTaskEntry } from "@flow-state-dev/workforce";
@@ -81,11 +81,11 @@ export const researchWork = workerTaskEntry({
 });
 ```
 
-`researchTurn` is the block that answers one task, in its own file. The flow spreads the entry in as `task: { actions: { work: researchWork } }`.
+`researchTurn` is the block that answers one task, in its own file. It goes in the flow's `defineFlow` call, as `task: { actions: { work: researchWork } }`.
 
 Every write that files a task for `desk.researcher` is checked against the schema first. A misfit is refused `input_refused`, naming the delegate, its flow, the field and what was expected, and nothing is filed. A batch with one misfit is refused whole.
 
-The lead's model reads what each delegate takes before it files: `listDelegates` gives every delegate an `inputSchema`, either `{ jsonSchema, project }` or `null` for a flow that declares nothing. `taskInputSchema` also takes hooks, `check` and `refuse`, for rules a schema can't express. Put such a rule in the field's `.describe()` text too, so the model reads it before it is refused. The [Workforce reference](../../reference/workforce.md#what-a-flows-tasks-take) has every option, including fields only the server writes.
+The lead's model reads what each delegate takes before it files: `listDelegates` gives every delegate an `inputSchema`, either `{ jsonSchema, project }` or `null` for a flow that declares nothing. `project` says whether a task [needs a project](./projects.md#work-that-needs-a-project) to work in. `taskInputSchema` also takes hooks, `check` and `refuse`, for rules a schema can't express. Put such a rule in the field's `.describe()` text too, so the model reads it before it is refused. The [Workforce reference](../../reference/workforce.md#what-a-flows-tasks-take) has every option, including fields only the server writes.
 
 ### Splitting a task
 
@@ -107,7 +107,7 @@ Task "Fix the login redirect" (task_…) completed by desk.coder: Fixed, tests p
 
 It hears when a task completes, fails for good, or stops on a question. It also hears a cancel, except one the filer's own model made through a task tool, since that call already answered. If the lead's model waited on the task with `getTask({ id, wait: true })`, no line arrives, because the `getTask` call returns the result. The [task board reference](../../reference/task-board.md) lists which endings raise the line.
 
-Messages go the other way too. One that the task's filer or the board sends into a running task shows in the task's session as a line of its own, marked with who sent it, and the `workforce-lines` component in the [UI registry](../../reference/ui-components.md) draws it under *From the task's filer* or *From the board*.
+Messages go the other way too. The filer's model sends one into a running task with `updateTask`'s `message`. It shows in the task's session as a line of its own, marked with who sent it, and the `workforce-lines` component in the [UI registry](../../reference/ui-components.md) draws it under *From the task's filer*. A message the board sends is drawn under *From the board*.
 
 Your app reads one session's board through `listTasks_tasks` and `getTask_tasks`. To show every task a user has filed, read the `tasks` collection on any of their sessions, on a flow that keeps boards, such as the built-in worker and coordinator flows. One read covers every session they filed from, and never returns another user's rows. Each row's `topic` starts with a segment naming the session that filed it, and `sessionIdOfFiling` turns that into the session id:
 

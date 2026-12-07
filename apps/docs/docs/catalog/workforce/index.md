@@ -14,7 +14,7 @@ Once an app has more than one agent, the same questions come up every time. Wher
 
 It gives your app a team of named agents, called workers. A team is a [folder of Markdown files](./the-workforce-folder.md) in your repo: each worker gets a name, a job and the instructions for doing it. Every user gets their own copy of each worker, with their own conversations, and can hire, edit and fire workers of their own while the app runs. A flow is one self-contained part of your backend, registered with the server for clients to call. One built-in flow, `agent`, runs every worker whose file names no other. [Workers](../../concepts/workers.md) explains what a single worker is.
 
-Workforce is a kit: a feature an app installs with one config line. The `harnesses` kit requires it, and each starter in this catalog is an app on top of it. What it unlocks, each on a page of its own:
+Workforce is a kit: a feature an app installs with one config line. Each starter in this catalog is an app on top of it. What it unlocks, each on a page of its own:
 
 - **One worker in front of a team.** A [coordinator](./coordinators.md) hands each message to the delegate that should answer.
 - **Work handed down.** A worker [files tasks](./delegating-work.md) for its delegates and hears how each ended.
@@ -25,7 +25,7 @@ Workforce is a kit: a feature an app installs with one config line. The `harness
 - **Screens.** [Components](./screens.md) draw a roster and its task boards.
 - **Coding agents.** Claude Code, Codex and Cursor run as workers through the [harnesses](../harnesses/index.md) kit.
 
-<Figure svg={WhatThisInstalls} caption="What the workforce kit installs" description={"Three columns. On the left, your app's workforce folder: teams/support/workers/billing, with its WORKER.md highlighted as the part you write, then a blocks folder and org/workers. Arrows lead from the folder to two flows the kit serves: agent, which runs every worker whose file names no flow, and workforce-roster, which hires, forks, edits, fires and resets. Arrows lead from each flow to the views it answers: listTasks_tasks from agent, and roster, workerUsage, workstreamReport and routines from workforce-roster. A band below lists four slots the kit opens: workerFlows, uses, flows and sessionFields. Two notes say the folder is read once at start-up, and that another kit adds a kind of worker by filling workerFlows."} />
+<Figure svg={WhatThisInstalls} caption="What the workforce kit installs" description={"Three columns. On the left, your app's workforce folder: teams/support/workers/billing, with its WORKER.md highlighted as the part you write, then a blocks folder and org/workers. Arrows lead from the folder to two flows the kit serves: agent, which runs every worker whose file names no flow, and workforce-roster, which hires, forks, edits, fires and resets. Arrows lead from each flow to some of the views it answers: listTasks_tasks from agent, and roster, workerUsage, workstreamReport and routines from workforce-roster. A band below lists four slots the kit opens: workerFlows, uses, flows and sessionFields. Two notes say the folder is read once at start-up, and that another kit adds a kind of worker by filling workerFlows."} />
 
 ## What you get
 
@@ -48,7 +48,7 @@ export default createFlowState({
 });
 ```
 
-The model needs a key in the server's environment. A gateway key alone is enough: with `AI_GATEWAY_API_KEY` or `OPENROUTER_API_KEY` set, there is no gateway package to install. A bundled Next.js server build also passes a gateway instance under `gateways` ([Models reference](../../reference/models.md#providers-keys-and-gateways)).
+Set `AI_GATEWAY_API_KEY` or `OPENROUTER_API_KEY`: a gateway key alone is enough, with no gateway package to install. In a bundled Next.js server build, pass a gateway instance under `gateways` too ([Models reference](../../reference/models.md#providers-keys-and-gateways)).
 
 The kit reads `workforce/` beside the app, once, when the app starts. A file the layout doesn't name stops the app, and the error names it. [The workforce folder](./the-workforce-folder.md) has the layout.
 
@@ -60,7 +60,7 @@ A worker file that names no flow runs on `agent`, on the model its `model:` line
 
 <Figure svg={AWorkersTurn} caption="What goes into one turn of a worker" description={"On the left, four boxes with arrows into one dashed box on the right. The boxes are the brief, the tools, memory and the conversation. Memory and the conversation are hatched because they outlive the request. The dashed box is one turn of support.billing, which is one model call of at most 50 steps by default. Two notes say memory is off until the app adds it, and that the model sees the last 50 turns of this conversation and none from another."} />
 
-**Tools.** A worker has no tools of its own unless its file grants them, and a `tools:` line is the whole of what the file grants. The framework's control tools stay whatever the line says: `sendMessage` on every turn, the standing-rule tools on a turn the user started, and the task tools while a delegate takes tasks. A worker's own tool is a block in its `blocks/` folder, named in `tools:`.
+**Tools.** A `tools:` line lists every tool of the worker's own. The framework adds a few regardless: `sendMessage` always, the standing-rule tools on a turn the user started, and the task tools when the worker has a delegate that takes tasks. A worker's own tool is a block in its `blocks/` folder, named in `tools:`.
 
 ```md title="workforce/teams/support/workers/billing/WORKER.md"
 ---
@@ -74,14 +74,20 @@ You answer billing questions for the support team. Look the order up before you 
 ```ts title="workforce/teams/support/workers/billing/blocks/look-up-order.ts"
 import { handler } from "@flow-state-dev/core";
 import { z } from "zod";
+import { findOrder } from "../../../../../../src/lib/orders";
 
 export default handler({
   name: "look-up-order",
   inputSchema: z.object({ orderId: z.string() }),
   outputSchema: z.object({ status: z.string() }),
-  execute: async ({ orderId }) => ({ status: `Order ${orderId} shipped` }),
+  execute: async ({ orderId }, ctx) => {
+    const order = await findOrder(orderId, ctx.session.identity);
+    return { status: order?.status ?? "not found" };
+  },
 });
 ```
+
+`findOrder` is the app's own lookup, which returns nothing for an order the caller may not see.
 
 Run `fsdev gen`, which writes `workforce/workforce.gen.ts`, a list of every block in the folder. Pass it to the kit as `generated`:
 
@@ -160,7 +166,7 @@ export async function tuneBilling(workforce: WorkforceClient) {
 }
 ```
 
-`instructions(id)` answers `{ instructions, additionalInstructions, fixed }`, and `fixed` is `true` for a standard worker. To change what one may call, fork it: a forked or hired worker keeps instructions the user can replace. `reset(id)` deletes the copy.
+`instructions(id)` answers `{ instructions, additionalInstructions, fixed }`, and `fixed` is `true` for a standard worker. A fork is the user's own worker under a new id, so its instructions, capabilities and tools are all theirs to change. `reset(id)` deletes the copy.
 
 | Stored part | Whose | Who sees it |
 | --- | --- | --- |
@@ -188,7 +194,7 @@ When the user asks for help no worker covers yet, hire a worker for it. Fire one
 
 Naming `hire` or `fire` in a `tools:` line grants them too. Both run only on a turn the user's own message started, and the user approves each one before anything is written. A server without [durable execution](../../reference/durable-execution.md) can't ask, so it refuses both.
 
-The kit's `hire.models` lists the models a hire or an edit may name in `settings.model`, from the client or a conversation. A value shaped like an API key is refused on both. The [Workforce reference](../../reference/workforce.md#hiring-from-a-conversation) has the refusals.
+The kit's `hire.models` lists the models a hire or an edit may name in `settings.model`. A hire or an edit that carries anything shaped like an API key is refused. The [Workforce reference](../../reference/workforce.md#hiring-from-a-conversation) has the refusals.
 
 ### Values your app keeps on a conversation
 
@@ -204,6 +210,7 @@ export default createFlowState({
   fill: {
     [workforce.slots.sessionFields]: {
       account: { schema: z.string().min(1), written: "open" },
+      language: { schema: z.enum(["en", "de"]), written: "turn" },
     },
   },
 });
@@ -217,22 +224,22 @@ export async function openBillingChat(workforce: WorkforceClient, account: strin
   return session.id;
 }
 
-export function sendToCodex(workforce: WorkforceClient, sessionId: string, text: string) {
-  return workforce.send(sessionId, text, { fields: { codeWith: { harness: "codex", model: "gpt-6-luna" } } });
+export function sendInGerman(workforce: WorkforceClient, sessionId: string, text: string) {
+  return workforce.send(sessionId, text, { fields: { language: "de" } });
 }
 ```
 
 `openBillingChat` opens a conversation with `account` set. `written` says when a value is written:
 
-- **`"open"`**: once, when the conversation opens. Every hand-over carries it down.
-- **`"turn"`**: the user chooses again each turn, through `send`'s `fields` or `setSessionFields`. A hand-over never carries it.
-- **`"server"`**: only your app's code writes it, with `ctx.session.patchState`. Tasks filed below carry it.
+- **`"open"`**: once, when the conversation opens. A task the conversation files for a delegate carries the value.
+- **`"turn"`**: the user chooses again each turn, as `sendInGerman` does, or with `setSessionFields`. A task the conversation files never carries it.
+- **`"server"`**: only your app's code writes it, with `ctx.session.patchState`. A task the conversation files carries the value.
 
-`sendToCodex` sends a turn field the harness kit declares, `codeWith`: the coding agent this conversation's coding work runs on. The browser reads every field, so never put a secret in one. Refusals are in the [Workforce reference](../../reference/workforce.md#session-fields).
+The [harnesses](../harnesses/index.md) kit declares a turn field of its own, `codeWith`: the coding agent a conversation's coding work runs on. The browser reads every field, so never put a secret in one. Refusals are in the [Workforce reference](../../reference/workforce.md#session-fields).
 
 ### What a worker can find
 
-A list of nearby workers and skills in a worker's instructions is paid for on every step. `discover` is a tool that returns it only when the worker asks, for one `domain` (`workers`, `skills` or `resources`) or all three. What a model may not read is absent.
+`discover` is a tool a worker calls to list the workers, skills and resources around it, for one `domain` or all three. It keeps that list out of the instructions, where it would cost tokens on every step. It returns only what the worker is allowed to read.
 
 The kit does not switch `discover` on: add `createWorkforceCapability` to `agent.uses`. The [Workforce reference](../../reference/workforce.md#discovery) has its options.
 

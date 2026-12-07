@@ -15,9 +15,9 @@ A routine is that standing instruction. It belongs to one user, acts through one
 - **Four verbs over both kinds:** `listRoutines`, `saveRoutine`, `pauseRoutine` and `deleteRoutine`, as actions on the roster flow and as a worker's tools.
 - **Screens** that decide which events get through: built-in ones, your own code, and a sentence a model judges.
 - **Topics your own sessions publish on**, followed the same way as a pull request.
-- **A coordinator that hears what nobody else heard.**
+- **A coordinator that hears what nobody else heard** on a pull request, issue or repository it follows.
 - **Polling**, for an app with no public URL for a webhook.
-- **A `routines` view** that lists the user's routines with no session, and when each followed pull request was last checked.
+- **A `routines` view** that lists the user's routines with no session.
 
 ## Install it
 
@@ -43,7 +43,7 @@ export default createFlowState({
 });
 ```
 
-`githubTokenFor` returns the signed-in user's own GitHub token from your app's store, and `routineIndex` is a SQLite or Postgres [schedule index](../../reference/schedules.md#the-schedule-index), which the tick that fires schedules reads. Each lives in `src/lib/`. Without an index, clock routines fire only when an outside cron calls the dispatch endpoint. Once the app serves, every user's enabled clock routines and poll schedules are put back into their index, so a deleted or reset index file leaves no routine that never fires. `github` serves GitHub's webhook; [Hear GitHub reviews in a coding run](../../build/webhooks/github-reviews.md) sets it up.
+`githubTokenFor` returns the signed-in user's own GitHub token from your app's store, and `routineIndex` is a SQLite or Postgres [schedule index](../../reference/schedules.md#the-schedule-index), which the tick that fires schedules reads. Each lives in `src/lib/`. Without an index, clock routines fire only when an outside cron calls the dispatch endpoint. If the index file is deleted or reset, the app rebuilds it at start from every user's enabled routines and polls. `github` serves GitHub's webhook; [Hear GitHub reviews in a coding run](../../build/webhooks/github-reviews.md) sets it up.
 
 ## Use it
 
@@ -63,7 +63,7 @@ When the user asks for something on a schedule, save a clock routine. When you o
 a pull request, follow it with an event routine so reviews reach you.
 ```
 
-A worker reaches only the routines that act through it: the clock routines that file on its board and the event routines it hears. Any other id is refused `not_yours`. The user reaches all theirs.
+A worker reaches only the routines that act through it: the clock routines that file on its board and the event routines it hears. Any other id is refused with `not_yours`. The user reaches all of theirs.
 
 ### A routine on a clock
 
@@ -220,11 +220,11 @@ export default createFlowState({
 });
 ```
 
-The app polls once per user and pull request or repository, on that user's token, at most every five minutes, and events go through the same screens and delivery as a webhook's. An event routine can poll less often with `everyMinutes`: 5, 10, 15, 20, 30 or 60. `poll.index` must be a different index from `routines.index`, or the app fails at start. Polls run on the schedule tick, which `fsdev run` doesn't run; [What calls the tick?](../../reference/schedules.md#what-calls-the-tick) lists the hosts that do. A poll that fails logs its reason once, and once more when it works again.
+The app polls once per user and pull request or repository, on that user's token, at most every five minutes, and events go through the same screens and delivery as a webhook's. An event routine can poll less often with `everyMinutes`: 5, 10, 15, 20, 30 or 60. `poll.index` must be a different index from `routines.index`, or the app fails at start. Polls run on the schedule tick, which `fsdev run` doesn't run; [What calls the tick?](../../reference/schedules.md#what-calls-the-tick) lists the hosts that do. A failing poll logs its reason once, then logs once when it recovers.
 
 ### When a pull request was last checked
 
-A user waiting on a pull request wants to know something is watching it. On the `routines` view, an event routine carries `follow`: the `taskId` it follows for, and its `poll` (`everyMinutes`, `checkedAt`, `since`). `PullRequestCheckLine` draws a task's follows as one line:
+A coding run's follow of the pull request it opened ([Hear GitHub reviews](../../build/webhooks/github-reviews.md)) is an event routine. On the `routines` view it carries `follow`: the `taskId` it follows for, and its `poll`, with `everyMinutes` and `checkedAt`. `PullRequestCheckLine` draws a task's follows as one line:
 
 ```tsx title="src/app/tasks/pull-request-check.tsx"
 "use client";
@@ -238,7 +238,7 @@ export function PullRequestCheck({ taskId }: { taskId: string }) {
 }
 ```
 
-The line reads *Checked 3 min ago · every 5 min*, gains *late* when two intervals pass with no answer, and reads *Not checked on a schedule* where the app doesn't poll. A webhook delivery is not a check, so a follow with no poll shows no time. For your own markup, `pullRequestCheck` returns the same `{ status, text }`.
+The line reads *Checked 3 min ago · every 5 min*, gains *late* when two intervals pass with no answer, and reads *Not checked on a schedule* where the app doesn't poll. A webhook delivery is not a check, so a follow with no poll shows no time. `pullRequestCheck` returns the same `{ status, text }`.
 
 ### List, pause and delete
 

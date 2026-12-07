@@ -98,7 +98,7 @@ The kit adds three capabilities of its own to the agent and coordinator flows: c
 
 The kit registers one copy of each worker flow under the flow's name, then `workforce-roster`, then the GitHub and internal-event service flows when configured, then whatever the `flows` slot builds.
 
-Once the app serves, the kit puts every user's enabled clock routines and poll schedules back into the schedule indexes, so an index lost while the app was down is whole again. A process that only resolves the runtime, such as `fsdev run`, does not do it.
+Once the app serves, the kit puts every user's enabled clock routines and poll schedules back into the schedule indexes, so an index lost while the app was down is whole again. A process that serves nothing, such as a one-off `fsdev run`, does not do it.
 
 ### Refusals at start
 
@@ -116,7 +116,7 @@ Once the app serves, the kit puts every user's enabled clock routines and poll s
 
 ## Session fields
 
-A session field is an app value on every worker session, declared by filling the kit's `sessionFields` slot. Each entry is `{ schema, written }`: a zod schema, and who writes the value and when. No session create can set one. The session's browser reads every field, so never put a secret in one. `SessionField`, `SessionFields` and `SessionFieldWritten` are exported types.
+A session field is an app value on every worker session, declared by filling the kit's `sessionFields` slot. Each entry is `{ schema, written }`: a zod schema, and who writes the value and when. A value sent when a session is created is refused. The session's browser reads every field, so never put a secret in one. `SessionField`, `SessionFields` and `SessionFieldWritten` are exported types.
 
 ```ts title="fsdev.config.ts"
 import { createFlowState } from "@flow-state-dev/engine";
@@ -137,7 +137,7 @@ export default createFlowState({
 
 Another kit can fill the slot too. `workforce({ sessionFields })` is refused as an unknown key.
 
-| `written` | Who writes it, and when | How often | At a hand-over |
+| `written` | Who writes it, and when | How often | On tasks and delegates filed from the session |
 | --- | --- | --- | --- |
 | `"open"` | The server, when the user's conversation opens: `startSession(worker, { fields })` or `setSessionFields` | Once. A second write is refused | Carried: a task's session and a delegate's start with the filer's value, however many hops down |
 | `"turn"` | The server, when a user's turn starts, from the `fields` sent beside the message. `setSessionFields` writes it too, after any turn in flight has ended | Each turn that sends it. A turn with no `fields` keeps the last value | Never carried |
@@ -148,7 +148,7 @@ The `respond` action of the `agent` and `coordinator` flows takes an optional `f
 | Client call | What it does |
 | --- | --- |
 | `workforce.send(sessionId, message, { fields })` | Sends the turn's fields with the line. It rejects before sending when the session's door takes no fields, read from the inventory's `doorTakesFields`, or when the inventory can't be read |
-| `workforce.setSessionFields(sessionId, fields)` | Writes fields with no line sent. Resolves to what the server stored, as each schema parsed it. A turn field that a later-sent turn already wrote is left out |
+| `workforce.setSessionFields(sessionId, fields)` | Writes fields with no line sent. Resolves to what the server stored, as each schema parsed it. If a turn sent after this call has already written a turn field, that field is left out of the result |
 | `workforce.startSession(worker, { fields })` | Opens a new conversation and writes its fields before it resolves |
 
 `workforce` here is the client from `createWorkforceClient`. A send whose `fields` are refused is refused whole: neither the fields nor the message is stored. A refused `setSessionFields` stores nothing. Each message starts `Refused: `.
@@ -197,11 +197,9 @@ Over the raw action API, `send` returns when the write starts, not when it ends.
 | Approval | Each call waits for the user's approval, and a rejection writes nothing |
 | Without durable execution | Both are refused: `This server can't ask the user to approve, and a worker is <hired\|fired> only on their yes. Nothing was written.` |
 
-### `hireWorkforce(installation, options)`
+### What the kit refuses when it hires
 
-The kit calls it at start. It is not exported from `@flow-state-dev/workforce`, so an app does not call it. It reads no files and registers nothing itself. `options` takes `taskChainLimit`, `messages`, `routines` and `hire`. It returns one flow copy per worker flow, sorted by flow name, then the roster flow last.
-
-It throws, and registers nothing, when:
+`hireWorkforce` is the kit's hire step, run at start. An app does not call it, and its name starts these messages. The app does not start, and nothing is registered, when:
 
 - a worker flow misses the worker contract. One error names every problem with every flow: `hireWorkforce refused <n> worker flow(s) ("a", "b"); nothing was hired:`, then one `- ` line per problem;
 - a worker flow does not declare `session: installation.session()`;
@@ -244,7 +242,7 @@ Roles are checked both ways. A role is refused when an entry is missing, was not
 
 ### What a flow's tasks take
 
-A flow declares the input its tasks take on its `work` entry: `workerTaskEntry({ name, turn, inputSchema: taskInputSchema(schema, options) })`. `block` takes the place of `turn` for an entry that runs a block. A flow that declares nothing takes any object.
+A flow declares the input its tasks take on its `work` entry: `workerTaskEntry({ name, turn, inputSchema: taskInputSchema(schema, options) })`. `turn` is the flow's block for one message, `{ message }` in and the answer out, and the answer is the task's result. Pass `block` in its place for work that is not one message and one answer, such as a coding run: that block is handed the task itself. A flow that declares nothing takes any object.
 
 ```ts title="src/flows/refund-desk/work.ts"
 import { taskInputSchema, workerTaskEntry } from "@flow-state-dev/workforce";
@@ -399,7 +397,7 @@ For a standard worker, every one of these is a start-up failure. `hireWorkforce`
 | A row that cannot be read | `Worker "<id>" can't be used: <problem>.` |
 | A session on the wrong flow | `Worker "<id>" runs on flow "<flow>", not "<kind>". Create its session on "<flow>".` |
 | A user's own worker on a flow kept for standard workers | `Worker "<id>" <standardOnly reason>.` |
-| A create naming `taskId`, `taskTitle`, `filingFlow`, `filingWorkerId`, `taskChain`, `taskFlow`, `filingWorkstreamId` or `filingProjectId` outside a hand-over | `"<key>" is set only when a session's board hands a task over; a caller cannot set it.` (400) |
+| A create naming `taskId`, `taskTitle`, `filingFlow`, `filingWorkerId`, `taskChain`, `taskFlow`, `filingWorkstreamId` or `filingProjectId`, except when a board files a task | `"<key>" is set only when a session's board hands a task over; a caller cannot set it.` (400) |
 | A create naming an app session field | `"<key>" is written only by the server, when the session opens or a task is handed over; a caller cannot set it.` (400) |
 | A create naming `filingSessionId` | `"filingSessionId" is set only when a conversation opens the session; a caller cannot set it.` (400) |
 | A create naming `workerName` | `"workerName" is written from the worker when the session is created; no create can set it.` (400) |
@@ -619,7 +617,7 @@ It returns `{ project, visibility, created }`. `created` is `false` when the sam
 
 `setBrief({ project?, brief })` is for `members` only. `brief: null` clears it. With no `project`, it is the project the conversation is linked to. It returns `{ project }`.
 
-`setScreenshots({ project?, screenshots })` replaces the whole list, and `[]` names none. It returns `{ project }`. Nothing runs the commands until a host hands `projectScreenshots()` to a coder's `commandCheck`, as `projectChecks()` hands it the checks.
+`setScreenshots({ project?, screenshots })` replaces the whole list, and `[]` names none. It returns `{ project }`. The harness kit runs them for you with `project: true` and `screenshots: {}`, as [its options](./kits.md) list. An app that wires its own `commandCheck` passes it `projectScreenshots()`, as it passes `projectChecks()` for the checks.
 
 **Which project a task runs in.** A task carries the project of the conversation that filed it. A root task filed from a conversation with no project carries the one its `input.project` names. A follow-up runs in its root's project, whatever it names.
 
@@ -717,7 +715,7 @@ The inventory is one organization-scoped collection, `inventory/workers/<id>`, w
 
 A browser reads all ten fields, by scope or through a session by the pattern `inventory/workers/*`. The page size defaults to 50, and `limit` runs from 1 to 200. A bad ref is a 404 `ClientHttpError`. Another organization's rows are never returned.
 
-`openInventory(workers, { run, workerWriter: { flowKind, sessionId? }, userId, orgId })` writes the rows and returns `{ workers, problems }`. `workers` is how many were written. Failures go in `problems` rather than throwing. It throws, naming what to pass, when `orgId` is absent (`DEFAULT_ORG_ID` from `@flow-state-dev/core` is the explicit value for no authentication), or when workers are given and `workerWriter` is not. Running it again writes the same rows, one per worker id. Each write runs in a session of its own per writer flow, organization and user, at the id `fsd-internal.inventory-binder-<digest>`. A `workerWriter.sessionId` you pass is used as given. Session ids under `fsd-internal.` are reserved to the server, so no caller can create or name one. The writer action is `registerWorkersInInventory`, in `internal.actions` and never `actions`. The `run` callback must reject on a failed run and must forward `source`. The rows are the workers the files declare, from `inventoryWorkers(installation)`. A user's own workers are not listed.
+`openInventory(workers, { run, workerWriter: { flowKind, sessionId? }, userId, orgId })` writes the rows and returns `{ workers, problems }`. `workers` is how many were written. Failures go in `problems` rather than throwing. It throws, naming what to pass, when `orgId` is absent (`DEFAULT_ORG_ID` from `@flow-state-dev/core` is the explicit value for no authentication), or when workers are given and `workerWriter` is not. Running it again writes the same rows, one per worker id. Each write runs in a session the server keeps for it, one per writer flow, organization and user. A `workerWriter.sessionId` you pass is used as given. Session ids that start `fsd-internal.` are reserved to the server, so no caller can create or name one. The `run` callback must reject on a failed run and must forward `source`. The rows are the workers the files declare, from `inventoryWorkers(installation)`. A user's own workers are not listed.
 
 ### What Shift Manager reads
 
@@ -934,7 +932,7 @@ It returns the routines' GitHub provider for that one user, plus `reviewReplies`
 | `apiUrl` | GitHub's REST API root. Default GitHub's own |
 | `reviewers` | The trusted reviewers, from `githubTrustedReviewers(...)` |
 | `interestModel` | The model a routine's `interest` screen is judged on. Absent, a routine listing `interest` is refused |
-| `agentToken` | A token of the account the host's coding agents act as. A subscription's self is then that account, so the operator's own comments are heard, and replies post with this token. Every read uses `token` |
+| `agentToken` | A token of the account the host's coding agents act as. Events that account wrote are then treated as the agent's own, so comments the operator writes are delivered. Replies post with this token. Every read uses `token` |
 
 `reviewReplies` posts a coding run's replies to review comments. Hand it to the harness kit as `harnesses({ replies })`, or to `harnessManager({ replies })`. A reply posts only when all of these hold:
 
@@ -947,7 +945,7 @@ An inline review comment gets a reply under it. A conversation comment or a revi
 
 ### Events a pull-request follow hears
 
-`githubTrustedReviewers(...).follow` builds the follow a coding run's pull request is followed through.
+Pass `githubTrustedReviewers(...).follow(github)` as the harness kit's `onPullRequestRecorded`, where `github` is what `operatorGitHub` returned. Each pull request a coding run opens is then followed.
 
 | Event | Delivered |
 | --- | --- |
@@ -955,7 +953,7 @@ An inline review comment gets a reply under it. A conversation comment or a revi
 | A check that passed, was skipped, was neutral or was cancelled | No |
 | The pull request merged or closed | The event carries `outcome`, `merged` or `closed` (`SubscriptionEvent.outcome`) |
 
-`messageReceivedEntry({ onClosed: { resources?, run(ctx, closes) } })` lets a flow act on a close that no wait or stop of its task took. `closes` is `{ event, key, outcome? }`. A throw from `run` is logged, and the message lands as it would have.
+`messageReceivedEntry({ onClosed: { resources?, run(ctx, closes) } })` runs when a pull request merges or closes and no task was waiting on it. `closes` is `{ event, key, outcome? }`. A throw from `run` is logged, and the message lands as it would have.
 
 `normalizeGitHubEvent(input, { agentHandles? })` turns one webhook payload or polled object into zero or more events. `agentHandles` lists the app's agent logins: an event that mentions one, assigns one or asks one for review is marked as addressed to it.
 

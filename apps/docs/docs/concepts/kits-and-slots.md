@@ -104,15 +104,13 @@ export const harnesses = defineKit({
 
 `slots` opens `harnesses`' own slot, and `slot.keyed` makes it keyed: each harness carries an `id`, and the `id` becomes its key. Claude Code's is `claude-code`, and a worker picks a harness by that key. Two entries with the same key stop the app, naming both. `coderFlow` receives every harness in the slot, by key. ([List slots](../reference/kits.md#keyed-and-list-slots) append every entry instead.)
 
-`install` returns the flows the kit serves itself. This one returns none: what it brings goes into `workforce`'s slots. The real kit fills two more of them, with a readiness check and a `harnesses` flow, and [Harness runs](../reference/harness-runs.md#what-the-kit-adds) lists both.
+`install` returns the flows the kit serves itself. This one returns none: what it brings goes into `workforce`'s slots. The real kit fills three more of them: `uses`, with a readiness check, `sessionFields`, with a user's pick of coding agent, and `flows`, with a `harnesses` flow of its own. [Harness runs](../reference/harness-runs.md#what-the-kit-adds) lists them.
 
 ## Work once the app is serving
 
-`install` can return a second thing beside `flows`: `onStarted(host)`, a function the app runs once per process when it begins serving. Serving means its HTTP router is built, or a job-queue worker starts processing. A process that only resolves the runtime, such as `fsdev run`, never runs it.
+`install` can return a second thing beside `flows`: `onStarted(host)`, a function the app runs once per process when it begins serving. Serving means its HTTP router is built, or a job-queue worker starts processing. A process that serves nothing, such as a one-off `fsdev run`, never runs it.
 
-`workforce` uses it to repair its schedules. Each user's routines are stored with that user, and the index that fires them on time is kept beside them. At start the kit walks every user and puts their enabled clock routines and poll schedules back into the index, so one lost while the app was down fires again.
-
-The `host` gives a kit that walk: `host.userCells()` lists every user's storage cell, one per user per organization, and `host.readUserResources(cell, prefix)` reads one cell's stored resources whose key starts with `prefix`. Start-up does not wait for `onStarted`. If it throws, the error is logged with the kit's name and the next start runs it again.
+`workforce` uses it so every user's routines, the tasks a worker starts on a clock or an event, fire again after a restart. Start-up does not wait for `onStarted`. The [Kits reference](../reference/kits.md) has what `host` offers.
 
 ## Filling a slot from your app
 

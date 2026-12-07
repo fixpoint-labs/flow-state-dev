@@ -334,7 +334,7 @@ The images are kept in the files of the user the run belongs to, and the review'
 
 ### What the brief tells the run
 
-Every run's prompt carries, in this order of concern:
+Every run's prompt carries:
 
 - the task's title, goal and context;
 - what the task's dependencies produced and what earlier tasks on the board found, each cut at 4,000 characters of JSON;

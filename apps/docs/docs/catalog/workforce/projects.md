@@ -192,13 +192,13 @@ Where a task was filed decides its project:
 
 - From a workstream's session, or a task below one: that workstream's project.
 - From a project coordinator's conversation: that project.
-- From a conversation with no project: the one its `input.project` names, as `{ visibility: "shared", id: "apollo" }`. Naming a project grants nothing, so the user must be one of its members.
+- From a conversation with no project: the one its `input.project` names, as `{ visibility: "shared", id: "apollo" }`. The user must be one of that project's members, or the run is refused `not-a-member`.
 
-A follow-up works in the project of the first task in its chain. [Delegating work](./delegating-work.md#what-a-delegate-takes) covers the rest of what a `work` entry declares.
+A task filed as a follow-up to an earlier one works in the same project as the first task in that chain. [Delegating work](./delegating-work.md#what-a-delegate-takes) covers the rest of what a `work` entry declares.
 
 ### Screenshots of what a run changed
 
-A project can name the commands that photograph its screens, each with the paths whose change runs it. Set them with `screenshots` on `createProject`, or later:
+A project can list screenshot commands. Each has `paths`, and runs when a coding run changes a file under one of them. Set them with `screenshots` on `createProject`, or later:
 
 ```ts title="src/lib/set-screenshots.ts"
 import { createClient } from "@flow-state-dev/client";
@@ -216,9 +216,9 @@ export async function setScreenshots(userId: string, sessionId: string) {
 }
 ```
 
-`setScreenshots` replaces the whole list. Nothing runs the commands until the host asks for them: `projectScreenshots()` hands a run's project's commands to the coder's check, which the harness kit does for you with `harnesses({ workspace, project: true, screenshots: {} })`. A coding run that changed a file under `web/src/` and passed its checks then shows each screen before and after in its review. [Harness runs](../../reference/harness-runs.md) covers the review.
+`setScreenshots` replaces the whole list. The commands run only when the harness kit is told to: `harnesses({ workspace, project: true, screenshots: {} })`. An app that wires its own check passes it `projectScreenshots()`, as the [workforce reference](../../reference/workforce.md#projects-and-workstreams) shows. A coding run that changed a file under `web/src/` and passed its checks then shows each screen before and after in its review. [Harness runs](../../reference/harness-runs.md) covers the review.
 
-### One user working in the live checkout
+### Letting one user's runs edit a checkout in place
 
 `projectWorkspace()` is the source that gives a coding run its project's files. It can point a shared project at a checkout on the server's machine, and let one user's runs work in that checkout itself:
 
@@ -245,7 +245,7 @@ export const workspace = localWorkspaceHost({
 });
 ```
 
-Alice's runs on `apollo` edit `/work/acme-shop` directly, so an app served from it reloads as they work. Every other user's runs get a worktree of it. Leave `live` out and every run gets a worktree. The [workforce reference](../../reference/workforce.md#projects-and-workstreams) has the entry's fields.
+Alice's runs on `apollo` edit `/work/acme-shop` directly, so an app served from it reloads as they work. Every other user's runs get a worktree of it. `projects` names each shared project by its organization and id, since only shared projects can use a checkout. Leave `live` out and every run gets a worktree. The [workforce reference](../../reference/workforce.md#projects-and-workstreams) has the entry's fields.
 
 ## Slots it opens
 

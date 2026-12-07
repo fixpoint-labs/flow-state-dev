@@ -19,7 +19,7 @@ repository.
 This page builds on a server with workforce and the harness kit
 ([Coding harnesses](../../catalog/harnesses/index.md)).
 
-## 1. Build the list and GitHub
+## 1. Set up the reviewer list and the GitHub connection
 
 ```ts title="fsdev.config.ts"
 import { claudeCodeHarness } from "@flow-state-dev/claude-code";
@@ -48,7 +48,7 @@ const reviewers = githubTrustedReviewers({
   holders: ["engineering.lead"],
 });
 
-// GitHub, read with the operator's token, with the list's screen declared.
+// GitHub, read with the operator's token. Comments are filtered through the list.
 const github = operatorGitHub({ operator, token: operatorGitHubToken(), reviewers });
 
 export default createFlowState({
@@ -97,7 +97,7 @@ the token came from, and `checkGitHubToken(token)` asks GitHub whose it is.
 sessions that follow that pull request, once. `reviewers.follow(github)` is the follower the
 harness kit gives each run: once a run opens a pull request, its session hears what happens on it. A merge or close always
 reaches the session, whoever made it, and ends the follow, so a task waiting on its pull request
-wakes. A pull request that merges or closes after its task ended reads as merged or closed too.
+wakes.
 
 `resolvePrincipal` names the organization a delivery belongs to, after the signature check has
 passed. Use the organization your users sign in to. `signedInUser`, in `src/lib/auth.ts`, is your
@@ -118,9 +118,8 @@ capabilities:
 Plan the work with the user. Change the trusted reviewers only when they say so.
 ```
 
-Tell the lead *"Also trust greptile-apps[bot] as a reviewer."* The change lands only when the
-operator typed the message and it names each account, and then you approve the exact change in
-Inbox. Once saved, the list wins over `GITHUB_REVIEWERS`, an empty list included.
+Tell the lead *"Also trust greptile-apps[bot] as a reviewer."* The list changes only when the operator typed the message, the message names each account, and
+the operator then approves the change in the app's Inbox screen. Once saved, the list wins over `GITHUB_REVIEWERS`, an empty list included.
 
 ## 3. Register the webhook on GitHub
 
@@ -140,8 +139,8 @@ link. One that passed, was skipped, came back neutral or was cancelled doesn't r
 
 `replies: github.reviewReplies` in step 1 lets a run answer what it hears. The run never posts on
 GitHub itself: it writes one `.md` file per reply in a reply folder its brief names, the comment's
-link on the first line and the reply below. The folder sits under `.fsdev/` in the checkout, which
-the repository must ignore. When the turn ends, a draft is posted only when:
+link on the first line and the reply below. Add `.fsdev/` to the repository's
+`.gitignore`: the reply folder sits under it. When the turn ends, a draft is posted only when:
 
 - the session is the operator's;
 - its link names the task's own pull request, or one the operator linked in a message they typed;
@@ -152,12 +151,13 @@ An inline review comment gets a reply under it. A conversation comment or a revi
 a comment on the pull request that links it. The session says what was posted, and why a draft
 wasn't.
 
-A draft that is a link, resolves outside the checkout, or is over 32 KB is refused unread. A turn
-that only answers on a merged or closed pull request posts none.
+A draft file that is a symlink, points outside the checkout, or is over 32 KB is skipped. Nothing
+is posted to a pull request that has merged or closed.
 
-Coding agents with a GitHub account of their own take `operatorGitHub({ agentToken })`. Replies
-then post from that account, the agents' own comments are dropped, and the operator's are heard.
-The checks before a post keep using the operator's token.
+Replies post as the operator, and comments from the operator's account are not delivered to the
+run. Where the coding agents have a GitHub account of their own, pass its token as
+`operatorGitHub({ agentToken })`: replies post from that account, its comments are the ones
+dropped, and the operator's are heard. The checks above use the operator's token either way.
 
 ## 5. Check it worked
 

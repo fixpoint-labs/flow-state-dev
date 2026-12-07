@@ -77,17 +77,17 @@ Fix what the task describes. Keep the change small.
 
 Each task gets its own git branch and its own directory, and a retry picks up the work already in it. Two users working the same issue get separate checkouts. Setting up a run never touches your working tree or index. They do share the repository's refs: a run can create or move branches and tags in the repository it was cut from.
 
-The checkout is where the agent is pointed, not a jail. How far a run reaches is its access level: `read-only`, `contained` to its working folder, or `full`. The app above sets none, so Claude Code can run shell commands as the server's user, and a task, or a file the agent reads, can reach the rest of the machine. Set a level on the workspace, or narrow one agent with `claudeCodeHarness({ access: "contained" })`. Each agent enforces a level with its vendor's own limit, and one that can't hold a level gets no run under it: Cursor has no `contained`. A contained run can't write outside its folder, but `contained` is not a secrets boundary. [Harness runs](../reference/harness-runs.md#access) has what each level allows for each agent.
+The checkout is where the agent is pointed, not a jail. How far a run reaches is its access level: `read-only`, `contained` to its working folder, or `full`. The app above sets none, so Claude Code runs shell commands as the server's user and can reach the rest of the machine, whether a task tells it to or a file it reads does. Set a level on the workspace, or on one agent with `claudeCodeHarness({ access: "contained" })`. [Harness runs](../reference/harness-runs.md#access) has what each level allows for each agent.
 
 ## A verdict before it counts
 
-The agent finishing and the task being done are separate facts. A task completes when the run ended normally and, if it changed files, your `checks` pass in the checkout. A run that opened a pull request then waits for it: the task completes when the pull request merges. A run that spends its turns or budget stops cleanly and is not done.
+The agent finishing and the task being done are separate facts. A task completes when the run ended normally and, if it changed files, your `checks` pass in the checkout. A run that opened a pull request then waits for it: the task completes when the pull request merges, and is cancelled if it closes unmerged. A run that spends its turns or budget stops cleanly and is not done.
 
 Anything short of done fails the attempt, and the next attempt is told why. A green check is evidence, not proof: the checkout's scripts are ones the agent could edit. Set `review: true` on the kit to have a user read the commits before the task completes. The order of the conditions and the run's statuses are in [Harness runs](../reference/harness-runs.md).
 
 ## Asking you a question
 
-A task can stop and wait on you. While it waits it holds no lease and no checkout, and starts no other run. The question shows in your Inbox, the list of things waiting on a user. A review you turned on waits there. By default the agent does not ask you questions itself. [Harness runs](../reference/harness-runs.md) shows how to let it.
+A review, or a run you let ask, stops the task and waits on you. While it waits nothing runs, and its checkout stays on disk. The question shows in your Inbox, the list of things waiting on a user. A review you turned on waits there. By default the agent does not ask you questions itself. [Harness runs](../reference/harness-runs.md) shows how to let it.
 
 You answer a question in the Inbox, or by typing a line in the run's session. The answer resumes the same coding session in the same checkout, and does not use up a retry. A review is answered in the Inbox: accepting it completes the task, and asking for changes sends your words to the same session for one more run.
 
@@ -108,7 +108,7 @@ export const codingAgents = [claudeCodeHarness(), codexHarness({ model: "gpt-6-l
 
 Pass it as `fill: { [harnesses.slots.harnesses]: codingAgents }`. In this app, moving `engineering.coder` to Codex changes its `harness:` line to `codex`. The flow does not change, and what differs between agents lives inside each value.
 
-The worker's line is a fallback. The server decides which agent a task runs on when the task is filed, and whoever files it can't. A task filed from inside a coding run stays on that run's agent. Otherwise it takes the agent a user picked for the conversation, called *Code with*, then the kit's `defaultHarness`. The worker's `harness:` line applies when none of those names one. To hold a worker to one agent whatever was picked, give its file `lock: { harness: codex }`, and a task that would run elsewhere is refused by name.
+The worker's line is a fallback. The server decides which agent a task runs on when the task is filed, and whoever files it can't choose. A task filed from inside a coding run stays on that run's agent. Otherwise it takes the agent a user picked for the conversation, called *Code with*, then the kit's `defaultHarness`. The worker's `harness:` line applies when none of those names one. To hold a worker to one agent whatever was picked, give its file `lock: { harness: codex }`, and a task that would run elsewhere is refused, naming the worker.
 
 Whatever a task starts on, it keeps. Its first run freezes the agent, the model and the mode, which says what work the task is. A retry, or a line you type to the run later, reaches the same ones.
 

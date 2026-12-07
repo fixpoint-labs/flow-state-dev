@@ -16,13 +16,13 @@ So the kit gives each task a checkout of its own, a git branch in a directory ma
 
 Harnesses is a kit, a feature an app installs with one config line. It needs Workforce, the kit that runs workers, each a named agent defined by a Markdown file. [Coding harnesses](../../concepts/coding-harnesses.md) explains the model. This page is what the kit adds.
 
-<Figure svg={WhatThisInstalls} caption="What the harnesses kit installs" description={"Three columns. On the left, your app: a coding worker file with flow coder and harness codex, and fsdev.config.ts calling workforce, harnesses with a workspace, and fill with codexHarness. Arrows lead from the worker file to the coder flow, which runs each coding task in its own checkout, and from the config to the harnesses flow, which says which agents can run here. An arrow leads from the harnesses flow to its readiness view, with a row per agent filled. Along the bottom, the kit opens one slot for agents, harnesses, which is highlighted, and fills slots in Workforce: workerFlows, which adds the coder flow, and uses, which adds agent readiness to context. Two notes say the kit requires Workforce, and that every agent is a value the app fills in."} />
+<Figure svg={WhatThisInstalls} caption="What the harnesses kit installs" description={"Three columns. On the left, your app: a coding worker file with flow coder, which runs on the default harness, and fsdev.config.ts calling workforce, harnesses with a workspace, and fill with claudeCodeHarness. Arrows lead from the worker file to the coder flow, which runs each coding task in its own checkout, and from the config to the harnesses flow, which says which agents can run here. An arrow leads from the harnesses flow to its readiness view, with a row per agent filled. Along the bottom, the kit opens one slot for agents, harnesses, which is highlighted, and fills slots in Workforce: workerFlows, which adds the coder flow, and uses, which adds agent readiness to context. Two notes say the kit requires Workforce, and that every agent is a value the app fills in."} />
 
 ## What you get
 
 - **A checkout per task.** A task such as `fix-cart-test` runs on its own branch. A failed attempt leaves its changes there, and a retry continues from them.
 - **A verdict before done.** The task completes when the run ended normally and your checks pass in its checkout, not when the agent goes quiet.
-- **Questions that wait.** A task can stop on a question to a user, and its checkout waits on disk for the answer.
+- **Questions that wait.** A review, or a tool approval, holds the task and its checkout until a user answers.
 - **A coder per conversation.** A user picks the agent and model their conversation's coding work runs on. A task keeps the ones it started with.
 - **Modes.** An app names its kinds of coding work, such as `implement` and `answer`, each with its own brief and its own test of done.
 - **Project code.** With one setting, a task works in the repository of its conversation's project.
@@ -57,7 +57,7 @@ export default createFlowState({
 
 `codingDrainBudgetMs` takes the options you give `harnesses` that set how long a run can take, so a shutdown waits long enough for one.
 
-A worker becomes a coding worker with one line in its file:
+A worker becomes a coding worker with one line in its file. It needs no `harness:` line, because the kit names a default:
 
 ```md title="workforce/teams/engineering/workers/coder/WORKER.md"
 ---
@@ -202,7 +202,7 @@ export default createFlowState({
 });
 ```
 
-`claudeCodeHarness({ plan: true })` is a second value, `claude-code-plan`. It is a plan harness: its runs read the checkout and write nothing, and one that does change its checkout fails. [The kits reference](../../reference/kits.md#the-harness-value) has a harness value's fields.
+`claudeCodeHarness({ plan: true })` is a second value, `claude-code-plan`. It is a plan harness: its runs are read-only, and a run that changes its checkout fails. [The kits reference](../../reference/kits.md#the-harness-value) has a harness value's fields.
 
 ## Slots it fills and views it serves
 
