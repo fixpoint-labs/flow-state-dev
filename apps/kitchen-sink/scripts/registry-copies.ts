@@ -42,6 +42,9 @@ const NOT_INSTALLED_COMPONENTS = new Set([
   "session-overlay.tsx",
   // Kitchen Sink's coding runs take no screenshots, so it has none to draw.
   "run-screenshots.tsx",
+  // Kitchen Sink has no key list, and no dialog it opens from a key.
+  "keys-sheet.tsx",
+  "dialog-focus.ts",
 ]);
 
 /** Kitchen Sink's registry copies, as both the drift test and the refresh read them. */

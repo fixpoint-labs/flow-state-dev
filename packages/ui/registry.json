@@ -699,6 +699,27 @@
       "categories": ["framework"]
     },
     {
+      "name": "keys-sheet",
+      "title": "Keys Sheet",
+      "type": "registry:component",
+      "description": "The dialog `?` opens: an app's keys, one row per key and what it does. Focus goes back where it was on close, and its Esc closes only it. Ships the focus helpers it uses, useFocusReturn and ownEscape, for an app's other dialogs opened from a key.",
+      "dependencies": [],
+      "registryDependencies": ["dialog"],
+      "files": [
+        {
+          "type": "registry:component",
+          "path": "registry/components/keys-sheet.tsx",
+          "target": "components/flow-state/keys-sheet.tsx"
+        },
+        {
+          "type": "registry:lib",
+          "path": "registry/components/dialog-focus.ts",
+          "target": "components/flow-state/dialog-focus.ts"
+        }
+      ],
+      "categories": ["framework"]
+    },
+    {
       "name": "request-recovery",
       "title": "Request Recovery",
       "type": "registry:component",

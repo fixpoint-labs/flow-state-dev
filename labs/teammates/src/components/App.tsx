@@ -5,7 +5,7 @@ import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/bro
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { ConversationFollower, useAppClient, useConversationCalls } from "../app";
 import { Conversation } from "./Conversation";
-import { KeysSheet } from "./KeysSheet";
+import { KeysSheet } from "@flow-state-dev/ui/components/keys-sheet.tsx";
 import { PopupView, type FollowUp, type Popup } from "./Popups";
 import { TaskAnchorsProvider } from "./task-anchors";
 import { Switcher } from "./Switcher";
