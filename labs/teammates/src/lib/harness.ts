@@ -1,7 +1,7 @@
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
 /**
- * A coding harness by the name a worker's `harness:` line and a run's spend
+ * A coding harness by the name a *Code with* pick and a run's spend
  * both use (`claude-code`, `codex`, `cursor`), as the screen names it.
  */
 const HARNESS_NAME: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };

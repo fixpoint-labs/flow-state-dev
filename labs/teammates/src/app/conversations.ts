@@ -91,14 +91,12 @@ export function useConversationCalls() {
         conversations.flows.set(session.id, session.flowId ?? session.flowKind);
         return session.id;
       },
-      /** Send a line, with the files attached to it; with the conversation followed, its answer shows as it is written. */
-      async send(sessionId: string, text: string, attachments: readonly FileContent[] = []): Promise<void> {
+      /** Send a line, with the files attached to it and the turn's `fields` (a new *Code with* pick); with the conversation followed, its answer shows as it is written. */
+      async send(sessionId: string, text: string, attachments: readonly FileContent[] = [], fields?: Record<string, unknown>): Promise<void> {
         const follow = conversations.read(sessionId)?.follow;
-        if (follow === undefined) {
-          await workforce.send(sessionId, text, { attachments: [...attachments] });
-          return;
-        }
-        const response = await workforce.send(sessionId, text, { stream: true, attachments: [...attachments] });
+        const options = { attachments: [...attachments], ...(fields === undefined ? {} : { fields }) };
+        if (follow === undefined) return void (await workforce.send(sessionId, text, options));
+        const response = await workforce.send(sessionId, text, { stream: true, ...options });
         if (response.headers.get("content-type")?.includes("text/event-stream")) follow(response);
       },
       /**

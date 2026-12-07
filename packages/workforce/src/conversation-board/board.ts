@@ -160,7 +160,7 @@ import {
 import { projectAddressSchema } from "../projects/collections";
 import { namesProject, SET_THE_FILERS_PROJECT } from "../projects/run-project";
 import { parseProjectRef, projectRef, type ProjectAddressRef } from "../projects/workstream-ref";
-import { filingProjectAddressOf, filingProjectOf, filingSessionIdOf, filingWorkstreamOf, stateBeforeWorkProject } from "./filing-session";
+import { filingProjectAddressOf, filingSessionIdOf, filingWorkstreamOf } from "./filing-session";
 import {
   CONVERSATION_LEDGER_ID,
   callerMetadata,
@@ -172,12 +172,12 @@ import {
 import { STEER_TURN_NOT_STARTED, startOwedSteerTurn } from "./steer-turn-start";
 import { holdRoutedSession, routedSessionResources, sessionsHeldElsewhere } from "./routed-session";
 import { conversationDelivery } from "./delivery";
-import { filedProjectOf, filingProjectStampOf, isStamped, pieceOwnerOf, serverFieldsStamp } from "./held-task";
+import { filedProjectOf, filingProjectStampOf, pieceOwnerOf, serverFieldsStamp } from "./held-task";
 import { PLAN_LEDGER_ID, STEP_ATTEMPTS, definePlanning, planLedgerAt, planLedgerResources, type PlanRequestState } from "./plan";
 import { verifiedWorkerOf } from "../workers/verified-worker";
 import type { TaskInputSchema, TaskInputRecord } from "../task-input/declaration";
 import { FILLED_FOR, type CheckedInput } from "../task-input/filing-check";
-import { checkedPatch, checkFiledInput, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
+import { checkedPatch, checkFiledInput, followUpIn, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
 import { handedFlowOrRefuse, handoverFlowReader } from "./handover-flow";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
@@ -512,56 +512,42 @@ async function handedTitleOf(ctx: BlockContext, taskId: string): Promise<Record<
   return typeof title === "string" && title.length > 0 ? { [TASK_TITLE_STATE_KEY]: title } : {};
 }
 
-// FIX-2161.
+// FIX-2161; FIX-3099.
 /**
  * The project a row filed here runs in, as the stamp to write on
  * the row and the address to write over a project its input names, so a
  * guess is not refused `other-project`: a follow-up's root row's project,
  * then the session's own, then the one the filing inherits (a held task's
- * stamp in a delegate's ongoing session).
+ * stamp in a delegate's ongoing session), then the one a root row's `input`
+ * names. A follow-up keeps its root's, so it can't name its way into another
+ * project; the run checks the user may work in the stamped one.
  */
-async function filedProjectFor(ctx: BlockContext, root?: Task): Promise<{ stamp: string | null; own: ProjectAddressRef | undefined }> {
-  if (root !== undefined && !isStamped(root)) {
-    const legacy = legacyProjectOf(ctx.session.state, root);
-    return { stamp: legacy === undefined ? null : projectRef(legacy), own: legacy };
-  }
-  const stamp = isStamped(root) ? (filedProjectOf(root) ?? null) : await filingProjectStampOf(ctx);
+async function filedProjectFor(ctx: BlockContext, root?: Task, input?: unknown): Promise<{ stamp: string | null; own: ProjectAddressRef | undefined }> {
+  const named = root === undefined ? projectNamedIn(input) : undefined;
+  const stamp = root !== undefined ? (filedProjectOf(root) ?? null) : ((await filingProjectStampOf(ctx)) ?? (named === undefined ? null : projectRef(named)));
   const inherited = stamp === null ? undefined : parseProjectRef(stamp);
-  const own = isStamped(root) ? inherited : (filingProjectAddressOf(ctx.session.state) ?? inherited);
+  const own = root !== undefined ? inherited : (filingProjectAddressOf(ctx.session.state) ?? inherited);
   return { stamp, own };
+}
+
+/** The project an `input` names in `project`, by visibility and id, or `undefined` for none or a malformed one. */
+function projectNamedIn(input: unknown): ProjectAddressRef | undefined {
+  const named = projectAddressSchema.safeParse((input as { project?: unknown } | null | undefined)?.project);
+  return named.success ? named.data : undefined;
 }
 
 // FIX-2161.
 /**
- * The project a row filed before rows carried the stamp was filed in:
- * its conversation's as it stood then, before a user could set
- * one (`workProjectId`), else the one its input names, which its session's
- * run read. `undefined` for none.
- */
-function legacyProjectOf(state: unknown, row: Pick<Task, "input">): ProjectAddressRef | undefined {
-  const conversation = filingProjectAddressOf(stateBeforeWorkProject(state));
-  if (conversation !== undefined) return conversation;
-  const named = projectAddressSchema.safeParse((row.input as { project?: unknown } | null | undefined)?.project);
-  return named.success ? named.data : undefined;
-}
-
-// FIX-2161; BP-030.
-/**
  * The project a task's session is handed: the one its row was
  * stamped with when it was filed, so a task waiting on the board keeps it
  * when its conversation's project changes; none for a row filed with none.
- * A row filed before rows carried the stamp is handed what it was handed
- * then, its conversation's project before a user could set one.
- * Not the project its input names, as `legacyProjectOf` falls back to: the
- * run reads that one itself, and the task's session may already exist,
- * created with this value in its readonly `filingProjectId`, so handing a
- * follow-up any other would be refused.
+ * Not the project its input names: the run reads that one itself, and the
+ * task's session may already exist, created with this value in its readonly
+ * `filingProjectId`, so handing a follow-up any other would be refused.
  */
 async function handedProjectOf(ctx: BlockContext, taskId: string): Promise<string | undefined> {
   const ref = await conversationLedgerAt(ctx);
-  const row = ref?.get(taskId);
-  if (isStamped(row)) return filedProjectOf(row);
-  return filingProjectOf(stateBeforeWorkProject(ctx.session.state));
+  return filedProjectOf(ref?.get(taskId));
 }
 
 /**
@@ -1020,7 +1006,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       const root = named?.followUpOf === undefined ? named : ref.get(named.followUpOf);
       if (root?.target !== undefined) return true;
       if (filingWorkstreamOf(ctx.session.state) !== undefined) return true;
-      if (subject.task !== undefined && isStamped(subject.task)) {
+      if (subject.task !== undefined) {
         if (filedProjectOf(subject.task) !== undefined) return true;
       } else if ((await filedProjectFor(ctx, named)).stamp !== null) return true;
       return namesProject(input);
@@ -1039,7 +1025,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     if (assignee === undefined) return undefined;
     const root = init.followUpOf === undefined ? undefined : ref.get(init.followUpOf);
     const { own } = await filedProjectFor(ctx, root);
-    return checkFiledInput(inputLookup(ctx, ref, init, own, self), ctx, assignee, init.input);
+    return checkFiledInput(inputLookup(ctx, ref, init, own, self), ctx, assignee, init.input, undefined, followUpIn(ref, init));
   };
 
   // FIX-2082 D2.
@@ -1421,7 +1407,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       // A follow-up runs in its root's session, so it keeps the root's
       // project even after the conversation's changes (FIX-2161).
       const root = init.followUpOf === undefined ? undefined : ref.get(init.followUpOf);
-      const { stamp: project, own } = await filedProjectFor(ctx, root);
+      const { stamp: project, own } = await filedProjectFor(ctx, root, init.input);
       // The filing turn's hop count, which the task's turn starts at
       // (FIX-2106); a task held from its filing starts a fresh chain (FIX-2238).
       const metadata = {
@@ -2163,7 +2149,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     // What a model asked beside the message is a caller's, as on any filing:
     // no board marker in its metadata, and the session's own project in its input.
     // The filing turn's hop count, which the task's turn starts at (FIX-2106).
-    const { stamp, own } = await filedProjectFor(ctx);
+    const { stamp, own } = await filedProjectFor(ctx, undefined, filing.input);
     // The routed filing goes through the same filing check as every other writer (FIX-2894).
     const checked = await checkInitInput(ctx, ref, filing, filing.assignee);
     const metadata = {

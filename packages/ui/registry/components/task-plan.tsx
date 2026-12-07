@@ -30,7 +30,7 @@ import {
   type OutputItem,
   type ReasoningItem,
 } from "@flow-state-dev/core/items";
-import Markdown from "react-markdown";
+import { EntryMarkdown } from "./entry-markdown";
 import { extractToolCallSummary } from "./tool-summaries";
 import { cn } from "@/lib/utils";
 import {
@@ -735,42 +735,6 @@ function extractTaskOutputText(task: Task): string | null {
   return String(value);
 }
 
-const taskOutputHeading = ({ children }: { children?: React.ReactNode }) => (
-  <p className="font-semibold">{children}</p>
-);
-
-/**
- * Renders the task's output text as Markdown. Mirrors the styling used
- * for evented-actors entries so per-pattern expansions feel
- * consistent.
- */
-function TaskOutput({ text }: { text: string }) {
-  return (
-    <div
-      className={cn(
-        "prose-none text-xs leading-snug text-muted-foreground",
-        "[&_ol]:list-decimal [&_ol]:pl-4 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-4 [&_li]:my-0.5",
-        "[&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-xs",
-        "[&_pre]:my-1 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2",
-        "[&_blockquote]:border-l-2 [&_blockquote]:border-muted-foreground/30 [&_blockquote]:pl-2 [&_blockquote]:italic"
-      )}
-    >
-      <Markdown
-        components={{
-          h1: taskOutputHeading,
-          h2: taskOutputHeading,
-          h3: taskOutputHeading,
-          h4: taskOutputHeading,
-          h5: taskOutputHeading,
-          h6: taskOutputHeading,
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Per-task expansion timeline
 // ---------------------------------------------------------------------------
@@ -789,7 +753,7 @@ function TaskOutput({ text }: { text: string }) {
  *   - `reasoning`                → muted compact line
  *   - everything else            → ignored (block_trace is hidden by
  *     design — `task.output` carries the canonical worker result and
- *     renders as the timeline's final entry via `<TaskOutput>`)
+ *     renders as the timeline's final entry via `<EntryMarkdown>`)
  */
 function TaskWindowTimeline({
   windowItems,
@@ -827,7 +791,7 @@ function TaskWindowTimeline({
     if (hasOutput) {
       return (
         <div className="pt-1">
-          <TaskOutput text={outputText!} />
+          <EntryMarkdown text={outputText!} />
         </div>
       );
     }
@@ -871,7 +835,7 @@ function TaskWindowTimeline({
       })}
       {hasOutput && (
         <StepItem isLast>
-          <TaskOutput text={outputText!} />
+          <EntryMarkdown text={outputText!} />
         </StepItem>
       )}
     </div>

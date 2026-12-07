@@ -60,7 +60,7 @@ type Read = { view: ConversationView; connection: SessionConnectionStatus };
 /** The screen's half of the lab, on one client: its provider, a follower per conversation a scenario watches, and its calls. */
 interface Screen {
   open(worker: string): Promise<string>;
-  send(id: string, text: string, files?: readonly FileContent[]): Promise<void>;
+  send(id: string, text: string, files?: readonly FileContent[], fields?: Record<string, unknown>): Promise<void>;
   interrupt(id: string): Promise<void>;
   retry(id: string, requestId: string): Promise<void>;
   upload(request: UploadRequest): Promise<FileContent>;
@@ -85,7 +85,7 @@ function mountScreen(client: Client, connection: AppConnection): Screen {
   const calls = () => held!.calls;
   return {
     open: (worker) => calls().open(worker),
-    send: (id, text, files = []) => calls().send(id, text, files),
+    send: (id, text, files = [], fields) => calls().send(id, text, files, fields),
     interrupt: (id) => calls().stop(id),
     retry: (id, requestId) => calls().retry(id, requestId),
     upload: (request) => calls().upload(request),
@@ -112,7 +112,7 @@ function mountScreen(client: Client, connection: AppConnection): Screen {
 }
 
 const CHIEF = "teammates.chief-of-staff";
-const CODER = "teammates.cursor";
+const CODER = "teammates.coder";
 
 /** One column of the matrix: the screen's half on a server, and what a scenario does to the server behind it. */
 interface Target {
@@ -429,7 +429,7 @@ describe.each([
     // is drawn as that worker's.
     const id = await target.lab.open(CHIEF);
     chiefId = id;
-    return { lab: target.lab, id };
+    return { lab: target.lab, id, client: target.client };
   };
 
   // The scripted server files no tasks: these read the real host's board, as the screen does.
@@ -681,6 +681,21 @@ describe.each([
         const answered = await view.until((v) => afterLine(v, ASK.shot).some((e) => e.kind === "assistant"), 30_000);
         expect(wordsOf(afterLine(answered, ASK.shot).find((e) => e.kind === "assistant")!)).toBe(SAW_IMAGE);
       }
+      await stopAll(lab, id, view);
+    });
+  });
+
+  describe("a line with a Code with pick", () => {
+    // The pick goes as the turn's fields, which the client sends only to a door the lab's worker inventory lists as taking them:
+    // a lab that publishes no inventory refuses the send, and the line never arrives.
+    check("is sent, and the conversation holds the pick", async () => {
+      const { lab, id, client } = await chief();
+      const view = conversation(lab, id);
+      const line = "Fix the typo, on the coder I picked.";
+      await lab.send(id, line, [], { codeWith: { harness: "codex" } });
+      await view.until((v) => v.lines.some((l) => yours(l, line)), 30_000);
+      // Only the real column has a server that stores it.
+      if (column === "real") expect(((await client!.sessions.get(id)) as { state?: { codeWith?: unknown } }).state?.codeWith).toEqual({ harness: "codex" });
       await stopAll(lab, id, view);
     });
   });

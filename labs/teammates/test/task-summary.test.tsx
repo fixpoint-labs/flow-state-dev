@@ -91,7 +91,7 @@ const ran = (harness: "claude-code" | "codex") =>
 const finished = (harness: "claude-code" | "codex", fields: Partial<CodingBoardTask> = {}) =>
   codingTask({
     id: "t1",
-    assignee: `teammates.${harness}`,
+    assignee: "teammates.coder",
     harness,
     title: "Fix the typo in the README's first line",
     status: "completed",

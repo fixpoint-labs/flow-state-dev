@@ -1,35 +1,20 @@
 /**
  * Harness readiness: which coding harnesses can run on this machine, and what
- * to do about one that can't, read once at start and again on request.
+ * to do about one that can't.
  *
- * A host hands {@link harnessReadiness} one check per harness (each
- * integration ships one: `checkClaudeCodeReadiness`, `checkCodexReadiness`,
- * `checkCursorReadiness`, all core's `HarnessReadinessCheck`). The read runs
- * every check the first time it is asked, keeps the rows in this process, and
- * runs again only when a caller asks for `refresh`. Everything around it reads
- * those rows:
- *
- * - {@link formatHarnessReadiness}, the start log's table and the
- *   coordinator's context, from one formatter so the two never disagree;
- * - {@link harnessReadinessView}, the user-scope view a screen draws chips
- *   from, read with no session, with Re-check as `{ refresh: true }`;
- * - {@link harnessReadinessCapability}, a context entry a host adds to its
- *   coordinator's `uses`, so work is filed only on a ready harness, with the
- *   app's default coder named under the rows;
- * - `refusal(harness)`, a coding flow's gate before a task starts.
- *
- * ## Rules
+ * A host hands {@link harnessReadiness} one core `HarnessReadinessCheck` per
+ * harness (`checkClaudeCodeReadiness`, `checkCodexReadiness`,
+ * `checkCursorReadiness`). The rows feed {@link formatHarnessReadiness} (the
+ * start log and the coordinator's context), {@link harnessReadinessView} (a
+ * screen's chips), {@link harnessReadinessCapability} (a coordinator context
+ * entry) and `refusal(harness)` (a coding flow's gate before a task starts).
  *
  * - **Never fatal.** `read()` never throws. A check that throws, rejects or
- *   passes `timeoutMs` is a not-ready row with a plain reason and
- *   `unanswered: true`.
+ *   passes `timeoutMs` is a not-ready row with `unanswered: true`.
  * - **No poll.** A check runs on the first read, on a `refresh`, and from
  *   `refusal` for a harness last read as not ready. Concurrent runs of one
  *   harness's check share one call.
  * - **Nothing is stored.** Readiness is this machine's state, held in memory.
- *   Another process reads its own machine.
- * - **Opt-in.** Nothing here changes `harnessManager`; a host that installs
- *   none of it sees no difference.
  */
 import { defineCapability, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { harnessModelLabel, type HarnessModel, type HarnessReadiness, type HarnessReadinessCheck } from "@flow-state-dev/core/harness";
@@ -257,16 +242,12 @@ export interface HarnessReadinessViewOptions {
   exposeAccount?: boolean;
 }
 
-// FIX-2624.
 /**
  * The readiness read, as a user-scope view a host installs on a flow:
  * `views: { readiness: harnessReadinessView(readiness) }`. A screen reads it
- * with no session (`harnessReadinessViewRef` from `/browser`).
- *
- * Input `{ refresh?: boolean }`; `refresh: true` is Re-check. Answers one
- * {@link HarnessReadinessView} per harness, keyed by harness. The rows are this
- * machine's, the same for every caller the flow signs in; the view reads no
- * resource, so its answer names no topic. Zero-model.
+ * with no session (`harnessReadinessViewRef` from `/browser`); input
+ * `{ refresh: true }` is Re-check. Answers one {@link HarnessReadinessView} per
+ * harness. The rows are this machine's, so the view reads no resource.
  *
  * Each entry's `account` is `null` unless `options.exposeAccount` is set: it
  * names whoever this machine is signed in as, and every caller reads the view.
@@ -294,7 +275,6 @@ export const READINESS_GUIDANCE =
   "say it isn't set up and what to run, and offer a ready one. One marked ? didn't answer its check: say so, and offer a ready one. " +
   "If the user says they have just set a harness up, start the task: starting it checks that harness again.";
 
-// FIX-2877.
 /**
  * The line under the rows naming the app's default coder, by its label, so
  * the coordinator starts coding work there unless the user names another.
@@ -303,7 +283,6 @@ function defaultCoderLine(label: string): string {
   return `${label} is this app's default coder: start coding work on the coding worker that runs on ${label}, unless the user names another.`;
 }
 
-// FIX-2879 D1.
 /**
  * The line under the rows naming the conversation's *Code with* pick, by its
  * harness's label, in place of the default coder's: coding work runs there,
@@ -323,18 +302,14 @@ export type CodeWithPickOf = (ctx: BlockContext) => Promise<{ readonly harness: 
 
 /**
  * The readiness rows in a generator's context, for a host's coordinator:
- * `uses: [harnessReadinessCapability(readiness)]`. Reads the kept rows, so a
- * turn starts no check of its own once the first read has run. The rows move
- * when something checks again: a Re-check, or a task start through `refusal`
- * on a harness not marked ready, which the guidance tells the coordinator to
- * try when the user says they have just signed in.
+ * `uses: [harnessReadinessCapability(readiness)]`. Reads the kept rows; they
+ * move on a Re-check, or a task start through `refusal` on a harness not
+ * marked ready.
  *
- * @param defaultHarness The app's default coder, by harness id: named under
- *   the rows ({@link defaultCoderLine}), by its row's label. Omitted, or a
- *   harness with no row, names none.
- * @param pickOf The turn's *Code with* pick: named under the rows in place of
- *   the default, by its row's label, never by the stored id. A pick whose
- *   harness has no row names nothing.
+ * @param defaultHarness The app's default coder, by harness id, named under
+ *   the rows by its row's label. Omitted, or a harness with no row, names none.
+ * @param pickOf The turn's *Code with* pick, named in place of the default by
+ *   its row's label. A pick whose harness has no row names nothing.
  */
 export function harnessReadinessCapability(readiness: HarnessReadinessRead, defaultHarness?: string, pickOf?: CodeWithPickOf) {
   return defineCapability({

@@ -46,7 +46,7 @@ const CLAUDE = spent("claude-code", null, 8_000, 1_200, null);
 
 /** A coding task of Lead's conversation that ran on `harness`'s worker. */
 const ranOn = (id: string, harness: string, spend: CodingBoardTask["spend"]) =>
-  codingTask({ id, assignee: `teammates.${harness}`, harness, title: "Fix the typo in the README's first line", status: "completed", spend });
+  codingTask({ id, assignee: "teammates.coder", harness, title: "Fix the typo in the README's first line", status: "completed", spend });
 
 const spendOn = (el: Element) => el.querySelector("[data-spend]")?.textContent ?? null;
 

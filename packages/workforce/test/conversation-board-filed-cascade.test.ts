@@ -61,7 +61,7 @@ describe("a late payment of a filed cascade (FIX-2080 D2)", () => {
     expect(await pay(parent("completed", owed), [before, after])).toEqual(["first-attempt-piece"]);
   });
 
-  it("reads the ending's time off an older debt that recorded only its due time", async () => {
-    expect(await pay(parent("in_progress", { due: ENDED_AT + CASCADE_DUE_MS }), [before, after])).toEqual(["first-attempt-piece"]);
+  it("guesses no ending time for a debt that names none: it has no end time, so every open piece is its", async () => {
+    expect(await pay(parent("in_progress", { due: ENDED_AT + CASCADE_DUE_MS }), [before, after])).toEqual(["first-attempt-piece", "second-attempt-piece"]);
   });
 });

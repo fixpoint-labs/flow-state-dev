@@ -1,8 +1,7 @@
 ---
-name: Claude Code
-description: Runs coding tasks on Claude Code in the background, in the team's working folder.
+name: Coder
+description: Runs coding tasks in the background, in the team's working folder, on the coder picked in Code with.
 flow: coder
-harness: claude-code
 ---
 
 You run coding tasks. Each task is a code change a teammate started; make it in the working folder

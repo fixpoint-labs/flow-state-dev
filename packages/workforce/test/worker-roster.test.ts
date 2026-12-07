@@ -303,12 +303,6 @@ describe("naming a worker, and editing a standard one", () => {
     expect((await rowOf(h, "alice", "tester")).map((entry) => entry.name)).toEqual([null]);
   });
 
-  // BP-030.
-  it("a worker stored before names existed reads as having none", async () => {
-    const { parseWorkerResourceState } = await import("../src/workers/worker-row");
-    expect(parseWorkerResourceState({ flow: FIXTURE })).toMatchObject({ worker: { name: null } });
-  });
-
   it("an edit to a standard worker is the user's copy under its id: the next turn on the same session runs it, and nobody else's does", async () => {
     const h = host();
     const app = h.client("alice");
@@ -431,7 +425,7 @@ describe("naming a worker, and editing a standard one", () => {
     expect((await shrunk.turn("alice", planner.id, "hello", OTHER)).output?.tools).toEqual([]);
   });
 
-  // BP-030: a copy saved before this kept the file's grants as they stood then; it runs on the file's as they stand now.
+  // A copy's stored grants are not read: it runs on the file's as they stand now.
   it("a copy stored with the file's old capabilities and tools runs on the file's current ones, gained and dropped", async () => {
     const h = host();
     await h.stores.resourceState.set(
@@ -565,7 +559,7 @@ describe("naming a worker, and editing a standard one", () => {
 
 describe("a standard worker's core instructions, and the user's additional instructions", () => {
   const ADDED = (core: string, added: string) => `${core}\n\n## Additional instructions\n\n${added}`;
-  const legacyCopy = async (h: ReturnType<typeof host>, instructions: string) =>
+  const copyStoredWith = async (h: ReturnType<typeof host>, instructions: string) =>
     h.stores.resourceState.set(
       "user",
       "alice:~org:acme",
@@ -629,68 +623,15 @@ describe("a standard worker's core instructions, and the user's additional instr
     await expect(app.instructions("nobody")).rejects.toThrow();
   });
 
-  // BP-030: the old dialog replaced a standard worker's instructions whole.
-  it("a copy saved with replaced instructions keeps that text, now as additional instructions after the core, and shows it", async () => {
+  it("a copy stored with instructions of its own reads the file's core and only its additions: the stored text is not read", async () => {
     const h = host();
-    await legacyCopy(h, "Research twice.");
+    await copyStoredWith(h, "Research twice.");
     const app = h.client("alice");
-    expect(await app.instructions("researcher")).toEqual({ instructions: "Research carefully.", additionalInstructions: "Research twice.", fixed: true });
+    expect(await app.instructions("researcher")).toEqual({ instructions: "Research carefully.", additionalInstructions: null, fixed: true });
     const session = await app.ensureWorkerSession({ worker: "researcher" });
-    expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: ADDED("Research carefully.", "Research twice.") });
-    // A save of the additions takes over from the carried text: clearing them leaves the core alone.
-    await app.edit({ id: "researcher", additionalInstructions: null });
     expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Research carefully." });
+    // An edit doesn't carry the stored text into the additions either.
+    await app.edit({ id: "researcher", name: "Ada" });
     expect(await app.instructions("researcher")).toMatchObject({ additionalInstructions: null });
-  });
-
-  it("a copy saved by a name-only edit, its instructions the file's, carries no additions", async () => {
-    const h = host();
-    await legacyCopy(h, "Research carefully.");
-    expect(await h.client("alice").instructions("researcher")).toMatchObject({ additionalInstructions: null });
-  });
-
-  // BP-030: an old copy stored the file's text as it was then, and the file has changed since. That
-  // text is the file's, not the user's: the dialog shows no additions, and the turn reads the core once.
-  describe("a copy that stored an older version of the file's text", () => {
-    const CORE = "You research for the team, in one long conversation.\n\nCite every source you use, by its path or URL.\n\nSay what you couldn't check.";
-    const OLDER = "You research for the team, in one long conversation.\n\nCite sources.";
-    const grown = (h: ReturnType<typeof host>) => bootHost(h.stores, { standard: standardWorkers({ researcherBody: CORE }) });
-    const stored = (h: ReturnType<typeof host>, fields: Record<string, unknown>) =>
-      h.stores.resourceState.set(
-        "user",
-        "alice:~org:acme",
-        "workforce/workers/researcher",
-        { flow: FIXTURE, name: null, description: "Finds things out.", instructions: null, skills: ["cite"], settings: { tone: "formal" }, forkedFrom: "researcher", ...fields },
-        "any"
-      );
-
-    it.each([
-      ["as its instructions", { instructions: OLDER }],
-      ["already moved to its additions by a later edit", { additionalInstructions: OLDER }]
-    ])("%s: shows no additions, and the turn holds the core once", async (_case, fields) => {
-      const h = host();
-      await stored(h, fields);
-      const now = grown(h);
-      expect(await now.client("alice").instructions("researcher")).toEqual({ instructions: CORE, additionalInstructions: null, fixed: true });
-      const session = await now.client("alice").ensureWorkerSession({ worker: "researcher" });
-      expect((await now.turn("alice", session.id)).output?.instructions).toBe(CORE);
-    });
-
-    it("a later edit doesn't write the file's text into the additions", async () => {
-      const h = host();
-      await stored(h, { instructions: OLDER });
-      const now = grown(h);
-      await now.client("alice").edit({ id: "researcher", name: "Ada" });
-      const after = bootHost(h.stores, { standard: standardWorkers({ researcherBody: `${CORE}\n\nOne more rule.` }) });
-      expect(await after.client("alice").instructions("researcher")).toMatchObject({ additionalInstructions: null });
-    });
-
-    it("text of the user's own, even one opening on the file's first line, stays their additions when it is short", async () => {
-      const h = host();
-      await stored(h, { additionalInstructions: "You research for the team, in one long conversation. Answer in French." });
-      expect(await grown(h).client("alice").instructions("researcher")).toMatchObject({
-        additionalInstructions: "You research for the team, in one long conversation. Answer in French."
-      });
-    });
   });
 });

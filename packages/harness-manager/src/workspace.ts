@@ -1,59 +1,33 @@
-// FIX-150; FIX-1179; BP-031.
 /**
  * The run's own checkout: where it is, how it is made, and who holds it.
- *
- * Three things live here, and they are separable on purpose — managed
- * workspaces replace this module, not the manager's shape.
  *
  * 1. **Derivation.** Where an issue-phase's checkout is, as a pure function of
  *    the durable task. Never read back from anywhere.
  * 2. **Provisioning.** Idempotent per issue-phase, on its own branch. Never
  *    resets, never forces, never discards uncommitted work. The git itself is
- *    the workspace host's (`@flow-state-dev/workspace`); this package starts
- *    no git process of its own.
+ *    the workspace host's (`@flow-state-dev/workspace`).
  * 3. **Ownership.** One live attempt in one tree, resolved by WAITING rather
  *    than by failing (obligation B).
  *
- * ## Why the path is derived and not stored
- *
- * **The durable task is the only thing that must exist for a retry to work**, so
- * it is what the path is computed from. Anything else — a record, a cache, a
- * field somebody remembered to write — is a second source that can be absent,
- * stale, or disagree, and the failure when it is absent is silent: the retry
- * starts from an empty directory instead of the work the last attempt left,
- * which is exactly the carry-forward the retry budget is priced on. The run
- * record is `user`-scoped (see `./run-record`), and a record readable from
- * everywhere is still a record.
- *
- * The alternative worth naming: moving the association onto the durable task as
- * a typed top-level field. That is designed separately, and this module does
- * not stand in for it.
- *
- * The run record still RECORDS the path, exactly as it records the harness
- * session id: a copy a reader uses to say where a run was, never the source
- * anything resolves from.
+ * **The path is derived, not stored**, because the durable task is the only
+ * thing that must exist for a retry to work. A stored path is a second source
+ * that can be absent, and then the retry silently starts from an empty
+ * directory instead of the last attempt's work. The run record keeps a copy of
+ * the path for readers, never one anything resolves from.
  *
  * ## A run's name
  *
  * The branch is `<prefix><name>` and the folder `<root>/<name>`, where the
  * name is a slug of the task's title and 6 hex of everything that keeps one
- * run apart from another (`runName`). The principal and the board are in the
- * hex rather than spelled out, so the ref stays short whatever the identity,
- * under GitHub's 255-byte limit. Six hex can collide, so a new run takes the first spelling the host
- * reserves for it, one no other run holds and no worktree or branch already has
- * (`freeRunLocation`), and a run its record
- * names a branch for is found from that branch (`locationFor`). That is the
- * one thing read back: the record, which the run writes before its checkout
- * exists, so a retry finds its tree whenever the run ever had one.
+ * run apart from another (`runName`), so the ref stays under GitHub's
+ * 255-byte limit. Six hex can collide, so a new run takes the first spelling
+ * the host reserves for it (`freeRunLocation`), and a run whose record names
+ * a branch is found from that branch (`locationFor`).
  *
- * ## The derivation's inputs are not model-writable
- *
- * `issue` and `phase` ride on the task's typed `input` payload. The model-facing
- * `updateTask` tool patches `priority`, `metadata`, `assignee` and labels — and
- * reaches no typed top-level field, `input` included. `metadata` would have been
- * the wrong home for exactly that reason. Both segments are then validated
- * against a strict grammar before they reach a path, so a task filed by some
- * future caller that skips the schema still cannot escape the root.
+ * The derivation's inputs are not model-writable: `issue` and `phase` ride on
+ * the task's typed `input`, which the model-facing `updateTask` tool cannot
+ * reach, and both are validated against a strict grammar before they reach a
+ * path.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createHash } from "node:crypto";
@@ -87,83 +61,40 @@ export interface Checkout {
 }
 
 /*
- * **The identity rule, stated once because it has been re-learned four times.**
- *
- * Every string this module derives — a task id, a collection id, a board id, a
- * directory, a branch — is built from components. Two properties govern all of
- * them, and each was violated in a different place by a fix that was written
- * over the cases in front of it instead of over the rule:
+ * **The identity rule.** Every string this module derives (a task id, a
+ * collection id, a board id, a directory, a branch) is built from components,
+ * and must be:
  *
  * 1. **Injective over its components.** No redistribution of characters between
- *    components may produce the same string. A delimiter that a component can
- *    itself contain is not a frame, it is a suggestion: with a `-` join,
- *    `(tenant "a-b", epic "c")` and `(tenant "a", epic "b-c")` both spell
- *    `conductor-tasks-a-b-c`, so two tenants share one claim pool. With a `--`
- *    join over components that may contain `--`, `(issue "a--b", phase "c")`
- *    and `(issue "a", phase "b--c")` share one task id, one checkout and one
- *    branch — obligation B's harm arriving through the door built to stop it.
- *    Both were measured, not reasoned about.
+ *    components may produce the same string: with a `-` join, `(tenant "a-b",
+ *    epic "c")` and `(tenant "a", epic "b-c")` would share one claim pool.
+ * 2. **Safe for every consumer of the string.** These segments become
+ *    filesystem paths AND git refs, so a value git rejects must be refused up
+ *    front; accepted and then rejected, it spends the whole retry budget on a
+ *    configuration error.
  *
- * 2. **Safe for every consumer of the string, not just the first one.** These
- *    segments become filesystem paths AND git refs. `git check-ref-format`
- *    rejects a name ending in `.` or `.lock`; the old grammar accepted both.
- *    An accepted-then-rejected value is worse than a rejected one: the row is
- *    claimed, the checkout fails to create, the attempt is charged, and the
- *    whole retry budget is spent on a configuration error no retry can fix.
- *
- * Two mechanisms serve the one rule, chosen by who owns the identifier:
- *
- * - Identifiers **we** issue (epics, issue keys, phase names) are *validated*
- *   against `OWNED_SEGMENT` (in `./identity`, with the grammar's own rationale).
- *   The grammar is ours to set, a malformed issue key is a real signal, and the
- *   value stays readable in a path.
- * - Identifiers **someone else** issues (user ids, tenant ids) are *encoded*
- *   by {@link encodeSegment}. See its note for why a grammar is the wrong
- *   instrument there.
- *
- * Both outputs are free of {@link IDENTITY_DELIMITER}, which is what makes the
- * join injective — the frame is a sequence no component can forge.
+ * Identifiers **we** issue (epics, issue keys, phase names) are *validated*
+ * against `OWNED_SEGMENT` (in `./identity`). Identifiers **someone else**
+ * issues (user ids, tenant ids) are *encoded* by {@link encodeSegment}. Both
+ * outputs are free of {@link IDENTITY_DELIMITER}, which is what makes the join
+ * injective.
  */
 
 /**
- * How long one of our own segments may be.
- *
- * Bounding the *encoded* half and not this one would have left the same defect
- * standing: a 300-character epic or phase name overflows a filesystem
- * component exactly as a long user id did, and fails the same way — from inside
- * git, after the row is claimed, once per retry. Measured: a name is refused at
- * 256 bytes. 64 leaves room for the frame and keeps a segment readable, which
- * is the whole reason these are validated rather than digested.
+ * How long one of our own segments may be. A filesystem refuses a name at 256
+ * bytes, so an unbounded one fails inside git after the claim, once per retry.
  */
 const MAX_OWNED_SEGMENT = 64;
 
-/**
- * The frame. Never a single `-`: our own issue keys contain those.
- *
- * `git check-ref-format` accepts `--` inside a ref, and so does every
- * filesystem — verified, not assumed.
- */
+/** The frame. Never a single `-`: our own issue keys contain those. */
 const IDENTITY_DELIMITER = "--";
 
 export function assertSafeSegment(label: string, value: string): string {
   // **Returns the CANONICAL form, and every derivation uses the return value.**
-  //
-  // Case is the third way this rule can be broken, after redistribution and
-  // length. On a case-insensitive filesystem `FIX-1` and `fix-1` are one
-  // directory, so two distinct board task ids resolved to one checkout and one
-  // lock: the second task inherits the first's tree, or fails the strict branch
-  // comparison repeatedly and spends its attempts on it.
-  //
-  // Folded rather than refused, and that is not the length call inverted.
-  // Truncation maps two LEGITIMATELY distinct values onto one — a collision
-  // that did not exist before. Folding maps two values the filesystem ALREADY
-  // cannot tell apart onto one: it does not create the collision, it stops the
-  // identity from disagreeing with the storage that has to hold it. Refusing
-  // was not available either — no single canonical case fits, since real issue
-  // keys are upper (`FIX-1219`) and phase names are lower (`implement`).
-  //
-  // Only the DERIVED identity folds. The issue key a prompt shows the agent
-  // comes from the task payload and keeps its own case.
+  // Case is folded because on a case-insensitive filesystem `FIX-1` and `fix-1`
+  // are one directory: folding stops the identity disagreeing with the storage
+  // that holds it. Only the DERIVED identity folds; the issue key a prompt
+  // shows keeps its own case.
   if (!OWNED_SEGMENT.test(value) || value.length > MAX_OWNED_SEGMENT) {
     throw new Error(
       `[harness-manager] ${label} "${value}" is not a usable identity segment — ` +
@@ -188,13 +119,10 @@ export function hashKeySegment(text: string): string {
 }
 
 /**
- * Join identity components into one string, injectively.
- *
- * Every component reaching here is already frame-free — an owned one by
- * grammar, an opaque one by encoding — so the join is reversible and two
- * distinct component tuples can never collide. **Use this for every derived
- * identity.** A literal prefix is an ordinary component: it must be frame-free
- * too, which is why `conductor-tasks` is spelled with a single dash.
+ * Join identity components into one string, injectively. Every component is
+ * already frame-free, so two distinct tuples never collide. **Use this for
+ * every derived identity.** A literal prefix must be frame-free too, which is
+ * why `conductor-tasks` is spelled with a single dash.
  */
 export function joinIdentity(...parts: string[]): string {
   return parts.join(IDENTITY_DELIMITER);
@@ -203,23 +131,15 @@ export function joinIdentity(...parts: string[]): string {
 /**
  * A string that is used as ONE path segment or ref component, whole.
  *
- * The rule above has two roles, and conflating them is what made the first
- * attempt at this reject its own output. A **component** is joined with others,
- * so it must be frame-free ({@link assertSafeSegment}). A **derived identity**
- * is the finished string — a board collection id, say — and it lands between
- * `/` separators rather than inside a join, so it may legitimately contain the
- * frame. What it may still never do is anything a path or a git ref forbids.
- *
- * `joinIdentity`'s output satisfies this by construction; this exists for the
- * identities that arrive from elsewhere already built. The grammar itself is
- * `DERIVED_IDENTITY` in `./identity`, beside `OWNED_SEGMENT` so the single `+`
- * that separates them is visible rather than looking like a typo.
+ * A **component** is joined with others, so it must be frame-free
+ * ({@link assertSafeSegment}). A **derived identity** is the finished string
+ * (a board collection id, say) and lands between `/` separators, so it may
+ * contain the frame but nothing a path or git ref forbids. The grammar is
+ * `DERIVED_IDENTITY` in `./identity`.
  */
 
 export function assertDerivedIdentity(label: string, value: string): string {
-  // Folded for the same reason `assertSafeSegment` is: this value becomes a
-  // path component too, and an identity built elsewhere must not be the one
-  // that reintroduces case into the derivation.
+  // Folded like `assertSafeSegment`: this value becomes a path component too.
   if (!DERIVED_IDENTITY.test(value) || LOCK_SUFFIX.test(value)) {
     throw new Error(
       `[harness-manager] ${label} "${value}" is not a usable identity segment — ` +
@@ -232,17 +152,10 @@ export function assertDerivedIdentity(label: string, value: string): string {
 }
 
 /**
- * The canonical form of an owned segment — the fold, without the grammar check.
- *
- * Both validators above return this, so anything comparing against a derived
- * identity has to apply the same fold or the two quietly disagree. It is a
- * function rather than a `.toLowerCase()` at each site for the usual reason:
- * a rule in a function gets imported, a rule at a call site gets copied — and
- * this one was already spelled out twice here before a third caller needed it.
- *
- * Separate from the validators because a caller-supplied FILTER is not an
- * identity. A filter that could never be a valid segment simply matches nothing,
- * and throwing on it would turn a query into an error.
+ * The canonical form of an owned segment: the fold, without the grammar check.
+ * Anything comparing against a derived identity must apply it. Separate from
+ * the validators because a caller-supplied filter is not an identity: one that
+ * could never be valid matches nothing rather than throwing.
  */
 export function canonicalSegment(value: string): string {
   return value.toLowerCase();
@@ -251,17 +164,10 @@ export function canonicalSegment(value: string): string {
 /**
  * Do two spellings name the same owned segment?
  *
- * **The comparison, not the fold, is what call sites keep getting wrong.**
- * `canonicalSegment` existed and the sites that needed it still wrote
- * `a !== b` — because applying the fold is a step somebody has to remember,
- * and remembering is what fails. So the comparison itself is the exported
- * thing, and there is no correct-looking way to write it by hand.
- *
- * The cost of a raw comparison is not cosmetic. Identity derivation folds, so
- * `implement` and `IMPLEMENT` are ONE task, one checkout and one branch — but a
- * guard comparing raw strings calls them different. The two disagree only after
- * a row has been claimed, so the row is charged an attempt for a mismatch its
- * own identity says does not exist, once per wake, until the budget is gone.
+ * Derivation folds, so `implement` and `IMPLEMENT` are one task, checkout and
+ * branch. A guard comparing raw strings would call them different after the
+ * claim and charge an attempt for it on every wake, so the comparison itself
+ * is exported.
  */
 export function sameSegment(a: string, b: string): boolean {
   return canonicalSegment(a) === canonicalSegment(b);
@@ -275,10 +181,9 @@ export interface RunPrincipal {
   /** The authenticated user. */
   userId: string;
   /**
-   * The organization the request was admitted under: the verified one, never a
-   * caller-supplied value. One person works in several organizations, and the
-   * filesystem and git do not partition by organization the way the run
-   * record does, so without it two of their runs on one host share a tree.
+   * The organization the request was admitted under, never a caller-supplied
+   * value. The filesystem and git don't partition by organization, so without
+   * it one person's runs in two organizations share a tree.
    */
   orgId: string;
   /** The tenant, on a multi-tenant deployment. */
@@ -288,21 +193,12 @@ export interface RunPrincipal {
 /**
  * The principal's segments, validated, in the order they appear in a path.
  *
- * **One place, because this is an isolation boundary and not a formatting
- * choice.** The board and the run record are `user`-scoped, so the framework
- * partitions them by principal for us. The filesystem and git partition nothing
- * — so unless the principal is in the path and in the branch, two users on one
- * host seeding the same issue-phase derive the *same* directory and the *same*
- * branch. So does one user working in two organizations, which is why the
- * organization is a segment of its own: the tenant is optional and comes from
- * a header, so it cannot stand in for the organization the request was
- * admitted under. The lock then serializes them rather than separating them: the second
- * user's agent opens a tree holding the first user's commits and uncommitted
- * work, and a pull request on the shared branch can satisfy the second user's
- * completion check. One user's run reports success on another's work.
- *
- * The invariant is **one job's state is isolated per principal**, and it ranges
- * over every store that job touches: collections, the filesystem, and git.
+ * **An isolation boundary.** The board and run record are partitioned by
+ * principal for us; the filesystem and git are not. Without the principal in
+ * the path and branch, two users seeding the same issue-phase share one tree
+ * and one branch, and one user's run can report success on another's work.
+ * The organization is its own segment because the tenant is optional and comes
+ * from a header.
  */
 function principalSegments(location: RunLocation): string[] {
   const { principal } = location;
@@ -314,24 +210,16 @@ function principalSegments(location: RunLocation): string[] {
 export { encodeSegment, tenantSegment };
 
 /**
- * Everything that makes one run's state distinct from another's.
- *
- * **One object rather than four positional strings, deliberately.** Every field
- * here is an isolation boundary, and adjacent string parameters are exactly the
- * shape that lets a transposed call compile and silently resolve the wrong
- * tree — which is the failure this type exists to make impossible.
+ * Everything that makes one run's state distinct from another's. One object
+ * rather than positional strings, so a transposed call cannot compile and
+ * resolve the wrong tree.
  */
 export interface RunLocation {
   principal: RunPrincipal;
   /**
-   * The board's own discriminator — one epic's collection identity.
-   *
-   * D-4 partitions the board by it because the board is a claim pool. It has to
-   * reach here too: `runs/**` is one collection EVERY epic writes, so without it
-   * two epics driving the same issue-phase resolve one run topic, one checkout
-   * and one branch. That is obligation B across boards — two live attempts, one
-   * tree — and partitioning the topic while leaving the path shared would fix
-   * the report and keep the overwrite.
+   * The board's own discriminator: one epic's collection identity. `runs/**` is
+   * one collection every epic writes, so without it two epics driving the same
+   * issue-phase share a run topic, checkout and branch.
    */
   epic: string;
   issue: string;
@@ -495,9 +383,8 @@ export async function freeRunLocation(
 function locationSegments(location: RunLocation): string[] {
   return [
     ...principalSegments(location),
-    // The BOARD COLLECTION ID, not a bare epic name — it arrives already
-    // joined, so it is checked as a finished identity rather than as a
-    // component. See `assertDerivedIdentity`.
+    // The board collection id arrives already joined, so it is checked as a
+    // finished identity, not a component.
     assertDerivedIdentity("epic", location.epic),
   ];
 }
@@ -547,32 +434,17 @@ function issuePhaseSegment(location: RunLocation): string {
  * epic whose board filed it.
  */
 export function checkoutPathFor(root: string, location: RunLocation): string {
-  // **Absolute, always.** The derived path is consumed from two different
-  // working directories: the lock, the existence checks, the recorded path and
-  // the agent's `cwd` all resolve it against the dispatcher's directory, while
-  // `git worktree add` runs with `cwd` set to the source repository. A relative
-  // `workspace.root` therefore split in two — reproduced: the worktree lands
-  // under the SOURCE REPO while everything else looks for it under the
-  // dispatcher, so the agent is handed a directory that does not exist and no
-  // retry recovers, because the derivation is stable and stably wrong.
-  //
-  // Resolved here rather than at each call because this is the one derivation
-  // every consumer goes through.
-  //
-  // The root must be absolute, and that is REFUSED at construction rather
-  // than asked for here. `resolve` reads `process.cwd()`, so a relative root
-  // makes this derivation a function of where the process happens to be
-  // standing: a long-lived host that changes directory between attempts derives
-  // a second checkout for the same durable task, and the retry inherits an empty
-  // tree instead of the uncommitted work its own prompt tells it to continue
-  // from.
+  // **Absolute, always.** The path is consumed from two working directories
+  // (the dispatcher's, and the source repository's for `git worktree add`), so
+  // a relative root would split the checkout in two. The root's absoluteness
+  // is refused at construction: `resolve` reads `process.cwd()`, and a host that
+  // changes directory would derive a second checkout for the same task.
   return resolve(root, ...placeFor(location));
 }
 
 /** An encoded {@link taskIssueSegment}: `h-` and a {@link hashKeySegment}. */
 const ENCODED_TASK_ISSUE = /^h-[0-9a-f]{16}$/i;
 
-// BP-030.
 /**
  * The issue a task's own id stands in for, on a board that mints its ids:
  * the id itself when it is a usable segment, else `h-` and its hash.
@@ -580,8 +452,8 @@ const ENCODED_TASK_ISSUE = /^h-[0-9a-f]{16}$/i;
  * The id is the board's, not the manager's, so the grammar cannot be asked
  * of it: the coordinator mints routed ids as `routed:<request>:<round>:<delegate>`,
  * which no checkout path, branch or run topic can carry. An id that already
- * fits keeps itself, so a run recorded under it is found again. One
- * shaped like an encoding is encoded too, so no id lands on another's.
+ * fits keeps itself. One shaped like an encoding is encoded too, so no id
+ * lands on another's.
  *
  * Every reader of a run keyed this way (a session door's `runOf`) derives the
  * issue through {@link runIssueSegment}, which applies this to the task's
@@ -595,17 +467,12 @@ export function taskIssueSegment(taskId: string): string {
 /**
  * The task whose run `task` continues: the root of its follow-up chain
  * (`followUpOf`, walked through `lookup`), or `task` itself when it follows
- * up nothing. A follow-up of a follow-up continues the same root. A link
- * whose task `lookup` no longer finds ends the walk there, on the id it named.
- * A chain that loops back on itself ends on the last id reached before the
- * loop closes, so which id wins depends on the task the walk started from.
+ * up nothing. A link whose task `lookup` no longer finds ends the walk on the
+ * id it named; a loop ends on the last id reached before it closes.
  *
- * A follow-up is more work on what its root did, so its run is the root's:
- * the same checkout, branch, run record and coding session. The manager keys
- * a run by this, and so does every reader of the run (a session door's
- * `runOf`), so the two never disagree. The mode stays part of the run's key:
- * a follow-up run in another mode than its root's has a run of its own
- * (`<board>/<root>/<its mode>`), with its own checkout and branch.
+ * A follow-up's run is its root's: the same checkout, branch, run record and
+ * coding session. The mode stays part of the key, so a follow-up in another
+ * mode has a run of its own (`<board>/<root>/<its mode>`).
  */
 export function followUpRootId(
   task: { readonly id: string; readonly followUpOf?: string },
@@ -635,11 +502,9 @@ export function runIssueSegment(
 }
 
 /**
- * This issue-phase's board task id — stable, so `seed` is idempotent.
- *
- * Built from the same validated segments the checkout path and branch are, for
- * the same reason: the value lands in the ledger's key space, and a separator or
- * a traversal there is the identical class of problem it would be in a path.
+ * This issue-phase's board task id, stable so `seed` is idempotent. Built from
+ * the same validated segments as the path and branch, since it lands in the
+ * ledger's key space.
  */
 export function harnessTaskId(issue: string, phase: string): string {
   return joinIdentity(assertSafeSegment("issue", issue), assertSafeSegment("phase", phase));
@@ -647,15 +512,9 @@ export function harnessTaskId(issue: string, phase: string): string {
 
 /**
  * The board segment of a run's identity: what {@link RunLocation.epic} and the
- * run topic are led by.
- *
- * A board with no session is its ledger id, as is, so a fixed board's runs
- * keep the checkout, branch and run record they always had. A board kept per
- * session (one conversation's board among many of one ledger) adds a digest
- * of the session, so two conversations that file the same task id never
- * share a checkout, a branch or a run record. A digest rather than the value:
- * a session id is a string of any shape, and {@link encodeSegment} fits it to
- * a path and a ref the way it fits a user id.
+ * run topic are led by. A board with no session is its ledger id as is. A board
+ * kept per session adds a digest of the session (any shape, so encoded like a
+ * user id), so two conversations filing the same task id never share a run.
  */
 export function runBoardSegment(ledgerId: string, session: string | undefined): string {
   return session === undefined ? ledgerId : joinIdentity(ledgerId, encodeSegment(session));
@@ -663,13 +522,9 @@ export function runBoardSegment(ledgerId: string, session: string | undefined): 
 
 /**
  * This issue-phase's branch, for this principal: `<prefix><name>`
- * ({@link RunLocation.branchPrefix}, {@link runName}).
- *
- * Carries the principal (in the name's hex) for the same reason the path
- * does, and it is the half that is easier to miss: two users could be given separate directories and
- * still share a branch, at which point one user's commits land on the other's
- * branch and a pull request opened by either can satisfy the other's completion
- * check. Separate trees pushing one ref is not isolation.
+ * ({@link RunLocation.branchPrefix}, {@link runName}). Carries the principal
+ * (in the name's hex) as the path does: separate trees pushing one ref is not
+ * isolation.
  */
 export function branchFor(location: RunLocation): string {
   return `${location.branchPrefix ?? DEFAULT_BRANCH_PREFIX}${runName(location)}`;
@@ -702,17 +557,12 @@ export const ASK_MARKER_IGNORED: IgnoredDirectory = {
  * Give this issue-phase a checkout from `host`, or hand back the one the last
  * attempt left.
  *
- * Provisioned through the workspace host (`@flow-state-dev/workspace`), which
- * runs every git command: idempotent, never resets, forces or discards work,
- * one budget for the whole operation (the host's `provisionTimeoutMs`), and a
- * checkout whose branch was deleted or that was cut from another repository is
- * refused rather than recreated. A checkout a run switched to another branch is
- * moved back onto the run's branch, keeping what the run made on the other, so
- * the attempt commits where the prompt says. One left there with uncommitted
- * changes is refused (`checkout-moved`): those changes are the run's to commit,
- * stash or discard. For a host built by `localRepoWorkspaceHost`, the checkout
- * is exactly {@link checkoutPathFor}'s path under the host's root and the
- * branch lives in its repository.
+ * The workspace host runs every git command: idempotent, never resets, forces
+ * or discards work, one budget for the whole operation (`provisionTimeoutMs`).
+ * A checkout whose branch was deleted or that was cut from another repository
+ * is refused. One a run switched to another branch is moved back onto the
+ * run's branch, keeping its work; one left there with uncommitted changes is
+ * refused (`checkout-moved`).
  */
 export async function provisionCheckout(
   host: WorkspaceHost,
@@ -765,7 +615,6 @@ export function releaseCheckout(lease: CheckoutLease | undefined): void {
   }
 }
 
-// FIX-2794.
 /**
  * Mark a held checkout live now: its run is still sending events. Touches
  * nothing that isn't this acquisition's, and never throws.
@@ -782,38 +631,27 @@ export interface OwnershipBounds {
   pollMs: number;
   /**
    * A lock not marked live for this long belongs to a process that is gone.
-   *
-   * Sized past the longest a live attempt goes without marking it — its run's
-   * silence window plus provisioning, since every event the run sends marks
-   * it (`refreshCheckout`) and a run silent for the window is stopped — so a
-   * lock is only ever declared stale once no live attempt could still be
-   * holding it.
+   * Sized past a run's silence window plus provisioning, since every event the
+   * run sends marks it (`refreshCheckout`).
    */
   staleAfterMs: number;
 }
 
 /**
- * Take exclusive ownership of a checkout for the whole attempt — **waiting**
- * for it, not failing on it (obligation B).
+ * Take exclusive ownership of a checkout for the whole attempt, **waiting**
+ * for it rather than failing on it (obligation B).
  *
- * - **Two live attempts never share a tree.** A lapsed lease does not stop the
- *   attempt that held it, and two coding agents in one checkout corrupt the
- *   artifact the run exists to produce.
- * - **Resolving contention never consumes a retry.** Every throw out of this
- *   worker spends one, so ordinary contention waits and only exceeding
- *   `waitMs` throws — a wedged process, correctly charged.
+ * - **Two live attempts never share a tree.** Two coding agents in one checkout
+ *   corrupt the artifact the run exists to produce.
+ * - **Contention never consumes a retry.** Only exceeding `waitMs` throws.
  *
- * Held across provisioning AND the run, which is why it is not the workspace
- * host's own lock (that one is held only while provisioning). Built on the
- * same lock file mechanism (`acquireLock` in `@flow-state-dev/workspace`):
- * atomic create, a stale steal that re-checks the file it judged, a token
- * release. No timer refreshes it: the run's events do (`refreshCheckout`), and
- * `staleAfterMs` outlasts the longest a live holder goes between them.
- * The lock sits BESIDE the checkout, so `git worktree add` never meets a
- * non-empty directory. A cancelled `signal` stops the wait at once.
- * A lock whose process is gone on this host is taken at once, without waiting
- * out `staleAfterMs` (`acquireLock`). `onHeld` is told, once, who holds the
- * checkout when a live holder makes this attempt wait.
+ * Held across provisioning AND the run, so it is not the workspace host's own
+ * lock. Built on `acquireLock` (`@flow-state-dev/workspace`). The run's events
+ * refresh it (`refreshCheckout`). The lock sits BESIDE the checkout, so
+ * `git worktree add` never meets a non-empty directory. A cancelled `signal`
+ * stops the wait; a lock whose process is gone on this host is taken at once.
+ * `onHeld` is told, once, who holds the checkout when a live holder makes this
+ * attempt wait.
  */
 export async function acquireCheckout(
   checkoutPath: string,

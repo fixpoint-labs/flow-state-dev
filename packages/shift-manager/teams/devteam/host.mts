@@ -1000,7 +1000,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     onPullRequestRecorded: (on: WorkerInstallation) => reviewers.follow(github)(on),
     // Reads a run's reply drafts when its turn ends; posts only what passes the checks (FIX-2831).
     replies: github.reviewReplies,
-    // Keyed by the phases' own names, `implement` and `answer`, which every run so far was keyed by (BP-030).
+    // Keyed by the phases' own names, `implement` and `answer`.
     modes: {
       // In the kit's workspace: the project's checkout on a branch, or the fixed repository's.
       [implement.name]: { instructions: implement.instructions, doneWhen: implement.doneWhen, requires: ["issue"] as const },

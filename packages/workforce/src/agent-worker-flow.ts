@@ -546,7 +546,7 @@ function settingsSchema(
          */
         active: z.array(z.string()).default([]),
 
-        // FIX-2498; BP-030.
+        // FIX-2498.
         /**
          * Let the model pull a held skill into context mid-turn, with a tool.
          *
@@ -991,9 +991,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     // Every worker gets its own drawer. The storage layer keys an isolated
     // resource on the id of the worker's flow copy, which is minted with the worker's
     // id — so two workers' catalogs are two different buckets, with no second
-    // collection key, prefix or scope. (A collection seeded before this was
-    // switched on re-seeds from the new key; the old rows are orphaned, not
-    // lost — BP-030.)
+    // collection key, prefix or scope.
     collectionConfig: { flowIsolation: true },
     // One drawer per worker on a copy the installation runs every worker on:
     // the worker this turn's `resolveWorker` loaded and checked, never a value

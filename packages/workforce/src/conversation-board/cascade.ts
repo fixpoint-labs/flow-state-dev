@@ -36,7 +36,6 @@ import {
   endsFiledWork,
   parentCancelledRefusal,
   readCommittedTask,
-  cascadeEndedAt,
 } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
 import { boardSessionFromBirthState } from "./birth-state-board";
@@ -144,9 +143,11 @@ export function filedCascadeOver(ledgerAt: LedgerAt): DeclaredFiledCascade {
       // possibly in two processes, so skew can misplace a piece across the
       // line. That takes a crash and skew both, so it isn't handled; if it
       // ever matters, the parent's `attempt` at filing is the skew-free key.
-      const endedAt = cascadeEndedAt(row.cascadeOwed);
+      // A debt that names no end time has none: every open piece is its.
+      const endedAt = row.cascadeOwed.endedAt;
       for (const piece of board.list()) {
-        if (piece.metadata?.[PIECE_OF] !== row.id || isTerminalStatus(piece.status) || piece.createdAt > endedAt) continue;
+        if (piece.metadata?.[PIECE_OF] !== row.id || isTerminalStatus(piece.status)) continue;
+        if (endedAt !== undefined && piece.createdAt > endedAt) continue;
         await board.cancel(piece.id, cancelReason(row));
       }
       return true;

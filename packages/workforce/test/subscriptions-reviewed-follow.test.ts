@@ -283,7 +283,7 @@ describe("controls: each planted regression breaks its signal", () => {
   });
 });
 
-// BP-030: Teammates' follows saved before the one list carry a fixed `allow` screen of their own and
+// Teammates' follows saved before the one list carry a fixed `allow` screen of their own and
 // no list screen, so the list never runs on them. A follow of that shape must not keep hearing a
 // user the operator has since removed from the list, nor skip the write check. A follow a host makes
 // today with the same screens is a supported shape, and must still be heard as it lists.

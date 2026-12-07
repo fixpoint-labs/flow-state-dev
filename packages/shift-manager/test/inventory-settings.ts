@@ -51,7 +51,7 @@ export const shiftManager: AppInventory = {
     "src/lib/lab-data.tsx": ["LabData"],
     "src/lib/messages.ts": ["MessageExchange"],
     "src/lib/project.ts": [
-      { name: "Project", reason: "a projects row with where it lives, parsed by toProject so a row an earlier version wrote still reads (BP-030); the collection's client data names no visibility" },
+      { name: "Project", reason: "a projects row with where it lives, parsed by toProject through Workforce's schema; the collection's client data names no visibility" },
     ],
     "src/lib/projects.ts": [
       "ProjectAddress",

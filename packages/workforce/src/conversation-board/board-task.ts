@@ -64,8 +64,7 @@ const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
 
-// BP-030.
-/** A task's run link: all three values, or none, so one stored before the link existed is no run. */
+/** A task's run link: all three values, or none: one that doesn't parse is no run. */
 function runLinkOf(value: unknown): z.infer<typeof runLinkSchema> | null {
   const parsed = runLinkSchema.safeParse(value);
   return parsed.success ? parsed.data : null;

@@ -150,8 +150,8 @@ describe("decodeDispatchRunKey", () => {
   });
 
   it("treats both spellings of absent as absent", () => {
-    // A record written before the labels existed reads `undefined`; a store that
-    // nulls absent keys hands back `null` (BP-030).
+    // A store that omits an absent key reads `undefined`; one that nulls absent
+    // keys hands back `null`.
     expect(decodeDispatchRunKey(undefined)).toBeNull();
     expect(decodeDispatchRunKey(null)).toBeNull();
     expect(decodeDispatchRunKey("")).toBeNull();

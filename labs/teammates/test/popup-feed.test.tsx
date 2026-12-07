@@ -60,7 +60,7 @@ function openTask(taskId: string, tasks: CodingBoardTask[] = [ROOT, FOLLOW]) {
   const server = stubServer({ board: { wks: tasks }, items: { run_s: SESSION } });
   render(
     <TestProvider client={server.client}>
-      <PopupView popup={{ kind: "task", sessionId: "wks", taskId }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={(id) => id === "coder"} coders={[]} onClose={() => {}} onOpen={onOpen} />
+      <PopupView popup={{ kind: "task", sessionId: "wks", taskId }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={(id) => id === "coder"} harnesses={[]} onClose={() => {}} onOpen={onOpen} />
     </TestProvider>,
   );
   return { popup: screen.getByRole("dialog"), onOpen };

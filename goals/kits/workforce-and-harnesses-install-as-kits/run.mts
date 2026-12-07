@@ -9,8 +9,8 @@
  * real install, with harness-manager's scripted harness under each harness id
  * (`GOAL_HARNESS=stub`), and no model key.
  *
- * - a: Teammates on kits. Its flows; a task filed from Lead's conversation for
- *   the worker whose file says `harness: codex` runs on the codex entry and
+ * - a: Teammates on kits. Its flows; a task filed from Lead's conversation,
+ *   whose *Code with* pick is Codex, runs on the codex entry and
  *   reaches review; the readiness view; the roster view for a user with no session.
  * - b: claude-code-style on kits starts; a planted `workforce/flows/notes.mts`
  *   stops it, named; the claim census reads 0 unclaimed.
@@ -51,7 +51,7 @@ const USER = "u_goal";
 const CREATE_TASK = "createTask_tasks";
 /** Lead, and the coding worker whose file names Codex, in Teammates' own tree. */
 const LEAD = "teammates.chief-of-staff";
-const CODEX_WORKER = "teammates.codex";
+const CODER = "teammates.coder";
 /** The stray a person might leave in claude-code-style's workforce folder, and the folder it makes. */
 const STRAY = join(CCS, "workforce/flows/notes.mts");
 const STRAY_FOLDER = dirname(STRAY);
@@ -158,15 +158,15 @@ await runGoal(async (failures, tell) => {
   const teammatesDir = join(TMP, "teammates");
   rmSync(teammatesDir, { recursive: true, force: true });
   mkdirSync(teammatesDir, { recursive: true });
-  // The worker file is the source of the harness: a default would hide a routing that ignores `harness:`.
-  const codexFile = readFileSync(join(TEAMMATES, "workforce/teams/teammates/workers/codex/WORKER.md"), "utf8");
-  if (!/^harness: codex$/m.test(codexFile) || !/^flow: coder$/m.test(codexFile)) throw new Error("setup: Teammates' codex worker no longer names `flow: coder` and `harness: codex`");
+  // The conversation's pick is the source of the harness: the worker file names none, and the app's default is another.
+  const coderFile = readFileSync(join(TEAMMATES, "workforce/teams/teammates/workers/coder/WORKER.md"), "utf8");
+  if (/^harness:/m.test(coderFile) || !/^flow: coder$/m.test(coderFile)) throw new Error("setup: Teammates' coder worker no longer names `flow: coder` with no `harness:`");
   const teammates = await serve("teammates", TEAMMATES, labEnv({
     TEAMMATES_STORE: join(teammatesDir, "teammates.sqlite"),
     TEAMMATES_USER: USER,
     TEAMMATES_WORKDIR: workingFolder(teammatesDir),
     TEAMMATES_RUNS: join(teammatesDir, "runs"),
-    // Not codex: a task that runs on codex was routed by the worker's own line.
+    // Not codex: a task that runs on codex was routed by the conversation's pick.
     TEAMMATES_HARNESS: "cursor",
     GOAL_HARNESS: "stub",
     GOAL_HARNESS_STEP_MS: "200",
@@ -191,10 +191,12 @@ await runGoal(async (failures, tell) => {
       if (freshSessions.length > 0) failures.push(`a:roster: reading the roster made ${freshSessions.length} session(s)`);
       evidence.push(`a:roster ${roster.length} workers, ${LEAD} among them, ${freshSessions.length} sessions`);
 
-      // a:task: Lead's board files a task for the codex worker; it runs on the codex entry and reaches review.
-      const lead = await createWorkforceClient(me).ensureWorkerSession({ worker: LEAD });
+      // a:task: Lead's conversation picks Codex and its board files a coding task; it runs on the codex entry and reaches review.
+      const workforce = createWorkforceClient(me);
+      const lead = await workforce.ensureWorkerSession({ worker: LEAD });
       const leadFlow = lead.flowId ?? lead.flowKind;
-      const sent = await me.flow(leadFlow).send(CREATE_TASK, { assignee: CODEX_WORKER, title: "Add a welcome line", goal: "Add the line \"Welcome.\" to README.md and commit it." }, { sessionId: lead.id });
+      await workforce.setSessionFields(lead.id, { codeWith: { harness: "codex" } });
+      const sent = await me.flow(leadFlow).send(CREATE_TASK, { assignee: CODER, title: "Add a welcome line", goal: "Add the line \"Welcome.\" to README.md and commit it." }, { sessionId: lead.id });
       await sent.wait();
       let entry: TaskEntry | undefined;
       for (const until = Date.now() + 5 * 60_000; Date.now() < until; await sleep(2_000)) {

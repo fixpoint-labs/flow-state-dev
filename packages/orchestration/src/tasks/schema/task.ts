@@ -300,8 +300,8 @@ export const taskSchema = z.object({
     .object({
       due: z.number(),
       /**
-       * When the owing ending was written: a late payment cancels only what was filed by then (read
-       * with `cascadeEndedAt`).
+       * When the owing ending was written: a late payment cancels only what was filed by then, as a
+       * retry's next attempt files under the same parent. Absent, the debt has no end time.
        */
       endedAt: z.number().optional(),
     })

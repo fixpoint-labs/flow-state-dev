@@ -51,7 +51,7 @@ function openReview({ review = true } = {}) {
   const server = stubServer({
     board: {
       [BOARD]: [
-        codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Remove DevTool inspector placeholder", status: "in_progress", run: { sessionId: "run-1", requestId: "q1", attempt: 1 }, asks: [hold("review", PROMPT, { id: "stop-1" })] }),
+        codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Remove DevTool inspector placeholder", status: "in_progress", run: { sessionId: "run-1", requestId: "q1", attempt: 1 }, asks: [hold("review", PROMPT, { id: "stop-1" })] }),
       ],
     },
     items: { "run-1": items },

@@ -1,4 +1,3 @@
-// FIX-3028.
 /**
  * A coding run's session items, read as review rounds, for a browser.
  *

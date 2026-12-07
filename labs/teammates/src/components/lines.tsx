@@ -30,7 +30,7 @@ import {
 import { useAppClient } from "../app/provider";
 import type { Look } from "../lib/looks";
 import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
-import { settingOf, takesTasks } from "../lib/roster";
+import { takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
 import { Avatar } from "./Avatar";
 import { ApprovalLine, CompactSteps, conversationLineRenderers, useLineContext, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
@@ -404,15 +404,15 @@ const NO_WORKERS: readonly RosterEntry[] = [];
 
 /**
  * The card a filed task shows until the board's task arrives: a pending task with what the filing said.
- * One object per item and harness, so the memoized card skips re-renders and takes the harness once the roster is read.
+ * It names no harness: the server fills a coding task's, and the board's row says which. One object per item, so the memoized card skips re-renders.
  */
 const placeholders = new WeakMap<DataItem, CodingBoardTask>();
-function placeholderOf(item: DataItem, value: Partial<FiledTaskValue>, harness: string | undefined): CodingBoardTask {
+function placeholderOf(item: DataItem, value: Partial<FiledTaskValue>): CodingBoardTask {
   let task = placeholders.get(item);
-  if (task === undefined || task.harness !== (harness ?? null)) {
+  if (task === undefined) {
     const title = value.title ?? "";
     // Pending with nothing open: the view says `queued` for such a row.
-    task = { id: value.taskId ?? "", goal: title, title, assignee: value.assignee ?? "", status: "pending", state: "queued", attempts: 0, asks: [], harness: harness ?? null, modelRefused: null, review: null, landed: null, error: null, pullRequests: [], runFlow: null, detail: null, report: null };
+    task = { id: value.taskId ?? "", goal: title, title, assignee: value.assignee ?? "", status: "pending", state: "queued", attempts: 0, asks: [], harness: null, modelRefused: null, review: null, landed: null, error: null, pullRequests: [], runFlow: null, detail: null, report: null };
     placeholders.set(item, task);
   }
   return task;
@@ -422,7 +422,7 @@ function placeholderOf(item: DataItem, value: Partial<FiledTaskValue>, harness: 
  * A task the worker filed, as the lab's live card: from the filing until the
  * board's task arrives, then from that task, in the same place. The board's
  * tasks are the conversation's (the session its `FlowProvider` names), and
- * whether the task is a coding task, and on which harness, is the roster's.
+ * whether the task is a coding task is the roster's.
  */
 function TaskLine({ item }: { item: DataItem }) {
   const { nameOf = (id: string) => id, avatarOf, openTask } = useLineContext();
@@ -433,9 +433,7 @@ function TaskLine({ item }: { item: DataItem }) {
   const roster = useView(rosterView, {}, { client, pollIntervalMs }).value ?? NO_WORKERS;
   const value = item.value as Partial<FiledTaskValue>;
   const coderOf = (id: string) => roster.find((w) => w.id === id && takesTasks(w));
-  const filedFor = coderOf(value.assignee ?? "");
-  const harness = filedFor === undefined ? undefined : settingOf(filedFor, "harness");
-  const task = tasks.find((t) => t.id === value.taskId) ?? placeholderOf(item, value, harness);
+  const task = tasks.find((t) => t.id === value.taskId) ?? placeholderOf(item, value);
   const worker = workerOf(task);
   return <TaskCard task={task} nameOf={nameOf} avatar={avatarOf?.(worker)} coding={coderOf(worker) !== undefined} onOpen={openTask ?? (() => undefined)} />;
 }

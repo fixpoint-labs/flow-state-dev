@@ -19,7 +19,7 @@ export { createStateBackedTaskCollection, type StateBackedOptions } from "./task
 export { taskLedgerResources, hasFrozenLedgerAssignee } from "./tasks/collection/define-task-collection";
 export { readCommittedTask } from "./tasks/collection/read-committed";
 export { resolveTaskCapDefaults, RETRY_BUDGET_NOT_APPLICABLE } from "./tasks/collection/task-caps";
-export { CASCADE_DUE_MS, cascadeEndedAt, DEFAULT_LEASE_DURATION_MS } from "./tasks/collection/internal";
+export { CASCADE_DUE_MS, DEFAULT_LEASE_DURATION_MS } from "./tasks/collection/internal";
 // `TaskChangeKind` is public on `./tasks`.
 export { type TaskChangeEvent, SERVER_ONLY_TASK_FIELDS } from "./tasks/collection/change-event";
 export type { TaskClaimIdentity } from "./tasks/schema/task";

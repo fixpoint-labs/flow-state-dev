@@ -1060,11 +1060,6 @@ export interface EndingRecording {
  */
 export const CASCADE_DUE_MS = 2_000;
 
-/** When the ending that owes `owed` was written (or its due time less {@link CASCADE_DUE_MS}). */
-export function cascadeEndedAt(owed: NonNullable<Task["cascadeOwed"]>): number {
-  return owed.endedAt ?? owed.due - CASCADE_DUE_MS;
-}
-
 /** Stamp the cascade owed in the ending's own write, so a crash before the cascade leaves it owed. */
 function recordCascadeOwed<TInput, TOutput>(
   row: Task<TInput, TOutput>,

@@ -19,7 +19,7 @@ const steps = (...items: object[]): ItemLine[] => linesOf(items);
 const read = call("read", "r1", "readProjectSource", { path: "private file contents and arguments" }, "in_progress");
 
 /** The roster as the lab reads it: a coding worker, a teammate, and one with a name past the cap. */
-const roster: Record<string, string> = { "teammates.cursor": "Cursor", "teammates.researcher": "researcher", "teammates.long": "A teammate whose display name runs much too long" };
+const roster: Record<string, string> = { "teammates.coder": "Cursor", "teammates.researcher": "researcher", "teammates.long": "A teammate whose display name runs much too long" };
 const nameOf = (id: string): string | undefined => roster[id];
 
 // The answering line's words alone.
@@ -58,7 +58,7 @@ describe("the answering line's step", () => {
   });
 
   it("names whom a running step acts on only as a roster name, and never repeats the arguments", () => {
-    const filing = call("f", "r1", "createTask", { title: "private title", goal: "private goal", assignee: "teammates.cursor" }, "in_progress");
+    const filing = call("f", "r1", "createTask", { title: "private title", goal: "private goal", assignee: "teammates.coder" }, "in_progress");
     expect(said(steps(filing))).toBe("starting a task for Cursor");
     expect(said(steps(call("m", "r1", "sendMessage", { to: "teammates.researcher", text: "private text" }, "in_progress")))).toBe("sending a message to researcher");
     // An id the roster doesn't know is no target: the args may carry anything.
@@ -78,12 +78,12 @@ describe("the answering line's step", () => {
     // Thinking after a finished step is still deciding next.
     expect(said(steps({ ...read, status: "completed" }, { ...thought("t", "r1"), status: "in_progress" }))).toBe("read a file, deciding next");
     // A call that wrote its own line is that line: the filed task and the sent message say who they were for.
-    expect(said(linesOf([message("u", "r1", "user", "fix it"), filed("f", "r1", { taskId: "t1", title: "private title", assignee: "teammates.cursor" })]))).toBe("started a task for Cursor, deciding next");
+    expect(said(linesOf([message("u", "r1", "user", "fix it"), filed("f", "r1", { taskId: "t1", title: "private title", assignee: "teammates.coder" })]))).toBe("started a task for Cursor, deciding next");
     expect(said(linesOf([sent("s", "r1", { to: "teammates.researcher", text: "private text", messageId: "m1" })]))).toBe("sent a message to researcher, deciding next");
     // A send that waits on its answer in this turn is still under way.
     expect(said(linesOf([sent("s", "r1", { to: "teammates.researcher", text: "private text", wait: { status: "waiting" } })]))).toBe("sending a message to researcher");
     // A step that failed claims nothing it didn't do.
-    expect(said(steps(call("f", "r1", "createTask", { assignee: "teammates.cursor" }, "failed")))).toBe("a step failed, deciding next");
+    expect(said(steps(call("f", "r1", "createTask", { assignee: "teammates.coder" }, "failed")))).toBe("a step failed, deciding next");
   });
 
   it("never shows an unknown tool's name or arguments, running or done", () => {
