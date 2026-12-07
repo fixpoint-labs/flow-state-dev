@@ -108,8 +108,8 @@ dynamic `uses` entry has on is refused by name when the entry resolves; a
 worker file in Workforce naming one is refused at the mint. A capability that
 only defines such a preset is not refused.
 
-A block's lifecycle points are raised when either source fills them (`fillsPoint`,
-which reads the list the resolver reads), so a capability-only fill on
+A block's lifecycle points are raised when either source fills them (`filledPoints`,
+which `filledPointsOf` computes from the same two sources the resolver reads), so a capability-only fill on
 `blockCompleted` runs.
 
 **Listing one capability on two blocks.** A sequencer refuses a capability's
