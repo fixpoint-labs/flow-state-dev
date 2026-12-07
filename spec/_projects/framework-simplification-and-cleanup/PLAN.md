@@ -5,16 +5,17 @@
 Sequencing, not building. What order the epics run in, what each hands the next, and what is
 deliberately not next. Each epic's own plan owns its checks.
 
-![The arc: sixteen epic lanes from Aug 10 to Nov 25. Declared surface ran inside one day, Aug 12, and is done. Durable storage ran Aug 13 to Aug 28 and is done. Verified identity's direction merged Sep 22 and its bar runs to the now line with its one child not started. Keeping flows alive's direction merged Sep 29 and its bar runs to the now line with four of eight children done. One owner per fact, filed Oct 15, and durable agents, filed Oct 24, have no bar: both are in Backlog, though some of their children are done. The mechanism sweep ran Oct 30 to 31 and is done. Clean SDK's direction merged Nov 5 and it wrapped Nov 15. Vocabulary, feature kits and docs revamp each had their direction merged within a day or two of filing, Nov 7, Nov 9 and Nov 12, and run to the now line. Kit reads in the apps was filed Nov 11, its direction merged Nov 17, and it runs to the now line. Showcase kits, filed Nov 18, has no bar though three of its children have implementation PRs open. Kit system evolution, filed Nov 22, has no bar. Coder selection was filed Nov 22, its direction merged Nov 23, and it runs to the now line with two of five children done. Sessions reach each other, filed Nov 25, has no bar: its epic spec is being authored.](figures/arc.svg)
+![The arc: nineteen epic lanes from Aug 10 to Dec 7. Declared surface, FIX-1127, ran inside one day, Aug 12, and is done. Durable storage, FIX-1157, ran Aug 13 to Aug 28 and is done. Verified identity, FIX-1503, had its direction approved on Sep 22 and its bar runs to the now line with its one child not started. Keeping flows alive, FIX-1637, had its direction approved on Sep 29 and its bar runs to the now line with four of eight children done. One owner per fact, FIX-2036, filed Oct 15, and durable agents, FIX-2171, filed Oct 24, have no bar: both are in Backlog, though three and two of their children are done. Mechanism sweep, FIX-2316, ran Oct 30 to Oct 31 and is done. Clean SDK, FIX-2447, had its direction approved Nov 5 and wrapped Nov 15. Vocabulary, FIX-2600, kit reads in the apps, FIX-2683, and docs revamp, FIX-2696, had their direction approved Nov 7, Nov 17 and Nov 12, and all three wrapped Nov 27 with every child done. Feature kits, FIX-2618, had its direction approved Nov 9 and wrapped Dec 6 with 24 of 26 done and two canceled. Showcase kits, FIX-2813, filed Nov 18, has no bar though three of its four children have implementation PRs open. Kit system evolution, FIX-2874, filed Nov 22, has no bar: it is open thinking. Coder selection, FIX-2876, had its direction approved Nov 23 and runs to the now line with five of six children done and its closure in development. Sessions reach each other, FIX-2941, had its direction approved Nov 25 and runs to the now line with five of nine done. One delivery path each, FIX-2965, filed Nov 28, and apps test their own code, FIX-3080, filed Dec 2, have no bar: both have children filed and none started. Hooks, FIX-3130, filed Dec 7, has no bar: its epic spec is being authored. The now line is Dec 7.](figures/arc.svg)
 
-Two short closed bars in August, two long live ones since late September, then twelve epics filed
-in under six weeks. Clean SDK is the first of those to close a long bar: ten days from direction to
-wrap. Four more run behind it, three approved within two days of filing and kit reads in the apps
-within six. Verified identity's bar is still direction only, nine weeks on. Two Backlog epics have
+Two short closed bars in August, two long live ones since late September, then fifteen epics filed
+in under eight weeks. Five of those have closed a bar: clean SDK ten days from direction to wrap,
+vocabulary, kit reads in the apps and the docs revamp together on Nov 27, and feature kits on
+Dec 6. Verified identity's bar is still direction only, eleven weeks on. Two Backlog epics have
 children landing with no approved direction above them, and showcase kits has implementation PRs
-open the same way. Kit system evolution, filed Nov 22, has no bar: it is open thinking. Coder selection's
-direction merged the day after it was filed, Nov 23, and two of its five children are done.
-Sessions reach each other, filed Nov 25, has no bar yet: its epic spec is being authored.
+open the same way. Kit system evolution has no bar: it is open thinking. Coder selection and
+sessions reach each other each had direction within a day of filing, and both closures are in
+flight. One delivery path each and apps test their own code have children filed and none started.
+Hooks, filed today, has no bar yet: its epic spec is being authored.
 
 ## What each epic consumes and releases
 
@@ -51,7 +52,7 @@ The original pass ran in May as 19 issues in three tiers: cleanup, editorial, re
 waiting on the model-layer complexity question, and voice, since moved to the Realtime Voice
 project. The tier structure is not carried forward; later work runs as epics or as single issues.
 
-**78 open issues sit under no epic**, 29 of them bugs, among them clean SDK's handoff and
+**72 open issues sit under no epic**, 23 of them bugs, among them clean SDK's handoff and
 follow-up, FIX-2739 and [FIX-2737](https://linear.app/fixpoint-labs/issue/FIX-2737). The two largest clusters are resource-store
 correctness, where stores disagree or silently discard a write, and model strings. Neither has an
 epic yet.
