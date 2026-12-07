@@ -8,7 +8,7 @@
 |---|---|---|
 | **decides a word** (the owner) | Retire a word by editing one glossary entry, and every check refuses it in source, contributor docs and skills | Item 1, leg a |
 | **reads contributor docs and skills** | Meet no retired name there, because a check reads those trees | Item 1, leg a (plants under `docs/contributing/` and `.agents/`) |
-| **builds on the packages** | Upgrade an app to the resource names, guided by the changeset, and a hold stored before the upgrade still answers | Item 1, leg b, and journey B |
+| **builds on the packages** | Upgrade an app to the resource names, guided by the changeset | Item 1, leg b, and journey B |
 | **names a new thing** (a contributor or an agent) | Are sent to the glossary by the skill they run, and refused by CI if the name uses a retired word | Journey A |
 
 Each child proves its own piece on its own commit. This issue runs the assembled set on one
@@ -29,9 +29,9 @@ glossary, and CI refuses a retired word wherever a contributor reads it.**
 ```mermaid
 flowchart LR
   M["main · every child merged · one pinned commit"] --> A["leg a · retire a word in the glossary only"]
-  M --> B["leg b · the resource rule and a stored row hold"]
+  M --> B["leg b · the resource rule"]
   A -->|"refused in packages, docs/contributing and .agents · cleared when the entry goes"| P["PASS · the epic's goal is met"]
-  B -->|"both reaches clean · the old hold is answered"| P
+  B -->|"both reaches clean"| P
   C["control · the commit before FIX-2601"] -.-> A
   A -.->|"under the control"| F["must FAIL · the glossary edit changes nothing"]
 ```
@@ -42,7 +42,7 @@ change nothing. Leg b proves the code follows the glossary's resource entry.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/vocabulary/glossary-is-the-one-lever/` with two legs · model-free · run by the closure worker on the pinned commit · committed by the closure PR and kept in CI ([D1](DECISIONS.md#d1)) |
-| **Signal** | Leg a: the sweep and the guard each report the planted word, by the new entry, in `packages/core/src/`, `docs/contributing/` and `.agents/skills/`; a second new entry handed to the side-chain check's matcher is reported in a planted `.ts` file; with the entries removed all three PASS. Leg b: the resource entry's two reaches ([epic ER-6](../../epics/FIX-2600/DECISIONS.md#who-owns-what)) are clean, OPEN 0 on the whole-tree reach and no local added on the added-names reach, and a task stored with a `kind: "row"` hold is listed and answered. Leg c, on the first `main` commit after the `/release-docs` pass that ships FIX-2479: every vocabulary check reports OPEN 0 with [FIX-2479 D4](../FIX-2479/DECISIONS.md#d4)'s quote exemption gone from the glossary, and a client sees the renamed values ([FIX-2479 D3](../FIX-2479/DECISIONS.md#d3)): a new hold written `"task"`, the refusal `"external-flow-runner"`, and none of the 81 listed messages ([the list](../FIX-2479/app-visible-text.md)) saying *row* or *collection items*, the four owner-collection messages checked by triggering them |
+| **Signal** | Leg a: the sweep and the guard each report the planted word, by the new entry, in `packages/core/src/`, `docs/contributing/` and `.agents/skills/`; a second new entry handed to the side-chain check's matcher is reported in a planted `.ts` file; with the entries removed all three PASS. Leg b: the resource entry's two reaches ([epic ER-6](../../epics/FIX-2600/DECISIONS.md#who-owns-what)) are clean, OPEN 0 on the whole-tree reach and no local added on the added-names reach. Leg c, on the first `main` commit after the `/release-docs` pass that ships FIX-2479: every vocabulary check reports OPEN 0 with [FIX-2479 D4](../FIX-2479/DECISIONS.md#d4)'s quote exemption gone from the glossary, and a client sees the renamed values ([FIX-2479 D3](../FIX-2479/DECISIONS.md#d3)): a new hold written `"task"`, the refusal `"external-flow-runner"`, and none of the 81 listed messages ([the list](../FIX-2479/app-visible-text.md)) saying *row* or *collection items*, the four owner-collection messages checked by triggering them |
 | **Input** | A word generated at run time that no check knows. A different word, or a plant in another file under the same trees, must give the same verdict |
 | **Anti-game** | Leg a's working-copy diff is the glossary file and the plants only. It runs the checks as CI runs them, and reads their output, not their fixture tests. The side-chain check only matches entries that name it, in `.ts` files, since prose is its stated gap |
 | **Control that must fail** | Leg a on the commit before FIX-2601 merged: *each check reports the plant* FAILs. Leg a on the commit before FIX-2354 merged: FAILs on its `docs/contributing/` and `.agents/` plants, while the `packages/core/src/` plant is still refused |
@@ -61,8 +61,7 @@ Read the right column top to bottom: that is the run, in order, on one commit.
    that coins a term: it points to the glossary. Then open a branch that declares an exported
    name built on a retired word: the PR's CI fails, naming the glossary entry.
 3. **Journey B · an app upgrades.** A fixture app written against the old names is updated by
-   following only the changeset: it typechecks, and the hold it stored before the upgrade is
-   answered after it.
+   following only the changeset, and it typechecks.
 4. **Every child's goal check, again**, skipping what item 1 walks: FIX-2601's parity leg,
    FIX-2354's `--control` plants, FIX-2479's integration leg for a `confirm` hold.
 5. **The gap sweep.** Each of the epic's five coordination seams, from both sides: `rules.mjs`

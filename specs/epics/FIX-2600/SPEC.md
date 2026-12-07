@@ -27,14 +27,14 @@ wherever a contributor reads it: package source, contributor docs and skills.**
 | **The real need** | Tenet 1, one name for one thing, kept true over time. A word decision must not be able to contradict an earlier one without anyone seeing it |
 | **Smaller, and rejected** | "FIX-2479's renames ship." The code conforms for a week, and the next decision lands in a seventh place. Or "a glossary page exists": a page that no check reads drifts, as `goal.md` did |
 | **Bigger, and not this epic's** | Renaming words that collide but are not retired (*kind*, *worker*, *stream*, `InboxItem`); a naming-style linter; rewriting the published glossary page, which `/release-docs` writes |
-| **Not done if** | A rule is still written outside the glossary (`goal.md` prose, a script's term list, `GLOSSARY_TERMS`, the side-chain check's list) · a check skips `docs/contributing/`, `.agents/` or a pending changeset · an exported name outside the store adapters and UI list rows uses *row* or *item* for a resource in a collection · a stored `kind: "row"` hold no longer reads · a bug the closure run found is open |
+| **Not done if** | A rule is still written outside the glossary (`goal.md` prose, a script's term list, `GLOSSARY_TERMS`, the side-chain check's list) · a check skips `docs/contributing/`, `.agents/` or a pending changeset · an exported name outside the store adapters and UI list rows uses *row* or *item* for a resource in a collection · a bug the closure run found is open |
 
 ```mermaid
 flowchart LR
   M["main · every child merged"] --> A["leg a · retire a new word in the glossary only"]
   M --> B["leg b · the resource names"]
   A -->|"refused in source, contributor docs and skills · cleared when the entry goes"| P["PASS · the epic's goal is met"]
-  B -->|"no exported row or item name for a resource · an old row hold still reads"| P
+  B -->|"no exported row or item name for a resource"| P
   C["control · the commit before FIX-2601"] -.-> A
   A -.->|"under the control"| F["must FAIL · the glossary edit changes nothing"]
 ```
@@ -45,7 +45,7 @@ control the same edit must change nothing, which is what makes its PASS mean som
 | How we verify | |
 |---|---|
 | **Goal check** | The closure issue's goal check (FIX-2602), on one `main` commit after every other child merges. Its clean run is the epic's wrap condition |
-| **Signal** | Leg a: one glossary edit retires a word, and CI reports a planted use under `packages/`, `docs/contributing/` and `.agents/`. Removing the entry clears all three. Leg b: the resource rule's two reaches ([ER-6](DECISIONS.md#who-owns-what)) are clean: zero open across the whole tree for exported names, type parameters and phrases, and no local added on the added-names reach. A task stored with a `kind: "row"` hold is answered |
+| **Signal** | Leg a: one glossary edit retires a word, and CI reports a planted use under `packages/`, `docs/contributing/` and `.agents/`. Removing the entry clears all three. Leg b: the resource rule's two reaches ([ER-6](DECISIONS.md#who-owns-what)) are clean: zero open across the whole tree for exported names, type parameters and phrases, and no local added on the added-names reach |
 | **Input** | A word chosen at run time that no check knows today, so no rule can already match it |
 | **Anti-game** | The glossary is the only file the leg-a run edits. Don't assert on a check's own fixture tests: they pass while the CI step reads a different list |
 | **Control that must fail** | The commit before FIX-2601 merges: the glossary edit changes nothing. The commit before FIX-2354: the plants under `docs/contributing/` and `.agents/` pass, while the one under `packages/` is refused |

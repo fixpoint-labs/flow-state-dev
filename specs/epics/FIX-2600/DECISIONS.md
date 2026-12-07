@@ -183,5 +183,7 @@ independent analyst the skill asks for. A fresh pass in the spec-set review cove
   the rest package by package. Until then locals are read by added names, not the whole tree
   ([FIX-2631 analysis](../../issues/FIX-2631/DECISIONS.md#analysis), item 7). FIX-2631 built
   both reaches on FIX-2479's rule. FIX-2602's leg b now reads them too.
+  FIX-2833 (2026-11-18) dropped the read of a stored `kind: "row"` hold, so leg b no longer
+  checks one.
 
 **Open: none.**
