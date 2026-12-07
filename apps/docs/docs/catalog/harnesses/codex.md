@@ -1,7 +1,7 @@
 ---
 title: Codex
 type: catalog
-description: Run OpenAI's Codex agent as a coding harness for a worker, or as one block in your own flow, and continue its conversation across runs.
+description: Run OpenAI's Codex agent as a coding harness for a worker, or as one block in your own flow, inside a sandbox built for each run.
 ---
 
 # Codex
@@ -14,6 +14,7 @@ The handle has the same shape for Claude Code and Cursor, the other coding agent
 
 - Codex as one of the harnesses a worker can choose, so a worker moves onto it by changing one line.
 - Codex as a block you step in your own flow, with a prompt in and a handle out.
+- A sandbox built for each run: it writes its own checkout and can commit and push from it.
 - A conversation you can pick up again, even after a run was cancelled or crashed.
 - A check that tells you whether Codex is signed in before a run starts.
 
@@ -66,15 +67,40 @@ harness: codex
 Do what the task describes. Keep the change small.
 ```
 
-The kit supplies the directory, the conversation to resume and the progress feed. A run starts with only the environment variables Codex needs, so a server secret not on that list is left out, and it works in the `workspace-write` sandbox unless your `thread` options set another `sandboxMode`. The filter covers what the run starts with, not what it can read. The [Harness runs reference](../../reference/harness-runs.md) lists the variables and the sandbox modes.
+The kit supplies the directory, the conversation to resume and the progress feed. A run starts with only the environment variables Codex needs, so a server secret not on that list is left out. `extraEnv` sets more on every run, such as the GitHub account from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`. The filter covers what the run starts with, not what it can read.
 
-Before each coding task the kit checks that Codex can run. If it cannot, the task fails at once with the reason, and it never falls back to another agent. The check looks for where a credential would come from, so a key Codex later rejects reads as ready.
+A run uses the model its task or session picked. With none picked, it uses the one you name, as in `codexHarness({ thread: { model: "gpt-6" } })`, or else Codex's default. `codexHarness({ recordPlan: true })` writes Codex's to-do list into the run's plan record, `observed-plan`, whenever Codex updates the list. Read it through the kit's `recordedWork` view, covered in [Harness runs](../../reference/harness-runs.md#what-a-run-records).
 
 To move a worker off Codex, change its `harness:` line. A worker that names a harness nobody filled is refused when the app starts; the [Kits reference](../../reference/kits.md) says what the error names.
 
 Slots it opens: none. Slots it fills: `harnesses`, with the id `codex`. It serves no view of its own. The harness kit's `readiness` view has a row for it.
 
-If the machine was never signed in to Codex, the app starts anyway. That row reads not ready, with the reason and the remedy: run `codex login`, or set `CODEX_API_KEY`. A task for a Codex worker fails at once, saying why, without moving to another harness.
+## What a run can write
+
+Each harness run works under a Codex permission profile built for that run. It can read everything. It can write its checkout, `/tmp`, `$TMPDIR`, any directories you list under `additionalDirectories` in the `thread` option, and the parts of the repository's git directory its own branch needs. Network is on; `thread: { networkAccessEnabled: false }` turns it off. Setting `thread: { sandboxMode }` uses that Codex sandbox mode in place of the profile.
+
+So a run can commit, fetch and push in its checkout. Some git commands fail, because the run cannot write the rest of the repository:
+
+- `git stash`
+- deleting a branch
+- creating a branch outside the folder its own branch is in (`teammates/` for `teammates/abc123`)
+- recording an upstream with `git push -u`. The push itself works.
+
+An access level, set by the workspace host with `localWorkspaceHost({ access })`, replaces the profile with that level's sandbox:
+
+| Level | What the run gets |
+| --- | --- |
+| `read-only` | Codex's `read-only` sandbox, with no network and no prompts |
+| `contained` | A profile that writes the checkout and its git directories, and not `/tmp`, `$TMPDIR` or those `additionalDirectories`. Network goes through Codex's proxy to `github.com`, `*.github.com` and the `GH_HOST` host only. |
+| `full` | `danger-full-access` |
+
+`codexHarness({ access })` narrows every run of the value and never widens what the host set. `contained` is not a secrets boundary: the run reads everything. Outside `contained`, network is on or off, with no list of hosts.
+
+## Which credential it needs
+
+Codex signs in with a `CODEX_API_KEY`, a key saved with `codex login --with-api-key`, or a ChatGPT sign-in made with `codex login`.
+
+Before each coding task the kit checks that Codex can run. If it cannot, the task fails at once with the reason and the remedy (run `codex login`, or set `CODEX_API_KEY`), and it never falls back to another agent. An app on a machine that was never signed in starts anyway, and the `readiness` row reads not ready. A ready row in the harness kit's [`readiness` view](../../reference/kits.md#readiness) carries `credential`: `"api-key"` for either kind of key, `"login"` for a ChatGPT sign-in. `probeCodexAccount` reports the same field. The check looks for where a credential would come from, so a key Codex later rejects reads as ready.
 
 ## As a step
 
@@ -90,9 +116,11 @@ export const tidyImports = codexAgent({
 // Step it in a flow with { prompt: "Tidy the imports in src/." }
 ```
 
-The input is the prompt, plus optional `attachments`; the directory, the conversation and the model are configuration, so a model that calls the block as a tool cannot set them. `cwd` points Codex at a directory without fencing it in; `sandboxMode` is the fence. The [Harness runs reference](../../reference/harness-runs.md) lists the options, including `model`, `client` and the Codex options in `thread: { ... }`.
+The input is the prompt, plus optional `attachments`; the directory, the conversation and the model are configuration, so a model that calls the block as a tool cannot set them. `cwd` points Codex at a directory without fencing it in; `sandboxMode` is the fence. `writableDirectories` adds directories that depend on the run, and `access: () => "contained"` gives the block one of the levels above. The [Harness runs reference](../../reference/harness-runs.md) lists the options, including `model`, `client`, `runConfig` and the Codex options in `thread: { ... }`.
 
-A run Codex itself fails returns a handle with `status: "errored"` and does not throw. A run stopped by a deadline throws and returns no handle. The reference has both shapes and how `cost` is estimated.
+A run Codex itself fails returns a handle with `status: "errored"` and Codex's message on `failureMessage`, and does not throw. A run stopped by a deadline throws and returns no handle. Token counts are on the handle's `usage`, with Codex's own counters on `codexUsage`.
+
+A `resolveCodexClient(ctx, config)` of your own must hand `config` on: return `createDefaultResolveCodexClient(options)(ctx, config)`. A harness run, or a run fed `contained`, on a client built without it is refused before it starts.
 
 To let a model call Codex as a tool, add `createCodexAgentCapability({ cwd })` to a generator's `uses`. It takes the same options.
 

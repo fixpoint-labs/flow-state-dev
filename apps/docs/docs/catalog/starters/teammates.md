@@ -88,12 +88,32 @@ Codex isn't set up on this machine: Codex has no credential: Not logged in. Run 
 
 It does not fall back to another agent. The context strip over the conversation shows which agents are ready, and Chief of Staff starts coding tasks only on one marked ready and tells you what to run for one that isn't. [Harness runs](../../reference/harness-runs.md) has the rest.
 
+## Review what a run did
+
+A coding task that committed waits for your review. Its popup reads *Ready for review*, with the run's report and commits. To accept, pick where the work goes:
+
+- **Open a PR** pushes the run's branch and opens a pull request into the branch your working folder has checked out.
+- **Merge locally** merges the run's commits into that branch, in your working folder. A conflict stops the merge and leaves your checkout as it was.
+- **Ask for changes** sends your words to the same coding session for one more run.
+
+If a landing fails, the card shows the error with **Retry**. Which choices a review offers is in [Harness runs](../../reference/harness-runs.md#what-the-review-offers).
+
+While a task waits on an open pull request, its popup says when GitHub was [last checked](../../reference/harness-runs.md#waiting-on-a-pull-request), such as *Checked 3 min ago · every 5 min*.
+
+## Give the agents a GitHub account
+
+Without one, a run commits and comments as you, and it never hears its own account's comments, yours included.
+
+Set `TEAMMATES_AGENT_GITHUB_TOKEN` (a token of the agents' account with write access to the repository), `TEAMMATES_AGENT_GIT_NAME` and `TEAMMATES_AGENT_GIT_EMAIL`. Every run then commits and pushes as that account, and the app opens each pull request and posts the run's review replies with it. Set all three or none: with only some set, the app stops at start.
+
+Then add your own GitHub login to the trusted reviewers so the run hears you. Put it in `GITHUB_REVIEWERS` before the list is first saved, or ask Chief of Staff to add you and approve it in the Inbox.
+
 ## What it installs
 
-The app is `createFlowState` with three kits. A kit is a feature an app installs. A slot is an opening a kit leaves for other kits to fill.
+The app is `createFlowState` with two kits. A kit is a feature an app installs. A slot is an opening a kit leaves for other kits to fill.
 
 ```ts title="host.mts"
-import { claudeCode } from "@flow-state-dev/claude-code";
+import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
 import { cursorHarness } from "@flow-state-dev/cursor";
 import { createFlowState } from "@flow-state-dev/engine";
@@ -102,14 +122,12 @@ import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
 import { projectSourceTools } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { localWorkspaceHost } from "@flow-state-dev/workspace";
+import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 
 export function openTeammates(workdir: string) {
-  const workspace = localWorkspaceHost({
+  const workspace = localRepoWorkspaceHost({
     root: `${workdir}/.fsdev/teammates-runs`,
-    remotes: { allow: [] },
-    localRepositories: [workdir],
-    source: () => ({ kind: "repo", repo: workdir }),
+    repo: workdir,
   });
 
   return createFlowState({
@@ -123,9 +141,10 @@ export function openTeammates(workdir: string) {
         },
       }),
       harnesses({ workspace, defaultHarness: "cursor", review: true }),
-      claudeCode(),
     ],
-    fill: { [harnesses.slots.harnesses]: [codexHarness(), cursorHarness()] },
+    fill: {
+      [harnesses.slots.harnesses]: [claudeCodeHarness(), codexHarness({ access: "contained" }), cursorHarness()],
+    },
     stores: { default: { primary: sqliteStores({ filename: ".fsdev/teammates.sqlite" }) } },
     durable: true,
     resolvePrincipal: () => ({ userId: "you", orgId: "teammates-lab" }),
@@ -133,11 +152,11 @@ export function openTeammates(workdir: string) {
 }
 ```
 
-`workforce` reads the `workforce/` folder and serves the roster and the agent flow every conversation runs on. `harnesses` adds the `coder` flow every coding worker runs on, and opens the slot `harnesses.slots.harnesses`. The app fills that slot with Codex and Cursor, and `claudeCode()` is a kit that fills the slot itself, so it needs no `fill` entry. [Kits and slots](../../concepts/kits-and-slots.md) explains how kits fit.
+`workforce` reads the `workforce/` folder and serves the roster and the agent flow every conversation runs on. `harnesses` adds the `coder` flow every coding worker runs on, and opens the slot `harnesses.slots.harnesses`. The app fills that slot with one harness value per coding agent. Codex runs [`contained`](../../reference/harness-runs.md#access): it writes only inside its worktree. [Kits and slots](../../concepts/kits-and-slots.md) explains how kits fit.
 
 Two views feed the screen. The `readiness` view of the `harnesses` flow reports which coding agents this machine is signed in to; [Harness runs](../../reference/harness-runs.md) says what it reports. A flow of the app's own, `lab-context`, serves a `context` view with the working folder, the model and the default agent.
 
-<Figure svg={WhatItInstalls} caption="What the app is made of and what it stores" description={"A large box for the app holds three boxes side by side. On the left, the workforce folder, with the six worker folders highlighted as the part you edit and a TEAM.md file below them. In the middle, the three kits: workforce, harnesses and claudeCode. On the right, a store of conversations per user, with three hatched boxes for you with chief-of-staff, researcher and writer. An arrow runs from the kits to the folder, and another from the kits to the store. Notes say the worker files are read once at start and the store holds none, and that conversations outlive restarts and the app serves one user."} />
+<Figure svg={WhatItInstalls} caption="What the app is made of and what it stores" description={"A large box for the app holds three boxes side by side. On the left, the workforce folder, with the six worker folders highlighted as the part you edit and a TEAM.md file below them. In the middle, the kits. On the right, a store of conversations per user, with three hatched boxes for you with chief-of-staff, researcher and writer. An arrow runs from the kits to the folder, and another from the kits to the store. Notes say the worker files are read once at start and the store holds none, and that conversations outlive restarts and the app serves one user."} />
 
 ## Change it
 

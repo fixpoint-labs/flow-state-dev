@@ -160,7 +160,7 @@ The `respond` action of the `agent` and `coordinator` flows takes an optional `f
 | `setSessionFields` naming an undeclared field | `"<name>" is no session field this app declares.` |
 | `setSessionFields` naming a server field | `"<name>" is written only by the app's own code, and can't be set.` |
 | An open field that already has a value | `"<name>" is set when the session opens, and it already has one.` |
-| Fields sent into a task's, a delegate's, a workstream lead's or a project coordinator's session | `this is <the kind of session>. Its fields come from where it was opened, and can't be set.` |
+| Fields sent into a task's, a delegate's, a workstream lead's or a project coordinator's session | `this is <what the session is>. Its fields come from where it was opened, and can't be set.` |
 | Anyone but the session's own user | `only the session's own user sets its fields.` |
 | A session create that seeds a field | See [Sessions and turns](#sessions-and-turns) |
 
@@ -283,7 +283,7 @@ export const refundWork = workerTaskEntry({
 | --- | --- |
 | The flow is built | A schema that can break a JSON round trip is refused, naming the entry, the step and where: `.transform`, `.preprocess`, `.pipe`, `.catch`, `z.coerce.*`, `z.date`, `z.bigint`, `z.map` or `z.set`. So is one that is not `z.object` or `z.record` |
 | A task is filed for one of the flow's workers | The input is checked before anything is written. A misfit is refused `input_refused`, naming the delegate, its flow, the field and what was expected. A batch is refused whole |
-| The task is claimed | The stored row is parsed again and the worker's block is handed the parsed input. A row that no longer fits fails its attempt |
+| The task is claimed | The stored row is parsed again and the worker's block is handed the parsed input. A row that does not fit fails its attempt |
 
 The filing check covers `createTask`, a batch, a routed task, a step filed `session: "new"`, `updateTask` (its input, and a move to another worker), and the ledger handles from `filingConversationBoard()` and `conversationLedgers()`.
 
@@ -298,7 +298,7 @@ A `no_project` refusal reads `"<assignee>" works in a project's files, and this 
 | `standardOnly: true` | Only standard workers may run on the flow. A user's own worker naming it is refused. A worker that names no flow runs on `agent`, and the mark is checked after that |
 | `roles` | See above |
 | `showSettings` | The flow's settings a user may see on the roster row. A name that is part of every worker's configuration (`instructions`, `skills`), a key the hire reads itself, or one the flow does not declare in its `configSchema` is refused |
-| `retiredSettings` | Names of settings the flow no longer takes. A worker stored with one is read without it. A hire or an edit naming one is refused: `Worker "<id>" sets "<key>", which flow "<flow>" no longer takes. Leave it out. Nothing was written.` |
+| `retiredSettings` | Names of settings the flow has retired. A worker stored with one is read without it. A hire or an edit naming one is refused, naming the setting and the flow, and writes nothing |
 | `settingsOnSave` | A function from the settings a save would store to the settings it stores, run on the hire and each edit of a user's own worker. Its result is checked as the save's own. A standard worker's copy is never rewritten. `workerFlow` only |
 
 The built-in `agent` declares a fixed set of settings. `defineAgentWorkerFlow({ settings })` adds app settings a worker's file may set, such as an icon or a color, and a name the flow already uses is refused. Name an added setting in the flow's `showSettings` and its value appears in the worker's roster entry, under `settings`, for a screen to read. The agent flow never reads an added setting, so it cannot change how a worker runs.
@@ -934,9 +934,9 @@ It returns the routines' GitHub provider for that one user, plus `reviewReplies`
 | `apiUrl` | GitHub's REST API root. Default GitHub's own |
 | `reviewers` | The trusted reviewers, from `githubTrustedReviewers(...)` |
 | `interestModel` | The model a routine's `interest` screen is judged on. Absent, a routine listing `interest` is refused |
-| `agentToken` | A token of the account the host's coding agents act as. A subscription's self is then that account, so the operator's own comments are heard, and replies post with this token. Reads still use `token` |
+| `agentToken` | A token of the account the host's coding agents act as. A subscription's self is then that account, so the operator's own comments are heard, and replies post with this token. Every read uses `token` |
 
-`reviewReplies` posts a coding run's replies to review comments. Hand it to `harnessManager({ replies })`. A reply posts only when all of these hold:
+`reviewReplies` posts a coding run's replies to review comments. Hand it to the harness kit as `harnesses({ replies })`, or to `harnessManager({ replies })`. A reply posts only when all of these hold:
 
 - the run is in the operator's session;
 - the comment is on the task's own pull request, or one the operator linked in a message they typed;
@@ -951,7 +951,7 @@ An inline review comment gets a reply under it. A conversation comment or a revi
 
 | Event | Delivered |
 | --- | --- |
-| A check that failed (`failure`, `timed_out`, `action_required`, `startup_failure`) | Yes, whoever ran it. The event has kind `check`, the title `Check <name>: <conclusion>`, a text of `status:`, `conclusion:` and `head:` lines, and the run's link |
+| A check that failed (`failure`, `timed_out`, `action_required`, `startup_failure`) | Yes, whoever ran it. It arrives as a `check` event with the title `Check <name>: <conclusion>`, a text of `status:`, `conclusion:` and `head:` lines, and the run's link |
 | A check that passed, was skipped, was neutral or was cancelled | No |
 | The pull request merged or closed | The event carries `outcome`, `merged` or `closed` (`SubscriptionEvent.outcome`) |
 

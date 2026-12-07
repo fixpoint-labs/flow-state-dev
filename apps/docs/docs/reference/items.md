@@ -424,7 +424,7 @@ A session has no stream of its own. A client that follows a whole session, reque
 | Part | Detail |
 | --- | --- |
 | Query | `since` (server time), `session_created_at`, `item_types` (a comma list), `open_runs` (a JSON array of run ids), `cursor`. |
-| Answer | `{ at, sessionCreatedAt, items, runs, cursor?, restarted? }`. `items` are the finished items any request in the session kept since `since`; an item still in progress is not sent. `runs` are the session's unfinished runs. |
+| Answer | `{ at, sessionCreatedAt, items, runs, cursor?, restarted? }`. `items` are the finished items any request in the session kept since `since`; an item in progress is not sent. `runs` are the session's unfinished runs. |
 | Resuming | By time, not by sequence number. The client hands back the last `at` as `since`. The server starts 5 s before it, so an item can arrive twice. Tell items apart by `requestId` and `item.id`, and keep the one that sorts later by `compareItemOrder`. With no `since`, the read reaches back 60 s. |
 | Runs | The client hands back the ids of the runs the last answer named as `open_runs`, and the server checks each again, so a run that ended leaves `runs`. More than 50 unfinished runs (`SESSION_RUNS_PAGE`) answer a page and a `cursor`: read again with the cursor at once until an answer has none. A cursor lasts 60 s. An answer with `restarted: true` is the first page again. |
 | Refusals | `404` for an unknown session, one the caller may not read, or a `session_created_at` that is not the session's. `409` for a session stored with no owner. |

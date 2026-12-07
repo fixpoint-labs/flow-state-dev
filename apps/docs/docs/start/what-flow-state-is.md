@@ -49,7 +49,7 @@ The running app never writes to that file. When Alice edits the researcher insid
 The team, the task board its workers share and the coding agents they hand work to all come from kits. The starter lists them:
 
 ```ts title="fsdev.config.ts"
-import { claudeCode } from "@flow-state-dev/claude-code";
+import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { fetch, search } from "@flow-state-dev/tools";
@@ -69,16 +69,17 @@ export default createFlowState({
     // The tools a worker's `tools:` line can name.
     workforce({ directory: "./workforce", agent: { catalog: { search: search(), fetch: fetch() } } }),
     harnesses({ workspace }),
-    claudeCode(),
   ],
+  // The coding agent the harnesses kit runs.
+  fill: { [harnesses.slots.harnesses]: [claudeCodeHarness()] },
 });
 ```
 
 To add a feature, add its kit's factory, called with its config, to `kits`. List order does not matter. `harnesses` requires `workforce`, and an app missing a required kit is refused at build.
 
-A kit brings its flows, the files it reads from your repo, and its views, which are the lists and details your pages show. A kit can also leave openings, called slots, for other kits to fill. `harnesses` opens a slot for coding agents and `claudeCode` fills it. How a kit names the kits whose slots it fills is in the [Kits reference](../reference/kits.md).
+A kit brings its flows, the files it reads from your repo, and its views, which are the lists and details your pages show. A kit can also leave openings, called slots, for other kits to fill. `harnesses` opens a slot for coding agents, and `fill` puts Claude Code in it. How a kit names the kits whose slots it fills is in the [Kits reference](../reference/kits.md).
 
-Kits stack: `harnesses` fills slots in `workforce`, and `claudeCode` fills one `harnesses` opens.
+Kits stack: `harnesses` fills slots in `workforce`.
 
 ## Kits are made of flows and blocks
 

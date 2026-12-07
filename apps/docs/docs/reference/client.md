@@ -360,7 +360,7 @@ A screen follows a session over the client's one socket. A notice on the session
 ```ts title="src/lib/ticket-feed.ts"
 import { createClient, sessionFeed } from "@flow-state-dev/client";
 
-export function watchTicket(userId: string, sessionId: string, show: (texts: number) => void) {
+export function followTicket(userId: string, sessionId: string, show: (count: number) => void) {
   const fsd = createClient({ userId, baseUrl: "" });
   const feed = sessionFeed(fsd, sessionId, { itemTypes: ["message"] });
   const stop = feed.subscribe((snapshot) => show(snapshot.items.length));

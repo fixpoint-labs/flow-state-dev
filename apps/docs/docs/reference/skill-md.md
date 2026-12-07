@@ -125,7 +125,7 @@ A skill folder is read when your code calls `readSkillsDirectory`. In a running 
 | | |
 | --- | --- |
 | Owner | Whoever holds the collection's scope: the org by default, one user at `scope: "user"`, one session at `"session"`. An edit to a copy is that holder's own. |
-| Visible to | Everyone in that scope. On a [store that persists](../concepts/persistence.md) copies survive a restart. A client can read, create, update and delete entries. Its snapshot carries `description`, `disableModelInvocation` and, when present, `allowedTools`, `contextMode`, `keywords` and `seededAt`. |
+| Visible to | Everyone in that scope. On a [store that persists](../concepts/persistence.md) copies survive a restart. A client can read, create, update and delete entries. Its snapshot carries `description`, `disableModelInvocation` and, when present, `allowedTools`, `contextMode` (`"inline"`, when the file sets `context`), `keywords` and `seededAt`. |
 | Stored | One key per file: `skills/<name>/SKILL.md` and `skills/<name>/<path>`, with `skills` the `prefix`. With `partitionBy`, `skills/<partition>/<name>/...`. |
 | How many | One set per scope holder, per partition, and per flow copy under `flowIsolation`. No cap unless `maxInstances` is set. |
 

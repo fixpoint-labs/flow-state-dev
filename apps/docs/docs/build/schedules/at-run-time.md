@@ -183,6 +183,6 @@ Start the app's server with `CRON_SECRET` set, call `scheduleDigest` with `{ "cr
 
 A schedule that never fires has one of two causes. Either the flow does not name `index` under `schedules`. Or the cron does not parse: the write returns normally, the row gets no index entry, and a warning is logged. Check it with `parseNextFireAt` before writing, as `scheduleDigest` does.
 
-If the server is down when a schedule is due, it fires once when the server returns, for the latest time it missed. Earlier missed times are dropped. A fire that fails is dropped, not retried. A dynamic fire runs in the ticking process and is lost if that process crashes mid-run. It also cannot stop for an answer or wait: `ctx.suspend()` and `ctx.suspendForUser()` fail the fire. For work that must survive a crash, or that stops or waits, use a static schedule.
+If the server is down when a schedule is due, it fires once when the server returns, for the latest time it missed. Earlier missed times are dropped. A fire that fails is dropped, not retried. A dynamic fire is lost if its process crashes mid-run, and `ctx.suspend()` fails it. Work that must survive a crash or pause needs a static schedule.
 
 Everything else about the clock is in the [schedules reference](../../reference/schedules.md).

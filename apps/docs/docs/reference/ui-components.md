@@ -169,7 +169,7 @@ By default an image is downscaled to 1568 pixels on its longest side before uplo
 
 ### Connection and recovery
 
-`ConnectionFeedStatus` is `"connecting" | "live" | "reconnecting" | "lapsed" | "stopped"`, the states `sessionFeed` in `@flow-state-dev/client` reports. `isFeedStale(state)` is true for `lapsed` and `stopped` only.
+`ConnectionFeedStatus` is `"connecting" | "live" | "reconnecting" | "lapsed" | "stopped"`, the states `sessionFeed` in `@flow-state-dev/client` reports ([what each means](./client.md#following-a-session)). `isFeedStale(state)` is true for `lapsed` and `stopped` only.
 
 | Install name | Exports | Props and behaviour |
 | --- | --- | --- |

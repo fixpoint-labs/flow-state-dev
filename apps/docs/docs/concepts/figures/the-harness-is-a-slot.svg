@@ -30,7 +30,7 @@
 <line class="hi" fill="none" stroke="rgba(27, 26, 21, 0.25)" stroke-width="1" x1="652" y1="92" x2="892" y2="92"/>
 <rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="666" y="104" width="212" height="48"/>
 <text class="c" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="680" y="124">claude-code</text>
-<text class="sub" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5px" font-weight="500" x="680" y="142">claudeCode()</text>
+<text class="sub" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5px" font-weight="500" x="680" y="142">claudeCodeHarness()</text>
 <rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="666" y="164" width="212" height="48"/>
 <text class="c" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="680" y="184">codex</text>
 <text class="sub" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5px" font-weight="500" x="680" y="202">codexHarness()</text>
@@ -39,7 +39,7 @@
 <line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="580" y1="140" x2="650" y2="140" marker-end="url(#ah)"/>
 <line class="hi" fill="none" stroke="rgba(27, 26, 21, 0.25)" stroke-width="1" x1="0" y1="278" x2="920" y2="278"/>
 <text class="n" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="11px" font-weight="500" x="28" y="304">01</text>
-<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="60" y="304">The worker file names a flow and a harness. Changing agents changes the harness line and nothing else.</text>
+<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="60" y="304">The worker file names a flow and a harness. With no default harness set, changing agents changes only that line.</text>
 <text class="n" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="11px" font-weight="500" x="28" y="329">02</text>
 <text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="60" y="329">The flow runs the agent whose id the file names, from the values the app put in the slot.</text>
 <g id="key">

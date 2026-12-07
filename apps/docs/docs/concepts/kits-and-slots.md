@@ -5,9 +5,7 @@ description: A kit is a feature an app installs with one entry in its config. A 
 ---
 
 import Figure from "@site/src/components/Figure";
-import TheChain from "./figures/the-chain.svg";
 import WhatAKitBrings from "./figures/what-a-kit-brings.svg";
-import YourAppFillsASlot from "./figures/your-app-fills-a-slot.svg";
 
 # Kits and slots
 
@@ -21,14 +19,12 @@ Kits are experimental. `defineKit`, slots and the kit options can change between
 
 You list a kit in your config and it adds a feature, as a plugin does. The difference is who knows whom. A kit declares typed openings, and another kit fills one by naming it. The kit that owns the opening has never heard of the kit that fills it.
 
-<Figure svg={TheChain} caption="Three kits in a chain, each filling the last one's slot" description={"Three boxes side by side. On the left, the workforce kit, which opens a slot named workerFlows. In the middle, the harnesses kit, which holds a coder entry and a slot of its own named harnesses; that slot is highlighted because the kit both fills a slot and opens one. On the right, the claudeCode kit, which holds one entry, Claude Code. An arrow runs from the coder entry to workerFlows, and another from the Claude Code entry to the harnesses slot; each means fills a slot. Notes say workforce has never heard of harnesses or claudeCode, harnesses adds a coder flow to workforce and opens a slot of its own, and claudeCode fills the slot harnesses opened."} />
-
-## Three kits in a config file
+## Two kits in a config file
 
 The example is a help desk that adds a team of workers and a coding agent.
 
 ```ts title="fsdev.config.ts"
-import { claudeCode } from "@flow-state-dev/claude-code";
+import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
@@ -46,17 +42,17 @@ const workspace = localWorkspaceHost({
 
 export default createFlowState({
   kits: [
-    claudeCode(),
-    workforce({ agent: { model: "openai/gpt-6-luna" } }),
     harnesses({ workspace }),
+    workforce({ agent: { model: "openai/gpt-6-luna" } }),
   ],
   flows: [helpDeskFlow],
+  fill: { [harnesses.slots.harnesses]: [claudeCodeHarness()] },
 });
 ```
 
-`workforce` brings a team of workers. `harnesses` adds a `coder` flow to it, and `claudeCode` supplies Claude Code to `harnesses`. `workspace` is the one option `harnesses` requires: where each coding run gets its own checkout of this repo. A flow is a self-contained system inside your app that clients can call, and the kits' flows are served beside `help-desk`.
+`workforce` brings a team of workers. `harnesses` adds a `coder` flow to it and leaves an opening of its own for coding agents, which the app fills with Claude Code on the `fill` line. `workspace` is the one option `harnesses` requires: where each coding run gets its own checkout of this repo. A flow is a self-contained system inside your app that clients can call, and the kits' flows are served beside `help-desk`.
 
-You don't have to list kits in the order they need each other. Each step installs the first listed kit whose required kits are already installed, so this app installs `workforce`, then `harnesses`, then `claudeCode`. Two kits that don't require each other can install out of listed order, when the one listed first is waiting on a requirement. A missing kit does matter: delete `workforce(...)` and keep `harnesses({ workspace })`, and the app refuses to start, naming the kit `harnesses` needs. [Kits reference](../reference/kits.md#install-order) has the rule.
+You don't have to list kits in the order they need each other. Each step installs the first listed kit whose required kits are already installed, so this app installs `workforce`, then `harnesses`, though `harnesses` is listed first. A missing kit does matter: delete `workforce(...)` and keep `harnesses({ workspace })`, and the app refuses to start, naming the kit `harnesses` needs. [Kits reference](../reference/kits.md#install-order) has the rule.
 
 ## What a kit brings
 
@@ -102,7 +98,7 @@ export const harnesses = defineKit({
 
 `config` is the schema the factory checks its argument against, so `harnesses()` with no `workspace` throws at the call. `requires` makes `harnesses` install after `workforce` and lets it fill `workforce`'s slots. `contributes` puts `coderFlow`'s result in `workerFlows` under the key `coder`, and `workforce` serves it as one of its own.
 
-`slots` opens `harnesses`' own slot, and `slot.keyed` makes it keyed: each harness carries an `id`, and the `id` becomes its key. Claude Code's is `claude-code`, and a worker picks a harness by that key. Two entries with the same key stop the app, naming both. `coderFlow` receives every harness in the slot, by key: `claudeCode`'s, and any your app adds (below). ([List slots](../reference/kits.md#keyed-and-list-slots) append every entry instead.)
+`slots` opens `harnesses`' own slot, and `slot.keyed` makes it keyed: each harness carries an `id`, and the `id` becomes its key. Claude Code's is `claude-code`, and a worker picks a harness by that key. Two entries with the same key stop the app, naming both. `coderFlow` receives every harness in the slot, by key. ([List slots](../reference/kits.md#keyed-and-list-slots) append every entry instead.)
 
 `install` returns the flows the kit serves itself. This one returns none: what it brings goes into `workforce`'s slots. The real kit fills two more of them, with a readiness check and a `harnesses` flow, and [Harness runs](../reference/harness-runs.md#what-the-kit-adds) lists both.
 
@@ -116,10 +112,10 @@ The `host` gives a kit that walk: `host.userCells()` lists every user's storage 
 
 ## Filling a slot from your app
 
-Say you want Codex beside Claude Code. The slot is the one `harnesses` opened, and your app fills it from `fsdev.config.ts`.
+The first example already did it: `fill` names a slot by its key and gives it entries, the way a kit's `contributes` does. Say you want Codex beside Claude Code. Add it to the same list.
 
 ```ts title="fsdev.config.ts"
-import { claudeCode } from "@flow-state-dev/claude-code";
+import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
@@ -129,25 +125,22 @@ import helpDeskFlow from "./src/flows/help-desk/flow";
 
 export default createFlowState({
   kits: [
-    claudeCode(),
-    workforce({ agent: { model: "openai/gpt-6-luna" } }),
     harnesses({ workspace }),
+    workforce({ agent: { model: "openai/gpt-6-luna" } }),
   ],
   flows: [helpDeskFlow],
-  fill: { [harnesses.slots.harnesses]: [codexHarness()] },
+  fill: { [harnesses.slots.harnesses]: [claudeCodeHarness(), codexHarness()] },
 });
 ```
 
-`codexHarness()` carries the `id` `codex`, so the slot holds `claude-code` and `codex`.
+`claudeCodeHarness()` carries the `id` `claude-code` and `codexHarness()` carries `codex`, so the slot holds both.
 
-<Figure svg={YourAppFillsASlot} caption="The app fills a slot the way a kit does" description={"On the left, two boxes. The top one is the claudeCode kit, holding a Claude Code entry. The bottom one is your app, fsdev.config.ts, holding a codexHarness() entry, highlighted as the app's own entry. On the right, one box for the slot harnesses.slots.harnesses, opened by harnesses, holding a Claude Code row and a Codex row, with a note that every entry is checked against the slot's type. Two arrows, each meaning fills a slot, run from the two entries into the two rows. A line below says the app names the slot by its key, the way a kit does."} />
-
-To drop what a kit contributes, call `without` on it: `claudeCode().without(harnesses.slots.harnesses, "claude-code")` leaves only Codex in the slot. The reference covers [the rest of `fill` and `without`](../reference/kits.md#fill-and-without).
+To drop what a kit contributes, call `without` on it: `harnesses({ workspace }).without(workforce.slots.workerFlows, "coder")` installs the kit without its `coder` flow. The reference covers [the rest of `fill` and `without`](../reference/kits.md#fill-and-without).
 
 ## What it gets you
 
 - **One entry adds a feature.** Listing `workforce` serves its flows beside `help-desk`, with no wiring.
-- **Features stack without edits.** `harnesses` adds a flow to `workforce`, and `claudeCode` adds to `harnesses`. Neither kit underneath changes.
+- **Features stack without edits.** `harnesses` adds a flow to `workforce`, and your app adds Codex to `harnesses`. Neither kit changes.
 - **Mistakes stop at start-up.** A bad fill throws when `createFlowState` runs, naming the kit and the slot, and the reference lists [each error](../reference/kits.md).
 
 ## How it fits with the others

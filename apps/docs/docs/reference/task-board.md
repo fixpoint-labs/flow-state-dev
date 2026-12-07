@@ -290,7 +290,7 @@ The options of `defineTaskCollection` are in [Task collections](./task-collectio
 
 ### The board's capability
 
-A block that lists `board.capability` in `uses` gets the board at `ctx.cap.<name>`. Every call resolves the list again, so a read after an add in the same request sees it.
+A block that lists `board.capability` in `uses` gets the board at `ctx.cap.<name>`. A read after an add in the same request sees the new task.
 
 | Call | Resolves to |
 |---|---|
@@ -354,7 +354,7 @@ export const everySession = handler({
 | `{ session, taskId }` | One task on one session's board. |
 
 - A worker whose run is in a session other than the one that filed its task settles it there: `ctx.cap.research.at({ session: ctx.cap.research.task()!.session })`.
-- A task filed on another session's board is heard by the views open on that board.
+- Views open on a board update when another session files a task on it.
 - A [view](./views.md) that reads `acrossSessions()` runs again when any of the owner's sessions writes a task, a session created after the view opened included.
 - Only a durable, session-scoped board has the three calls, and TypeScript enforces it. A `user` or `org` board, a request, sequencer or factory board, and a session board declared `sharedToLineage: true` (one board for the whole lineage) have none, and calling one is a compile error.
 
@@ -370,7 +370,7 @@ A board keeps the results of its workers' tool calls for the length of one run a
 | What is kept | Every successful result. An error is never kept. |
 | `ttl` | Milliseconds. Default 5 minutes. |
 
-Identical calls made at the same moment in one request share one execution. A served result emits a normal `tool_output` item with `cached: true` and `cacheAgeMs`, and one served to a different task than the one that made the call also carries `sourceTask: { collectionId, taskId }`.
+A call identical to one already running in the same request waits for it and gets its result, or its error. Two identical calls issued in the same tick both run. A served result emits a normal `tool_output` item with `cached: true` and `cacheAgeMs`, and one served to a different task than the one that made the call also carries `sourceTask: { collectionId, taskId }`.
 
 ## Assignees that dispatch
 
@@ -422,7 +422,7 @@ A board that dispatches freezes the assignee on an `in_progress` task: a change 
 | `{ by: (task, ctx) => { key } \| { id } }` | Chosen per task: a keyed run, or an existing session by id. The id is never created. A missing session, or one that is not the principal's or the flow's, fails the task with `session-not-found` or `session-not-addressable`. An answer that is not exactly one non-empty `key` or `id` fails the task. |
 
 - The two presets fold `boardId` into the key, so two boards' runs stay apart. A custom `key` is used as returned.
-- On a session-scoped board the dispatch names the session whose board holds the task, as `session` on the dispatch envelope, and the run settles the task on that board. `sharedToLineage: true` gives the dispatching session and the runs it starts one board instead.
+- On a session-scoped board the dispatch names the session whose board holds the task, and the run settles the task on that board. `sharedToLineage: true` gives the dispatching session and the runs it starts one board instead.
 - A task keeps its session for its whole life. When a worker asks a question, the answer returns to that session on the same attempt.
 - `flowKind` may be a function `(task, ctx) => string | undefined` on a `task` dispatcher, with `session: "per-task"`. An `undefined` or empty answer is refused `flow-not-found`.
 - `action` may be `{ among: string[], by: (task, ctx) => string }`. Every name in `among` must be under `task.actions`. An answer outside `among` fails the task with `no-entry` before anything is sent.

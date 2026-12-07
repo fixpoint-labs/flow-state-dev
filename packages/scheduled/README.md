@@ -23,7 +23,7 @@ export const billing = defineFlow({
   schedules: { static: { "monthly-invoices": { cron: "0 0 1 * *", block: generateMonthlyInvoices } } },
 });
 
-// The schedule routes are the router's own: no adapter to pass.
+// The router serves the schedule routes.
 const router = createFlowApiRouter({ registry, stores });
 ```
 

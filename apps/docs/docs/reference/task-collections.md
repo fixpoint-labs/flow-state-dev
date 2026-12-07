@@ -124,7 +124,7 @@ A filed task gets `status: "pending"` (`"held"` or `"cancelled"` when filed that
 | `steers`, `holds` | collection | Messages sent into the task, and what holds it for a user or an outside event. See [Steers](#steers) and [Holds](#holds). |
 | `session`, `resultTo`, `target`, `targetSessionId`, `followUpOf`, `filedByTask` | filer | Never changed. `session` and `resultTo` absent read `"new"` and `"filer"`. |
 | `sealed` | filer | See [What you set](#what-you-set-when-you-file-a-task). |
-| `createdBy`, `filer`, `filedUnder` | collection | The user whose request filed the task; who filed it, `{ sessionId, requestId? }`, the session its ending is delivered to (a follow-up copies its root's); that request's tenant and org. Server-only. |
+| `createdBy`, `filer`, `filedUnder` | collection | `createdBy`: the user whose request filed the task. `filer`: `{ sessionId, requestId? }`, the session that filed it and that its ending is delivered to (a follow-up copies its root's). `filedUnder`: the filing request's tenant and org. All three are server-only. |
 | `createdAt`, `updatedAt`, `startedAt`, `completedAt` | collection | Epoch ms. `startedAt` is set on the first claim and kept. `completedAt` is set when the task completes, errors or is cancelled. |
 | `revision`, `writeLog`, `writeLogTruncated`, `incarnationId`, `wait`, `resumeOwed`, `cancelOwed`, `cascadeOwed`, `turn`, `turnOwed`, `askedInTurn`, `retryPending`, `keptOpenBy` | collection | Bookkeeping the collection maintains. Do not write them. |
 
@@ -283,7 +283,7 @@ Declares a resource collection `<id>/**` at `session`, `user` or `org` scope, va
 | `stateSchema` | Zod schema for each task's `input`. Default `z.unknown()`. |
 | `maxInstances` | A cap on rows retained. A capacity limit, not a lifetime ceiling: `delete` frees a slot. |
 
-A board kept per conversation is a session-scoped list: `defineTaskCollection({ id, scope: "session" })`. There is no `partitionBy` option, and a declaration that passes one throws, naming it.
+A board kept per conversation is a session-scoped list: `defineTaskCollection({ id, scope: "session" })`.
 
 The returned `DefinedTaskCollection<TScope, TShared>` carries the declared `scope` and `sharedToLineage` in its type. `PerSessionLedger` is `DefinedTaskCollection<"session", false>`, a session-scoped list not shared to a lineage. A board on one has `at`, `acrossSessions` and `task` on its capability, see [A board in another session](./task-board.md#a-board-in-another-session), and its claims name the session whose board holds the task.
 
@@ -451,7 +451,7 @@ A prompt is at most 1,000 characters and a task takes at most 20 questions. `ope
 - A task takes at most 20 (`steer-limit`). A finished task takes none (`terminal`). `key` makes a repeat `unchanged`.
 - A steer to a task waiting on work it filed sets `keptOpenBy: "steer"` so a turn can start.
 - A claim marks every steer taken by the new attempt, and the worker input carries all of them as `steers`. A request already working the task reads later ones with `takeSteers(id, { claim, takenIn, requestId })`. `takenIn` names the read and `requestId`, required, is the request taking them. It marks them taken and returns their ids as `taken`. Run again under the same `takenIn`, it takes none and returns none.
-- A steer is `taken` for the current attempt when `takenBy === attempts`. One taken through `takeSteers` also carries `takenFor`, the request that took it. A request that is stopped is given back the steers taken for it: they are untaken, and the next turn takes them. `getTask` lists steers oldest first, with `at`, `answers?` and `taken`.
+- A steer is `taken` for the current attempt when `takenBy === attempts`. One taken through `takeSteers` also carries `takenFor`, the request that took it. When a request is stopped, the steers taken for it become untaken, and the next turn takes them. `getTask` lists steers oldest first, with `at`, `answers?` and `taken`.
 - From a browser, `createInboxClient(client).board(at).steer(id, message)` sends the words through the board's `updateTask` action. It resolves to the board's note when the words were kept and no turn could start for them, so the sender can be told, and to `undefined` otherwise. A refused answer or board action rejects with the server's own words.
 - A message the filer or the board sends into a running task is shown in the task's session as a message item whose `metadata` carries a marker. `steerLineOf(item)` reads it as `{ from, words }`, `from` being `"filer"` or `"board"`, and returns `undefined` for any other item. `steerLineMetadata({ from, words })` builds the same `metadata`. A user's steer is their own `user` message and carries none.
 
@@ -523,7 +523,7 @@ Every write that changes a task's lifecycle emits a `task-change` data item `{ c
 
 `kind` is one of `added`, `claimed`, `completed`, `errored`, `retried`, `retry_requested`, `held`, `released`, `settings_changed`, `resumed`, `cancelled`, `label_changed`, `metadata_changed`, `priority_changed`, `assignee_changed`, `run_linked`, `progress_reported`, `resume_settled`, `steered`, `cancel_owed`, `wait_changed`, `asked` or `answered`. `retried` is a failure with attempts left, an ending. `retry_requested` is a user's or an app's retry, not an ending. `resumed` is `reclaim`. `run_linked` is published on the run's own session.
 
-`renewLease`, `takeSteers`, `recordSpend` and `setKeptOpenBy` emit no `task-change`. Every committed write also publishes a board notice to the session that filed the task, naming the board and task and carrying no rows. A view reads the board again when one arrives. A task added to a stored list is announced on the list's own scope as well, so the views open on a session's board hear a task that another session filed there.
+`renewLease`, `takeSteers`, `recordSpend` and `setKeptOpenBy` emit no `task-change`. Every committed write also publishes a board notice to the session that filed the task, naming the board and task and carrying no rows. A view reads the board again when one arrives. Views open on a board update when another session files a task on it.
 
 `onTaskChangeFor(collectionId)` is the wake filter for `.waitForCondition({ wakeOn })`: true only for `task-change` items of that collection.
 
@@ -600,7 +600,7 @@ With no assignee named, a model's filing goes unassigned when there is no roster
 
 Workforce's conversation board keeps its tasks in a session-scoped ledger with the id `"tasks"`, one board per conversation, so its actions are `createTask_tasks`, `getTask_tasks`, `listTasks_tasks` and `updateTask_tasks`. The task list is also a session view, `listTasks_tasks`, with the same rows, watched with `useView`. It also lists the steps its worker filed for itself when planning is wired.
 
-A screen of one conversation reads that conversation's board at user scope, with no session of its own: `useView(conversationBoardViewRef, { sessionId })`, with `conversationBoardViewRef` and the `ConversationBoardView` type from `@flow-state-dev/workforce/browser`. The rows are keyed by task id, and a session the user cannot reach reads as an empty board. [Workforce](./workforce.md) covers the view.
+To show one conversation's board, call `useView(conversationBoardViewRef, { sessionId })` with that conversation's session id. The view is user-scoped, so the screen does not need to open the session. `conversationBoardViewRef` and the `ConversationBoardView` type come from `@flow-state-dev/workforce/browser`. The rows are keyed by task id, and a session the user cannot reach reads as an empty board. [Workforce](./workforce.md) covers the view.
 
 A browser can also read the ledger as the `tasks` collection through a session, which gives that session's board. The session must be on a flow that declares the ledger (the built-in worker flow, the coordinator flow, or one built with `defineSessionBoard`), or the read fails with a 404 `Unknown resource "tasks"`.
 

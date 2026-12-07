@@ -1,6 +1,6 @@
 # @flow-state-dev/harness-manager
 
-A task-board worker that turns a row into a supervised coding run, with the coding agent as a slot you fill.
+A task-board worker that turns a task on the board into a supervised coding run, with the coding agent as a slot you fill.
 
 ```bash
 pnpm add @flow-state-dev/harness-manager @flow-state-dev/workspace @flow-state-dev/claude-code

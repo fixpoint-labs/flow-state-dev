@@ -108,7 +108,7 @@ Data:   .fsdev/data/fsdev.db (SQLite)
 
 Your browser opens on the DevTool. The `Flows:` line should list `support`. If it exits with `No flows found`, the [CLI reference](../reference/cli.md) lists where it looks for flows and the flags that change that, along with the port and the browser.
 
-<Figure svg={DevtoolPanels} caption="The DevTool's four panels" description={"Three columns. On the left, a box labelled sessions holds the support flow with two sessions listed, one open, and the buttons Refresh sessions and New session. In the middle, a box labelled items has the tabs Stream, Trace, Tasks and Suspensions, a request marked failed, a tree of three blocks (handle-ticket, then clean-message marked completed, then draft-reply marked failed and highlighted) and the action bar for sending the reply action. On the right, two boxes stacked: state, headed Session Context, with Client Data and Resources, and below it block detail for draft-reply, with sections Error and Input. The highlighted draft-reply row is the block that failed."} />
+<Figure svg={DevtoolPanels} caption="The DevTool's three panels" description={"Three columns. On the left, a box labelled sessions holds the support flow with two sessions listed, one open, and the buttons Refresh sessions and New session. In the middle, a box labelled items has the tabs Stream, Trace, Tasks and Suspensions, a request marked failed, a tree of three blocks (handle-ticket, then clean-message marked completed, then draft-reply marked failed and highlighted) and the action bar for sending the reply action. The detail of draft-reply, with sections Error and Input, opens directly under its row. On the right, a box labelled state holds token usage, Session Context with Client Data, and Resources. The highlighted draft-reply row is the block that failed."} />
 
 ## 2. Find the run
 
@@ -116,7 +116,7 @@ A session is where a flow keeps a run of requests together. One call to an actio
 
 Pick the `reply` action in the action bar, type `{ "message": "Where is my order?" }` as the input, and click `Send action →`. The request appears in the middle with the status `failed`, and the live pill beside the session badge reads `Failed`.
 
-The header shows `support` and a shortened session id.
+The header shows `support` and a shortened session id. At its right is the size of the store the server writes to, such as `DB 42.3 MB`. Hover it for the store's kind and what was measured. It is read when the DevTool opens, when its tab regains focus and once a minute, and it is hidden for a store that reports no size, such as the in-memory one.
 
 If you make the failing run from the terminal with `fsdev run` instead, it belongs in this list. With no config, `fsdev run` and `fsdev dev` write the same SQLite file as the same user, `devuser`. But a running `fsdev dev` isn't told about writes as they happen, so the new session is missing until you reload the page or click `Refresh sessions`.
 
@@ -126,24 +126,27 @@ The DevTool acts as one user and lists only that user's sessions. A session a te
 
 The `Stream` tab is open. It shows the request's items in the order they were emitted: messages, tool output, state changes, errors. An item is one unit of what a run produces, and [Sessions, items and streaming](../concepts/sessions-items-and-streaming.md) covers them. Here the stream ends with an `error` item, and its message begins `Block "draft-reply" input validation failed`.
 
-Click the item. The right-hand panel names the block that emitted it, with its instance id, phase and status. The error was thrown by `draft-reply`, not by `handle-ticket`.
+Click the item. The DevTool switches to the `Trace` tab and opens the item's detail directly under its row. Expand **Provenance** there: it names the block that emitted the item, with its instance id, phase and status. The error was thrown by `draft-reply`, not by `handle-ticket`.
 
 ## 4. Open the block that failed
 
-Open the `Trace` tab. Each request is a tree of block rows: a status square, the block's name, and a bar showing when it started and how long it took. Click the chevron to open the request if it is collapsed. `clean-message` is `completed`. `draft-reply` is red.
+You are on the `Trace` tab. Each request is a tree of block rows: a status square, the block's name, and a bar showing when it started and how long it took. Click the chevron to open the request if it is collapsed. `clean-message` is `completed`. `draft-reply` is red.
 
 Under each row, one line reads `in` and `out` with a short preview of what the block received and returned. Hover for the full value.
 
-Click `draft-reply`. The right-hand panel opens with a `Block` header showing the block's kind and name, its status and how long it took. Its sections include:
+Click the `draft-reply` row. Its detail opens directly beneath the row, indented to the row's depth, with a `Block` header showing the block's kind and name, its status and how long it took. Click the row again, or press Enter or Space on it, to close it. One detail is open at a time, so opening another row closes this one. An item row, such as a tool call, reasoning, a message or an error, opens the same way.
+
+Its sections include:
 
 - **Error** has the message.
-- **Output**, closed by default, is what a block returned. `draft-reply` has none, so click `clean-message` and open its Output: `{ text, truncated }`.
+- **Input** is what the block was handed. It is open on a failed block and on an evaluator, and closed otherwise. A step's input links to the step it came from.
+- **Output**, open by default, is what a block returned. `draft-reply` has none, so click `clean-message` and read its Output: `{ text, truncated }`.
 
-That object is what `draft-reply` was handed, and its row's `in` preview shows the same value. `draftReply` takes `z.string()`, so the mismatch is plain: it was handed an object. The [errors reference](../reference/errors.md) lists the other shapes a failed block's panel can show.
+That object is what `draft-reply` was handed, and its row's `in` preview shows the same value. `draftReply` takes `z.string()`, so the mismatch is plain: it was handed an object. The [errors reference](../reference/errors.md) lists the other shapes a failed block's detail can show.
 
 Fix it with a connector, a function between two steps that reshapes one block's output into the next block's input. In `handleTicket`, change the second step to `.step((cleaned) => cleaned.text, draftReply)`, which hands `draftReply` the string. Restart `fsdev dev` and reload the page. The DevTool reopens the session you had open; if it does not, select it. Send `reply` again. This time all three rows are `completed`.
 
-Open `draft-reply` once more. A generator's panel shows what the model was told:
+Open `draft-reply` once more. A generator's detail shows what the model was told:
 
 - **Prompt** is the prompt after it resolved: `You answer customer support messages. Be brief and specific.`
 - **User Message** is what was sent this turn, the string the connector produced.
@@ -153,7 +156,7 @@ If these sections are missing, the [environment reference](../reference/environm
 
 ## 5. Look at state and resources
 
-The top of the right-hand rail is `Session Context`. It shows the session's state, and its refresh button is `Refresh state`. `Client Data` underneath holds what a browser would receive from it. The flow on this page declares no state, so both are empty; add the `ticketCount` from [State and scopes](../concepts/state-and-scopes.md) and it appears here.
+The right-hand panel stays put while you open and close rows. It starts with the session's token usage. Below that is `Session Context`, which shows the session's state, and its refresh button is `Refresh state`. `Client Data` underneath holds what a browser would receive from it. The flow on this page declares no state, so both are empty; add the `ticketCount` from [State and scopes](../concepts/state-and-scopes.md) and it appears here.
 
 Below it is `Resources`, which shows each resource's full state on the server. Add the `ticketNotes` collection from [Resources](../concepts/resources.md) and its notes are listed here. The [resources reference](../reference/resources.md) explains how this server copy differs from what a browser receives.
 
@@ -167,7 +170,7 @@ A run can wait for a user to approve it. Suppose `draftReply` has an `issueRefun
 
 In the `Stream` tab a `suspended` row appears, with the reason and message, highlighted while it is pending. Open the `Suspensions` tab. It lists the session's pauses with `Created`, `Flow`, `Reason` and `Status`, and a status filter.
 
-Select the pending row. The panel shows the message the code passed to `ctx.suspend()`, then the pause's flow, action, reason and request. Below them are:
+Select the pending row. The tab shows the message the code passed to `ctx.suspend()`, then the pause's flow, action, reason and request. Below them are:
 
 - a `Resume data (JSON)` box, left empty to send nothing,
 - `Approve`, and

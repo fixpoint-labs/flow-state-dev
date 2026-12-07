@@ -70,12 +70,14 @@ The harness kit's options are under [The harness kit](#the-harness-kit). What it
 | --- | --- | --- |
 | `contributes` | no | `({ config, slots }) => record`. Returns what this kit puts in the slots of the kits it requires, keyed by slot key. |
 | `directory` | no | `{ path, read }`. The folder the kit owns in the app. |
-| `install` | yes | `({ config, folder, slots }) => { flows }`, sync or async. Builds the flows the kit serves. |
+| `install` | yes | `({ config, folder, slots }) => { flows, onStarted? }`, sync or async. Builds the flows the kit serves. |
 
 - `config` is the parsed config. `slots` is the kit's own slots, each merged and checked.
 - `contributes` runs after every kit that requires this one has contributed, and after the app's `fill`. Its `slots` are complete.
 - `install` receives `folder`, whatever `directory.read` returned, or `undefined` when the kit owns no folder.
 - `install` returns `{ flows }`, the flows the kit serves. They are served beside the app's `flows` and registered at `ready()`.
+- `install` can also return `onStarted(host)`, sync or async. It runs once per process when the app begins serving: its HTTP router is built, or a job-queue worker starts processing. A process that only resolves the runtime, such as `fsdev run`, does not run it. Start-up does not wait for it. If it throws, the error is logged with the kit's name and the next start runs it again. [Work once the app is serving](../concepts/kits-and-slots.md#work-once-the-app-is-serving) shows a use.
+- `host` is a `KitStartedHost` from `@flow-state-dev/core`. `host.userCells()` resolves to every user cell the app's store holds, as `{ userId, orgId, cell }`, one per user per organization. `host.readUserResources(cell, keyPrefix)` resolves to that cell's stored resources whose key starts with `keyPrefix`, as a record from storage key to `{ state }`. Pass `cell` back as given.
 - The factory takes the config plus an optional `directory: string`. When the schema accepts `{}`, the argument is optional.
 - The factory carries `kitName` and `slots`, an object from slot name to slot key. For a kit named `board` with slots `columns` and `cards`, `board.slots` is `{ columns: "board.columns", cards: "board.cards" }`.
 - Calling the factory returns a `KitInstance` with `kitName`, `definition`, `config` (as parsed), `directory`, `withheld` (the contributions `without` has dropped) and `without`.

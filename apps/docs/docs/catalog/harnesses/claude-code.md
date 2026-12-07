@@ -12,7 +12,7 @@ The handle has the same shape for Codex and Cursor, the other coding agents Flow
 
 ## What you get
 
-- Claude Code as a value in the harnesses slot, and a second value that only reads and plans.
+- Claude Code as a harness a worker can choose, plus a variant that only reads and plans.
 - Claude Code as a block you step in your own flow, with a prompt in and a handle out.
 - A check that tells you whether Claude Code is signed in, and with what, before a run starts.
 
@@ -56,7 +56,7 @@ export default createFlowState({
 });
 ```
 
-`workspace` is where runs get their checkouts. When the host removes a checkout, `claudeCodeStateRemover()` deletes the transcript folder Claude Code kept for it, unless a transcript in that folder ran somewhere else.
+`workspace` is where runs get their checkouts. When the host removes a checkout, `claudeCodeStateRemover()` deletes the transcript folder Claude Code kept for it, when every transcript in the folder ran in that checkout.
 
 A worker names a harness by its id, `claude-code`:
 
@@ -80,7 +80,7 @@ Slots it opens: none. Slots it fills: `harnesses`. The harness kit's `readiness`
 
 ## How far a run reaches
 
-With nothing else set, a run has no sandbox: the checkout is where the agent is pointed, and it can run shell commands as the server's user. An access level changes that. Claude Code holds all three with its own limits, not with the prompt.
+With nothing else set, a run has no sandbox: the checkout is where the agent is pointed, and it can run shell commands as the server's user. An access level changes that. Claude Code supports all three, and each is enforced by its tool and sandbox settings.
 
 | Level | What the run gets |
 | --- | --- |
@@ -88,7 +88,7 @@ With nothing else set, a run has no sandbox: the checkout is where the agent is 
 | `contained` | Claude Code's sandbox on the working directory. Shell commands write only there, a file tool's write outside it is refused, and the tools that move a run to another worktree are off. No settings file is loaded. A machine that cannot sandbox fails the run. |
 | `full` | No sandbox. |
 
-A workspace host sets the level for its checkouts: add `access: "contained"` to `localWorkspaceHost` above. `claudeCodeHarness({ access })` narrows every run of that value and never widens what the host set. A level wins over the options it touches.
+A workspace host sets the level for its checkouts: add `access: "contained"` to `localWorkspaceHost` above. `claudeCodeHarness({ access })` narrows every run of that value and never widens what the host set. A level wins over `sandbox`, `settingSources`, `allowedTools` and `permissionMode` where it sets them.
 
 `contained` limits where a run writes. It is not a secrets boundary: what the run can read is up to Claude Code.
 
@@ -99,12 +99,12 @@ A run needs an `ANTHROPIC_API_KEY`, a `CLAUDE_CODE_OAUTH_TOKEN`, or a sign-in ma
 | Value | The key |
 | --- | --- |
 | `api-key` (default) | Passed when set |
-| `prefer-login` | Held back when Claude Code finds a sign-in without it. Asked once per server process. |
+| `prefer-login` | Held back when Claude Code finds a sign-in without it, so runs use the sign-in. Checked once per server process: restart after signing in with `claude`. |
 | `login-only` | Never passed. A run with no sign-in fails to sign in. |
 
 Any other value throws. The setting applies to runs, the readiness check and the model list alike. To change what an unset variable means, pass `defaultAuth`, as in `claudeCodeHarness({ defaultAuth: "prefer-login" })`.
 
-As a harness, the check is already done. Before each task, a harness that is not ready fails the task at once, with the reason and what to run, such as "Sign in with `claude`, or set ANTHROPIC_API_KEY". A ready answer can say what a run signs in with: `credential` is `"api-key"` or `"login"`, and a login can carry `account`, the email or the plan.
+As a harness, the check is already done. Before each task, a harness that is not ready fails the task at once, with the reason and what to run, such as "Sign in with `claude`, or set ANTHROPIC_API_KEY". A ready row in the harness kit's [`readiness` view](../../reference/kits.md#readiness) carries `credential`, `"api-key"` or `"login"`.
 
 As a step, ask Claude Code itself with `probeClaudeCodeAccount`:
 
@@ -166,7 +166,7 @@ export default defineFlow({
 });
 ```
 
-Call the `tidy` action with `{ prompt: "Tidy the imports in src/." }`. The handle adds `resultSubtype` and `toolsObserved`, which are Claude Code's own, to the shared fields. Its `usage.inputTokens` is the whole prompt, cache reads and writes included.
+Call the `tidy` action with `{ prompt: "Tidy the imports in src/." }`. The handle adds `resultSubtype` and `toolsObserved`, which are Claude Code's own, to the [shared fields](../../reference/harness-runs.md#the-result-handle). Its `usage.inputTokens` is the whole prompt, cache reads and writes included.
 
 A run that fails or hits its turn or budget limit returns a handle, not an exception. `outcome` is `finished`, `stopped-at-limit` or `failed`, and a limited or failed run has `status: "errored"` and an `error` item. A run you cancel throws `ClaudeCodeAgentAbortedError` and returns no handle.
 
@@ -185,7 +185,7 @@ Claude Code's stream becomes items in the flow's stream as the run goes:
 | Claude Code does | You see |
 | --- | --- |
 | Writes text | A `message` item, streamed token by token |
-| Thinks | A `reasoning` item. An `onActivity` hook hears `{ kind: "thinking" }`, without the text. |
+| Thinks | A `reasoning` item. An `onActivity` function passed to the block is called with `{ kind: "thinking" }`, without the text. |
 | Calls a tool | A `tool_output` item. While it runs, a transient status: a `Bash` call's description, otherwise `Using <tool>…` |
 | Starts a sub-agent | A `container` item |
 | Fails | An `error` item |

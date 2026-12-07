@@ -50,7 +50,7 @@ export default createFlowState({
 
 The model needs a key in the server's environment. A gateway key alone is enough: with `AI_GATEWAY_API_KEY` or `OPENROUTER_API_KEY` set, there is no gateway package to install. A bundled Next.js server build also passes a gateway instance under `gateways` ([Models reference](../../reference/models.md#providers-keys-and-gateways)).
 
-The kit reads `workforce/` beside the app, once, when the app starts. Every file in it must be a `WORKER.md`, a `TEAM.md`, a `SKILL.md` or a code file the layout names. A stray file stops the app, and the error names it. The folder rules are in the [Workforce reference](../../reference/workforce.md).
+The kit reads `workforce/` beside the app, once, when the app starts. A file the layout doesn't name stops the app, and the error names it. [The workforce folder](./the-workforce-folder.md) has the layout.
 
 ## Use it
 
@@ -83,7 +83,7 @@ export default handler({
 });
 ```
 
-Run `fsdev gen`. It writes `workforce/workforce.gen.ts`, which lists every block in the folder. Pass that module to the kit as `generated`:
+Run `fsdev gen`, which writes `workforce/workforce.gen.ts`, a list of every block in the folder. Pass it to the kit as `generated`:
 
 ```ts title="fsdev.config.ts"
 import { createFlowState } from "@flow-state-dev/engine";
@@ -141,11 +141,11 @@ export async function hireScribe(userId: string, baseUrl: string) {
 }
 ```
 
-`hired` is `{ id: "scribe", flow: "agent" }`, and `scribe` is on the roster at once, on any process of the app. Nothing appears in `workforce/`. `watchRoster` hands over the roster, and again each time a hire, fork, edit or fire changes it.
+`hired` is `{ id: "scribe", flow: "agent" }`, and `scribe` is on the roster at once, on any process of the app. Nothing appears in `workforce/`. `watchRoster` hands over the roster, and again each time it changes.
 
 - **Fork.** `fork(from, id)` copies a worker, standard or the user's own, into a new worker of the user's own, which does not change when the files do.
 - **Edit.** `edit({ id, ... })` replaces each field given on a worker of the user's own.
-- **Fire.** `fire(id)` removes the worker. Past conversations stay readable, but a new message in one is refused with `Worker "scribe" was fired. This session stays readable; a new turn can't run as it.`
+- **Fire.** `fire(id)` removes the worker. Past conversations stay readable, and a new turn in one is refused.
 
 You can't hire, fork into, or fire under a standard worker's id, or hire under an id already on the roster. The call rejects, naming the id ([messages](../../reference/workforce.md#roster-writes)).
 
@@ -183,7 +183,7 @@ capabilities:
   hireWorkers: [tools]
 ---
 
-When the user asks for a new kind of help, hire a worker for it. Fire one only when they ask.
+When the user asks for help no worker covers yet, hire a worker for it. Fire one only when they ask.
 ```
 
 Naming `hire` or `fire` in a `tools:` line grants them too. Both run only on a turn the user's own message started, and the user approves each one before anything is written. A server without [durable execution](../../reference/durable-execution.md) can't ask, so it refuses both.
@@ -232,13 +232,13 @@ export function askCodex(workforce: WorkforceClient, sessionId: string, text: st
 
 ### What a worker can find
 
-A list of nearby workers and skills in a worker's instructions is paid for on every step. `discover` is a tool that returns the list only when the worker asks, for one `domain` (`workers`, `skills` or `resources`) or all three. What a model may not read is absent from the answer.
+A list of nearby workers and skills in a worker's instructions is paid for on every step. `discover` is a tool that returns it only when the worker asks, for one `domain` (`workers`, `skills` or `resources`) or all three. What a model may not read is absent.
 
 The kit does not switch `discover` on: add `createWorkforceCapability` to `agent.uses`. The [Workforce reference](../../reference/workforce.md#discovery) has its options.
 
 ## Slots it opens
 
-Workforce opens four slots for other kits and the app to fill. It fills none.
+Workforce opens four slots and fills none.
 
 - **`workerFlows`** adds a kind of worker, which a file picks with `flow:`. The `harnesses` kit fills it with `coder`.
 - **`uses`** adds a capability to the agent flow.

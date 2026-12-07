@@ -87,7 +87,7 @@ export const orders = defineCapability({
 });
 ```
 
-`fns` runs once per block run with that block's `ctx`; its helpers land at `ctx.cap.orders`, keyed by the capability's name. Inside `fns`, `ctx.resources` is typed from the capability's own `resources`, so `orderLog` has its `state` and `patchState` without a cast.
+`fns` runs once per block run with that block's `ctx`; its helpers land at `ctx.cap.orders`, keyed by the capability's name. Inside `fns`, `ctx.resources` is typed from the capability's own `resources`, so `orderLog` has its `state` and `patchState`.
 
 A generator lists it.
 

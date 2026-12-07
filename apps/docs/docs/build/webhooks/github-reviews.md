@@ -1,27 +1,28 @@
 ---
 title: Hear GitHub reviews in a coding run
 type: recipe
-description: "Mount workforce's GitHub service flow so a coding run hears reviews, comments and CI on the pull request it opened, from trusted reviewers only, until it merges or closes."
+description: "Mount workforce's GitHub service flow so a coding run hears reviews, comments and failed checks on the pull request it opened, answers trusted reviewers, and stops when it merges or closes."
 ---
 
 # Hear GitHub reviews in a coding run
 
 A coding run opens a pull request, and a teammate leaves a review requesting a change. You want
-the run to hear that review, in its own session, without anyone pasting it back in. By the end,
-GitHub posts to your server, and each run's session gets the reviews, comments and CI results on
-the pull request it opened, until that pull request merges or closes.
+the run to hear that review without anyone pasting it back in. By the end, each run's session
+gets the reviews, comments and failed checks on the pull request it opened, and can answer them,
+until that pull request merges or closes.
 
-Anyone can comment on a public repository, and a run acts on what it hears. So the run only hears
-accounts on one stored list, its trusted reviewers. A bot on the list is heard as it is. A user
-on the list is heard only while they can also push to the repository.
+Anyone can comment on a public repository, and a run acts on what it hears. So a comment or a
+review reaches the run only from an account on one stored list, its trusted reviewers. A bot on
+the list is heard as it is. A user on the list is heard only while they can also push to the
+repository.
 
-This page builds on a server with workforce and the harness kit installed, as
-[Coding harnesses](../../catalog/harnesses/index.md) sets up.
+This page builds on a server with workforce and the harness kit
+([Coding harnesses](../../catalog/harnesses/index.md)).
 
 ## 1. Build the list and GitHub
 
 ```ts title="fsdev.config.ts"
-import { claudeCode } from "@flow-state-dev/claude-code";
+import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { createFlowState, createWebhookTransportAdapter, githubWebhookVerifier } from "@flow-state-dev/engine";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
@@ -57,10 +58,10 @@ export default createFlowState({
       // Mounts the GitHub service flow, at /api/flows/github-service/webhooks/github.
       github: { provider: github },
     }),
-    // Each pull request a run opens is followed through the list.
-    harnesses({ workspace, onPullRequestRecorded: reviewers.follow(github) }),
-    claudeCode(),
+    // Each pull request a run opens is followed through the list, and the run's replies are posted.
+    harnesses({ workspace, onPullRequestRecorded: reviewers.follow(github), replies: github.reviewReplies }),
   ],
+  fill: { [harnesses.slots.harnesses]: [claudeCodeHarness()] },
   adapters: [
     createWebhookTransportAdapter({
       providers: {
@@ -83,25 +84,24 @@ export default createFlowState({
 `GITHUB_REVIEWERS` held when the server started: comma-separated logins, a bot as `name[bot]`.
 
 ```bash title=".env.local"
-GITHUB_REVIEWERS=octocat,github-actions[bot]
+GITHUB_REVIEWERS=octocat,dependabot[bot]
 GITHUB_WEBHOOK_SECRET=a-long-random-string
 ```
 
-`operatorGitHub` reads GitHub as one user, the operator, with `GITHUB_TOKEN` or what
-`gh auth token` prints. Each time a listed user reviews or comments, it checks with GitHub that they can push. Only the
-operator's runs follow their pull requests. Another user's run shows the note
-`The pull request <url> is not being followed: <reason>` in its session.
+`operatorGitHub` reads GitHub as one user, the operator, with `GITHUB_TOKEN` or, without one,
+what `gh auth token` prints. Only the operator's runs follow their pull requests, and another
+user's run says so in its session. `readOperatorGitHubToken()` says where
+the token came from, and `checkGitHubToken(token)` asks GitHub whose it is.
 
-`workforce({ github })` serves the GitHub service flow. It turns each signed delivery into events
-and hands each one to the sessions that follow that pull request, once. `reviewers.follow(github)`
-is the follower the harness kit gives each run: from the moment a run opens a pull request, its
-session hears that pull request's reviews, comments and checks. A merge or close always reaches
-the session, whoever made it, and ends the follow, so a task waiting on its pull request wakes.
-A task that fails or is cancelled ends its follow too.
+`workforce({ github })` serves the GitHub service flow, which hands each signed delivery to the
+sessions that follow that pull request, once. `reviewers.follow(github)` is the follower the
+harness kit gives each run: once a run opens a pull request, its session hears what happens on it. A merge or close always
+reaches the session, whoever made it, and ends the follow, so a task waiting on its pull request
+wakes. A pull request that merges or closes after its task ended reads as merged or closed too.
 
-`resolvePrincipal` names the organization a delivery belongs to. It runs after the signature
-check, so `source === "webhook"` means the delivery is genuine. Use the same organization your
-users sign in to. `signedInUser` is your own resolver for everyone else, in `src/lib/auth.ts`.
+`resolvePrincipal` names the organization a delivery belongs to, after the signature check has
+passed. Use the organization your users sign in to. `signedInUser`, in `src/lib/auth.ts`, is your
+own resolver for everyone else.
 
 ## 2. Give one worker the list's tool
 
@@ -118,10 +118,9 @@ capabilities:
 Plan the work with the user. Change the trusted reviewers only when they say so.
 ```
 
-Tell the lead, in your own words, *"Also trust greptile-apps[bot] as a reviewer."* The
-change lands only when the operator typed the message and it names each account. An evaluator
-reads the message first, and then you approve the exact change in Inbox. Once saved, the list
-wins over `GITHUB_REVIEWERS`, an empty list included: emptying it means no run hears anyone.
+Tell the lead *"Also trust greptile-apps[bot] as a reviewer."* The change lands only when the
+operator typed the message and it names each account, and then you approve the exact change in
+Inbox. Once saved, the list wins over `GITHUB_REVIEWERS`, an empty list included.
 
 ## 3. Register the webhook on GitHub
 
@@ -133,19 +132,41 @@ In the repository settings, add a webhook:
 - **Events:** Pull requests, Pull request reviews, Pull request review comments, Issue comments
   and Check runs.
 
-A check run is sent by the app that ran it. To hear GitHub Actions, list `github-actions[bot]`.
+A failed check reaches the run whoever ran it, GitHub Actions, Vercel or any other app, so
+`github-actions[bot]` never needs listing. The run gets the check's name, outcome, head commit and
+link. One that passed, was skipped, came back neutral or was cancelled doesn't reach it.
 
-## 4. Check it worked
+## 4. Let the run answer
 
-Have a run open a pull request, then comment on it as a listed user. The comment shows up in the
-run's session. GitHub's "Recent Deliveries" tab shows the answer:
-`202 { status: "accepted", provider, eventType, events, ownerRuns, refused }`. A comment from
-someone not on the list is accepted too, and reaches no session.
+`replies: github.reviewReplies` in step 1 lets a run answer what it hears. The run never posts on
+GitHub itself: it writes one `.md` file per reply in a reply folder its brief names, the comment's
+link on the first line and the reply below. The folder sits under `.fsdev/` in the checkout, which
+the repository must ignore. When the turn ends, a draft is posted only when:
+
+- the session is the operator's;
+- its link names the task's own pull request, or one the operator linked in a message they typed;
+- the comment is one GitHub lists on that pull request;
+- its author is a trusted reviewer, or the operator linked the comment.
+
+An inline review comment gets a reply under it. A conversation comment or a review's summary gets
+a comment on the pull request that links it. The session says what was posted, and why a draft
+wasn't.
+
+A draft that is a link, resolves outside the checkout, or is over 32 KB is refused unread. A turn
+that only answers on a merged or closed pull request posts none.
+
+Coding agents with a GitHub account of their own take `operatorGitHub({ agentToken })`. Replies
+then post from that account, the agents' own comments are dropped, and the operator's are heard.
+The checks before a post keep using the operator's token.
+
+## 5. Check it worked
+
+Have a run open a pull request, then comment on it as a listed user. The comment shows in the
+run's session. GitHub's "Recent Deliveries" tab shows the answer, `202` with
+`status: "accepted"`. A comment from an unlisted account is accepted too, and reaches
+no session.
 
 - **401 `invalid_signature`:** the Secret on GitHub differs from `GITHUB_WEBHOOK_SECRET`.
-- **404 `flow_not_found`:** the URL's flow segment isn't `github-service`.
 - **503:** the server didn't record the delivery. Redeliver it from Recent Deliveries.
 
 The [webhook receivers reference](../../reference/webhooks.md#service-routes) has every response.
-To run a block of your own on a GitHub event instead, a flow declares a binding, which the same
-page covers.

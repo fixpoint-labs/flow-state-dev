@@ -114,7 +114,11 @@ Import from `@flow-state-dev/core`.
 | `StateOf<T>` | The output side of `T.stateSchema` when `T` has one. When `T` is itself a Zod schema, its output side. Otherwise `never`. | A resource, a resource collection, a scope config, or a Zod schema. |
 | `ContextOf<T, Kind>` | The handle for `Kind`, over `StateOf<T>`. `"resource"` (the default) gives `ResourceContext`, `"session"` gives `SessionScopeHandle`, `"request"` gives `RequestScopeHandle`, `"user"` gives `UserScopeHandle`, `"org"` gives `OrgScopeHandle`. The state falls back to `JsonObject` when `StateOf<T>` is not an object. | The same, plus a kind string. |
 | `ResourceContext<TState>` | The handle behind `ctx.resources.<name>`. Its members: [Resources](./resources.md). | A state type that extends `JsonObject`. |
+| `ResourceCollectionRef<TState, TScope>` | The handle behind `ctx.resources.<name>` for a collection. `TState` is the entries' state and `TScope` the scope the definition names, as in `ResourceCollectionRef<{ title: string; internalNotes: string }, "session">`. | A state type, and a scope. |
+| `NamedSessionResourceRef<TState>` | A single resource in another session, as `ctx.resources.at({ session }).<name>` hands it out: the resource handle's methods, each returning a promise, and `readState()` in place of `state`. From `@flow-state-dev/core/types`, with `NamedSessionResources` and `NamedSessionRegistry`, the types of what `at` returns. | A state type. |
 | `ClientDataOf<T>` | What a resource shows the client. `Pick` of the state for `client.expose`, `Omit` for `client.exclude`, the awaited return type of `client.data`, otherwise the whole state. `never` for anything that is not a defined resource or collection. | A resource or collection, `typeof artifacts`. |
+
+A block needs none of these for its own `ctx`. `ctx.resources.<name>` takes its state type from the `stateSchema` passed to `defineResource` or `defineResourceCollection`. A resource the block declares conditionally is optional when read by property, and `ctx.resources.get(name)` returns the typed handle, or throws when the resource is absent. `ctx.targets.<name>` is typed the same way from `targetStateSchemas`, including a target declared under a computed name: `targetStateSchemas: { [name]: schema }` types `ctx.targets[name]` with that schema's state.
 
 How a resource shows its state to the client: [Resources](./resources.md).
 
@@ -215,7 +219,7 @@ Defaults, the no-schema cases and `requiresConfig`: [Flows](./flows.md).
 | Helper | Resolves to | Pass it | Import from |
 |---|---|---|---|
 | `ViewOutput<TView>` | `BlockOutput<TView["block"]>`, what the view answers. | A view definition. | `@flow-state-dev/core` |
-| `ViewInput<TView>` | `BlockInput<TView["block"]>`. | The same. | `@flow-state-dev/core` |
+| `ViewInput<TView>` | The input side of the view's block's `inputSchema`: what a caller sends, before the schema applies defaults. A field with a default is optional. | The same. | `@flow-state-dev/core` |
 | `ViewElement<TBlock>` | The element type of a block whose output is a list, else `never`. It types a keyed view's `key(entry)`. | A block. | `@flow-state-dev/core` |
 | `ViewValueOf<TRef>` | `ViewOutput<TView>` for a `ViewRef<TView>`, else `unknown`. | A `ViewRef`, made by `viewRef<TView>(flow, view)`. | `@flow-state-dev/client` |
 | `ViewInputOf<TRef>` | `ViewInput<TView>` for a `ViewRef<TView>`, else `unknown`. | The same. | `@flow-state-dev/client` |

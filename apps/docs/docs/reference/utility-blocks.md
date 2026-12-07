@@ -341,9 +341,9 @@ If `summarize` throws, the fold step catches it, logs a warning and keeps the pr
 | Situation | What the `context` preset does |
 | --- | --- |
 | Turns have left the window and no fold step has run in the conversation | Throws `historySummary "<name>": turns have left the history window and no fold has run`. Run `fold` before the generator. |
-| A turn waited, and the window filled before it resumed | Answers with the summary there is. The next fold marks the turns that left as lost: `gap: true`, `complete: false`. |
+| A turn was suspended or parked, for example waiting on a person's answer, and the window filled before it resumed | Answers with the summary there is. The next fold marks the turns that left as lost: `gap: true`, `complete: false`. |
 
-The resource's state has `foldStepRan`, `true` once a fold step has run in the conversation, whether or not it folded anything. The stored summary is capped at 8,000 characters, key points under a `Key points:` header.
+The resource's state has `gap`, `true` once a turn has left the window without being summarized and never reset, and `foldStepRan`, `true` once a fold step has run in the conversation, whether or not it folded anything. The stored summary is capped at 8,000 characters, key points under a `Key points:` header.
 
 ## What is stored
 

@@ -249,7 +249,7 @@ Closing a stream does not stop the request: see [Background work](./background-w
 
 ## What a wrong session returns
 
-A session id nobody used is `404 { "error": "Unknown session \"<id>\"" }`. On the action and view routes, a session another user owns gets the same status and the same words, byte for byte, in every app. On the read, state, stream, resources, children, delete and patch routes that holds only when something in the app authenticates. In an app with the default resolver and no flow sign-in, those routes check no owner and serve any user's session. Another tenant's session is never served. How the caller is resolved: [Authentication and tenancy](./authentication.md).
+A session id nobody used is `404 { "error": "Unknown session \"<id>\"" }`. On the action and view routes, a session another user owns gets the same status and the same words, byte for byte, in every app. On the read, state, changes, resources, children, delete and patch routes that holds only when something in the app authenticates. In an app with the default resolver and no flow sign-in, those routes check no owner and serve any user's session. Another tenant's session is never served. How the caller is resolved: [Authentication and tenancy](./authentication.md).
 
 Where the answer is `404`, nothing is written, and the body names neither the owner nor the organization. An action posted into another user's session is `404` before the request is acknowledged and before the session changes.
 

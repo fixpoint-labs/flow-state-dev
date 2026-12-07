@@ -436,7 +436,7 @@ A `custom` sandbox implements `executeCommand(command)`, `readFile(path)`, `writ
 
 | Level | What it means |
 | --- | --- |
-| `read-only` | No command and no `bash-write-file` call changes anything. Mounted collections are still copied in, and reads work |
+| `read-only` | No command and no `bash-write-file` call changes anything. Mounted collections are copied in, and reads work |
 | `contained` | Nothing outside the workspace folder (`destination`) changes, a write through a symlink that leads out of it included |
 | `full`, or no level | The provider runs as it does without one |
 
@@ -672,13 +672,7 @@ A `Place` has `read(path): Promise<string | null>`, `write(path, content): Promi
 
 The event type is `ToolLifecycleEvent`: `{ toolName, input, output?, error?, cached? }`. A cache hit fires started and completed with `cached: true`. `onToolErrored` never fires on a hit, because errors are not cached.
 
-`defineFlow({ tools: { defaults: { retry, timeoutMs } } })` sets a retry policy and a timeout for every tool call; the option is on [Flows and actions](./flows.md) and the policy's fields on [Errors](./errors.md#retry).
-
-| Tool retry rule | Detail |
-| --- | --- |
-| What is retried | Any error except a `FlowError` with `retryable: false`, a pause signal, or, with `retryableErrors` set, an error outside those classes. `fetch_blocked_url` and `fetch_response_too_large` are never retried; a fetch timeout is |
-| Backoff | `baseDelayMs × 2^(n−1)` before retry *n*, capped at 5 seconds unless the policy sets `maxDelayMs` |
-| Cancel | An aborted request stops the retries: no further attempt starts and a backoff wait ends at once |
+`defineFlow({ tools: { defaults: { retry, timeoutMs } } })` sets a retry policy and a timeout for every tool call; the options are on [Generators](./generators.md#tool-retry-timeouts-and-observers). A tool retry skips a `FlowError` with `retryable: false`, so `fetch_blocked_url` and `fetch_response_too_large` are never retried and a fetch timeout is. The backoff is capped at 5 seconds unless the policy sets `maxDelayMs`, and an aborted request stops the retries.
 
 ## Caching a tool's result
 

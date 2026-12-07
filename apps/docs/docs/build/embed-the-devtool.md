@@ -83,7 +83,7 @@ The panel can act, not only read: it sends any action the flow declares and reso
 
 The route gate does not cover the flow API. By default the API takes the user id from the request body, which a caller controls. Resolve the user from a verified request instead, as [Authentication](../reference/authentication.md) shows.
 
-In production, a block's view shows only its identity and output. To see its input, prompt, messages and history, set `FSDEV_TRACE_OBSERVABILITY=true`. Prompts are then recorded. The Resources and Suspensions views need `FSDEV_DEBUG_ENDPOINTS=1`. Leave that off on any deployment others can reach: it exposes a session's full server state. Both are in [Environment variables](../reference/environment.md).
+In production, a block's view shows only its identity and output. To see its input, prompt, messages and history, set `FSDEV_TRACE_OBSERVABILITY=true`. Prompts are then recorded. The Resources and Suspensions views need `FSDEV_DEBUG_ENDPOINTS=1`, and so does the store size in the header (`DB 42.3 MB`), which is hidden without it. Leave that off on any deployment others can reach: it exposes a session's full server state. Both are in [Environment variables](../reference/environment.md).
 
 ## Next
 

@@ -118,7 +118,7 @@ export const auditReply = handler({
 | `webhooks` | `WebhookConfig` | none | Event bindings per provider. Each binding is an action in webhook form and is not an entry of `actions`. Definition only. See [Webhooks](./webhooks.md). |
 | `schedules` | `SchedulesConfig` | none | `static`, `resolve`, `index`. Definition only. See [Schedules in a flow](#schedules-in-a-flow). |
 | `resourceVisibility` | `(ctx, resource) => "visible" \| "read-only" \| "hidden"` | every resource reachable as its own `llmReadable` and `llmWritable` flags allow | Which resources the model's resource tools reach each turn. It only narrows. `"hidden"` answers like a resource that is not registered; `"read-only"` refuses a write as a resource that is not `llmWritable` does. Block code that names a resource directly is not narrowed. Definition only. |
-| `authentication` | `AuthenticationConfig` | none | `resolvePrincipal`, `defaultUserId`, `requireUser` (default `true`). On an instance, each of the three comes from the instance when it sets it, else from the definition. What a flow with `requireUser: false` may not declare is on [Authentication](./authentication.md#requireuser-and-defaultuserid). A top-level `requireUser`, here or in the instance options, throws when the flow is built: `Flow "<kind>" sets top-level "requireUser", which is not a flow option.` |
+| `authentication` | `AuthenticationConfig` | none | `resolvePrincipal`, `defaultUserId`, `requireUser` (default `true`). On an instance, each of the three comes from the instance when it sets it, else from the definition. What a flow with `requireUser: false` may not declare is on [Authentication](./authentication.md#requireuser-and-defaultuserid). |
 | `tokenCounter` | `TokenCounter` | `estimateTokenCounter` | Counts tokens when history is packed. Blocks read it as `ctx.tokenCounter`. |
 | `costEstimator` | `{ estimate(usage, model) => number }` | none | Custom USD cost from model usage. |
 | `isolateUserState` | `boolean` | `false` | See [Isolation flags](#isolation-flags). |
@@ -366,7 +366,7 @@ Registration refuses with `FlowIdentityConflictError`, naming a `reason`, and le
 | Storage | Never persisted, never on the wire, no part of any storage key. A request that resumes after a deploy runs on the settings the process started with. |
 | Block requirements | A block's `flowConfigSchema` declares what it needs of any flow it is installed on. A flow with no `configSchema` that reaches such a block throws at definition. A bag the block cannot read throws at the factory call, naming the flow, instance and block. A `flowConfigSchema` that would change the bag (a default, a transform, a coercion) throws. Put the default on the flow's `configSchema`. |
 
-A definition carries `kind`, `cardinality`, `requireUser`, `config`, `requiresConfig` and `actions`. `requiresConfig` is `true` when its `configSchema` does not parse `{}`. An instance carries `id`, `kind`, `cardinality`, `requireUser` and `config`, which is a frozen empty object when there is no `configSchema`.
+A definition carries `kind`, `cardinality`, `requireUser` (read-only, resolved from `authentication.requireUser`), `config`, `requiresConfig` and `actions`. `requiresConfig` is `true` when its `configSchema` does not parse `{}`. An instance carries `id`, `kind`, `cardinality`, `requireUser` and `config`, which is a frozen empty object when there is no `configSchema`.
 
 ### What a request names to reach one copy
 
@@ -411,7 +411,7 @@ Hooks are blocks, not functions. `request.onStarted`, `onCompleted`, `onErrored`
 
 | Hook | Fires | Input | If it throws |
 |---|---|---|---|
-| `request.onStarted` | When the request starts, before the action's block. | `{ requestId, actionName }` | The failure propagates and `runAction` rejects with it. |
+| `request.onStarted` | When the request starts, before the action's block. | `{ requestId, actionName }` | The request is recorded `failed` with the error, and `request.onErrored` and `request.onFinished` run. The failure propagates and `runAction` rejects with it. See [What an action request does](./http-api.md#what-an-action-request-does). |
 | `action.onCompleted` | After the block returns, when the request ends `completed`. Not for `incomplete`, `failed`, `aborted` or `interrupted`. Runs before the request hook. | `{ requestId, actionName, output }` | Propagates as a failure of the request. |
 | `request.onCompleted` | The same condition, after `action.onCompleted`. | `{ requestId, actionName, output }` | The same. |
 | `action.onErrored` | When the request fails. | `{ requestId, actionName, error }` | Swallowed. The primary failure is kept. |
@@ -424,7 +424,7 @@ On success the order is `onStarted`, the block, `action.onCompleted`, `request.o
 - A token budget with `onExceeded: "stop"` ends the request `incomplete`: `onCompleted` hooks are skipped and `onFinished` reports `incomplete`.
 - A cancel accepted before the completion hooks ends the request `aborted`, skips `onCompleted`, and `onFinished` reports `aborted` once.
 - Work a hook queues as a side chain is waited for before the request settles. The request's record is not evictable until `onFinished` and that work have finished.
-- A step or side chain that fails runs no hook of its own. Its failed `block_trace` goes to the DevTool trace channel (see [Items](./items.md)). `onErrored` and `onFinished` run only when the request itself fails.
+- A failed step or side chain does not run `onErrored`. That hook runs only when the request itself fails. The failed `block_trace` goes to the DevTool trace channel (see [Items](./items.md)).
 - A plain function in a `request` hook throws a `TypeError` when the flow is defined.
 
 ## How a module counts as a flow
