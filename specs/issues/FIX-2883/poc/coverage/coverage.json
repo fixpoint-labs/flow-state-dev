@@ -1,5 +1,5 @@
 {
-  "base": "0a9ac03b4",
+  "base": "1838ae222",
   "specs": {
     "FIX-2876": [
       "specs/epics/FIX-2876/SPEC.md",
@@ -34,7 +34,6 @@
     "FIX-2876:b#6": "the door takes no pick, and neither",
     "FIX-2876:b#7": "a plan session is never resumed as",
     "FIX-2876:b#8": "After the app's `defaultMode` changes, a retry",
-    "FIX-2876:b#9": "a run started under the legacy `phase`",
     "FIX-2876:c#0": "`coder.mts` is gone, and a Shift Manager",
     "FIX-2876:c#1": "Shift Manager has no picker",
     "FIX-2876:d#0": "a filing whose tool args name `claude-code`",
@@ -45,7 +44,7 @@
     "FIX-2876:d#5": "one during which another task creates a",
     "FIX-2876:d#6": "An input that does not fit the",
     "FIX-2876:d#7": "a task naming `doneWhen` or `workspace` is",
-    "FIX-2876:d#8": "a legacy `harnessFeature` row runs in the",
+    "FIX-2876:d#8": "a stored `harnessFeature` task is refused at",
     "FIX-2876:d#9": "A filing whose session has no resolvable",
     "FIX-2877:a#0": "for each value, in every run (3",
     "FIX-2877:a#1": "With the default on `codex`, an ask",
@@ -63,7 +62,7 @@
     "FIX-2878:Order#0": "a task with nothing on it, to",
     "FIX-2878:Legacy#0": "a task in today's shape, unmarked, with",
     "FIX-2878:Plan#0": "a filer who clears or flips `plan`,",
-    "FIX-2878:Plan#1": "`plan: true` on an unmarked harness fails",
+    "FIX-2878:Plan#1": "`plan: true` on a harness whose `access`",
     "FIX-2878:Plan#2": "the read-only harness with `plan: false` runs",
     "FIX-2878:Lock#0": "a filing that would put `a` on",
     "FIX-2878:Lock#1": "a lock on a model with params",
@@ -80,13 +79,8 @@
     "FIX-2878:Mode#5": "a child it files with no mode",
     "FIX-2878:Mode#6": "and with no `mode`, an app whose",
     "FIX-2878:Mode lock#0": "a filing naming `implement` to a worker",
-    "FIX-2878:Mode lock#1": "a stored row with `harnessFeature: { issue",
-    "FIX-2878:Mode lock#2": "with no `mode` and an app default",
-    "FIX-2878:Mode lock#3": "The lock compares the resolved mode, never",
-    "FIX-2878:Legacy feature#0": "on Shift Manager, a stored row in",
-    "FIX-2878:Legacy feature#1": "on a kit app that registers only",
-    "FIX-2878:Legacy feature#2": "a stored marker with `phase: \"review\"` is",
-    "FIX-2878:Legacy feature#3": "a marker with no valid `issue`, or",
+    "FIX-2878:Mode lock#1": "with no `mode` and an app default",
+    "FIX-2878:Mode lock#2": "The lock compares the resolved mode",
     "FIX-2878:Legacy write#0": "a fresh filing and an `updateTask` that",
     "FIX-2878:Mode update#0": "before the first claim, `updateTask` changing `mode`",
     "FIX-2878:Mode update#1": "after the first claim it can't change",
@@ -117,7 +111,8 @@
     "FIX-2894:Claim#0": "a stored row that no longer fits",
     "FIX-2894:Claim#1": "a row the flow's `stored` maps runs",
     "FIX-2894:Open#0": "a flow with no declaration stores and",
-    "FIX-2894:Project#0": "a declaration with `project: \"required\"` refuses as"
+    "FIX-2894:Project#0": "a declaration with `project: \"required\"` refuses as",
+    "FIX-2878:Freeze#1": "The steer and message legs aren't graded"
   },
   "rows": [
     {
@@ -285,7 +280,8 @@
       "leg": "b",
       "covers": [
         "FIX-2876:b#3",
-        "FIX-2878:Freeze#0"
+        "FIX-2878:Freeze#0",
+        "FIX-2878:Freeze#1"
       ],
       "controls": [
         [
@@ -391,7 +387,6 @@
       "id": "b8",
       "leg": "b",
       "covers": [
-        "FIX-2876:b#9",
         "FIX-2878:Resume#0",
         "FIX-2877:c#0",
         "FIX-2877:c#1"
@@ -455,11 +450,12 @@
       "id": "c3",
       "leg": "c",
       "covers": [
-        "FIX-2878:Legacy feature#0"
+        "FIX-2876:d#8",
+        "FIX-2878:Legacy write#0"
       ],
       "controls": [
         [
-          "drop-feature",
+          "accept-legacy-write",
           "FIX-2878"
         ]
       ]
@@ -479,10 +475,6 @@
         ]
       ],
       "controls": [
-        [
-          "filer-plan",
-          "FIX-2878"
-        ],
         [
           "trust-filer",
           "FIX-2894"
@@ -638,11 +630,6 @@
         "FIX-2878:Mode lock#0",
         "FIX-2878:Mode lock#1",
         "FIX-2878:Mode lock#2",
-        "FIX-2878:Mode lock#3",
-        "FIX-2878:Legacy feature#0",
-        "FIX-2878:Legacy feature#1",
-        "FIX-2878:Legacy feature#2",
-        "FIX-2878:Legacy feature#3",
         "FIX-2878:Legacy write#0",
         "FIX-2878:Mode update#0",
         "FIX-2878:Mode update#1",
@@ -680,18 +667,6 @@
         ],
         [
           "no-mode-lock",
-          "FIX-2878"
-        ],
-        [
-          "lock-before-legacy",
-          "FIX-2878"
-        ],
-        [
-          "coerce-phase",
-          "FIX-2878"
-        ],
-        [
-          "implement-only-legacy",
           "FIX-2878"
         ],
         [

@@ -20,6 +20,8 @@ import { CLOSURE, HOST_CONTROLS } from "./controls/patches.mts";
 import { CHILD_GOALS, ROWS, type ChildGoal, type Leg, type LegName } from "./rows.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** A child's control an own leg applies itself, in its driver: leg a sends the composer's old text line under `text-line`. */
+const OWN_LEG_CONTROLS = new Set(["text-line"]);
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("coder-selection");
 /** Where the legs build their apps; a control's patch mark stays beside it in SCRATCH. */
 const APPS = `${SCRATCH}/apps`;
@@ -75,17 +77,16 @@ await runGoal(async (failures, tell) => {
     if (!ok) failures.push(`${row}:${what}`);
   };
   rmSync(APPS, { recursive: true, force: true });
-  const own: Record<LegName, () => Promise<Leg | undefined>> = {
-    // Leg a's own rows (a2's composer after a reload, a3's one default) are not built yet: goal.md → "Not built".
-    a: async () => undefined,
+  const own: Record<LegName, () => Promise<Leg>> = {
+    a: async () => (await import("./legs/a.mts")).legA,
     b: async () => (await import("./legs/b.mts")).legB,
-    c: async () => undefined,
+    c: async () => (await import("./legs/c.mts")).legC,
     d: async () => (await import("./legs/d.mts")).legD,
   };
   for (const leg of LEGS) {
     const run = await own[leg]();
-    // Under a child's own control only the child goals run it; the closure's own rows are graded straight elsewhere.
-    if (run !== undefined && (CONTROL === "" || patches !== undefined)) await run({ check, tell, dir: `${APPS}/leg-${leg}`, evidence });
+    // Under a child's own control only the child goals run it, unless an own leg applies it too (leg a sends the old text line under `text-line`).
+    if (CONTROL === "" || patches !== undefined || OWN_LEG_CONTROLS.has(CONTROL)) await run({ check, tell, dir: `${APPS}/leg-${leg}`, evidence });
     if (OWN_ONLY || (patches !== undefined && Object.hasOwn(CLOSURE, CONTROL))) continue;
     for (const [row, spec] of Object.entries(ROWS)) {
       if (spec.leg !== leg) continue;

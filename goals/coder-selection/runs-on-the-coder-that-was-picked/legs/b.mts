@@ -9,7 +9,7 @@
  * scripted harness keeps of what it was handed; never the task's stored input
  * as proof of what ran, and never a filing's answer.
  */
-import { boot, hooks, idOf, label, type Ran } from "../host/host.mts";
+import { boot, hooks, idOf, label, USER_KEY, type Ran } from "../host/host.mts";
 import { sleep } from "../../../lib/time.mts";
 import type { Leg } from "../rows.mts";
 
@@ -100,7 +100,25 @@ export const legB: Leg = async ({ check, tell, dir, evidence }) => {
     // A scripted harness numbers its own sessions, so a session is told by the task it belongs to, never by its id alone.
     const resumed = againRuns.filter((r) => r !== planRun);
     check("b9", againRuns.length === 2 && resumed.every((r) => r.harness === "planner" && r.access === "read-only" && r.resume === planRun?.session), `every run that continues the plan session is a plan run on planner (continued by ${resumed.map((r) => `${r.harness}/${r.access}, resuming ${r.resume}`).join(", ") || "nothing"})`);
-    evidence.push(`b9 plan session continued by ${resumed.map((r) => `${r.harness}/${r.access}`).join(", ")}`);
+    // The mismatch itself, seeded: the plan task's run record, its session sP included, is written under the
+    // key of a held task on alpha, as a record keyed by anything but its own task would leave it. The alpha
+    // task's claim, and a line through its door, must each start or keep alpha's own session, never sP.
+    const [planRecord] = await app.records(plan);
+    const edit = idOf(await app.file("core.a", undefined, { goal: "b9-edit", held: true }), "b9's edit task");
+    if (planRecord === undefined || typeof planRecord.sessionId !== "string") check("b9", false, `the plan task's run record holds its session (${JSON.stringify(planRecord)?.slice(0, 200)})`);
+    else {
+      const segment = [plan, plan.replace(/_/g, "-")].find((id) => planRecord.key.includes(id))!;
+      const { key: _key, ...seeded } = planRecord;
+      await app.stores.resourceState.set("user", USER_KEY, planRecord.key.replace(segment, edit.replace(/_/g, segment === plan ? "_" : "-")), seeded as never, "any");
+      await app.release(edit);
+      const editRuns = tell.over("b9 · the seeded edit task's runs", app.ran("b9-edit"));
+      const editSession = (await app.row(edit))?.run?.sessionId;
+      check("b9", editRuns.length === 1 && editRuns[0]!.harness === "alpha" && editRuns[0]!.access !== "read-only" && editRuns[0]!.resume === null, `a task on alpha whose run key holds the plan session sP starts a fresh session, not sP (ran ${names(editRuns)}, resumed ${editRuns[0]?.resume}; sP is ${planRecord.sessionId})`);
+      const said = editSession === undefined ? "no session" : await app.say(editSession, "b9-door: and the tests?");
+      const door = tell.over("b9 · the edit task's door line", app.reports.filter((r) => r.prompt.includes("b9-door")));
+      check("b9", said === undefined && door.length === 1 && door[0]!.harness === "alpha" && door[0]!.resume === editRuns[0]?.session && door[0]!.resume !== null, `a door line on the alpha task continues alpha's own session, not sP (said ${said}, ran ${names(door)}, resumed ${door[0]?.resume})`);
+    }
+    evidence.push(`b9 plan session continued by ${resumed.map((r) => `${r.harness}/${r.access}`).join(", ")}; seeded alpha task ran ${names(app.ran("b9-edit"))} resuming ${app.ran("b9-edit")[0]?.resume}`);
   } finally {
     hooks.during = undefined;
     hooks.child = undefined;

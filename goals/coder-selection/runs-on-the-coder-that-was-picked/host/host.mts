@@ -32,7 +32,8 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import { sleep } from "../../../lib/time.mts";
 
 export const USER = "alice";
-const USER_KEY = `${USER}:~org:${DEFAULT_ORG_ID}`;
+/** The user scope the run records are kept under. */
+export const USER_KEY = `${USER}:~org:${DEFAULT_ORG_ID}`;
 const ENDED = ["completed", "errored", "failed", "cancelled"];
 export const HARNESS_IDS = ["alpha", "beta", "planner", "gamma"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
