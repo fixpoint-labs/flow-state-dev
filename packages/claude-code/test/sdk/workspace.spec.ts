@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testBlock } from "@flow-state-dev/testing";
 import type { BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
-import { defineFlow, defineResourceCollection, generator } from "@flow-state-dev/core";
+import { defineFlow, defineResourceCollection, generator, handler } from "@flow-state-dev/core";
 import { z, type ZodType } from "zod";
 import {
   createClaudeCodeWorkspaceCapability,
@@ -114,6 +114,12 @@ function flowWith(cap: unknown) {
     resources: { artifacts: artifactsCollection },
     actions: { go: { block: gen } },
   })();
+}
+
+
+/** A caller's own `blockErrored` fill: runs `then` from inside its own run. */
+function callerFill(then: () => void) {
+  return handler({ name: "callers-fill", inputSchema: z.any(), execute: () => { then(); return null; } });
 }
 
 describe("what auto-discovery will and will not mount", () => {
@@ -342,11 +348,9 @@ describe("createClaudeCodeWorkspaceCapability", () => {
         },
       }),
       root: () => base,
-      onErrored: () => {
-        // Composed, not replaced: the capability's own hook runs and a
-        // caller's still fires.
-        callersHookRan = true;
-      },
+      // Composed, not replaced: the capability's own fill runs and a
+      // caller's still runs after it.
+      hooks: { blockErrored: [callerFill(() => (callersHookRan = true))] },
     });
 
     const result = (await testBlock(toolOf(cap), {
@@ -373,7 +377,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     discard(base);
   });
 
-  it("runs the caller's error hook even when reconciliation itself fails", async () => {
+  it("runs the caller's blockErrored fill even when reconciliation itself fails", async () => {
     // Two independent obligations on one failure path. If the reconcile
     // rejects — the content store is down — the caller's cleanup still has to
     // run, and the block runtime swallows hook errors to preserve the agent's
@@ -403,9 +407,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
         },
       }),
       root: () => base,
-      onErrored: () => {
-        callersHookRan = true;
-      },
+      hooks: { blockErrored: [callerFill(() => (callersHookRan = true))] },
     });
 
     const gen = generator({

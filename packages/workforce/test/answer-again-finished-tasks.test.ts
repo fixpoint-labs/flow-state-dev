@@ -141,7 +141,7 @@ function deskFlow(installation: WorkerInstallation, controls: Controls, source: 
     configSchema: workerConfigSchema(),
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
-    request: { onStarted: resolveWorker },
+    request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
       respond: {
         inputSchema: doorInput.strict(),

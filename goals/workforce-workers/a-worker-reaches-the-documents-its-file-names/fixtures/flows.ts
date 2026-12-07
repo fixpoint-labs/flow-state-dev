@@ -71,7 +71,7 @@ export function buildDesk(installation: WorkerInstallation, options: { withoutRu
     session: installation.session(),
     resources: { ...installation.resources, ...installation.documents, [STORE]: auditLog, ...workerMessagesResources },
     ...(options.withoutRule === true ? {} : { resourceVisibility: installation.resourceVisibility }),
-    request: { onStarted: loadWorker },
+    request: { hooks: { requestStarted: [loadWorker] } },
     actions: {
       ...workerDoor,
       read: { inputSchema: z.object({ uri: z.string().optional() }), block: readResourceContentTool() },

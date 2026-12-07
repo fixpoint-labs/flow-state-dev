@@ -19,7 +19,6 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleepFor } from "node:timers/promises";
 import {
-  SuspensionError,
   SuspensionTimeoutError,
   defineCapability,
   handler,
@@ -2915,6 +2914,19 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    *
    * The prompt is read from state alone, so a resume reads nothing new.
    */
+  // A round's kept screenshots live only while its review waits. Every other way out of
+  // the review step (an answer, an end, a review not asked, a failure) deletes them; a wait,
+  // which is a suspension, runs neither point, so it keeps them.
+  const discardRoundScreenshots = handler({
+    name: `${name}-review-discard-screenshots`,
+    inputSchema: z.any(),
+    outputSchema: z.null(),
+    execute: async (_input, ctx) => {
+      await discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots);
+      return null;
+    },
+  });
+
   const reviewStep = handler({
     name: `${name}-review`,
     // State-only: `decide` hands on `null` and everything here reads `state.decided`. A review suspended
@@ -2923,10 +2935,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
     uses: [managerCapability],
-    // A round's kept screenshots live only while its review waits. Every other way out of
-    // this step (an answer, an end, a review not asked, a failure) deletes them; a wait keeps them.
-    onCompleted: (_output, ctx) => discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots),
-    onErrored: (error, ctx) => (error instanceof SuspensionError ? undefined : discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots)),
+    hooks: { blockCompleted: [discardRoundScreenshots], blockErrored: [discardRoundScreenshots] },
     execute: async (_input, ctx) => {
       const state = managerState(ctx.sequencer?.state);
       const decision = state.decided;

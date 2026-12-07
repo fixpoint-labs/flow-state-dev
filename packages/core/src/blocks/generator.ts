@@ -410,23 +410,6 @@ export type TypedUserSlotFn<TInput, TCtx = BlockContext> = (
   ctx: TCtx
 ) => MaybePromise<unknown>;
 
-/**
- * Runtime metadata passed as the third argument to a generator block's
- * `onCompleted`. Carries framework-resolved data that is not part of the
- * block's output — currently the identity of the model that produced the
- * output. Typed per block kind: only generators receive this shape, so other
- * kinds' `onCompleted` signatures stay free of generator-only fields.
- */
-export interface GeneratorCompletedMeta {
-  /**
-   * Resolved identity of the model that produced this generator's output.
-   * Always populated on the success path — the generator seeds `actual`
-   * before invoking the model, so `onCompleted` (which fires only after a
-   * successful execute) always sees at least `{ actual }`.
-   */
-  model: ModelIdentity;
-}
-
 export interface GeneratorConfig<
   TInputSchema extends ZodTypeAny = ZodTypeAny,
   TOutputSchema extends ZodTypeAny = ZodTypeAny,
@@ -473,7 +456,7 @@ export interface GeneratorConfig<
   >,
 > extends Omit<
   BlockConfig<TInputSchema, TOutputSchema, TInput, TOutput>,
-  "execute" | "onCompleted" | "stateSchema" | "flowConfigSchema"
+  "execute" | "stateSchema" | "flowConfigSchema"
 > {
   // FIX-1331.
   /**
@@ -484,11 +467,6 @@ export interface GeneratorConfig<
    */
   flowConfigSchema?: TFlowConfigSchema;
 
-  onCompleted?: (
-    output: TOutput,
-    ctx: TCtx,
-    meta: GeneratorCompletedMeta
-  ) => Promise<void> | void;
   requestStateSchema?: TRequestStateSchema;
   sessionStateSchema?: TSessionStateSchema;
   userStateSchema?: TUserStateSchema;
@@ -2885,8 +2863,13 @@ export function generator<
   }
 
   // The authored array, captured before the rewrite below can turn `tools`
-  // into a resolver: the definition-time walk reads it off `staticTools`.
+  // into a resolver: the definition-time walk reads it off `staticTools`,
+  // with the tools a statically installed capability contributes as an array.
   const authoredTools = normalizedConfig.tools;
+  // Kept beside the rewritten slot under a symbol (a config copy carries it), so
+  // a rebuild (a flow's tool defaults) can hand back what the author wrote
+  // rather than the walk list.
+  (normalizedConfig as unknown as Record<symbol, unknown>)[AUTHORED_TOOLS] = authoredTools;
 
   // -- Tools: single async resolver combining user tools + static caps + dynamic caps
   if (hasStaticTools || hasStaticControlTools || hasDynamic) {
@@ -2964,7 +2947,7 @@ export function generator<
     // (own `resources` + capability-injected resources, no descendants).
     ownDeclaredResources: declaredResources,
     resolvedCapabilities,
-    staticTools: Array.isArray(authoredTools) ? authoredTools : undefined,
+    staticTools: walkedTools(authoredTools, staticControlToolEntries, staticToolEntries),
     execute: async (input: TInput, ctx, self) => {
       // The running definition's name, read once: a `.as()` copy shares this
       // closure, so the authored `normalizedConfig.name` would be the
@@ -3541,4 +3524,36 @@ export function generator<
   });
 
   return definition;
+}
+
+/**
+ * The `tools` slot as authored, before capabilities turn it into a resolver.
+ * Read by a rebuild that must keep the author's slot, never by the build walk.
+ *
+ * @internal
+ */
+export const AUTHORED_TOOLS: unique symbol = Symbol("generator.authoredTools");
+
+/**
+ * Every tool block knowable when the generator is built, for the flow's walk:
+ * the authored array, the capability control tools given as arrays, and the
+ * capability catalog tools given as arrays unless an authored `tools:` fences
+ * them out (as the run-time resolver does). A capability tool given as a
+ * function of the context is unknowable here, as an authored function is.
+ * Walked so a capability's tool resolves its hook fills and installs its
+ * resources like any child.
+ */
+function walkedTools(
+  authored: unknown,
+  controlEntries: readonly unknown[],
+  catalogEntries: readonly unknown[]
+): GeneratorTool[] | undefined {
+  const arrays = (entries: readonly unknown[]) =>
+    entries.flatMap((entry) => (Array.isArray(entry) ? (entry as GeneratorTool[]) : []));
+  const tools = [
+    ...(Array.isArray(authored) ? (authored as GeneratorTool[]) : []),
+    ...arrays(controlEntries),
+    ...(authored === undefined ? arrays(catalogEntries) : [])
+  ];
+  return tools.length > 0 || Array.isArray(authored) ? tools : undefined;
 }

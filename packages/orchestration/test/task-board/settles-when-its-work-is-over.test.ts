@@ -235,7 +235,7 @@ async function harness(
     },
     request: {
       // Background work the flow's own end hook starts: the settle waits for it too.
-      onFinished: sequencer({ name: "finished" }).sideChain(
+      hooks: { requestFinished: [sequencer({ name: "finished" }).sideChain(
         handler({
           name: "finished-write",
           inputSchema: z.any(),
@@ -244,7 +244,7 @@ async function harness(
             log.push("wrote:on-finished");
           },
         })
-      ),
+      )] },
     },
   } as never)({ id: "settle-gate" });
 

@@ -49,7 +49,7 @@ function emFlow(installation: WorkerInstallation) {
     configSchema: workerConfigSchema().extend({ document: z.string().optional() }),
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
-    request: { onStarted: resolveWorker },
+    request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
       respond: { inputSchema: doorInput.strict(), block: answer, userMessage: (input: { message: string }) => input.message },
       ...board.actions

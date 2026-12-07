@@ -36,7 +36,11 @@ import {
   errorDetailsWithCause,
   buildBlockInstanceId,
   parseBlockInstanceId,
-  ROOT_BLOCK_PATH
+  ROOT_BLOCK_PATH,
+  REQUEST_STARTED,
+  REQUEST_FINISHED,
+  ACTION_ERRORED,
+  type HookDeclaration
 } from "@flow-state-dev/core/internal";
 import {
   type TaskEntry
@@ -240,15 +244,37 @@ async function backgroundFailuresOf(
  * composition through `childBlocks`, plus a generator's static `tools`.
  */
 function assertCarriedCoreRoutable(flow: FlowInstance, core: ActionCore): void {
-  // Every block an `ActionCore` can execute, which is the root plus the two
-  // lifecycle observers — the same three `defineFlow`'s `actionCoreBlocks`
-  // collects, and for the same reason: `runAction` runs the observers as real
+  // Every block an `ActionCore` can execute, which is the root plus its
+  // `actionErrored` fills — the same blocks `defineFlow`'s `actionCoreBlocks`
+  // collects, and for the same reason: `runAction` runs the fills as real
   // blocks, so a board under one claims work exactly as a board under the root
   // does. The core's other fields declare no block (`inputSchema` and
   // `userMessage` are a schema and a pure function; `tokenBudget` and `durable`
   // are settings), so this list is the whole executable surface.
-  const carriers = [core.block, core.onCompleted, core.onErrored];
+  const carriers = [core.block, ...(core.hooks?.actionErrored ?? [])];
   assertDispatchersRoutable(flow, carriers);
+  // Fills resolve when the flow is built. A core made at dispatch time was
+  // never resolved, so fills it carries would run nowhere: refuse them here.
+  if ((core.hooks?.actionErrored?.length ?? 0) > 0 && actionErroredFills(flow, core) === undefined) {
+    throw new ValidationError(
+      `Flow "${flow.kind}": a dispatch-time action core carries hooks.actionErrored, but fills are resolved when the flow is built. ` +
+        "Declare the entry on the flow, with its hooks, instead.",
+      { scope: "request" }
+    );
+  }
+}
+
+/**
+ * The `actionErrored` fills the flow resolved for `core` when it was built,
+ * by its `hooks` object (a copy of an entry spreads it, so it carries the
+ * same one). `undefined` for a core the flow never saw.
+ */
+function actionErroredFills(
+  flow: FlowInstance,
+  core: Pick<ActionCore, "hooks">
+): readonly BlockDefinition<any, any>[] | undefined {
+  if (core.hooks === undefined) return [];
+  return flow.lifecycleFills?.actionErrored.get(core.hooks);
 }
 
 /**
@@ -796,41 +822,26 @@ function findResumedAtPath(priorItems: readonly RuntimeItem[]): string | undefin
 }
 
 /**
- * One request or action observer, as the one list runner runs it: a list of
- * at most one, on the observer's own top-level path.
+ * One request or action lifecycle point, through the one list runner: its
+ * fills in order, each on a top-level path of its own beside the action's
+ * block, by the rule the point's declaration sets. `requestStarted` rethrows a
+ * fill's failure; every point after the action's block reports it on the
+ * request's logger and runs the next fill.
  */
-async function runRequestObserver(
-  observer: BlockDefinition<any, any> | undefined,
+async function runLifecyclePoint(
+  declaration: HookDeclaration,
+  fills: readonly BlockDefinition<any, any>[] | undefined,
   input: unknown,
   ctx: ExecutionContext,
-  options: { hook: string; logger?: RuntimeLogger }
+  options: { logger?: RuntimeLogger }
 ): Promise<void> {
-  if (observer === undefined) return;
-  await runObserver([observer], input, ctx, {
-    point: options.hook,
+  if (fills === undefined || fills.length === 0) return;
+  await runObserver(fills, input, ctx, {
+    point: declaration.hook.name,
+    declaration,
     placement: { kind: "beside-action" },
     logger: options.logger
   });
-}
-
-/**
- * Executes observer blocks while swallowing observer failures.
- */
-async function runObserverSafely(
-  observer: BlockDefinition<any, any> | undefined,
-  input: unknown,
-  ctx: ExecutionContext,
-  options: { hook: string; logger?: RuntimeLogger }
-): Promise<void> {
-  if (observer === undefined) {
-    return;
-  }
-
-  try {
-    await runRequestObserver(observer, input, ctx, options);
-  } catch {
-    // Preserve primary request failure and avoid masking it with observer failures.
-  }
 }
 
 /** The request's task stamp for an item the runtime builds itself, or nothing. */
@@ -1420,7 +1431,7 @@ async function runActionAttempt<
   // doubling store reads precisely when the store is already degrading.
   let abortPollInFlight = false;
   // Set once the run has reached its terminal status. The success path keeps
-  // the timer running through `onFinished` so the heartbeat shows the run is
+  // the timer running through `requestFinished` so the heartbeat shows the run is
   // still alive, but there is nothing left to cancel.
   let abortPollClosed = false;
   // Incarnation of the record this run's terminal patch wrote, so the final
@@ -2367,10 +2378,10 @@ async function runActionAttempt<
     input: summarizeForLog(options.input)
   });
 
-  // FIX-2849: the startup observers run inside the main try, so a failure
+  // FIX-2849: the `requestStarted` fills run inside the main try, so a failure
   // there ends through the one failure path every other ending takes: the
   // heartbeat through the drain, the abort classification and its re-read,
-  // the end hooks after the final drain, `onErrored`, `onFinished`, the
+  // the end hooks after the final drain, `actionErrored`, `requestFinished`, the
   // flushes and the terminal record. `failedAtStart` tells that path the
   // action never ran (see its replay branch and its rethrow).
   let failedAtStart = false;
@@ -2394,10 +2405,10 @@ async function runActionAttempt<
     const sessionEndHook = options.flow.session?.[SESSION_REQUEST_END_HOOK]?.(ctx);
     if (sessionEndHook !== undefined) onRequestEnded(ctx, sessionEndHook, { writesOutliveAbort: true });
 
-    await runRequestObserver(options.flow.request?.onStarted, {
+    await runLifecyclePoint(REQUEST_STARTED, options.flow.lifecycleFills?.requestStarted, {
       requestId,
       actionName: options.actionName
-    }, ctx, { hook: "request.onStarted", logger });
+    }, ctx, { logger });
     failedAtStart = false;
 
     // Re-throw deferred parse error now that we have ctx for error handling.
@@ -2768,60 +2779,20 @@ async function runActionAttempt<
     }
 
     // Terminal success is only known here — after the drain, and after the
-    // abort check above. `onCompleted` "fires only on terminal success"
-    // (docs/architecture/execution-and-errors.md, "Request Lifecycle"), so it
-    // cannot run any earlier: a cancel accepted during the drain ends this
-    // request as `aborted`, and firing a success hook for it would commit
-    // business side effects or send a success notification for a request whose
-    // own `onFinished` reports `aborted`.
-    //
-    // The TTS finalize moves with them for the same reason. It runs the
-    // pipeline to completion against the client's connection, which is
-    // precisely what the abort path then undoes with `ttsHook.cancel()` — so
-    // leaving it above meant an aborted request finalized AND cancelled,
-    // paying for synthesis nobody would hear.
-    //
-    // `terminalStatus === "incomplete"` (a token budget with `onExceeded:
-    // "stop"`) skips the hooks by the same rule and is covered by
-    // run-action-edge.test.ts.
-    if (terminalStatus === "completed") {
-      await runRequestObserver(action.onCompleted, {
-        requestId,
-        actionName: options.actionName,
-        output: result.output
-      }, ctx, { hook: "action.onCompleted", logger });
-
-      await runRequestObserver(options.flow.request?.onCompleted, {
-        requestId,
-        actionName: options.actionName,
-        output: result.output
-      }, ctx, { hook: "request.onCompleted", logger });
-
-      if (ttsHook !== undefined) {
-        await ttsHook.finalize();
-      }
+    // abort check above. The TTS finalize runs the pipeline to completion
+    // against the client's connection, which is precisely what the abort path
+    // then undoes with `ttsHook.cancel()`, so it cannot run any earlier: an
+    // aborted request would finalize AND cancel, paying for synthesis nobody
+    // would hear. `terminalStatus === "incomplete"` (a token budget with
+    // `onExceeded: "stop"`) skips it by the same rule.
+    if (terminalStatus === "completed" && ttsHook !== undefined) {
+      await ttsHook.finalize();
     }
-
-    // Second barrier, for work the completion hooks themselves queued. Moving
-    // the hooks below the drain above took them out from under it: an
-    // `onCompleted` that is a sequencer dispatching `.sideChain()` now enqueues into
-    // a pool nothing is waiting on, so the request would emit `completed` and
-    // return while a notification or state write was still running — and the
-    // flushes below could miss its items. Cheap when the hooks queued nothing:
-    // `drainAll` is a no-op on an empty pool and the helper only emits a
-    // `sideChainTasks` status when it actually drained something.
-    //
-    // Deliberately NOT paired with a second abort check. The first one guards a
-    // wait that precedes every success hook; by here `onCompleted` has run and
-    // may have committed side effects, so flipping the request to `aborted`
-    // would report a cancellation for work that demonstrably succeeded. A
-    // cancel arriving this late is the teardown window, which §9 covers.
-    await drainRequestSideChainPool(ctx);
 
     // Stop polling for cancellation: the run is past the point where one could
     // take effect. The heartbeat itself keeps going until the record is
     // finalized below, so the stale-request sweep does not take a slow
-    // `onFinished` for a dead run.
+    // `requestFinished` for a dead run.
     abortPollClosed = true;
 
     // Flush pending item, event, and checkpoint writes before terminal status.
@@ -2844,7 +2815,7 @@ async function runActionAttempt<
       {
         completedAtMs: completedAt,
         items,
-        // The timer runs on through `onFinished` until the stamp, so a stale
+        // The timer runs on through `requestFinished` until the stamp, so a stale
         // entry from here means the run died in its tail. Not with heartbeats off.
         heartbeatsUntilFinalized: heartbeatIntervalMs > 0
       }
@@ -2933,16 +2904,18 @@ async function runActionAttempt<
       output: summarizeForLog(result.output)
     });
 
-    await runRequestObserver(options.flow.request?.onFinished, {
+    // Once the action's block has returned, no fill fails the request: a
+    // `requestFinished` fill that throws is reported, and the next runs.
+    await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
       requestId,
       actionName: options.actionName,
       status: terminalStatus,
       output: result.output
-    }, ctx, { hook: "request.onFinished", logger });
+    }, ctx, { logger });
 
-    // `.sideChain()` work queued by `onFinished` is still this run writing
-    // under the id; wait for it, as for `onCompleted`'s above, and for any
-    // item or event writes it and `onFinished` left pending.
+    // `.sideChain()` work queued by a `requestFinished` fill is still this run
+    // writing under the id; wait for it, and for any item or event writes it
+    // left pending.
     await drainRequestSideChainPool(ctx);
     // The request's work is over: the hooks framework packages registered for
     // its end run now, before the pending writes settle, so what they write
@@ -3165,10 +3138,10 @@ async function runActionAttempt<
     } finally {
       // Clear the heartbeat — the drain is done and the terminal write is
       // next. The success path stops polling for cancellation at the same
-      // point but heartbeats on through `onFinished`. Here the heartbeat
+      // point but heartbeats on through `requestFinished`. Here the heartbeat
       // stops now, so the terminal write records `heartbeatsUntilFinalized:
       // false` and the stale-request sweep never stamps this record: a slow
-      // `onFinished` here looks stale while it is still running.
+      // `requestFinished` here looks stale while it is still running.
       stopHeartbeatTimer();
     }
 
@@ -3196,11 +3169,11 @@ async function runActionAttempt<
         // is already gone, with nothing left to re-fetch.
         await response.emitRequestStatus("aborted");
 
-        await runObserverSafely(options.flow.request?.onFinished, {
+        await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
           requestId,
           actionName: options.actionName,
           status: "aborted"
-        }, ctx, { hook: "request.onFinished", logger });
+        }, ctx, { logger });
 
         logRuntimeEvent(logger, "info", "[flow-state] action execution aborted", {
           ...createExecutionLogContext(metadata),
@@ -3233,11 +3206,11 @@ async function runActionAttempt<
 
         await response.emitRequestStatus("interrupted");
 
-        await runObserverSafely(options.flow.request?.onFinished, {
+        await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
           requestId,
           actionName: options.actionName,
           status: "interrupted"
-        }, ctx, { hook: "request.onFinished", logger });
+        }, ctx, { logger });
 
         logRuntimeEvent(logger, "info", "[flow-state] action execution interrupted (client disconnect)", {
           ...createExecutionLogContext(metadata),
@@ -3273,24 +3246,18 @@ async function runActionAttempt<
 
       await response.emitRequestStatus("failed");
 
-      await runObserverSafely(action.onErrored, {
+      await runLifecyclePoint(ACTION_ERRORED, actionErroredFills(options.flow, action), {
         requestId,
         actionName: options.actionName,
         error: normalized
-      }, ctx, { hook: "action.onErrored", logger });
+      }, ctx, { logger });
 
-      await runObserverSafely(options.flow.request?.onErrored, {
-        requestId,
-        actionName: options.actionName,
-        error: normalized
-      }, ctx, { hook: "request.onErrored", logger });
-
-      await runObserverSafely(options.flow.request?.onFinished, {
+      await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
         requestId,
         actionName: options.actionName,
         status: "failed",
         error: normalized
-      }, ctx, { hook: "request.onFinished", logger });
+      }, ctx, { logger });
 
       logRuntimeEvent(logger, "error", "[flow-state] action execution failed", {
         ...createExecutionLogContext(metadata),
@@ -3299,7 +3266,7 @@ async function runActionAttempt<
       });
     }
 
-    // `.sideChain()` work queued by `onErrored`/`onFinished` is still this
+    // `.sideChain()` work queued by an `actionErrored` or `requestFinished` fill is still this
     // run writing under the id, as are the item and event writes they left
     // pending.
     await drainRequestSideChainPool(ctx);

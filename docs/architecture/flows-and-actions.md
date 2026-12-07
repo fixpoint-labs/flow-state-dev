@@ -68,8 +68,7 @@ Actions are the **entry points** to a flow. Every request executes through a nam
 actions: {
   sendMessage: {
     block: chatSequencer,
-    onCompleted: updateJournalBlock,
-    onErrored: logErrorBlock,
+    hooks: { actionErrored: [logErrorBlock] },
     userMessage: (input) => input.message,
   },
 }
@@ -80,8 +79,7 @@ actions: {
 | `block` | Root block to execute for this action |
 | `inputSchema` | Optional override for action-level validation. Defaults to `block.inputSchema`. |
 | `userMessage` | Optional function returning the display text, or `{ text, metadata }`, → emits a `MessageItem` (role: "user") as the first stream item; `metadata` lands on the item so a renderer can tell a machine-written echo (such as a task brief) from typed words |
-| `onCompleted` | Block executed on terminal success |
-| `onErrored` | Block executed on terminal failure |
+| `hooks` | `{ actionErrored }`: blocks run, in order, when the request fails. See [Hooks](./hooks.md) |
 
 **Key rules:**
 - Actions are flow-level — not nested in session or scope configs
@@ -118,10 +116,10 @@ defineFlow({
 
   request: {
     stateSchema: z.object({ /* per-request state */ }),
-    onStarted: requestStartedBlock,
-    onCompleted: requestCompletedBlock,
-    onErrored: requestErroredBlock,
-    onFinished: requestFinishedBlock,
+    hooks: {
+      requestStarted: [loadWorkerBlock],
+      requestFinished: [cleanupBlock, flushLogsBlock],
+    },
   },
 
   session: {
@@ -143,20 +141,19 @@ defineFlow({
 
 ## Lifecycle Hooks
 
-Observational hooks fire at specific points in the request lifecycle:
+The request and the action raise lifecycle points, each filled with an ordered list of blocks through the one hook mechanism ([Hooks](./hooks.md)):
 
-| Hook | Fires When |
-|------|------------|
-| `onStarted` | Request begins (after session/context resolution) |
-| `onCompleted` | Terminal success only |
-| `onErrored` | Terminal failure only |
-| `onFinished` | Always (success or failure) |
+| Point | Filled through | Runs when | A fill's failure |
+|------|------|------------|------|
+| `requestStarted` | `request.hooks` | Request begins (after session/context resolution), before the action's block | Fails the request |
+| `actionErrored` | an entry's `hooks` | Terminal failure only | Reported on the request's logger; the next fill runs |
+| `requestFinished` | `request.hooks` | Every finished request, with its `status` | Reported on the request's logger; the next fill runs |
 
-Hooks use **past tense** naming — this is canonical. Present-tense names are reserved for future pre-execution hooks (not Phase 1).
+Once the action's block has returned, no fill fails the request (FIX-3133 D1). A team that must veto a finished request writes a request-end verdict instead. There are no completion points: `request.onCompleted` and an entry's `onCompleted` are refused by name, pointing at `requestFinished`, which runs with `status: "completed"`. Every old field (`request.onStarted`, `onCompleted`, `onErrored`, `onFinished`, an entry's `onCompleted` / `onErrored`) is refused by name.
 
-Hooks can be plain callbacks or blocks. If you pass a block, its `inputSchema` must accept the lifecycle event shape.
+Point names use **past tense** — this is canonical.
 
-A block hook runs as its own block, on a top-level path beside the action's `root`: `observer[request.onStarted]`, `observer[action.onCompleted]`, and so on (`blockPathObserver`). It never shares the action block's instance id, so its trace is never read as a re-run of the action's block, which would drop the items the action's block emitted from the session's history.
+Each fill runs as its own block, on a top-level path beside the action's `root`: `observer[requestStarted]`, then `observer[requestStarted.1]` for the second fill, and so on (`blockPathObserver`). It never shares the action block's instance id, so its trace is never read as a re-run of the action's block, which would drop the items the action's block emitted from the session's history.
 
 ## Request Execution Pipeline
 
@@ -169,13 +166,13 @@ When an action is invoked, the framework executes this sequence:
 5. Require user context (Phase 1 policy)
 6. Create request scope and state
 7. Emit user message item (if `userMessage` defined)
-8. Fire `request.onStarted`
+8. Run the `requestStarted` fills
 9. Execute action root block via `block.run(input, ctx)`
-10. On success, fire action + request `onCompleted`, then persist the terminal record and emit the terminal stream status. On failure, persist and emit first, then fire action + request `onErrored`
-11. Fire `request.onFinished`
+10. Persist the terminal record and emit the terminal stream status. On failure, then run the entry's `actionErrored` fills
+11. Run the `requestFinished` fills
 12. Wait for `.sideChain()` work the hooks queued, then stamp the record's `finalizedAtMs` as its last write (see [Streaming](./streaming.md))
 
-Steps 10–12 apply to a request that finishes. A run that calls `ctx.suspend()` ends as `suspended` instead: it fires no `onCompleted`, `onErrored` or `onFinished`, drains no terminal-hook work and writes no `finalizedAtMs`, because the id stays resumable. Session retention evicts only completed and interrupted requests, and never one parked on a gate that drives it again (pending, or resolved and owed a re-drive), so it keeps a suspended one.
+Steps 10–12 apply to a request that finishes. A run that calls `ctx.suspend()` ends as `suspended` instead: it runs no `actionErrored` or `requestFinished` fill, drains no terminal-hook work and writes no `finalizedAtMs`, because the id stays resumable. Session retention evicts only completed and interrupted requests, and never one parked on a gate that drives it again (pending, or resolved and owed a re-drive), so it keeps a suspended one.
 
 Retry, continue and resume re-enter the instance recorded as the request's owner, and interrupted-request recovery groups entries by owner; the `:flowKind` path segment on those routes must equal it.
 

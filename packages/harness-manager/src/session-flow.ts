@@ -1013,7 +1013,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
   // The commit the turn's checkout is on, where its changes end. Written
   // inside the turn, as it succeeds (a step after the harness) or as it throws
   // (`recordFailure`): a page refreshes on the turn's terminal status, which
-  // the engine emits before `request.onFinished` runs. A checkout git can't
+  // the engine emits before `request.hooks.requestFinished` runs. A checkout git can't
   // read leaves it unset, and the read then ends at the checkout's HEAD.
   async function writeTurnHead(ctx: SessionContext): Promise<void> {
     const requestId = ctx.request.identity.id;
@@ -1034,7 +1034,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     execute: async (_input: unknown, ctx): Promise<void> => writeTurnHead(ctx),
   });
   // When the harness step returns: what the turn spent, on its record. Written
-  // inside the turn, not at `onFinished`, so it lands before the request
+  // inside the turn, not at `requestFinished`, so it lands before the request
   // publishes its end. A turn that threw records it in `recordFailure`. A
   // failed write is a note, never a failed turn.
   const turnSpend = sessionHandler({
@@ -1224,7 +1224,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       removeWorktree: { block: removeWorktree, concurrency: "reject" },
     },
     views: { changes: defineView({ scope: "session", block: changes, description: "What one turn's commits changed: its files and lines, or one file's patch." }) },
-    request: { onFinished: turnEnd },
+    request: { hooks: { requestFinished: [turnEnd] } },
     // The user's worktree rows: the host writes them through this flow's
     // workspace, and every session and agent of the user reads them.
     // And the person's usage record, which `onUsage` writes (read through `harnessUsageFlow`).

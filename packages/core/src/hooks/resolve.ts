@@ -6,10 +6,14 @@
  * identity: no module-global state.
  *
  * Every way to fill a point passes through here, in one order. Today the one
- * source is the declaring block's own `hooks` config.
+ * source is the declaring block's own `hooks` config. Every block declares the
+ * two block lifecycle points (`blockCompleted`, `blockErrored`) without saying
+ * so; the request and action points are filled from `request.hooks` and an
+ * entry's `hooks`, which the runtime reads off the flow.
  */
 import type { BlockDefinition } from "../types/block";
 import type { HookDeclaration, HookDefinition } from "./define-hook";
+import { BLOCK_LIFECYCLE_DECLARATIONS, LIFECYCLE_HOOKS } from "./lifecycle";
 
 /**
  * A flow's resolved fills: for each declaring block the build walk reached,
@@ -42,7 +46,9 @@ export function hookIdentityOf(block: BlockDefinition<any, any>): BlockDefinitio
  * @internal
  */
 export function resolveHookFills(kind: string, blocks: readonly BlockDefinition<any, any>[]): HookFills {
-  const registry = new Map<string, HookDefinition>();
+  // The lifecycle points come first, so a `defineHook` of a flow's own under
+  // one of their names is refused as a second hook with that name.
+  const registry = new Map<string, HookDefinition>(LIFECYCLE_HOOKS.map((hook) => [hook.name, hook]));
   const register = (block: BlockDefinition<any, any>, hook: HookDefinition): void => {
     const existing = registry.get(hook.name);
     if (existing === undefined) {
@@ -59,8 +65,10 @@ export function resolveHookFills(kind: string, blocks: readonly BlockDefinition<
 
   const resolved = new Map<BlockDefinition<any, any>, Map<HookDeclaration, readonly BlockDefinition<any, any>[]>>();
   for (const block of blocks) {
-    const declarations = block.declaredHooks ?? [];
-    for (const declaration of declarations) register(block, declaration.hook);
+    const own = block.declaredHooks ?? [];
+    for (const declaration of own) register(block, declaration.hook);
+    // Every block declares `blockCompleted` and `blockErrored` without saying so.
+    const declarations = [...own, ...BLOCK_LIFECYCLE_DECLARATIONS];
 
     // Every declaring block the walk reached gets an entry, even with no
     // fills: the engine refuses a raise from a block that has none, because
@@ -77,7 +85,8 @@ export function resolveHookFills(kind: string, blocks: readonly BlockDefinition<
       if (declared.length === 0) {
         throw new Error(
           `Flow "${kind}": block "${block.name}" fills hook "${name}", but "${block.name}" does not declare "${name}". ` +
-            "A block's hooks config fills only the points that block declares (.hook() in a sequencer, declares in a handler)."
+            "A block's hooks config fills only the points that block declares (.hook() in a sequencer, declares in a handler), " +
+            "and the two every block has, blockCompleted and blockErrored."
         );
       }
       const byDeclaration = resolved.get(owner)!;

@@ -16,7 +16,6 @@ export type {
   TaskDispatcherConfig
 } from "./dispatcher";
 export type {
-  GeneratorCompletedMeta,
   GeneratorConfig,
   GeneratorHistoryConfig,
   GeneratorLoopConfig,

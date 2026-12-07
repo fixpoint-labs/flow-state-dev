@@ -108,7 +108,7 @@ export function pullRequestRecordedOf(response: unknown): PullRequestRecordedCal
 /**
  * Resolves once every write this request's recorder has started has
  * finished; at once when the request has no recorder. A host writer that runs
- * at the end of a request (the branch check, in a request `onFinished` hook,
+ * at the end of a request (the branch check, in a `requestFinished` fill,
  * which runs before the recorder stops) awaits it first, so it reads the
  * recorder's rows rather than racing them.
  */

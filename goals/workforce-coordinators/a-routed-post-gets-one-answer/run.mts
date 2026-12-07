@@ -136,7 +136,7 @@ function quietAgentFlow(installation: WorkerInstallation) {
     resources: { ...installation.resources, ...workerMessagesResources },
     // Every worker flow the kit hires hears another worker's message.
     internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "agent" }) } },
-    request: { onStarted: loadWorker },
+    request: { hooks: { requestStarted: [loadWorker] } },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: run, userMessage: (i: { message: string }) => i.message } },
     task: { actions: { work: workerTaskEntry({ name: "quiet-agent-task", block: quiet }) } }
   } as never);
@@ -170,7 +170,7 @@ function linelessAgentFlow(installation: WorkerInstallation) {
     resources: { ...installation.resources, ...workerMessagesResources },
     // Every worker flow the kit hires hears another worker's message.
     internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "agent" }) } },
-    request: { onStarted: loadWorker },
+    request: { hooks: { requestStarted: [loadWorker] } },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: run, userMessage: (i: { message: string }) => i.message } },
     task: { actions: { work: workerTaskEntry({ name: "lineless-agent-task", turn: run }) } }
   } as never);

@@ -157,7 +157,7 @@ Which dispatches run in-process, and what else changes with that answer, is
 
 Every action — caller-addressed or event-addressed — is built on one shape:
 `ActionCore` (the handler `block` plus execution policy: `durable`,
-`tokenBudget`, `onCompleted`/`onErrored`, `inputSchema`, `userMessage`).
+`tokenBudget`, `hooks` (`actionErrored`), `inputSchema`, `userMessage`).
 A caller-addressed action (`ActionConfig` in `flow.actions`) adds the
 HTTP/MCP exposure metadata. An event-addressed handler — webhook or
 scheduled — carries the core inline on its transport binding and never enters

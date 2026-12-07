@@ -36,7 +36,7 @@ function makeFlow(
     },
     request: {
       ...(heartbeatIntervalMs !== undefined ? { heartbeatIntervalMs } : {}),
-      onFinished: handler({
+      hooks: { requestFinished: [handler({
         name: "finished-observer",
         inputSchema: z.any(),
         outputSchema: z.any(),
@@ -44,7 +44,7 @@ function makeFlow(
           await onFinished(input);
           return null;
         }
-      })
+      })] }
     }
   })();
 }
@@ -142,7 +142,7 @@ describe("request finalization", () => {
           })
       },
       request: {
-        onFinished: sequencer({ name: "finished-seq" })
+        hooks: { requestFinished: [sequencer({ name: "finished-seq" })
           .sideChain(handler({
             name: "finished-background",
             inputSchema: z.any(),
@@ -161,7 +161,7 @@ describe("request finalization", () => {
             inputSchema: z.any(),
             outputSchema: z.any(),
             execute: () => null
-          }))
+          }))] }
       }
     })();
 

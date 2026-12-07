@@ -53,7 +53,7 @@ function researchFlow(installation: WorkerInstallation) {
     configSchema: workerConfigSchema(),
     session: installation.session(),
     resources: { ...installation.resources },
-    request: { onStarted: loadWorker },
+    request: { hooks: { requestStarted: [loadWorker] } },
     actions: { respond: { inputSchema, block: researchAnswer, userMessage: (input) => input.message } },
     task: { actions: { work: workerTaskEntry({ name: "research", turn: researchAnswer }) } },
   });

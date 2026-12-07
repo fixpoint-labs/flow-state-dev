@@ -74,14 +74,14 @@ function parkingFlow(
     ...(options.onFinished !== undefined
       ? {
           request: {
-            onFinished: handler({
+            hooks: { requestFinished: [handler({
               name: "on-finished",
               inputSchema: z.any(),
               outputSchema: z.any(),
               execute: async (info: { status: string }) => {
                 options.onFinished!(info);
               }
-            })
+            })] }
           }
         }
       : {}),

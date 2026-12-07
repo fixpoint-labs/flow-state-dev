@@ -2211,14 +2211,11 @@ describe("execution runtime", () => {
             inputSchema: z.object({ value: z.number() }),
             outputSchema: z.string(),
             execute: () => "done"
-          }),
-          onCompleted: observer("action.completed")
+          })
         }
       },
       request: {
-        onStarted: observer("request.started"),
-        onCompleted: observer("request.completed"),
-        onFinished: observer("request.finished")
+        hooks: { requestStarted: [observer("request.started")], requestFinished: [observer("request.finished")] }
       }
     })();
 
@@ -2238,8 +2235,6 @@ describe("execution runtime", () => {
     expect(success.output).toBe("done");
     expect(events).toEqual([
       "request.started",
-      "action.completed",
-      "request.completed",
       "request.finished:completed"
     ]);
     expect((await stores.request.get("req_success"))?.status).toBe("completed");
@@ -2258,13 +2253,11 @@ describe("execution runtime", () => {
               throw new Error("boom");
             }
           }),
-          onErrored: observer("action.errored")
+          hooks: { actionErrored: [observer("action.errored")] }
         }
       },
       request: {
-        onStarted: observer("request.started"),
-        onErrored: observer("request.errored"),
-        onFinished: observer("request.finished")
+        hooks: { requestStarted: [observer("request.started")], requestFinished: [observer("request.finished")] }
       }
     })();
 
@@ -2286,14 +2279,13 @@ describe("execution runtime", () => {
     expect(events).toEqual([
       "request.started",
       "action.errored",
-      "request.errored",
       "request.finished:failed"
     ]);
     expect((await stores.request.get("req_failure"))?.status).toBe("failed");
   });
 
   it("threads the caller's runtimeConfig.logger into request-lifecycle observer blocks", async () => {
-    // Regression: request.onFinished used to execute via executeBlock without a
+    // Regression: a requestFinished fill used to execute via executeBlock without a
     // logger, silently falling back to DEFAULT_RUNTIME_LOGGER — whose debug/info
     // levels write via console.debug/console.info, bypassing the caller's log
     // level entirely and corrupting stdout (NDJSON for `fsdev run`, the
@@ -2319,12 +2311,12 @@ describe("execution runtime", () => {
           })
       },
       request: {
-        onFinished: handler({
+        hooks: { requestFinished: [handler({
           name: "observer-logger-onfinished",
           inputSchema: z.any(),
           outputSchema: z.any(),
           execute: () => undefined
-        })
+        })] }
       }
     })();
 

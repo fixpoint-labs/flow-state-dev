@@ -20,7 +20,7 @@ import {
  * earlier raise of another hook never lands a later raise on that raise's
  * recorded path. Raises of one hook still rely on call order.
  */
-function blockPathHook(hookName: string, call: number): string {
+export function blockPathHook(hookName: string, call: number): string {
   return `hook${blockPathBranch(hookName).slice("branch".length)}[${call}]`;
 }
 

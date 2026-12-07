@@ -31,6 +31,7 @@ import type { StepOutcome } from "./internal/arg-shapes";
 import { runSideChain, runChild } from "./internal/sequencer-kernel";
 import { toHookDeclaration, type HookDeclaration, type HookDeclarationOptions, type HookDefinition } from "../hooks/define-hook";
 import { raiseHook } from "../hooks/raise";
+import { refuseRetiredBlockFields } from "../hooks/lifecycle";
 import type { DeclaredResources } from "../types/block";
 import { getEmitterItemCount, isBlockDefinition, matchesRescueHandler, toError } from "./internal/utils";
 import { withTimeout } from "../helpers/with-timeout";
@@ -1198,6 +1199,9 @@ function createSequencer<
   // We pass undefined to buildBlock's outputSchema so the sequencer itself doesn't validate output —
   // individual blocks in the chain already validate their own outputs.
   const trackedOutputSchema = lastOutputSchema ?? config.outputSchema;
+  // Its config is rebuilt from a field list below, so a retired lifecycle
+  // callback would be dropped in silence: refuse it by name here instead.
+  refuseRetiredBlockFields(config.name, config);
 
   // Default `durable: true` (FIX-401). Always-on under latest-only checkpoint
   // semantics is cheap (constant storage per sequencer); explicit `false` is

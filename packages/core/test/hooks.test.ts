@@ -72,3 +72,74 @@ describe("a declaration's rescue handler is a child", () => {
     expect(Object.keys(flow.resources ?? {})).toContain("ledger");
   });
 });
+
+/**
+ * The lifecycle points are hooks: request, entry and block config fill them
+ * with lists. Every old field is refused by name and names its replacement,
+ * so a flow written against it fails where it is built, not by running with
+ * its cleanup silently dropped (BP-034: no alias).
+ */
+describe("the old lifecycle fields, refused by name", () => {
+  const run = { inputSchema: z.any(), block: noop };
+  const build = (extra: Record<string, unknown>) => () => defineFlow({ kind: "old-fields", actions: { run }, ...extra } as never)();
+
+  it.each([
+    ["onStarted", /request\.onStarted was removed\. Use request\.hooks\.requestStarted/],
+    ["onFinished", /request\.onFinished was removed\. Use request\.hooks\.requestFinished/],
+    ["onCompleted", /request\.onCompleted was removed\. Use request\.hooks\.requestFinished/],
+    ["onErrored", /request\.onErrored was removed\. Use request\.hooks\.requestFinished .*hooks\.actionErrored/]
+  ])("refuses request.%s", (field, message) => {
+    expect(build({ request: { [field]: noop } })).toThrow(message);
+  });
+
+  it("refuses the old request.onFinished set on a flow copy too", () => { // retired-name-refusal
+    const flow = defineFlow({ kind: "old-copy", actions: { run } } as never);
+    expect(() => flow({ request: { onFinished: noop } } as never)).toThrow(/request\.onFinished was removed/); // retired-name-refusal
+  });
+
+  it.each([
+    ["onCompleted", /action "run"\.onCompleted was removed\. Use request\.hooks\.requestFinished/],
+    ["onErrored", /action "run"\.onErrored was removed\. Use the entry's hooks\.actionErrored/]
+  ])("refuses an entry's %s", (field, message) => {
+    expect(() => defineFlow({ kind: "old-entry", actions: { run: { ...run, [field]: noop } } } as never)()).toThrow(message);
+  });
+
+  it("refuses a sequencer's onErrored, which its field list would otherwise drop in silence", () => {
+    expect(() => sequencer({ name: "old-seq", onErrored: () => {} } as never)).toThrow(/Block "old-seq": onErrored was removed/);
+  });
+
+  it("keeps the base's other request points when a flow copy fills one", () => {
+    // A copy that fills requestFinished must not drop the base's requestStarted
+    // fill (a worker load, a session setup) with no error.
+    const started = handler({ name: "started", inputSchema: z.any(), execute: () => ({}) });
+    const finished = handler({ name: "finished", inputSchema: z.any(), execute: () => ({}) });
+    const flow = defineFlow({ kind: "copy-keeps", actions: { run }, request: { hooks: { requestStarted: [started] } } } as never);
+    const copy = flow({ request: { hooks: { requestFinished: [finished] } } } as never);
+    expect(copy.lifecycleFills?.requestStarted).toEqual([started]);
+    expect(copy.lifecycleFills?.requestFinished).toEqual([finished]);
+  });
+
+  it("refuses a point request.hooks does not take, naming the ones it does", () => {
+    expect(build({ request: { hooks: { requestCompleted: [noop] } } })).toThrow(
+      /request\.hooks\.requestCompleted is not a point request raises\. It takes "requestStarted", "requestFinished"/
+    );
+    expect(() => defineFlow({ kind: "bad-entry-point", actions: { run: { ...run, hooks: { requestFinished: [noop] } } } } as never)()).toThrow(
+      /action "run"\.hooks\.requestFinished is not a point action "run" raises\. It takes "actionErrored"/
+    );
+  });
+
+  it("refuses a defineHook of a flow's own under a lifecycle point's name", () => {
+    const mine = defineHook({ name: "requestFinished", inputSchema: z.any() });
+    const block = sequencer({ name: "own" }).step(noop).hook(mine);
+    expect(() => defineFlow({ kind: "own-name", actions: { run: { inputSchema: z.any(), block } } } as never)()).toThrow(
+      /two hooks are named "requestFinished"/
+    );
+  });
+
+  it("lets every block fill blockCompleted and blockErrored without declaring them, and walks those fills", () => {
+    const fill = handler({ name: "lifecycle-fill", inputSchema: z.any(), execute: () => ({}) });
+    const block = handler({ name: "filled", inputSchema: z.any(), hooks: { blockCompleted: [fill], blockErrored: [fill] }, execute: () => ({}) });
+    expect(() => defineFlow({ kind: "block-points", actions: { run: { inputSchema: z.any(), block } } } as never)()).not.toThrow();
+    expect(walkBlockGraph([block])).toContain(fill);
+  });
+});

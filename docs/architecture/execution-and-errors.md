@@ -34,7 +34,7 @@ The framework calls `block.run(input, ctx)` which handles input/output validatio
 1. Run `validateChunk` (if present)
 2. Execute user-provided `execute` function
 3. Emit `block_trace` item (internal/devtools)
-4. Fire `onCompleted`/`onErrored` observers
+4. Raise `blockCompleted` / `blockErrored` with their fills (see [Hooks](./hooks.md))
 
 **Generator:**
 1. Assemble prompt/context/history/user messages
@@ -42,7 +42,7 @@ The framework calls `block.run(input, ctx)` which handles input/output validatio
 3. Run the tool loop until `outputSchema` is satisfied (or repair fails). **Who drives the loop depends on the model (FIX-814):** when the resolved `GeneratorModel` implements the optional single-step methods (`generateStep` for the non-streaming path, `streamStep` for streaming), **FSD owns the multi-step loop** — one provider model call per step, framework tools passed *without* `execute` so the framework runs them itself (concurrently for same-step calls, via the same executor/cache/retry/`tool_output` path as before), one assistant message per step (raw provider response messages when the adapter surfaces them, so reasoning/thinking parts round-trip; constructed from the step's tool calls otherwise) plus one tool-result message per call appended between steps, per-step usage summed into the block aggregate. Each path is chosen on its own: a streaming turn gets the owned loop only through `streamStep`, and a non-streaming turn only through `generateStep`. How text from different steps is combined differs by path, output kind and resume; blocks.md → Output Behavior → "Text across steps" states it for each. Models *without* the step methods (hand-rolled test mocks, older custom adapters, and `createFallbackModel` groups none of whose candidates has them) keep the legacy SDK-driven multi-step path unchanged (`generate({ maxSteps })`). The built-in AI-SDK adapter is step-capable, so a generator on a single concrete model gets the FSD-owned loop. Loop ownership is the substrate for in-loop suspension (a tool's `ctx.suspend()` reaching the framework instead of being swallowed by the SDK) — suspension support itself lands separately and requires a step-capable model.
 4. Emit items: reasoning, message (streaming), tool_output per tool invocation, and the block_trace lifecycle (added → updated → done)
 5. Return parsed `outputSchema` output
-6. Fire `onCompleted(output, ctx, meta)` / `onErrored(error, ctx)` observers — `meta` carries `{ model: ModelIdentity }` for generators
+6. Raise `blockCompleted` (the output) / `blockErrored` (the error) with their fills
 
 **Sequencer:**
 1. Execute DSL steps in order
@@ -290,7 +290,7 @@ The full request execution sequence:
 4. Require user context
 5. Create request scope
 6. Emit user message item (if userMessage defined)
-7. Fire request.onStarted
+7. Run the requestStarted fills
    └─ Throws: it runs inside step 8's try, so it ends through the failure
       path below, as an execution error does (failed, aborted for a stop
       accepted meanwhile, or interrupted), and the run then rejects with
@@ -302,31 +302,27 @@ The full request execution sequence:
    │   request-end hooks (told the suspension's reason), return. Steps below
    │   do not run; the request resumes under the same id.
    ├─ Success path:
-   │   ├─ Fire action.onCompleted
-   │   ├─ Fire request.onCompleted
-   │   ├─ Wait for .sideChain() work those hooks queued
    │   ├─ Persist the terminal record, emit the terminal stream status
    │   ├─ Apply session retention (completed and interrupted requests)
-   │   └─ Fire request.onFinished
+   │   └─ Run the requestFinished fills (a failure is reported, never fails the request)
    └─ Error path:
        ├─ Persist the terminal record, emit the terminal stream status
-       ├─ Fire action.onErrored
-       ├─ Fire request.onErrored
-       └─ Fire request.onFinished
+       ├─ Run the entry's actionErrored fills (a failure is reported)
+       └─ Run the requestFinished fills (a failure is reported)
 9. Wait for .sideChain() work the terminal hooks queued, run the request-end
    hooks, then stamp the record's finalizedAtMs (its last write) and leave
    the active registry
 ```
 
 **Guarantees** (for a request that finishes; see the suspended note below):
-- `onCompleted` fires only on terminal success
-- `onErrored` fires only on terminal failure
-- `onFinished` fires on every finished request, after the terminal record is persisted and the terminal stream status is emitted
-- `finalizedAtMs` is written only after `onFinished` and any `.sideChain()` work it queued have settled; session retention frees a request's id only after that
-- A run that calls `ctx.suspend()` ends as `suspended` instead: it fires no `onCompleted`, `onErrored` or `onFinished`, drains no terminal-hook work and writes no `finalizedAtMs`, because the id stays resumable. Session retention evicts only completed and interrupted requests, and never one parked on a gate that drives it again (pending, or resolved and owed a re-drive), so it keeps a suspended one.
-- Request-end hooks (`onRequestEnded` from `@flow-state-dev/core/types`) run once per request end, after the last drain of step 9, on every terminal path and on a suspension, told the status (and a suspension's reason). Framework-facing, not a flow-author hook: a package registers one from a block (the task board's claim gate settles a dispatched task there, or records what it waits on). A hook's rejection is logged and changes nothing about the request. A hook that returns `{ fail: Error }` on a request that completed has the request recorded `failed` with that error, so work a package couldn't record never reads as success. A throw in `onFinished` cannot skip one. Disposing the router waits for requests still owed their hooks, within `shutdownDrainMs`
-- Request-end hooks are also handed the request's background failures (`RequestEnding.backgroundFailures`, FIX-2088): every `.sideChain()` failure the request's pool kept across all its drains (the request's, those of work `onCompleted`/`onFinished`/`onErrored` queued, and a default `.waitForSideChain()`'s; a `failOnError` throw is the sequencer's and is not kept), each as `{ step, message }`. Absent when none failed. Never handed on when the request's cancel fired (`abortController`, the explicit abort; a transport disconnect is not a cancel), and never at a suspension (the resume reruns the step; its outcome is the one handed on). The engine only hands them on; the claim gate is the reader, and fails a task's attempt on any. Request status is unchanged: background work still never drives it.
-- A setup failure after the request has been accepted (`onRegistered`) settles a **fresh** request as `failed` with an `error` item. The HTTP 202 path awaits acceptance, not `finished`; leaving the row `in_progress` (or never writing one) is a silent hang. The failed record is written before `request.failed` is published, and the write leaves a row this run does not own untouched. Replay continuations still stay `suspended` / `interrupted` so they remain re-attemptable. Request observers (`onErrored` / `onFinished`) do not run on this path — there is no execution context yet.
+- `actionErrored` runs only on terminal failure
+- `requestFinished` runs on every finished request, after the terminal record is persisted and the terminal stream status is emitted
+- Once the action's block has returned, no fill fails the request: an `actionErrored` or `requestFinished` fill that throws writes one `warn` on the request's logger, and the next fill runs. Only a `requestStarted` fill can fail the request
+- `finalizedAtMs` is written only after the `requestFinished` fills and any `.sideChain()` work they queued have settled; session retention frees a request's id only after that
+- A run that calls `ctx.suspend()` ends as `suspended` instead: it runs no `actionErrored` or `requestFinished` fill, drains no terminal-hook work and writes no `finalizedAtMs`, because the id stays resumable. Session retention evicts only completed and interrupted requests, and never one parked on a gate that drives it again (pending, or resolved and owed a re-drive), so it keeps a suspended one.
+- Request-end hooks (`onRequestEnded` from `@flow-state-dev/core/types`) run once per request end, after the last drain of step 9, on every terminal path and on a suspension, told the status (and a suspension's reason). Framework-facing, not a flow-author hook: a package registers one from a block (the task board's claim gate settles a dispatched task there, or records what it waits on). A hook's rejection is logged and changes nothing about the request. A hook that returns `{ fail: Error }` on a request that completed has the request recorded `failed` with that error, so work a package couldn't record never reads as success. A `requestFinished` fill that throws cannot skip one. Disposing the router waits for requests still owed their hooks, within `shutdownDrainMs`
+- Request-end hooks are also handed the request's background failures (`RequestEnding.backgroundFailures`, FIX-2088): every `.sideChain()` failure the request's pool kept across all its drains (the request's, those of work an `actionErrored` or `requestFinished` fill queued, and a default `.waitForSideChain()`'s; a `failOnError` throw is the sequencer's and is not kept), each as `{ step, message }`. Absent when none failed. Never handed on when the request's cancel fired (`abortController`, the explicit abort; a transport disconnect is not a cancel), and never at a suspension (the resume reruns the step; its outcome is the one handed on). The engine only hands them on; the claim gate is the reader, and fails a task's attempt on any. Request status is unchanged: background work still never drives it.
+- A setup failure after the request has been accepted (`onRegistered`) settles a **fresh** request as `failed` with an `error` item. The HTTP 202 path awaits acceptance, not `finished`; leaving the row `in_progress` (or never writing one) is a silent hang. The failed record is written before `request.failed` is published, and the write leaves a row this run does not own untouched. Replay continuations still stay `suspended` / `interrupted` so they remain re-attemptable. Request lifecycle fills (`actionErrored` / `requestFinished`) do not run on this path — there is no execution context yet.
 
 ## Error-to-Item Mapping
 

@@ -237,3 +237,10 @@ export type { ChangeKind, PushCapability, PushMintAnswer, PushServerFrame, Topic
  * more than one source before `defineFlow` sees them.
  */
 export { mergeDeclaredResources } from "../blocks/internal/build-block";
+export {
+  REQUEST_STARTED,
+  REQUEST_FINISHED,
+  ACTION_ERRORED,
+  BLOCK_COMPLETED,
+  BLOCK_ERRORED
+} from "../hooks/lifecycle";
