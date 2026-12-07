@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineFlow, defineKit, slot, type KitFolder } from "@flow-state-dev/core";
+import { defineFlow, defineHook, defineKit, handler, slot, type KitFolder } from "@flow-state-dev/core";
 import { createFlowState, inMemoryStores, type FlowState } from "../../src";
 import { resolveSharedUserCellKey } from "../../src/host";
 
@@ -462,5 +462,59 @@ describe("a kit's onStarted", () => {
     await state.getRouter();
     await ran;
     expect(seen).toEqual([{ cells: [{ userId: "u1", orgId: "org-a", cell }], read: { "things/one": expect.objectContaining({ state: { n: 1 } }) } }]);
+  });
+});
+
+// A hooks slot is filled one point at a time. Each point's fills keep install
+// order, the app's last (ER-2), because that is the order the kit's flows run
+// them in; a point the slot doesn't take is refused before anything installs.
+describe("a hooks slot", () => {
+  const settled = defineHook({ name: "test.settled", inputSchema: z.any() });
+  const started = defineHook({ name: "test.started", inputSchema: z.any() });
+  const block = (name: string) => handler({ name, inputSchema: z.any(), execute: () => ({}) });
+
+  function hooksKits() {
+    const seen: { fills?: readonly { hook: { name: string }; at?: string; block: { name: string } }[] } = {};
+    const host = defineKit({
+      name: "host",
+      slots: { hooks: slot.hooks({ settled, started }) },
+      install: ({ slots }) => {
+        seen.fills = slots.hooks;
+        return { flows: [] };
+      },
+    });
+    const addon = defineKit({
+      name: "addon",
+      requires: [host],
+      contributes: () => ({ [host.slots.hooks.settled]: block("addon-settled"), [host.slots.hooks.at("review").started]: [block("addon-at")] }),
+      install: () => ({ flows: [] }),
+    });
+    return { host, addon, seen };
+  }
+
+  it("hands the install every fill with its point and target, kits in install order, the app's last", async () => {
+    const { host, addon, seen } = hooksKits();
+    const state = track(
+      createFlowState({ kits: [addon(), host()], fill: { [host.slots.hooks.settled]: [block("app-settled")] }, stores }),
+    );
+    await state.ready();
+    expect(seen.fills?.map((fill) => [fill.hook.name, fill.at, fill.block.name])).toEqual([
+      ["test.settled", undefined, "addon-settled"],
+      ["test.started", "review", "addon-at"],
+      ["test.settled", undefined, "app-settled"],
+    ]);
+  });
+
+  it("refuses a point the slot doesn't take, the slot filled whole, and an entry that is not a block", () => {
+    const { host } = hooksKits();
+    expect(() =>
+      createFlowState({
+        kits: [host()],
+        fill: { "host.hooks.unknown": [block("x")], "host.hooks": [block("y")], [host.slots.hooks.settled]: ["not a block"] },
+        stores,
+      }),
+    ).toThrow(
+      /fills "unknown" on hooks slot "host.hooks", which takes "settled", "started"[\s\S]*fills hooks slot "host.hooks" whole[\s\S]*a hook fill is a block/,
+    );
   });
 });

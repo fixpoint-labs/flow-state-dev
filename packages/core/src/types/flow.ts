@@ -6,6 +6,7 @@ import type { ConcurrencyConfig } from "./concurrency";
 import type { WebhookConfig } from "./webhooks";
 import type { InternalEntry, TaskEntry } from "./dispatch";
 import { SESSION_REQUEST_END_HOOK, type SessionRequestEndHook } from "./request-end";
+import { SESSION_HOOK_FILLS, type SessionHookFills } from "../hooks/kit-fills";
 import type { CASOptions } from "./state";
 import type { TokenCounter } from "./tokens";
 import type { JsonObject, JsonValue } from "../schema/common";
@@ -389,6 +390,12 @@ export type SessionConfig = {
    * `SESSION_REQUEST_END_HOOK` in `./request-end`).
    */
   readonly [SESSION_REQUEST_END_HOOK]?: SessionRequestEndHook;
+  /**
+   * Framework-facing, not a flow-author field: the hook fills a kit put on
+   * every flow it serves (see `SESSION_HOOK_FILLS` in `../hooks/kit-fills`).
+   * `defineFlow` resolves them with the flow's own.
+   */
+  readonly [SESSION_HOOK_FILLS]?: SessionHookFills;
 };
 
 /** What {@link SessionConfig.label} is handed: the session as a reader sees it. */

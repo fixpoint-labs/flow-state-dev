@@ -19,7 +19,17 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { FlowInstance, KitInstallation, KitInstance, KitStartedHost, KitUserCell, SlotDeclaration } from "@flow-state-dev/core";
+import type {
+  FlowInstance,
+  HooksSlot,
+  HookSlotFill,
+  KitInstallation,
+  KitInstance,
+  KitStartedHost,
+  KitUserCell,
+  SlotDeclaration,
+} from "@flow-state-dev/core";
+import { parseHookSlotKey } from "@flow-state-dev/core/internal";
 import { resolveSharedUserCellKey } from "../stores/scope-keys";
 import type { StoreRegistry } from "../stores/types";
 import { FlowStateConfigError } from "../errors/flow-error";
@@ -128,12 +138,33 @@ export function planKits(
     value: unknown;
     /** Keys of a keyed slot the app dropped from this contribution. */
     dropped: ReadonlySet<string>;
+    /** On a hooks slot: the point filled, and the declaring block `.at()` named. */
+    point?: string;
+    at?: string;
   }
   const pending = new Map<string, Pending[]>();
 
   /** Record a contribution, refusing one to an undeclared slot or from a kit that doesn't require its owner. */
-  const record = (key: string, contribution: Pending, requires: Set<string> | null) => {
-    const target = declared.get(key);
+  const record = (given: string, contribution: Pending, requires: Set<string> | null) => {
+    let key = given;
+    let target = declared.get(key);
+    // A hooks slot is filled one point at a time: `<kit>.<slot>.<point>`, or `.at(name)` before the point.
+    const hookKey = target === undefined ? parseHookSlotKey(given) : undefined;
+    if (hookKey !== undefined && declared.get(hookKey.slot)?.slot.kind === "hooks") {
+      key = hookKey.slot;
+      target = declared.get(key)!;
+      const points = Object.keys((target.slot as HooksSlot).points);
+      if (!points.includes(hookKey.point)) {
+        problems.push(
+          `${contribution.from} fills "${hookKey.point}" on hooks slot "${key}", which takes ${points.map((point) => `"${point}"`).join(", ")}.`,
+        );
+        return;
+      }
+      contribution = { ...contribution, point: hookKey.point, ...(hookKey.at !== undefined ? { at: hookKey.at } : {}) };
+    } else if (target?.slot.kind === "hooks") {
+      problems.push(`${contribution.from} fills hooks slot "${key}" whole; fill one of its points (\`${key}.<point>\`).`);
+      return;
+    }
     if (target === undefined) {
       problems.push(`${contribution.from} fills slot "${key}", which no installed kit declares.`);
       return;
@@ -156,6 +187,17 @@ export function planKits(
       problems.push(`slot "${key}": ${from} gave ${label} its schema refuses: ${parsed.error.issues.map((issue) => issue.message).join("; ")}.`);
       return NOT_PARSED;
     };
+    if (slot.kind === "hooks") {
+      const fills: HookSlotFill[] = [];
+      for (const { from, value, point, at } of given) {
+        for (const entry of Array.isArray(value) ? value : [value]) {
+          const parsed = check(entry, from, `a fill of "${point}"`);
+          if (parsed === NOT_PARSED) continue;
+          fills.push({ hook: slot.points[point!]!, ...(at !== undefined ? { at } : {}), block: parsed as HookSlotFill["block"] });
+        }
+      }
+      return fills;
+    }
     if (slot.kind === "list") {
       const list: unknown[] = [];
       for (const { from, value } of given) {

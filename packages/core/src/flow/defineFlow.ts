@@ -51,7 +51,8 @@ import { validateConcurrencyConfig } from "../types/concurrency";
 import { validateWebhookConfig, type WebhookConfig, type WebhookEventBinding } from "../types/webhooks";
 import { hasZodObjectCatchall, introspectStateKeys, isZodObject } from "../helpers/zod-introspect";
 import { walkBlockGraph } from "../helpers/block-graph";
-import { resolveHookFills } from "../hooks/resolve";
+import { isRequestPointFill, resolveHookFills } from "../hooks/resolve";
+import { kitFillsOf } from "../hooks/kit-fills";
 import {
   ENTRY_POINTS,
   REQUEST_POINTS,
@@ -1533,9 +1534,18 @@ function normalizeFlowConfig(
   // The request and action lifecycle fills, resolved here; the runtime reads
   // only this. Off the entries as authored: a task entry rebuilt behind its
   // claim gate spreads the entry, so it carries the same `hooks` object.
+  // A kit's fills ride the session config it hands the flow (`kitFillsOf`):
+  // its request-point fills join the lifecycle fills, the rest the resolver
+  // below, each after the flow's own. Their blocks are roots of the walk, so
+  // their resources install.
+  const kitFills = kitFillsOf(kind, session);
+  const kitRequestFills = kitFills.filter((fill) => isRequestPointFill(kind, fill));
+  const kitBlockFills = kitFills.filter((fill) => !kitRequestFills.includes(fill));
+  const kitFillBlocks = kitFills.map((fill) => fill.block);
   const lifecycleFills = resolveLifecycleFills(
     requestMerged as { hooks?: RequestHooksConfig } | undefined,
-    actionCores(actions, declaredInternal, declaredTaskEntries, webhooks, schedules)
+    actionCores(actions, declaredInternal, declaredTaskEntries, webhooks, schedules),
+    kitRequestFills
   );
 
   // The address check runs over the reachable closure of every entry as
@@ -1547,7 +1557,8 @@ function normalizeFlowConfig(
   // (the board's ledger) count.
   const reachable = walkBlockGraph([
     ...actionBlocks(actions, internal, declaredTasks, webhooks, schedules, requestMerged),
-    ...viewBlocks
+    ...viewBlocks,
+    ...kitFillBlocks
   ]);
 
   const task = resolveDispatchTargets(kind, reachable, internal, declaredTasks);
@@ -1563,7 +1574,8 @@ function normalizeFlowConfig(
 
   const declaredBlocks = [
     ...actionBlocks(actions, internal, task, webhooks, schedules, requestMerged),
-    ...viewBlocks
+    ...viewBlocks,
+    ...kitFillBlocks
   ];
 
   // Resources are collected off the same walk, taken from `declaredBlocks`
@@ -1582,7 +1594,7 @@ function normalizeFlowConfig(
   // Off the same walk: every hook the flow reaches, registered by identity,
   // and each declaration's fills in order. Refuses here, at definition, a
   // second hook with one name and a fill on a block that does not declare it.
-  const hookFills = resolveHookFills(kind, declaredReachable);
+  const hookFills = resolveHookFills(kind, declaredReachable, kitBlockFills);
   const flowOwnResources = options?.resources ?? definition.resources;
   // Accessor keys declared in the flow's OWN `resources` map, captured before
   // block-tree/capability resources bubble up and merge in (FIX-688). The

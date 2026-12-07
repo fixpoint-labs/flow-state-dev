@@ -237,6 +237,10 @@ export type { ChangeKind, PushCapability, PushMintAnswer, PushServerFrame, Topic
  * more than one source before `defineFlow` sees them.
  */
 export { mergeDeclaredResources } from "../blocks/internal/build-block";
+/** A kit's hook fills: the session-config slot they ride into a flow, and a hooks slot's key codec. */
+export { SESSION_HOOK_FILLS } from "../hooks/kit-fills";
+export type { SessionHookFills } from "../hooks/kit-fills";
+export { parseHookSlotKey } from "../kit/define-kit";
 export {
   REQUEST_STARTED,
   REQUEST_FINISHED,

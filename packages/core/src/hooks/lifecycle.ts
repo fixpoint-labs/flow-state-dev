@@ -155,18 +155,26 @@ export type LifecycleFills = {
   readonly actionErrored: WeakMap<object, readonly BlockDefinition<any, any>[]>;
 };
 
-/** Resolve a flow's request and action lifecycle fills, as the flow is built. */
+/**
+ * Resolve a flow's request and action lifecycle fills, as the flow is built:
+ * the flow's own `request.hooks` first, then a kit's request-point fills in
+ * the order its slot merged them (ER-2).
+ *
+ * @param kitFills A kit's fills of the request points, as the session config carries them.
+ */
 export function resolveLifecycleFills(
   request: { hooks?: RequestHooksConfig } | undefined,
-  cores: Iterable<readonly [string, { hooks?: EntryHooksConfig }]>
+  cores: Iterable<readonly [string, { hooks?: EntryHooksConfig }]>,
+  kitFills: readonly { readonly hook: HookDefinition; readonly block: BlockDefinition<any, any> }[] = []
 ): LifecycleFills {
   const actionErrored = new WeakMap<object, readonly BlockDefinition<any, any>[]>();
   for (const [, core] of cores) {
     if (core.hooks !== undefined) actionErrored.set(core.hooks, [...(core.hooks.actionErrored ?? [])]);
   }
+  const fromKits = (hook: HookDefinition) => kitFills.filter((fill) => fill.hook === hook).map((fill) => fill.block);
   return {
-    requestStarted: [...(request?.hooks?.requestStarted ?? [])],
-    requestFinished: [...(request?.hooks?.requestFinished ?? [])],
+    requestStarted: [...(request?.hooks?.requestStarted ?? []), ...fromKits(requestStartedHook)],
+    requestFinished: [...(request?.hooks?.requestFinished ?? []), ...fromKits(requestFinishedHook)],
     actionErrored
   };
 }

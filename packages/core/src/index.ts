@@ -109,6 +109,9 @@ export type { HookDefinition, HookDeclarationOptions, HookFillsConfig, HookInput
 export { defineKit, slot } from "./kit";
 export type {
   AnyKitFactory,
+  HooksSlot,
+  HookSlotFill,
+  HookSlotKeys,
   KeyedSlot,
   KitDefinition,
   KitFactory,
