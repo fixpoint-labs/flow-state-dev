@@ -22,12 +22,26 @@ describe("readActiveSkills", () => {
     expect(readActiveSkills({})).toEqual([]);
     expect(readActiveSkills({ activeSkills: "not an array" })).toEqual([]);
   });
-  it("preserves stored entries in the binding's selected field", () => {
-    const stored = [{ name: "", mode: "fork" }, { name: "legacy" }];
-    const state = { activeSkills: [entry("other")], selected: stored };
-    expect(readActiveSkills(state, "selected")).toBe(stored);
+  it("reads the binding's selected field", () => {
+    const state = { activeSkills: [entry("other")], selected: [entry("foo")] };
+    expect(readActiveSkills(state, "selected")).toEqual([entry("foo")]);
     expect(readActiveSkills(state, "missing")).toEqual([]);
     expect(readActiveSkills({ selected: null }, "selected")).toEqual([]);
+  });
+  // Only an inline entry has its body injected, so a stored entry the schema
+  // refuses (a retired fork/pattern mode, a malformed record) is abandoned on
+  // read rather than trusted and rendered.
+  it("drops stored entries that fail the active-skill schema, keeping the valid ones", () => {
+    const stored = [
+      { name: "retired-fork", mode: "fork", activatedAt: 1 },
+      { name: "retired-pattern", mode: "pattern", activatedAt: 1 },
+      { name: "no-mode", activatedAt: 1 },
+      { name: "no-time", mode: "inline" },
+      "not an object",
+      null,
+      entry("kept"),
+    ];
+    expect(readActiveSkills({ activeSkills: stored })).toEqual([entry("kept")]);
   });
   it("returns the array when present", () => {
     expect(readActiveSkills({ activeSkills: [entry("foo")] })).toEqual([
