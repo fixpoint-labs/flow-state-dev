@@ -1,0 +1,94 @@
+<svg viewBox="0 0 940 268" role="img" aria-label="Who owns what: six rules across FIX-3133, FIX-3134, FIX-3135 and the closure FIX-3136; each rule has exactly one owner. ER-1 One registry, defined once: owned by FIX-3133, used by FIX-3134, FIX-3135. ER-2 One fill order, resolved at build: owned by FIX-3133, used by FIX-3134, FIX-3135. ER-3 The declaration says how a point runs: owned by FIX-3133, used by FIX-3134, FIX-3135. ER-4 A capability fills the nearest declaration: owned by FIX-3134. ER-5 A kit reaches only declared points: owned by FIX-3135. ER-6 Deleted options refused by name: owned by FIX-3136, used by FIX-3133, FIX-3134, FIX-3135."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --ink:#191C21; --ink-3:#7A828B; --rule:#D5D4CB;
+            --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --ink:#E6E8E5; --ink-3:#737B81; --rule:#2B3135;
+              --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A; } }
+    .bg   { fill:var(--surface); }
+    .line { stroke:var(--rule); stroke-width:1; }
+    .o    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .u    { fill:var(--accent-soft); }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.06em; }
+    .t-col { fill:var(--ink); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; font-weight:600; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-id  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+    .t-o   { fill:var(--code); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; font-weight:600; }
+    .t-u   { fill:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="268"/>
+
+  <g id="columns">
+    <text class="t-col" x="574" y="36" text-anchor="middle">3133</text>
+    <text class="t-lbl" x="574" y="52" text-anchor="middle">hooks</text>
+    <text class="t-col" x="670" y="36" text-anchor="middle">3134</text>
+    <text class="t-lbl" x="670" y="52" text-anchor="middle">capability</text>
+    <text class="t-col" x="766" y="36" text-anchor="middle">3135</text>
+    <text class="t-lbl" x="766" y="52" text-anchor="middle">kit</text>
+    <text class="t-col" x="862" y="36" text-anchor="middle">3136</text>
+    <text class="t-lbl" x="862" y="52" text-anchor="middle">closure</text>
+    <line class="line" x1="16" y1="62" x2="924" y2="62"/>
+  </g>
+
+  <g id="er-1">
+    <text class="t-id" x="16" y="88">ER-1</text>
+    <text class="t-b" x="62" y="88">One registry, defined once</text>
+    <rect class="o" x="544" y="72" width="60" height="22" rx="3"/>
+    <text class="t-o" x="574" y="87" text-anchor="middle">owns</text>
+    <rect class="u" x="640" y="72" width="60" height="22" rx="3"/>
+    <text class="t-u" x="670" y="87" text-anchor="middle">uses</text>
+    <rect class="u" x="736" y="72" width="60" height="22" rx="3"/>
+    <text class="t-u" x="766" y="87" text-anchor="middle">uses</text>
+    <line class="line" x1="16" y1="98" x2="924" y2="98"/>
+  </g>
+  <g id="er-2">
+    <text class="t-id" x="16" y="118">ER-2</text>
+    <text class="t-b" x="62" y="118">One fill order, resolved at build</text>
+    <rect class="o" x="544" y="102" width="60" height="22" rx="3"/>
+    <text class="t-o" x="574" y="117" text-anchor="middle">owns</text>
+    <rect class="u" x="640" y="102" width="60" height="22" rx="3"/>
+    <text class="t-u" x="670" y="117" text-anchor="middle">uses</text>
+    <rect class="u" x="736" y="102" width="60" height="22" rx="3"/>
+    <text class="t-u" x="766" y="117" text-anchor="middle">uses</text>
+    <line class="line" x1="16" y1="128" x2="924" y2="128"/>
+  </g>
+  <g id="er-3">
+    <text class="t-id" x="16" y="148">ER-3</text>
+    <text class="t-b" x="62" y="148">The declaration says how a point runs</text>
+    <rect class="o" x="544" y="132" width="60" height="22" rx="3"/>
+    <text class="t-o" x="574" y="147" text-anchor="middle">owns</text>
+    <rect class="u" x="640" y="132" width="60" height="22" rx="3"/>
+    <text class="t-u" x="670" y="147" text-anchor="middle">uses</text>
+    <rect class="u" x="736" y="132" width="60" height="22" rx="3"/>
+    <text class="t-u" x="766" y="147" text-anchor="middle">uses</text>
+    <line class="line" x1="16" y1="158" x2="924" y2="158"/>
+  </g>
+  <g id="er-4">
+    <text class="t-id" x="16" y="178">ER-4</text>
+    <text class="t-b" x="62" y="178">A capability fills the nearest declaration</text>
+    <rect class="o" x="640" y="162" width="60" height="22" rx="3"/>
+    <text class="t-o" x="670" y="177" text-anchor="middle">owns</text>
+    <line class="line" x1="16" y1="188" x2="924" y2="188"/>
+  </g>
+  <g id="er-5">
+    <text class="t-id" x="16" y="208">ER-5</text>
+    <text class="t-b" x="62" y="208">A kit reaches only declared points</text>
+    <rect class="o" x="736" y="192" width="60" height="22" rx="3"/>
+    <text class="t-o" x="766" y="207" text-anchor="middle">owns</text>
+    <line class="line" x1="16" y1="218" x2="924" y2="218"/>
+  </g>
+  <g id="er-6">
+    <text class="t-id" x="16" y="238">ER-6</text>
+    <text class="t-b" x="62" y="238">Deleted options refused by name</text>
+    <rect class="u" x="544" y="222" width="60" height="22" rx="3"/>
+    <text class="t-u" x="574" y="237" text-anchor="middle">uses</text>
+    <rect class="u" x="640" y="222" width="60" height="22" rx="3"/>
+    <text class="t-u" x="670" y="237" text-anchor="middle">uses</text>
+    <rect class="u" x="736" y="222" width="60" height="22" rx="3"/>
+    <text class="t-u" x="766" y="237" text-anchor="middle">uses</text>
+    <rect class="o" x="832" y="222" width="60" height="22" rx="3"/>
+    <text class="t-o" x="862" y="237" text-anchor="middle">owns</text>
+    <line class="line" x1="16" y1="248" x2="924" y2="248"/>
+  </g>
+</svg>
