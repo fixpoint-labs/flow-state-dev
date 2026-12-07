@@ -9,7 +9,7 @@
  * the report. As fills, a door can't be missed and the board imports neither
  * the reporter nor subscriptions; removing a fill must stop its job.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -172,6 +172,24 @@ describe("the routine seed fill", () => {
     const fill = routineSeedFill(installation);
     // No worker named: returns before reading any routine resource.
     await expect(fill.config.execute({}, { session: { state: {}, identity: {} } } as never)).resolves.toEqual({});
+  });
+});
+
+// The board's settle paths call neither the reporter nor subscriptions: those
+// are fills. One import of the reporter stays, as recorded debt (owner, Dec 7):
+// the board's `onUndeliverable` in `delivery.ts`, until the conversation ledger
+// is built per installation. Any other import, static or dynamic, is a regression.
+describe("the conversation board's imports", () => {
+  it("reach subscriptions nowhere, and the reporter only from delivery.ts's onUndeliverable", () => {
+    const dir = join(SRC, "conversation-board");
+    const found: string[] = [];
+    for (const file of readdirSync(dir).filter((name) => name.endsWith(".ts"))) {
+      const source = readFileSync(join(dir, file), "utf8");
+      for (const match of source.matchAll(/(?:from\s+|import\s*\(?\s*)["'](\.\.\/(?:error-reporter|subscriptions)\/[^"']+)["']/g)) {
+        found.push(`${file} -> ${match[1]}`);
+      }
+    }
+    expect(found).toEqual(["delivery.ts -> ../error-reporter/report-owed"]);
   });
 });
 

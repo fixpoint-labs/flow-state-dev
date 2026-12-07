@@ -8,7 +8,7 @@
 |---|---|---|
 | **ships a capability that must act after the answer** (memory) | Ships two halves; every app wires the second by hand | Ships one capability; `.with({ capture: false })` turns the half off |
 | **installs a kit and wants a step when a task settles** | Edits the kit, or can't | Fills `<kit>.slots.hooks.taskSettled` |
-| **maintains Workforce's conversation board** | It imports the error reporter and subscriptions and reports a failure in three places | It declares one point; its neighbours fill it |
+| **maintains Workforce's conversation board** | It imports the error reporter and subscriptions and reports a failure in three places | It declares one point; its neighbours fill it. It imports no subscriptions, and the reporter only in its `onUndeliverable` in `conversation-board/delivery.ts` (known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118) |
 | **writes a flow that cleans up when a block or a request ends** | One block per request observer, a function per block callback | A list of blocks on a named hook |
 | **runs the devteam EM** | A user's message never marks the turn, so it never hears a finished task in that turn | Marked, like every other door |
 
@@ -26,7 +26,7 @@ are fills.**
 | **The real need** | Behaviour at a point in a turn attaches only through an option threaded by hand; each new job adds one |
 | **Smaller, and rejected** | "Ship `defineHook`." FIX-3133 alone meets it, and memory, the board and the routine seed keep their hand wiring: two ways to attach, not one |
 | **Bigger, and not this epic's** | Everything in the box's *not built* strip. Each consumes hooks later |
-| **Not done if** | A deleted option still works · the board imports the reporter or subscriptions · an app wires capture beside the capability · the EM turn is unmarked · the attach count isn't 14 before and 8 after · a closure finding is open |
+| **Not done if** | A deleted option still works · the board imports subscriptions, or the reporter anywhere but its `onUndeliverable` in `delivery.ts` · an app wires capture beside the capability · the EM turn is unmarked · the attach count isn't 14 before and 8 after · a closure finding is open |
 
 ```mermaid
 flowchart LR
@@ -34,7 +34,7 @@ flowchart LR
   A --> L2["leg b · a task fails on a board"]
   A --> L3["leg c · a user's message to the devteam EM"]
   L1 -->|"recalled · memory is only listed in uses"| P["PASS · the goal is met"]
-  L2 -->|"reported · the board imports neither"| P
+  L2 -->|"reported · no board import but onUndeliverable's"| P
   L3 -->|"links stamped · the owed ending taken in that request"| P
   C["controls · capture off · the fill removed · today's main"] -.->|"must FAIL"| A
 ```
@@ -44,7 +44,7 @@ Each leg's control removes the fill, so a PASS means the hook carried the job.
 | How we verify | |
 |---|---|
 | **Goal check** | The closure, [FIX-3136](https://linear.app/fixpoint-labs/issue/FIX-3136), on one `main` commit after every other child merges, real model, `fsdev run` against Teammates, the devteam and Kitchen Sink |
-| **Signal** | a: the next turn recalls a fact from the last. b: the error reporter holds the failure once, from each site that settles a notice; a source check finds no import of it, or of subscriptions, under `conversation-board/`. c: a user's line to the EM that links a pull request files a task whose row carries that link (`operator-links.ts:51`); a task the EM filed ends while its notice is owed, and the user's next line takes the ending inside its own request |
+| **Signal** | a: the next turn recalls a fact from the last. b: the error reporter holds the failure once, from each site that settles a notice; a source check finds no import of subscriptions under `conversation-board/`, and one of the reporter: the `onUndeliverable` in `delivery.ts` (known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118). c: a user's line to the EM that links a pull request files a task whose row carries that link (`operator-links.ts:51`); a task the EM filed ends while its notice is owed, and the user's next line takes the ending inside its own request |
 | **Input** | A fact chosen at random per run; a task told to throw; a pull-request link with a random number |
 | **Anti-game** | Assert on what the next turn, the reporter, the filed row and the request's items show, never on a fill's own output |
 | **Control that must fail** | a: `mem.capability.with({ capture: false })`. b and c: a load-time patch removes the report fill, or Workforce's user-turn fill. Every leg: today's `main` |
@@ -136,9 +136,9 @@ the set, eight: the seven that stay, and hooks.
 
 | The debt | |
 |---|---|
-| **Removes** | Seven mechanisms (rows 1–7; row 6 is Workforce's two options), two of the board's three report copies, two cross-area imports, the EM bug |
+| **Removes** | Seven mechanisms (rows 1–7; row 6 is Workforce's two options), two of the board's three report copies, the board's import of subscriptions and all but one of its imports of the reporter, the EM bug |
 | **Adds** | One mechanism with three doors, and a glossary entry |
-| **Leaves** | One report copy, for an ending no conversation hears: Workforce supplies orchestration's existing `onUndeliverable` from outside the board, and the closure names it. The word *hook* still names the internal request-end list's type and the kit's `onStarted`; both are framework-only and out of scope. The glossary entry exempts them |
+| **Leaves** | One report copy, for an ending no conversation hears: the board's `onUndeliverable` in `conversation-board/delivery.ts`, and with it the board's one import of the reporter (known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118). The closure names it. The word *hook* still names the internal request-end list's type and the kit's `onStarted`; both are framework-only and out of scope. The glossary entry exempts them |
 
 **Net: down.** Fourteen attach mechanisms become eight: seven out, hooks in.
 
