@@ -18,7 +18,7 @@ This page adds one flow, `support`, with one action, `reply`. It needs Next.js 1
 ## Install the packages
 
 ```bash
-pnpm add @flow-state-dev/core @flow-state-dev/engine @flow-state-dev/next @flow-state-dev/react zod @ai-sdk/openai
+pnpm add @flow-state-dev/core @flow-state-dev/engine @flow-state-dev/next @flow-state-dev/react zod@3 @ai-sdk/openai
 ```
 
 Put `OPENAI_API_KEY` in `.env.local` and keep that file out of git. [Environment variables](../reference/environment.md) has the key and package for Anthropic and Google.
