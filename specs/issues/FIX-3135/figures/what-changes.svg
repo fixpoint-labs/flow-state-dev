@@ -1,0 +1,76 @@
+<svg viewBox="0 0 940 400" role="img" aria-label="What changes. Today, left: the conversation board calls the Error Reporter in three places and ends subscriptions itself; three doors each tap the user-turn mark and the devteam EM's door taps nothing and has no answer-again step; the routine seed rides the session's request-end symbol through a side table. After, right: three settle sites raise taskSettled, and an undeliverable ending is reported by Workforce's onUndeliverable, outside the board; a requestStarted fill marks a user's turn on every worker flow's respond door, the EM's too, which also gains the agent flow's answer-again step; requestFinished is raised on every worker flow. All three points are filled through Workforce's hooks slot: the failure report, the subscription teardown, the user-turn mark and the routine seed."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .n-box { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .gone  { fill:var(--surface); stroke:var(--gone); stroke-width:1.4; stroke-dasharray:5 4; }
+    .pt    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .fill  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .slot  { fill:none; stroke:var(--code); stroke-width:1.2; stroke-dasharray:3 3; }
+    .ln    { stroke:var(--ink-3); stroke-width:1.2; fill:none; }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:12.5px; }
+    .t-s   { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .t-g   { fill:var(--gone); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="400"/>
+
+  <g id="today">
+    <text class="t-lbl" x="20" y="28">TODAY · WIRED BY HAND</text>
+    <rect class="gone" x="20" y="44" width="380" height="96" rx="5"/>
+    <text class="t-b" x="36" y="66">The conversation board</text>
+    <text class="t-g" x="36" y="88">reports in three places: entry, delivery, refused turn</text>
+    <text class="t-g" x="36" y="106">imports error-reporter/ and subscriptions/</text>
+    <text class="t-s" x="36" y="126">ends a failed task's subscriptions itself</text>
+    <rect class="gone" x="20" y="156" width="380" height="96" rx="5"/>
+    <text class="t-b" x="36" y="178">User doors</text>
+    <text class="t-s" x="36" y="200">agent, coordinator, reporter: each taps the mark</text>
+    <text class="t-g" x="36" y="218">the devteam EM: no mark, no answer-again step</text>
+    <text class="t-s" x="36" y="238">a forgotten tap is silent</text>
+    <rect class="gone" x="20" y="268" width="380" height="96" rx="5"/>
+    <text class="t-b" x="36" y="290">Routine seed</text>
+    <text class="t-g" x="36" y="312">a side table set by hireWorkforce</text>
+    <text class="t-s" x="36" y="330">run beside spend on the session's request-end symbol</text>
+  </g>
+
+  <g id="after">
+    <text class="t-lbl" x="440" y="28">AFTER · POINTS AND FILLS</text>
+    <rect class="pt" x="440" y="56" width="200" height="72" rx="5"/>
+    <text class="t-b" x="456" y="80">taskSettled</text>
+    <text class="t-s" x="456" y="100">three settle sites raise it</text>
+    <text class="t-s" x="456" y="116">orchestration defines it</text>
+    <rect class="pt" x="440" y="168" width="200" height="72" rx="5"/>
+    <text class="t-b" x="456" y="192">requestStarted</text>
+    <text class="t-s" x="456" y="212">marks every respond door</text>
+    <text class="t-s" x="456" y="228">no declaration to forget</text>
+    <rect class="pt" x="440" y="280" width="200" height="72" rx="5"/>
+    <text class="t-b" x="456" y="304">requestFinished</text>
+    <text class="t-s" x="456" y="324">every flow the kit installs</text>
+    <text class="t-s" x="456" y="340">FIX-3133's point</text>
+  </g>
+
+  <g id="slot">
+    <rect class="slot" x="672" y="44" width="252" height="320" rx="6"/>
+    <text class="t-lbl" x="688" y="62">WORKFORCE.SLOTS.HOOKS</text>
+    <rect class="fill" x="688" y="72" width="220" height="30" rx="4"/>
+    <text class="t-s" x="700" y="91">report the failure · FIX-3118 moves</text>
+    <rect class="fill" x="688" y="110" width="220" height="30" rx="4"/>
+    <text class="t-s" x="700" y="129">end the task's subscriptions</text>
+    <rect class="fill" x="688" y="190" width="220" height="30" rx="4"/>
+    <text class="t-s" x="700" y="209">mark the user's turn</text>
+    <rect class="fill" x="688" y="302" width="220" height="30" rx="4"/>
+    <text class="t-s" x="700" y="321">seed the app's routines</text>
+    <path class="ln" d="M640 88 L688 87"/>
+    <path class="ln" d="M640 104 L688 125"/>
+    <path class="ln" d="M640 204 L688 205"/>
+    <path class="ln" d="M640 316 L688 317"/>
+  </g>
+  <text class="t-s" x="440" y="386">The EM's door also runs the agent flow's answer-again step, so its turn takes finished tasks.</text>
+</svg>
