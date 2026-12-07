@@ -1,4 +1,3 @@
-// FIX-2131, on FIX-2133's rule.
 /**
  * One wait on a person per task turn: a turn
  * that holds a task's claim either asks a question (`holdTaskForUser`, which holds

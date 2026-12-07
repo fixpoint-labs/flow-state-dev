@@ -1,4 +1,3 @@
-// FIX-918.
 /**
  * Final step of skillActivator — collapses the cross-tier sequencer state
  * into the active-skills session-state slot.

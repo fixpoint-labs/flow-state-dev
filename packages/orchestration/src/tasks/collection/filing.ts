@@ -1,13 +1,7 @@
-// FIX-2080.
 /**
- * What a filing may say, decided once for both backings: the
- * filing settings a board honours, and the dependencies it takes.
- *
- * The convergence point for both rules (tenet 5). Every add path, on both
- * backings (`createTask`, `createTasks`, a seeded board, a replan, the Workforce
- * add), and the one patch that edits dependencies (`patchSettings`), check a
- * filing here. A refusal throws {@link TaskFilingRefusedError}, naming the
- * rule, and files nothing.
+ * What a filing may say, decided once for both backings: the filing settings a board honours, and
+ * the dependencies it takes (tenet 5). Every add path and `patchSettings` check here; a refusal
+ * throws {@link TaskFilingRefusedError} naming the rule, and files nothing.
  */
 import type { Task } from "../schema/task";
 import type { TaskInit, TaskResultSetting, TaskSessionSetting } from "../schema/task-init";
@@ -16,7 +10,6 @@ import { askProblem } from "./holds";
 
 /** Why a filing (or an edit of one) was refused. The code leads the error's message. */
 export type TaskFilingRule =
-  // FIX-2133.
   /** The questions a task is filed on can't be kept: none, empty, too long, or too many. */
   | "questions_not_kept"
   /** A dependency names no task on this board (another board's id, or a typo). */
@@ -41,11 +34,9 @@ export type TaskFilingRule =
   | "duplicate_task_id"
   /** A follow-up names a task that never ran with a worker: there is no session to follow up in. */
   | "follow_up_of_unrun"
-  // FIX-2129.
   /** The task filing it was cancelled: work it files now would outlive it. */
   | "parent_cancelled";
 
-// FIX-2080.
 /**
  * A filing, or an edit of one, refused at the board. Nothing was
  * written. Thrown, not declined: a filing that can never run as asked is a
@@ -84,7 +75,6 @@ export interface TaskFilingCallerContext {
   readonly fromTaskSession: boolean;
 }
 
-// FIX-2080.
 /**
  * Refuse a setting the filing's caller may not ask for: a task's
  * session files pieces of its task, heard by that task, so it asks neither
@@ -193,7 +183,6 @@ function reaches(from: readonly string[], target: string, depsOf: DepsOf): boole
   return false;
 }
 
-// FIX-2080.
 /**
  * Refuse a follow-up whose root task never ran with a worker. A
  * follow-up runs in the session its root ran in, with that worker; a root
@@ -221,19 +210,10 @@ export function assertFollowUpHasRun(
   });
 }
 
-// FIX-2111; FIX-2122.
 /**
- * A follow-up as it is written: in the session its root task ran in,
- * with its result going where the root's went. A
- * follow-up takes no placement or result setting of its own
- * (`follow_up_takes_no_session`, `follow_up_takes_no_target`,
- * `follow_up_takes_no_result_to`), so the root's `session`, `target`,
- * `targetSessionId` and `resultTo` are copied onto it, server-side. Every
- * reader of the row (the start test, the dispatch, the hold on a workstream's
- * session, the ending's delivery) then treats it as its root. A follow-up whose
- * result goes to the conversation has one attempt, as every such task does: a
- * `maxAttempts` given with it becomes 1.
- * A root filed with none leaves the follow-up with none.
+ * A follow-up as it is written: the root's `session`, `target`, `targetSessionId` and `resultTo`
+ * are copied onto it server-side (it takes none of its own), so every reader treats it as its
+ * root. A conversation-result follow-up gets one attempt.
  *
  * @param lookup The board's committed row by id.
  */
@@ -331,7 +311,6 @@ export function assertDepsFileable(
   }
 }
 
-// FIX-2129.
 /**
  * Refuse a filing made by a task that is already cancelled: the
  * filed-work cascade cancels only what the task filed up to its cancel, so a

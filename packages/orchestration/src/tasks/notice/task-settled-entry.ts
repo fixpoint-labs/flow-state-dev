@@ -1,4 +1,3 @@
-// FIX-2078; FIX-2123; FIX-2136; FIX-2149.
 /**
  * The `onTaskSettled` internal entry: how the session that filed a
  * task hears it end, on any flow that hands rows out, with Workforce or
@@ -59,7 +58,7 @@ export const taskSettledInputSchema = z
     error: z.string().optional(),
     question: z.string().optional(),
     waitedOn: z.literal(true).optional(),
-    /** On a failure or a cancel: the dependents its ending cancelled that share its filer (D2). */
+    /** On a failure or a cancel: the dependents its ending cancelled that share its filer. */
     cancelled: z.array(z.string()).optional()
   })
   .strict();
@@ -93,7 +92,6 @@ export interface TaskSettledEntryOptions {
   readonly defer?: (ctx: BlockContext, notice: TaskSettledInput) => Promise<boolean>;
 }
 
-// FIX-2123.
 /**
  * Whether a request of this session is running its own work now, neither
  * parked nor ended, as the engine records it ({@link requestStates}).
@@ -108,7 +106,6 @@ async function boardOf(ctx: BlockContext, boardId: string) {
   return (await delegatingBoardsOf(ctx, boardId)).find((board) => board.ref.collectionId === boardId);
 }
 
-// FIX-2136; FIX-2080 D2.
 /**
  * A failure's or a cancel's notice, naming every dependent its ending
  * cancelled. The request that wrote the ending cascades over the
@@ -138,7 +135,6 @@ export async function withCascadeNamed(
   return named.length > 0 ? { ...rest, cancelled: named } : rest;
 }
 
-// FIX-2123.
 /**
  * Take `notice` for the running request, in one conditional write,
  * so a wait's drop and this delivery can't both go through: the notice with
@@ -166,7 +162,6 @@ async function takeFor(
   return withCascadeNamed(board, row, notice);
 }
 
-// FIX-2159.
 /**
  * Take an owed notice in the running request, in its name, the way
  * `onTaskSettled` takes one before its block runs: through the row's take
@@ -231,12 +226,12 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
       // Not now: left owed, for the pass to send again, with the time it was
       // turned away, so its age (which ends it as undeliverable) counts from
       // then. Turned away while the request that filed the task is running
-      // too (FIX-2123), not while it is parked: a wait in it reads the ending
+      // too, not while it is parked: a wait in it reads the ending
       // first, and that request sends what is still owed as it ends (at a park, the pass does).
       const own = ctx.request.identity.id;
       const filing = row.filer?.requestId;
       const busy = options.defer !== undefined && (await options.defer(ctx, notice));
-      // Turned away for the filing request is recorded as such (FIX-2149): its
+      // Turned away for the filing request is recorded as such: its
       // pass sends the notice past its backoff once that request parks or ends.
       const heldFor = !busy && filing !== undefined && filing !== own && (await isRunning(ctx, filing)) ? filing : undefined;
       const notNow = async (whileRunning?: string) => {

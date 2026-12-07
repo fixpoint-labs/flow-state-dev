@@ -1,84 +1,29 @@
-// FIX-2082 D2.
 /**
- * The block that dispatches a claimed row instead of running a worker.
+ * The block that dispatches a claimed row instead of running a worker, installed at each assignee
+ * holding a `dispatcher({ type: "task" })`. It takes the dispatcher's address (entry and session
+ * policy) and adds what only the drain can do, because only the drain holds the claim: mint the
+ * envelope from the ticket, release the claim before the point of no return, dispatch through the
+ * seam, and hand the claim back on refusal. It also carries the board's binding (id and claim
+ * gate), which `defineFlow` uses to put the entry behind the gate.
  *
- * A board assignee holding a `dispatcher({ type: "task" })` declares that its rows
- * run elsewhere. This block is what the drain installs at that assignee: it takes
- * the dispatcher's address as declared — the entry it names (or chooses per
- * row, among declared ones) and the session policy (a keyed child, or an
- * existing session chosen per row) — and adds the bookkeeping only the drain can do, because only the
- * drain holds the claim: mint the envelope from the ticket, release the claim
- * before the point of no return, put the dispatch through the seam, hand the
- * claim back on refusal. The drain's shape is untouched — claim, route,
- * record. What changes is what the route does.
+ * **Surviving without being settled.** `recordSuccess` settles nothing when `currentClaim` is
+ * empty, so clearing it leaves the row `in_progress`, owned by the child, which re-mints the same
+ * ticket and settles it there.
  *
- * The block carries the assignee's address, so `defineFlow` verifies the flow
- * declares `task: { actions: { [target]: { block } } }` and the board's roster shows the
- * dispatch statically; and it carries the board's **binding** — its id and the
- * claim gate — which `defineFlow` uses to put that entry behind the gate.
+ * **Release before dispatch.** A clear that failed after an accepted dispatch would reach
+ * `recordError` and fail a row the child is running, so nothing fallible follows acceptance.
+ * **Refused** (`ok: false`) is decided before anything runs: the claim is put back and the block
+ * throws, so the row fails against a claim still genuinely this request's. **Threw** is not
+ * definitive (the `onBackgroundWork` hook runs after the child starts): the claim stays released
+ * and the next drain recovers the row by its lapsing lease. Lease renewal stops here; the child
+ * renews from its own chain.
  *
- * ## How the task survives this request without being settled by it
- *
- * `recordSuccess` settles the claim held on the worker-body state, and returns
- * **without settling** when that slot is empty. So the dispatch is a state
- * write: this block clears `currentClaim`, and the recorder that runs next sees
- * nothing of its own to record. The row stays `in_progress`, owned by the child,
- * which re-mints the same ticket from it and settles it there.
- *
- * ## Why the clear runs BEFORE the dispatch, and hands the claim back on refusal
- *
- * The clear is a store write and can fail. Run *after* an accepted dispatch, a
- * failed clear leaves the old `currentClaim` on the state and throws — so the
- * body's `.rescue()` reaches `recordError`, which marks the task **failed**
- * while the child that owns it is running it. Releasing first means there is
- * **no fallible step left after acceptance**: past the seam accepting, this
- * block only stops a timer and returns. The two failure shapes are handled
- * explicitly:
- *
- * - **Refused** (`ok: false`) is definitive — every refusal is decided before
- *   anything is dispatched. The claim is put back and this block throws, so
- *   `recordError` fails the row against the claim that is still genuinely this
- *   request's.
- * - **Threw** is not definitive: `host.dispatch` starts the run and only then
- *   hands `finished` to the deployment's `onBackgroundWork` hook, so a throw
- *   from that hook is a throw with a child already running. The claim stays
- *   released and nothing is settled: the row keeps its lapsing lease and the
- *   next drain recovers it, bounded by the substrate's abandonment allowance.
- *
- * ## Why the lease renewal stops here
- *
- * The parent renews the lease to say "a live worker is on this row." After the
- * dispatch that is no longer true of *this* request — the child starts its own
- * renewal from its own async chain.
- *
- * ## A plan board waits on the row it handed over
- *
- * With `wait`, the drain waits on the row after handing it over, through the
- * one wait every request waits with (`waitOnTask`), and goes on only once the
- * row has ended: at each deadline it waits again, a check-in, and never moves
- * past a running row. Its checks run before the hand-over, with the claim
- * still held, so a wait it can't make fails the row with nothing started. The
- * hand-over is recorded with the request (`runOnce`), so the replay after the
- * park hands nothing over again and waits on the same row.
- *
- * ## Past a plan's hand-over, a failure is the plan's
- *
- * Once the claim has left this request the row is the child's: the board has
- * no claim to fail it against, so `recordError` has nothing to write, and
- * under `skip` it would swallow the error while the drain waits on a row it no
- * longer waits on. So every throw past that point (a wait slot another
- * request took, a ledger write that failed, a row gone, a gate resumed with no
- * wait outcome, a seam that threw once the claim was released) leaves as a
- * {@link HandedOverTaskError}, which every recorder rethrows whatever `onError`
- * says: the drain's request fails, naming the row, and no later row runs. A
- * park is not a failure and passes through. On the replay after a park the
- * whole call is past the hand-over, its checks included, which is why they run
- * inside the recorded hand-over on the first run and inside the wait after it.
- *
- * Without `wait` (a delegation board) a seam that threw past the release is
- * not wrapped, and that is sound: the drain waits on no row, so it ends, and
- * the row keeps its lapsing lease until a later drain claims it again (see
- * "Threw" above).
+ * **A plan board waits on the row it handed over** (`wait`), through `waitOnTask`, until the row
+ * ends. Its checks run before the hand-over with the claim held, and the hand-over is recorded
+ * (`runOnce`) so the replay after a park hands nothing over again. Past the hand-over every throw
+ * leaves as a {@link HandedOverTaskError}, which every recorder rethrows: the row is the child's,
+ * so `skip` swallowing it would leave the drain waiting on nothing. A park passes through. Without
+ * `wait` (a delegation board) a throw past the release is not wrapped: the drain waits on no row.
  */
 import { handler, SuspensionError } from "@flow-state-dev/core";
 import {
@@ -115,29 +60,21 @@ export interface CreateTaskDispatchOptions {
   /** The declaring board's stable id — half of the durable address. */
   boardId: string;
   /**
-   * The assignee this dispatch stands in for — the row's assignee. Omitted for
-   * the board's fallback, which stands in for every assignee the board does
-   * not name: each row is handed over under the assignee it was claimed with.
+   * The assignee this dispatch stands in for. Omitted for the board's fallback, which hands each row
+   * over under the assignee it was claimed with.
    */
   assignee?: string;
   /** The assignee's dispatcher address: the entry it dispatches to and the session policy. */
   address: TaskAssigneeAddress;
   /** The board's claim gate, bound onto this block for `defineFlow` to apply to the entry. */
   binding: TaskBinding;
-  // FIX-2082 D2.
-  /**
-   * Wait on the row once it is handed over, until it ends: a
-   * plan board's dispatch. Needs `collection`, the board's ledger.
-   */
+  /** Wait on the row once it is handed over, until it ends: a plan board's dispatch. */
   wait?: { collection: (ctx: BlockContext) => Promise<TaskCollectionRef> };
 }
 
 /**
- * Build the block the drain installs at one dispatcher assignee.
- *
- * Its input is the packed `TaskWorkerInput` the drain already materialized —
- * the same value an inline worker would have received, which is what makes the
- * dispatched and inline paths agree on what the worker sees.
+ * Build the block the drain installs at one dispatcher assignee. Its input is the packed
+ * `TaskWorkerInput`, the same value an inline worker would receive.
  */
 export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWorker {
   const { name, boardId, assignee: named, address, binding, wait } = options;
@@ -145,18 +82,14 @@ export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWork
   const handOver = async (payload: TaskWorkerInput, ctx: TaskBoardWorkerBodyContext) => {
     const claim = ctx.sequencer!.state.currentClaim;
     if (claim === undefined) {
-      // Unreachable through the drain, which mints the ticket in the tap
-      // before any route runs. Named because reaching here would otherwise
-      // dispatch a request with no row behind it.
+      // Unreachable through the drain, which mints the ticket first; named so it never dispatches a
+      // request with no row behind it.
       throw new Error(
         `[task-board] "${boardId}" cannot dispatch assignee "${named ?? "(fallback)"}": no claim is on the ` +
           `worker body state. This block must run inside the board's drain, after the claim.`
       );
     }
-    // The fallback hands each row over under the assignee it was claimed
-    // with, so the receiving gate's assignee check holds. A row with none has
-    // nothing to address the hand-over by: refused with the claim still held,
-    // so the row fails through the board's ordinary error path.
+    // A row with no assignee has nothing to address the hand-over by: refused with the claim held.
     const assignee = named ?? claim.assignee;
     if (assignee === undefined) {
       throw new DispatchRefusedError(
@@ -168,50 +101,36 @@ export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWork
       );
     }
 
-    // The load-bearing validation. `packWorkerInput` folds in dependency
-    // outputs and flow-policy `priorWork` AFTER the claim — both typed
-    // `unknown` and authored by a different worker — so this is the likelier
-    // source of a value that cannot cross a process boundary, and it fails
-    // here, after ownership was acquired, rather than at admission.
+    // Dependency outputs and `priorWork` are folded in after the claim, typed `unknown` and authored
+    // by another worker, so a value that can't cross a process boundary most likely fails here.
     assertJsonSafe(payload, {
       label: `[task-board] "${boardId}" dispatch payload for task "${claim.taskId}"`,
     });
 
-    // Take the round trip HERE, so both deployment modes send the same value:
-    // an external runner serializes the envelope, the in-process path
-    // hands the child the very object graph this block is holding, and a
-    // payload referencing one object from two places is observable either
-    // way. Snapshotting also makes the value that was checked the value that
-    // is sent.
+    // Round-trip here so both deployment modes (serialized, in-process) send the same value, and the
+    // value checked is the value sent.
     const snapshot = JSON.parse(JSON.stringify(payload)) as TaskWorkerInput;
 
     const envelope: TaskDispatchInput = {
       boardId,
       assignee,
       taskId: claim.taskId,
-      // The claim's identity, carried so the child's gate can VERIFY it
-      // against the row — not so it can trust it. Every field comes off the
-      // ticket the board minted from the row it claimed.
+      // Carried so the child's gate can verify it against the row, not trust it.
       attempt: claim.attempt,
-      // Which turn of that attempt (FIX-2133 D3): a later turn's claim moves it.
+      // Which turn of that attempt: a later turn's claim moves it.
       turn: claim.turn,
       createdAt: claim.createdAt,
-      // Spread conditionally: the payload beside it has to clear a gate that
-      // rejects a present key holding `undefined` by name.
+      // Spread conditionally: the gate rejects a present key holding `undefined`.
       ...(claim.incarnationId !== undefined
         ? { incarnationId: claim.incarnationId }
         : {}),
-      // The session whose board the claim was taken on, on a session-scoped
-      // ledger: the child's gate reads the row there, never on its own.
+      // The child's gate reads the row on this session's board, never on its own.
       ...(claim.session !== undefined ? { session: claim.session } : {}),
       payload: snapshot,
     };
 
-    // Everything about where this row goes is looked up now, per row, from
-    // the row as it was claimed: the entry, the session, the flow, and the
-    // child's initial state. A bad answer refuses here, before anything is
-    // dispatched and with the claim still held, like the seam's own
-    // refusals below. All of it reads the packed row, never a store.
+    // Where this row goes is resolved per row from the packed row (never a store); a bad answer is
+    // refused here, before dispatching, with the claim held.
     const task: TaskTargetQuery = {
       assignee,
       taskId: claim.taskId,
@@ -219,16 +138,13 @@ export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWork
       ...(claim.createdBy !== undefined ? { filedBy: claim.createdBy } : {}),
     };
     const action = await resolveTaskAction(name, address, task, ctx);
-    // A keyed child, or an existing session by id when the assignee's
-    // policy chooses one. An id is delivered into, never created: the seam
-    // refuses a missing session `session-not-found` and one this request's
-    // principal cannot reach `session-not-addressable`, before dispatching.
+    // An existing session is delivered into, never created; the seam refuses a missing or
+    // unreachable one before dispatching.
     const session = await resolveTaskSessionTarget(name, address, envelope, task, ctx);
     const flowKind = await resolveTaskFlowKind(name, address, task, ctx);
 
-    // Release BEFORE the point of no return — see the file header. Every
-    // throw above keeps the claim, and a refusal below hands it back:
-    // `handOverAndWait` reads "no claim on the state" as "handed over".
+    // Release before the point of no return (see the file header). `handOverAndWait` reads "no claim
+    // on the state" as "handed over".
     await ctx.sequencer!.patchState({ currentClaim: undefined });
 
     const outcome = await dispatchThroughSeam(ctx, {
@@ -237,26 +153,17 @@ export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWork
       session,
       payload: envelope,
       from: name,
-      // Stamped onto the dispatched REQUEST record, so a run can be correlated
-      // back to the row it came from without opening this board's ledger.
-      // Same source as every other field here: the claim ticket the board
-      // minted from the row it had already claimed.
+      // Stamped on the dispatched request record, so a run can be correlated back to its row.
       provenance: { taskId: claim.taskId },
-      // An assignee may name another flow. The author-facing dispatcher() already
-      // forwards this; omitting it here made the seam resolve on the sender
-      // and refuse `no-entry` against the wrong map.
+      // An assignee may name another flow; without `flowKind` the seam resolves on the sender.
       ...(flowKind !== undefined ? { flowKind } : {}),
     });
 
     if (!outcome.ok) {
-      // A refusal is decided before anything is dispatched, so the claim is
-      // still this request's to fail. Hand it back, then throw: `recordError`
-      // fails the row against it, which is the honest outcome for work that
-      // was claimed and could not be started.
+      // Decided before anything is dispatched, so the claim is still ours: hand it back and throw, so
+      // `recordError` fails the row.
       await ctx.sequencer!.patchState({ currentClaim: claim });
-      // The same error a `dispatcher()` block throws, so a `.rescue()` can
-      // branch on `refused` whichever block sent the dispatch; the board
-      // and row are named in the detail.
+      // The same error a `dispatcher()` block throws, so a `.rescue()` can branch on `refused`.
       throw new DispatchRefusedError(
         name,
         address,
@@ -266,16 +173,9 @@ export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWork
       );
     }
 
-    // Past this point the child owns the row, and nothing fallible remains:
-    // stop asserting a lease this request no longer holds, and return.
-    //
-    // Nobody renews the lease between here and the child's gate — with an
-    // external runner or under flow-level `queue` concurrency the start
-    // is deferred past this call by design, so a queue deeper than the lease
-    // TTL leaves the row lapsed when the child arrives. That is no longer a
-    // refusal: the gate takes the row back with a fenced renewal on the same
-    // attempt and proceeds, and only a reclaim that actually won the write
-    // stops it (FIX-1305, `task-entry.ts`).
+    // Past this point the child owns the row and nothing fallible remains. A lease that lapses before
+    // the child's gate runs (an external runner, `queue` concurrency) is taken back there with a
+    // fenced renewal (`task-entry.ts`).
     currentLeaseRenewal()?.stop();
 
     return {
@@ -290,8 +190,7 @@ export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWork
 
   const block = handler({
     name,
-    // Substrate-internal. The user-visible signal that background work started
-    // is the child session itself, which the parent session can enumerate.
+    // Substrate-internal: the child session is the user-visible signal.
     transient: true,
     inputSchema: z.unknown(),
     sequencerStateSchema: taskBoardWorkerBodyStateSchema,
@@ -336,9 +235,8 @@ export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWork
         return handOver(payload, ctx);
       });
       if (checked === undefined) {
-        // The replay after a park: the row is the child's. The drain's tap
-        // claimed it again on the way here (a fenced write that declined), so
-        // drop that claim and its lease renewal, as the hand-over did.
+        // The replay after a park: the row is the child's. Drop the claim the drain's tap took again on
+        // the way here, and its renewal.
         replayed = true;
         await ctx.sequencer!.patchState({ currentClaim: undefined });
         currentLeaseRenewal()?.stop();
@@ -351,24 +249,19 @@ export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWork
       return handed;
     } catch (error) {
       if (error instanceof SuspensionError) throw error;
-      // Past the hand-over once the claim has left this request: on the first
-      // run the hand-over released it, on the replay an earlier run did. This
-      // reads the first run's answer off the state, so it holds only while
-      // `handOver` keeps the claim on every throw before its release and
-      // hands it back on a refusal: change either and fix this with it.
+      // Read off the state, so it holds only while `handOver` keeps the claim on every throw before its
+      // release and hands it back on refusal: change either and fix this with it.
       const released = ctx.sequencer!.state.currentClaim === undefined;
       if (!replayed && !released) throw error;
       throw new HandedOverTaskError(boardId, taskId, error);
     }
   };
 
-  // A fresh address object: the binding is keyed by it, so the assignee's own
-  // dispatcher stays unbound — reached outside this board it is refused as
-  // held by no board, which is what it would be.
+  // A fresh address object, so the assignee's own dispatcher stays unbound (refused outside this
+  // board).
   markDispatcher(block, { ...address });
   bindTaskDispatcher(block, binding);
-  // The block is declared over `z.unknown()` because the seam validates the
-  // envelope, not this block; what the drain hands it IS the packed worker
-  // input, which is the one place the cast is true.
+  // Declared over `z.unknown()` because the seam validates the envelope; the drain hands it the
+  // packed worker input.
   return block as TaskWorker;
 }

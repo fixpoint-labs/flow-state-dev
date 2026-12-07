@@ -1,4 +1,3 @@
-// the epic FIX-2058's ER-7; FIX-2129; FIX-2133 D1; FIX-2381.
 /**
  * The Inbox's browser client: its one answer call, routed by each hold's
  * source. A suspension goes to the engine's answer
@@ -55,7 +54,6 @@ export function taskActionName(tool: TaskActionTool, board: string): string {
   return `${tool}_${taskToolSuffix(board)}`;
 }
 
-// FIX-2623.
 /**
  * The client's handle on board `board`'s task list, the session view
  * `listTasks_<suffix>` flow `flow` declares (orchestration's

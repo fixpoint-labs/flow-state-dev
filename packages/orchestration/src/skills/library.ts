@@ -1,33 +1,16 @@
-// FIX-911; FIX-914 PR2.
 /**
- * `createSkillsLibrary()` — the Skills v2 surface.
+ * `createSkillsLibrary()`: a shared catalog of skills (the resource collection plus its bundled
+ * defaults, installed once) that each generator binds to with
+ * `.with({ active, allowed, activeState, dynamicActivation })`. The binding carries the skills,
+ * so a skill given to one generator never appears in another's context, and a runtime activation
+ * is request-scoped by default.
  *
- * A **library** is a shared catalog of skills (the resource collection plus its
- * bundled defaults, installed once). A generator then **binds** to it per
- * generator via `.with({ active, allowed, activeState, dynamicActivation })` —
- * the flat builder that collapses config (`active`/`allowed`/`activeState`) and
- * the `dynamicActivation` preset into one call. The binding carries the skills —
- * there is no session-global `activeSkills` bag, so a skill given to one
- * generator never appears in another's context, and a runtime activation is
- * request-scoped by default (it does not carry into the next turn).
+ * - `with({ active })`: statically preload these skills' bodies; a typo'd name fails at build.
+ * - `with({ allowed, dynamicActivation: true })`: install the load tool so the agent can pull an
+ *   `allowed` skill mid-turn. Storage defaults to the generator's own block state (installed by
+ *   the binding); `activeState: { scope, field }` stores it at a named scope instead.
  *
- * Two binding surfaces:
- *   - `with({ active })` — statically preload these skills' bodies (and their
- *     declared `allowed-tools`) into the generator. Inline-mode only; a
- *     missing/typo'd name fails loud at build time.
- *   - `with({ allowed, dynamicActivation: true })` — install the model-facing
- *     load tool, letting the agent pull any `allowed` skill into context
- *     mid-turn. Storage defaults to the generator's own block state, which the
- *     binding installs for you (no hand-declared `stateSchema`
- *     needed); set `with({ activeState: { scope, field } })` to store it at a
- *     named, shareable, or durable scope instead.
- *
- * The library owns **seeding**: bundled `initialSkills` are seeded on the
- * binding's first render, so even a static-only binding sees a populated
- * catalog on turn 1.
- *
- * Inline is the only skill mode, so this surface is inline-only by
- * construction.
+ * The library seeds bundled `initialSkills` on a binding's first render. Inline-only.
  */
 
 import { z } from "zod";
@@ -73,83 +56,54 @@ export interface SkillsLibraryOptions {
   /** Tool catalog. Skills reference these by string key via `allowed-tools`. */
   catalog?: ToolCatalog;
   /**
-   * Whether a bound skill's whole `catalog` registers on the generator
-   * (`fullCatalog()`, the safe-superset path below `validateDeclaredTools`).
-   * Default `true`, preserving today's behaviour: a bound skill's declared
-   * `allowed-tools` are still validated against `catalog` either way — this
-   * only gates the second, separable job, registration. Set `false` when a
-   * caller already owns tool registration through its own means (e.g. a
-   * worker's own `tools:` fence) and wants `catalog` validated but not
-   * granted.
+   * Whether a bound skill's whole `catalog` registers on the generator. Default `true`. Declared
+   * `allowed-tools` are validated either way; set `false` when the caller owns registration (e.g. a
+   * worker's own `tools:` fence).
    */
   registerCatalogTools?: boolean;
   /**
-   * Bundled defaults — seeded on a binding's first render.
-   *
-   * A **function** makes the catalog per-execution instead of per-library (see
-   * {@link InitialSkillsSource}). Everything that seeds resolves it against its
-   * own context; what changes for the caller is that binding a skill BY NAME
-   * (`with({ active })` / `with({ allowed })`) then throws, because there is no
-   * build-time catalog to validate the name against.
+   * Bundled defaults, seeded on a binding's first render. A function makes the catalog
+   * per-execution (see {@link InitialSkillsSource}); binding a skill by name then throws, since
+   * there is no build-time catalog to validate against.
    */
   initialSkills?: InitialSkillsSource;
-  /**
-   * Scope the skills collection lives at. Default `"org"` so seeded skills are
-   * shared across users. `"user"` for personal libraries; `"session"` for tests.
-   */
+  /** Scope the skills collection lives at. Default `"org"` (shared across users). */
   scope?: ResourceScope;
   /**
-   * Optional collection sizing / mount-prefix overrides, plus `flowIsolation`
-   * — set it when every registered copy of the declaring flow should hold its
-   * own catalog rather than share one bucket.
+   * Collection sizing / mount-prefix overrides, plus `flowIsolation` to give every registered copy
+   * of the declaring flow its own catalog.
    */
   collectionConfig?: Pick<
     DefineSkillsCollectionOptions,
     "maxInstances" | "prefix" | "flowIsolation"
   >;
   /**
-   * Keep one catalog per partition, named per run: a function of the running
-   * context the composing layer supplies, returning a value derived from data
-   * only the server writes. A run it returns `undefined` for reads no
-   * partition's skills and writes none. Use it when several
-   * parties run through one registered copy of the declaring flow and each
-   * must hold its own catalog; `flowIsolation` separates copies, not parties.
+   * Keep one catalog per partition: a function of the running context returning a server-derived
+   * value. A run it returns `undefined` for reads and writes no partition's skills.
+   * `flowIsolation` separates flow copies; this separates parties within one.
    */
   partitionBy?: SkillsPartitionFn;
   /**
-   * Restrict this library's bindings to blocks with a matching
-   * `itemVisibility`. Set `{ client: true, history: true }` in multi-agent
-   * patterns so only the main agent (planner, supervisor, blackboard
-   * synthesizer) carries skills, and workers don't repeat the bodies in their
-   * context on every step.
+   * Restrict bindings to blocks with a matching `itemVisibility`, e.g. so only the main agent in a
+   * multi-agent pattern carries skills.
    */
   itemVisibility?: ItemVisibility | readonly ItemVisibility[];
 }
 
 /** The per-generator binding configuration (`skills.with({ ... })`). */
 export interface SkillsBindingConfig {
-  /**
-   * Statically-preloaded skill names. Their bodies + declared `allowed-tools`
-   * are injected from the start. Inline-mode only; unknown names fail loud.
-   */
+  /** Statically preloaded skill names, injected from the start. Unknown names fail loud. */
   active?: string[];
   /**
-   * Skill names the load tool (`dynamicActivation`) may pull from. Omit for the
-   * whole catalog.
-   *
-   * It does NOT contribute these skills' declared `allowed-tools` — nothing
-   * does; `allowed-tools` renders as an intent note and grants nothing. What it
-   * does contribute is the catalog registration on the `activeState` path:
-   * `activeState` + `allowed` sets `contributesRuntimeTools` below, and an
-   * `activeState` binding with neither `allowed` nor `dynamicActivation`
-   * registers no catalog tools at all.
+   * Skill names the load tool may pull from; omit for the whole catalog. It grants none of their
+   * declared `allowed-tools` (that renders as an intent note); with `activeState` it turns on
+   * catalog registration.
    */
   allowed?: string[];
   /**
-   * Where dynamic activations live. Omit to use the generator's own block
-   * state (request-scoped, private, non-persistent). Set an explicit
-   * `{ scope, field }` to share across generators or persist across turns, and
-   * whenever an upstream matcher (which runs before the generator) writes it.
+   * Where dynamic activations live. Omit for the generator's own block state (request-scoped,
+   * private). Set `{ scope, field }` to share or persist them, or when an upstream matcher writes
+   * it.
    */
   activeState?: {
     scope: ExplicitActivationScope;
@@ -173,11 +127,8 @@ function indexInitialSkills(
   const index = new Map<string, IndexedSkill>();
   for (const skill of initialSkills ?? []) {
     try {
-      // Apply the same name validation runtime seeding does. An invalid or
-      // reserved name (`BadName`, `_meta`) is skipped by the seeder, so it must
-      // not enter the index either — otherwise an `active` binding to it would
-      // pass build validation but never get seeded, and the reader would omit
-      // the skill, leaving the generator without its instructions.
+      // The seeder skips an invalid or reserved name, so the index must too, or an `active` binding to
+      // it would pass validation and render nothing.
       validateSkillName(skill.name);
       const parsed = parseSkillMd(skill.skillMd, { expectedName: skill.name });
       index.set(skill.name, {
@@ -185,9 +136,7 @@ function indexInitialSkills(
         disableModelInvocation: parsed.state.disableModelInvocation,
       });
     } catch {
-      // A malformed or invalidly-named bundled skill is a seeding-time
-      // concern; skip it here so config resolution fails loud on a binding to
-      // it (via the "unknown skill" path) rather than silently accepting it.
+      // Skipped, so a binding to it fails loud as an unknown skill.
     }
   }
   return index;
@@ -209,11 +158,9 @@ const bindingConfigSchema = z
       .strict()
       .optional(),
   })
-  // `.strict()` so a typo'd key (`actve`) fails loud instead of being silently
-  // stripped and building a generator without the intended binding.
+  // `.strict()` so a typo'd key fails loud instead of being silently stripped.
   .strict()
-  // `.default({})` makes the config usable without config keys, so
-  // `with({ dynamicActivation: true })` (preset only) still resolves.
+  // `.default({})` so a preset-only binding resolves.
   .default({});
 
 // ---------------------------------------------------------------------------
@@ -232,9 +179,7 @@ export function createSkillsLibrary(
   const registerCatalogTools = options.registerCatalogTools ?? true;
   const scope: ResourceScope = options.scope ?? "org";
   const initialSkills = options.initialSkills;
-  // A resolver has no build-time catalog, so there is nothing to index. The
-  // empty index is NOT treated as "no bundled skills" — `assertKnownSkill`
-  // below refuses first, naming the resolver, so the two cases never blur.
+  // A resolver has no build-time catalog to index; `assertKnownSkill` refuses first, naming it.
   const perExecutionCatalog = isInitialSkillsResolver(initialSkills);
   const index = indexInitialSkills(perExecutionCatalog ? undefined : initialSkills);
 
@@ -255,17 +200,11 @@ export function createSkillsLibrary(
     [collectionKey]: skillsCollection,
   };
 
-  // Assert a name is a known skill (fail loud on typos). Binding by name
-  // requires a bundled catalog to validate against — if none parsed (no
-  // `initialSkills`, or every bundled skill was malformed), that's an author
-  // error, not a reason to silently skip validation and widen the tool surface.
+  // Assert a name is a known skill. With no bundled catalog that's an author error, not a reason to
+  // skip validation and widen the tool surface.
   const assertKnownSkill = (name: string, where: "active" | "allowed"): void => {
-    // Refused LOUDLY rather than skipped. Validation is what keeps a binding
-    // from widening the tool surface with a name nothing answers to, and under
-    // a resolver there is no catalog here to check the name against — the sets
-    // differ per execution, which is the whole point of a resolver. Falling
-    // through to "unvalidated" would make the guard silently absent exactly
-    // where the catalog is least predictable.
+    // Refused loudly under a resolver: there is no catalog to check against, and an absent guard
+    // would be silent exactly where the catalog is least predictable.
     if (perExecutionCatalog) {
       throw new Error(
         `skills.with({ ${where}: [...] }) binds "${name}" by name, but ` +
@@ -290,14 +229,9 @@ export function createSkillsLibrary(
     }
   };
 
-  // Validate a bound skill's declared `allowed-tools` all exist in the catalog.
-  // Author feedback only — it does NOT scope what gets registered. Tool
-  // registration is a safe superset (the whole catalog): the reader renders the LIVE manifest, which an admin can edit
-  // after seeding, so freezing a per-skill tool subset at build time would let
-  // the rendered `allowed-tools` note name a tool the generator never
-  // registered. On THIS path the declared list never becomes a restriction —
-  // nothing here narrows the generator to it, so the rendered note states it
-  // as the skill's intent and disclaims any read as a grant (FIX-1451).
+  // Validate a bound skill's declared `allowed-tools` against the catalog. Author feedback only:
+  // registration is the whole catalog, because the reader renders the live manifest an admin may
+  // edit after seeding.
   const validateDeclaredTools = (name: string): void => {
     const declared = index.get(name)?.allowedTools;
     if (!declared) return;
@@ -331,10 +265,8 @@ export function createSkillsLibrary(
       : { kind: "block" };
 
     const contributions: Partial<PresetDef> = {};
-    // Two buckets (FIX-1393): `tools` is the app-catalog grant, which a
-    // consuming block's `tools:` fences. `controlTools` are the framework
-    // controls a block only holds because its own config asked for them — the
-    // loader — which the fence never touches.
+    // `tools` is the app-catalog grant a block's `tools:` fences; `controlTools` are framework
+    // controls (the loader) the fence never touches.
     const tools: GeneratorTool[] = [];
     const controlTools: GeneratorTool[] = [];
     const contextEntries: PresetDef["context"] = [];
@@ -362,11 +294,9 @@ export function createSkillsLibrary(
     const dynamic = resolveCtx.presets.has("dynamicActivation");
     const contributesRuntimeTools = dynamic || Boolean(cfg.activeState && cfg.allowed);
 
-    // Whole-catalog dynamic mode (no `allowed`): the load tool can select any
-    // bundled inline skill, so validate each one's declared tools. An unscoped
-    // explicit activeState alone intentionally contributes no tools: exposing
-    // an unbounded catalog without a model-controlled activation path would
-    // make every catalog tool callable before any skill is selected.
+    // Whole-catalog dynamic mode: validate every bundled skill's declared tools. An unscoped explicit
+    // activeState alone contributes no tools, or every catalog tool would be callable before any
+    // skill is selected.
     if (dynamic && !cfg.allowed) {
       for (const [name, entry] of index) {
         if (entry.disableModelInvocation) continue;
@@ -374,31 +304,17 @@ export function createSkillsLibrary(
       }
     }
 
-    // Whenever a skill body can render — statically preloaded (`active`) or
-    // activated at runtime (load tool / upstream matcher / code) — register the
-    // whole catalog as a safe superset. The skill's own `allowed-tools` does
-    // not scope this registration — it renders as an intent note (FIX-1451),
-    // not a fence; registering the superset keeps a live post-seeding edit to
-    // that list from pointing the model at an unregistered tool.
-    //
-    // `registerCatalogTools: false` opts out of this registration only —
-    // `validateDeclaredTools` above still runs unconditionally, so a caller
-    // on this path gets author-feedback validation with no tool grant, and
-    // owns registration itself (e.g. a worker's own `tools:` fence).
+    // Whenever a skill body can render, register the whole catalog as a safe superset, so a live
+    // edit to `allowed-tools` never names an unregistered tool. `registerCatalogTools: false` skips
+    // only this registration.
     if (registerCatalogTools && (active.length > 0 || contributesRuntimeTools)) {
       tools.push(...fullCatalog());
     }
 
     // `dynamicActivation` preset → install the load tool + catalog listing.
     if (dynamic) {
-      // The loader is a CONTROL, not a catalog grant (FIX-1393): a worker gets it
-      // by setting `skills.activateTool` in its own config, which is the
-      // declaration. It is built here and never exported, so a `tools:` fence
-      // could not name it back in — fencing it would leave the worker advertising
-      // a tool in its prompt that it cannot call. The catalog registered above
-      // stays in `tools`, where the fence can see it.
-      // The loader's own description names where the skill names come from,
-      // so it has to know which of the two places that is (FIX-817).
+      // The loader is a control, not a catalog grant, and never exported, so a `tools:` fence can't
+      // name it back in. Its description says where skill names come from, so it needs to know.
       const catalogInContext = resolveCtx.presets.has("catalogContext");
       controlTools.push(
         createLoadSkillTool({
@@ -409,19 +325,9 @@ export function createSkillsLibrary(
           ...(initialSkills ? { initialSkills } : {}),
         }),
       );
-      // The ambient catalog listing, behind a preset that ships ON (FIX-817).
-      //
-      // Default-on is the whole point rather than a convenience: an app that
-      // upgrades and finds its model no longer knows its skills exist has been
-      // broken by a refactor it did not ask for. Turning it off is what an app
-      // with a long catalog does once it has installed the discovery door, so
-      // the names are fetched when the model goes looking instead of being
-      // paid for on every step of every turn.
-      //
-      // Gated inside `dynamic` because the listing only ever made sense beside
-      // the load tool: it names `loadSkill` and lists what that tool accepts.
-      // A binding with no loader contributes no listing with the preset on or
-      // off, exactly as before.
+      // The ambient catalog listing, behind a preset that ships on so an upgraded app's model still
+      // knows its skills; an app with a long catalog turns it off once discovery is installed. Only
+      // beside the load tool, which it names.
       if (catalogInContext) {
         contextEntries.push(
           buildLoadCatalogContext({
@@ -433,26 +339,15 @@ export function createSkillsLibrary(
       }
     }
 
-    // Block-state default: contribute the generator's own `activeSkills` field
-    // (FIX-914 PR2). The load tool runs as a child and writes it via `ctx.parent`;
-    // the reader runs in the generator's scope and reads `ctx.self`. Because a
-    // config resolver's returned surface now flows through the own-state merge
-    // (`mergeCapabilityOwnStateWithBlock`), the generator no longer needs to
-    // hand-declare `stateSchema: { activeSkills }` — the binding installs it. A
-    // consumer that still declares it keeps working: both reference the shared
-    // `activeSkillsArraySchema`, so the duplicate field dedups instead of colliding.
-    //
-    // An explicit `activeState` (scope/field) is deliberately NOT contributed
-    // here — it lives at a session/user/org scope, declared where it is written:
-    // the upstream matcher (`createApplySkillActivation`) declares its scope
-    // schema on its own block, and a code/generator writer declares the field on
-    // its own `sessionStateSchema`. The reader tolerates an absent field.
+    // Block-state default: contribute the generator's own `activeSkills` field (the load tool writes
+    // it via `ctx.parent`; the reader reads `ctx.self`). A consumer that still declares it dedups via
+    // the shared `activeSkillsArraySchema`. An explicit `activeState` is declared where it is
+    // written, not here.
     if (location.kind === "block" && dynamic) {
       contributions.stateSchema = activeSkillStateSchema;
     }
 
-    // De-dupe by identity so a tool declared by both `active` and `allowed`
-    // is contributed once.
+    // De-dupe so a tool from both `active` and `allowed` is contributed once.
     if (tools.length > 0) contributions.tools = [...new Set(tools)];
     if (controlTools.length > 0) contributions.controlTools = [...new Set(controlTools)];
 
@@ -468,14 +363,9 @@ export function createSkillsLibrary(
     presets: {
       // Flag-only preset; the resolver reads `ctx.presets` to install the tool.
       dynamicActivation: {},
-      // FIX-817.
       /**
-       * The ambient catalog listing in the prompt. Flag-only, and
-       * **on by default** — an app that upgrades sees turn 1 unchanged.
-       *
-       * Turn it off (`library.with({ catalogContext: false })`) once the
-       * discovery door is installed, and the model finds skills by asking
-       * rather than by being told on every step.
+       * The ambient catalog listing in the prompt. Flag-only, **on by default**; turn it off
+       * (`library.with({ catalogContext: false })`) once the discovery door is installed.
        */
       catalogContext: {},
       default: ["catalogContext"],

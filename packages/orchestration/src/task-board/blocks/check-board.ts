@@ -1,4 +1,3 @@
-// FIX-621; FIX-2131.
 /**
  * Termination handler for the Task Board worker loop.
  *
@@ -68,8 +67,8 @@ export function createCheckBoard(options: CheckBoardOptions) {
       const collection = await collectionFactory(ctx);
       const claimed = ctx.sequencer!.state.lastClaimed;
 
-      // One classifier, shared with the worker's idle-wait predicate
-      // (FIX-990). Each terminal verdict is this block's exit `reason`
+      // One classifier, shared with the worker's idle-wait predicate.
+      // Each terminal verdict is this block's exit `reason`
       // verbatim, so the mapping carries no second opinion of its own.
       const verdict = boardQuiescence(collection, quiescence);
       if (verdict !== "continue") return { shouldContinue: false, reason: verdict };

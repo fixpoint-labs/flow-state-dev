@@ -1,4 +1,3 @@
-// FIX-378.
 /**
  * `@flow-state-dev/skills` — runtime implementation of the Skills
  * System. Skills are user-modifiable folders (SKILL.md + supporting files)
@@ -19,9 +18,9 @@
  * the runtime.
  */
 
-// Skills v2 (FIX-911) — shared library + per-generator binding via config.
+// Skills v2 — shared library + per-generator binding via config.
 // The activation-store, binding reader, and load tool are binding internals
-// composed by `createSkillsLibrary`, not public surface (BP-038). Only the
+// composed by `createSkillsLibrary`, not public surface. Only the
 // scope union leaks through `createSkillActivator`'s public options.
 export {
   createSkillsLibrary,
@@ -31,7 +30,7 @@ export {
 
 export type { ExplicitActivationScope } from "./activation-store";
 
-// The skills domain's projection into the discovery door (FIX-817). Registered
+// The skills domain's projection into the discovery door. Registered
 // on a scope's manifest registry beside the other domains' sources.
 export {
   skillsManifestSource,
@@ -65,14 +64,14 @@ export {
   // Part of `createTaskToolsCapability`'s signature, so a caller supplying a
   // roster can name its type.
   type AssigneeRoster,
-  // A roster fixed, or read per call from the running context (FIX-1794 T1).
+  // A roster fixed, or read per call from the running context.
   type AssigneeRosterSource,
   // A task turn's question and a turn's stop for the user, and the rules for
-  // offering them (FIX-2131).
+  // offering them.
   createHoldTaskForUser,
   createSuspendForUserTool,
   type TaskTurnToolOptions,
-  // A task turn's own progress report and the rule for offering it (FIX-2081).
+  // A task turn's own progress report and the rule for offering it.
   createReportProgress,
   type ReportProgressOptions,
 } from "./task-tools-capability";
@@ -91,7 +90,7 @@ export {
   type InitialSkillsSource,
 } from "./initial-skills";
 
-// Skill activation (FIX-421) — up-front skill activation router.
+// Skill activation — up-front skill activation router.
 export {
   createSkillActivator,
   type SkillActivatorOptions,

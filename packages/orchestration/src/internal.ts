@@ -20,7 +20,7 @@ export { taskLedgerResources, hasFrozenLedgerAssignee } from "./tasks/collection
 export { readCommittedTask } from "./tasks/collection/read-committed";
 export { resolveTaskCapDefaults, RETRY_BUDGET_NOT_APPLICABLE } from "./tasks/collection/task-caps";
 export { CASCADE_DUE_MS, DEFAULT_LEASE_DURATION_MS } from "./tasks/collection/internal";
-// `TaskChangeKind` is public on `./tasks` (FIX-2776).
+// `TaskChangeKind` is public on `./tasks`.
 export { type TaskChangeEvent, SERVER_ONLY_TASK_FIELDS } from "./tasks/collection/change-event";
 export type { TaskClaimIdentity } from "./tasks/schema/task";
 export type { TaskWorkerRegistry } from "./tasks/workers/types";
@@ -117,7 +117,7 @@ export { buildLoadCatalogContext } from "./skills/load-tool";
 
 // The frontmatter dialect `SKILL.md` and workforce's `WORKER.md` share.
 export { splitFrontmatter, parseFrontmatterYaml } from "./shared/frontmatter";
-// FIX-2725 D2: the board's own list code, for a view another package serves
+// The board's own list code, for a view another package serves
 // over a board it reads (the coding board).
 export { taskListEntriesOfBoard } from "./skills/task-tools-capability";
 export { listedTaskSchema } from "./skills/task-listing";

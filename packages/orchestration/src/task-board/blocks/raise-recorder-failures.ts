@@ -1,4 +1,3 @@
-// FIX-951; FIX-963.
 /**
  * The drain's tail check: if this run could not record a result it
  * had saved, the run fails — but only once every task has finished.

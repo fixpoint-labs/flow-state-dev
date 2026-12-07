@@ -1,4 +1,3 @@
-// FIX-1005; FIX-443 §10.1.
 /**
  * `fifoClaimOrder` — picks the earliest-`createdAt` claimable task. The
  * task board's default claim order.
