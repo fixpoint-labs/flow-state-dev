@@ -23,12 +23,12 @@ import { z } from "zod";
 import {
   INVENTORY_REGISTER_WORKERS,
   defineWorkerInventoryCollection,
-  inventoryWorkerWriterSession,
   inventoryWriterActions,
   openInventory,
   type InventoryBinding,
   type InventoryWorker
 } from "../src/index";
+import { inventoryWorkerWriterSession } from "../src/inventory/open-inventory";
 
 const USER_ID = "u_boot";
 const ORG_ID = DEFAULT_ORG_ID;

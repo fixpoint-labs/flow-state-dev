@@ -94,7 +94,7 @@ export interface InventoryActionRequest {
 export interface InventoryWorkerWriter {
   /** A flow kind carrying {@link INVENTORY_REGISTER_WORKERS}. */
   flowKind: string;
-  /** The session to run the write in. Defaults to {@link inventoryWorkerWriterSession}: one per writer flow, org and user. */
+  /** The session to run the write in. Defaults to `inventory-binder,<flowKind>,<orgId>,<userId>`, each part URI-encoded: one per writer flow, org and user. */
   sessionId?: string;
 }
 
@@ -106,6 +106,9 @@ export interface InventoryWorkerWriter {
  * the id carries all three. Two apps that share a store each get a session of
  * their own, and one app gets the same session on every boot. Each part is
  * URI-encoded, so the `,` between them is never part of one.
+ *
+ * Not on the package root: a caller who needs to know the id passes its own
+ * `workerWriter.sessionId`.
  *
  * @param writer The writer flow's kind, and the org and user the write is made as.
  * @returns The session id: `inventory-binder,<flowKind>,<orgId>,<userId>`.
