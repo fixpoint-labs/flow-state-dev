@@ -160,12 +160,11 @@ describe("runAction edge behavior", () => {
     expect(result.error?.message).toBe("primary failure");
   });
 
-  it("generates request ids when omitted and emits internal action seam lifecycle stages", async () => {
+  it("generates request ids when omitted", async () => {
     const stores = createInMemoryStores();
-    const lifecycleStages: string[] = [];
 
     const successFlow = defineFlow({
-      kind: "internal-seam-success",
+      kind: "generated-request-id",
       actions: {
         run: handler({
             name: "run",
@@ -184,83 +183,14 @@ describe("runAction edge behavior", () => {
       userId: "user_generated_request",
       sessionId: "sess_generated_request",
       stores,
-      runtimeConfig: {},
-      internalSeams: {
-        onActionLifecycle: (stage) => {
-          lifecycleStages.push(stage);
-        }
-      }
+      runtimeConfig: {}
     });
 
     expect(success.error).toBeUndefined();
-    expect(lifecycleStages).toEqual(["started", "completed", "finished"]);
 
     const requests = await stores.request.list({});
     expect(requests).toHaveLength(1);
     expect(requests[0]?.id.startsWith("req_")).toBe(true);
-
-    lifecycleStages.length = 0;
-
-    const failureFlow = defineFlow({
-      kind: "internal-seam-failure",
-      actions: {
-        run: handler({
-            name: "run",
-            inputSchema: z.object({ value: z.number() }),
-            outputSchema: z.string(),
-            execute: () => {
-              throw new Error("failure");
-            }
-          })
-      }
-    })();
-
-    const failed = await runActionInternal({
-    orgId: DEFAULT_ORG_ID,
-      flow: failureFlow,
-      actionName: "run",
-      input: { value: 1 },
-      userId: "user_generated_request_2",
-      sessionId: "sess_generated_request_2",
-      stores: createInMemoryStores(),
-      runtimeConfig: {},
-      internalSeams: {
-        onActionLifecycle: (stage) => {
-          lifecycleStages.push(stage);
-        }
-      }
-    });
-
-    expect(failed.error?.message).toBe("failure");
-    expect(lifecycleStages).toEqual(["started", "errored", "finished"]);
-  });
-
-  it("uses default internal seams when runActionInternal does not receive one", async () => {
-    const flow = defineFlow({
-      kind: "default-internal-seams",
-      actions: {
-        run: handler({
-            name: "run",
-            inputSchema: z.object({ value: z.number() }),
-            outputSchema: z.string(),
-            execute: () => "ok"
-          })
-      }
-    })();
-
-    const result = await runActionInternal({
-    orgId: DEFAULT_ORG_ID,
-      flow,
-      actionName: "run",
-      input: { value: 1 },
-      userId: "user_default_seams",
-      sessionId: "sess_default_seams",
-      stores: createInMemoryStores(),
-      runtimeConfig: {}
-    });
-
-    expect(result.error).toBeUndefined();
-    expect(result.output).toBe("ok");
   });
 
   it("skips request patch updates when request store returns undefined", async () => {

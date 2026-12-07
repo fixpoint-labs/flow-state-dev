@@ -263,13 +263,10 @@ describe("defineFlow", () => {
     ).toThrow(/user\.client/);
   });
 
-  it("wires flow-level tool defaults and lifecycle hooks into generator execution", async () => {
-    // Tools are compiled with `execute` wrappers that include retry and
-    // lifecycle hooks. The mock model simulates the AI SDK calling execute.
+  it("wires flow-level tool defaults into generator execution", async () => {
+    // Tools are compiled with `execute` wrappers that include retry. The mock
+    // model simulates the AI SDK calling execute.
     let attempts = 0;
-    const onToolStarted = vi.fn();
-    const onToolCompleted = vi.fn();
-    const onToolErrored = vi.fn();
     const flakyTool = handler({
       name: "flaky-tool",
       execute: () => {
@@ -304,10 +301,7 @@ describe("defineFlow", () => {
             maxAttempts: 2,
             baseDelayMs: 0
           }
-        },
-        onToolStarted,
-        onToolCompleted,
-        onToolErrored
+        }
       }
     });
 
@@ -336,21 +330,22 @@ describe("defineFlow", () => {
 
     // flaky tool fails once then succeeds on retry
     expect(attempts).toBe(2);
-    expect(onToolStarted).toHaveBeenCalledTimes(1);
-    expect(onToolCompleted).toHaveBeenCalledTimes(1);
-    expect(onToolErrored).not.toHaveBeenCalled();
   });
 
   it("applies flow-level tools to a webhook handler block (action in webhook form)", async () => {
     // A webhook binding is an action in webhook form, so a generator handler
-    // must receive the flow's `tools` config (here: the onToolStarted observer)
-    // exactly as a caller-action generator does. Without normalizing webhook
-    // blocks through withFlowTools, the observer would never fire.
-    const onToolStarted = vi.fn();
+    // must receive the flow's `tools` config (here: a retry default) exactly
+    // as a caller-action generator does. Without normalizing webhook blocks
+    // through withFlowTools, the flaky tool's first failure would not retry.
+    let attempts = 0;
     const okTool = handler({
       name: "ok-tool",
       inputSchema: z.object({ text: z.string() }),
-      execute: () => ({ ran: true })
+      execute: () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("flaky");
+        return { ran: true };
+      }
     });
     const webhookGenerator = generator({
       name: "webhook-generator",
@@ -364,7 +359,7 @@ describe("defineFlow", () => {
       kind: "wh-tools",
       authentication: { defaultUserId: "system", requireUser: false },
       actions: {},
-      tools: { onToolStarted },
+      tools: { defaults: { retry: { maxAttempts: 2, baseDelayMs: 0 } } },
       webhooks: {
         stripe: {
           on: {
@@ -389,67 +384,7 @@ describe("defineFlow", () => {
 
     const webhookBlock = instance.webhooks!.stripe.on!["invoice.paid"]!.block;
     await runForTest(webhookBlock, {}, ctx);
-    expect(onToolStarted).toHaveBeenCalledTimes(1);
-  });
-
-  it("allows instance tool hooks to override flow hooks", async () => {
-    const baseStarted = vi.fn();
-    const overrideStarted = vi.fn();
-    const okTool = handler({
-      name: "ok-tool",
-      execute: () => ({ ok: true })
-    });
-
-    const runAction = generator({
-      name: "override-hooks-generator",
-      model: "model",
-      prompt: "prompt",
-      outputSchema: z.object({ ok: z.boolean() }),
-      tools: [okTool]
-    });
-
-    const flow = defineFlow({
-      kind: "hook-override",
-      actions: {
-        run: {
-          inputSchema: z.object({ text: z.string() }),
-          block: runAction
-        }
-      },
-      tools: {
-        onToolStarted: baseStarted
-      }
-    });
-
-    const instance = flow({
-      tools: {
-        onToolStarted: overrideStarted
-      }
-    });
-
-    const ctx = createMockContext({
-      resolveModel: () => ({
-        modelId: "model",
-        async generate(options: any) {
-          // Simulate AI SDK: call tool execute, then return final result.
-          if (options.tools?.length > 0) {
-            const tool = options.tools[0];
-            if (tool.execute) {
-              await tool.execute({ text: "hello" });
-            }
-          }
-          return {
-            structuredOutput: { ok: true }
-          };
-        }
-      })
-    });
-    await expect(runForTest(instance.actions.run.block, { text: "hello" }, ctx)).resolves.toEqual({
-      ok: true
-    });
-
-    expect(baseStarted).not.toHaveBeenCalled();
-    expect(overrideStarted).toHaveBeenCalledTimes(1);
+    expect(attempts).toBe(2);
   });
 
   describe("resource merging", () => {
@@ -793,7 +728,7 @@ describe("defineFlow", () => {
 
       const flow = defineFlow({
         kind: "tool-res-with-flow-tools",
-        tools: { onToolStarted: () => {} },
+        tools: { defaults: { timeoutMs: 1000 } },
         actions: {
           run: { inputSchema: z.any(), block: chat }
         }

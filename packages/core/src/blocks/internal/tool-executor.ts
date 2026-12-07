@@ -1,18 +1,17 @@
 /**
  * Per-tool execute-closure factory for the generator block. Owns the
  * decorator stack that wraps every tool invocation: cache lookup, retry,
- * status-guard, lifecycle observers, execution-scope, and the
+ * status-guard, execution-scope, and the
  * `tool_output` envelope. Extracted from `compileToolsWithExecute` so
  * each concern is testable without a live AI SDK model.
  */
 import type {
   BlockCacheableConfig,
   BlockContext,
-  BlockDefinition,
 } from "../../types/block";
 import { asRuntime } from "../../types/block";
 import type { ItemVisibility } from "../../items/types";
-import type { ToolLifecycleEvent, ToolsConfig } from "../../types/flow";
+import type { ToolsConfig } from "../../types/flow";
 import type { GeneratorTool } from "../generator";
 import { toError } from "./utils";
 import { withTimeout } from "../../helpers/with-timeout";
@@ -35,7 +34,6 @@ import {
   extendBlockPath,
   ROOT_BLOCK_PATH,
 } from "./block-instance-id";
-import type { MaybePromise } from "../../schema/common";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 export interface ToolExecutorConfig {
@@ -61,7 +59,7 @@ export interface ToolExecutorConfig {
 
 /**
  * Build an execute closure for a single tool. The closure handles
- * cache, retry, status-guard, observers, execution-scope, and the
+ * cache, retry, status-guard, execution-scope, and the
  * `tool_output` envelope — the full decorator stack that
  * `compileToolsWithExecute` used to own inline.
  */
@@ -82,7 +80,6 @@ export function buildToolExecutor(
         tool,
         args,
         ctx,
-        flowTools,
         generatorBlockName,
         itemVisibility,
         agentName,
@@ -119,7 +116,6 @@ export function buildToolExecutor(
         console.error(`[fsd-tool] start ${tool.name} callId=${options?.toolCallId ?? "-"}`);
       }
       try {
-        await runToolObserver(flowTools?.onToolStarted, { toolName: tool.name, input: args }, scopedCtx);
         // An evaluator tool reports its usage and model identity onto its
         // own trace row. Only inside an execution scope: without one,
         // `scopedCtx` is the generator's own ctx and there is no row.
@@ -134,7 +130,6 @@ export function buildToolExecutor(
           retryPolicy,
           { signal: scopedCtx.signal },
         );
-        await runToolObserver(flowTools?.onToolCompleted, { toolName: tool.name, input: args, output }, scopedCtx);
         if (debugTools) {
           // eslint-disable-next-line no-console
           console.error(`[fsd-tool] done  ${tool.name} callId=${options?.toolCallId ?? "-"} dur=${Date.now() - toolStartedAt}ms`);
@@ -179,13 +174,11 @@ export function buildToolExecutor(
       );
     };
 
-    const callToolWithErrorObserver = async (scopedCtx: BlockContext): Promise<unknown> => {
+    const callToolNormalized = async (scopedCtx: BlockContext): Promise<unknown> => {
       try {
         return await callTool(scopedCtx);
       } catch (error) {
-        const err = toError(error);
-        await runToolObserver(flowTools?.onToolErrored, { toolName: tool.name, input: args, error: err }, scopedCtx);
-        throw err;
+        throw toError(error);
       }
     };
 
@@ -223,7 +216,7 @@ export function buildToolExecutor(
     };
 
     if (options?.toolCallId === undefined) {
-      return await runAndRecord(() => withScope(callToolWithErrorObserver));
+      return await runAndRecord(() => withScope(callToolNormalized));
     }
     const attribution = {
       callId: options.toolCallId,
@@ -245,7 +238,7 @@ export function buildToolExecutor(
         withScope((scopedCtx) => {
           (scopedCtx as { _blockOutputHint?: { kind: "ref"; sourceItemId: string } })
             ._blockOutputHint = { kind: "ref", sourceItemId: toolOutputId };
-          return callToolWithErrorObserver(scopedCtx);
+          return callToolNormalized(scopedCtx);
         }),
       ),
     );
@@ -260,7 +253,6 @@ async function tryServeFromCache(
   tool: GeneratorTool,
   args: unknown,
   ctx: BlockContext,
-  flowTools: ToolsConfig | undefined,
   generatorBlockName: string,
   itemVisibility: ItemVisibility | undefined,
   agentName: string | undefined,
@@ -294,16 +286,6 @@ async function tryServeFromCache(
   const entry = store.get(key);
   if (entry !== undefined && isFresh(entry, cfg, store)) {
     const ageMs = Date.now() - entry.storedAt;
-    await runToolObserver(
-      flowTools?.onToolStarted,
-      { toolName: tool.name, input: args, cached: true },
-      ctx,
-    );
-    await runToolObserver(
-      flowTools?.onToolCompleted,
-      { toolName: tool.name, input: args, output: entry.output, cached: true },
-      ctx,
-    );
 
     if (toolCallId !== undefined) {
       const attribution = {
@@ -361,34 +343,23 @@ function maybeWriteCache(
   });
 }
 
-// ---------------------------------------------------------------------------
-// Observer helpers
-// ---------------------------------------------------------------------------
+// BP-034.
+/** The tool observers a `tools` config used to take. */
+const REMOVED_TOOL_OBSERVERS = ["onToolStarted", "onToolCompleted", "onToolErrored"] as const; // retired-name-refusal: the names it refuses
 
-function isBlockObserver(
-  observer: ToolsConfig["onToolStarted"],
-): observer is BlockDefinition<any, any> {
-  return (
-    typeof observer === "object" &&
-    observer !== null &&
-    "run" in observer &&
-    typeof (observer as { run?: unknown }).run === "function"
-  );
-}
-
-export async function runToolObserver(
-  observer: ToolsConfig["onToolStarted"] | ToolsConfig["onToolCompleted"] | ToolsConfig["onToolErrored"] | undefined,
-  event: ToolLifecycleEvent,
-  ctx: BlockContext,
-): Promise<void> {
-  if (observer === undefined) {
-    return;
+/**
+ * Refuse a removed tool observer by name. A `tools` config written for one
+ * would otherwise build cleanly and its observer would never run. `where` names the config that
+ * carried it, e.g. `Flow "support"`.
+ */
+export function rejectToolObservers(tools: unknown, where: string, field: string): void {
+  if (typeof tools !== "object" || tools === null) return;
+  for (const key of REMOVED_TOOL_OBSERVERS) {
+    if (Object.hasOwn(tools, key)) {
+      throw new Error(
+        `${where} sets "${field}.${key}", which was removed. ` +
+          `Run that work in the tool block itself, or declare a point on the tool block and fill it through that block's own "hooks".`
+      );
+    }
   }
-
-  if (isBlockObserver(observer as ToolsConfig["onToolStarted"])) {
-    await asRuntime(observer as BlockDefinition<any, any>).run(event, ctx);
-    return;
-  }
-
-  await (observer as (input: ToolLifecycleEvent, ctx: BlockContext) => MaybePromise<void>)(event, ctx);
 }

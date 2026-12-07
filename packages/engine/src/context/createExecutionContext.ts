@@ -97,7 +97,6 @@ import type { ModelResolver } from "@flow-state-dev/core";
 import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, summarizeForLog } from "../execution/logging";
 import { runObserver } from "../execution/run-observer";
 import { hookIdentityOf } from "@flow-state-dev/core/internal";
-import { NOOP_INTERNAL_EXECUTION_SEAMS } from "../execution/internal/seams";
 import { createRequestSideChainPool } from "../execution/request-side-chain-pool";
 import { createRequestHost } from "./create-request-host";
 import { readDispatchStamp } from "../execution/dispatch-metadata";
@@ -4356,7 +4355,6 @@ export async function createExecutionContext<
           declaration,
           raisedBy: owner.name,
           placement: { kind: "child", parentPath: path, ...(scopeId !== undefined ? { scopeId } : {}) },
-          internalSeams: NOOP_INTERNAL_EXECUTION_SEAMS,
           logger: options.logger
         });
       },

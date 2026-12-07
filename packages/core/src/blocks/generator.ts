@@ -105,7 +105,7 @@ import {
   type PromptFileConfigMeta,
   type PromptSlot,
 } from "./internal/message-assembly";
-import { buildToolExecutor } from "./internal/tool-executor";
+import { buildToolExecutor, rejectToolObservers } from "./internal/tool-executor";
 import { emitToolOutputAround, ToolModelOutputMapError } from "./internal/emit-tool-output";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
@@ -2768,6 +2768,7 @@ export function generator<
     TFlowConfigSchema, TFlowConfig, TCtx
   >
 ): BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput> {
+  rejectToolObservers(config.flowTools, `Generator "${String(config.name)}"`, "flowTools");
   const { declaredResources, resolvedCapabilities, mergedSurface, dynamicUses, stateSchema: effectiveStateSchema } = resolveCapabilities(config, "generator");
   const blockItemVisibility = config.itemVisibility;
 
