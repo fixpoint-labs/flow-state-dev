@@ -182,12 +182,26 @@ A function override is typed as that preset's `PresetDef`. It cannot take a valu
 
 `.with(bag)` is the one way a block configures a capability. The bag is flat: a key naming a preset turns it on or off or reshapes it, and every other key is a config value.
 
-```ts
-uses: [
-  orders.with({ tools: false }),
-  orderPolicy.with({ refundLimitCents: 2000 }),
-]
+```ts title="src/flows/support/blocks/draft-reply.ts"
+import { generator } from "@flow-state-dev/core";
+import { z } from "zod";
+import { orderPolicy } from "../capabilities/order-policy";
+import { orders } from "../capabilities/orders";
+
+export const draftReply = generator({
+  name: "draftReply",
+  model: "openai/gpt-6-luna",
+  prompt: "Answer the customer's question about their order.",
+  inputSchema: z.string(),
+  user: (input) => input,
+  uses: [
+    orders.with({ tools: false }),
+    orderPolicy.with({ refundLimitCents: 2000 }),
+  ],
+});
 ```
+
+`orderPolicy` is the capability defined under [Config](#config).
 
 | Question | Answer |
 | --- | --- |

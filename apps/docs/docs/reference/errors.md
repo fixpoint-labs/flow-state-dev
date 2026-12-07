@@ -121,7 +121,9 @@ The client sees `code` on the `error` item and on `result.error`. The runtime ra
 | `FlowError`, `OutputValidationError`, `SequencerOutputSchemaError`, `SequencerSchemaMismatchError`, `StrictSchemaError`, `SuspensionError`, `SuspensionRejectedError`, `SuspensionTimeoutError`, `RouteUnavailableError`, `RecordedValueOmittedError` | `@flow-state-dev/core` |
 | `UnresolvedIntentError` | `@flow-state-dev/core/errors/unresolved-intent-error` |
 | `ConcurrentModificationError`, `SessionNotFoundError`, `UntrustedReachError`, `AcrossSessionsCursorError` | `@flow-state-dev/engine` |
-| `OrgRequiredError`, `RequestOwnerMismatchError`, `UserBindingMismatchError`, `StoreSubscriptionError` | `@flow-state-dev/engine/host` |
+| `OrgRequiredError`, `RequestOwnerMismatchError`, `UnattributedOrgError`, `UserBindingMismatchError`, `StoreSubscriptionError` | `@flow-state-dev/engine/host` |
+
+`host.dispatch` and `runAction` throw `UnattributedOrgError` when the caller reuses a request id of their own whose stored record has no organization. Its `reason` is `"migration-required"`, the same condition the HTTP routes answer `409 migration-required`, and the record is kept as stored. Retrying gives the same answer until the record names an organization: see [Who owns a record](./stores.md#who-owns-a-record-and-what-keys-it).
 
 ### Your blocks and their schemas
 
