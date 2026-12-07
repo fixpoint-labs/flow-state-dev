@@ -45,7 +45,7 @@ control the same edit must change nothing, which is what makes its PASS mean som
 | How we verify | |
 |---|---|
 | **Goal check** | The closure issue's goal check (FIX-2602), on one `main` commit after every other child merges. Its clean run is the epic's wrap condition |
-| **Signal** | Leg a: one glossary edit retires a word, and CI reports a planted use under `packages/`, `docs/contributing/` and `.agents/`. Removing the entry clears all three. Leg b: the resource rule reads the whole tree at zero open, locals by added names until FIX-2632 ([ER-6](DECISIONS.md#who-owns-what)), and a task stored with a `kind: "row"` hold is answered |
+| **Signal** | Leg a: one glossary edit retires a word, and CI reports a planted use under `packages/`, `docs/contributing/` and `.agents/`. Removing the entry clears all three. Leg b: the resource rule's two reaches ([ER-6](DECISIONS.md#who-owns-what)) are clean: zero open across the whole tree for exported names, type parameters and phrases, and no local added on the added-names reach. A task stored with a `kind: "row"` hold is answered |
 | **Input** | A word chosen at run time that no check knows today, so no rule can already match it |
 | **Anti-game** | The glossary is the only file the leg-a run edits. Don't assert on a check's own fixture tests: they pass while the CI step reads a different list |
 | **Control that must fail** | The commit before FIX-2601 merges: the glossary edit changes nothing. The commit before FIX-2354: the plants under `docs/contributing/` and `.agents/` pass, while the one under `packages/` is refused |
@@ -71,12 +71,13 @@ The reviewed snapshot. Live state is on [FIX-2600 in Linear](https://linear.app/
 |---|---|---|---|
 | [FIX-2601](https://linear.app/fixpoint-labs/issue/FIX-2601) | One glossary; the three checks, the naming skills and orientation read it | The substance. Without it every other child writes its rule into a file that can drift | Backlog · spec in the spec set |
 | [FIX-2354](https://linear.app/fixpoint-labs/issue/FIX-2354) | The checks read `docs/contributing/` and `.agents/`; the six "dispatcher" leftovers renamed | The glossary's rules don't reach where agents read. Today's PASS reads wider than it is | Backlog · spec in the spec set |
-| [FIX-2479](https://linear.app/fixpoint-labs/issue/FIX-2479) | The packages' names follow the resource convention; the resource rule covers the whole tree | The owner's 2026-11-06 decision, applied. Without it the glossary says one thing and the code another | Backlog · spec in the spec set |
+| [FIX-2479](https://linear.app/fixpoint-labs/issue/FIX-2479) | The packages' names follow the resource convention; the resource rule covers the whole tree, locals by added names until FIX-2632 ([ER-6](DECISIONS.md#who-owns-what)) | The owner's 2026-11-06 decision, applied. Without it the glossary says one thing and the code another | Backlog · spec in the spec set |
 | [FIX-2602](https://linear.app/fixpoint-labs/issue/FIX-2602) · closure · **required** | The QA run on one `main` commit: the goal check, each team's journey, every child's goal check, the seams | The only child that proves the glossary is the one lever | Backlog · blocked by FIX-2601, FIX-2354, FIX-2479 |
 | [FIX-2631](https://linear.app/fixpoint-labs/issue/FIX-2631) · joined 2026-11-09 | New code can't add a `row` name for a resource: type parameters and six phrases whole-tree, locals by a per-file ratchet | FIX-2479 left about 2,170 local `row` names, and new code copied them | Done · #4979, #4981 |
 
 **Follow-up, outside the set:** [FIX-2632](https://linear.app/fixpoint-labs/issue/FIX-2632)
-renames those locals package by package; then ER-6's local reach goes whole-tree.
+renames those locals package by package; then ER-6's local reach goes whole-tree. The epic's
+wrap does not wait on it.
 
 0 done · 4 open at the 2026-11-07 snapshot; FIX-2631 joined after it and is done. Three are substance and one is the closure issue. Whether three is really two:
 FIX-2354 is the one to fold, into FIX-2601, since both edit the sweep's file scope. It stays,

@@ -31,7 +31,7 @@ flowchart LR
   M["main · every child merged · one pinned commit"] --> A["leg a · retire a word in the glossary only"]
   M --> B["leg b · the resource rule and a stored row hold"]
   A -->|"refused in packages, docs/contributing and .agents · cleared when the entry goes"| P["PASS · the epic's goal is met"]
-  B -->|"open 0 on the whole tree · the old hold is answered"| P
+  B -->|"both reaches clean · the old hold is answered"| P
   C["control · the commit before FIX-2601"] -.-> A
   A -.->|"under the control"| F["must FAIL · the glossary edit changes nothing"]
 ```
@@ -42,7 +42,7 @@ change nothing. Leg b proves the code follows the glossary's resource entry.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/vocabulary/glossary-is-the-one-lever/` with two legs · model-free · run by the closure worker on the pinned commit · committed by the closure PR and kept in CI ([D1](DECISIONS.md#d1)) |
-| **Signal** | Leg a: the sweep and the guard each report the planted word, by the new entry, in `packages/core/src/`, `docs/contributing/` and `.agents/skills/`; a second new entry handed to the side-chain check's matcher is reported in a planted `.ts` file; with the entries removed all three PASS. Leg b: the resource entry at whole-tree scope reports OPEN 0, and a task stored with a `kind: "row"` hold is listed and answered. Leg c, on the first `main` commit after the `/release-docs` pass that ships FIX-2479: every vocabulary check reports OPEN 0 with [FIX-2479 D4](../FIX-2479/DECISIONS.md#d4)'s quote exemption gone from the glossary, and a client sees the renamed values ([FIX-2479 D3](../FIX-2479/DECISIONS.md#d3)): a new hold written `"task"`, the refusal `"external-flow-runner"`, and none of the 81 listed messages ([the list](../FIX-2479/app-visible-text.md)) saying *row* or *collection items*, the four owner-collection messages checked by triggering them |
+| **Signal** | Leg a: the sweep and the guard each report the planted word, by the new entry, in `packages/core/src/`, `docs/contributing/` and `.agents/skills/`; a second new entry handed to the side-chain check's matcher is reported in a planted `.ts` file; with the entries removed all three PASS. Leg b: the resource entry's two reaches ([epic ER-6](../../epics/FIX-2600/DECISIONS.md#who-owns-what)) are clean, OPEN 0 on the whole-tree reach and no local added on the added-names reach, and a task stored with a `kind: "row"` hold is listed and answered. Leg c, on the first `main` commit after the `/release-docs` pass that ships FIX-2479: every vocabulary check reports OPEN 0 with [FIX-2479 D4](../FIX-2479/DECISIONS.md#d4)'s quote exemption gone from the glossary, and a client sees the renamed values ([FIX-2479 D3](../FIX-2479/DECISIONS.md#d3)): a new hold written `"task"`, the refusal `"external-flow-runner"`, and none of the 81 listed messages ([the list](../FIX-2479/app-visible-text.md)) saying *row* or *collection items*, the four owner-collection messages checked by triggering them |
 | **Input** | A word generated at run time that no check knows. A different word, or a plant in another file under the same trees, must give the same verdict |
 | **Anti-game** | Leg a's working-copy diff is the glossary file and the plants only. It runs the checks as CI runs them, and reads their output, not their fixture tests. The side-chain check only matches entries that name it, in `.ts` files, since prose is its stated gap |
 | **Control that must fail** | Leg a on the commit before FIX-2601 merged: *each check reports the plant* FAILs. Leg a on the commit before FIX-2354 merged: FAILs on its `docs/contributing/` and `.agents/` plants, while the `packages/core/src/` plant is still refused |
@@ -67,7 +67,7 @@ Read the right column top to bottom: that is the run, in order, on one commit.
    FIX-2354's `--control` plants, FIX-2479's integration leg for a `confirm` hold.
 5. **The gap sweep.** Each of the epic's five coordination seams, from both sides: `rules.mjs`
    is gone and nothing imports it; the guard's `process` area no longer holds contributor trees;
-   the resource entry is whole-tree; `architecture-reference.md` carries both renames; the
+   the resource entry has both of ER-6's reaches; `architecture-reference.md` carries both renames; the
    published term list is read from flagged entries. Then each *not done if* state, checked absent.
 
 A finding is filed as a child of the epic, blocking this issue, and the next run re-grades it
