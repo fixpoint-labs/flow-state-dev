@@ -1018,6 +1018,14 @@ export async function runActionInternal<
 >(
   received: RunActionInternalOptions<TFlow, TActionName>
 ): Promise<ExecutionResult> {
+  // BP-034: refused by name, as `executeBlock` refuses it, so a caller written
+  // for the removed seams fails instead of running with them silently dropped.
+  if (Object.hasOwn(received, "internalSeams")) { // retired-name-refusal: the name it refuses
+    throw new Error(
+      `runAction options set "internalSeams", which was removed. ` + // retired-name-refusal: the name it refuses
+        `Read a run from its block_trace items, or fill a hook point a block declares.`
+    );
+  }
   // A caller may hand a raw registry (FIX-2426): its request and session
   // writes publish on the bus all the same, so a view elsewhere hears them.
   const options = { ...received, stores: withChangeBus(received.stores) };

@@ -193,6 +193,33 @@ describe("runAction edge behavior", () => {
     expect(requests[0]?.id.startsWith("req_")).toBe(true);
   });
 
+  // The seams are removed. A caller still passing them must fail, not run
+  // with its interceptors silently dropped, as executeBlock already refuses.
+  it("refuses the removed seams option by name", async () => {
+    const flow = defineFlow({
+      kind: "seams-refused",
+      actions: {
+        run: handler({ name: "run", inputSchema: z.object({}), outputSchema: z.string(), execute: () => "ok" })
+      }
+    })();
+    const stores = createInMemoryStores();
+    await expect(
+      runActionInternal({
+        orgId: DEFAULT_ORG_ID,
+        flow,
+        actionName: "run",
+        input: {},
+        userId: "user_seams_refused",
+        sessionId: "sess_seams_refused",
+        stores,
+        runtimeConfig: {},
+        internalSeams: {} // retired-name-refusal: refusal test
+      } as Parameters<typeof runActionInternal>[0])
+    ).rejects.toThrow(/runAction options set "internalSeams", which was removed\..*hook point/); // retired-name-refusal: refusal test
+    // Refused before anything ran: no request record was written.
+    expect(await stores.request.list({})).toHaveLength(0);
+  });
+
   it("skips request patch updates when request store returns undefined", async () => {
     const stores = createInMemoryStores();
     const originalGet = stores.request.get.bind(stores.request);
