@@ -90,23 +90,23 @@ It does not fall back to another agent. The context strip over the conversation 
 
 ## Review what a run did
 
-A coding task that committed waits for your review. Its popup reads *Ready for review*, with the run's report and commits. To accept, pick where the work goes:
+A coding task that committed waits for your review. Its popup reads *Ready for review*, with the run's report and commits. The popup offers:
 
 - **Open a PR** pushes the run's branch and opens a pull request into the branch your working folder has checked out.
 - **Merge locally** merges the run's commits into that branch, in your working folder. A conflict stops the merge and leaves your checkout as it was.
 - **Ask for changes** sends your words to the same coding session for one more run.
 
-If a landing fails, the card shows the error with **Retry**. Which choices a review offers is in [Harness runs](../../reference/harness-runs.md#what-the-review-offers).
+If the pull request or the merge fails, the popup shows the error with **Retry**. Which choices a review offers is in [Harness runs](../../reference/harness-runs.md#what-the-review-offers).
 
 While a task waits on an open pull request, its popup says when GitHub was [last checked](../../reference/harness-runs.md#following-a-runs-pull-requests), such as *Checked 3 min ago · every 5 min*.
 
 ## Give the agents a GitHub account
 
-Without one, a run commits and comments as you, and it never hears its own account's comments, yours included.
+Without one, a run commits and comments as you. A run ignores comments from the account it posts as, so it never hears yours.
 
 Set `TEAMMATES_AGENT_GITHUB_TOKEN` (a token of the agents' account with write access to the repository), `TEAMMATES_AGENT_GIT_NAME` and `TEAMMATES_AGENT_GIT_EMAIL`. Every run then commits and pushes as that account, and the app opens each pull request and posts the run's review replies with it. Set all three or none: with only some set, the app stops at start.
 
-Then add your own GitHub login to the trusted reviewers so the run hears you. Put it in `GITHUB_REVIEWERS` before the list is first saved, or ask Chief of Staff to add you and approve it in the Inbox.
+Then add your own GitHub login to the trusted reviewers, the stored list of accounts whose reviews and comments reach a run. `GITHUB_REVIEWERS`, read at start, is that list until it is first saved. After that, ask Chief of Staff to add you and approve it in the Inbox.
 
 ## What it installs
 
@@ -179,7 +179,7 @@ description: Checks a draft for typos and sentences that do not parse.
 You check drafts. Return the corrected text, then a list of what you changed.
 ```
 
-After a restart, `teammates.proofreader` is on the list and Chief of Staff can hand it work. The [WORKER.md reference](../../reference/worker-md.md) covers `flow:` and which worker may hand work to which. **Hire a teammate** in the screen does the same from a name, a line and instructions, with no restart. A new coding agent is one more `WORKER.md`; its `flow:` and `harness:` settings are in the [Workforce reference](../../reference/workforce.md).
+After a restart, `teammates.proofreader` is on the list and Chief of Staff can hand it work. The [WORKER.md reference](../../reference/worker-md.md) covers `flow:` and which worker may hand work to which. **Hire a teammate** in the screen does the same from a name, a line and instructions, with no restart.
 
 **Give a worker a tool.** A worker names its tools in `tools:`, and a written list is everything it can call. To let writer search the web, add `search` to its `tools:` line. The [WORKER.md reference](../../reference/worker-md.md) lists the names this app registers, where a name is looked up, and what happens to one nothing registers.
 

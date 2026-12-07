@@ -281,11 +281,11 @@ A refusal of what the root holds is thrown as an error carrying `problems: strin
 
 ## `fsdev worktrees`
 
-`fsdev worktrees <root>` works on the git worktrees a workspace host made under `<root>`. With no flag it lists them. It finds them in the repositories hosts on that root listed, plus any named with `--repo`.
+`fsdev worktrees <root>` works on the git worktrees a workspace host made under `<root>`. With no flag it lists them. It looks in the repositories that hosts using that root have listed, plus any you name with `--repo`.
 
 | Flag | What it does |
 | --- | --- |
-| `--repo <path...>` | Repositories on this machine to ask as well. |
+| `--repo <path...>` | More repositories on this machine to look in. |
 | `--json` | Prints the listing, the sweep, the preview or its status as JSON. |
 | `--remove <dir>` | Removes the worktree at that directory. |
 | `--delete-branch` | With `--remove`, deletes its branch too. |
@@ -296,14 +296,14 @@ A refusal of what the root holds is thrown as an error carrying `problems: strin
 | `--serve <dir>` | Starts the process `--name` names in the worktree at that directory. |
 | `--stop <dir>` | Stops the process `--name` names there. |
 | `--name <name>` | With `--serve` or `--stop`, a name a host on the root declared in `processes`. |
-| `--preview` | Builds the preview branch in the repository's primary checkout. |
+| `--preview` | Builds the preview branch, `preview/<user>`: one local branch that merges every worktree's branch. It is built in the repository's primary checkout, the folder the repository was first cloned or created in, not one of its worktrees. |
 | `--status` | With `--preview`, reports the last build against the branches as they are, and changes nothing. |
 | `--primary <dir>` | With `--preview`, the primary checkout. Default: the one of the repository the command runs in. |
 | `--user <name>` | With `--preview`, whose preview: the branch `preview/<user>`. Default: the OS account's name. |
 | `--base <ref>` | With `--preview`, the branch the preview is cut from. Default `main`. |
 | `--checks <commands>` | With `--preview`, each branch's checks, `;`-separated, run at its tip. |
 | `--boot <module>` | With `--preview`, a module whose `PREVIEW_BOOTS` export lists the apps to boot on the merged tree. |
-| `--opt-in <branch...>` | With `--preview`, branches that change a lockfile and come in anyway. Stop the app first. |
+| `--opt-in <branch...>` | With `--preview`, merges these branches although they change a lockfile. Stop the app first. |
 
 **Listing.** One line per worktree: `clean`, `dirty` or `gone` (its folder is missing), then the branch (`(detached)` for a detached HEAD), then the folder. Each process a host runs in it follows, indented: its name, `port <n>` or `no port`, and `log <path>`. `No worktrees.` when none. `--json` prints `{ place, dir, cwd, repository, branch, head, dirty, processes }` per worktree.
 
@@ -318,7 +318,7 @@ A refusal of what the root holds is thrown as an error carrying `problems: strin
 - A fast-forward merge leaves no merge commit, so without a merged pull request the worktree is kept.
 - The command cannot see which sessions are attached to a worktree. A session attached to a removed one fails its next turn.
 
-**`--preview`.** Switches the primary checkout to `preview/<user>`, resets that branch to the base as fetched, and merges every branch that has a worktree and has not merged, so the app you run from the primary shows them together. The branch is local and is never pushed. Uncommitted edits in the primary are carried across, and a build stops instead of overwriting one. One build runs at a time: a second caller is told who holds it.
+**`--preview`.** Switches the primary checkout to the preview branch, resets that branch to the base as fetched, and merges every branch that has a worktree and has not merged, so the app you run from the primary shows them together. The branch is local and is never pushed. Uncommitted edits in the primary are carried across, and a build stops instead of overwriting one. One build runs at a time: a second caller is told who holds it.
 
 | Output line | Meaning |
 | --- | --- |
@@ -327,13 +327,25 @@ A refusal of what the root holds is thrown as an error carrying `problems: strin
 | `left out <branch>: <why>` | A branch not merged: it holds commits made on the preview, it changes a lockfile (`--opt-in`), its `--checks` are red or could not run, it conflicts with a branch merged before it, or an app from `--boot` does not boot with it in. |
 | `landed` | Branches already merged into the base. |
 | `listed` | A branch named in git config `preview.branch`, which a build merges as well. |
-| `kept` | An app does not boot on the base itself, so the preview is where it was. |
-| `install owed for <branches>` | Run `pnpm install` in the primary, then restart the app. The command never installs. |
+| `kept` | An app does not boot on the base itself. The preview branch is left unchanged. |
+| `install owed for <branches>` | Run `pnpm install` in the primary checkout, then restart the app. The command never installs. |
 | `not boot-checked` | Apps the `--boot` module names in `PREVIEW_NOT_BOOTED`. |
 
 `--preview --status` prints the last build's time, base and merged branches, then a `stale` line for branches that moved since or are new, and a `changed` line when the preview was moved by hand.
 
-**Exit codes.** A refusal exits 1 with `Refused (<reason>): <message>` and changes nothing; so does a `--remove-merged` with any `failed` line. A missing `<root>`, `--serve` or `--stop` without `--name`, `--remove-merged` with `--remove`, `--delete-branch` or `--force`, and `--dry-run` without `--remove-merged` exit 2. The reasons are on [Harness runs](./harness-runs.md#what-happens-to-the-checkout-after-a-run).
+A preview build that cannot go on is refused, and nothing is changed:
+
+| Refusal | When |
+| --- | --- |
+| `preview-busy` | Another build holds the preview. The message names it. |
+| `checkout-busy` | The primary checkout is in the middle of a merge or rebase. |
+| `checkout-in-use` | A run is working in the primary checkout itself. |
+| `base-unreadable` | The base could not be fetched. |
+| `switch-stopped` | Switching the primary checkout to the preview branch stopped. |
+| `preview-own-commits` | The preview branch holds a commit no build made and no listed branch has. |
+| `reset-stopped` | The rebuild would overwrite an uncommitted edit in the primary checkout. |
+
+**Exit codes.** A refusal exits 1 with `Refused (<reason>): <message>` and changes nothing. A `--remove-merged` with any `failed` line also exits 1. A missing `<root>`, `--serve` or `--stop` without `--name`, `--remove-merged` with `--remove`, `--delete-branch` or `--force`, and `--dry-run` without `--remove-merged` exit 2. A removal's refusal reasons are under [What happens to the checkout after a run](./harness-runs.md#what-happens-to-the-checkout-after-a-run), and `undeclared-process` is under [Host processes](./harness-runs.md#host-processes).
 
 ## `fsdev benchmark`
 

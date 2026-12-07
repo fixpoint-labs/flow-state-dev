@@ -133,7 +133,7 @@ A place only holds files; it doesn't run commands. You can write your own with `
 
 ## Checkouts for coding runs
 
-A **workspace host** makes the checkout a coding run works in: a git worktree on a branch of its own. `localRepoWorkspaceHost` is the short form for one repository on this machine.
+A **workspace host** makes the checkout a coding run works in: a git worktree on a branch of its own. `localRepoWorkspaceHost` builds one for a single repository on this machine. `localWorkspaceHost` is the longer form, for a source that changes per run.
 
 ```ts title="src/lib/workspace-host.ts"
 import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
