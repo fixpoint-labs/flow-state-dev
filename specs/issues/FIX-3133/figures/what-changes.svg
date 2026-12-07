@@ -1,0 +1,111 @@
+<svg viewBox="0 0 940 470" role="img" aria-label="Before and after, one row per point. Request points: today request.onStarted, onCompleted, onErrored and onFinished each take one block; after, request.hooks takes a list at requestStarted, requestCompleted, requestErrored and requestFinished. Action points: today an entry's onCompleted and onErrored take one block; after, the entry's hooks take a list at actionCompleted and actionErrored. Block points: today onCompleted and onErrored take one function; after, hooks take a list of blocks at blockCompleted and blockErrored. Tool observers: deleted. Engine seams: deleted. New: a sequencer declares its own point with .hook and its config fills it; a handler declares with declares and runs it with ctx.hook. Five mechanisms on the left become one on the right."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .old   { fill:var(--surface-2); stroke:var(--rule); stroke-width:1.2; }
+    .new   { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .gone  { fill:var(--surface); stroke:var(--gone); stroke-width:1.2; stroke-dasharray:5 4; }
+    .empty { fill:var(--surface); stroke:var(--rule); stroke-width:1; stroke-dasharray:3 4; }
+    .arrow { stroke:var(--ink-3); stroke-width:1.2; fill:none; }
+    .strike { stroke:var(--gone); stroke-width:1.4; }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; letter-spacing:.1em; font-weight:600; }
+    .t-b   { fill:var(--ink); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11.5px; }
+    .t-s   { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .c-code { fill:var(--code); }
+    .c-gone { fill:var(--gone); }
+    .c-ink3 { fill:var(--ink-3); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="470"/>
+
+  <g id="headers">
+    <text class="t-tag c-ink3" x="16" y="30">POINT</text>
+    <text class="t-tag c-ink3" x="150" y="30">TODAY · FIVE MECHANISMS, ONE OWNER EACH</text>
+    <text class="t-tag c-code" x="560" y="30">AFTER · ONE MECHANISM, A LIST AT EVERY POINT</text>
+  </g>
+
+  <g id="row-request">
+    <text class="t-lbl" x="16" y="66">REQUEST</text>
+    <rect class="old" x="150" y="46" width="360" height="44" rx="5"/>
+    <text class="t-b" x="162" y="65">request.onStarted … onFinished</text>
+    <text class="t-s" x="162" y="81">one block each</text>
+    <path class="arrow" d="M514 68 H552"/>
+    <rect class="new" x="560" y="46" width="364" height="44" rx="5"/>
+    <text class="t-b" x="572" y="65">request.hooks.requestStarted … Finished</text>
+    <text class="t-s" x="572" y="81">a list; requestFinished keeps onFinished's timing</text>
+  </g>
+
+  <g id="row-action">
+    <text class="t-lbl" x="16" y="122">ACTION</text>
+    <rect class="old" x="150" y="102" width="360" height="44" rx="5"/>
+    <text class="t-b" x="162" y="121">entry.onCompleted / onErrored</text>
+    <text class="t-s" x="162" y="137">one block each</text>
+    <path class="arrow" d="M514 124 H552"/>
+    <rect class="new" x="560" y="102" width="364" height="44" rx="5"/>
+    <text class="t-b" x="572" y="121">entry.hooks.actionCompleted / Errored</text>
+    <text class="t-s" x="572" y="137">a list</text>
+  </g>
+
+  <g id="row-block">
+    <text class="t-lbl" x="16" y="178">BLOCK</text>
+    <rect class="old" x="150" y="158" width="360" height="44" rx="5"/>
+    <text class="t-b" x="162" y="177">onCompleted / onErrored</text>
+    <text class="t-s" x="162" y="193">one function; a hook's throw swallowed in silence</text>
+    <path class="arrow" d="M514 180 H552"/>
+    <rect class="new" x="560" y="158" width="364" height="44" rx="5"/>
+    <text class="t-b" x="572" y="177">hooks.blockCompleted / blockErrored</text>
+    <text class="t-s" x="572" y="193">a list of blocks; a rescued failure is logged</text>
+  </g>
+
+  <g id="row-tool">
+    <text class="t-lbl" x="16" y="234">TOOL</text>
+    <rect class="old" x="150" y="214" width="360" height="44" rx="5"/>
+    <text class="t-b" x="162" y="233">tools.onToolStarted … Errored</text>
+    <text class="t-s" x="162" y="249">no user outside core</text>
+    <path class="strike" d="M156 229 H380"/>
+    <rect class="gone" x="560" y="214" width="364" height="44" rx="5"/>
+    <text class="t-tag c-gone" x="572" y="241">DELETED · REFUSED BY NAME</text>
+  </g>
+
+  <g id="row-seams">
+    <text class="t-lbl" x="16" y="290">ENGINE</text>
+    <rect class="old" x="150" y="270" width="360" height="44" rx="5"/>
+    <text class="t-b" x="162" y="289">InternalExecutionSeams</text>
+    <text class="t-s" x="162" y="305">set only by engine tests</text>
+    <path class="strike" d="M156 285 H330"/>
+    <rect class="gone" x="560" y="270" width="364" height="44" rx="5"/>
+    <text class="t-tag c-gone" x="572" y="297">DELETED, WITH ITS DOC</text>
+  </g>
+
+  <g id="divider">
+    <path d="M16 332 H924" stroke="var(--rule)" stroke-width="1"/>
+    <text class="t-lbl" x="16" y="350">NEW · A BLOCK'S OWN POINT</text>
+  </g>
+
+  <g id="row-sequencer">
+    <text class="t-lbl" x="16" y="384">SEQUENCER</text>
+    <rect class="empty" x="150" y="364" width="360" height="44" rx="5"/>
+    <text class="t-s" x="162" y="390">an option per job, threaded by hand</text>
+    <path class="arrow" d="M514 386 H552"/>
+    <rect class="new" x="560" y="364" width="364" height="44" rx="5"/>
+    <text class="t-b" x="572" y="383">.hook(h) · filled by hooks: { h: [...] }</text>
+    <text class="t-s" x="572" y="399">wait or alongside; the declaration decides</text>
+  </g>
+
+  <g id="row-handler">
+    <text class="t-lbl" x="16" y="440">HANDLER</text>
+    <rect class="empty" x="150" y="420" width="360" height="44" rx="5"/>
+    <text class="t-s" x="162" y="446">nothing</text>
+    <path class="arrow" d="M514 442 H552"/>
+    <rect class="new" x="560" y="420" width="364" height="44" rx="5"/>
+    <text class="t-b" x="572" y="439">declares: [h] · await ctx.hook(h, value)</text>
+    <text class="t-s" x="572" y="455">fills run in the handler's scope</text>
+  </g>
+</svg>
