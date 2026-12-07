@@ -311,6 +311,28 @@ describe("a handler raise on a resumed request", () => {
   });
 });
 
+describe("a flow instance not built by defineFlow", () => {
+  it("runs no fills and does not refuse the raise, since nothing was resolved", async () => {
+    const log: string[] = [];
+    const settle = handler({
+      name: "settle",
+      inputSchema: z.any(),
+      declares: [reviewed],
+      hooks: { reviewed: [recording(log, "a")] },
+      execute: async (_input, ctx) => {
+        await ctx.hook(reviewed, { verdict: "hand-built" });
+        return { ok: true };
+      }
+    });
+    const { hookFills: _resolved, ...built } = flowOf("hook-not-defined", settle) as { hookFills?: unknown };
+
+    const result = await run(built as never);
+
+    expect(result.status).toBe("completed");
+    expect(log).toEqual([]);
+  });
+});
+
 describe("a declaring block the build walk never reached", () => {
   it("refuses its raise, naming the block and the hook, instead of running no fills", async () => {
     const settle = handler({

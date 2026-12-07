@@ -4339,7 +4339,9 @@ export async function createExecutionContext<
       // The fills this flow resolved for `owner`'s declaration, through the
       // one list runner, as children of the raising block at `path`.
       _runHook: async (owner, declaration, value, path, scopeId) => {
-        const resolved = flow.hookFills?.get(hookIdentityOf(owner));
+        // A flow not built by `defineFlow` resolved nothing, and runs no fills.
+        if (flow.hookFills === undefined) return;
+        const resolved = flow.hookFills.get(hookIdentityOf(owner));
         if (resolved === undefined) {
           // Fail closed: a block the build walk never reached has no resolved
           // fills, so running none would silently drop the ones it was given.

@@ -1617,7 +1617,7 @@ function normalizeFlowConfig(
     isolateUserState,
     isolateOrgState,
     scopeStateSchemas,
-    ...(hookFills.size > 0 ? { hookFills } : {})
+    hookFills
   };
 }
 
