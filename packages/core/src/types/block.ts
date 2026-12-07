@@ -641,14 +641,17 @@ export interface BlockContext<
 
   /**
    * @internal Run the fills the flow resolved for `owner`'s `declaration`,
-   * through the engine's one list runner, as children at `path`. Absent in a
-   * hand-built context, where no flow resolved any fill.
+   * through the engine's one list runner, as children at `path` of the
+   * raising block's context `raisedIn`, so a fill reads what that block reads
+   * (its sequencer's state among it). Absent in a hand-built context, where no
+   * flow resolved any fill.
    */
   _runHook?(
     owner: BlockDefinition<any, any>,
     declaration: HookDeclaration,
     value: unknown,
-    path: string
+    path: string,
+    raisedIn: object
   ): Promise<void>;
 
   /** @internal Server-side instrumentation hooks. Not part of the public API. */
@@ -917,9 +920,8 @@ export interface BlockContext<
 
   /**
    * @internal Resolved identity of the model currently producing this block's
-   * output. Written by the generator block during execute; read by build-block
-   * to construct the `meta.model` argument for `onCompleted`. Not part of the
-   * public surface — user code reads `meta.model`, never this slot.
+   * output. Written by the generator block during execute; read by the tool
+   * executor. Not part of the public surface.
    */
   _currentModelIdentity?: ModelIdentity;
 }
@@ -1117,6 +1119,12 @@ export interface BlockConfig<
    * Fills for the points this block declares: hook name to the blocks that
    * fill it, in order. A fill for a point this block does not declare is
    * refused as the flow is built.
+   *
+   * Every block also declares two lifecycle points of its own:
+   * `blockCompleted`, with the block's output once it passes its schema (a
+   * fill that throws fails the block), and `blockErrored`, with the error when
+   * the block throws anything but a suspension (a fill that throws is reported
+   * on the request's logger).
    */
   hooks?: HookFillsConfig;
   container?: {
@@ -1136,8 +1144,6 @@ export interface BlockConfig<
 
   execute?: (input: TInput, ctx: BlockContext) => Promise<TOutput> | TOutput;
   validateChunk?: (input: TInput, ctx: BlockContext) => Promise<ChunkValidation> | ChunkValidation;
-  onCompleted?: (output: TOutput, ctx: BlockContext) => Promise<void> | void;
-  onErrored?: (error: Error, ctx: BlockContext) => Promise<void> | void;
 
   retry?: RetryPolicy;
 

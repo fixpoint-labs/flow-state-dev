@@ -110,14 +110,19 @@ Conflict rule: more specific reference wins (e.g. `docs/architecture/streaming.m
 
 ## Lifecycle Hooks
 
-| Hook | When |
-|------|------|
-| `onStarted` | Request begins |
-| `onCompleted` | Terminal success only |
-| `onErrored` | Terminal failure only |
-| `onFinished` | Always |
+Lifecycle points are hooks, each filled with an ordered list of blocks:
 
-→ [Execution and Errors](../architecture/execution-and-errors.md)
+| Point | Filled through | When | A fill's failure |
+|------|------|------|------|
+| `requestStarted` | `request.hooks` | Request begins | Fails the request |
+| `actionErrored` | an entry's `hooks` | Terminal failure only | Reported, next fill runs |
+| `requestFinished` | `request.hooks` | Always | Reported, next fill runs |
+| `blockCompleted` | a block's `hooks` | The block returned | Fails the block |
+| `blockErrored` | a block's `hooks` | The block threw (never a suspension) | Reported, next fill runs |
+
+The old `on*` fields and `middleware` are refused by name.
+
+→ [Hooks](../architecture/hooks.md) · [Execution and Errors](../architecture/execution-and-errors.md)
 
 ## Package Boundaries
 

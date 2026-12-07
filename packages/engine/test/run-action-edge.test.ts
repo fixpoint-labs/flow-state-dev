@@ -65,7 +65,7 @@ describe("runAction edge behavior", () => {
     expect((await stores.request.get("req_invalid_input"))?.status).toBe("failed");
   });
 
-  it("propagates onStarted observer failures", async () => {
+  it("propagates a requestStarted fill's failure", async () => {
     const flow = defineFlow({
       kind: "started-observer-fail",
       actions: {
@@ -77,14 +77,14 @@ describe("runAction edge behavior", () => {
           })
       },
       request: {
-        onStarted: handler({
+        hooks: { requestStarted: [handler({
           name: "request-started-observer",
           inputSchema: z.any(),
           outputSchema: z.any(),
           execute: () => {
             throw new Error("observer start failure");
           }
-        })
+        })] }
       }
     })();
 
@@ -102,7 +102,7 @@ describe("runAction edge behavior", () => {
     ).rejects.toThrow("observer start failure");
   });
 
-  it("suppresses onErrored/onFinished observer failures and still returns failed result", async () => {
+  it("reports actionErrored and requestFinished fill failures and still returns the failed result", async () => {
     const flow = defineFlow({
       kind: "errored-observer-fail",
       actions: {
@@ -115,33 +115,25 @@ describe("runAction edge behavior", () => {
               throw new Error("primary failure");
             }
           }),
-          onErrored: handler({
+          hooks: { actionErrored: [handler({
             name: "action-errored-observer",
             inputSchema: z.any(),
             outputSchema: z.any(),
             execute: () => {
               throw new Error("action observer failed");
             }
-          })
+          })] }
         }
       },
       request: {
-        onErrored: handler({
-          name: "request-errored-observer",
-          inputSchema: z.any(),
-          outputSchema: z.any(),
-          execute: () => {
-            throw new Error("request errored observer failed");
-          }
-        }),
-        onFinished: handler({
+        hooks: { requestFinished: [handler({
           name: "request-finished-observer",
           inputSchema: z.any(),
           outputSchema: z.any(),
           execute: () => {
             throw new Error("request finished observer failed");
           }
-        })
+        })] }
       }
     })();
 
@@ -494,13 +486,7 @@ describe("runAction edge behavior", () => {
           tokenBudget: {
             maxTotalTokens: 5,
             onExceeded: "stop"
-          },
-          onCompleted: handler({
-            name: "should-not-run",
-            execute: () => {
-              throw new Error("onCompleted should not execute for stop");
-            }
-          })
+          }
         }
       }
     })();

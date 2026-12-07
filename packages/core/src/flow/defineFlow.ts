@@ -52,6 +52,16 @@ import { validateWebhookConfig, type WebhookConfig, type WebhookEventBinding } f
 import { hasZodObjectCatchall, introspectStateKeys, isZodObject } from "../helpers/zod-introspect";
 import { walkBlockGraph } from "../helpers/block-graph";
 import { resolveHookFills } from "../hooks/resolve";
+import {
+  ENTRY_POINTS,
+  REQUEST_POINTS,
+  assertLifecycleHooks,
+  refuseMiddleware,
+  refuseRetiredEntryFields,
+  refuseRetiredRequestFields,
+  type EntryHooksConfig,
+  type RequestHooksConfig
+} from "../hooks/lifecycle";
 import { warnOnceDev } from "../helpers/deprecation";
 import { mergeFlowScopeStateSchemas } from "./scope-state-schemas";
 import {
@@ -688,23 +698,56 @@ function withFlowToolsSchedules(
  */
 /**
  * Every block one `ActionCore` statically declares: the root, plus the
- * lifecycle observers `runAction` executes alongside it.
+ * `actionErrored` fills `runAction` executes alongside it.
  *
- * The observers are collected for the same reason the root is. They run as real
+ * The fills are collected for the same reason the root is. They run as real
  * blocks in the request, so whatever they declare — resources, detached
  * worker bindings — is as load-bearing as the root's. A board mounted
- * under `onCompleted` is a board this flow has to be able to route to, and a
+ * under `actionErrored` is a board this flow has to be able to route to, and a
  * resource it needs is one the registry has to install.
  */
 function actionCoreBlocks(core: {
   block: BlockDefinition;
-  onCompleted?: BlockDefinition<any, any>;
-  onErrored?: BlockDefinition<any, any>;
+  hooks?: EntryHooksConfig;
 }): BlockDefinition[] {
-  const blocks: BlockDefinition[] = [core.block];
-  if (core.onCompleted !== undefined) blocks.push(core.onCompleted);
-  if (core.onErrored !== undefined) blocks.push(core.onErrored);
-  return blocks;
+  return [core.block, ...(core.hooks?.actionErrored ?? [])];
+}
+
+/**
+ * Check every lifecycle `hooks` map the flow sets, and refuse each retired
+ * lifecycle field by name: `request.on*` and an entry's `onCompleted` /
+ * `onErrored` are hooks now, each a list of blocks.
+ */
+function validateLifecycleHooks(
+  kind: string,
+  request: unknown,
+  entries: ReadonlyArray<readonly [string, unknown]>
+): void {
+  refuseRetiredRequestFields(`Flow "${kind}": request`, request);
+  assertLifecycleHooks(`Flow "${kind}": request`, (request as { hooks?: unknown } | undefined)?.hooks, REQUEST_POINTS);
+  for (const [where, entry] of entries) {
+    refuseRetiredEntryFields(`Flow "${kind}": ${where}`, entry);
+    assertLifecycleHooks(`Flow "${kind}": ${where}`, (entry as { hooks?: unknown } | undefined)?.hooks, ENTRY_POINTS);
+  }
+}
+
+/** Every entry that carries an `ActionCore`, named as an error names it. */
+function lifecycleEntries(
+  actions: AnyActions,
+  internal: Record<string, InternalEntry> | undefined,
+  tasks: Record<string, TaskEntry> | undefined,
+  webhooks: WebhookConfig | undefined,
+  schedules: SchedulesConfig | undefined
+): Array<readonly [string, unknown]> {
+  const entries: Array<readonly [string, unknown]> = [];
+  for (const [name, entry] of Object.entries(actions)) entries.push([`action "${name}"`, entry]);
+  for (const [name, entry] of Object.entries(internal ?? {})) entries.push([`internal entry "${name}"`, entry]);
+  for (const [name, entry] of Object.entries(tasks ?? {})) entries.push([`task entry "${name}"`, entry]);
+  for (const [source, sub] of Object.entries(webhooks ?? {})) {
+    for (const [event, binding] of Object.entries(sub.on ?? {})) entries.push([`webhook "${source}" event "${event}"`, binding]);
+  }
+  for (const [id, schedule] of Object.entries(schedules?.static ?? {})) entries.push([`schedule "${id}"`, schedule]);
+  return entries;
 }
 
 /**
@@ -726,7 +769,7 @@ function actionBlocks(
   tasks: Record<string, TaskEntry> | undefined,
   webhooks: WebhookConfig | undefined,
   schedules: SchedulesConfig | undefined,
-  request?: { onStarted?: BlockDefinition<any, any>; onCompleted?: BlockDefinition<any, any>; onErrored?: BlockDefinition<any, any>; onFinished?: BlockDefinition<any, any> }
+  request?: { hooks?: RequestHooksConfig }
 ): BlockDefinition[] {
   const blocks: BlockDefinition[] = [];
   for (const action of Object.values(actions)) blocks.push(...actionCoreBlocks(action));
@@ -744,14 +787,7 @@ function actionBlocks(
   if (schedules?.static !== undefined) {
     for (const schedule of Object.values(schedules.static)) blocks.push(...actionCoreBlocks(schedule));
   }
-  for (const hook of [
-    request?.onStarted,
-    request?.onCompleted,
-    request?.onErrored,
-    request?.onFinished
-  ]) {
-    if (hook !== undefined) blocks.push(hook);
-  }
+  blocks.push(...(request?.hooks?.requestStarted ?? []), ...(request?.hooks?.requestFinished ?? []));
   return blocks;
 }
 
@@ -1423,6 +1459,8 @@ function normalizeFlowConfig(
 ): NormalizedFlowConfig {
   rejectTopLevelRequireUser(definition, definition.kind);
   rejectTopLevelRequireUser(options, definition.kind);
+  refuseMiddleware(`Flow "${definition.kind}"`, definition);
+  refuseMiddleware(`Flow "${definition.kind}" (a copy)`, options);
   rejectDefinitionOnlyOptions(options, definition.kind);
   rejectInstanceCardinality(options, definition.kind);
   rejectInstanceConfigSchema(options, definition.kind);
@@ -1497,6 +1535,11 @@ function normalizeFlowConfig(
   // authored with rather than the blocks it will execute — missing an override's
   // declarations, and keeping a replaced block's.
   const requestMerged = mergeConfig(definition.request, options?.request);
+  validateLifecycleHooks(
+    kind,
+    requestMerged,
+    lifecycleEntries(actions, declaredInternal, declaredTaskEntries, definition.webhooks, definition.schedules)
+  );
 
   // The address check runs over the reachable closure of every entry as
   // authored: every dispatcher the flow can reach — through composition, a

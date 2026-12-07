@@ -19,8 +19,8 @@
  *      heard. Variants: the step is a `.forEachSideChain` one; both attempts
  *      checkpoint, and attempt 1's checkpoint carries over until attempt 2's
  *   b  it always throws, one attempt: failed, the step named, one notice
- *   c  a step the flow's `onFinished` starts throws, one attempt: as b.
- *      Variant: a step `onCompleted` starts
+ *   c  a step the flow's first `requestFinished` fill starts throws, one attempt: as b.
+ *      Variant: a step its second `requestFinished` fill starts
  *   d  the same flow as a plain request: the request completes, no task row
  *   e  a cancel while background work runs, one step stopping on it and one
  *      throwing anyway: cancelled, not failed, not re-pended
@@ -272,8 +272,8 @@ function buildHost(filename: string) {
      * this request's plan; "first" marks act on attempt 1 only.
      *   [bg:first] [bg:always]   the after-answer step throws
      *   [each:first]             a `.forEachSideChain` step throws
-     *   [finish:always]          the step `onFinished` starts throws
-     *   [completed:always]       the step `onCompleted` starts throws
+     *   [finish:always]          the step the first requestFinished fill starts throws
+     *   [completed:always]       the step the second requestFinished fill starts throws
      *   [checkpoint]             report a checkpoint first
      *   [hold:MS]                take MS
      *   [stop:R] [stop-first:R]  stop and wait (ctx.suspend); on a [drop] resume, drop the caller
@@ -441,10 +441,11 @@ function buildHost(filename: string) {
       internal: { actions: doerBoard.entries(doerWork, () => "judgment") },
       task: {
         actions: {
-          work: { ...workerTaskEntry({ name: "bg-doer-task", turn: doerWork }), durable: true, onCompleted: throwingHook("bg-on-completed", "completed") }
+          work: { ...workerTaskEntry({ name: "bg-doer-task", turn: doerWork }), durable: true }
         }
       },
-      request: { onFinished: throwingHook("bg-on-finished", "finish") }
+      // Two fills on one point: a step the first starts, and a step the second starts.
+      request: { hooks: { requestFinished: [throwingHook("bg-on-finished", "finish"), throwingHook("bg-on-completed", "completed")] } }
     } as never);
     // The memo worker's capture: fails its first run in each task session, as a capture that times out once does.
     const memoryCapture = handler({
@@ -640,14 +641,14 @@ async function legB(run: Run): Promise<void> {
   run.notes.push(`b: failed after 1 attempt: ${errorOf(await run.h.byId(taskId)).slice(0, 80)}`);
 }
 
-/** c. A step the flow's onFinished starts, and one onCompleted starts, throws; one attempt each. */
+/** c. A step each of the flow's two requestFinished fills starts throws; one attempt each. */
 async function legC(run: Run): Promise<void> {
   const finish = await file(run, word("[finish:always] your end hook fails"), { maxAttempts: 1 });
   const completed = await file(run, word("[completed:always] your success hook fails"), { maxAttempts: 1 });
   await settle(run);
   await gradeFailed(run, "c", finish, "bg-on-finished");
   await gradeFailed(run, "c", completed, "bg-on-completed");
-  run.notes.push(`c: onFinished's and onCompleted's steps each failed their task after 1 attempt`);
+  run.notes.push(`c: the steps both requestFinished fills start each failed their task after 1 attempt`);
 }
 
 /** d. The same flow as a plain request: it completes, and no task row exists. */

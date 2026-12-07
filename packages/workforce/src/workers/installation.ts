@@ -332,7 +332,7 @@ export interface WorkerInstallation extends WorkerGrants {
    * The worker this turn runs as, loaded now: the session's worker read from
    * the user's roster or the standard workers, with its configuration
    * resolved. Call it on every turn of a worker flow: in the flow's
-   * `request.onStarted`, which runs again when a request resumes, or in the
+   * `request.hooks.requestStarted`, which runs again when a request resumes, or in the
    * block that reads the worker. Not in an earlier step of the turn: a
    * resumed request reuses a finished step's recorded output without running
    * it, so the worker it loaded is gone on the resumed run.

@@ -60,3 +60,88 @@ describe("a fill is a child", () => {
     expect(Object.keys(flow.resources ?? {})).toContain("notes");
   });
 });
+
+/**
+ * The lifecycle points are hooks: request, entry and block config fill them
+ * with lists. Every old field is refused by name and names its replacement,
+ * so a flow written against it fails where it is built, not by running with
+ * its cleanup silently dropped (BP-034: no alias).
+ */
+describe("the old lifecycle fields, refused by name", () => {
+  const run = { inputSchema: z.any(), block: noop };
+  const build = (extra: Record<string, unknown>) => () => defineFlow({ kind: "old-fields", actions: { run }, ...extra } as never)();
+
+  it.each([
+    ["onStarted", /request\.onStarted was removed\. Use request\.hooks\.requestStarted/],
+    ["onFinished", /request\.onFinished was removed\. Use request\.hooks\.requestFinished/],
+    ["onCompleted", /request\.onCompleted was removed\. Use request\.hooks\.requestFinished/],
+    ["onErrored", /request\.onErrored was removed\. Use request\.hooks\.requestFinished .*hooks\.actionErrored/]
+  ])("refuses request.%s", (field, message) => {
+    expect(build({ request: { [field]: noop } })).toThrow(message);
+  });
+
+  it("refuses the old request.onFinished set on a flow copy too", () => { // retired-name-refusal
+    const flow = defineFlow({ kind: "old-copy", actions: { run } } as never);
+    expect(() => flow({ request: { onFinished: noop } } as never)).toThrow(/request\.onFinished was removed/); // retired-name-refusal
+  });
+
+  it.each([
+    ["onCompleted", /action "run"\.onCompleted was removed\. Use request\.hooks\.requestFinished/],
+    ["onErrored", /action "run"\.onErrored was removed\. Use the entry's hooks\.actionErrored/]
+  ])("refuses an entry's %s", (field, message) => {
+    expect(() => defineFlow({ kind: "old-entry", actions: { run: { ...run, [field]: noop } } } as never)()).toThrow(message);
+  });
+
+  it("refuses a sequencer's onErrored, which its field list would otherwise drop in silence", () => {
+    expect(() => sequencer({ name: "old-seq", onErrored: () => {} } as never)).toThrow(/Block "old-seq": onErrored was removed/);
+  });
+
+  it("refuses a point request.hooks does not take, naming the ones it does", () => {
+    expect(build({ request: { hooks: { requestCompleted: [noop] } } })).toThrow(
+      /request\.hooks\.requestCompleted is not a point request raises\. It takes "requestStarted", "requestFinished"/
+    );
+    expect(() => defineFlow({ kind: "bad-entry-point", actions: { run: { ...run, hooks: { requestFinished: [noop] } } } } as never)()).toThrow(
+      /action "run"\.hooks\.requestFinished is not a point action "run" raises\. It takes "actionErrored"/
+    );
+  });
+
+  it("refuses a defineHook of a flow's own under a lifecycle point's name", () => {
+    const mine = defineHook({ name: "requestFinished", inputSchema: z.any() });
+    const block = sequencer({ name: "own" }).step(noop).hook(mine);
+    expect(() => defineFlow({ kind: "own-name", actions: { run: { inputSchema: z.any(), block } } } as never)()).toThrow(
+      /two hooks are named "requestFinished"/
+    );
+  });
+
+  it("lets every block fill blockCompleted and blockErrored without declaring them, and walks those fills", () => {
+    const fill = handler({ name: "lifecycle-fill", inputSchema: z.any(), execute: () => ({}) });
+    const block = handler({ name: "filled", inputSchema: z.any(), hooks: { blockCompleted: [fill], blockErrored: [fill] }, execute: () => ({}) });
+    expect(() => defineFlow({ kind: "block-points", actions: { run: { inputSchema: z.any(), block } } } as never)()).not.toThrow();
+    expect(walkBlockGraph([block])).toContain(fill);
+  });
+});
+
+/**
+ * There is no middleware. A `middleware` key was accepted and ignored by a
+ * flow, a flow copy and a block, so work someone meant to attach never ran.
+ * It is refused by name, pointing at hooks.
+ */
+describe("middleware, refused by name", () => {
+  it("on a flow definition", () => {
+    expect(() => defineFlow({ kind: "mw-flow", middleware: [noop], actions: { run: { inputSchema: z.any(), block: noop } } } as never)()).toThrow(
+      /Flow "mw-flow" sets "middleware", which is not an option.*hook/
+    );
+  });
+
+  it("on a flow copy", () => {
+    const flow = defineFlow({ kind: "mw-copy", actions: { run: { inputSchema: z.any(), block: noop } } } as never);
+    expect(() => flow({ middleware: [noop] } as never)).toThrow(/Flow "mw-copy" \(a copy\) sets "middleware"/);
+  });
+
+  it("on a block of any kind", () => {
+    expect(() => handler({ name: "mw-handler", middleware: [noop], inputSchema: z.any(), execute: () => ({}) } as never)).toThrow(
+      /Block "mw-handler" sets "middleware"/
+    );
+    expect(() => sequencer({ name: "mw-seq", middleware: [noop] } as never)).toThrow(/Block "mw-seq" sets "middleware"/);
+  });
+});

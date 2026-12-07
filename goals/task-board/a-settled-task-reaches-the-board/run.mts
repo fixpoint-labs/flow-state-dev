@@ -237,7 +237,7 @@ function buildHost(name: string, stores: StoreAdapter): FlowState {
         configSchema: workerConfigSchema(),
         session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
         resources: { ...installation.resources, ...board.resources },
-        request: { onStarted: resolveWorker(kind) },
+        request: { hooks: { requestStarted: [resolveWorker(kind)] } },
         actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
         views: { ...board.views },
         internal: { actions: board.entries(turn as never) },

@@ -427,10 +427,10 @@ describe("a failed turn's reason has no terminal colour codes", () => {
               throw new Error("boom");
             }
           }),
-          onErrored: record("action.onErrored")
+          hooks: { actionErrored: [record("actionErrored")] }
         }
       },
-      request: { onErrored: record("request.onErrored"), onFinished: record("request.onFinished") }
+      request: { hooks: { requestFinished: [record("requestFinished")] } }
     })();
     const captured: Array<{ details: unknown; symbols: symbol[] }> = [];
 
@@ -451,7 +451,7 @@ describe("a failed turn's reason has no terminal colour codes", () => {
 
     // The hooks get the error exactly as on main: no details, nothing hidden on it.
     expect(seen.map((entry) => entry.hook)).toEqual(
-      expect.arrayContaining(["action.onErrored", "request.onErrored", "request.onFinished"])
+      expect.arrayContaining(["actionErrored", "requestFinished"])
     );
     expect(captured.length).toBeGreaterThan(0);
     for (const entry of [...seen, ...captured]) {

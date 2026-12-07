@@ -12,7 +12,7 @@ import { defineFlow, defineHook, handler, sequencer } from "@flow-state-dev/core
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
-import { runAction } from "../src";
+import { createFlowState, runAction } from "../src";
 import { createInMemoryStores } from "../src/host";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -201,5 +201,164 @@ describe("resolving fills as the flow is built", () => {
     const twin = defineHook({ name: "reviewed", inputSchema: z.any() });
     const block = sequencer({ name: "both" }).step(judge).hook(reviewed).hook(twin);
     expect(() => flowOf("two-hooks-one-name", block)).toThrow(/two hooks are named "reviewed"/);
+  });
+});
+
+/** A fill that writes `label` and what it reads from its input, from inside its own run. */
+function seeing(log: string[], label: string, read: (input: any) => string = () => "") {
+  return handler({
+    name: `seen-${label}`,
+    inputSchema: z.any(),
+    execute: (input) => {
+      const value = read(input);
+      log.push(value === "" ? label : `${label}:${value}`);
+      return null;
+    }
+  });
+}
+
+/** A fill that throws `label failed`. */
+function throwing(log: string[], label: string) {
+  return handler({
+    name: `throws-${label}`,
+    inputSchema: z.any(),
+    execute: () => {
+      log.push(`${label}:threw`);
+      throw new Error(`${label} failed`);
+    }
+  });
+}
+
+const answer = handler({ name: "answer", inputSchema: z.any(), execute: () => ({ ok: true }) });
+const boom = handler({ name: "boom", inputSchema: z.any(), execute: () => { throw new Error("the action failed"); } });
+
+/**
+ * The lifecycle points take lists, through the one runner. Each check reads
+ * what the fills wrote while they ran, never the resolved list: a runner that
+ * ran only the first fill would pass a check on the list.
+ */
+describe("the lifecycle points take a list", () => {
+  it("requestStarted runs every fill in order before the action, and one that throws fails the request", async () => {
+    const log: string[] = [];
+    const started = defineFlow({
+      kind: "started-list",
+      request: { hooks: { requestStarted: [seeing(log, "a", (i) => i.actionName), seeing(log, "b", (i) => i.actionName)] } },
+      actions: { run: { inputSchema: z.any(), block: seeing(log, "action") } }
+    } as never)();
+    expect((await run(started)).status).toBe("completed");
+    expect(log).toEqual(["a:run", "b:run", "action"]);
+
+    log.length = 0;
+    const refuses = defineFlow({
+      kind: "started-throws",
+      request: { hooks: { requestStarted: [throwing(log, "a"), seeing(log, "b")] } },
+      actions: { run: { inputSchema: z.any(), block: seeing(log, "action") } }
+    } as never)();
+    await expect(run(refuses)).rejects.toThrow("a failed");
+    expect(log).toEqual(["a:threw"]);
+  });
+
+  it("requestFinished runs after the record is terminal; a fill that throws is reported once, the next runs, the request stays completed", async () => {
+    const log: string[] = [];
+    const warnings: Array<{ message: string; context: Record<string, unknown> }> = [];
+    const logger = { warn: (message: string, context: Record<string, unknown>) => warnings.push({ message, context }) };
+    const stores = createInMemoryStores();
+    const statusAtFill = handler({
+      name: "status-at-fill",
+      inputSchema: z.any(),
+      execute: async (input: { requestId: string; status: string }) => {
+        log.push(`record:${(await stores.request.get(input.requestId))?.status}`);
+        log.push(`heard:${input.status}`);
+        return null;
+      }
+    });
+    const flow = defineFlow({
+      kind: "finished-list",
+      request: { hooks: { requestFinished: [statusAtFill, throwing(log, "a"), seeing(log, "b")] } },
+      actions: { run: { inputSchema: z.any(), block: answer } }
+    } as never)();
+
+    const result = await runAction({
+      orgId: DEFAULT_ORG_ID, flow, actionName: "run", input: {}, userId: "u1", sessionId: "s1", requestId: "req_finished",
+      stores, runtimeConfig: { logger } as never
+    });
+
+    expect(result.error).toBeUndefined();
+    expect((await stores.request.get("req_finished"))?.status).toBe("completed");
+    expect(log).toEqual(["record:completed", "heard:completed", "a:threw", "b"]);
+    const rescued = warnings.filter((warning) => warning.context.point === "requestFinished");
+    expect(rescued).toHaveLength(1);
+    expect(rescued[0]!.context).toMatchObject({ point: "requestFinished", fill: "throws-a", requestId: "req_finished" });
+  });
+
+  it("actionErrored runs every fill on a failed request; one that throws is reported, and the request's own error stands", async () => {
+    const log: string[] = [];
+    const warnings: Array<{ context: Record<string, unknown> }> = [];
+    const logger = { warn: (_message: string, context: Record<string, unknown>) => warnings.push({ context }), error: () => {} };
+    const flow = defineFlow({
+      kind: "errored-list",
+      actions: {
+        run: { inputSchema: z.any(), block: boom, hooks: { actionErrored: [throwing(log, "a"), seeing(log, "b", (i) => i.error.message)] } }
+      }
+    } as never)();
+
+    const result = await run(flow, logger);
+
+    expect(result.status).toBe("failed");
+    expect(result.error?.message).toBe("the action failed");
+    expect(log).toEqual(["a:threw", "b:the action failed"]);
+    expect(warnings.filter((warning) => warning.context.point === "actionErrored")).toHaveLength(1);
+  });
+
+  it("blockCompleted and blockErrored run every fill, in order, reading the raising block's sequencer state", async () => {
+    const log: string[] = [];
+    const state = z.object({ mark: z.string().default("unset") });
+    const readMark = (label: string) =>
+      handler({
+        name: `mark-${label}`,
+        inputSchema: z.any(),
+        execute: (_input, ctx) => {
+          log.push(`${label}:${(ctx.sequencer?.state as { mark?: string } | undefined)?.mark}`);
+          return null;
+        }
+      });
+    const marks = (fails: boolean) =>
+      handler({
+        name: fails ? "marks-then-throws" : "marks",
+        inputSchema: z.any(),
+        sequencerStateSchema: state,
+        hooks: fails
+          ? { blockErrored: [readMark("e1"), seeing(log, "e2", (error: Error) => error.message)] }
+          : { blockCompleted: [readMark("c1"), seeing(log, "c2", (output: { ok: boolean }) => String(output.ok))] },
+        execute: async (_input, ctx) => {
+          await ctx.sequencer!.patchState({ mark: "set" });
+          if (fails) throw new Error("step threw");
+          return { ok: true };
+        }
+      });
+    const seqOf = (fails: boolean) => sequencer({ name: fails ? "seq-fails" : "seq-ok", stateSchema: state }).step(marks(fails));
+
+    expect((await run(flowOf("block-completed", seqOf(false)))).status).toBe("completed");
+    expect(log).toEqual(["c1:set", "c2:true"]);
+
+    log.length = 0;
+    const failed = await run(flowOf("block-errored", seqOf(true)));
+    expect(failed.status).toBe("failed");
+    expect(failed.error?.message).toBe("step threw");
+    expect(log).toEqual(["e1:set", "e2:step threw"]);
+  });
+
+  it("a blockCompleted fill that throws fails the block, as onCompleted did", async () => {
+    const log: string[] = [];
+    const block = handler({ name: "done", inputSchema: z.any(), hooks: { blockCompleted: [throwing(log, "c")] }, execute: () => ({ ok: true }) });
+    const result = await run(flowOf("block-completed-throws", block));
+    expect(result.status).toBe("failed");
+    expect(result.error?.message).toBe("c failed");
+  });
+});
+
+describe("createFlowState refuses middleware by name", () => {
+  it("names the key and points at hooks", () => {
+    expect(() => createFlowState({ flows: [], middleware: [] } as never)).toThrow(/createFlowState sets "middleware".*hook/);
   });
 });

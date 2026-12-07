@@ -171,8 +171,12 @@ export type ActionCore<
    * contract, escape hatches like `z.unknown()`).
    */
   inputSchema?: TBlock["inputSchema"];
-  onCompleted?: BlockDefinition<any, any>;
-  onErrored?: BlockDefinition<any, any>;
+  /**
+   * Fills for this action's lifecycle points: `actionErrored`, an ordered list
+   * of blocks run when the request fails, with `{ requestId, actionName, error }`.
+   * A fill that throws is reported on the request's logger and the next runs.
+   */
+  hooks?: import("../hooks/lifecycle").EntryHooksConfig;
   /**
    * The request's input as a `user` message item, written when the request
    * starts: the text alone, or the text with `metadata` the item carries for
@@ -400,10 +404,15 @@ export type SessionLabel = (session: SessionLabelInput) => string | undefined;
 
 export type RequestConfig = {
   stateSchema?: ZodTypeAny;
-  onStarted?: BlockDefinition<any, any>;
-  onCompleted?: BlockDefinition<any, any>;
-  onErrored?: BlockDefinition<any, any>;
-  onFinished?: BlockDefinition<any, any>;
+  /**
+   * Fills for the request's lifecycle points, each an ordered list of blocks:
+   * - `requestStarted`, before the action's block, with `{ requestId, actionName }`.
+   *   A fill that throws fails the request.
+   * - `requestFinished`, once the run has ended and its status is recorded,
+   *   with `{ requestId, actionName, status }` plus `output` or `error`. A
+   *   fill that throws is reported on the request's logger and the next runs.
+   */
+  hooks?: import("../hooks/lifecycle").RequestHooksConfig;
   // FIX-1131.
   /**
    * Heartbeat interval in milliseconds for the active request registry.

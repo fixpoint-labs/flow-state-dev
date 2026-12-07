@@ -92,3 +92,27 @@ under it. A hand-built context resolved no fills, so a raise there runs nothing.
 | Point | Declared by | Filled through | Runs | A fill's failure |
 |---|---|---|---|---|
 | any `defineHook` point | a sequencer's `.hook()`, a handler's `declares` | the declaring block's `hooks` config | as declared | as declared |
+| `requestStarted` | the request, before the action's block, with `{ requestId, actionName }` | `request.hooks` | wait | fails the request |
+| `requestFinished` | the request, once its run has ended and the record is terminal, with `{ requestId, actionName, status }` plus `output` or `error` | `request.hooks` | wait | rescued and reported |
+| `actionErrored` | the request, when it fails, with `{ requestId, actionName, error }` | an entry's `hooks` | wait | rescued and reported |
+| `blockCompleted` | every block, once its output passes its schema, with the output | the block's `hooks` | wait | fails the block, and `blockErrored` then runs |
+| `blockErrored` | every block, when it throws anything but a suspension, with the error | the block's `hooks` | wait | rescued and reported |
+
+The lifecycle points live in `core/src/hooks/lifecycle.ts`, each with its
+declaration. Once the action's block has returned, no fill fails the request
+(FIX-3133 D1); only `requestStarted`, which runs before anything else, can. A
+request or action point's fill runs on a top-level path beside the action's
+block (`observer[requestFinished]`, then `observer[requestFinished.1]`); a
+block point's fills run as children of the block, at `<block path>/blockCompleted[0]`.
+Their names are reserved: a flow refuses a `defineHook` of its own under one.
+
+Every block declares `blockCompleted` and `blockErrored` without saying so. A
+block the flow's walk cannot reach (a tool a capability contributes at run
+time, or one a `tools` function returned) was never resolved, so the runtime
+reads its own `hooks` config when it raises a point.
+
+The fields these replace are refused by name, each naming its replacement:
+`request.onStarted`, `onCompleted`, `onErrored`, `onFinished`, an entry's
+`onCompleted` and `onErrored`, a block's `onCompleted` and `onErrored`. So is
+`middleware`, on a flow, a flow copy, a block and `createFlowState`: there is
+none, and a key that was accepted and ignored left work silently unattached.

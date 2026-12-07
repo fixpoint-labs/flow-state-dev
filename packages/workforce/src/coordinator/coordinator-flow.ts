@@ -1717,7 +1717,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     kind: COORDINATOR_FLOW,
     configSchema: coordinatorConfigSchema(turn.settings),
     // The agent turn's binding: the documents a worker may be granted, the
-    // per-turn visibility rule, and the request `onStarted` that loads this
+    // per-turn visibility rule, and the `requestStarted` fill that loads this
     // turn's worker on this flow before anything reads a setting.
     ...turn.bound,
     session: {

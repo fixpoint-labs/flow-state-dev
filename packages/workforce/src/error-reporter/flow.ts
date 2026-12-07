@@ -817,7 +817,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
       [RESPOND_ACTION]: { ...doorTask(turn.inputSchema.strict()), block: door, userMessage: (input: { message: string }) => input.message },
       // Public so its preview is answerable from Inbox (a dispatched run is never reopened from outside).
       // It takes no input, runs only in a report's own session, and only for the operator.
-      [REPORT_ENTRY]: { inputSchema: reportInputSchema, block: report, onErrored: releaseClaim },
+      [REPORT_ENTRY]: { inputSchema: reportInputSchema, block: report, hooks: { actionErrored: [releaseClaim] } },
       [STANDING_RULES_ACTION]: standingRulesAction,
       // Never on a report's session, which the reporter opens for its own work (FIX-2161).
       [SET_WORK_PROJECT_ACTION]: {

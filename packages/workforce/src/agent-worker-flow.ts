@@ -914,7 +914,7 @@ const AGENT_TURN: AgentTurnShare = { kind: AGENT_FLOW, answerName: "agent-answer
 /**
  * The built-in agent's turn, built once per flow that runs it: its settings
  * schema, the `run` sequence (skill matching, the worker's default skills,
- * and the answer), the request `onStarted` that loads the turn's worker, the
+ * and the answer), the `requestStarted` fill that loads the turn's worker, the
  * session and resources a flow on an installation declares, the cross-key
  * checks a mint runs, and the names the answer's messages carry as
  * `agentName` (`answerNames`).
@@ -1331,7 +1331,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
    * The turn's worker, loaded before anything reads a setting: every read
    * below goes through `turnConfig`, which returns this worker's
    * configuration once it is loaded. It runs as the flow's request
-   * `onStarted`, which runs at the start of every run of a request, a resumed
+   * `requestStarted`, which runs at the start of every run of a request, a resumed
    * one included. A step of the turn would not: a resumed request injects a
    * completed step's recorded output rather than running it again, so the
    * worker would be loaded on the first run only, and a tool that waited for
@@ -1400,7 +1400,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
           session: installation.session(board?.sessionStateShape),
           resources: { ...installation.resources, ...installation.documents, ...(board?.resources ?? {}) },
           resourceVisibility: installation.resourceVisibility,
-          request: { onStarted: resolveTurnWorker }
+          request: { hooks: { requestStarted: [resolveTurnWorker] } }
         }
       : {};
 
@@ -1448,7 +1448,7 @@ type AgentTurnBinding = {
   session?: SessionConfig;
   resources?: Record<string, DeclaredResourceEntry>;
   resourceVisibility?: ResourceVisibilityRule;
-  request?: { onStarted: BlockDefinition<any, any> };
+  request?: { hooks: { requestStarted: BlockDefinition<any, any>[] } };
 };
 
 /** The built-in `agent` flow: the agent's turn behind its door, its workstream entries, and its task entry. */

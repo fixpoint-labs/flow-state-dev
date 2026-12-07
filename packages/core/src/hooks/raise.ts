@@ -32,7 +32,7 @@ export async function raiseHook(
       `Block "${owner.name}" raised hook "${declaration.hook.name}" with a value its inputSchema refuses${at}: ${issue?.message ?? "schema validation failed"}`
     );
   }
-  await ctx._runHook?.(owner, declaration, parsed.data, path);
+  await ctx._runHook?.(owner, declaration, parsed.data, path, ctx);
 }
 
 /**

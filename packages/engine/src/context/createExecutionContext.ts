@@ -4337,10 +4337,17 @@ export async function createExecutionContext<
       },
       // The fills this flow resolved for `owner`'s declaration, through the
       // one list runner, as children of the raising block at `path`.
-      _runHook: async (owner, declaration, value, path) => {
-        const fills = flow.hookFills?.get(owner)?.get(declaration);
+      //
+      // A block the flow's walk cannot reach (a tool a capability contributes
+      // at run time, or one a `tools` function returned) was never resolved,
+      // so its own `hooks` config is read instead. That config is the one
+      // source of fills today, so a block the walk did reach reads the same.
+      _runHook: async (owner, declaration, value, path, raisedIn) => {
+        const fills = flow.hookFills?.has(owner)
+          ? flow.hookFills.get(owner)!.get(declaration)
+          : owner.config.hooks?.[declaration.hook.name];
         if (fills === undefined || fills.length === 0) return;
-        await runObserver(fills, value, context as unknown as ExecutionContext, {
+        await runObserver(fills, value, raisedIn as unknown as ExecutionContext, {
           point: declaration.hook.name,
           declaration,
           raisedBy: owner.name,

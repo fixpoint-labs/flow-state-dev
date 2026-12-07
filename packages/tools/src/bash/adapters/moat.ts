@@ -18,7 +18,7 @@
  * Lifecycle: a single long-lived `moat run -d` per scope (started lazily by
  * `resolveMoatSandbox`), one `moat exec` per command. Tear down via
  * `sandbox.stop()` — typically wired through the bash capability's
- * `cleanupBlock` into `defineFlow({ request: { onFinished } })`. A
+ * `cleanupBlock` into `defineFlow({ request: { hooks: { requestFinished: [cleanupBlock] } } })`. A
  * persisting run survives `stop()`; the bash blocks stop it with
  * `stopMoatRun` once it has gone idle. A command that times out or
  * overruns its output cap is stopped inside the container as well.

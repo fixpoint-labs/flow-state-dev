@@ -16,8 +16,7 @@ form builds on:
 type ActionCore<TBlock extends BlockDefinition = BlockDefinition> = {
   block: TBlock;                 // the executable unit
   inputSchema?: TBlock["inputSchema"];
-  onCompleted?: BlockDefinition;
-  onErrored?: BlockDefinition;
+  hooks?: { actionErrored?: BlockDefinition[] };
   userMessage?: (input) => string | { text: string; metadata?: Record<string, unknown> };
   tokenBudget?: { maxTotalTokens: number; warnAt?: number; onExceeded?: ... };
   durable?: boolean;

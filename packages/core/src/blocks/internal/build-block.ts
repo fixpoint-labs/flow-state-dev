@@ -11,7 +11,6 @@ import type {
   DeclaredResources,
   RescueHandlerSpec
 } from "../../types/block";
-import type { GeneratorCompletedMeta } from "../generator";
 import { asRuntime } from "../../types/block";
 import type { DefinedResource } from "../../types/resource";
 import type { DefinedResourceCollection } from "../../types/resource-collection";
@@ -22,8 +21,10 @@ import { getBaseCapability } from "../../capability/merge";
 import { matchesRescueHandler, toError } from "./utils";
 import { emitToolOutputAround } from "./emit-tool-output";
 import { SuspensionError } from "../../errors/suspension-error";
-import { fillBlocksOf, type HookDeclaration } from "../../hooks/define-hook";
+import { fillBlocksOf, type HookDeclaration, type HookFillsConfig } from "../../hooks/define-hook";
 import { boundHook } from "../../hooks/raise";
+import { BLOCK_COMPLETED, BLOCK_ERRORED, refuseRetiredBlockFields } from "../../hooks/lifecycle";
+import { blockPathSegment, extendBlockPath, ROOT_BLOCK_PATH } from "./block-instance-id";
 
 // FIX-435.
 /**
@@ -189,6 +190,30 @@ export function stampInformationalOutputSchema(block: BlockDefinition<any, any>,
   (block as { config: BlockConfig }).config = { ...block.config, outputSchema: schema };
 }
 
+/**
+ * Raise one of a block's own lifecycle points, as `definition`, with its fills
+ * as children at `<block path>/<point>[0]`. A context with no runner (a unit
+ * harness) resolved no fills, so nothing runs.
+ */
+async function raiseBlockPoint(
+  ctx: BlockContext,
+  definition: BlockDefinition<any, any>,
+  declaration: HookDeclaration,
+  value: unknown
+): Promise<void> {
+  if (ctx._runHook === undefined) return;
+  const base = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
+  const path = extendBlockPath(base, blockPathSegment(declaration.hook.name, 0));
+  await ctx._runHook(definition, declaration, value, path, ctx);
+}
+
+/** A `hooks` config without its `blockCompleted` fills. */
+function withoutBlockCompleted(hooks: HookFillsConfig | undefined): HookFillsConfig | undefined {
+  if (hooks?.blockCompleted === undefined) return hooks;
+  const { blockCompleted: _dropped, ...rest } = hooks;
+  return rest;
+}
+
 export function buildBlock<
   TInputSchema extends ZodTypeAny = ZodTypeAny,
   TOutputSchema extends ZodTypeAny = ZodTypeAny,
@@ -210,6 +235,9 @@ export function buildBlock<
   if (internalExecute === undefined) {
     throw new Error(`Cannot build "${config.name}" (${kind}) without an execute function`);
   }
+  // The old lifecycle callbacks, refused by name: a block's lifecycle points
+  // are hooks now, filled from `hooks` with blocks.
+  refuseRetiredBlockFields(config.name, config);
 
   const resolvedInputSchema = (config.inputSchema ?? z.any()) as TInputSchema;
   const resolvedOutputSchema = (config.outputSchema ?? z.any()) as TOutputSchema;
@@ -382,25 +410,18 @@ export function buildBlock<
           runtimeConfig.name
         );
 
-        if (runtimeConfig.onCompleted !== undefined) {
-          const meta: GeneratorCompletedMeta | undefined =
-            ctx._currentModelIdentity !== undefined ? { model: ctx._currentModelIdentity } : undefined;
-          await (runtimeConfig.onCompleted as (
-            output: TOutput,
-            ctx: BlockContext,
-            meta?: GeneratorCompletedMeta
-          ) => Promise<void> | void)(validatedOutput, ctx, meta);
-        }
+        // `blockCompleted`: a fill that throws fails this block, and
+        // `blockErrored` then runs, as for any other throw from it.
+        await raiseBlockPoint(ctx, definition, BLOCK_COMPLETED, validatedOutput);
 
         return validatedOutput;
       } catch (error) {
         const normalizedError = toError(error);
-        if (runtimeConfig.onErrored !== undefined) {
-          try {
-            await runtimeConfig.onErrored(normalizedError, ctx);
-          } catch {
-            // Preserve the original block failure and do not mask it with hook errors.
-          }
+        // `blockErrored`, never for a suspension (as `.rescue()` skips one).
+        // Its declaration reports a fill that throws, so the block's own
+        // error stands.
+        if (!(normalizedError instanceof SuspensionError)) {
+          await raiseBlockPoint(ctx, definition, BLOCK_ERRORED, normalizedError);
         }
 
         // FIX-742: block-level rescue for the scope-less path — a block run
@@ -565,7 +586,8 @@ export function buildBlock<
       // Re-install via `.mapModelOutput(...)` after `.connectOutput(...)` if
       // a model-visible representation is still wanted on the rebuilt block.
       return rebuild({
-        config: { ...runtimeConfig, outputSchema: z.any() as ZodTypeAny, onCompleted: undefined },
+        // `blockCompleted` fills take the authored output, which the mapper replaces.
+        config: { ...runtimeConfig, outputSchema: z.any() as ZodTypeAny, hooks: withoutBlockCompleted(runtimeConfig.hooks) },
         execute: mappedExecute,
         modelOutputMapper: undefined
       }) as BlockDefinition<TInputSchema, ZodTypeAny>;
