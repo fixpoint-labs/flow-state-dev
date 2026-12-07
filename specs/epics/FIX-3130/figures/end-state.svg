@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 492" role="img" aria-label="What's in the box. In the box, the mechanism from FIX-3133: defineHook and one registry, checked when a flow is built; declaring a hook with .hook() in a sequencer and declares plus ctx.hook() in a handler; filling from a block's own config. Points from FIX-3133: request and action started, completed, errored and finished; every block's completed and errored. A capability preset carries fills, from FIX-3134, with the answer points answerStarted and answerCompleted. A kit slot fills, from FIX-3135, with taskSettled, userTurnStarted and the request points. A fence: a fill sees a value and never changes it. Composed in by the app: which fills it adds, which preset it turns off, which kit fill it removes. Replaced in one line: the afterAnswer and beforeAnswer options, the request observers' single block, the routine-seed side table. Not built: stream observers and voice, pipes that change a value, gates such as tool approval, hooks inside the generator loop, the request-end list as a hook, the coordinator as the agent flow."
+<svg viewBox="0 0 940 492" role="img" aria-label="What's in the box. In the box, the mechanism from FIX-3133: defineHook and one registry, checked when a flow is built; declaring a hook with .hook() in a sequencer and declares plus ctx.hook() in a handler; filling from a block's own config. Points from FIX-3133: request started, completed, errored and finished; action completed and errored; every block's completed and errored. A capability preset carries fills, from FIX-3134, with the answer points answerStarted and answerCompleted. A kit slot fills, from FIX-3135, with taskSettled and the request points, which mark a user's turn and seed routines. A fence: a fill sees a value and never changes it. Composed in by the app: which fills it adds, which preset it turns off, which kit fill it removes. Replaced in one line: the afterAnswer and beforeAnswer options, the request observers' single block, the routine-seed side table. Not built: stream observers and voice, pipes that change a value, gates such as tool approval, hooks inside the generator loop, the request-end list as a hook, the coordinator as the agent flow."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -46,7 +46,7 @@
     <rect class="chip" x="330" y="174" width="282" height="34" rx="4"/>
     <text class="t-b" x="342" y="196">kit.slots.hooks, .at(block) to target</text>
     <rect class="chip" x="330" y="214" width="282" height="34" rx="4"/>
-    <text class="t-b" x="342" y="236">taskSettled, userTurnStarted, request points</text>
+    <text class="t-b" x="342" y="236">taskSettled and the request points</text>
   </g>
 
   <g id="the-fence">

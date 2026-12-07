@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D1: how memory, listed once in agent.uses, reaches both the answering generator and agent-run&#x27;s answer points. Chosen: every preset on exactly one block; the generator gets memory with capture off, agent-run gets it with context, tools and history off. Instead of: agent-run gets a copy with generator presets off while the generator keeps capture on. It comes down to the first row: the chosen split runs each fill once whichever way FIX-3133 reads &#x27;refused&#x27;; the other leaves a live fill on a block that does not declare it, refused at build if strict, a second capture if a generator ever declares. A tie: the app lists memory once either way. The price: two .with() copies per capability, read off its presets by an internal helper. Locks in the internal helper as the one writer of both copies. Flips if FIX-3133 makes a non-declaring block&#x27;s fills inert by rule, with a test."
+<svg viewBox="0 0 940 418" role="img" aria-label="D1: how memory, listed once in agent.uses, reaches both the answering generator and agent-run&#x27;s answer points. Chosen: every preset on exactly one block; the generator gets memory with capture off, agent-run gets it with context, tools and history off. Instead of: agent-run gets a copy with generator presets off while the generator keeps capture on. It comes down to the first row: the chosen split leaves no fill on a block that does not declare its point; the other leaves capture live on the generator, which FIX-3133 refuses at build. A tie: the app lists memory once either way. The price: two .with() copies per capability, read off its presets by an internal helper. Locks in the internal helper as the one writer of both copies. Flips if an answering generator must declare the point itself; then capture moves to it."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -56,10 +56,10 @@
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
     <text class="t-b" x="248" y="161">None: each fill runs once</text>
-    <text class="t-s" x="248" y="179">holds under either reading of &#x27;refused&#x27;</text>
+    <text class="t-s" x="248" y="179">no fill on a block that doesn&#x27;t declare it</text>
     <text class="mark minus" x="592" y="162">−</text>
     <text class="t-b" x="612" y="161">Capture stays live on the generator</text>
-    <text class="t-s" x="612" y="179">refused if strict; twice if it ever declares</text>
+    <text class="t-s" x="612" y="179">refused at build: it declares no point</text>
   </g>
   <g id="row-2">
     <text class="t-lbl" x="32" y="224">WHAT THE</text>
@@ -94,7 +94,7 @@
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
-    <text class="t-b" x="494" y="369">Non-declaring fills inert by rule</text>
-    <text class="t-s" x="494" y="387">FIX-3133 pins it; the generator switch goes</text>
+    <text class="t-b" x="494" y="369">A generator must declare the point</text>
+    <text class="t-s" x="494" y="387">then capture moves to it, off agent-run</text>
   </g>
 </svg>

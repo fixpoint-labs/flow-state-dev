@@ -76,15 +76,22 @@ not into a second issue.
   identity: two definitions with one name are refused, and so is a fill on a block that doesn't
   declare its point. Fill blocks are walked like any child, so their resources install.
 - **The convergence point (tenet 5)** is that resolver. Block config, a capability preset
-  (FIX-3134) and a kit slot (FIX-3135) all pass through it, in ER-2's order. A capability that
-  carries fills and is reached only through a dynamic `uses` entry is refused where dynamic
-  `uses` resolves, which covers Workforce's runtime presets (`worker-capabilities.ts:481`).
-  That check lands with FIX-3134, the first PR in which a preset can carry `hooks`.
+  (FIX-3134) and a kit slot (FIX-3135) all pass through it, in ER-2's order. A kit's fills reach
+  a worker flow the kit didn't define through the flow's session config: `installation.session()`
+  carries them, every worker flow already spreads it ([FIX-2145](../FIX-2145/DECISIONS.md#decided-not-asked)),
+  and the resolver in `defineFlow` reads them there as the kit source. Their refusals fire as the
+  flow is built (ER-1), not at start-up. Selecting at runtime a preset whose `hooks` are on
+  (`worker-capabilities.ts:481`) is refused where dynamic `uses` resolves; FIX-3134 builds that
+  refusal, in the first PR where a preset can carry `hooks`. A capability that only defines such
+  a preset is not refused.
+- **`requestStarted`'s value stays `{ requestId, actionName }`** (`runAction.ts:2442-2445`).
+  FIX-3135's user-turn fill keys on `actionName`.
 - **Fills are taps.** Output dropped; input is the point's value, checked by the fill's own
   schema; each fill runs as a block with its own trace.
 - **Background work a fill starts** drains with the request and is handed on as today, so
   FIX-2088's goal (leg c, a step `onFinished` starts) keeps passing with `hooks` syntax.
-- **`blockCompleted` carries the generator's model** (`GeneratorCompletedMeta`) in its value.
+- **`blockCompleted`'s value leaves out `GeneratorCompletedMeta`.** No fill in the set reads the
+  model, so the value is the block's output and nothing generator-specific.
 - **`blockErrored` skips a suspension**, as `.rescue()` does; the harness manager's own
   `instanceof SuspensionError` guard (`manager.ts:3474`) goes.
 - **Old names are refused, not aliased** (ER-6, BP-034): `request.on*`, an entry's `onCompleted`
@@ -92,8 +99,19 @@ not into a second issue.
   `ToolLifecycleEvent` leave core's exports. The glossary's **Hook** entry sweeps the deleted
   identifiers so none comes back, and says what a hook is not: a React hook, a view, a kit's
   `onStarted`, the request-end list's type.
-- **A flow copy fills nothing.** Open PR #6209 (FIX-3099) limits a copy to `id`, `config` and
-  `resources`; whichever lands second rebases. The definition is the one config source.
+- **A flow copy adds no fills of its own and keeps its definition's.** Hire copies every worker
+  flow (`workers/register.ts:115`), so a copy carries the fills its definition resolved, the kit's
+  included. PR #6209 limits a copy to `id`, `config` and `resources`. FIX-3099 is Done in Linear
+  but #6209 is still open, so the seam is not resolved on `main`: whichever lands second rebases.
+  The definition is the one source of fills.
+- **The write-time report stays outside the hook.** FIX-3135 asked for a point to be raisable
+  from any block of a flow that declares it, so orchestration could raise `taskSettled` where an
+  ending is written. Refused: ER-2 lets only a declaring block raise a point, and widening it for
+  one site would make every point raisable from anywhere. That report stays in the
+  `onUndeliverable` Workforce supplies (FIX-3135).
+- **New goals use the goal DSL**, as every goal in the set does. The DSL lands with PR #6149
+  (FIX-3098), still open on 2026-12-07; FIX-3132, in Backlog, migrates the older goals. A goal
+  written before #6149 merges stacks on it.
 - **`mechanisms.yaml` gains a `hook` row** (anchor `defineHook`, doc `docs/architecture/hooks.md`),
   and the middleware refusal's paragraph moves into that doc.
 
@@ -117,5 +135,8 @@ lifecycle and scopes that user code can't reach, and five mechanisms removed for
 
 - **Draft (Dec 7)** — the epic's mechanism child, read on `main` at 9745fb55f: one runner, the
   second walk, today's failure modes kept until the action's block returns, three stacked PRs.
+- **Spec set (Dec 7)** — the EM's rulings over the set: the kit-fill channel through
+  `installation.session()`, the write-time raise refused, `GeneratorCompletedMeta` left out,
+  each child writing its own rows of `hooks.md`, and #6209's state re-checked.
 
 **Open: none.**

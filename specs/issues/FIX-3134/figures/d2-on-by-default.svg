@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D2: what a hand-built flow that lists memory on its generator gets. Chosen: capture and fold are on by default, and a hand placement with no declaring block is refused at build. Instead of: capture opt-in, so hand-built flows build unchanged. It comes down to the first row, a forgotten write half: chosen, a build error naming memory and answerCompleted; instead, silent empty memory as today. Workforce apps list memory once with capture on, as the epic promises, rather than writing capture true every time. The price: hand-built flows list the capability twice, Kitchen Sink&#x27;s chat, core&#x27;s summary example and the history-window goal in the repo. Locks in capture and fold in the default set, and createMemoryCapability staying read-only. Flips if hand-built placements outnumber the agent flow&#x27;s; then the epic&#x27;s named opt-in."
+<svg viewBox="0 0 940 418" role="img" aria-label="D2: what a hand-built flow that lists memory on its generator gets. Chosen: capture is on by default, and a hand placement with no declaring block is refused at build. Instead of: capture opt-in, so hand-built flows build unchanged. It comes down to the first row, a forgotten write half: chosen, a build error naming memory and answerCompleted; instead, silent empty memory as today. Workforce apps list memory once with capture on, as the epic promises, rather than writing capture true every time. The price: hand-built flows list the capability twice, Kitchen Sink&#x27;s chat in the repo. Locks in capture in the default set, and createMemoryCapability staying read-only. Flips if hand-built placements outnumber the agent flow&#x27;s; then the epic&#x27;s named opt-in."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -77,7 +77,7 @@
     <text class="t-lbl" x="32" y="295">FLOW</text>
     <text class="mark minus" x="228" y="285">−</text>
     <text class="t-b" x="248" y="284">Lists memory twice</text>
-    <text class="t-s" x="248" y="302">Kitchen Sink, the summary example, one goal</text>
+    <text class="t-s" x="248" y="302">Kitchen Sink&#x27;s chat, in this repo</text>
     <text class="mark plus" x="592" y="285">+</text>
     <text class="t-b" x="612" y="284">Unchanged</text>
     <text class="t-s" x="612" y="302">one listing on the generator</text>
@@ -87,7 +87,7 @@
   <g id="locks-in">
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
-    <text class="t-b" x="32" y="369">capture and fold in the default set</text>
+    <text class="t-b" x="32" y="369">capture in the default set</text>
     <text class="t-s" x="32" y="387">createMemoryCapability stays read-only</text>
   </g>
 

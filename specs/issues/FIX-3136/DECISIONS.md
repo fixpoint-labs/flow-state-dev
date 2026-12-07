@@ -29,7 +29,8 @@ Solid edges are what the closure does. Dashed edges lost, and the label says why
   `on…`, `before…` and `after…` field declared on the attach surfaces (core's `types/`,
   `capability/`, `kit/`, `hooks/`; Workforce's `agent-worker-flow.ts` and `kit/`; orchestration's
   `tasks/notice/`) on the base: 33. A field not in it fails the count until someone classifies it
-  there by hand, so a child cannot add a single-owner callback quietly.
+  there by hand, so a child cannot add a single-owner callback quietly. It runs in the closure
+  run only, not in CI afterwards.
 - **Each leg has a structural half the base fails and a behavioural half its control fails.** On
   the base, memory is recalled and a failure is reported through the hand wiring, so behaviour
   alone would pass there. The structural halves (no `captureFromItems` under the apps; no board
@@ -46,20 +47,24 @@ Solid edges are what the closure does. Dashed edges lost, and the label says why
   in history. So the leg grades the stamp, and for the ending, the line and `getTask` read in the
   user's own request. The Linear issue's "offered its rule tools" doesn't apply: the EM lists no
   rules capability (`devteam/host.mts:1054-1062`).
-- **The take needs a step the EM doesn't have.** `takeFinishedTasks` runs only through an
-  answer-again step (`agent-worker-flow.ts` `answerAgain`); the EM's `respond` action runs its
-  generator directly (`em.mts:376-381`), with no answer-again. A `userTurnStarted` fill alone
-  marks the turn and stamps links, but takes no ending. If FIX-3135 doesn't also give the EM's
-  user door the take, *ending-taken* fails and the closure files it under the epic. Raised to the
-  epic now, so the spec set settles it before the build.
+- **The take needs a step the EM didn't have; settled in the spec set.** `takeFinishedTasks`
+  runs only through an answer-again step (`agent-worker-flow.ts` `answerAgain`), and the EM's
+  `respond` action ran its generator directly (`em.mts:376-381`). A mark alone stamps links but
+  takes no ending. FIX-3135 gives the EM's door `finishedTasksAnswerAgain()`, and the mark comes
+  from Workforce's `requestStarted` fill, since `respond` is the EM's door. FIX-3135 and the epic
+  adopt this leg's two checks.
 - **Legs b and c run in the devteam.** It is the app with the Error Reporter installed and the
   only one with the EM. Leg a runs in all three apps.
 - **Findings are bugs under the epic**, blocking this issue, never fixed in the closure PR.
 - **One commit.** Every check runs on the same `main` commit after the last child merges. The
   base control is `9745fb55fb`, main when this spec was written; the inventory was read at
   `c66a33f0` and counts the same 14 here.
-- **CI runs the model-free parts.** The count, the refusals, the source checks and the two
-  journeys need no model, and the closure PR commits them where CI can run them.
+- **CI runs the model-free parts.** The count's row probes, the refusals, the source checks and
+  the journey need no model, and the closure PR commits them where CI can run them. The ER-6
+  baseline is not among them.
+- **The goal DSL's closure gap.** FIX-3132 lists closure goals as not yet on the DSL (the ready
+  host answers 401). If `startHost` still lacks that option when this goal is written, the goal
+  adds it there, not a hand-rolled start.
 
 ## Settled
 
@@ -84,5 +89,8 @@ Skipped in this spec-set: `epic-agent` runs `analysis` and `reuse-review` over t
 
 - **Filed (Dec 7)** with the epic. **Drafted (Dec 7)** in the epic's spec set: the epic's legs,
   the count as a source-tree probe with a POC, and leg c's signal re-read against the EM's code.
+- **Spec set (Dec 7)** — the EM's rulings over the set: the flow-author journey dropped, the
+  baseline kept to the closure run, leg b across all five settle sites, the action options
+  narrowed to two, the mark a `requestStarted` fill, and leg c's take settled.
 
 **Open: none.**

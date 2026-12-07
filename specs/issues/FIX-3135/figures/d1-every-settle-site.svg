@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D1: where taskSettled is raised. Chosen: on every site that settles a notice, each keeping today&#x27;s failure mode. Instead of: only orchestration&#x27;s task-settled entry. Decides it: the board imports neither the reporter nor subscriptions; the entry alone leaves two copies. Second row: screen- and routine-filed task failures stay reported. Price: five declarations and an open seam at the write. Locks in one input for all five sites. Flips if FIX-3133 cannot raise at the write."
+<svg viewBox="0 0 940 418" role="img" aria-label="D1: where taskSettled is raised. Chosen: on every site that settles a heard or refused notice, each keeping today&#x27;s failure mode. Instead of: only orchestration&#x27;s task-settled entry. Decides it: the board imports neither the reporter nor subscriptions; two copies become one fill and the third moves out of the board; the entry alone leaves two copies in it. Second row, a tie: an undeliverable ending is reported once either way, by Workforce&#x27;s onUndeliverable. Price: three declarations and one copy kept outside the board. Locks in one input for the three sites. Flips if onUndeliverable must also tear down subscriptions; then the pass declares the point too."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -40,7 +40,7 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Every site that settles a notice</text>
+    <text class="t-h c-code" x="228" y="112">Every heard or refused settle</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">Only the task-settled entry</text>
@@ -53,28 +53,28 @@
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
     <text class="t-b" x="248" y="161">Neither</text>
-    <text class="t-s" x="248" y="179">one fill replaces three copies</text>
+    <text class="t-s" x="248" y="179">two copies become a fill; one moves out</text>
     <text class="mark minus" x="592" y="162">−</text>
     <text class="t-b" x="612" y="161">Two copies stay</text>
     <text class="t-s" x="612" y="179">delivery and the refused turn</text>
   </g>
   <g id="row-2">
-    <text class="t-lbl" x="32" y="224">ROUTINE-FILED</text>
-    <text class="t-lbl" x="32" y="237">FAILURES</text>
-    <text class="mark plus" x="228" y="230">+</text>
+    <text class="t-lbl" x="32" y="224">UNDELIVERABLE</text>
+    <text class="t-lbl" x="32" y="237">ENDINGS</text>
+    <text class="mark tie" x="228" y="230">=</text>
     <text class="t-b" x="248" y="229">Still reported</text>
-    <text class="t-s" x="248" y="247">at the write, as today</text>
-    <text class="mark minus" x="592" y="230">−</text>
-    <text class="t-b" x="612" y="229">Lost</text>
-    <text class="t-s" x="612" y="247">the entry never sees them</text>
+    <text class="t-s" x="248" y="247">by Workforce&#x27;s onUndeliverable</text>
+    <text class="mark tie" x="592" y="230">=</text>
+    <text class="t-b" x="612" y="229">Still reported</text>
+    <text class="t-s" x="612" y="247">the same copy, either way</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
   <g id="row-3">
     <text class="t-lbl" x="32" y="282">WHAT IT</text>
     <text class="t-lbl" x="32" y="295">COSTS</text>
     <text class="mark minus" x="228" y="288">−</text>
-    <text class="t-b" x="248" y="287">Five declarations</text>
-    <text class="t-s" x="248" y="305">and one open seam</text>
+    <text class="t-b" x="248" y="287">Three declarations</text>
+    <text class="t-s" x="248" y="305">and one copy, outside the board</text>
     <text class="mark plus" x="592" y="288">+</text>
     <text class="t-b" x="612" y="287">One declaration</text>
     <text class="t-s" x="612" y="305">in orchestration</text>
@@ -83,13 +83,13 @@
   <g id="locks-in">
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
-    <text class="t-b" x="32" y="369">One input for five sites</text>
+    <text class="t-b" x="32" y="369">One input for three sites</text>
     <text class="t-s" x="32" y="387">each keeps today&#x27;s failure mode</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
-    <text class="t-b" x="494" y="369">FIX-3133 cannot raise at the write</text>
-    <text class="t-s" x="494" y="387">then one copy stays, moved out</text>
+    <text class="t-b" x="494" y="369">onUndeliverable must also tear down</text>
+    <text class="t-s" x="494" y="387">then the pass declares the point too</text>
   </g>
 </svg>

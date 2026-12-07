@@ -8,7 +8,7 @@
 |---|---|---|
 | **gives Workforce workers memory** (Teammates, the devteam) | Lists `mem.capability` in `agent.uses` and `mem.captureFromItems` in `agent.afterAnswer`. Forget the second and memory stays empty, silently | Lists `mem.capability` once. It reads and records. `.with({ capture: false })` turns the write half off |
 | **hand-builds a flow with memory** (Kitchen Sink's chat) | The capability on the generator, `.sideChain(mem.captureFromItems)` on the sequencer | The sequencer declares `answerCompleted` and lists memory there; the generator lists it with `capture: false`. Leaving either out is a build error naming memory and the point ([D2](DECISIONS.md#d2)) |
-| **brings its own history summary to Workforce** | `uses: [earlier.capability]` and `beforeAnswer: earlier.fold` | `uses: [earlier.capability]` |
+| **brings its own history summary to Workforce** | `uses: [earlier.capability]` and `beforeAnswer: earlier.fold` | `uses: [earlier.capability]` and `hooks: { answerStarted: [earlier.fold] }` |
 | **titles a session after each answer** (Claude Code-style lab, agent and coordinator) | `afterAnswer: titler()` | `hooks: { answerCompleted: [titler()] }` |
 | **still passes `afterAnswer` or `beforeAnswer`** | It works | Refused at build, naming `hooks.answerCompleted` or `hooks.answerStarted` |
 
@@ -37,7 +37,7 @@ A second session can only know the code if the capability's own fill recorded it
 
 | How we verify | |
 |---|---|
-| **Goal check** | `goals/memory/capture-rides-the-capability/`, one leg per app, `fsdev run` on each app's real host, `openai/gpt-6-luna` |
+| **Goal check** | `goals/memory/capture-rides-the-capability/`, on the goal DSL, one leg per app, `fsdev run` on each app's real host, `openai/gpt-6-luna` |
 | **Signal** | `a:recalled`: session 2's answer holds session 1's code, per app. `b:once`: the memory observer runs once per answer. `c:listed-once`: a source check finds memory once in each app's `uses` and no `captureFromItems`, `afterAnswer` or `beforeAnswer` outside the refusal and its test. `d:titled`: the lab's agent and coordinator sessions get a title after turn one |
 | **Input** | A code chosen at random per run |
 | **Anti-game** | Read session 2's answer, never the memory store or the fill's output |
@@ -72,15 +72,16 @@ One listing reaches two blocks; each preset lands on exactly one, so each fill r
 ```
 
 The devteam drops `afterAnswer` and passes `capture: false` when its option is off. `system()`'s
-capability gains a default-on `capture` preset, the history summary's a `fold` preset;
-`createMemoryCapability` gains nothing.
+capability gains a default-on `capture` preset; `createMemoryCapability` and the history summary
+gain nothing.
 
-**Docs:** changesets for core (`hooks` in a preset, the answer points, the summary's `fold`
-preset), memory (`capture` preset) and workforce (`hooks`; `afterAnswer` and `beforeAnswer`
+**Docs:** changesets for core (`hooks` in a preset, the answer points, the summary error's new
+text), memory (`capture` preset) and workforce (`hooks`; `afterAnswer` and `beforeAnswer`
 removed). At release, update *Workforce* (memory section), the Workforce, Capabilities, Memory
 and Utility blocks references, and *Memory*. No new page; the hooks story is FIX-3133's.
-Contributor docs in the PR: `docs/architecture/workforce-default-worker-flow.md`, a link from
-`capabilities.md` to the hooks section, and `labs/teammates/README.md`.
+Contributor docs in the PR: the answer points' rows in `docs/architecture/hooks.md`,
+`docs/architecture/workforce-default-worker-flow.md`, a link from `capabilities.md` to the hooks
+doc, and `labs/teammates/README.md`.
 
 ## How a capability's fill reaches its point
 
@@ -110,7 +111,7 @@ The split is the only writer of either copy, so "once per answer" has one place 
 | Capability presets ([epic row 10](../../epics/FIX-3130/SPEC.md#whats-already-here-and-the-debt)) | **Extended**: a preset carries `hooks` beside `tools` and `context` |
 | The sequencer guard on context and tools (`core/src/capability/merge.ts:559-630`) | **Kept**: the split switches those presets off rather than relaxing it ([epic D2](../../epics/FIX-3130/DECISIONS.md#d2)) |
 | [FIX-2088 D1 and its amendment](../FIX-2088/DECISIONS.md#d1-amendment), the after-answer failure split (`agent-worker-flow.ts:246`) | **Kept**, on the declared point |
-| [FIX-1613, decided by the owner](../FIX-1613/DECISIONS.md#decided-by-jake) and [D3](../FIX-1613/DECISIONS.md#d3): a capability and a fold step run before the answer (`core/src/utility/history-summary.ts:1-21`) | **Amended**: the fold step becomes the capability's `fold` preset, still run at the start of the turn; the block stays exported |
+| [FIX-1613, decided by the owner](../FIX-1613/DECISIONS.md#decided-by-jake) and [D3](../FIX-1613/DECISIONS.md#d3): a capability and a fold step run before the answer (`core/src/utility/history-summary.ts:1-21`) | **Kept**: the fold step stays a block the app places. On Workforce it goes on `hooks.answerStarted`, still run at the start of the turn, and the summary's error text says so |
 | [FIX-435](https://linear.app/fixpoint-labs/issue/FIX-435), `createMemoryCapability` read-only beside `system()` | **Kept**: only `system()`'s capability captures |
 
 | Adds | Existing piece considered | How composed |
@@ -118,8 +119,9 @@ The split is the only writer of either copy, so "once per answer" has one place 
 | `answerStarted`, `answerCompleted` in `core/src/hooks/points.ts` | `.tap(beforeAnswer)` and `.sideChain(afterAnswer)` on `agent-run` | **Replaces** them at the same two places ([epic ER-4](../../epics/FIX-3130/DECISIONS.md#who-owns-what)) |
 | The capability source in the fill resolver | Preset merge and `.with()` (`capability/define-capability.ts:142`) | **Extended**: FIX-3133's resolver, ER-2's order |
 | The internal split helper | `.with()` keeps the base identity, so resources install once | **Composed** from two `.with()` calls; never published |
-| `capture` and `fold` presets | `mem.captureFromItems`, `earlier.fold` | **Composed**: each preset is one existing block on one point |
+| A `capture` preset | `mem.captureFromItems` | **Composed**: one existing block on one point |
 | `hooks` on the agent flow's options | Epic D4's factory-option door | **Forwards** to `agent-run`'s block config |
+| The runtime-preset refusal | Dynamic `uses` resolution (`workforce/src/worker-capabilities.ts:481`) | **Extended**: selecting a preset whose `hooks` are on is refused by name there ([epic ER-2](../../epics/FIX-3130/DECISIONS.md#who-owns-what)) |
 
 | The debt | |
 |---|---|
@@ -127,8 +129,8 @@ The split is the only writer of either copy, so "once per answer" has one place 
 | **Adds** | Hand-built flows list a fill-carrying capability twice, by hand. Accepted under epic D2, which names its trigger |
 | **Leaves** | Thought Fabric's perspective system has the same two halves (`perspectiveSystem().capture`), gated by mode in Kitchen Sink; hooks carry no condition. No issue filed: epic-agent decides |
 
-**Net: down.** Two options and six hand-wired second halves go; one preset field, two points and
-an internal helper come.
+**Net: down.** Two options and six hand-wired second halves go; one preset field, two points,
+an internal helper and one refusal come.
 
 ## Sign off
 
