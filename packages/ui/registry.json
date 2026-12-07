@@ -354,6 +354,11 @@
           "target": "components/flow-state/task-plan.tsx"
         },
         {
+          "type": "registry:component",
+          "path": "registry/components/entry-markdown.tsx",
+          "target": "components/flow-state/entry-markdown.tsx"
+        },
+        {
           "type": "registry:lib",
           "path": "registry/components/task-plan-state.ts",
           "target": "components/flow-state/task-plan-state.ts"
@@ -491,11 +496,6 @@
           "type": "registry:component",
           "path": "registry/components/routed-specialists.tsx",
           "target": "components/flow-state/routed-specialists.tsx"
-        },
-        {
-          "type": "registry:component",
-          "path": "registry/components/entry-markdown.tsx",
-          "target": "components/flow-state/entry-markdown.tsx"
         },
         {
           "type": "registry:component",

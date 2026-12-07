@@ -73,29 +73,3 @@ export function pushActiveSkill(
   );
   return [...filtered, next];
 }
-
-/** Compute the union of `allowed-tools` across the active-skill set. */
-export function unionAllowedTools(
-  active: ActiveSkillEntry[],
-  perSkillAllowed: Record<string, string[] | undefined>,
-): string[] | undefined {
-  if (active.length === 0) return undefined;
-  const out = new Set<string>();
-  let anyDeclared = false;
-  for (const entry of active) {
-    // BP-031: a skill name is caller/authoring-supplied, so a plain `[]` lookup could
-    // resolve an inherited `Object.prototype` member (e.g. "constructor",
-    // whose `.length` is its arity, so it passes the guard below and then
-    // fails to iterate). Require an own property first, which makes such a
-    // name behave as "declares no allowed-tools" (FIX-972, same as FIX-943).
-    const list = Object.hasOwn(perSkillAllowed, entry.name)
-      ? perSkillAllowed[entry.name]
-      : undefined;
-    if (list && list.length > 0) {
-      anyDeclared = true;
-      for (const t of list) out.add(t);
-    }
-  }
-  // If no active skill declared `allowed-tools`, treat as unrestricted.
-  return anyDeclared ? Array.from(out) : undefined;
-}

@@ -38,9 +38,8 @@ import { dispatchTypeOf } from "./transport-sources";
 
 /**
  * Find the entry for a dispatch, or `undefined` when its type's map declares
- * none (or the source has no type). Callers decide whether that is a hard
- * error (initial dispatch) or a tolerable absence (optional prefetch /
- * token-budget reads).
+ * none. Callers decide whether that is a hard error (initial dispatch) or a
+ * tolerable absence (optional prefetch / token-budget reads).
  */
 export function resolveEntry<TEntry>(
   flow: EntryMaps<TEntry>,
@@ -48,7 +47,5 @@ export function resolveEntry<TEntry>(
   source: string | undefined,
   metadata: unknown
 ): TEntry | undefined {
-  const type = dispatchTypeOf(source);
-  if (type === undefined) return undefined;
-  return resolveTypedEntry(flow, type, actionName, metadata as EntryCoordinate | undefined);
+  return resolveTypedEntry(flow, dispatchTypeOf(source), actionName, metadata as EntryCoordinate | undefined);
 }

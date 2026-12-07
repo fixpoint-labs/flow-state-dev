@@ -46,8 +46,7 @@ import { RESPOND_ACTION } from "../worker-door";
 import { TURN_ACTIONS } from "./turn-actions";
 import { watchView } from "@flow-state-dev/client/internal";
 import { rosterView } from "./roster-view-ref";
-import type { rosterEntrySchema } from "./roster-view";
-import type { z } from "zod";
+import type { RosterEntry } from "./roster-view";
 import { workerInstructionsView } from "./worker-instructions-view-ref";
 import type { WorkerInstructions } from "./worker-instructions";
 import { STANDING_RULES_ACTION } from "../standing-rules/keys";
@@ -62,8 +61,7 @@ import type { SetWorkProjectOutput } from "../projects/work-project";
  */
 export type WorkforceClientSource = Pick<Client, "userId" | "flow" | "sessions" | "resource" | "view" | "subscribe">;
 
-/** One worker on a user's roster. */
-export type RosterEntry = z.infer<typeof rosterEntrySchema>;
+export type { RosterEntry };
 
 /**
  * A new worker of the user's own, as {@link WorkforceClient.hire} takes it:
