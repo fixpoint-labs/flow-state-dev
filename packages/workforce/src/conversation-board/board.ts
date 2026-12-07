@@ -177,7 +177,7 @@ import { PLAN_LEDGER_ID, STEP_ATTEMPTS, definePlanning, planLedgerAt, planLedger
 import { verifiedWorkerOf } from "../workers/verified-worker";
 import type { TaskInputSchema, TaskInputRecord } from "../task-input/declaration";
 import { FILLED_FOR, type CheckedInput } from "../task-input/filing-check";
-import { checkedPatch, checkFiledInput, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
+import { checkedPatch, checkFiledInput, followUpIn, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
 import { handedFlowOrRefuse, handoverFlowReader } from "./handover-flow";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
@@ -1046,7 +1046,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     if (assignee === undefined) return undefined;
     const root = init.followUpOf === undefined ? undefined : ref.get(init.followUpOf);
     const { own } = await filedProjectFor(ctx, root);
-    return checkFiledInput(inputLookup(ctx, ref, init, own, self), ctx, assignee, init.input);
+    return checkFiledInput(inputLookup(ctx, ref, init, own, self), ctx, assignee, init.input, undefined, followUpIn(ref, init));
   };
 
   // FIX-2082 D2.

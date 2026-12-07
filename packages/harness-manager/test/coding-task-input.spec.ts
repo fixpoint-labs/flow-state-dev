@@ -329,7 +329,7 @@ describe("the filler", () => {
       },
     }) as unknown as BlockContext;
   const fill = (ctx: BlockContext, at: "filing" | "claim" = "filing") =>
-    declaration.fill!({ ctx, at, assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
+    declaration.fill!({ ctx, at, input: {}, assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
 
   it("writes the filing coding run's settings, whatever the worker's own harness says", async () => {
     const session = { state: {} };
@@ -352,7 +352,7 @@ describe("the filler", () => {
   it("writes the default harness's default model beside it outside any coding run, and the filing run's model inside one", async () => {
     const withModel = codingTaskInput({ modes: resolved, defaultHarness: "codex", defaultModel: () => "gpt-6-luna", harnesses: ["codex", "cursor"] });
     const fillWith = (ctx: BlockContext) =>
-      withModel.fill!({ ctx, at: "filing", assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
+      withModel.fill!({ ctx, at: "filing", input: {}, assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
     expect(await fillWith(filing({ state: {} }, new Map()))).toEqual({ harness: "codex", model: "gpt-6-luna", plan: false });
     const session = { state: {} };
     noteRunSettings(session, { harness: "cursor", model: { id: "grok-5", params: { reasoning: "high" } } });
@@ -363,7 +363,7 @@ describe("the filler", () => {
   it("writes the filing coding run's plan setting, and the one the default harness implies outside a run", async () => {
     const planning = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"], defaultPlan: true });
     const fillWith = (ctx: BlockContext) =>
-      planning.fill!({ ctx, at: "filing", assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
+      planning.fill!({ ctx, at: "filing", input: {}, assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
     expect(await fillWith(filing({ state: {} }, new Map()))).toEqual({ harness: "codex", plan: true });
     const session = { state: {} };
     noteRunSettings(session, { harness: "codex", plan: true });

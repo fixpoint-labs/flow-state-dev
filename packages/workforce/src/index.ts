@@ -75,6 +75,7 @@ export {
   type TaskInputCheckContext,
   type TaskInputSchema,
   type TaskInputFillContext,
+  type TaskInputFollowUp,
   type TaskInputSchemaOptions,
   type TaskInputRecord,
   type TaskInputWorker

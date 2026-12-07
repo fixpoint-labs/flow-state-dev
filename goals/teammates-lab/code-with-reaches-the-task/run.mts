@@ -9,7 +9,7 @@
  * harness id, model and access it ran with. Never Lead's reply.
  *
  * Run:      pnpm tsx goals/teammates-lab/code-with-reaches-the-task/run.mts
- * Controls: GOAL_CONTROL=text-line | no-fill | use-carried | drop-ancestry, same command (goal.md → Controls).
+ * Controls: GOAL_CONTROL=text-line | no-fill | use-carried | drop-ancestry | follow-pick, same command (goal.md → Controls).
  */
 import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
@@ -33,6 +33,7 @@ const BOARD = "tasks";
 const ENDED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled"]);
 const FILL = "packages/harness-manager/src/kit/code-with.ts";
 const STAMP = "packages/workforce/src/conversation-board/held-task.ts";
+const TASK_INPUT = "packages/harness-manager/src/kit/coding-task-input.ts";
 /** What the plan run's task names, so the lab's plan harness knows the run that files below itself. */
 const DELEGATE_MARK = "[hand-on]";
 const PICK_READ = String.raw`codeWithSchema\.safeParse\(trace\.state\[CODE_WITH_FIELD\]\)`;
@@ -47,6 +48,8 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   "use-carried": [{ module: FILL, from: PICK_READ, to: "codeWithSchema.safeParse((trace.through[0] ?? trace.state)[CODE_WITH_FIELD])" }],
   // A task filed below a coding run carries none of the run's settings.
   "drop-ancestry": [{ module: STAMP, from: String.raw`if \(value !== undefined\) values\[name\] = value;`, to: "" }],
+  // A follow-up stores what any other filing would: the conversation's pick, whatever run it continues.
+  "follow-pick": [{ module: TASK_INPUT, from: String.raw`return \{ \.\.\.\(chain \?\? own\) \};`, to: "return { ...own };" }],
 };
 if (!(CONTROL in CONTROLS)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).filter(Boolean).join(", ")}`);
 const PATCHES = CONTROLS[CONTROL]!;
@@ -298,6 +301,7 @@ await runGoal(async (failures, tell) => {
       }
       // A control that breaks the pick breaks the parent too; the leg ends there, and the run's other grades still land.
       let lower: Ran[] = [];
+      let followed = "not run";
       if (running?.harness !== fixture.planner || running.plan !== true) fail(`Delegated: a task filed with ${fixture.planner} picked isn't a plan run on it: ${JSON.stringify(running)}`);
       else {
       // The conversation's pick moves to a coder that writes, and only then does the plan run file: nothing but the run's own settings keeps the work a plan run.
@@ -317,9 +321,31 @@ await runGoal(async (failures, tell) => {
       const planRun = (task: Ran) => ranOn(task, { harness: fixture.planner }) && task.plan.stored === true && task.plan.record === true && task.plan.access === "read-only";
       if (lower.length === 0) fail(`Delegated: ${fixture.researcher}, asked by a plan run to file coding work, filed none`);
       for (const task of lower) if (!planRun(task)) fail(`Delegated: coding work filed below a plan run on ${fixture.planner} isn't a plan run on it: ${names(task)}`);
+
+      // ---- Follow-up: a follow-up of the plan task continues its run, and stores the coder it runs on ----
+      // Filed on Lead's board with the pick still on a coder that writes: only the chain's own settings name the plan harness.
+      const planSession = (await leadRows()).find((row) => row.id === parent.taskId)!.run!.sessionId;
+      const reportsIn = async () => [...JSON.stringify(await itemsOf(me, planSession)).matchAll(/Ran as (\S+), model (\S+), access (\S+?)\./g)];
+      const ranBefore = (await reportsIn()).length;
+      const more = await act(me, lead, `createTask_${BOARD}`, { followUpOf: parent.taskId, title: "Plan the hand-over's check", goal: "Now also plan how HANDOVER.md gets checked. Change nothing." });
+      if (more?.ok !== true) throw new Error(`setup: the follow-up of the plan task wasn't filed: ${JSON.stringify(more)}`);
+      let reports = await reportsIn();
+      for (const until = Date.now() + 180_000; reports.length <= ranBefore && Date.now() < until; await sleep(2_000)) reports = await reportsIn();
+      await quiet(me);
+      const whole = await act(me, lead, `getTask_${BOARD}`, { id: more.taskId });
+      const stored = ((whole?.task ?? whole)?.input ?? {}) as { harness?: string };
+      const row = (await leadRows()).find((r) => r.id === more.taskId);
+      const record = row?.run?.sessionId == null ? undefined : ((await sessionOf(me, row.run.sessionId)).state?.codingRun as (Pick & { plan?: unknown }) | undefined);
+      // The first answer since the filing is this task's: a chain runs one task at a time, in the order filed.
+      const report = reports[ranBefore];
+      followed = `stored ${stored.harness}, record ${record?.harness}/plan ${String(record?.plan)}, report ${report?.[1]}/${report?.[3]}`;
+      if (row?.run?.sessionId !== planSession) fail(`Follow-up: a follow-up of the plan task didn't continue its run: ${JSON.stringify(row)}`);
+      else if (stored.harness !== fixture.planner || record?.harness !== fixture.planner || record.plan !== true || report?.[1] !== fixture.planner || report[3] !== "read-only") {
+        fail(`Follow-up: a follow-up of a plan run on ${fixture.planner}, filed with ${fixture.pick} picked, doesn't store the coder it ran on: ${followed}`);
+      }
       }
 
-      notes.push(`run ${n}: pick ${first.map(names).join(" | ") || "no task"}; reload read ${JSON.stringify(held)}, ${second.length} task(s); words ${worded.length} task(s) ${worded.map((t) => t.report?.harness).join(",")}; routine ${fired.map((t) => `${t.report?.harness}/${t.report?.model}`).join(",") || "no task"}; below ${under[0]?.report?.harness} then ${moved[0]?.report?.harness}; delegated ${lower.map((t) => `${t.report?.harness}/${t.plan.access}`).join(",") || "no task"}`);
+      notes.push(`run ${n}: pick ${first.map(names).join(" | ") || "no task"}; reload read ${JSON.stringify(held)}, ${second.length} task(s); words ${worded.length} task(s) ${worded.map((t) => t.report?.harness).join(",")}; routine ${fired.map((t) => `${t.report?.harness}/${t.report?.model}`).join(",") || "no task"}; below ${under[0]?.report?.harness} then ${moved[0]?.report?.harness}; delegated ${lower.map((t) => `${t.report?.harness}/${t.plan.access}`).join(",") || "no task"}; follow-up ${followed}`);
       if (PATCHES.length > 0) assertPatched(PATCHES, REPO_ROOT, mark);
     } finally {
       stopProcessGroup(lab.child);
