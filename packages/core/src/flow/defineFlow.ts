@@ -9,7 +9,7 @@
  * build time. Conflict detection across flows still lives in the cross-flow
  * schema registry path.
  */
-import { generator, type GeneratorConfig } from "../blocks/generator";
+import { AUTHORED_TOOLS, generator, type GeneratorConfig } from "../blocks/generator";
 import { mergeDeclaredResources } from "../blocks/internal/build-block";
 import { isBlockDefinition } from "../blocks/internal/utils";
 import { isViewDefinition } from "./defineView";
@@ -528,12 +528,15 @@ function withFlowTools(
 
   const generatorConfig = block.config as unknown as GeneratorConfig;
   const mergedTools = mergeToolsConfig(flowTools, generatorConfig.flowTools);
-  // Hand back the authored static array, not the built `tools`: when `uses` is
-  // present the built slot is already a resolver, and a rebuild from it would
-  // lose `staticTools` — the edge resource collection and dispatch walk read.
+  // Hand back the authored slot, not the built `tools` or `staticTools`: when
+  // `uses` is present the built slot is a resolver (capabilities would apply
+  // twice), and `staticTools` is the walk list, which also holds capability
+  // tools and drops an authored function.
   const rebuilt = generator({
     ...generatorConfig,
-    tools: block.staticTools !== undefined ? [...block.staticTools] : generatorConfig.tools,
+    tools: Object.hasOwn(generatorConfig, AUTHORED_TOOLS)
+      ? (generatorConfig as unknown as Record<symbol, GeneratorConfig["tools"]>)[AUTHORED_TOOLS]
+      : generatorConfig.tools,
     flowTools: mergedTools
   });
 

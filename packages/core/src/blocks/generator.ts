@@ -2873,6 +2873,10 @@ export function generator<
   // into a resolver: the definition-time walk reads it off `staticTools`,
   // with the tools a statically installed capability contributes as an array.
   const authoredTools = normalizedConfig.tools;
+  // Kept beside the rewritten slot under a symbol (a config copy carries it), so
+  // a rebuild (a flow's tool defaults) can hand back what the author wrote
+  // rather than the walk list.
+  (normalizedConfig as unknown as Record<symbol, unknown>)[AUTHORED_TOOLS] = authoredTools;
 
   // -- Tools: single async resolver combining user tools + static caps + dynamic caps
   if (hasStaticTools || hasStaticControlTools || hasDynamic) {
@@ -3528,6 +3532,14 @@ export function generator<
 
   return definition;
 }
+
+/**
+ * The `tools` slot as authored, before capabilities turn it into a resolver.
+ * Read by a rebuild that must keep the author's slot, never by the build walk.
+ *
+ * @internal
+ */
+export const AUTHORED_TOOLS: unique symbol = Symbol("generator.authoredTools");
 
 /**
  * Every tool block knowable when the generator is built, for the flow's walk:
