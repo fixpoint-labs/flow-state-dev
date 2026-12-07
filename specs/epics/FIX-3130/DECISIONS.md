@@ -48,10 +48,15 @@ It comes down to proof: each door ships with the job that needs it, or it waits.
 **What it costs.** The capability resolves on two blocks. Resources install once:
 `mergeDeclaredResources` (`core/src/blocks/internal/build-block.ts:61`) skips the same
 `defineResource()` reference, although `flattenCapabilities` (`capability/merge.ts:120`) dedups
-only within one block's list. Memory adds no block-own state. The real cost is that a sequencer
-refuses a capability's context and tools (`merge.ts:561-630`), and memory's are presets. So
-FIX-3134 gives `agent-run` a projection of each entry, same identity, carrying only its fills and
-resources. The guard stays for anything an app places by hand.
+only within one block's list. Memory adds no block-own state. The real cost: a sequencer refuses
+a capability's context and tools (`merge.ts:561-630`). The existing `.with()` handles it, so no new
+public API: `agent-run` takes `cap.with({ <each preset carrying context, tools or history>: false })`.
+`.with()` keeps the base identity (`capability/define-capability.ts:142-156`), so resources install
+once, and a chained `.with()` keeps the app's own toggles. Memory and the history summary keep all
+their generator surfaces in presets. Picking those presets reads preset definitions, so FIX-3134
+puts that in an internal core helper (`@flow-state-dev/core/internal`), not a published export. A
+capability that fills an answer point and has context or tools outside a preset is refused by name
+on `agent-run`. The guard stays for anything an app places by hand.
 
 **What would change my mind:** hand-built flows hitting the refusal often. Then a named opt-in,
 never nearest-ancestor.
@@ -101,7 +106,7 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
 |---|---|---|---|
 | ER-1 | One registry, checked in the build walk. Defining a hook registers it, with its input schema. A second definition of a name, and a fill or declaration of an unregistered hook, are refused as the flow is built, on `walkBlockGraph` (`core/src/helpers/block-graph.ts:52`) and the identity refusal in `capability/merge.ts:321`. No module-global registry | FIX-3133 | FIX-3134's and FIX-3135's spec review |
 | ER-2 | One placement rule and one order, for all three ways in, resolved at build. A block's config fills its own declarations; a capability fills only a block whose `uses` lists it and that declares the point ([D2](#d2)); a kit fills declared points, and `.at(name)` names a declaring block. Anything else is refused. Order: the block's config, capabilities in `uses` order, kit fills in install order, the app's last. A `hooks` field in a preset selected at runtime (`workforce/src/worker-capabilities.ts:481`, `agent-worker-flow.ts:1055`) is refused by name; no second path | FIX-3133 defines · 3134, 3135 add their source | Cross-spec review |
-| ER-3 | The declaration fixes how a point runs (wait, or alongside) and what a failure does (rescued and reported, fails the step, fails the request); a fill never chooses. Fills are taps: their output is dropped | FIX-3133 | Every child's spec review |
+| ER-3 | The declaration fixes how a point runs (wait, or alongside) and what a failure does (rescued and reported, or fails the step); a fill never chooses. Failing the request stays with the request-end verdicts ([D3](#d3)). Fills are taps: their output is dropped | FIX-3133 | Every child's spec review |
 | ER-4 | A point a capability package fills is defined in core, in `packages/core/src/hooks/points.ts` (`@flow-state-dev/core/hooks`), because memory depends only on core; so are the request, action and block points. A point only a kit fills is defined where it is declared: `taskSettled` in orchestration, `userTurnStarted` in Workforce | FIX-3133 creates · 3134 adds the answer points | FIX-3134's spec review |
 | ER-5 | `<kit>.slots.hooks` fills only points no capability consumer sits under: the request points, `taskSettled`, `userTurnStarted`. A kit that wants an answer point uses `workforce.slots.uses` (`workforce/src/kit/workforce-kit.ts:191`, :236-243), which already reaches every worker flow, with a capability's fills | FIX-3135 | FIX-3135's goal check |
 | ER-6 | A deleted option is refused by name, never aliased (BP-034). No child adds a single-owner callback or option where a hook would do | FIX-3136 counts · every child obeys | The closure's count |
@@ -111,7 +116,7 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
 | Seam | Between | Rule |
 |---|---|---|
 | The fill resolver in core | FIX-3133, 3134, 3135 | FIX-3133 owns it and the placement rule for all three ways in. FIX-3134 and FIX-3135 each add one source in its ER-2 position and change neither placement nor order |
-| `agent-worker-flow.ts` | FIX-3134, 3135 | FIX-3134 declares the answer points on `agent-run` and passes it the projection of those capabilities; FIX-3135 declares `userTurnStarted` on the user door. The second to land rebases; neither moves the other's |
+| `agent-worker-flow.ts` | FIX-3134, 3135 | FIX-3134 declares the answer points on `agent-run` and passes it those capabilities with their generator presets off; FIX-3135 declares `userTurnStarted` on the user door. The second to land rebases; neither moves the other's |
 | `workers/installation.ts` | FIX-3135 | `workerRequestEnd` keeps the spend verdict on `SESSION_REQUEST_END_HOOK`; the routine seed leaves it for a `requestFinished` fill ([D3](#d3)) |
 | Teammates' host (`labs/teammates/host.mts`) | FIX-3134, [FIX-3025](https://linear.app/fixpoint-labs/issue/FIX-3025) | FIX-3134 changes the host wherever `main` has it when its implementation PR opens. If FIX-3025's split PR is open then, FIX-3134 waits for it to merge and rebases. It never edits both copies |
 | The board's failure report | FIX-3135, [FIX-3118](https://linear.app/fixpoint-labs/issue/FIX-3118) | FIX-3135 turns the report into one Workforce fill on `taskSettled`. FIX-3118, when it resumes, moves that fill into its kit. FIX-3135 extracts nothing |
