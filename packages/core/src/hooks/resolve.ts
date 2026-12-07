@@ -12,8 +12,9 @@ import type { BlockDefinition } from "../types/block";
 import type { HookDeclaration, HookDefinition } from "./define-hook";
 
 /**
- * A flow's resolved fills: for each declaring block, each of its declarations
- * and the blocks that fill it, in order. A declaration nothing fills is absent.
+ * A flow's resolved fills: for each declaring block the build walk reached,
+ * each of its declarations and the blocks that fill it, in order (empty when
+ * nothing fills it).
  */
 export type HookFills = ReadonlyMap<
   BlockDefinition<any, any>,
@@ -61,6 +62,14 @@ export function resolveHookFills(kind: string, blocks: readonly BlockDefinition<
     const declarations = block.declaredHooks ?? [];
     for (const declaration of declarations) register(block, declaration.hook);
 
+    // Every declaring block the walk reached gets an entry, even with no
+    // fills: the engine refuses a raise from a block that has none, because
+    // the flow never saw it and so never resolved its fills.
+    const owner = hookIdentityOf(block);
+    if (declarations.length > 0 && !resolved.has(owner)) {
+      resolved.set(owner, new Map(declarations.map((declaration) => [declaration, []])));
+    }
+
     const fills = block.config.hooks;
     if (fills === undefined) continue;
     for (const [name, list] of Object.entries(fills)) {
@@ -71,11 +80,8 @@ export function resolveHookFills(kind: string, blocks: readonly BlockDefinition<
             "A block's hooks config fills only the points that block declares (.hook() in a sequencer, declares in a handler)."
         );
       }
-      if (list.length === 0) continue;
-      const owner = hookIdentityOf(block);
-      const byDeclaration = resolved.get(owner) ?? new Map();
+      const byDeclaration = resolved.get(owner)!;
       for (const declaration of declared) byDeclaration.set(declaration, [...list]);
-      resolved.set(owner, byDeclaration);
     }
   }
   return resolved;

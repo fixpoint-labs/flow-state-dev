@@ -4339,8 +4339,16 @@ export async function createExecutionContext<
       // The fills this flow resolved for `owner`'s declaration, through the
       // one list runner, as children of the raising block at `path`.
       _runHook: async (owner, declaration, value, path, scopeId) => {
-        const fills = flow.hookFills?.get(hookIdentityOf(owner))?.get(declaration);
-        if (fills === undefined || fills.length === 0) return;
+        const resolved = flow.hookFills?.get(hookIdentityOf(owner));
+        if (resolved === undefined) {
+          // Fail closed: a block the build walk never reached has no resolved
+          // fills, so running none would silently drop the ones it was given.
+          throw new Error(
+            `Block "${owner.name}" raised hook "${declaration.hook.name}", but "${owner.name}" was not reachable when flow "${flow.kind}" was built, so its fills were never resolved. List it in its parent's children or in a router's routes.`
+          );
+        }
+        const fills = resolved.get(declaration) ?? [];
+        if (fills.length === 0) return;
         await runObserver(fills, value, context as unknown as ExecutionContext, {
           point: declaration.hook.name,
           declaration,

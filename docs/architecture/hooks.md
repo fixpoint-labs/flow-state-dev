@@ -104,7 +104,17 @@ A route a router selects at run time may be an adapted copy
 (`route.connectInput(...)`) that no build walk saw. A copy made by
 `.connectInput()`, `.connectOutput()`, `.rescue()` or `.mapModelOutput()` keeps
 its original as `hookOwner`, and raises with the original's fills. An `.as()`
-copy is a block of its own. A declaration's own `rescue` handlers are children
+copy is a block of its own, so a copy no build walk saw has no resolved
+entry. A raise from a block with no entry fails closed: it throws, naming the
+block and the hook, and says to list the block in its parent's children or a
+router's routes. A block the walk reached whose point nothing fills raises and
+runs nothing.
+
+A handler's raises land at `hook[<name>][<n>]` under the handler: the hook's
+name, escaped as a branch name is, and how many times the handler raised that
+hook before. A resumed request that skips an earlier raise of another hook
+therefore never injects that raise's recorded output into a later one. Raises
+of one hook still rely on call order. A declaration's own `rescue` handlers are children
 of the declaring block, so the walk installs their resources.
 
 ## Points and the doors that fill them
