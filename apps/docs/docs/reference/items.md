@@ -426,7 +426,7 @@ A session has no stream of its own. A client that follows a whole session, reque
 | Query | `since` (server time), `session_created_at`, `item_types` (a comma list), `open_runs` (a JSON array of run ids), `cursor`. |
 | Answer | `{ at, sessionCreatedAt, items, runs, cursor?, restarted? }`. `items` are the finished items any request in the session kept since `since`; an item in progress is not sent. `runs` are the session's unfinished runs. |
 | Resuming | By time, not by sequence number. The client hands back the last `at` as `since`. The server starts 5 s before it, so an item can arrive twice. Tell items apart by `requestId` and `item.id`, and keep the one that sorts later by `compareItemOrder`. With no `since`, the read reaches back 60 s. |
-| Runs | The client hands back the ids of the runs the last answer named as `open_runs`, and the server checks each again, so a run that ended leaves `runs`. More than 50 unfinished runs (`SESSION_RUNS_PAGE`) answer a page and a `cursor`: read again with the cursor at once until an answer has none. A cursor lasts 60 s. An answer with `restarted: true` is the first page again. |
+| Runs | As `open_runs`, the client hands back the ids of the runs the last answer named, and the server checks each again, so a run that ended leaves `runs`. More than 50 unfinished runs (`SESSION_RUNS_PAGE`) answer a page and a `cursor`: read again with the cursor at once until an answer has none. A cursor lasts 60 s. An answer with `restarted: true` is the first page again. |
 | Refusals | `404` for an unknown session, one the caller may not read, or a `session_created_at` that is not the session's. `409` for a session stored with no owner. |
 | Pace | The JS client reads at most once a second while notices arrive. On a host without push it reads every 3 s. |
 
@@ -438,7 +438,7 @@ The JS client's `sessions.changes`, `sessionFeed`, `useSessionFeed` and `useSess
 | --- | --- |
 | Reload | `useSession` reads the saved session snapshot: client-visible, non-transient items, collapsed to their canonical log. Transient items are absent. |
 | `autoResume` (default `false`) | On mount, if the session's latest request is `in_progress`, attaches to its stream with no cursor and merges items by `id`. With `false`, the page holds one snapshot and starts no stream. |
-| `live` (default `false`) | Follows the session after the first snapshot, so the view hears requests it did not send. Each finished item any request keeps joins `items` about a second later, a few seconds on a host without push. It also re-reads child sessions when a run starts or ends. Each change costs one short read, and the page holds one connection however many sessions it follows. |
+| `live` (default `false`) | Follows the session after the first snapshot, so the hook hears requests it did not send. Each finished item any request keeps joins `items` about a second later, a few seconds on a host without push. It also re-reads child sessions when a run starts or ends. Each change costs one short read, and the page holds one connection however many sessions it follows. |
 | `session.followRequest(requestId)` | Attaches the hook to a request's stream. It resumes after the last event the hook saw for that request only when the stream had dropped. Returns `false` for a request the user stopped or dismissed. |
 
 ## Heartbeat

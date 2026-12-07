@@ -95,9 +95,8 @@ the token came from, and `checkGitHubToken(token)` asks GitHub whose it is.
 
 `workforce({ github })` serves the GitHub service flow, which hands each signed delivery to the
 sessions that follow that pull request, once. `reviewers.follow(github)` is the follower the
-harness kit gives each run: once a run opens a pull request, its session hears what happens on it. A merge or close always
-reaches the session, whoever made it, and ends the follow, so a task waiting on its pull request
-wakes.
+harness kit gives each run: once a run opens a pull request, its session hears what happens on it. A merge or close reaches
+the session, whoever made it, and ends the follow, so a task waiting on its pull request wakes.
 
 `resolvePrincipal` names the organization a delivery belongs to, after the signature check has
 passed. Use the organization your users sign in to. `signedInUser`, in `src/lib/auth.ts`, is your
@@ -138,8 +137,8 @@ link. One that passed, was skipped, came back neutral or was cancelled doesn't r
 ## 4. Let the run answer
 
 `replies: github.reviewReplies` in step 1 lets a run answer what it hears. The run never posts on
-GitHub itself: it writes one `.md` file per reply in a reply folder its brief names, the comment's
-link on the first line and the reply below. Add `.fsdev/` to the repository's
+GitHub: it writes one `.md` file per reply in a reply folder its brief names, the comment's
+link on the first line, the reply below. Add `.fsdev/` to the repository's
 `.gitignore`: the reply folder sits under it. When the turn ends, a draft is posted only when:
 
 - the session is the operator's;
@@ -148,16 +147,14 @@ link on the first line and the reply below. Add `.fsdev/` to the repository's
 - its author is a trusted reviewer, or the operator linked the comment.
 
 An inline review comment gets a reply under it. A conversation comment or a review's summary gets
-a comment on the pull request that links it. The session says what was posted, and why a draft
-wasn't.
+a pull request comment that links it. The session says what was posted and why a draft wasn't.
 
 A draft file that is a symlink, points outside the checkout, or is over 32 KB is skipped. Nothing
 is posted to a pull request that has merged or closed.
 
 Replies post as the operator, and comments from the operator's account are not delivered to the
 run. Where the coding agents have a GitHub account of their own, pass its token as
-`operatorGitHub({ agentToken })`: replies post from that account, its comments are the ones
-dropped, and the operator's are heard. The checks above use the operator's token either way.
+`operatorGitHub({ agentToken })`: replies post from that account, its comments are dropped, and the operator's are heard. The checks above always use the operator's token.
 
 ## 5. Check it worked
 

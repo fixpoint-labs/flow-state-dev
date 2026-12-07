@@ -416,7 +416,7 @@ Conflicts, refusals between concurrent runs and read-only behaviour are the proj
 | `moat` | See [MOAT](#moat) | A local container run by the `moat` CLI | The host directory, bind-mounted |
 | `custom` | `sandbox: Sandbox` | Your own implementation | Yours |
 
-`just-bash` is an optional peer dependency. Without it the default sandbox reads and writes files, so the file tools and the collection sync work, but it runs no commands: every command except `find ...` returns exit code 1 with `In-memory sandbox: install just-bash for full bash support` on `stderr`.
+`just-bash` is an optional peer dependency. Without it the default sandbox reads and writes files, so the file tools and the collection sync work, but it runs no commands: every command a model runs through the `bash` tool returns exit code 1 with `In-memory sandbox: install just-bash for full bash support` on `stderr`, until `just-bash` is installed.
 
 `just-bash` options: `network` is `{ dangerouslyAllowFullInternetAccess?, allowedUrls?: { url, methods?, headers? }[] }`. `executionLimits` takes `maxCallDepth`, `maxCommandCount`, `maxLoopIterations`, `maxAwkIterations`, `maxSedIterations`. `javascript` is `boolean | { bootstrap? }`, run as `js-exec`.
 

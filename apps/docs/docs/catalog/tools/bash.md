@@ -26,7 +26,7 @@ The capability installs no collections. It mounts the ones the generator already
 
 `createBashCapability()` with no options uses the `just-bash` provider. It is an in-process emulator of bash with 60+ built-in commands, not a real shell. Files live in memory and no real processes start, so `npm install` fails: nothing can be installed. There is no network either, so `curl https://example.com` fails until you allow hosts with `network.allowedUrls`, or everything with `network.dangerouslyAllowFullInternetAccess`.
 
-Install the optional `just-bash` package to run commands. Without it the sandbox reads and writes files, so `bash-read-file` and `bash-write-file` work, but every command except `find` fails with exit code 1 and `install just-bash for full bash support` on `stderr`.
+Install the optional `just-bash` package to run commands. Without it the sandbox reads and writes files, so `bash-read-file` and `bash-write-file` work, but every command the model runs fails with exit code 1 and `install just-bash for full bash support` on `stderr`.
 
 The host shell is never the default. To run the host's real binaries (`npm`, `python`, `gcc`), choose the `local` provider, covered below. It is a real `/bin/bash` on the server host, run as the server's user, and it is not an isolation boundary. For untrusted commands use `moat` (a container) or `vercel` (a remote sandbox).
 

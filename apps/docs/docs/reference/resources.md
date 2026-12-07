@@ -112,7 +112,7 @@ A block that declares a resource reads it as `ctx.resources.<name>`, where `<nam
 
 The handle's state type comes from the `stateSchema` passed to the definition, so `ctx.resources.refundPolicy.state.version` is a `string` with no annotation. A resource declared conditionally, as in `resources: { ...(showPolicy ? { refundPolicy } : {}) }`, is optional when read by property. `ctx.resources.get("refundPolicy")` returns the typed handle, and throws when the resource is absent.
 
-`get`, `list`, `at` and `acrossSessions` are the registry's own members. A flow that declares a resource under the key `at` or `acrossSessions` is refused when it is defined.
+`get`, `list`, `at` and `acrossSessions` are members of `ctx.resources` itself. A flow that declares a resource under the key `at` or `acrossSessions` is refused when it is defined.
 
 | Name | Takes | Returns |
 |---|---|---|
@@ -425,7 +425,7 @@ A run in a session the server opened for a user, such as a background session, r
 
 ### What the session written hears
 
-A write through `at` is announced on the change topics of the session it wrote, once per write, and not on the writer's. A screen or a view watching that session reads again. The session's own `reactTo` bindings do not run inside the writer's turn.
+A write through `at` is announced to whatever is [subscribed](./client.md#subscribing) to the session it wrote, once per write, and not to the writer's session. A screen or a view watching that session reads again. The session's own `reactTo` bindings do not run inside the writer's turn.
 
 To start a turn there, name an internal entry in `wakeEntry` on the collection or single resource: add `wakeEntry: "notesChanged"` to `ticketNotes`, and declare `notesChanged` under the flow's `internal.actions`. Internal entries are on [Flows](./flows.md#entries-no-caller-names).
 
@@ -496,7 +496,7 @@ export const listMyNotes = handler({
 | `{ index, value }` | The entries whose [declared index](#indexes) has that value. An index the collection does not declare is refused by name. A field filters only through an index. |
 | `{ session }` | One session's entries. `key`, or `index` and `value`, may sit beside it. |
 
-| Who is answered | Result |
+| Case | Result |
 |---|---|
 | Sessions `at` would reach | Their entries. |
 | Sessions it would not | Left out, as though they held nothing. `where: { session }` naming one answers an empty page. |
@@ -860,7 +860,7 @@ A change made during a turn emits a `resource_change` event on that turn's strea
 
 With `client.live: true`, each state change carries the projected `clientData` inline and the React hooks apply it without a refetch. Only the projection travels, never content. A deleted entry is marked gone. A collection's `count` and list pages reconcile when the request ends. `live` requires `clientData` to be visible: a projection, or `state.read: true` on a collection.
 
-Changes from another session reach a view that gives `useSession` the `live` option, which reads again when any other session changes a resource the client can read. The notice carries no data, and the view re-reads with the caller's own permissions. A block's write through `ctx.resources.at` is announced to the session it wrote, not to the session the block ran in.
+Changes from another session reach a screen that passes `live` to `useSession`: it reads again when any other session changes a resource the client can read. The notice carries no data, and the read is checked with the caller's own permissions. A block's write through `ctx.resources.at` is announced to the session it wrote, not to the session the block ran in.
 
 `lifecycleSchema(statuses)` returns a field set for a `stateSchema`: a required `status` enum and nullable `startedAt`, `completedAt` and `errorMessage`.
 

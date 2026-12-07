@@ -102,12 +102,18 @@ The kit's `workspace` option takes a `WorkspaceHost` from `@flow-state-dev/works
 - **`setup`** runs once per fresh checkout and again on the next provision until it exits 0. It draws on the provision budget. A failure does not fail the provision: the checkout is handed over with `place.setup` saying what went wrong. A new checkout has no installed dependencies unless `setup` ran.
 - **The `.fsdev` directory.** A run's question file and reply drafts live under `<checkout>/.fsdev/`, so every repository must ignore `**/.fsdev/`. A checkout whose repository tracks files there, or does not ignore it, is refused before the agent runs, with `Add **/.fsdev/ to that repository's .gitignore`.
 - **Git reads and hooks.** The host runs none of the repository's hooks while it makes or hands back a checkout. Its reads of a run's checkout run no command the checkout names (no external diff, textconv, hook or fsmonitor) and take no index lock.
-- **A refused run** (a `refused` answer or a host refusal) ends its task and is not retried. Under the kit the task ends `errored`. A `harnessManager` you build yourself on one board, named with `boardCollectionId`, cancels the task instead.
-- **A refused project workspace.** A run whose source is `projectWorkspace()` is refused before any file or clone exists, with one reason: `no-project`, `no-such-workstream`, `no-such-project`, `not-the-owner`, `not-a-member` or `other-project`. A task depending on the refused row is cancelled.
 
 ### The branch and the folder
 
 A run's name is a slug of the task's title (at most 32 characters) plus six hex digits derived from the user (or organization), board, issue and phase. The branch is `<branchPrefix><name>` and the folder is `<root>/<name>`. A new run takes the first spelling that no other run holds and no worktree or branch already has (`-2`, `-3`, and so on). A retry of a run that already has a branch reuses that branch and folder. Two users, or two organizations, never share a folder or branch for the same issue and phase.
+
+### A refused run
+
+A run is refused when the host's source answers `refused`, the host itself refuses the provision, or the place sets an [access level](#access) the harness does not hold.
+
+- A refused run ends its task and is not retried. It is not an attempt.
+- Under the kit the task ends `errored`. A `harnessManager` you build yourself on one board, named with `boardCollectionId`, cancels the task instead.
+- **A refused project workspace.** A run whose source is `projectWorkspace()` is refused before any file or clone exists, with one reason: `no-project`, `no-such-workstream`, `no-such-project`, `not-the-owner`, `not-a-member` or `other-project`. A task depending on the refused row is cancelled.
 
 ### A live checkout
 
@@ -178,62 +184,9 @@ Each turn, the manager passes the harness the narrowest of three levels: the pla
 | `contained` | Its sandbox on the working directory, required: the run fails when the sandbox is unavailable. No settings from the checkout, no worktree tools (`EnterWorktree`, `ExitWorktree`), and a file tool's write outside the directory is refused. | A permission profile built for the run. It writes its checkout and the git directories the manager passes it, not `/tmp` or `$TMPDIR`. Network only to `github.com`, `*.github.com` and the `GH_HOST` host, or none when the host turned network off. It never asks. | Not held. The run does not start. |
 | `full` | No sandbox. | `danger-full-access`. It never asks. | Its sandbox off. |
 
-- **A level the harness does not hold.** The manager runs no harness. The run is refused with a note naming the level and the harness: `This task's place runs its coding harness contained, and Cursor can't hold a contained run with its own limits, so it didn't run.` The task ends as [a refused run](#workspace-options) does.
-- **The host commits a `contained` turn.** Git's directory is outside the place, so the run cannot commit. Its brief opens by saying so and that the host commits when the turn ends. `commitTurn(place, { message })` from `@flow-state-dev/workspace` makes that commit and answers `{ commit }`, `null` when nothing changed.
+- **A level the harness does not hold.** The manager runs no harness. The run is refused with a note naming the level and the harness: `This task's place runs its coding harness contained, and Cursor can't hold a contained run with its own limits, so it didn't run.` The task ends as [a refused run](#a-refused-run) does. Cursor holds no `contained` level, so a task on a `contained` place gets no Cursor run.
+- **The host commits a `contained` turn.** Git's directory is outside the place, so the run cannot commit. Its brief opens by saying so and that the host commits when the turn ends. A manager you build yourself gets the same commit from [`commitTurn`](#committing-a-contained-turn).
 - **`contained` is not a secrets boundary.** The run reads whatever its OS user can read. Beyond Codex's GitHub-only rule, it keeps its vendor's network default.
-- **Git directories.** The manager passes a harness the git directories its branch needs as `gitDirs`, from `checkoutGitDirs`. A harness session gets them when its `HarnessSessionWorkspace` has the optional `gitDirs(place)`.
-
-`commitTurn` makes one commit of every change in the checkout:
-
-| | Behavior |
-| --- | --- |
-| What is committed | Every change git's own ignore rules do not exclude. Nothing inside a submodule. |
-| What never runs | Hooks, clean and smudge filters, fsmonitor and signing programs from the shared clone's config. |
-| Author | `fsdev host <host@fsdev.invalid>` when the host's git names none. |
-| `git-dir-unrecorded` | The place's record names no git directory. Nothing is committed. |
-| `git-dir-moved` | The worktree's `.git` file names another git directory than the one the place was made with. |
-| `git-too-old` | The host's git is older than 2.31. |
-
-Each refusal is a `WorkspaceRefusedError`, and under the manager it refuses the run. The turn's changes stay in the checkout.
-
-## What happens to the checkout after a run
-
-Nothing removes it. When a run ends, the manager lets go of the checkout and leaves it on disk with its branch and commits, so a retry, an answered question, a typed line or a change request picks up in the same place. The one checkout the host removes by itself is one it made in a provision it then refused, such as a repository that does not ignore `**/.fsdev/`.
-
-**Removing one.** `host.remove(target, options)` is the one removal path, and `fsdev worktrees <root> --remove` calls it ([CLI](./cli.md#fsdev-worktrees)). A refusal removes nothing and stops no process.
-
-| Refusal | When |
-| --- | --- |
-| `uncommitted-work` | The worktree holds uncommitted or untracked changes. Ignored files go with it. |
-| `place-busy` | A provision of the folder is running. |
-| `in-use` | A run is working in it. |
-| `unique-commits` | With `deleteBranch`, the branch holds commits nothing else holds, or a detached HEAD does. `force: true` removes it anyway. |
-| `live-checkout` | It is a listed repository's own checkout, where a [live run](#a-live-checkout) works. |
-
-**Removal hooks.** Each `onRemoved` hook is called with `{ cwd }` once git has removed the worktree, and answers what it could not take. The removal's answer, `RemovedWorktree`, lists those as `leftBehind: { path, reason }[]`. A hook that throws is named there too, and never fails the removal.
-
-| Hook | Deletes |
-| --- | --- |
-| `claudeCodeStateRemover({ env? })` from `@flow-state-dev/claude-code` | Claude Code's project folder for that path, when its transcripts show it is that path's alone. |
-| `cursorStateRemover({ env? })` from `@flow-state-dev/cursor` | Cursor's store for that path, its agents' transcripts and the short link a deep path used. |
-
-Codex has no remover. A worktree removed with plain `git worktree remove` keeps its agent state, because no hook runs.
-
-**Removing merged worktrees.** `removeMergedWorktrees(host, options)` removes every worktree whose work has merged and keeps its branch. `workMerged(options)` is the proof it asks for, and `mergeTarget(root, repository)` reads the default branch it judges against. A worktree is removed only when all of these hold:
-
-| Condition | Detail |
-| --- | --- |
-| The branch has a commit of its own | It has commits past the point it was cut from. If that point cannot be read, the worktree is kept. |
-| The merge is seen | A merge commit on the default branch brought the tip in, or a pull request on the branch merged into the default branch with nothing past its head. |
-| Nothing is open | No pull request on the branch is open. |
-| `host.remove` allows it | No uncommitted changes, and not in use. |
-
-A fast-forward merge leaves no merge commit, so it is never proof by git alone. Unproven means kept.
-
-- **The user's worktree list.** Collection `worktrees/**`, user scope, written only by the workspace host, readable by the user's sessions, by a model and by clients. One row per worktree: name, path, branch, repository, base commit, owner (`session` or `run`), attached sessions, `state` (`provisioning`, `ready`, `removed` or `lost`), commit count and pull requests. A removed worktree's row stays, marked `removed`. `host.recordCheckout` writes the branch and count at a turn's end. The count is the run's own commits: base commits it merged in are left out, for a board run, a session turn and a worktree row alike.
-- **Held work.** On a host with a `heldWork` store, a run's commits and uncommitted changes are saved at the end of each turn. A retry on another machine gets them back in a fresh conversation, with a note that the checkout was rebuilt. Without a store the checkout lives only on the machine that made it, and a retry elsewhere starts from the base branch.
-- **An interrupted checkout** is rebuilt only when the tree shows files missing and nothing else changed. Any other change is refused and kept.
-- **The checkout is not a fence unless the place sets a level.** The framework prepares the checkout and hands its path to the agent as `cwd`. With no [access level](#access), each harness's own options decide what the agent can reach. The run deadline bounds the harness step, not what the run started, and a command the agent's process started can outlive the kill.
 
 ## Readiness
 
@@ -278,12 +231,12 @@ A wait is a hold on an `in_progress` task. What an open hold does to the task's 
 
 What `maxAttempts` changes, and what spends an attempt, is on [Task board](./task-board.md#what-does-maxattempts-change). A task that sets no `maxAttempts` gets one attempt when its result goes to the conversation, as a task a coordinator files does, and two otherwise. An answered question, a steer and a review's change request each take another turn on the same attempt.
 
-- A harness that is not ready fails the start as a failed attempt (see [Readiness](#readiness)). A workspace that refuses is not an attempt: it ends the task for good, as under [Workspace options](#workspace-options).
+- A harness that is not ready fails the start as a failed attempt (see [Readiness](#readiness)). A workspace that refuses is not an attempt: it ends the task for good, as under [A refused run](#a-refused-run).
 - The run record, one row per run in `runs/**`, has its own `outcome`: `running`, `succeeded` or `failed`. It stays `running` while the task waits on a question. A refused attempt, or one that stopped because another attempt holds its task, writes nothing. A run's place has a state of its own, only on a host with a `heldWork` store: `provisioning`, `ready`, `refused`, `lost` or `restoring`.
 
 ## What marks a run's task complete
 
-A step that fails fails the attempt, and the reason becomes the next attempt's brief. The steps run in this order. A coding run passes on its checks, its review and its pull request.
+A task completes when its run passes these steps, in order. A step that fails fails the attempt, and the reason goes into the next attempt's brief.
 
 | Step | The run passes when | Otherwise |
 | --- | --- | --- |
@@ -397,8 +350,6 @@ With `approveTools: true` (a kit option, and an option of `harnessManager` and `
 - Codex and Cursor take their sandbox and approval settings for the whole run and ignore the hook.
 
 ## Talking to a run
-
-Four words are used below, each for one thing:
 
 | Word | Meaning |
 | --- | --- |
@@ -548,6 +499,45 @@ From `@flow-state-dev/harness-manager/browser`:
 | `readReviewStops(client, runSessionId)` | Every review stop of a session, oldest first, in one read with no stream. |
 
 A `ReviewStop` is `{ item, holdId, requestId, review }`: the suspension item, the board's hold id for that round, the request the run stopped in, and its `reviewDetail`.
+
+## What happens to the checkout after a run
+
+Nothing removes it. When a run ends, the manager lets go of the checkout and leaves it on disk with its branch and commits, so a retry, an answered question, a typed line or a change request picks up in the same place. The one checkout the host removes by itself is one it made in a provision it then refused, such as a repository that does not ignore `**/.fsdev/`.
+
+**Removing one.** `host.remove(target, options)` is the one removal path, and `fsdev worktrees <root> --remove` calls it ([CLI](./cli.md#fsdev-worktrees)). A refusal removes nothing and stops no process.
+
+| Refusal | When |
+| --- | --- |
+| `uncommitted-work` | The worktree holds uncommitted or untracked changes. Ignored files go with it. |
+| `place-busy` | A provision of the folder is running. |
+| `in-use` | A run is working in it. |
+| `unique-commits` | With `deleteBranch`, the branch holds commits nothing else holds, or a detached HEAD does. `force: true` removes it anyway. |
+| `live-checkout` | It is a listed repository's own checkout, where a [live run](#a-live-checkout) works. |
+
+**Removal hooks.** Each `onRemoved` hook is called with `{ cwd }` once git has removed the worktree, and answers what it could not take. The removal's answer, `RemovedWorktree`, lists those as `leftBehind: { path, reason }[]`. A hook that throws is named there too, and never fails the removal.
+
+| Hook | Deletes |
+| --- | --- |
+| `claudeCodeStateRemover({ env? })` from `@flow-state-dev/claude-code` | Claude Code's project folder for that path, when its transcripts show it is that path's alone. |
+| `cursorStateRemover({ env? })` from `@flow-state-dev/cursor` | Cursor's store for that path, its agents' transcripts and the short link a deep path used. |
+
+Codex has no remover. A worktree removed with plain `git worktree remove` keeps its agent state, because no hook runs.
+
+**Removing merged worktrees.** `removeMergedWorktrees(host, options)` removes every worktree whose work has merged and keeps its branch. `workMerged(options)` is the proof it asks for, and `mergeTarget(root, repository)` reads the default branch it judges against. A worktree is removed only when all of these hold:
+
+| Condition | Detail |
+| --- | --- |
+| The branch has a commit of its own | It has commits past the point it was cut from. If that point cannot be read, the worktree is kept. |
+| The merge is seen | A merge commit on the default branch brought the tip in, or a pull request on the branch merged into the default branch with nothing past its head. |
+| Nothing is open | No pull request on the branch is open. |
+| `host.remove` allows it | No uncommitted changes, and not in use. |
+
+A fast-forward merge leaves no merge commit, so it is never proof by git alone. Unproven means kept.
+
+- **The user's worktree list.** Collection `worktrees/**`, user scope, written only by the workspace host, readable by the user's sessions, by a model and by clients. One row per worktree: name, path, branch, repository, base commit, owner (`session` or `run`), attached sessions, `state` (`provisioning`, `ready`, `removed` or `lost`), commit count and pull requests. A removed worktree's row stays, marked `removed`. `host.recordCheckout` writes the branch and count at a turn's end. The count is the run's own commits: base commits it merged in are left out, for a board run, a session turn and a worktree row alike.
+- **Held work.** On a host with a `heldWork` store, a run's commits and uncommitted changes are saved at the end of each turn. A retry on another machine gets them back in a fresh conversation, with a note that the checkout was rebuilt. Without a store the checkout lives only on the machine that made it, and a retry elsewhere starts from the base branch.
+- **An interrupted checkout** is rebuilt only when the tree shows files missing and nothing else changed. Any other change is refused and kept.
+- **The checkout is not a fence unless the place sets a level.** The framework prepares the checkout and hands its path to the agent as `cwd`. With no [access level](#access), each harness's own options decide what the agent can reach. The run deadline bounds the harness step, not what the run started, and a command the agent's process started can outlive the kill.
 
 ## A run's changes
 
@@ -802,7 +792,7 @@ Options of `claudeCodeAgent` when you build the block yourself are on the [claud
 | `login-only` | Is never passed. A run with no sign-in fails to sign in. |
 
 - **`createClaudeCodeWorkspaceCapability({ access })`** runs Claude Code over a projected workspace at the level `access` names, default `contained`. The level wins over the `sandbox`, `settingSources` and `disallowedTools` options given beside it. `full` runs with no sandbox.
-- **Sessions.** With `detached: false`, the default, the block keeps the SDK session id in session state under `sdkSessionId` and a run log under `sdkAgentRuns`, and resumes the last session on the next request. `detached: true` turns all of that off, which a task-board worker needs because a dispatched run refuses a block that declares session state. The handle carries the `sessionId` either way. `resume` and `onSession` are the background-path pair, and passing either without `detached: true` throws when the block is built. `onSession` fires during the run, the moment the agent names its session. The aborted error carries the session id.
+- **Sessions.** With `detached: false`, the default, the block keeps the SDK session id in session state under `sdkSessionId` and a run log under `sdkAgentRuns`, and resumes the last session on the next request. `detached: true` turns all of that off, which a task-board worker needs because a dispatched run refuses a block that declares session state. The handle carries the `sessionId` either way. `resume` and `onSession` work only with `detached: true`: passing either without it throws when the block is built. `onSession` fires during the run, the moment the agent names its session. The aborted error carries the session id.
 - **Credential check.** `probeClaudeCodeAccount` asks the SDK for the account without a model call, and is on the [claude-code API reference](/docs/reference/api/claude-code). It reports where a credential would come from, not that it works: a key that is set but rejected reads as an account.
 - **Not ready** reads `The Claude Code SDK is not installed: <reason>` with remedy `Install @anthropic-ai/claude-agent-sdk`, or `Claude Code has no credential: <reason>` with remedy ``Sign in with `claude`, or set ANTHROPIC_API_KEY``, or, for no answer, `<reason>, so Claude Code's sign-in is unknown` with `unanswered: true` and no remedy. An unanswered probe is asked once more first.
 - **Items a run emits:**
@@ -871,6 +861,23 @@ These are in `@flow-state-dev/workspace` for an app that builds its own host or 
 | `scopeFolder(root, scope, principal)`, `workspacesRoot(root)` | The folder a scope's files go in, `root/.fsdev/workspaces/<scope>/...`, and the folder they all sit under. |
 | `projectionSession({ place, mounts })` | A projection kept across calls. `ProjectedEntryState` is one entry's state. |
 | `runBytes`, `stopProcessGroups` | Run a command for its raw output, and stop process groups with SIGTERM then SIGKILL. |
+
+### Committing a contained turn
+
+`commitTurn(place, { message })` answers `{ commit }`, `null` when nothing changed. It makes one commit of every change in the checkout:
+
+| | Behavior |
+| --- | --- |
+| What is committed | Every change git's own ignore rules do not exclude. Nothing inside a submodule. |
+| What never runs | Hooks, clean and smudge filters, fsmonitor and signing programs from the shared clone's config. |
+| Author | `fsdev host <host@fsdev.invalid>` when the host's git names none. |
+| `git-dir-unrecorded` | The place's record names no git directory. Nothing is committed. |
+| `git-dir-moved` | The worktree's `.git` file names another git directory than the one the place was made with. |
+| `git-too-old` | The host's git is older than 2.31. |
+
+Each refusal is a `WorkspaceRefusedError`, and under the manager it refuses the run. The turn's changes stay in the checkout.
+
+- **Git directories.** The manager passes a harness the git directories its branch needs as `gitDirs`, from `checkoutGitDirs`. A harness session gets them when its `HarnessSessionWorkspace` has the optional `gitDirs(place)`.
 
 ## Where each part is stored
 

@@ -140,7 +140,7 @@ A principal is set once, where the request comes in. A dispatch into another ses
 
 A principal does not say whether a user or a machine is behind it. Access is checked against the owner: the user, organization and tenant together.
 
-Two more facts decide what a block reaches when it names another session with [`ctx.resources.at`](./resources.md#which-sessions-a-block-reaches):
+What a block reaches when it names another session with [`ctx.resources.at`](./resources.md#which-sessions-a-block-reaches) also depends on:
 
 | Fact about the run | Effect |
 | --- | --- |
@@ -189,7 +189,7 @@ Every request runs in an organization. A session, a request, a dispatched child 
 - The organization never comes from the request body, a query, a header or metadata. With a resolver, a posted `orgId` is ignored on session create, and the new session is bound to the authenticated organization.
 - `DEFAULT_ORG_ID` is a development default, not a security boundary. A configured resolver cannot return it.
 - A stored session with no organization answers an authenticated caller `409 migration-required`. A caller the resolver could not identify gets the ordinary `401`, and listings omit the record. [Persistence](../concepts/persistence.md) covers the migration.
-- A stored request record with no organization is treated apart. Its own user, in the same tenant, gets `409 migration-required` from every request route (status, stream, abort, retry, continue, resume, answer) and from an action call that reuses its id. Anyone else gets the answer for an id nobody used, and listings leave the record out.
+- A stored request record with no organization answers its own user, in the same tenant, `409 migration-required` from every request route (status, stream, abort, retry, continue, resume, answer) and from an action call that reuses its id. Anyone else gets the answer for an id nobody used, and listings leave the record out.
 
 ## What is checked when a session id is sent?
 
@@ -404,7 +404,7 @@ A resolver can accept the bearer secret for scheduled calls only by branching on
 | What the mint checks | Detail |
 | --- | --- |
 | Mint | `POST /users/:userId/stream` with `{ topics }`, up to 100 topics. The path's user must be the caller. The answer carries a signed ticket valid for 30 seconds and the granted topics |
-| Session topic | Checked as a read of that session is (`GET /sessions/:sessionId/changes`, on [HTTP API](./http-api.md)), on that request. A session the caller may not read is dropped, as one that does not exist is |
+| Session topic | Checked on the mint request, the way a read of that session is (`GET /sessions/:sessionId/changes`, on [HTTP API](./http-api.md)). A session the caller may not read is dropped, as one that does not exist is |
 | User or organization topic | Names no id. It resolves to the verified caller's own user or organization. In an app where some flow authenticates, an anonymous caller gets neither |
 | Credentials | Come through the client's `fetcher`, a bearer header or a cookie, because the mint goes through it |
 

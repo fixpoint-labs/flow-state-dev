@@ -286,7 +286,7 @@ A refusal of what the root holds is thrown as an error carrying `problems: strin
 | Flag | What it does |
 | --- | --- |
 | `--repo <path...>` | More repositories on this machine to look in. |
-| `--json` | Prints the listing, the sweep, the preview or its status as JSON. |
+| `--json` | Prints the listing, the `--remove-merged` result, the preview or its status as JSON. |
 | `--remove <dir>` | Removes the worktree at that directory. |
 | `--delete-branch` | With `--remove`, deletes its branch too. |
 | `--force` | With `--delete-branch`, deletes a branch holding the only copy of some commits. |

@@ -221,7 +221,7 @@ A drop can break a worker that depended on it. A worker file that says `flow: co
 
 ## The harness kit
 
-`harnesses(config)` from `@flow-state-dev/harness-manager/kit` runs coding tasks on the harness values in its slot. It serves the `coder` flow, which every coding worker's file names in `flow:`, and the `harnesses` flow, which holds the kit's views. [Harnesses](../catalog/harnesses/index.md) is the guide, and [Harness runs](./harness-runs.md) covers one run.
+`harnesses(config)` from `@flow-state-dev/harness-manager/kit` runs coding tasks on the harness values in its slot. It installs no flow of its own. It fills four of Workforce's slots: `workerFlows` with the `coder` flow, which every coding worker's file names in `flow:`; `flows` with the `harnesses` flow, which holds the kit's views; `sessionFields` with `codeWith` and `codingRun`, a field the server writes with a coding run's settings; and `uses` with harness readiness. [Harnesses](../catalog/harnesses/index.md) is the guide, and [Harness runs](./harness-runs.md) covers one run.
 
 ### Options
 

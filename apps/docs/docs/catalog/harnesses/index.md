@@ -206,9 +206,9 @@ export default createFlowState({
 
 ## Slots it fills and views it serves
 
-The kit requires `workforce`. It fills Workforce's `workerFlows` slot with the `coder` flow, which every coding worker runs, its `sessionFields` slot with `codeWith`, and its `uses` slot with a capability that tells a worker which agents are ready and which one coding work runs on.
+The kit requires `workforce`. It fills four of Workforce's slots: `workerFlows` with the `coder` flow, which every coding worker runs; `flows` with the `harnesses` flow; `sessionFields` with `codeWith` and `codingRun`, which the server writes; and `uses` with a capability that tells a worker which agents are ready and which one coding work runs on.
 
-The `harnesses` flow serves the kit's views:
+The `harnesses` flow, served through Workforce, holds the kit's views:
 
 - `readiness`, read with no session, has a row per agent filled, saying whether this machine can run it and what to do if not. A ready row says whether a run signs in with a login or an API key. With `exposeAccount: true` it also names the account, which suits a host whose one user owns the machine.
 - `models` lists one agent's models and its default.

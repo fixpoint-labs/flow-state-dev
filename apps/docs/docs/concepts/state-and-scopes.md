@@ -16,7 +16,7 @@ The example is a support desk, a flow named `support`: a self-contained system i
 
 <Figure svg={FourScopes} caption="Four scopes, four separate records" description={"Four columns side by side, left to right: request, session, user and org. Request has a dashed outline, meaning it lasts one action run, and holds a field named tries. Session, user and org have hatched tops, meaning they outlive the request, and hold ticketCount, plan and licenses. Each column shows how to reach it from code, what it is for and what keys it: the request, the session id, the user within an organization, and the organization. An arrow labelled names runs from the session to the user and the org: a session names them and holds none of their state. None of the four boxes sits inside another."} />
 
-Request state is scratch space for one run, such as a retry count, `tries`. A second request cannot read what the first put there. A block declares it with `requestStateSchema`. When the request started is on `ctx` too; see [Request metadata](../reference/blocks.md#request-metadata-on-ctx).
+Request state is scratch space for one run, such as a retry count, `tries`. A second request cannot read what the first put there. A block declares it with `requestStateSchema`. The request's start time is also on `ctx`; see [Request metadata](../reference/blocks.md#request-metadata-on-ctx).
 
 ## Session first
 
@@ -120,7 +120,7 @@ Blocks on the server can read and write `score`. A value computed from state is 
 - **Typed state on the server.** `ctx.session.state.ticketCount` is a `number`, and writing a string to it is a compile error.
 - **A lifetime picked by where the field goes.** `tries` lasts one run, `ticketCount` one conversation, `plan` one customer and `licenses` one organization.
 - **No filtering code.** A customer in two organizations has two user records, so no block writes `where orgId = ...`.
-- **A schema can change without a migration.** A field added with a default reads that default on every record saved before it existed. A stored value that does not fit its field reads as the field's default, and the fields beside it are untouched. [State operations](../reference/state-operations.md#a-stored-value-that-fails-its-schema) has the cases.
+- **A schema can change without a migration.** A field added with a default reads that default on every record saved before it existed. A stored value that does not fit its field reads as the field's default, or as absent when it has none, and the fields beside it are untouched. [State operations](../reference/state-operations.md#a-stored-value-that-fails-its-schema) has the cases.
 - **Client data holds only what you name.** Adding a field to a schema does not put it in `useClientData`. Only `expose` does.
 
 ## How it fits with the others
