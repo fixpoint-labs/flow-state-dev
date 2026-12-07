@@ -1,4 +1,3 @@
-// FIX-2078.
 /**
  * The one delivery of a delegated row's ending (the convergence
  * point): run by every writer of such an ending, whoever it is (the claim
@@ -39,7 +38,6 @@ export interface NoticeAddress {
   readonly flowKind?: string;
 }
 
-// FIX-2078.
 /**
  * How a board that hands rows out delivers its endings, declared on
  * its ledger (`defineTaskCollection({ delivery })`). A board built with a task
@@ -62,20 +60,13 @@ export interface DeclaredDelivery {
   readonly address?: (ctx: BlockContext, filerSessionId: string) => NoticeAddress | undefined;
   /** A notice settled undeliverable: its filer's session is gone. */
   readonly onUndeliverable?: (ctx: BlockContext, row: Task, notice: TaskNotice, detail: string) => Promise<void>;
-  // FIX-2241.
   /**
-   * A task on this ledger asked its filer's questions midway: told
-   * with the row's open midway questions, read from the committed row, from
-   * the asking request. Not the notice pipeline: no marker, no wake, no
-   * `noticeEntry`. The same declaration, a different moment. Called again
-   * when a replayed turn asks again, so it must be idempotent per hold (a
-   * Workforce board sends one message per hold, its id derived from the
-   * hold). Called only for a row whose filer is known. Runs inline in the
-   * asking turn, after its lease is dropped, so a slow telling only delays
-   * that turn's end. A throw is logged, never fails the question.
+   * A task on this ledger asked its filer questions midway: told with the row's open midway
+   * questions, from the asking request. Not the notice pipeline (no marker, no wake). Must be
+   * idempotent per hold, since a replayed turn asks again. Runs inline after the lease is dropped;
+   * a throw is logged, never fails the question.
    */
   readonly onMidwayQuestion?: (ctx: BlockContext, row: Task, questions: readonly OwnHold[]) => Promise<void>;
-  // FIX-2082.
   /**
    * `false`: an ending owes its filer no notice, only the resume of a request
    * parked on it. A plan board's ledger: its drain waits on every
@@ -111,11 +102,9 @@ export interface DeliveryHooks {
   /** Before a write that may end `row`: owe the wake. */
   beforeEnding(row: Task): Promise<void>;
   /**
-   * Owe the filer's pass at `dueAt` for `row`: a claim's lease end. Always
-   * written, in the filer's own session too: a claim made by another request
-   * between a pass's read of the wake and its settle must bump the version, or
-   * that settle would drop the lease end. A claim by the pass's own drain makes
-   * that pass settle stale, which costs one more pass, not a debt.
+   * Owe the filer's pass at `dueAt` for `row`: a claim's lease end. Always written, even in the
+   * filer's own session, so a concurrent claim bumps the version and a pass's settle can't drop the
+   * lease end.
    */
   owePassAt(row: Task, dueAt: number): Promise<void>;
   /** After the write: deliver what `row` owes now, at once. */
@@ -124,24 +113,15 @@ export interface DeliveryHooks {
     rows: readonly Task[],
     patchMetadata: (id: string, patch: Record<string, unknown>) => Promise<void>
   ): Promise<void>;
-  // FIX-2123; FIX-2149; FIX-2170.
   /**
-   * Run `send` once the running request has ended, on the
-   * engine's request-end seam. `send` doesn't run when it parks: a parked
-   * request holds no notice and no ending, so the filer's pass is owed one
-   * wake shortly after and sends what the request held, past its
-   * backoff, and releases the wait slots it lapsed. No
-   * row is read or written there: a hook at a park delays the request's park
-   * record. A failure is logged, never
-   * thrown; what `send` didn't send stays owed for the filer's pass. Nothing
-   * runs on a context with no seam, or on a host that doesn't record which
-   * requests are running. Optional, so hooks built by hand keep compiling:
-   * without it, the pass sends instead.
+   * Run `send` once the running request has ended, on the engine's request-end seam. At a park it
+   * doesn't run: the filer's pass is owed one wake and sends what the request held. A failure is
+   * logged and stays owed. Nothing runs without a seam or on a host that doesn't record running
+   * requests. Optional, so hand-built hooks keep compiling.
    */
   whenRequestEnds?(send: () => Promise<void>): void;
 }
 
-// FIX-2123.
 /**
  * The boards a request has asked to send at its stop, keyed by
  * its request-end seam, which every resolution in the request shares and a
@@ -228,14 +208,10 @@ export function createDelivery(
   }
 
   function whenRequestEnds(send: () => Promise<void>): void {
-    // Only where a notice can be held for this request: a host that records
-    // which requests are running. Anywhere else nothing is held for it, and a
-    // hook would be owed for nothing: a context built outside a request's
-    // run (a test harness's) never runs its hooks, and a host's shutdown
-    // waits out its drain budget for every hook still owed in the process.
+    // Only on a host that records running requests; elsewhere a hook would be owed for nothing (a
+    // harness never runs it; a host's shutdown would wait on it).
     if (requestHostOf(ctx)?.waits?.running === undefined) return;
-    // Once per request and board: every resolution of the board in this
-    // request reaches the same request-end list.
+    // Once per request and board.
     const seam = (ctx as { readonly [REQUEST_END_SEAM]?: object })[REQUEST_END_SEAM];
     if (seam === undefined) return;
     const boardKey = `${board.collectionId}\u0000${board.session ?? ""}`;
@@ -244,14 +220,9 @@ export function createDelivery(
     registered.add(boardKey);
     sendsAtStop.set(seam, registered);
     onRequestEnded(ctx, async (ending) => {
-      // At a park, one wake and no row I/O (FIX-2149): a parked request holds
-      // no notice, so the filer's pass is owed shortly, once the park is
-      // recorded, and sends what it held then, past its backoff. It releases
-      // the wait slots the request lapsed too, so an ending one held goes out
-      // (FIX-2170). A hook here
-      // runs before the request is recorded parked, so it stays small. The
-      // request that runs again after the park registers anew (the board
-      // notes the rows it filed).
+      // At a park: one wake and no row I/O (the hook runs before the park is recorded). The pass sends
+      // what the request held and releases its lapsed wait slots; the request that runs again after the
+      // park registers anew.
       if (ending.status === "suspended") {
         if (declared.notices !== false) await owePassAtPark();
         return;
@@ -267,7 +238,6 @@ export function createDelivery(
     });
   }
 
-  // FIX-2149, FIX-2170.
   /** The filing or waiting request parked: owe this (its filer's) session's pass one wake. */
   async function owePassAtPark(): Promise<void> {
     try {
@@ -288,8 +258,7 @@ export function createDelivery(
     try {
       await wakes.owe({ entry: passEntry, dueAt, sessionId: filer });
     } catch (error) {
-      // The fast path still runs; a debt with no wake waits for the filer's
-      // next pass, so say so.
+      // The fast path still runs; the debt waits for the filer's next pass.
       console.warn("[orchestration] a wake for the filer's pass couldn't be written: its debt waits for the filer's next pass", {
         boardId: board.collectionId,
         taskId: row.id,
@@ -312,15 +281,10 @@ export function createDelivery(
       }
       const address = addressOf(filer);
       if (address === undefined) return;
-      // A waited-on row's turn is resumed, and a retry's next attempt
-      // started, by the filer's pass. Only a board that declares its own
-      // `passEntry` (Workforce's run entry) has a pass that starts pending
-      // rows; the default `onTaskSettled` pass pays notices and cascades
-      // only, so a retry there is started by the board's own drain; the wake
-      // only pays its notice.
+      // The filer's pass resumes a waited-on row's turn, and starts a retry only on a board that declares
+      // its own `passEntry`; the default pass pays notices and cascades only.
       const runsPass = row.resumeOwed === true || (row.status === "pending" && declared.passEntry !== undefined && row.attempts > 0);
-      // Inside the filer's own pass that trigger waits its turn (one pass at
-      // a time), and runs once the running pass ends.
+      // Inside the filer's own pass this waits its turn.
       if (runsPass) await send(address, passEntry, {});
       const entry = declared.noticeEntry?.(row) ?? TASK_SETTLED_ENTRY;
       for (const notice of notices) {
@@ -343,14 +307,10 @@ export function createDelivery(
 /** A declared ledger, as {@link markDelegating} reads it. */
 type DelegatingLedger = { readonly __taskCollection: { delivery?: DeclaredDelivery } };
 
-// FIX-2078; FIX-2082.
 /**
- * Mark a ledger as one a board hands rows out from: its delegated
- * rows owe their filer a notice of every ending, delivered by
- * {@link createDelivery}. A ledger that declares its own `delivery` keeps it.
- * Called by `taskBoard()` for a board with a task dispatcher; a plan board
- * passes `{ notices: false }`, since its drain waits on every row it hands
- * out and is resumed by its ending.
+ * Mark a ledger as one a board hands rows out from, so each ending owes its filer a notice
+ * ({@link createDelivery}); a declared `delivery` is kept. Called by `taskBoard()` for a board
+ * with a task dispatcher; a plan board passes `{ notices: false }`.
  */
 export function markDelegating(ledger: unknown, delivery: DeclaredDelivery = {}): void {
   const declared = (ledger as Partial<DelegatingLedger> | undefined)?.__taskCollection;

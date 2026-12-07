@@ -1,0 +1,79 @@
+<svg viewBox="0 0 940 400" role="img" aria-label="Two panels. Today: the app lists memory in agent.uses, which reaches the answering generator, and lists memory's capture block separately in agent.afterAnswer, which agent-run runs as a side chain after the answer; leave the second out and memory stays empty. After: the app lists memory once. The agent flow's internal split gives the generator memory with capture off, and gives agent-run, which declares answerStarted and answerCompleted, memory with digest, working, recall and connect off. Capture fills answerCompleted on agent-run, once per answer; afterAnswer and beforeAnswer are gone."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .panel { fill:var(--surface-2); }
+    .n-box { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .n-app { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.2; }
+    .n-new { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .n-acc { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.2; }
+    .n-gone{ fill:var(--surface); stroke:var(--gone); stroke-width:1.2; stroke-dasharray:5 4; }
+    .edge  { stroke:var(--ink-3); stroke-width:1.3; fill:none; }
+    .edge-g{ stroke:var(--gone); stroke-width:1.3; fill:none; stroke-dasharray:5 4; }
+    .edge-c{ stroke:var(--code); stroke-width:1.5; fill:none; }
+    .head  { fill:var(--ink-3); }
+    .head-c{ fill:var(--code); }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .t-s   { fill:var(--ink-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; }
+    .t-gone{ fill:var(--gone); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; }
+    .t-code{ fill:var(--code); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="400"/>
+
+  <g id="today">
+    <rect class="panel" x="16" y="16" width="440" height="368" rx="6"/>
+    <text class="t-lbl" x="32" y="38">TODAY · TWO LISTINGS</text>
+    <rect class="n-app" x="32" y="56" width="408" height="70" rx="5"/>
+    <text class="t-lbl" x="48" y="76">THE APP</text>
+    <text class="t-s" x="48" y="96">agent.uses: [mem.capability]</text>
+    <text class="t-gone" x="48" y="114">agent.afterAnswer: mem.captureFromItems</text>
+    <path class="edge" d="M120 126 V180"/>
+    <path class="head" d="M115 174 L120 184 L125 174 Z"/>
+    <path class="edge-g" d="M340 126 V250"/>
+    <path class="head" d="M335 244 L340 254 L345 244 Z"/>
+    <rect class="n-box" x="32" y="186" width="200" height="56" rx="5"/>
+    <text class="t-b" x="48" y="210">answering generator</text>
+    <text class="t-s" x="48" y="228">memory: context, recall</text>
+    <rect class="n-gone" x="240" y="256" width="200" height="72" rx="5"/>
+    <text class="t-b" x="256" y="280">agent-run</text>
+    <text class="t-gone" x="256" y="298">.sideChain(afterAnswer)</text>
+    <text class="t-gone" x="256" y="314">.tap(beforeAnswer)</text>
+    <text class="t-s" x="32" y="362">Leave out afterAnswer and memory stays empty, silently.</text>
+  </g>
+
+  <g id="after">
+    <rect class="panel" x="484" y="16" width="440" height="368" rx="6"/>
+    <text class="t-lbl" x="500" y="38">AFTER · ONE LISTING</text>
+    <rect class="n-app" x="500" y="56" width="408" height="50" rx="5"/>
+    <text class="t-lbl" x="516" y="76">THE APP</text>
+    <text class="t-s" x="516" y="94">agent.uses: [mem.capability]</text>
+    <path class="edge" d="M704 106 V128"/>
+    <path class="head" d="M699 122 L704 132 L709 122 Z"/>
+    <rect class="n-acc" x="580" y="134" width="248" height="44" rx="5"/>
+    <text class="t-b" x="596" y="154">internal split</text>
+    <text class="t-s" x="596" y="170">core/internal · two .with() copies</text>
+    <path class="edge" d="M620 178 V214"/>
+    <path class="head" d="M615 208 L620 218 L625 208 Z"/>
+    <path class="edge-c" d="M790 178 V214"/>
+    <path class="head-c" d="M785 208 L790 218 L795 208 Z"/>
+    <rect class="n-box" x="500" y="222" width="200" height="72" rx="5"/>
+    <text class="t-b" x="516" y="246">answering generator</text>
+    <text class="t-s" x="516" y="264">memory, capture off</text>
+    <text class="t-s" x="516" y="280">declares no point</text>
+    <rect class="n-new" x="708" y="222" width="200" height="104" rx="5"/>
+    <text class="t-b" x="724" y="246">agent-run</text>
+    <text class="t-s" x="724" y="264">memory, context and tools off</text>
+    <text class="t-code" x="724" y="284">declares answerStarted</text>
+    <text class="t-code" x="724" y="300">declares answerCompleted</text>
+    <text class="t-code" x="724" y="316">  ← capture, once per answer</text>
+    <text class="t-s" x="500" y="362">Each preset lands on one block. .with({ capture: false }) opts out.</text>
+  </g>
+</svg>

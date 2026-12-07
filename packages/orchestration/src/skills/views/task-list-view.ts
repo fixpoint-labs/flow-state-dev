@@ -1,4 +1,3 @@
-// FIX-2623.
 /**
  * A board's task list as a session view: the rows the board's `listTasks`
  * action lists, keyed by task id.
@@ -18,7 +17,6 @@ import {
 import { taskToolSuffix } from "../task-tool-suffix";
 import { taskActionName } from "../../inbox/client";
 
-// FIX-2625.
 /**
  * One board's task list as a session view: its rows, keyed by task id. It
  * answers for just the rows a board notice's tasks touch, through

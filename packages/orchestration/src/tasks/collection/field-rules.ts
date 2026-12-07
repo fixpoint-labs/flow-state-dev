@@ -24,7 +24,7 @@ export const TASK_FIELD_RULES = {
   goal: "until-start",
   title: "until-start",
   context: "until-start",
-  // FIX-2522 D1: the brief's files are fixed when it starts, as its context is.
+  // The brief's files are fixed when it starts, as its context is.
   // No edit sets them (a model can't name a stored file), so `updateTask`
   // takes none: the rule is here for the brief to stay one thing.
   attachments: "until-start",
@@ -39,7 +39,7 @@ export const TASK_FIELD_RULES = {
   // Here only so a refusal can name a cancel beside the fields: a cancel is
   // `status: "cancelled"` through `cancel()`, never a settings patch.
   cancel: "until-finish",
-  // A steer (FIX-2086): words that join the brief, kept on the task through
+  // A steer: words that join the brief, kept on the task through
   // the collection's `steer`, never a settings patch. A finished task takes
   // none, so its output never changes: a correction is a follow-up.
   message: "until-finish",

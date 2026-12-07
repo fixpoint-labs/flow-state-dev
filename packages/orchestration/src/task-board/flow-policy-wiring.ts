@@ -1,25 +1,8 @@
-// FIX-610 (Wave 1 tool-cache + Wave 2 flow policy).
 /**
- * Task Board wiring for the tool-result cache and the flow policy.
- *
- * The board's outer sequencer fires `installBoardCacheAndLedger` at the
- * top of every run (before `seedCollection`), which constructs a fresh
- * per-run cache store and observation ledger and binds both onto the
- * active context. Worker sub-trees inherit the binding through the
- * request's resolver bag, so any cacheable tool or generator running
- * under the board sees them.
- *
- * The cleanup hook (`teardownBoardCacheAndLedger`) clears both on
- * board completion AND on error — the `.rescue()` branch on the outer
- * sequencer ensures the second case. Without that, a board run that
- * threw partway through would leak its run-scoped cache entries until
- * the per-request store fell off (still bounded, but ugly).
- *
- * The tool-cache primitive (the in-memory store) lives in
- * `@flow-state-dev/core` next to the substrate wrapping that consumes
- * it. The observation ledger + flow-policy selectors live in
- * `@flow-state-dev/orchestration` — both shape `TaskWorkerInput.priorWork`,
- * which is a tasks-package concept.
+ * Task Board wiring for the tool-result cache and the flow policy. The board's outer sequencer
+ * runs `installBoardCacheAndLedger` before `seedCollection`, binding a fresh per-run cache store
+ * and observation ledger onto the request so every worker sub-tree sees them, and
+ * `teardownBoardCacheAndLedger` clears both on completion and, via `.rescue()`, on error.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { handler } from "@flow-state-dev/core";
@@ -37,19 +20,16 @@ import {
 import { createObservationLedger, type ObservationLedger } from "../tasks/flow-policy/index";
 
 /**
- * Slot names on the hidden `ctx.request` resolver bag — must stay in
- * sync with the matching constants inside core's cache-tool-call
- * module. We duplicate the strings here rather than reaching across
- * package internals so the contract stays explicit at both sides.
+ * Slot names on the hidden `ctx.request` resolver bag. Must match the constants in core's
+ * cache-tool-call module; duplicated rather than reaching into package internals.
  */
 const SLOT_TOOL_CACHE_STORE_RESOLVER = "resolveToolCacheStore";
 const SLOT_CACHE_SOURCE_TASK_RESOLVER = "resolveCacheSourceTask";
 const SLOT_OBSERVATION_WRITER = "writeToolObservation";
 
 /**
- * Slot prefix for a board's run state on the same bag, keyed by board name so
- * a board nested inside another board's worker keeps its own. This slot is
- * local to this module — nothing in core reads it.
+ * Slot prefix for a board's run state on the same bag, keyed by board name so a nested board
+ * keeps its own. Local to this module.
  */
 const SLOT_BOARD_RUN_STATE = "boardRunState";
 
@@ -58,15 +38,9 @@ function boardRunStateSlot(name: string): string {
 }
 
 /**
- * Get-or-create the per-request resolver bag on the request handle.
- * The handle reference is shared across every nested execution scope
- * (the runtime passes `request: requestHandle` into every
- * `createContext` call), so mutations on this bag propagate to worker
- * sequencers, generator tool wraps, and any other nested ctx without
- * going through the JSON-cloned `.state`.
- *
- * Stored as a hidden non-enumerable property so the bag never shows up
- * in state snapshots, devtool inspectors, or serialization passes.
+ * The per-request resolver bag. The request handle is shared by reference across every nested
+ * context, so the bag reaches workers and tool wraps without going through the cloned `.state`;
+ * stored non-enumerable so it never shows up in snapshots or serialization.
  */
 const RESOLVER_BAG_KEY = "__fsd_fix610_resolverBag";
 
@@ -85,75 +59,40 @@ function getRequestResolverBag(ctx: BlockContext): Record<string, unknown> {
   return bag;
 }
 
-// FIX-1244.
 /**
- * One drain's flow state: the cache store, ledger and policy the drain
- * installed. It lives on the request's resolver bag, under the board's slot,
- * for exactly as long as that drain runs — setup writes it, the worker-step
- * resolver reads it, teardown removes it. It is NOT a closure-scoped bag on
- * the board definition: two drains of one board can overlap in
- * one process — an answer's drain starting while the drain that parked the
- * task is still open on a hold board, or two answers arriving in two requests
- * on an exit board — and a shared bag would let the second's install take the
- * first's ledger and the second's teardown clear it under the first's workers.
- *
- * Per-worker state (the current claim) is tracked via AsyncLocalStorage
- * on `workerClaimStore`, NOT on this bag — a single shared field would
- * race under `concurrency > 1`, with Worker B's `stampCurrentClaim`
- * clobbering Worker A's claim mid-await and misattributing A's cache writes
- * and observation entries to B.
+ * One drain's flow state (cache store, ledger, policy), on the request's resolver bag under the
+ * board's slot for exactly as long as the drain runs. Not a closure on the board definition: two
+ * drains of one board can overlap in one process, and a shared bag would let one clear the
+ * other's ledger. Per-worker state (the claim) is in `workerClaimStore`, since a shared field
+ * would race under `concurrency > 1`.
  */
 interface BoardRunFlowState {
   ledger?: ObservationLedger;
   policy?: TaskFlowPolicy;
   collectionId: string;
-  // FIX-1236; FIX-963.
   /**
-   * Identifies THIS drain, minted fresh on every install.
-   *
-   * Recorder-failure reports land on the per-REQUEST item buffer, which
-   * outlives a single drain — a request can run the same board twice. Stamping
-   * each report with this and filtering the tail on it is what keeps a second
-   * batch from inheriting the first one's failure.
-   *
-   * Two batches of one board OVERLAPPING in a request still interfere, because
-   * they share this slot: the second install overwrites the first's stamp. That
-   * is a known, separately tracked interference and is not narrowed
-   * here — sequential re-entry, which is what the board actually does, is
-   * correct.
+   * Identifies this drain, minted on every install. Reports land on the per-request item buffer,
+   * which outlives a drain, so the tail filters on this. Two overlapping batches of one board in a
+   * request still share the slot (a known interference); sequential re-entry is correct.
    */
   runId: string;
 }
 
-// FIX-981.
 /**
- * Per-worker **claim ticket**, scoped via Node's `AsyncLocalStorage`. Each
- * forEach iteration runs in its own async context tree (Node propagates
- * the store through `await` boundaries automatically). The worker
- * body's leading tap opens a slot before its first `await` and fills it
- * with the ticket once minted, so every subsequent step in that worker —
- * including any cacheable tool call inside a generator — reads its own
- * claim, not a sibling's.
- *
- * It once carried a bare task id. Widening it to the whole ticket
- * gives the model-facing task tools an ownership token to present without
- * threading anything new through `BlockContext`, and reuses the argument this
- * seam already won: a shared field races under `concurrency > 1`, and the
- * default concurrency is 4.
+ * Per-worker **claim ticket**, scoped via `AsyncLocalStorage`: each forEach iteration has its own
+ * async context tree, so every step in a worker (including a cacheable tool call) reads its own
+ * claim, never a sibling's. The worker body's leading tap opens the slot before its first
+ * `await`.
  */
 const workerClaimStore = new AsyncLocalStorage<ClaimSlot>();
 
 /** Opened before the ticket exists, same as the lease-renewal slot. */
 type ClaimSlot = { ticket?: TaskClaimTicket; task?: WorkerTask; request?: string };
 
-// FIX-2129.
 /**
- * Which task the running worker's request works: its filing
- * identity, apart from the claim that is its authority to write the task's
- * result. A claim always carries one. A run admitted holding no claim (a task
- * cancelled while its run waited for a user, resumed to run to its end) still
- * has one, so a task it files names it as its filer, and the board refuses
- * that filing under the cancelled task.
+ * Which task the running worker's request works: its filing identity, apart from the claim that
+ * authorizes writing the result. A run admitted holding no claim (a cancelled task's run resumed
+ * to its end) still has one, so what it files names it as filer.
  */
 export type WorkerTask = { readonly collectionId: string; readonly session?: string; readonly taskId: string };
 
@@ -194,9 +133,7 @@ function resolveFlowPolicyValue(
   ) {
     return value as TaskFlowPolicy;
   }
-  // Unknown shape — fall back rather than throwing so an out-of-band
-  // misconfiguration doesn't kill the board run. Wrong policies tend
-  // to manifest as "no priorWork ever shows up" rather than crashes.
+  // Unknown shape: fall back rather than kill the board run.
   return fallback;
 }
 
@@ -214,16 +151,14 @@ export interface InstallBoardFlowStateOptions {
 }
 
 /**
- * Build the setup handler that runs at the top of the board's outer
- * sequencer (before seed). Constructs and binds the cache + ledger
- * for the run.
+ * Build the setup handler that runs at the top of the board's outer sequencer (before seed) and
+ * binds the cache and ledger for the run.
  */
 export function createInstallBoardFlowState(
   options: InstallBoardFlowStateOptions,
 ) {
   const { name, collectionId } = options;
-  // Auto-enabled — the actual cache use is gated on each tool's `cacheable`;
-  // explicit `toolCache: false` always wins.
+  // Use is still gated on each tool's `cacheable`; `toolCache: false` always wins.
   const cacheEnabled = options.toolCache !== false;
   const policy = resolveFlowPolicyValue(options.flowPolicy, defaultBoardFlowPolicy());
 
@@ -232,15 +167,10 @@ export function createInstallBoardFlowState(
     transient: true,
     inputSchema: z.unknown(),
     execute: async (_input, ctx) => {
-      // Resolvers live on a hidden bag attached to `ctx.request` so
-      // nested execution scopes (forEach iterations, worker sequencers,
-      // generator tool loops) all see the same binding — the request
-      // handle is shared by reference across every nested context. We
-      // avoid `ctx.request.state` because that gets structured-cloned
-      // for state snapshots, and functions can't be cloned.
+      // On a hidden bag on `ctx.request` (shared by reference across nested contexts), not on
+      // `ctx.request.state`, which is structured-cloned and can't hold functions.
       const state = getRequestResolverBag(ctx);
-      // The worker iterations this drain runs share its request, so their
-      // claims are read against it. A request a worker starts in-process
+      // Worker claims are read against this drain's request; a request a worker starts in-process
       // inherits the async chain but not the claim.
       const drainRequest = claimRequestKey(ctx);
       const runState: BoardRunFlowState = {
@@ -253,9 +183,7 @@ export function createInstallBoardFlowState(
         const store = createInMemoryToolCacheStore();
         state[SLOT_TOOL_CACHE_STORE_RESOLVER] = () => store;
       } else {
-        // Explicit clear — a previous board run in the same request
-        // would otherwise leave a stale resolver pointing at the old
-        // store reference (we drop it on teardown, but defense in depth).
+        // Clear a stale resolver from an earlier board run in this request.
         state[SLOT_TOOL_CACHE_STORE_RESOLVER] = undefined;
       }
 
@@ -270,9 +198,7 @@ export function createInstallBoardFlowState(
         error?: string;
         cached: boolean;
       }) => {
-        // Read taskId from the AsyncLocalStorage scope of the calling
-        // worker — never from a shared bag field, which would race under
-        // concurrency > 1.
+        // From the calling worker's ALS scope, never a shared field (races under concurrency > 1).
         const taskId = slotInRequest(drainRequest)?.ticket?.taskId;
         ledger.append({
           collectionId,
@@ -286,9 +212,7 @@ export function createInstallBoardFlowState(
         });
       };
 
-      // Source-task resolver: cache writes during a worker turn carry
-      // the in-progress task id so later cross-task hits can attribute
-      // back via `sourceTask`. Same per-worker isolation via ALS.
+      // Cache writes during a worker turn carry its task id, for `sourceTask` attribution.
       state[SLOT_CACHE_SOURCE_TASK_RESOLVER] = () => {
         const taskId = slotInRequest(drainRequest)?.ticket?.taskId;
         return taskId !== undefined ? { collectionId, taskId } : undefined;
@@ -298,11 +222,8 @@ export function createInstallBoardFlowState(
 }
 
 /**
- * Build the teardown handler that runs both on completion (via
- * `.tap(boardMetaCompleted).step(teardown)`) and on error (the outer
- * sequencer adds it under `.rescue`). Clears the ledger and drops this
- * drain's run state from the request so a board that loops within the
- * same request starts each run fresh.
+ * Build the teardown handler, run on completion and under the outer sequencer's `.rescue`. Drops
+ * this drain's run state so a board that loops within one request starts fresh.
  */
 export function createTeardownBoardFlowState(options: { name: string }) {
   const { name } = options;
@@ -314,16 +235,9 @@ export function createTeardownBoardFlowState(options: { name: string }) {
       const state = getRequestResolverBag(ctx);
       const runState = state[boardRunStateSlot(name)] as BoardRunFlowState | undefined;
       runState?.ledger?.clear();
-      // Cache store cleanup is a no-op for the in-memory LRU when the
-      // store goes out of scope, but we explicitly drop the whole run
-      // state so the LRU is collectible immediately even if something
-      // holds a reference to the request bag.
+      // Drop the whole run state so the LRU is collectible at once.
       delete state[boardRunStateSlot(name)];
-      // Dual-purpose handler: also used as a `.rescue` branch on the
-      // board's outer sequencer. The rescue path passes the caught
-      // error as the handler's input — rethrow so the board failure
-      // still surfaces. The success-path `.tap()` passes a non-Error
-      // input which we ignore.
+      // On the rescue path the input is the caught error: rethrow so the board failure surfaces.
       if (input instanceof Error) {
         throw input;
       }
@@ -332,11 +246,8 @@ export function createTeardownBoardFlowState(options: { name: string }) {
 }
 
 /**
- * Build the resolver passed to `buildWorkerStep`. Pulls the active
- * ledger view + policy from the run state this drain installed on the
- * worker's request. Returns `undefined` when no policy / ledger is bound,
- * which signals `packWorkerInput` to omit `priorWork` entirely
- * (back-compat).
+ * Build the resolver passed to `buildWorkerStep`: the ledger view and policy this drain installed,
+ * or `undefined` (so `packWorkerInput` omits `priorWork`) when none is bound.
  */
 export function createFlowPolicyResolver(name: string) {
   return (
@@ -365,19 +276,13 @@ export function openWorkerClaimScope(): void {
 }
 
 /**
- * Publish `ticket` into the slot {@link openWorkerClaimScope} opened.
+ * Publish `ticket` into the slot {@link openWorkerClaimScope} opened. Throws when no slot is open:
+ * an unreadable ticket would silently turn the worker's task-tool writes into unguarded
+ * coordinator writes.
  *
- * Throws when no slot is open. A ticket nobody can read turns the worker's
- * task-tool writes into unguarded coordinator writes, and nothing else would say so.
- *
- * **The one stamp site.** This is the only place a claim enters the seam, which
- * is what makes the tool surface's posture a rule rather than a choice: inside
- * a claimed-worker scope there is always a ticket, and outside one there is
- * never a stamp to read. "No ticket presented" and "not a claimed worker" are
- * the same condition and cannot drift apart.
- *
- * Readable only in `ctx`'s request. A dispatch or a resumed wait keeps the
- * async chain and does not hold this claim.
+ * The one stamp site, so "no ticket presented" and "not a claimed worker" are the same condition.
+ * Readable only in `ctx`'s request; a dispatch or resumed wait keeps the async chain but not the
+ * claim.
  */
 export function stampCurrentClaim(
   ticket: TaskClaimTicket,
@@ -429,32 +334,19 @@ export function claimServesTaskTurn(ctx: WorkerClaimReader): boolean {
 }
 
 /**
- * The claim ticket of the worker whose async chain this call is running in, or
- * `undefined` outside a claimed-worker scope — a coordinator, a directly-wired
- * consumer, a board resolved by hand.
- *
- * `ctx` is the reader's own context. A ticket stamped in another request reads
- * as `undefined`: a turn a worker resumed or handed work to is not that worker.
- *
- * Read by `taskTools` so a model-facing write presents ownership without the
- * model ever seeing a token: the model still names a task id, and the substrate
- * refuses when that id is not the one the caller holds. `undefined` means no
- * ownership question is asked, which is the correct posture for a coordinator
- * settling a task it never claimed.
+ * The claim ticket of the worker whose async chain this call runs in, or `undefined` outside a
+ * claimed-worker scope (a coordinator, a directly-wired consumer). A ticket stamped in another
+ * request reads as `undefined`. `taskTools` presents it so a model-facing write carries ownership
+ * without the model seeing a token.
  */
 export function currentWorkerClaim(ctx: WorkerClaimReader): TaskClaimTicket | undefined {
   return slotInRequest(claimRequestKey(ctx))?.ticket;
 }
 
-// FIX-963.
 /**
- * Read the stamp identifying the drain currently installed for `name`,
- * or `undefined` when nothing has installed one.
- *
- * Both the recorders and the drain's tail read through this: the recorders
- * stamp a failure report with it, and the tail keeps only the reports carrying
- * it. `undefined` reaches a settlement that ran outside any drain, which
- * reports without deferring and so needs no stamp.
+ * The stamp identifying the drain currently installed for `name`, or `undefined`. Recorders stamp
+ * failure reports with it and the drain's tail keeps only those; a settlement outside any drain
+ * needs none.
  */
 export function currentBoardRunId(
   name: string,

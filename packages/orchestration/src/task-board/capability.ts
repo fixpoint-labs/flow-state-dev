@@ -1,42 +1,21 @@
 /**
- * Task Board capability — the whole consumer surface for a board's tasks.
- *
- * A composer picks the board's backing once on `taskBoard({...})` and then only
- * ever touches this capability's accessor. Add `board.capability` to any block's
- * `uses` and call the sugar directly:
+ * Task Board capability: the whole consumer surface for a board's tasks. The backing is chosen
+ * once on `taskBoard({...})`; add `board.capability` to a block's `uses` and call the sugar:
  *
  * ```ts
  * await ctx.cap.<name>.createTask({ goal: "…" });
  * const done = await ctx.cap.<name>.listTasks({ status: "completed" });
  * ```
  *
- * Why a capability and not a helper:
+ * A capability rather than a helper so storage config is declared once (no second
+ * `getOrCreateTaskCollection` call to drift). The accessor key is the board name verbatim;
+ * prototype-poisoning names are rejected here. `tasks()` is the full-ref escape hatch.
  *
- * - **Single config surface.** The board's storage choice, `collectionId`, and
- *   `stateKey` are declared once on `taskBoard({...})`. Consumers import only
- *   `board.capability` — no second `getOrCreateTaskCollection` call with
- *   matching arguments, no drift.
- * - **Direct sugar.** `createTask`/`createTasks`/`getTask`/`listTasks`/`countTasks`
- *   delegate to the resolved `TaskCollectionRef`, so a read or write is one call
- *   instead of resolve-then-call. `tasks()` is retained as the full-ref escape
- *   hatch.
- * - **Bare `ctx.cap.<name>` accessor.** The capability name is the board name
- *   verbatim. Hyphenated names (`ctx.cap["my-board"]`) work via bracket access;
- *   prototype-poisoning names are rejected at construction here — the layer that
- *   owns the key.
- *
- * Backing-aware resolution — all three backings share `buildTaskBoardAccessor`:
- * - **sequencer**: resolves strictly via `ctx.getTarget(boardName)`; throws if
- *   used from outside the board's sequencer subtree (state must be in scope).
- * - **request**: resolves via `ctx.request`; usable from any block in the
- *   request (siblings, outer loops), which is what makes add-before-drain work.
- * - **resource**: resolves the registered `DefinedTaskCollection` from
- *   `ctx.resources`; the collection is installed via the internal
- *   resource-declaring capability threaded through this capability's `uses`.
- * - **factory**: defers to the caller-supplied `(ctx) => TaskCollectionRef`.
- *
- * The resolve is re-run on every accessor call (not memoized) so a resource-
- * backed read after a mid-drain add sees fresh state.
+ * Resolution by backing: **sequencer** via `ctx.getTarget(boardName)` (throws outside the board's
+ * subtree); **request** via `ctx.request` (usable from any block in the request, so tasks can be
+ * added before the drain); **resource** from `ctx.resources`, installed through this
+ * capability's `uses`; **factory** via the caller's `(ctx) => TaskCollectionRef`. Re-resolved on
+ * every call, so a read after a mid-drain add is fresh.
  */
 import { defineCapability, type DefinedCapability } from "@flow-state-dev/core";
 import {
@@ -66,15 +45,9 @@ import { keepsBoardPerSession } from "../tasks/collection/define-task-collection
 import { currentWorkerTask } from "./flow-policy-wiring";
 
 /**
- * Sequencer-spec options. Resolves the collection via
- * `getOrCreateTaskCollection({ backing: "state", state, ... })` against the parent
- * board sequencer's state ref (`ctx.getTarget(boardName)`). Consumers must run
- * inside the board's sequencer subtree; using the capability from a sibling
- * throws rather than writing to the wrong state.
- *
- * Declares the board's `tasks` slot via
- * `targetStateSchemas: { [boardName]: taskBoardStateSchema }` so consumers
- * contribute the state schema transitively.
+ * Sequencer-spec options. Resolves against the board sequencer's state ref
+ * (`ctx.getTarget(boardName)`), so use from a sibling throws rather than writing the wrong state.
+ * Declares the `tasks` slot through `targetStateSchemas`.
  */
 export interface TaskBoardSequencerCapabilityOptions extends TaskCapOptions {
   backing: "sequencer";
@@ -87,11 +60,8 @@ export interface TaskBoardSequencerCapabilityOptions extends TaskCapOptions {
 }
 
 /**
- * Request-scoped options. The collection lives on `ctx.request`, so any block in
- * the request — board-internal or sibling — can read/mutate it. No
- * `targetStateSchemas`, no subtree requirement: that's what enables adding a
- * task from a sibling or outer step before the board drains, and re-entry from
- * outer loops that wrap `board.drain`.
+ * Request-scoped options. The collection lives on `ctx.request`, so any block in the request can
+ * use it: adding a task before the board drains, or re-entering from an outer loop.
  */
 export interface TaskBoardRequestCapabilityOptions extends TaskCapOptions {
   backing: "request";
@@ -101,11 +71,9 @@ export interface TaskBoardRequestCapabilityOptions extends TaskCapOptions {
 }
 
 /**
- * Resource-backed options (durable board). The collection is a
- * `DefinedTaskCollection` registered via an internal resource-declaring
- * capability, threaded through this capability's `uses` (so sibling actions that
- * list `board.capability` install the resource too) and the board sequencer's
- * `uses` (so the drain does). Resolved from `ctx.resources[resourceKey]`.
+ * Resource-backed options (durable board). The `DefinedTaskCollection` is installed by an
+ * internal capability threaded through this capability's `uses` and the board sequencer's, and
+ * resolved from `ctx.resources[resourceKey]`.
  */
 export interface TaskBoardResourceCapabilityOptions {
   backing: "resource";
@@ -115,22 +83,14 @@ export interface TaskBoardResourceCapabilityOptions {
   resourceKey: string;
   /** Internal resource-declaring capability composed via `uses`. */
   resourceCapability: DefinedCapability;
-  // FIX-982.
   /**
-   * The ledger declaration this board binds. Forwarded to
-   * `resolveResourceTaskCollection`, which reads the frozen-assignee policy off
-   * it at resolution time — this accessor and the drain's own factory reach the
-   * same rows, so a policy either of them could hold privately is one a caller
-   * routes around by picking the other.
+   * The ledger declaration this board binds; `resolveResourceTaskCollection` reads the
+   * frozen-assignee policy off it, so this accessor and the drain agree.
    */
   ledger: DefinedTaskCollection;
 }
 
-/**
- * Factory-backed options. Defers entirely to the caller-supplied factory — for
- * externally-managed or custom stores. No state schema is declared (the storage
- * is opaque; the factory owns any declaration).
- */
+/** Factory-backed options: defers to the caller's factory, which owns any declaration. */
 export interface TaskBoardFactoryCapabilityOptions<TInput = unknown, TOutput = unknown> {
   backing: "factory";
   boardName: string;
@@ -145,23 +105,10 @@ export type TaskBoardCapabilityOptions<TInput = unknown, TOutput = unknown> =
   | TaskBoardFactoryCapabilityOptions<TInput, TOutput>;
 
 /**
- * Capability accessor — what consumers see at `ctx.cap.<boardName>`.
- *
- * Generic in the board's task payload types: `taskBoard<TInput, TOutput>(...)`
- * threads `TInput`/`TOutput` through the handle to here, so `createTask` type-checks
- * the payload and the query methods return `Task<TInput, TOutput>`. Without the
- * threading a mismatched `createTask({ input })` would compile silently.
- *
- * `tasks()` returns the full `TaskCollectionRef`. The sugar methods delegate to
- * that ref: `createTask`/`createTasks` mutate; `getTask`/`listTasks`/`countTasks`
- * wrap the ref's synchronous reads (they're `async` only because resolving the
- * ref is). Every method re-resolves the ref, so reads always reflect the latest
- * committed state.
- *
- * A closed object of function-typed properties satisfies `defineCapability`'s
- * `TFns extends Record<string, (...args) => any>` constraint on its own — no
- * `& Record<string, …>` intersection, which would re-widen every method back to
- * `(...args: any[]) => any` and erase exactly the payload checking above.
+ * What consumers see at `ctx.cap.<boardName>`. Generic in the board's payload types, so
+ * `createTask` checks the payload and reads return `Task<TInput, TOutput>`. Every method
+ * re-resolves the ref. A closed object type, not `& Record<string, …>`, which would widen every
+ * method and erase that checking.
  */
 export type TaskBoardCapabilityAccessor<TInput = unknown, TOutput = unknown> = {
   /** The board's full `TaskCollectionRef` — the escape hatch for the whole API. */
@@ -198,12 +145,9 @@ export type TaskBoardAcrossSessionsPage<TInput = unknown, TOutput = unknown> = {
 /** A board read across every session its owner has: one store query a page. Read-only. */
 export interface TaskBoardAcrossSessions<TInput = unknown, TOutput = unknown> {
   /**
-   * One page of every session's rows, ordered by session, then by task id.
-   * Pass the previous page's `next` as `after` for the next one, with the same
-   * `where`. `where.taskId` reads the one row with that id in each session
-   * that holds one, answered by the row's key in the store's query.
-   * `where.session` reads that one session's board alone, in the same query,
-   * and answers a session the caller can't reach as an empty board.
+   * One page of every session's rows, ordered by session, then task id; pass `next` as `after`
+   * with the same `where`. `where.taskId` reads that row in each session; `where.session` reads one
+   * session's board, and a session the caller can't reach reads as empty.
    */
   list(query?: { after?: string; where?: TaskBoardAcrossSessionsWhere }): Promise<TaskBoardAcrossSessionsPage<TInput, TOutput>>;
 }
@@ -225,32 +169,23 @@ export type TaskBoardCurrentTask = { readonly id: string; readonly session: stri
  */
 export type TaskBoardSessionReach<TInput = unknown, TOutput = unknown> = {
   /**
-   * The board in another of the owner's sessions, as that session's own
-   * accessor reads and writes it. A session the owner doesn't hold answers
-   * every verb as one nobody holds (`SessionNotFoundError`), as
-   * `ctx.resources.at` does. Naming the running session answers its own board.
+   * The board in another of the owner's sessions, as that session's own accessor. A session the
+   * owner doesn't hold answers `SessionNotFoundError`, as `ctx.resources.at` does.
    */
   at: (target: TaskBoardSessionTarget) => TaskBoardCapabilityAccessor<TInput, TOutput>;
   /** The board in every session the owner has, read-only (`ctx.resources.acrossSessions()`). */
   acrossSessions: () => TaskBoardAcrossSessions<TInput, TOutput>;
   /**
-   * The task this run works, when a claimed worker of this board runs it: its
-   * id and the session whose board holds it. Settle it there:
-   * `ctx.cap.<name>.at({ session: ctx.cap.<name>.task()!.session })`.
-   * `undefined` outside a claimed worker. A function, as every member of a
-   * capability's accessor is.
+   * The task this run works, when a claimed worker of this board runs it; settle it via
+   * `ctx.cap.<name>.at({ session: ctx.cap.<name>.task()!.session })`. `undefined` outside a
+   * claimed worker.
    */
   task: () => TaskBoardCurrentTask | undefined;
 };
 
 /**
  * Whether a board on `TCollection` reaches other sessions' boards: only a
- * {@link PerSessionLedger}, a session-scoped ledger not shared to a lineage,
- * the one `keepsBoardPerSession` guards at runtime. A user- or org-scoped
- * ledger is one board for the owner, a lineage-shared one one board for the
- * lineage, a request, sequencer or factory board has none in another session
- * the board could find, and a scope the type doesn't name is not proven to be
- * per session.
+ * {@link PerSessionLedger}, the type half of `keepsBoardPerSession`.
  */
 export type TaskBoardReach<TCollection> = [TCollection] extends [PerSessionLedger] ? true : false;
 
@@ -260,13 +195,9 @@ export type TaskBoardAccessor<TInput = unknown, TOutput = unknown, TReach extend
   : TaskBoardCapabilityAccessor<TInput, TOutput>;
 
 /**
- * Build the accessor over a per-call `resolve`. Not memoized: each method
- * re-resolves so a read after a mid-drain add sees fresh state — the freshness
- * resource backing depends on. For request/sequencer backings `resolve` is a
- * cheap synchronous wrap; for resource backing it re-hydrates the collection's
- * read-mirror (one `collection.list()`), so a tight loop of sugar calls on a
- * large durable board pays that per call. Reach for `tasks()` once and reuse the
- * ref when you need many reads in a row without intervening writes.
+ * Build the accessor over a per-call `resolve`, not memoized, so reads are fresh. On a resource
+ * board each call re-hydrates the read-mirror (one `collection.list()`); for many reads in a row,
+ * call `tasks()` once and reuse the ref.
  */
 function buildTaskBoardAccessor<TInput, TOutput>(
   resolve: () => Promise<TaskCollectionRef<TInput, TOutput>>
@@ -282,14 +213,8 @@ function buildTaskBoardAccessor<TInput, TOutput>(
 }
 
 /**
- * Build a `DefinedCapability` that exposes a Task Board's collection at
- * `ctx.cap.<boardName>`. See module doc. The returned capability is reused as a
- * singleton by `taskBoard()` — consumers use `board.capability`, not this.
- *
- * `TReach` is the caller's `TaskBoardReach` of the board's collection. The
- * accessor has the reach exactly when `keepsBoardPerSession` holds for a
- * resource board's ledger, the runtime half of that same type, so this is the
- * one place the type is set from the guard.
+ * Build the capability exposing a board's collection at `ctx.cap.<boardName>`; `taskBoard()`
+ * reuses it as a singleton. `TReach` is set from `keepsBoardPerSession`, its runtime guard.
  */
 export function createTaskBoardCapability<
   TInput = unknown,
@@ -306,19 +231,12 @@ export function createTaskBoardCapability<
 }
 
 function buildTaskBoardCapability<TInput, TOutput, const TName extends string>(
-  // `& { boardName: TName }` captures the board name as a string literal (via the
-  // `const` type param) so the returned capability is `DefinedCapability<TName,
-  // …>`, not `DefinedCapability<string, …>`. That matters downstream: core's
-  // `InferCapabilities` maps a `string` name to a `Record<string, accessor>`
-  // index signature (so `ctx.cap.anyName` wrongly type-checks and multiple boards'
-  // payloads intersect), whereas a literal name yields a single precise
-  // `ctx.cap[<boardName>]` property.
+  // `& { boardName: TName }` keeps the name a literal, so `InferCapabilities` yields one precise
+  // `ctx.cap[<boardName>]` property instead of a `string` index signature.
   options: TaskBoardCapabilityOptions<TInput, TOutput> & { boardName: TName }
 ): DefinedCapability<TName, TaskBoardCapabilityAccessor<TInput, TOutput>> {
   const { boardName, collectionId } = options;
-  // Board name flows verbatim into `ctx.cap[<name>]`. Reject prototype-poisoning
-  // names here — the layer that owns the accessor key — so misuse throws at
-  // construction instead of corrupting the accessor record at runtime.
+  // The name flows verbatim into `ctx.cap[<name>]`: reject prototype-poisoning names here.
   assertSafeCapabilityKey(boardName);
   const capabilityName = boardName;
 
@@ -327,17 +245,14 @@ function buildTaskBoardCapability<TInput, TOutput, const TName extends string>(
     return defineCapability({
       name: capabilityName,
       fns: (ctx: BlockContext): TaskBoardCapabilityAccessor<TInput, TOutput> =>
-        // `async` normalizes a sync-or-async factory to a Promise and captures a
-        // synchronous throw as a rejection, honoring the accessor contract.
+        // `async` turns a sync factory's throw into a rejection.
         buildTaskBoardAccessor<TInput, TOutput>(async () => userFactory(ctx)),
     });
   }
 
   if (options.backing === "request") {
-    // The caps ride the capability too, not just the drain's factory (FIX-931):
-    // `getOrCreateTaskCollection` never caches, so `ctx.cap.<board>.createTask`
-    // builds its OWN ref. One resolver per board, not one per writer — without
-    // this the capability would be an uncapped writer onto the same board.
+    // The caps ride the capability too: `getOrCreateTaskCollection` never caches, so without them
+    // `ctx.cap.<board>.createTask` would be an uncapped writer onto the board.
     const { stateKey, maxTotalTasks, maxEnqueuedTasks, maxTotalRetries } = options;
     return defineCapability({
       name: capabilityName,
@@ -372,8 +287,7 @@ function buildTaskBoardCapability<TInput, TOutput, const TName extends string>(
     const reaches = keepsBoardPerSession(ledger);
     return defineCapability({
       name: capabilityName,
-      // Compose the internal resource-declaring capability so any block that
-      // lists `board.capability` also installs the durable collection.
+      // So any block listing `board.capability` also installs the durable collection.
       uses: [resourceCapability],
       fns: (ctx: BlockContext): TaskBoardCapabilityAccessor<TInput, TOutput> => {
         if (!reaches) return accessorIn(ctx);
@@ -386,10 +300,8 @@ function buildTaskBoardCapability<TInput, TOutput, const TName extends string>(
     });
   }
 
-  // Sequencer-backed: state schema declared transitively; collection resolved
-  // strictly via `ctx.getTarget(boardName)`. No `ctx.sequencer` fallback — the
-  // targets registry only resolves inside the board's subtree, so failing loudly
-  // here beats silently writing to a sibling's state.
+  // Sequencer-backed: strictly `ctx.getTarget(boardName)`, no `ctx.sequencer` fallback, so use
+  // outside the subtree fails loudly instead of writing a sibling's state.
   const { stateKey, maxTotalTasks, maxEnqueuedTasks, maxTotalRetries } = options;
   return defineCapability({
     name: capabilityName,
@@ -421,11 +333,8 @@ function buildTaskBoardCapability<TInput, TOutput, const TName extends string>(
 }
 
 /**
- * A session-scoped board read across the owner's sessions, over
- * `ctx.resources.acrossSessions()`: the engine's one query a page, owner join
- * and admission, and in a view the owner's change topic. A row's key is
- * `<collection prefix>/<task id>`, so `where.taskId` is the row's key filter,
- * answered in the store's query.
+ * A session-scoped board read across the owner's sessions over `ctx.resources.acrossSessions()`.
+ * A row's key is `<collection prefix>/<task id>`, so `where.taskId` filters in the store query.
  */
 function boardAcrossSessions<TInput, TOutput>(
   ctx: BlockContext,
@@ -458,9 +367,8 @@ function acrossSessionsWhere(prefix: string, where: TaskBoardAcrossSessionsWhere
 }
 
 /**
- * The task a claimed worker of board `collectionId` runs, as the claim gate
- * stamped it from the row it verified: never from the dispatch's input. A
- * task on another board, or none, answers `undefined`.
+ * The task a claimed worker of board `collectionId` runs, as the claim gate stamped it (never
+ * from the dispatch input), or `undefined`.
  */
 function currentBoardTask(ctx: BlockContext, collectionId: string): TaskBoardCurrentTask | undefined {
   const task = currentWorkerTask(ctx);

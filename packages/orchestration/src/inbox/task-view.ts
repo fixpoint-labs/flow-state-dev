@@ -1,4 +1,3 @@
-// FIX-2379.
 /**
  * The task view: what a person sees of one task, the one
  * status and *waiting on you* vocabulary every workforce app draws from.

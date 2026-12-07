@@ -1,54 +1,20 @@
-// FIX-1816; `getTask` since FIX-2082; FIX-2081; FIX-2086; FIX-2133; FIX-2131; FIX-1875; FIX-2082; FIX-918.
 /**
- * `taskTools` capability — the model's surface onto a task board.
+ * `taskTools` capability: the model's surface onto a task board.
  *
- * The filer's four task tools: `createTask` files a task,
- * `getTask` reads one whole, `listTasks` lists them without results, and
- * `updateTask` changes one, each field by its one rule (the field table,
- * `TASK_FIELD_RULES`): edits, a hold and a release before the task first
- * starts; a cancel and a message until it finishes; nothing after. A message
- * steers: it is kept on the task, joins its brief, and reaches a
- * running request before its next model call, using no attempt. Every refusal
- * names the field, the state and the next move. A finished task's output never
- * changes: more work is a follow-up, and the task view reads the latest
- * completed follow-up as `current`. A question a task holds on is answered
- * with `updateTask({ id, answers, message })`.
+ * The filer's four tools: `createTask` files a task, `getTask` reads one whole, `listTasks` lists
+ * them without results, and `updateTask` changes one, each field by its rule in the field table
+ * (`TASK_FIELD_RULES`). A message steers: it is kept on the task, joins its brief, and reaches a
+ * running request before its next model call. A finished task's output never changes: more work
+ * is a follow-up. Every refusal names the field, the state and the next move.
  *
- * Nothing on this surface settles a task: a task ends when its worker returns
- * or throws, and the drain or the claim gate records that. The worker's own
- * tools act on the row the turn's claim holds, never on a task id from input:
- * `reportProgress` (`createReportProgress`) reports a note and a checkpoint of
- * its output while it runs, and `holdTaskForUser` (`createHoldTaskForUser`) asks the
- * user a question the task holds on. `suspendForUser`
- * (`createSuspendForUserTool`) stops a turn for the user's approval, review or,
- * on a turn with no task, input.
+ * Nothing here settles a task: it ends when its worker returns or throws. The worker's own tools
+ * (`reportProgress`, `holdTaskForUser`, `suspendForUser`) act on the row the turn's claim holds,
+ * never on an id from input.
  *
- * ## Dispatching
- *
- * On a board that starts a ready row at once (`TaskToolsOptions.dispatches`,
- * a conversation's board), `createTask` starts a ready row at once: the board
- * hands it over as soon as it is filed. A held row is released with `updateTask({ id, status: "pending" })`, and a
- * wait is `getTask`'s.
- *
- * `createTask` starts a task as its start setting says: at once, after its
- * `deps`, or `held` until a release.
- *
- * Board resolution goes through the resolver the caller passes. With
- * no board resolvable, every tool returns
- * `{ ok: false, error: "no_delegation_board" }` rather than throwing.
- *
- * ## Waiting on a task
- *
- * On a request whose host can hold a wait (`canHoldWait`), on a board that
- * resumes waits (`TaskToolsOptions.resumesWaits`), `getTask` takes two more
- * flat fields: `wait`, which parks the request until the task ends or the
- * deadline passes, and `deadline`, in ms from the call. It returns the task
- * as `getTask` always does: its status says whether it ended. The deadline
- * cancels nothing. A request working a task may wait too, up to five deep.
- * Anywhere else the fields are not in the schema, and either is refused by
- * name. The `getTask_<board>` action never waits: an action has no request to
- * park. `createTask` never waits: it only files, and refuses a wait field by
- * name rather than letting the schema drop it.
+ * With no board resolvable, every tool returns `{ ok: false, error: "no_delegation_board" }`.
+ * `getTask` takes `wait` / `deadline` only where the host can hold a wait (`canHoldWait`) and the
+ * board resumes waits; elsewhere, and on every action and `createTask`, a wait field is refused
+ * by name.
  */
 
 import { defineCapability, FlowError, handler, SuspensionTimeoutError, type DefinedCapability } from "@flow-state-dev/core";
@@ -86,16 +52,11 @@ import { withoutNoticeMarkers, cancelledDependents } from "../tasks/notice/task-
 import { MAX_STEERS } from "../tasks/schema/steer";
 import { MAX_QUESTION_PROMPT } from "../tasks/schema/hold";
 import { externalHoldOf, isOwnHold, steerPlacesTaken } from "../tasks/collection/holds";
-// The board's per-worker claim seam. A deep import for the same reason
-// `shouldRetryOnFail` is one: this surface consumes the seam, it does not widen
-// the task-board's public API to advertise it.
+// Deep import: this surface consumes the claim seam without widening the task-board's public API.
 import { currentWorkerClaim, currentWorkerTask } from "../task-board/flow-policy-wiring";
-// The resolver `taskBoard()` recorded for its handle, read without importing
-// the task-board barrel (which imports this module's neighbours).
+// Read without importing the task-board barrel, which imports this module's neighbours.
 import { boardResolverOf } from "../task-board/board-resolver";
-// The one task-turn test (FIX-1816 BR-5a), owned by the task-board.
 import { isTaskTurn } from "../task-board/task-turn";
-// One wait on a person per task turn (FIX-2131), and the board's one write that opens a question (FIX-2133).
 import { takeTurnWait } from "../task-board/turn-wait";
 import { askMidway } from "../task-board/task-request";
 import {
@@ -116,13 +77,9 @@ function askOf(question: string | QuestionInit): QuestionInit {
   return typeof question === "string" ? { kind: "question", prompt: question } : question;
 }
 
-// FIX-2133 D1; BP-031.
 /**
- * Whether the running request's caller reaches `row`: the
- * user, tenant and org its filing ran under: the same user, the same tenant
- * (none matching none), and the same org when the row recorded one. Read from the
- * request's verified identity, never input. A row filed with no user
- * recorded is decided by tenant and org alone.
+ * Whether the running request's caller reaches `row`: same user, tenant (none matching none),
+ * and org when the row recorded one, from the request's verified identity, never input.
  */
 function callerReaches(ctx: BlockContext, row: Task): boolean {
   const identity = (ctx as { request?: { identity?: { userId?: string; tenantId?: string; orgId?: string } } }).request?.identity;
@@ -143,18 +100,13 @@ export type TaskCollectionResolver = (
 const noBoardError = { ok: false as const, error: "no_delegation_board" };
 const taskNotFoundError = (id: string) => ({ ok: false as const, error: "task_not_found", taskId: id });
 
-// BP-042.
 /**
- * The longest input or output `getTask` returns, each in characters of its
- * JSON. A tool's output is recorded on the turn, so a value past this
- * comes back as its JSON, cut, with `inputCut` or `outputCut` set.
+ * The longest input or output `getTask` returns, in characters of JSON. A tool's output is
+ * recorded on the turn, so a longer value comes back cut, with `inputCut` / `outputCut` set.
  */
 export const READ_OUTPUT_LIMIT = 20_000;
 
-/**
- * Each chain's latest completed follow-up, by its root's id, in one pass over
- * the board (`listTasks` reads every row's from this, not a walk per row).
- */
+/** Each chain's latest completed follow-up, by its root's id, in one pass over the board. */
 function latestCompletedByRoot(rows: readonly Task[]): Map<string, Task> {
   const latest = new Map<string, Task>();
   for (const row of rows) {
@@ -166,9 +118,8 @@ function latestCompletedByRoot(rows: readonly Task[]): Map<string, Task> {
 }
 
 /**
- * Whether `a` completed after `b`, by completion time, then filing time, then
- * id (a follow-up's numbered suffix, read as a number), so two that tie to the
- * millisecond always order the same way.
+ * Whether `a` completed after `b`: completion time, then filing time, then id (a follow-up's
+ * numbered suffix as a number), so ties order stably.
  */
 function laterThan(a: Task, b: Task): boolean {
   const at = a.completedAt ?? a.updatedAt;
@@ -195,11 +146,7 @@ export function readable(value: unknown): { value: unknown; cut: boolean } {
   return { value: text.slice(0, READ_OUTPUT_LIMIT), cut: true };
 }
 
-// FIX-2077; FIX-2133.
-/**
- * What a running task waits on while no worker holds it (its
- * `keptOpenBy`), and what holds it for the user: its open holds.
- */
+/** What a running task waits on while no worker holds it (`keptOpenBy`), and its open holds. */
 function waitingOf(t: Task) {
   const open = openHolds(t);
   return {
@@ -211,12 +158,9 @@ function waitingOf(t: Task) {
 /** A new row's id, in the board's own shape: twenty hex characters, unique across processes. */
 const mintTaskId = (): string => `task_${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
 
-// FIX-2350.
 /**
- * The filing each board is running, so the next waits for it. In
- * process, and keyed by the request too: a step's sibling calls share one
- * request, while another request's board of the same name may be another
- * board altogether, and must not wait on this one.
+ * The filing each board is running, so the next waits for it. Keyed by request too: another
+ * request's board of the same name may be a different board.
  */
 const filings = new Map<string, Promise<unknown>>();
 
@@ -236,14 +180,9 @@ async function oneFilingAtATime<T>(board: string, file: () => Promise<T>): Promi
   }
 }
 
-// FIX-2345.
 /**
- * One task as `getTask` reads it: every field it returns, with its input,
- * output and metadata each cut to {@link READ_OUTPUT_LIMIT} and flagged when
- * cut. `rows` is the board it is on, read for the latest completed follow-up
- * in its chain (`current`). A read built here is the same read the tool
- * returns, so a framework that hands a model a task's ending as a `getTask`
- * result (workforce's woken turn) shows the shape the tool would.
+ * One task as `getTask` reads it, with input, output and metadata each cut to
+ * {@link READ_OUTPUT_LIMIT}. Exported so a woken turn can show an ending in the tool's shape.
  */
 export function readTaskView(t: Task, rows: readonly Task[]) {
   const taskInput = t.input === undefined ? undefined : readable(t.input);
@@ -303,45 +242,29 @@ export function readTaskView(t: Task, rows: readonly Task[]) {
 }
 
 // ---------------------------------------------------------------------------
-// Assignee validation (FIX-924)
+// Assignee validation
 // ---------------------------------------------------------------------------
 /**
- * The declared participants a board can be assigned to, plus a human-readable
- * rendering for error messages. Supplied by the caller so assignment is checked
- * against the board's real participant registry — the same list the model is
- * told about, so context and validation cannot disagree.
+ * The participants a board can be assigned to, plus a rendering for error messages: the same
+ * list the model is told about, so context and validation agree.
  */
 export interface AssigneeRoster {
   /** True when `assignee` names a participant on this board. */
   has(assignee: string): boolean;
   /** Roster rendered for an error message, e.g. `researcher (…), fetch (tool)`. */
   describe(): string;
-  /**
-   * The one participant a task with no assignee goes to, when there is
-   * exactly one; `undefined` otherwise. Optional: a roster without it names
-   * no default.
-   */
+  /** The one participant a task with no assignee goes to, when there is exactly one. */
   soleAssignee?(): string | undefined;
-  // FIX-2735.
   /**
-   * True when the board's default worker claims a task with no assignee, so
-   * `createTask` may file one unassigned. Absent or `false`: nothing on the
-   * board takes a task naming nobody, so `createTask` gives it to
-   * {@link soleAssignee}, or refuses it ({@link ownerForUnassigned}).
+   * True when the board's default worker claims unassigned tasks. Otherwise `createTask` gives an
+   * unassigned task to {@link soleAssignee}, or refuses it ({@link ownerForUnassigned}).
    */
   readonly claimsUnassigned?: boolean;
 }
 
-// FIX-1794 T1.
 /**
- * Where the task tools read their roster from: a fixed {@link AssigneeRoster},
- * or a function of the running context that returns one, read on every call
- * that checks an assignee.
- *
- * The function form is for a board whose team changes while it is in use: an
- * assignee added between two calls is accepted on the second, and one removed
- * is refused. It reads the running context the way a resolver reads its board,
- * so each call is checked against the team its own session has now.
+ * The task tools' roster: fixed, or a function of the running context read on every call that
+ * checks an assignee, for a board whose team changes while in use.
  */
 export type AssigneeRosterSource =
   | AssigneeRoster
@@ -365,22 +288,14 @@ const unknownAssigneeError = (assignee: string, roster: AssigneeRoster) => ({
       : `Name one of these exactly.`),
 });
 
-// FIX-2735.
 /**
- * Who a model's new task with no assignee goes to: an unassigned task is
- * filed only when something will take it. The task tools' actions
- * ({@link taskToolActions}) don't ask: a person or an app filing one names
- * its owner later, beside the board. In order:
+ * Who a model's new task with no assignee goes to; an unassigned task is filed only when
+ * something will take it (actions don't ask: their caller names the owner later).
  *
- * - **No roster**, or a board whose default worker claims a task naming
- *   nobody ({@link AssigneeRoster.claimsUnassigned}): `undefined`, and the task
- *   is filed unassigned, as before.
- * - **The roster names one worker** ({@link AssigneeRoster.soleAssignee}): the
- *   task is filed for it.
- * - **A held task**: `undefined`. A hold waits for a person, who names its
- *   owner when they release it.
- * - **Otherwise**: refused, listing who can take it. Filed, the task would
- *   wait pending with nothing to run it while its filer believes it started.
+ * - No roster, or {@link AssigneeRoster.claimsUnassigned}: `undefined`, filed unassigned.
+ * - One worker ({@link AssigneeRoster.soleAssignee}): filed for it.
+ * - A held task: `undefined`; the person who releases it names its owner.
+ * - Otherwise: refused, listing who can take it, rather than leaving it pending with nothing to run it.
  */
 function ownerForUnassigned(
   roster: AssigneeRoster | undefined,
@@ -398,25 +313,10 @@ function ownerForUnassigned(
   };
 }
 
-// FIX-940; FIX-923 / FIX-641.
 /**
- * The single gate deciding whether an assignee may be written to a task.
- * Returns an error result when the assignee is invalid, `undefined` when it is
- * fine to proceed.
- *
- * Two shapes pass unchecked, both deliberate:
- *
- * - **No assignee.** Nothing to check here: `updateTask` sends none to leave
- *   the owner as it is, and a new task with none is decided by
- *   {@link ownerForUnassigned}, which files it unassigned only where
- *   something will take it. Only reaching a worker by *accident* (a typo) is
- *   closed here.
- * - **No roster.** A caller that passes none supplies none — there is nothing to validate against, so
- *   validation is inert and every assignee is accepted.
- *
- * This is the one place the definition of "a valid assignee" lives. A later
- * change widens it here (to admit an explicit ad-hoc agent spec) rather than
- * scattering the rule across the three tools that call it.
+ * The one gate on writing an assignee: an error result when invalid, `undefined` to proceed.
+ * No assignee passes (left as is, or decided by {@link ownerForUnassigned}); with no roster every
+ * assignee passes.
  */
 export function checkAssignee(
   assignee: string | undefined,
@@ -427,18 +327,13 @@ export function checkAssignee(
   return unknownAssigneeError(assignee, roster);
 }
 
-// FIX-2076.
-/**
- * A wrapping ref's own refusal as the soft error the tools answer:
- * its code and its message, naming the task when the write named one.
- */
+/** A wrapping ref's own refusal as a soft error: its code and message. */
 const refusedError = (err: TaskWriteRefusedError) => ({
   ok: false as const,
   error: `${err.code}: ${err.message}`,
   ...(err.taskId !== undefined ? { taskId: err.taskId } : {}),
 });
 
-// FIX-931.
 /** Map a creation-cap breach onto its distinct soft-error code. */
 const capError = (err: TaskCapExceededError) => ({
   ok: false as const,
@@ -452,14 +347,9 @@ const capError = (err: TaskCapExceededError) => ({
 // Refusals
 // ---------------------------------------------------------------------------
 
-// FIX-976, Decision 6.
 /**
- * The one renderer for "this task is finished, so your write was refused".
- *
- * Every tool that refuses a write to a finished task reports it, and they must
- * not drift into two ways of saying the same thing: one sentence shape, one `snake_case`
- * prefix convention (the one `task_not_found` / `unknown_assignee` already
- * use), and exactly one clause that varies: **what would not change**.
+ * The one renderer for "this task is finished, so your write was refused": one sentence shape
+ * and `snake_case` code, varying only in what would not change.
  */
 const terminalWriteToolError = (options: {
   /** `snake_case` code leading the `error` string. */
@@ -478,28 +368,12 @@ const terminalWriteToolError = (options: {
 
 /** The `clause` for a write that would have moved the task's status. */
 const STATUS_CLAUSE = "Its status will not change again.";
-// FIX-976, Decision 5; FIX-981.
 /**
- * Map a declined substrate write onto the recoverable result shape. The reason travels inside the `error` string behind a
- * `snake_case` prefix; the result schema is unchanged and gains no `code` field.
- *
- * `clause` names what the attempted write would not have changed, so the model
- * is told about the operation it actually called.
- *
- * **`not-my-task` gets its own branch, like `terminal` does**. The
- * generic path below cannot express it: it receives only the *target* id, the
- * reason and the status, and the one fact that makes this refusal correctable
- * is the task the caller actually **holds**. A model told "the write was
- * refused (not-my-task)" learns nothing it can act on; a model told which task
- * is its own retries against the right id.
- *
- * `claimedTaskId` is present exactly when a ticket was presented, which is exactly
- * when `not-my-task` can be reported — so the branch never renders an empty
- * name.
- *
- * The remaining generic branch covers `disallowed` and `lost-claim`. Both are
- * now reachable: a worker's own ticket goes stale when a lease reclaim hands
- * its task on mid-call.
+ * Map a declined substrate write onto a recoverable result: the reason behind a `snake_case`
+ * prefix in `error`, and `clause` naming what the attempted write would not have changed.
+ * `not-my-task` gets its own branch naming the task the caller actually holds
+ * (`claimedTaskId`, present exactly when a ticket was), so a model can retry against the right
+ * id. The generic branch covers `disallowed` and `lost-claim`.
  */
 const declinedWriteToolError = (
   taskId: string,
@@ -550,7 +424,7 @@ const okOrError = z.union([
 ]);
 
 // ---------------------------------------------------------------------------
-// Questions and follow-ups (FIX-1817)
+// Questions and follow-ups
 // ---------------------------------------------------------------------------
 
 const followUpAssigneeError = (followUpOf: string) => ({
@@ -560,15 +434,10 @@ const followUpAssigneeError = (followUpOf: string) => ({
     `with its worker, and another worker is another session. Leave assignee unset.`,
 });
 
-// FIX-1817 BR-20 to BR-25; FIX-2080.
 /**
- * Check a follow-up against the board it is filed on: the named task is on this board (its partition, so another
- * conversation's or user's task is unknown here), and its root ran with a
- * worker, so there is a session to follow up in. A session still busy with
- * another task doesn't refuse it: the follow-up waits, and starts in that
- * session once the open task ends (the board's one-open-task start
- * test). Answers the root, the first task of the chain, and the worker that
- * root ran on.
+ * Check a follow-up against its board: the named task is in this board's partition and its root
+ * ran with a worker (there is a session to follow up in). A busy session doesn't refuse it: the
+ * follow-up starts once the open task ends. Answers the root and its worker.
  */
 function resolveFollowUp(
   collection: TaskCollectionRef,
@@ -583,9 +452,7 @@ function resolveFollowUp(
   }
   const root = named.followUpOf ?? named.id;
   const rootTask = collection.get(root);
-  // A follow-up runs in the session its root task ran in, with that worker:
-  // a root that never ran (cancelled before anyone took it) or had no worker
-  // has no session to follow up in.
+  // A follow-up runs in its root's session with that worker, so a root that never ran has none.
   if (rootTask === undefined || rootTask.assignee === undefined || rootTask.run === undefined) {
     return {
       ok: false as const,
@@ -594,19 +461,16 @@ function resolveFollowUp(
         `no session to follow up in. File a new task instead. Nothing was filed.`,
     };
   }
-  // The follow-up's id is the root's, with the lowest number no task holds.
-  // Two follow-ups filed at once pick the same id, and the ledger's insert
-  // takes one id once: the loser is refused, and files again.
+  // The root's id with the lowest free number. Two concurrent follow-ups pick the same id; the
+  // ledger takes it once and the loser files again.
   let number = 1;
   while (collection.get(`${root}-f${number}`) !== undefined) number += 1;
   return { root, assignee: rootTask.assignee, id: `${root}-f${number}` };
 }
 
 /**
- * Whether an add failed because its id is already on the board: the durable
- * ledger's create refuses a live key (`resource_already_exists`), the state
- * backing throws "already exists". Read structurally, so this module takes no
- * engine dependency.
+ * Whether an add failed because its id is taken (durable `resource_already_exists`, or the state
+ * backing's "already exists"). Read structurally, to take no engine dependency.
  */
 function isTakenTaskId(err: unknown): boolean {
   if ((err as { code?: unknown } | null)?.code === "resource_already_exists") return true;
@@ -614,10 +478,8 @@ function isTakenTaskId(err: unknown): boolean {
 }
 
 /**
- * The metadata key a row filed under an id picked from the board (a
- * follow-up's) names the call that filed it in (its logical id), so a replay
- * of the call finds its own row and no other. Server-written: a caller's
- * metadata never sets or changes it.
+ * The metadata key naming the call that filed a row under a board-picked id (a follow-up's), so
+ * a replay finds its own row. Server-written only.
  */
 const FILED_BY_CALL_KEY = "filedByCall";
 
@@ -627,10 +489,7 @@ function taskToolCallerMetadata(metadata: Readonly<Record<string, unknown>>): Re
   return rest;
 }
 
-/**
- * What a follow-up's add answers when its id was taken by a row filed at the
- * same moment: the follow-up can simply be filed again, under the next id.
- */
+/** A follow-up whose id was taken by one filed at the same moment can be filed again. */
 function followUpTakenError(id: string) {
   return {
     ok: false as const,
@@ -640,12 +499,7 @@ function followUpTakenError(id: string) {
 
 /** Where a task turn's own tools (`holdTaskForUser`, `reportProgress`) read the row the turn holds. */
 export interface TaskTurnToolOptions {
-  // BP-031.
-  /**
-   * The ledger the running task turn's row is on, or `undefined` when this
-   * flow can't reach it. Resolve from server-set state only (a task session's
-   * birth fields, say), never from input.
-   */
+  /** The ledger the task turn's row is on, or `undefined`. Resolve from server-set state only. */
   resolve: (ctx: BlockContext) => Promise<TaskCollectionRef | undefined>;
 }
 
@@ -660,16 +514,10 @@ interface HeldTask {
 }
 
 /**
- * The row the running task turn holds, or `undefined` when it holds none.
- *
- * - Inside a board's own drain, the claim its worker body stamped
- *   (`currentWorkerClaim`), on the resolved ledger.
- * - On a dispatched turn, the row whose run link names this session and this
- *   request, on this attempt: the link the receiving gate wrote from the
- *   run's own context, fenced by the claim, before the turn began. The ticket
- *   is minted from that row, as the gate mints its own.
- *
- * So a person's message into a task session, another request, holds no row.
+ * The row the running task turn holds, or `undefined`: inside a board's drain, the claim its
+ * worker body stamped; on a dispatched turn, the row whose run link names this session, request
+ * and attempt (written by the receiving gate), with a ticket minted from it. Another request in
+ * the task session holds none.
  */
 async function claimedRowOf(
   resolve: (ctx: BlockContext) => Promise<TaskCollectionRef | undefined>,
@@ -686,8 +534,7 @@ async function claimedRowOf(
   const sessionId = runningSessionOf(ctx)?.id;
   const requestId = ctx.request.identity.id;
   if (sessionId === undefined) return undefined;
-  // Any status: a row this turn held and that has since settled or been
-  // cancelled is still this turn's, and a write declines naming it.
+  // Any status: a row this turn held that has since settled is still its, and a write declines.
   const row = ledger
     .list()
     .find((task) => task.run?.sessionId === sessionId && task.run.requestId === requestId && task.run.attempt === task.attempts);
@@ -698,25 +545,11 @@ async function claimedRowOf(
 /** The longest status note `reportProgress` takes, in characters: one line for a task view. */
 export const STATUS_NOTE_LIMIT = 280;
 
-// FIX-2081 D3.
 /**
- * The worker's one task tool: `reportProgress({ statusNote?,
- * output? })`, for a task turn, and the rule for when a turn is offered it.
- *
- * - **Which row.** The one the turn holds ({@link claimedRowOf}), never an id
- *   from input, so it takes none: an inline plan step's own row, or a
- *   dispatched row, never the parent.
- * - **What it writes.** `statusNote`, a one-line note for task views, and
- *   `output`, a checkpoint of the result so far. Neither changes the task's
- *   status: done still follows the worker's return, and nothing here settles
- *   the row. The latest checkpoint is the task's output; the final result
- *   becomes the output only when no checkpoint was made.
- * - **The fence.** The collection's claim-fenced `reportProgress`, so a
- *   finished task, a reclaimed attempt or a recreated row declines, and
- *   nothing is written.
- * - **When it is offered** (`offered`). On a task turn holding a running row.
- *
- * Not a public action: a screen doesn't report a worker's progress.
+ * The worker's `reportProgress({ statusNote?, output? })` tool for a task turn, and when it is
+ * `offered` (a task turn holding a running row). Writes to the row the turn holds, never an id
+ * from input, through the claim-fenced `reportProgress`. Neither field changes the status; the
+ * latest checkpoint is the task's output. Not a public action.
  */
 export function createReportProgress(options: ReportProgressOptions) {
   const tool = handler({
@@ -795,31 +628,15 @@ export function createReportProgress(options: ReportProgressOptions) {
   };
 }
 
-/**
- * The longest question `holdTaskForUser` takes, in characters: what a row keeps
- * of a question (`MAX_QUESTION_PROMPT`), so the person reads the whole of it.
- */
+/** The longest question `holdTaskForUser` takes: what a row keeps (`MAX_QUESTION_PROMPT`). */
 const QUESTION_LIMIT = MAX_QUESTION_PROMPT;
 
-// FIX-2131, on FIX-2133's hold.
 /**
- * The worker's question (on a task's hold): `holdTaskForUser({ question })`,
- * for a task turn, and the rule for when a turn is offered it.
- *
- * - **Which row.** The one the turn holds ({@link claimedRowOf}), never a task
- *   id from input.
- * - **The question.** The board's one write that opens it (`askMidway`): it is kept
- *   on the row as a hold, the row's lease is dropped, and the turn ends
- *   unsettled. What the turn did stands; the answer (a steer naming the
- *   question, from the Inbox, a line in the task's session, or the filer's
- *   `updateTask`) owes the task one more turn on the same attempt, which
- *   starts from the brief, the last checkpoint and the answer. Its deadline is
- *   the hold's, which the host sets.
- * - **One wait per turn.** A turn whose `suspendForUser` took the turn's wait on a
- *   person first is refused, naming it; and this tool, first, refuses that one.
- *   Both tools take the wait at the same point of their call, before anything
- *   they write, so a durable turn's replay decides as its first run did.
- * - **When it is offered** (`offered`). On a task turn holding a running row.
+ * The worker's `holdTaskForUser({ question })` tool for a task turn, and when it is `offered`.
+ * On the row the turn holds, through `askMidway`: the question is kept as a hold, the lease is
+ * dropped and the turn ends unsettled; the answer owes one more turn on the same attempt. One
+ * wait per turn: refused after `suspendForUser`, and vice versa. Both take the wait at the same
+ * point, before any write, so a durable replay decides as the first run did.
  */
 export function createHoldTaskForUser(options: TaskTurnToolOptions) {
   const tool = handler({
@@ -886,27 +703,13 @@ export function createHoldTaskForUser(options: TaskTurnToolOptions) {
 /** What a model's `suspendForUser` asks for: an approval, a review or, on a turn with no task, input. */
 const WAIT_KINDS = ["approval", "review", "input"] as const;
 
-// FIX-2131, on FIX-2129's.
 /**
- * The model's stop for the user (on `ctx.suspendForUser`):
- * `suspendForUser({ kind, prompt })`, an approval, a review or an input, and the
- * rule for when a turn is offered it.
- *
- * - **Which kinds where.** On a task turn, approvals and reviews: the request
- *   suspends, the row mirrors the stop as its suspension hold, and the Inbox
- *   lists it. A question on a task turn holds the task instead, so `input` is
- *   refused there by name, pointing at `holdTaskForUser`. On a turn with no task
- *   row there is nothing to hold, so a question is `input`, and its answer is
- *   the tool's result.
- * - **Its deadline** is the host's setting for a person's stop, where the host
- *   sets one, and none otherwise; the tool takes none. A model can't catch, so
- *   at the deadline the tool returns a no-answer result (`answered: false`,
- *   `deadline: true`), and an approval reads as a no.
- * - **One wait per turn.** On a task turn, a turn that asked a question first
- *   is refused, naming `holdTaskForUser`. Read off the turn-asked fact, never off
- *   the row's open holds.
- * - **When it is offered** (`offered`). On any turn of a host that can stop a
- *   request for the user (durable execution, `ctx.suspend`).
+ * The model's `suspendForUser({ kind, prompt })` tool, and when it is `offered` (any host that
+ * can stop a request, `ctx.suspend`). On a task turn: approvals and reviews, mirrored as the
+ * row's suspension hold; `input` is refused there, pointing at `holdTaskForUser`. On a turn with
+ * no task, a question is `input` and its answer is the result. The host's deadline applies; at
+ * it the tool returns `answered: false, deadline: true` (an approval reads as no). One wait per
+ * turn, read off the turn-asked fact, never the row's holds.
  */
 export function createSuspendForUserTool(options: TaskTurnToolOptions) {
   const tool = handler({
@@ -981,8 +784,7 @@ export function createSuspendForUserTool(options: TaskTurnToolOptions) {
 }
 
 // ---------------------------------------------------------------------------
-// Tool factory — closes over the resolver so a capability instance targets a
-// specific board.
+// Tool factory: closes over the resolver so a capability instance targets one board.
 // ---------------------------------------------------------------------------
 
 /** How {@link buildTaskTools} builds one board's tools. */
@@ -992,42 +794,22 @@ interface BuildTaskToolsOptions {
   /** Board qualifier for every tool name ({@link taskToolSuffix}). */
   readonly nameSuffix?: string;
   /**
-   * Capabilities each tool composes. Only {@link taskToolActions} passes one: a
-   * board's own capability, so the ledger's resource is installed on the
-   * action's block rather than left for the flow to declare.
+   * Capabilities each tool composes; only {@link taskToolActions} passes the board's own, so the
+   * ledger's resource is installed on the action's block.
    */
   readonly uses?: readonly DefinedCapability[];
-  // BR-25.
   /**
-   * Present no worker claim, whatever async scope the tool runs in. Only
-   * {@link taskToolActions} sets it: an action is a caller's move, and
-   * a worker that dispatches one in-process must not lend it the worker's
-   * ticket through the claim seam.
+   * Present no worker claim. Only {@link taskToolActions} sets it: an action is a caller's move
+   * and must not borrow an in-process worker's ticket.
    */
   readonly claimless?: boolean;
-  // FIX-2082.
-  /**
-   * Offer the wait: `getTask`'s `wait`, with `deadline`. Only the
-   * capability's per-turn tool list sets it, on a host that can hold a wait
-   * ({@link canHoldWait}).
-   */
+  /** Offer `getTask`'s `wait` / `deadline`, on a host that can hold a wait ({@link canHoldWait}). */
   readonly wait?: boolean;
-  /**
-   * The board starts a ready row at once ({@link TaskToolsOptions.dispatches}),
-   * so `createTask` files each row once per call, since filing starts it.
-   */
+  /** The board starts a ready row at once, so `createTask` files each row once per call. */
   readonly dispatches?: boolean;
 }
 
-// FIX-2077; FIX-2133.
-/**
- * What a running task waits on while no worker holds it (its
- * `keptOpenBy`), and what holds it for a person: its open holds,
- * a question or a confirm on the row, or a task run's stop, each with what
- * it asks and when it falls due. One shape for every stop.
- */
-// FIX-2625: `listTasks` and the board's task-list view list rows through one
-// code path, so a view's partial answer equals its whole one row for row.
+// `listTasks` and the task-list view share one code path, so a partial answer equals the whole row for row.
 export const LIST_TASKS_DESCRIPTION =
   "List tasks on your delegation board, optionally filtered by status, assignee, or the task " +
   "whose request filed them (filedByTask). Each listed task carries its status note, never its output: " +
@@ -1054,10 +836,8 @@ function taskListFilter(input: z.infer<typeof listTasksInputSchema>): TaskFilter
 }
 
 /**
- * `tasks` as `listTasks` lists them: each one's status note, never its
- * output, and the latest completed follow-up of its chain, read from `board`
- * (every row) in one pass. `claimless` (the board's own read, not a model's
- * tool) adds what only a client reads: spend, times and the lease.
+ * `tasks` as `listTasks` lists them: status note (never output) and the chain's latest completed
+ * follow-up. `claimless` (the board's own read) adds spend, times and the lease.
  */
 function listedTaskEntries(tasks: readonly Task[], board: readonly Task[], claimless: boolean) {
   const latest = latestCompletedByRoot(board);
@@ -1071,13 +851,13 @@ function listedTaskEntries(tasks: readonly Task[], board: readonly Task[], claim
     ...(t.statusNote !== undefined ? { statusNote: t.statusNote } : {}),
     ...(t.filedByTask !== undefined ? { filedByTask: t.filedByTask } : {}),
     ...(t.run != null ? { run: t.run } : {}),
-    // A client's read, never a model's (FIX-2288): the action carries it, the tool doesn't.
+    // A client's read, never a model's: the action carries it, the tool doesn't.
     ...(claimless ? { spend: taskSpendView(t), updatedAt: t.updatedAt, createdAt: t.createdAt } : {}),
     ...(claimless && t.startedAt !== undefined ? { startedAt: t.startedAt } : {}),
     ...(claimless && t.completedAt !== undefined ? { completedAt: t.completedAt } : {}),
     ...(t.wait != null && t.wait.lapsed !== true && !isTerminalStatus(t.status) ? { waitedOn: true as const } : {}),
     ...(claimless && t.leaseUntil != null ? { leaseUntil: t.leaseUntil } : {}),
-    // FIX-2776: what a task's screen draws from the board's view alone; a model reads them with getTask.
+    // What a task's screen draws from the board's view alone; a model reads them with getTask.
     ...(claimless && t.error !== undefined ? { error: t.error } : {}),
     ...(claimless && t.deps !== undefined && t.deps.length > 0 ? { deps: t.deps } : {}),
     ...(claimless && t.attachments !== undefined && t.attachments.length > 0 ? { attachments: t.attachments } : {}),
@@ -1087,10 +867,8 @@ function listedTaskEntries(tasks: readonly Task[], board: readonly Task[], claim
 }
 
 /**
- * The rows that show any of the tasks `ids` names: each one's own, and every
- * row of its follow-up chain, since each shows the chain's latest completed
- * follow-up (`current`). `undefined` when some id names no row on `board` (a
- * deleted task, whose chain the board no longer knows): read everything.
+ * The rows that show the tasks `ids` names: each one's own and its follow-up chain.
+ * `undefined` when an id names no row: read everything.
  */
 function tasksShowing(board: readonly Task[], ids: readonly string[]): Task[] | undefined {
   const byId = new Map(board.map((t) => [t.id, t]));
@@ -1107,21 +885,16 @@ function tasksShowing(board: readonly Task[], ids: readonly string[]): Task[] | 
 export const taskListOutputSchema = z.array(listedTaskSchema);
 
 /**
- * A whole board's rows, as a read across sessions handed them
- * (`ctx.cap.<name>.acrossSessions().list({ where: { session } })`), the way
- * {@link taskListEntriesFor} answers an unfiltered list: for a user view,
- * which reads another session's board without a ref to it.
+ * A whole board's rows from a cross-session read, answered as an unfiltered list: for a user
+ * view of another session's board.
  */
 export function taskListEntriesOfBoard(board: readonly Task[]): z.infer<typeof taskListOutputSchema> {
   return listedTaskEntries(board, board, true);
 }
 
 /**
- * One board's rows as its task-list view answers them: the rows
- * `listTasks_<suffix>` lists, from the same code, keyed by task id. A board
- * notice for this board, on an unfiltered list, answers just the rows its
- * tasks touch (`view.partial`); anything else answers whole. The view's block
- * lives with the view, off the task surface: it is never a model's tool.
+ * One board's rows as its task-list view answers them, keyed by task id. A board notice on an
+ * unfiltered list answers just the rows it touches (`view.partial`). Never a model's tool.
  */
 export function taskListEntriesFor(
   collectionId: string,
@@ -1144,37 +917,23 @@ export function taskListEntriesFor(
 }
 
 /**
- * Build the `taskTools` handler tools directly (for pushing into a
- * generator's `tools:` array rather than composing the capability via `uses:`).
- *
- * These are a model's tools: only a generator's turn should call them. A
- * cancel through them counts as the model's own, so it owes the
- * filing session no notice. An app's or a person's move goes through
- * {@link taskToolActions}, whose cancel does owe one.
- *
- * `options.roster` is an optional roster of the board's workers, fixed or read
- * per call from the running context ({@link AssigneeRosterSource}). Supply it and
- * `createTask` and `updateTask` reject an assignee it does not name.
- * Omit it and assignment is unvalidated.
+ * Build the `taskTools` handler tools directly, for a generator's `tools:` array. These are a
+ * model's tools: a cancel through them owes the filing session no notice ({@link taskToolActions}'
+ * does). With `options.roster`, `createTask` and `updateTask` reject an unknown assignee.
  */
 export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTaskToolsOptions = {}) {
   const { roster, nameSuffix, uses, claimless = false, wait = false, dispatches = false } = options;
   const defineTool = uses === undefined ? handler : handler.withDefaults({ uses: [...uses] });
   /**
-   * The tool names, optionally board-qualified.
-   *
-   * A generator asserts its tool names are unique, and these are fixed
-   * strings, so composing two boards' capabilities into one block collides on
-   * every one of them. A suffix is what makes a second board addressable at
-   * all; without one the surface is single-board by construction.
+   * The tool names, optionally board-qualified: a generator requires unique names, so a second
+   * board's tools need a suffix.
    */
   const named = (base: string): string =>
     nameSuffix === undefined ? base : `${base}_${nameSuffix}`;
-  // BP-031.
   /** How a cancel through this block was made: a model's tool, or a public action (server-set). */
   const via = claimless ? ("action" as const) : ("tool" as const);
 
-  // How to wait on a colleague's result (FIX-2082), said once, on createTask: a model told to
+  // How to wait on a colleague's result, said once, on createTask: a model told to
   // "ask them and wait" otherwise sends a message.
   const waitHow = wait
     ? " To wait on a colleague's result in this turn, file the task with createTask, then call " +
@@ -1269,29 +1028,16 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     // Every field `updateTask` edits is one a filing sets, plus the filing-only keys above.
   } satisfies Record<TaskUpdateField, z.ZodTypeAny> & Record<string, z.ZodTypeAny>;
   type NewTaskInput = z.infer<z.ZodObject<typeof createTaskFields>>;
-  // FIX-2082; FIX-1875 BR-21.
   /**
-   * The fields that would make a filing wait, refused by name: `createTask`
-   * only files, and the wait is `getTask`'s. Read
-   * from the call's input before anything else: the schema doesn't name them,
-   * so a plain parse would drop them and file a task the caller thinks it
-   * waits on.
+   * The fields that would make a filing wait, refused by name before parsing (the schema doesn't
+   * name them, so a parse would drop them and file a task the caller thinks it waits on).
    */
   const WAIT_FIELDS = ["wait", "deadline", "timeoutMs"] as const;
   type FollowUp = { root: string; assignee: string | undefined; id: string };
 
-  // FIX-1875 BR-15.
   /**
-   * A decision read from the roster, which can change between a call and its
-   * replay: recorded with the call when `memoize`, so the replay of a call
-   * that already filed or readied its row decides as the first call did, and
-   * reaches its own write instead of a refusal. `null`
-   * stands for "nothing to refuse" in the record, which holds JSON only.
-   */
-  /**
-   * The id this call recorded for the row it files, as `fileReady` records
-   * it: read back on a replay, minted and recorded now otherwise. `undefined`
-   * where the turn carries no tool call or no `runOnce`.
+   * The id this call recorded for its row (as `fileReady` records it): read back on a replay,
+   * minted now otherwise. `undefined` without a tool call or `runOnce`.
    */
   async function recordedFiling(ctx: BlockContext): Promise<string | undefined> {
     const call = toolCallOf(ctx);
@@ -1300,9 +1046,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   }
 
   /**
-   * The refusal for filing work a task still open already holds: the same
-   * goal, ignoring case and spacing, for the same worker and workstream target. Names the open task
-   * by its title, so a reply can name it the same way.
+   * The refusal for work an open task already holds: the same goal (case and spacing ignored) for
+   * the same worker and target, naming the open task by title.
    */
   function openSameWork(
     collection: TaskCollectionRef,
@@ -1343,15 +1088,10 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       : decide();
   }
 
-  // FIX-1875 BR-14.
   /**
-   * A new task's checks, in their order, run by `createTask`: the follow-up (in this board's partition only), then the assignee against the
-   * roster. The creation cap comes last, at the write ({@link fileNewTask}).
-   * Every refusal comes before anything is filed.
-   *
-   * `memoize` records the follow-up's checks, and the id they pick, with the
-   * call, so a replay of a waiting or dispatching call reuses them instead of
-   * re-counting against a board that now holds this follow-up.
+   * A new task's checks, in order: the follow-up, then the assignee; the creation cap comes last,
+   * at the write. With `memoize` the follow-up's checks and id are recorded with the call, so a
+   * replay doesn't re-count against a board that now holds it.
    */
   async function checkNewTask(
     ctx: BlockContext,
@@ -1372,26 +1112,15 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       followUp = resolved;
     }
     let assignee = followUp !== undefined ? followUp.assignee : input.assignee;
-    // Failure order is deliberate and uniform across the tools that touch an
-    // assignee: no board (the caller's) -> unknown assignee -> creation cap.
-    //
-    // The cap comes LAST because "that worker doesn't exist" is the more
-    // useful thing to tell a model, and because a task refused for a phantom
-    // assignee must not consume budget or reach the ledger at all — otherwise
-    // a typo'd add could be what trips the cap for a later valid one. It also
-    // avoids a two-round-trip dead end at the boundary: cap-first would answer
-    // "board full" to a caller whose real problem is the assignee, which it
-    // would then still hit after fixing it. `checkAssignee` is a pure
-    // pre-flight, so running it first costs nothing.
+    // Failure order: no board → unknown assignee → creation cap. A phantom assignee must not consume
+    // cap budget, and is the more useful thing to tell a model.
     const bad =
       assignee === undefined
         ? undefined
         : await decideOnce(ctx, memoize, "assignee", async () => checkAssignee(assignee, await rosterFor(roster, ctx)) ?? null);
     if (bad) return bad;
-    // A model's task with no assignee is filed only where something will take
-    // it (FIX-2735): decided once per call, since the roster can change
-    // between a call and its replay. An action is a person's or an app's
-    // move, made beside the board it fills, which names the owner later.
+    // A model's unassigned task is filed only where something will take it; decided once per call
+    // since the roster can change before a replay. An action's caller names the owner later.
     if (assignee === undefined && !claimless) {
       const owner = await decideOnce(ctx, memoize, "unassigned", async () =>
         ownerForUnassigned(await rosterFor(roster, ctx), input.held === true) ?? null,
@@ -1399,27 +1128,20 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       if (owner !== null && "error" in owner) return owner;
       if (owner !== null) assignee = owner.assignee;
     }
-    // One piece of work, one task (FIX-2350): the same goal for the same
-    // worker while a task for it is open is a second start, from a call sent
-    // twice or retried. Decided once per call, so a replay finds its own row.
-    // A message handed on (`resultTo: "conversation"`) keeps its own rule:
-    // one task per delegate a round, recorded by the routing that files it.
-    // A task with no assignee goes to the roster's one worker, when it has one.
+    // One piece of work, one task: the same goal for the same worker while one is open is a
+    // duplicate start. Decided once per call. `resultTo: "conversation"` keeps its own rule.
     const worker = assignee ?? (await rosterFor(roster, ctx))?.soleAssignee?.();
     const open =
       followUp === undefined && worker !== undefined && input.resultTo !== "conversation"
         ? await decideOnce(ctx, memoize, "same-work", async () => {
             const refusal = openSameWork(collection, worker, input.target, input.goal);
-            // A call an older build filed has its id recorded and no decision:
-            // the open row is its own, found again by `fileReady`.
+            // A call an older build filed has an id and no decision: the open row is its own.
             return refusal === undefined || (memoize && refusal.taskId === (await recordedFiling(ctx))) ? null : refusal.error;
           })
         : null;
     if (open) return { ok: false as const, error: open };
-    // The task whose request files this one: the task the worker's request
-    // works, claimed or not (a cancelled task's run that goes on has no
-    // claim, and is still its filer, so its filing is refused). Server-set,
-    // never input (BP-031). An action works none.
+    // The task whose request files this one, claimed or not (a cancelled task's run is still its
+    // filer). Server-set. An action works none.
     const filedByTask = claimless ? undefined : currentWorkerTask(ctx)?.taskId;
     return {
       init: {
@@ -1432,10 +1154,10 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         ...(input.priority !== undefined ? { priority: input.priority } : {}),
         ...(input.input !== undefined ? { input: input.input } : {}),
         ...(input.labels !== undefined ? { labels: input.labels } : {}),
-        // A caller's metadata never carries a notice marker, nor the call that filed a row (BP-031).
+        // A caller's metadata never carries a notice marker, nor the call that filed a row.
         ...(input.metadata !== undefined ? { metadata: taskToolCallerMetadata(input.metadata) } : {}),
         ...(input.held === true ? { held: true } : {}),
-        // An empty list is no questions: smaller models send one when told to leave the field out (FIX-2277).
+        // An empty list is no questions: smaller models send one when told to leave the field out.
         ...(input.questions !== undefined && input.questions.length > 0 ? { questions: input.questions.map(askOf) } : {}),
         ...(input.session !== undefined ? { session: input.session } : {}),
         ...(input.resultTo !== undefined ? { resultTo: input.resultTo } : {}),
@@ -1447,12 +1169,9 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     };
   }
 
-  // FIX-931.
   /**
-   * Run a new task's write, turning the refusals the write itself can make
-   * into the soft errors `createTask` answers: a creation cap,
-   * and a follow-up's id taken by one filed at the same moment. Every other
-   * throw propagates.
+   * Run a new task's write, turning its own refusals (creation cap, a follow-up id taken
+   * concurrently) into `createTask`'s soft errors. Every other throw propagates.
    */
   async function fileNewTask<T>(
     followUp: FollowUp | undefined,
@@ -1461,14 +1180,11 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     try {
       return await write();
     } catch (err) {
-      // A creation cap (FIX-931) is a soft error the model can act on — drain
-      // to free enqueue slots, or stop planning at the lifetime ceiling.
+      // A creation cap is a soft error the model can act on.
       if (err instanceof TaskCapExceededError) return capError(err);
-      // A wrapping ref's own rule refused the filing (FIX-2076).
+      // A wrapping ref's own rule refused the filing.
       if (err instanceof TaskWriteRefusedError) return refusedError(err);
-      // A filing the board can't run as asked (FIX-2080): a dependency on
-      // another board, one already ended, a loop, or a setting this board
-      // can't honour. The message names the rule.
+      // A filing the board can't run as asked; the message names the rule.
       if (err instanceof TaskFilingRefusedError) return { ok: false as const, error: err.message };
       // A follow-up's id was taken by one filed at the same moment.
       if (followUp !== undefined && isTakenTaskId(err)) return followUpTakenError(followUp.id);
@@ -1479,8 +1195,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   const createTask = defineTool({
     name: named("createTask"),
     description: createTaskDescription,
-    // Passthrough, so a retired wait field reaches `execute` to be refused by
-    // name rather than stripped by the parse (BR-21).
+    // Passthrough, so a retired wait field reaches `execute` to be refused by name.
     inputSchema: z.object(createTaskFields).passthrough(),
     outputSchema: z.union([
       z.object({ ok: z.literal(true), taskId: z.string(), status: z.literal("held").optional() }),
@@ -1507,36 +1222,34 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       }
       const collection = await resolve(ctx);
       if (!collection) return noBoardError;
-      // One filing at a time per board where the same-work check runs: a
-      // step's sibling calls run at once, and the check must see the row the
-      // other call filed. A follow-up keeps its own race rule (BR-25).
+      // One filing at a time per board: sibling calls run at once, and the same-work check must see
+      // the other's row. A follow-up keeps its own race rule.
       const file = async () => {
         // Recorded with the call on a board that starts work, so a replay decides as the first call did.
         const checked = await checkNewTask(ctx, collection, input, dispatches);
         if ("error" in checked) return checked;
-        // The turn's files join the task's brief, as copies the board's scope keeps (FIX-2522).
+        // The turn's files join the task's brief, as copies the board's scope keeps.
         const kept = await keepTurnFiles(ctx);
         if ("error" in kept) return kept;
         const init = kept.files.length === 0 ? checked.init : { ...checked.init, attachments: kept.files };
         const write = () =>
           fileNewTask(checked.followUp, async () => {
             // On a board that starts a ready row at once, a filing starts work:
-            // once per call, so a replay finds its own row (BR-15).
+            // once per call, so a replay finds its own row.
             const filed = dispatches
               ? await fileReady(ctx, collection, init)
               : { ok: true as const, taskId: (await collection.createTask(init)).id };
             return input.held === true ? { ...filed, status: "held" as const } : filed;
           });
-        // A call that kept files records its outcome, a refusal included: the refusal below drops the
-        // copies, and the keep is recorded too, so a replay that filed this time would name deleted
-        // files. It answers as the first call did instead.
+        // A call that kept files records its outcome (a refusal too, which drops the copies), so a
+        // replay answers as the first call did instead of naming deleted files.
         const call = toolCallOf(ctx);
         const result =
           kept.files.length > 0 && call !== undefined && ctx.runOnce !== undefined
             ? await ctx.runOnce(`fsd.briefFiles.filing:${call.logicalId}`, write)
             : await write();
-        // A refusal the write answered filed no task, so its copies have no row to name them, and an
-        // owned copy is never swept: drop them. A throw leaves them, as it may have filed the task.
+        // A refused filing's copies have no row to name them and are never swept: drop them. A throw
+        // leaves them, as it may have filed the task.
         if (!result.ok) await discardAttachmentsForUser(ctx, kept.files);
         return result;
       };
@@ -1544,15 +1257,9 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     },
   });
 
-  // FIX-2522; epic FIX-2516 ER-7.
   /**
-   * The files the turn that files a task carried, kept for its brief: every
-   * one of them (a model sees no reference to pick among), each copied into
-   * the filer's own scope, which a conversation's board is kept in, so the
-   * turn's file and the task's go their own ways. Once per call, so a replay
-   * keeps no second copy. A turn with no files keeps none. Files that can't be
-   * kept refuse the filing by name: a task is never filed without the files
-   * the user sent for it.
+   * Keep the turn's files for the task's brief, each copied into the filer's own scope, once per
+   * call. Files that can't be kept refuse the filing: a task is never filed without them.
    */
   async function keepTurnFiles(ctx: BlockContext): Promise<{ files: FileContent[] } | { ok: false; error: string }> {
     const turn = ctx.request?.attachments ?? [];
@@ -1571,12 +1278,9 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     }
   }
 
-  // BR-15.
   /**
-   * File a new row ready, once per call: its id is recorded with the call, so
-   * a replay after a crash finds its own row instead of filing a second.
-   * Where the turn carries no tool call or no `runOnce`, it is the
-   * unguarded path: a plain `createTask`, with no replay protection.
+   * File a row ready, once per call: its id is recorded with the call so a replay finds its row.
+   * Without a tool call or `runOnce` it is a plain unguarded `createTask`.
    */
   async function fileReady(ctx: BlockContext, collection: TaskCollectionRef, init: TaskInit) {
     const call = toolCallOf(ctx);
@@ -1585,10 +1289,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       return { ok: true as const, taskId: task.id };
     }
     const id = await ctx.runOnce(`fsd.dispatch.plan:${call.logicalId}`, async () => init.id ?? mintTaskId());
-    // An id minted here is this call's alone, so a row with it is its own. A
-    // follow-up's id is picked from the board, so another call can have
-    // filed it: such a row names the call that filed it, and is this call's
-    // only when it names this one; otherwise the add refuses the id as taken.
+    // A minted id is this call's alone. A follow-up's id is picked from the board, so a row with it
+    // is this call's only when it names this call; otherwise the add refuses it as taken.
     const picked = init.id !== undefined;
     const existing = collection.get(id);
     if (existing !== undefined && (!picked || existing.metadata?.[FILED_BY_CALL_KEY] === call.logicalId)) {
@@ -1623,15 +1325,10 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   const fieldNames = (fields: readonly TaskEditField[]): string =>
     fields.map((field) => (field === "held" ? "a hold or a release" : field)).join(", ");
 
-  // FIX-2086.
   /** The refusal for a message on a finished task: the rule, then the move. */
   const FINISHED_TAKES_NO_MESSAGE = "a finished task takes no message; file a follow-up";
 
-  /**
-   * The refusal for an edit the field table no longer allows: every field on
-   * a finished task, an until-start field on a started one. Names the
-   * fields, the state, and the next move.
-   */
+  /** The refusal for an edit the field table no longer allows, naming the fields, state and move. */
   const lockedError = (task: Task, fields: readonly TaskEditField[]) => {
     if (isTerminalStatus(task.status)) {
       const rule = fields.includes("message")
@@ -1666,8 +1363,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       "task's tries and never cancels it. A finished task changes no more, and takes no message: file a " +
       "follow-up instead. answers names one of the task's open questions, by its id, with message: only one " +
       "its worker asked you midway; the user answers the rest. A refusal names the rule.",
-    // Passthrough, so a filing setting reaches `execute` to be refused by name
-    // rather than stripped by the parse.
+    // Passthrough, so a filing setting reaches `execute` to be refused by name.
     inputSchema: z
       .object({
         id: z.string(),
@@ -1694,7 +1390,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       })
       .passthrough(),
     outputSchema: z.union([
-      // A cancel names the dependents it took along (FIX-2078 D2); a kept message says what didn't follow it (`note`).
+      // A cancel names the dependents it took along; a kept message says what didn't follow it (`note`).
       z.object({ ok: z.literal(true), cancelled: z.array(z.string()).optional(), note: z.string().optional() }),
       z.object({ ok: z.literal(false), error: z.string(), taskId: z.string().optional() }),
     ]),
@@ -1712,7 +1408,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       }
       const fields = UPDATE_FIELDS.filter((field) => input[field] !== undefined);
       const message = input.message;
-      // An answer (FIX-2133) is its own write, decided apart from every edit.
+      // An answer is its own write, decided apart from every edit.
       const answers = input.answers;
       const done = (input as { done?: unknown }).done;
       if (answers !== undefined || done !== undefined) {
@@ -1728,8 +1424,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
             `Cancel it, or edit it, not both. Nothing was written.`,
         };
       }
-      // A message is its own write: sent with an edit or a hold, one could land
-      // and the other be refused, so the pair is refused before either is written.
+      // Sent with an edit or a hold, a message could land while the other is refused, so the pair is refused first.
       if (message !== undefined && input.status !== "cancelled" && (fields.length > 0 || input.status !== undefined)) {
         const sent = [...fields, ...(input.status !== undefined ? ["status"] : [])];
         return {
@@ -1756,8 +1451,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
 
       if (input.status === "cancelled") {
         try {
-          // A model's own cancel in its own turn: the call's result tells its filer, so it owes no notice (FIX-2078 D2).
-          // A task waiting on a user is cancelled under its stop's fence, and its run resumes `cancelled` (FIX-2129).
+          // A model's own cancel in its own turn: the call's result tells its filer, so it owes no notice.
+          // A task waiting on a user is cancelled under its stop's fence, and its run resumes `cancelled`.
           const outcome: TaskWriteOutcome | undefined = await cancelAndResume(ctx, collection, input.id, undefined, {
             via,
             ...(via === "tool" ? { viaTool: true } : {}),
@@ -1772,11 +1467,9 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           if (err instanceof TaskWriteRefusedError) return refusedError(err);
           throw err;
         }
-        // The dependents the cancel took along, which owe no notice of their own
-        // when the filer cancelled through its own tool (FIX-2078 D2): named here.
+        // The dependents the cancel took along, named here: a filer's own cancel suppresses their notices.
         const cancelledRow = collection.get(input.id);
-        // By the board's own filer rule, the one the cascade suppressed their
-        // notices by.
+        // By the board's own filer rule, the one the cascade suppressed their notices by.
         const filerOf = collection.filerOf?.bind(collection);
         const cancelled = cancelledRow === undefined ? [] : cancelledDependents(cancelledRow, collection.list(), filerOf);
         return cancelled.length > 0 ? { ok: true as const, cancelled } : { ok: true as const };
@@ -1787,24 +1480,18 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         ...(input.status !== undefined ? (["held"] as const) : []),
         ...(message !== undefined ? (["message"] as const) : []),
       ];
-      // Refused before anything is checked when the state already rules it
-      // out; decided again inside the write, so a start in between is refused too.
-      // Two rules hold in every state and name their own refusal, so they go
-      // to the write: a step's hold (`step_cannot_be_held`) and a
-      // conversation-result task's attempts (`conversation_result_one_attempt`).
+      // Refused up front when the state already rules it out, and decided again inside the write. A
+      // step's hold and a conversation-result task's attempts name their own refusal at the write.
       const ownRule =
         input.status !== undefined || (input.maxAttempts !== undefined && current.resultTo === "conversation");
-      // A hold or release is decided by the write. A status the board does not
-      // know is declined there (`unknown-status`), not treated as a started row.
+      // A hold or release is decided by the write (an unknown status declines `unknown-status` there).
       const locked = ownRule ? [] : lockedFields(current, edits);
       if (locked.length > 0) return lockedError(current, locked);
-      // A message's own checks run before any write too (FIX-2086), so a call
-      // that edits and steers never half-applies: a finished task (the hold
-      // or release, decided by the write, aside) and the steer limit.
+      // A message's checks run before any write, so an edit-and-steer call never half-applies.
       if (message !== undefined) {
         if (isTerminalStatus(current.status)) return lockedError(current, ["message"]);
-        // Each open question keeps its answer's place under the cap (FIX-2133), and a message to
-        // a running task's open external wait answers it in that place (FIX-2578), as the write decides.
+        // Each open question reserves its answer's place under the cap; a message to a running task's
+        // open external wait answers it in that place.
         const answersWait = current.status === "in_progress" && externalHoldOf(current) !== undefined;
         if (!answersWait && steerPlacesTaken(current) >= MAX_STEERS) return steerLimitError(input.id);
         if (collection.steer === undefined) {
@@ -1824,7 +1511,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           ...(input.status === "held" ? { held: true } : {}),
           ...(input.status === "pending" ? { held: false } : {}),
           ...Object.fromEntries(fields.map((field) => [field, input[field]])),
-          // Nor can a patch forge, clear or settle a notice marker, or the call that filed the row (BP-031, FIX-2078).
+          // Nor can a patch forge, clear or settle a notice marker, or the call that filed the row.
           ...(input.metadata !== undefined ? { metadata: taskToolCallerMetadata(input.metadata) } : {}),
         };
         let outcome: TaskWriteOutcome | undefined;
@@ -1845,8 +1532,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         }
       }
       if (message !== undefined) {
-        // The filer's model through its own tool, or a person through the
-        // action (a screen): the sender is how the caller was built, never input.
+        // The sender is how the caller was built (model tool or action), never input.
         const userId = (ctx as { user?: { identity?: { userId?: string } } }).user?.identity?.userId;
         const from = via === "tool" ? { from: "filer" as const } : { from: "user" as const, ...(userId !== undefined ? { by: userId } : {}) };
         let steered: TaskWriteOutcome | undefined;
@@ -1868,20 +1554,11 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     },
   });
 
-  // FIX-2133 D1; BP-031.
   /**
-   * Answer one of a task's open questions or confirms: the
-   * user's words, kept as a steer carrying the question's id, which join the
-   * brief; the last answer lets the work go on, in the same write.
-   *
-   * Before it reads a status or a question it checks the caller reaches the
-   * row: the user, tenant and org the filing ran under, compared as the
-   * engine compares a request's. A row it doesn't reach is answered as
-   * not found, with nothing written. Through the public action (a screen) it
-   * answers any open question or confirm, as the user; through the filer's own
-   * tool, only a question the task's worker asked it midway, on a task not
-   * routed to a workstream (ER-4). The sender is how the caller was built and
-   * who the request was verified as, never input.
+   * Answer a task's open question or confirm: kept as a steer carrying the hold's id; the last
+   * answer lets the work go on, in the same write. First checks the caller reaches the row; one it
+   * doesn't is answered not found. Through the public action it answers any open hold, as the
+   * user; through the filer's tool, only a midway question on a task not routed to a workstream.
    */
   async function answerQuestion(
     ctx: BlockContext,
@@ -1923,9 +1600,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         return refuse(`confirm_takes_done: "${input.answers}" asks for a yes or a no. Answer it with done: true or false, and a note in message if you like.`);
       }
       text = `${input.done ? "Yes, go ahead." : "No."}${input.message !== undefined ? ` ${input.message}` : ""}`;
-      // A No on a confirm that cancels (the default, owner 2026-10-25): the
-      // task is cancelled through the one cancel path, the No and its note
-      // its reason. Before any answer is kept, so the release never starts it.
+      // A No on a confirm that cancels (the default): the one cancel path, before any answer is kept,
+      // so the release never starts it.
       if (input.done === false && hold.ask.onNo !== "continue") return cancelOnNo(ctx, collection, row, hold, input.message);
     } else {
       if (input.done !== undefined) return refuse(`question_takes_message: "${input.answers}" is a question. Answer it with message.`);
@@ -1955,10 +1631,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   }
 
   /**
-   * A confirm answered No, on a confirm whose No cancels: the task's ordinary
-   * cancel (`cancelAndResume`, the cancel `updateTask` sends), as the user,
-   * with the No and its note as the reason. Retried after it landed, the same
-   * No is a success; a task that finished another way is refused as finished.
+   * A No on a confirm whose No cancels: the ordinary cancel, as the user, with the No and its note
+   * as the reason. A retried No after it landed succeeds.
    */
   async function cancelOnNo(ctx: BlockContext, collection: TaskCollectionRef, row: Task, hold: OwnHold, note: string | undefined) {
     const reason = `No to "${hold.ask.prompt}"${note !== undefined && note.trim().length > 0 ? `: ${note}` : ""}`;
@@ -1982,7 +1656,6 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     return { ok: true as const };
   }
 
-  // FIX-2086 D1.
   /** The refusal past the most messages a task takes: names the limit and the move. */
   function steerLimitError(id: string) {
     return {
@@ -2028,8 +1701,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       "a task found, rather than from a line about it. " +
       "Don't poll a task you filed to see it end: end your turn, and its ending wakes you." +
       (wait ? getTaskWaitDescription : ""),
-    // Passthrough, so a wait field this request can't use reaches `execute`
-    // to be refused by name rather than stripped by the parse.
+    // Passthrough, so a wait field this request can't use is refused by name.
     inputSchema: z
       .object({
         id: z.string(),
@@ -2063,7 +1735,6 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           metadataCut: z.literal(true).optional(),
           attempts: z.number(),
           maxAttempts: z.number().optional(),
-          // FIX-2080, FIX-2083.
           /** Its filing settings, when it was filed with any. */
           session: z.enum(["new", "ongoing"]).optional(),
           resultTo: z.enum(["filer", "conversation"]).optional(),
@@ -2085,7 +1756,6 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           filedByTask: z.string().optional(),
           run: taskSchema.shape.run,
           completedAt: z.number().optional(),
-          // FIX-2086 D3.
           /**
            * The latest follow-up in its chain that completed, with its
            * output cut as `output` is; absent when none did.
@@ -2093,7 +1763,6 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           current: z
             .object({ id: z.string(), output: z.unknown().optional(), outputCut: z.literal(true).optional() })
             .optional(),
-          // FIX-2086 D1.
           /** The messages sent into it, oldest first; absent when none were. */
           steers: z
             .array(
@@ -2102,7 +1771,6 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
                 from: z.enum(["filer", "user", "board", "service"]),
                 by: z.string().optional(),
                 at: z.number(),
-                // FIX-2133.
                 /** The question it answers, by its hold's id; absent on a steer that answers none. */
                 answers: z.string().optional(),
                 /** True once the task's current attempt read it. */
@@ -2111,22 +1779,19 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
             )
             .optional(),
         }),
-        // FIX-2138.
         /**
          * When this answer is how you hear the task failed or was cancelled: the
          * tasks you filed that depended on it, which that ending cancelled.
          */
         cancelled: z.array(z.string()).optional(),
       }),
-      // FIX-2123.
       /** A wait whose task's ending arrives as a notice, which the conversation hears on its own. */
       z.object({ ok: z.literal(true), taskId: z.string(), arrivesAsNotice: z.literal(true), message: z.string() }),
       z.object({ ok: z.literal(false), error: z.string(), taskId: z.string().optional() }),
     ]),
     execute: async (raw, ctx) => {
       const input = raw as { id: string; wait?: unknown; deadline?: unknown };
-      // Read before anything else, and before the schema could have dropped
-      // them: a wait this request can't make is refused by name.
+      // Before the schema could drop them: a wait this request can't make is refused by name.
       if (!wait && (input.wait !== undefined || input.deadline !== undefined)) {
         return {
           ok: false as const,
@@ -2145,12 +1810,10 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       }
       const collection = await resolve(ctx);
       if (!collection) return noBoardError;
-      // As it stands now, not as this request first read the board: an ending
-      // another request wrote since is the one to read (FIX-2082).
+      // As stored now: an ending another request wrote since is the one to read.
       await collection.refresh?.(input.id);
       let t: Task | undefined = collection.get(input.id);
       if (t === undefined) return taskNotFoundError(input.id);
-      // FIX-2138.
       /** Whether this answer delivers the task's ending to its filer. */
       let delivered = false;
       if (input.wait === true) {
@@ -2166,7 +1829,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
                   ...(typeof input.deadline === "number" ? { deadlineMs: input.deadline } : {}),
                 });
         } catch (err) {
-          // A wrapping ref's own refusal of the slot (FIX-2076's steps).
+          // A wrapping ref's own refusal of the slot.
           if (err instanceof TaskWriteRefusedError) return refusedError(err);
           throw err;
         }
@@ -2183,14 +1846,11 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         t = waited.task;
         delivered = waited.delivered === true;
       } else {
-        // The ending held for this request, when its wait on the task lapsed:
-        // this read delivers it (FIX-2082).
+        // The ending held for this request when its wait lapsed: this read delivers it.
         delivered = await deliverHeldEnding(ctx, collection, t);
       }
-      // This answer is the filer's hearing of a failure or a cancel, in place of
-      // its notice, so it names the dependents that ending cancelled, as the
-      // notice would have (FIX-2138). A touch first cancels any the ending's
-      // own cascade never read (FIX-2136); its names are read either way.
+      // This answer replaces the filer's notice of a failure or cancel, so it names the dependents
+      // that ending cancelled. A touch first cancels any the ending's cascade missed.
       let cancelled: string[] = [];
       if (delivered && (t.status === "errored" || t.status === "cancelled")) {
         try {
@@ -2211,12 +1871,9 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   // The filer's four; an action gets a retry beside them.
   if (!claimless) return [createTask, getTask, listTasks, updateTask];
 
-  // FIX-2383.
   /**
-   * Retry a failed or cancelled task: the same task back to
-   * waiting, with its id, history and spend, and one more attempt counted in
-   * the board's retry ledger. A person's or an app's move, so only an action
-   * offers it: a model files a follow-up instead.
+   * Retry a failed or cancelled task: back to waiting with its id, history and spend, one more
+   * attempt counted. A person's or app's move, so only an action offers it.
    */
   const retryTask = defineTool({
     name: named("retryTask"),
@@ -2233,7 +1890,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       const collection = await resolve(ctx);
       if (!collection) return noBoardError;
       const current = collection.get(input.id);
-      // A row the caller doesn't reach is answered as not found, with nothing written (BP-031).
+      // A row the caller doesn't reach is answered as not found, with nothing written.
       if (current === undefined || !callerReaches(ctx, current)) return taskNotFoundError(input.id);
       if (collection.retry === undefined) {
         return { ok: false as const, taskId: input.id, error: `retry_not_supported: task "${input.id}"'s board takes no retry. Nothing was written.` };
@@ -2254,7 +1911,6 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   return [createTask, getTask, listTasks, updateTask, retryTask];
 }
 
-// FIX-2383.
 /** A refused retry: the rule, the task's state, and the next move. */
 function retryDeclinedError(task: Task, reason: TaskWriteDeclineReason, lookup: (id: string) => Task | undefined) {
   const refuse = (code: string, rule: string) => ({ ok: false as const, taskId: task.id, error: `${code}: ${rule} Nothing was written.` });
@@ -2283,18 +1939,11 @@ function retryDeclinedError(task: Task, reason: TaskWriteDeclineReason, lookup: 
 // ---------------------------------------------------------------------------
 
 /**
- * Build the `taskTools` capability: the task tools registered under one capability
- * so consumers wire it via `uses: [createTaskToolsCapability(resolver)]`.
+ * Build the `taskTools` capability (`uses: [createTaskToolsCapability(resolver)]`).
  *
- * @param resolveCollection The board resolver: a shared board, or a drain
- *   board for a fan-out worker.
- * @param roster Optional roster for assignee validation, fixed or read per call
- *   from the running context ({@link AssigneeRosterSource}). Supply it so a
- *   fan-out worker enqueuing follow-up tasks mid-drain is held to the same
- *   roster the executive is.
- * @param options `dispatches: true` on a board that starts a ready row at
- *   once, and `resumesWaits: true` when it has a waker, so `getTask` may offer
- *   `wait` ({@link TaskToolsOptions}).
+ * @param resolveCollection The board resolver: a shared board, or a drain board for a worker.
+ * @param roster Optional assignee roster, fixed or per call ({@link AssigneeRosterSource}).
+ * @param options `dispatches` and `resumesWaits` ({@link TaskToolsOptions}).
  */
 export function createTaskToolsCapability(
   resolveCollection: TaskCollectionResolver,
@@ -2306,12 +1955,8 @@ export function createTaskToolsCapability(
     name: "taskTools",
     presets: {
       tools: {
-        // `controlTools`, not `tools` (FIX-1393): a task board is a framework
-        // control, not a grant from the app's catalog. A block only holds these
-        // because it asked for a board, and that composition is the
-        // declaration. They are also unnameable: `buildTaskTools` mints them
-        // per resolver, so a `tools:` list has no stable key to let them back
-        // in. A worker declaring `tools: ["someCatalogTool"]` keeps its board.
+        // `controlTools`, not `tools`: a task board is a framework control that a block holds by asking
+        // for a board, not a catalog grant; the tools are minted per resolver and have no stable name.
         controlTools: forTurn,
       },
       default: ["tools"],
@@ -2320,39 +1965,23 @@ export function createTaskToolsCapability(
 }
 
 /**
- * How a board's task tools are offered. With `resumesWaits`, two lists of the
- * same task tools are built, one with the wait and one without; that is
- * deliberate, so a turn's tools are picked, never rebuilt.
+ * How a board's task tools are offered. With `resumesWaits`, two lists are built (with and
+ * without the wait) so a turn's tools are picked, never rebuilt.
  */
 export interface TaskToolsOptions {
-  // FIX-2082.
   /**
-   * The board has a waker: the filing session's pass (its `onTaskSettled`
-   * request, sent when a waited-on task ends) resumes a request parked on a
-   * wait. Only then may `getTask` offer `wait`. Default `false`: a
-   * board that nothing wakes would leave every wait to its deadline.
+   * The board has a waker (the filing session's `onTaskSettled` request resumes a parked wait).
+   * Only then may `getTask` offer `wait`; otherwise every wait would run to its deadline.
    */
   readonly resumesWaits?: boolean;
-  // FIX-1875.
-  /**
-   * The board starts a ready row at once: its ref's writes wake
-   * whatever runs it, so a `createTask` starts the work now, and files each
-   * row once per call. Default `false`: a board a drain runs decides for
-   * itself when each row runs.
-   */
+  /** The board starts a ready row at once, so `createTask` starts work now and files once per call. */
   readonly dispatches?: boolean;
 }
 
 /**
- * The task tools as a turn gets them: a list of the same names per kind of
- * turn (waiting or not), each built once, and the one
- * the turn can use: the filer's four. `getTask` carries `wait`
- * and `deadline` only on a board that resumes waits (`options.resumesWaits`)
- * and a host that can hold and bound one ({@link canHoldWait}). `createTask`
- * never waits.
- *
- * For a composing layer that builds its own capability over a board (pass
- * the result as a preset's `controlTools`, or call it from one).
+ * The task tools as a turn gets them: one list per kind of turn (waiting or not), built once.
+ * `getTask` carries `wait` only with `resumesWaits` and a host that can hold one. For a layer
+ * that builds its own capability over a board.
  */
 export function taskToolsForTurn(
   resolveCollection: TaskCollectionResolver,
@@ -2396,49 +2025,21 @@ export interface TaskToolActionsBoard {
 }
 
 /**
- * A durable board's task tools as a flow `actions` map, named
- * `<tool>_<suffix>` ({@link taskToolSuffix}). Spread it into `defineFlow`'s
- * `actions` to let a caller — a person in the DevTool, an app's own screen —
- * change a task from outside the run that works it.
+ * A durable board's task tools as a flow `actions` map named `<tool>_<suffix>`
+ * ({@link taskToolSuffix}), so a person or an app's screen can change a task from outside the
+ * run. Each action runs the model tool's block, so every field-table rule holds; none claims,
+ * drains or settles, and `reportProgress` has none. An action holds no claim. Public: anyone who
+ * can call the flow can call them.
  *
- * Each action runs the same block a model's tool does, so every rule in the
- * field table holds for a screen as for a model: a move the task cannot make
- * comes back as `{ ok: false, error }` naming the rule, and writes nothing.
- * None of them claims, drains or settles the board, and `reportProgress` has
- * no action. An action holds no claim: its cancel lands on a row a worker
- * holds, and that worker's later result is declined. The engine refuses a
- * session to another user, so an action acts as the signed-in user.
+ * - `taskToolActions(board, roster?)`: a `taskBoard()` handle; actions compose its capability.
+ * - `taskToolActions(collectionId, resolve, roster?)`: a caller resolving a durable ledger itself.
  *
- * Two forms:
+ * `roster` checks assignees as the model's tools do. `{ dispatches: true }` makes
+ * `createTask_<suffix>` start its row. No action waits. The suffix is not injective (`a.b` and
+ * `a_b` collide): give such boards distinct ids.
  *
- * - `taskToolActions(board, roster?)` — a `taskBoard()` handle. Its rows are
- *   reached through the board's own resolver, and each action composes the
- *   board's capability, so the flow need not declare the collection again.
- * - `taskToolActions(collectionId, resolve, roster?)` — for a caller that
- *   resolves a durable ledger itself, to fence each action to its own
- *   session.
- *
- * Pass a `roster` and the actions check assignees the way the model's tools
- * do: `createTask` and `updateTask` refuse one the roster does not
- * name, with the same `unknown_assignee` answer, and write nothing. It may be a
- * function of the running context, read per call ({@link AssigneeRosterSource}),
- * for a board whose team changes while it is in use. Without one, any assignee
- * is accepted, as before.
- *
- * Pass `{ dispatches: true }` for a board that starts a ready row at once
- * ({@link TaskToolsOptions.dispatches}): `createTask_<suffix>` then starts
- * the row it files. No action waits: an action has no request to park, so
- * `getTask_<suffix>` refuses `wait` by name.
- *
- * These are public actions: anyone who can call the flow can call them.
- *
- * The qualifier is not injective: `a.b` and `a_b` both give `a_b`. A flow that
- * spreads two boards' actions whose ids qualify alike gets one set of names,
- * and the later spread replaces the earlier. Give such boards distinct ids.
- *
- * @throws When the board's backing is not `resource`. A request- or
- *   sequencer-backed ledger is gone when the request that filed its rows ends,
- *   so a later action could never find them.
+ * @throws When the board's backing is not `resource` (a request-scoped ledger is gone when its
+ *   request ends).
  */
 export function taskToolActions(
   board: TaskToolActionsBoard,

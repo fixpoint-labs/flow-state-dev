@@ -3,6 +3,7 @@
  */
 import { isWriteSessionId, ReservedSessionIdError } from "../resources/default-write-flow";
 import { isScheduleSessionId, ScheduleSessionIdError } from "../transports/scheduled/schedule-session-id";
+import { isInternalSessionId, InternalSessionIdError } from "../execution/internal-session-id";
 import type { JsonObject, RequestStatus } from "@flow-state-dev/core/types";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { isTraceObservabilityEnabled } from "@flow-state-dev/core/internal";
@@ -431,6 +432,11 @@ export async function handleCreateSession(
   // client made first would refuse every fire of the schedule.
   if (isScheduleSessionId(sessionId)) {
     return jsonResponse(400, { error: "reserved-session-id", message: new ScheduleSessionIdError(sessionId).message });
+  }
+  // An internal session is the server's own run's to create; one a client
+  // made first would refuse that run as a stranger to its session.
+  if (isInternalSessionId(sessionId)) {
+    return jsonResponse(400, { error: "reserved-session-id", message: new InternalSessionIdError(sessionId).message });
   }
   const sessionKey = resolveSessionStorageKey(sessionId, ctx.tenantId);
 

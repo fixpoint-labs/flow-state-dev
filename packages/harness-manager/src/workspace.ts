@@ -86,7 +86,11 @@ export interface Checkout {
  */
 const MAX_OWNED_SEGMENT = 64;
 
-/** The frame. Never a single `-`: our own issue keys contain those. */
+/**
+ * The frame between segments. Never a single `-`, which our own issue keys
+ * contain; no validated or encoded segment contains `--`, so the join is
+ * injective.
+ */
 const IDENTITY_DELIMITER = "--";
 
 export function assertSafeSegment(label: string, value: string): string {

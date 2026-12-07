@@ -1,4 +1,3 @@
-// FIX-443 §2.
 /**
  * Task status enum + state-machine validators.
  *
@@ -35,7 +34,6 @@ export function isTerminalStatus(status: TaskStatus): boolean {
   return TERMINAL_STATUSES.has(status);
 }
 
-// FIX-2080 D1.
 /**
  * `held` sits beside `pending`, before any start: a held row
  * starts only once it is released back to `pending`, and may be cancelled.

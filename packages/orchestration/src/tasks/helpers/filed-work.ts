@@ -1,4 +1,3 @@
-// FIX-2077, rule 6.
 /**
  * Filed work still holding a task: the one answer to
  * "is anything this task filed keeping it open?".
@@ -7,7 +6,7 @@
  * terminal, and after that while the row's ending is still owed to the
  * task's session (its notice marker is on the row). So the task stays open
  * until the turn its last piece's ending wakes has run, and that turn decides
- * what the piece meant (D3).
+ * what the piece meant.
  *
  * In orchestration, with no Workforce read: Workforce hands in the ledger its
  * pieces are on.

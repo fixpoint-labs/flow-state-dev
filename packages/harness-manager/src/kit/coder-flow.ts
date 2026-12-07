@@ -435,7 +435,7 @@ export function coderWorkerFlow(
           ? {}
           : { defaultHarness: options.defaultHarness, defaultModel: () => harnesses[options.defaultHarness!]!.defaultModel }),
         harnesses: ids,
-        ...(options.defaultHarness === undefined ? {} : { defaultPlan: planHarnesses.has(options.defaultHarness) }),
+        planHarnesses: [...planHarnesses],
         ...(options.project === true ? { project: true } : {}),
       });
       const follower = options.onPullRequestRecorded?.(installation);
