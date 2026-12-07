@@ -109,11 +109,6 @@ import { clearParkOwed, parkOwedKey } from "../durability/park-owed";
 import { withChangeBus } from "../bus/publish-writes";
 import { errorText } from "@flow-state-dev/core/helpers";
 
-type RunActionInternalOptions<
-  TFlow extends FlowInstance = FlowInstance,
-  TActionName extends keyof TFlow["actions"] & string = keyof TFlow["actions"] & string
-> = RunActionOptions<TFlow, TActionName>;
-
 const RUNTIME_PROVENANCE: ItemProvenance = {
   blockName: "runtime",
   blockInstanceId: "runtime",
@@ -1016,7 +1011,7 @@ export async function runActionInternal<
   TFlow extends FlowInstance = FlowInstance,
   TActionName extends keyof TFlow["actions"] & string = keyof TFlow["actions"] & string
 >(
-  received: RunActionInternalOptions<TFlow, TActionName>
+  received: RunActionOptions<TFlow, TActionName>
 ): Promise<ExecutionResult> {
   // BP-034: refused by name, as `executeBlock` refuses it, so a caller written
   // for the removed seams fails instead of running with them silently dropped.
@@ -1079,7 +1074,7 @@ export async function runActionInternal<
  * sweep, which looks at what each waited-on request came to.
  */
 async function resumeWaitingParent(
-  options: Pick<RunActionInternalOptions, "stores" | "runtimeConfig" | "resumeContext">,
+  options: Pick<RunActionOptions, "stores" | "runtimeConfig" | "resumeContext">,
   requestId: string,
   logger: RuntimeLogger
 ): Promise<void> {
@@ -1101,7 +1096,7 @@ async function resumeWaitingParent(
  * record left unstamped stays registered for the stale-request sweep.
  */
 async function finalizeAfterLastAttempt(
-  options: Pick<RunActionInternalOptions, "stores" | "runtimeConfig" | "resumeContext">,
+  options: Pick<RunActionOptions, "stores" | "runtimeConfig" | "resumeContext">,
   requestId: string,
   incarnation: string | undefined
 ): Promise<void> {
@@ -1124,7 +1119,7 @@ async function runActionAttempt<
   TFlow extends FlowInstance = FlowInstance,
   TActionName extends keyof TFlow["actions"] & string = keyof TFlow["actions"] & string
 >(
-  options: RunActionInternalOptions<TFlow, TActionName>,
+  options: RunActionOptions<TFlow, TActionName>,
   attempt: RequestAttempt
 ): Promise<ExecutionResult> {
   const startedAt = Date.now();

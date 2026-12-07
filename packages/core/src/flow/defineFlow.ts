@@ -11,7 +11,7 @@
  */
 import { generator, type GeneratorConfig } from "../blocks/generator";
 import { mergeDeclaredResources } from "../blocks/internal/build-block";
-import { rejectToolObservers } from "../blocks/internal/tool-executor";
+import { rejectToolObservers } from "./retired-tool-observers";
 import { isBlockDefinition } from "../blocks/internal/utils";
 import { isViewDefinition } from "./defineView";
 import type { AuthenticationConfig } from "../types/auth";

@@ -104,18 +104,21 @@ export function buildToolExecutor(
     }
 
     const callTool = async (scopedCtx: BlockContext): Promise<unknown> => {
-      if (statusGuard.active === 0) {
-        statusGuard.saved = scopedCtx._peekStatus?.() ?? "";
-      }
-      statusGuard.active++;
-      scopedCtx.emit.status(`Using ${tool.name}…`);
       const debugTools = typeof process !== "undefined" && process.env?.FSDEV_DEBUG_TOOLS === "1";
       const toolStartedAt = debugTools ? Date.now() : 0;
-      if (debugTools) {
-        // eslint-disable-next-line no-console
-        console.error(`[fsd-tool] start ${tool.name} callId=${options?.toolCallId ?? "-"}`);
-      }
+      // Counted only once the guard is taken, so a throw before that leaves it alone.
+      let counted = false;
       try {
+        if (statusGuard.active === 0) {
+          statusGuard.saved = scopedCtx._peekStatus?.() ?? "";
+        }
+        statusGuard.active++;
+        counted = true;
+        scopedCtx.emit.status(`Using ${tool.name}…`);
+        if (debugTools) {
+          // eslint-disable-next-line no-console
+          console.error(`[fsd-tool] start ${tool.name} callId=${options?.toolCallId ?? "-"}`);
+        }
         // An evaluator tool reports its usage and model identity onto its
         // own trace row. Only inside an execution scope: without one,
         // `scopedCtx` is the generator's own ctx and there is no row.
@@ -141,11 +144,13 @@ export function buildToolExecutor(
           // eslint-disable-next-line no-console
           console.error(`[fsd-tool] fail  ${tool.name} callId=${options?.toolCallId ?? "-"} dur=${Date.now() - toolStartedAt}ms err=${msg}`);
         }
-        throw err;
+        throw toError(err);
       } finally {
-        statusGuard.active--;
-        if (statusGuard.active === 0) {
-          scopedCtx.emit.status(statusGuard.saved);
+        if (counted) {
+          statusGuard.active--;
+          if (statusGuard.active === 0) {
+            scopedCtx.emit.status(statusGuard.saved);
+          }
         }
       }
     };
@@ -172,14 +177,6 @@ export function buildToolExecutor(
         { name: tool.name, kind: tool.kind, instanceId, path: toolPath, input: args, stateSchema: tool.config.stateSchema },
         run,
       );
-    };
-
-    const callToolNormalized = async (scopedCtx: BlockContext): Promise<unknown> => {
-      try {
-        return await callTool(scopedCtx);
-      } catch (error) {
-        throw toError(error);
-      }
     };
 
     const runAndRecord = async (runOnce: () => Promise<unknown>): Promise<unknown> => {
@@ -216,7 +213,7 @@ export function buildToolExecutor(
     };
 
     if (options?.toolCallId === undefined) {
-      return await runAndRecord(() => withScope(callToolNormalized));
+      return await runAndRecord(() => withScope(callTool));
     }
     const attribution = {
       callId: options.toolCallId,
@@ -238,7 +235,7 @@ export function buildToolExecutor(
         withScope((scopedCtx) => {
           (scopedCtx as { _blockOutputHint?: { kind: "ref"; sourceItemId: string } })
             ._blockOutputHint = { kind: "ref", sourceItemId: toolOutputId };
-          return callToolNormalized(scopedCtx);
+          return callTool(scopedCtx);
         }),
       ),
     );
@@ -341,25 +338,4 @@ function maybeWriteCache(
     toolName: tool.name,
     ...(sourceTask !== undefined ? { sourceTask } : {}),
   });
-}
-
-// BP-034.
-/** The tool observers a `tools` config used to take. */
-const REMOVED_TOOL_OBSERVERS = ["onToolStarted", "onToolCompleted", "onToolErrored"] as const; // retired-name-refusal: the names it refuses
-
-/**
- * Refuse a removed tool observer by name. A `tools` config written for one
- * would otherwise build cleanly and its observer would never run. `where` names the config that
- * carried it, e.g. `Flow "support"`.
- */
-export function rejectToolObservers(tools: unknown, where: string, field: string): void {
-  if (typeof tools !== "object" || tools === null) return;
-  for (const key of REMOVED_TOOL_OBSERVERS) {
-    if (Object.hasOwn(tools, key)) {
-      throw new Error(
-        `${where} sets "${field}.${key}", which was removed. ` +
-          `Run that work in the tool block itself, or declare a point on the tool block and fill it through that block's own "hooks".`
-      );
-    }
-  }
 }

@@ -105,7 +105,8 @@ import {
   type PromptFileConfigMeta,
   type PromptSlot,
 } from "./internal/message-assembly";
-import { buildToolExecutor, rejectToolObservers } from "./internal/tool-executor";
+import { buildToolExecutor } from "./internal/tool-executor";
+import { rejectToolObservers } from "../flow/retired-tool-observers";
 import { emitToolOutputAround, ToolModelOutputMapError } from "./internal/emit-tool-output";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 

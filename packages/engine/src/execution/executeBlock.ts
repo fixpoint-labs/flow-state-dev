@@ -200,7 +200,6 @@ export async function executeBlock(
         }
       );
 
-      const blockInput = options.input;
 
       const containerConfig =
         options.block.kind === "sequencer" || options.block.kind === "router"
@@ -226,7 +225,7 @@ export async function executeBlock(
         if (options.ctx._withExecutionScope === undefined) {
           const result = await executeByKind(
             options.block,
-            blockInput,
+            options.input,
             options.ctx
           );
           scopedExecutionResult = result;
@@ -243,7 +242,7 @@ export async function executeBlock(
             stateSchema: options.block.config.stateSchema,
             // Recorded like a sequencer step's, so the root block's children
             // read it via `ctx.parent.input` the same as anywhere else.
-            input: blockInput,
+            input: options.input,
             parentInstanceId: attemptMetadata.parentBlockInstanceId,
             path: blockPath,
             phase: attemptMetadata.scope === "sideChain" ? "sideChain" : "main",
@@ -254,11 +253,11 @@ export async function executeBlock(
                     component: containerConfig.component,
                     label:
                       typeof containerConfig.label === "function"
-                        ? containerConfig.label(blockInput)
+                        ? containerConfig.label(options.input)
                         : containerConfig.label,
                     metadata:
                       typeof containerConfig.metadata === "function"
-                        ? containerConfig.metadata(blockInput)
+                        ? containerConfig.metadata(options.input)
                         : containerConfig.metadata
                   }
           },
@@ -282,7 +281,7 @@ export async function executeBlock(
             try {
               result = await executeByKind(
                 options.block,
-                blockInput,
+                options.input,
                 scopedCtx as ExecuteBlockContext
               );
             } catch (error) {
@@ -361,7 +360,6 @@ export async function executeBlock(
         modelIdentity: scopedExecutionResult?.modelIdentity
       };
 
-      const blockOutput = executionResult.output;
 
       logRuntimeEvent(
         logger,
@@ -370,12 +368,12 @@ export async function executeBlock(
         {
           ...createExecutionLogContext(attemptMetadata),
           durationMs: Date.now() - startedAt,
-          output: summarizeForLog(blockOutput)
+          output: summarizeForLog(executionResult.output)
         }
       );
 
       return {
-        output: blockOutput,
+        output: executionResult.output,
         modelUsage: executionResult.modelUsage,
         modelIdentity: executionResult.modelIdentity
       };

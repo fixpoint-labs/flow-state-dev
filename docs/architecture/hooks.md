@@ -119,17 +119,8 @@ of the declaring block, so the walk installs their resources.
 
 ## No middleware
 
-A hook is the one way to attach blocks at a point. There is no block
-middleware: a public contract with global, flow and block tiers shipped early
-in Phase 1 with no consumer and was retracted, and the engine's internal
-execution seams that outlived it are deleted too (`executeBlock` refuses
-`internalSeams` by name). Tool observers went the same way:
-`tools.onToolStarted`, `onToolCompleted` and `onToolErrored` are refused by
-name on a flow, a flow copy and a generator's `flowTools`.
-
-`middleware` is not a supported property of `createFlowState`, `defineFlow`, a
-flow copy or a block factory. No code reads it, and nothing refuses it yet: a
-`middleware` key is silently ignored.
+A hook is the one way to attach blocks at a point. There is no middleware, no
+tool observer and no execution seam.
 
 | Former middleware use | Use instead |
 |---|---|
@@ -139,11 +130,6 @@ flow copy or a block factory. No code reads it, and nothing refuses it yet: a
 | Authentication, policy | The HTTP layer, or explicit block logic |
 | Rate limiting, short-circuit | Router branching, handler guards |
 | Error reporting | The `errorCapture` sink |
-
-If a framework-owned, around-execution need lands later (durability
-checkpointing as a wrapper, a token or cost guardrail on generator calls),
-it comes back as one narrow guardrail scoped to generators, against a real
-first consumer, not as a registration API.
 
 ## Points and the doors that fill them
 

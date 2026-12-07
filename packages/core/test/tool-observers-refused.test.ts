@@ -9,8 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineFlow, generator, handler } from "../src";
-
-const REMOVED = ["onToolStarted", "onToolCompleted", "onToolErrored"] as const; // retired-name-refusal: refusal test
+import { REMOVED_TOOL_OBSERVERS as REMOVED } from "../src/flow/retired-tool-observers";
 
 const tool = handler({ name: "t", inputSchema: z.any(), execute: () => ({}) });
 const chat = generator({ name: "chat", model: "m", prompt: "p", tools: [tool] });
@@ -24,7 +23,7 @@ describe("removed tool observers", () => {
           actions: { run: { inputSchema: z.any(), block: chat } },
           tools: { [key]: () => {} } as never
         })
-      ).toThrow(new RegExp(`Flow "observed" sets "tools\\.${key}", which was removed\\..*"hooks"`));
+      ).toThrow(new RegExp(`Flow "observed" sets "tools\\.${key}", which was removed\\. To observe tool calls, read their block_trace items.*"hooks"`));
     });
 
     it(`refuses tools.${key} on a flow copy's options`, () => {
