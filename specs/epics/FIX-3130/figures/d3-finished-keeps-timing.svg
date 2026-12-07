@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D3: when request finished runs. Chosen: once, after the request's final drain, as one entry on the request-end list, seeing what the request spent. Instead of: keeping onFinished before the drain and leaving spend and the routine seed on a private, later entry. It comes down to the first row: spend is whole only after side chains drain. The price: the two existing onFinished users, bash cleanup and the harness manager's turn end, move later. A tie: the request-end list stays framework-only either way. Locks in a throwing fill failing the request. Flips if a finished user must run before the drain."
+<svg viewBox="0 0 940 418" role="img" aria-label="D3: when requestFinished runs. Chosen: where request.onFinished runs today, after the final drain and after the terminal status is emitted; a failing fill is rescued and reported. Instead of: an entry on the request-end list. It comes down to the first row: an entry on the list holds back the terminal status until it has run, which Kitchen Sink's bash teardown and the harness manager's turn end would feel. Second row: under the list a throwing fill fails a request that had already completed. The price: a fill cannot decide the request's outcome, so spend stays a request-end verdict. Locks in spend on the request-end list and the routine seed as a fill. Flips if a finished fill must land before the client sees the status; then it is a verdict, not a fill."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -36,65 +36,65 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D3 · THE CALL</text>
-    <text class="t-q" x="32" y="52">When does the request-finished point run?</text>
+    <text class="t-q" x="32" y="52">When does the requestFinished point run?</text>
   </g>
 
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Once, after the final drain</text>
+    <text class="t-h c-code" x="228" y="112">Where onFinished runs today</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">Early onFinished, private late entry</text>
+    <text class="t-h c-lost" x="592" y="112">An entry on the request-end list</text>
   </g>
 
   <g id="row-1">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">SPEND IS WHOLE</text>
-    <text class="t-lbl" x="32" y="169">ONLY AFTER THE DRAIN</text>
+    <text class="t-lbl" x="32" y="156">THE TERMINAL</text>
+    <text class="t-lbl" x="32" y="169">STATUS</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">Fills see the whole spend</text>
-    <text class="t-s" x="248" y="179">spend recording is a fill</text>
+    <text class="t-b" x="248" y="161">Emitted as today</text>
+    <text class="t-s" x="248" y="179">after the drain, before the fills</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Two finished points</text>
-    <text class="t-s" x="612" y="179">public early, private late</text>
+    <text class="t-b" x="612" y="161">Held back</text>
+    <text class="t-s" x="612" y="179">until every fill has run</text>
   </g>
   <g id="row-2">
-    <text class="t-lbl" x="32" y="224">EXISTING</text>
-    <text class="t-lbl" x="32" y="237">ONFINISHED USERS</text>
-    <text class="mark minus" x="228" y="227">−</text>
-    <text class="t-b" x="248" y="226">Two users move later</text>
-    <text class="t-s" x="248" y="244">bash cleanup, turn end</text>
-    <text class="mark plus" x="592" y="227">+</text>
-    <text class="t-b" x="612" y="226">Nothing moves</text>
-    <text class="t-s" x="612" y="244">same timing as today</text>
+    <text class="t-lbl" x="32" y="224">A FILL</text>
+    <text class="t-lbl" x="32" y="237">THAT THROWS</text>
+    <text class="mark plus" x="228" y="227">+</text>
+    <text class="t-b" x="248" y="226">Rescued and reported</text>
+    <text class="t-s" x="248" y="244">the request stays completed</text>
+    <text class="mark minus" x="592" y="227">−</text>
+    <text class="t-b" x="612" y="226">Fails the request</text>
+    <text class="t-s" x="612" y="244">after it had completed</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
   <g id="row-3">
-    <text class="t-lbl" x="32" y="282">THE REQUEST-</text>
-    <text class="t-lbl" x="32" y="295">END LIST</text>
-    <text class="mark tie" x="228" y="285">=</text>
-    <text class="t-b" x="248" y="284">Stays framework-only</text>
-    <text class="t-s" x="248" y="302">the point is one entry on it</text>
-    <text class="mark tie" x="592" y="285">=</text>
-    <text class="t-b" x="612" y="284">Stays framework-only</text>
-    <text class="t-s" x="612" y="302">the same</text>
+    <text class="t-lbl" x="32" y="282">DECIDING</text>
+    <text class="t-lbl" x="32" y="295">THE OUTCOME</text>
+    <text class="mark minus" x="228" y="285">−</text>
+    <text class="t-b" x="248" y="284">A fill cannot</text>
+    <text class="t-s" x="248" y="302">spend stays a request-end verdict</text>
+    <text class="mark plus" x="592" y="285">+</text>
+    <text class="t-b" x="612" y="284">A fill can</text>
+    <text class="t-s" x="612" y="302">its throw is a verdict</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
 
   <g id="locks-in">
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
-    <text class="t-b" x="32" y="369">A throwing fill fails the request</text>
-    <text class="t-s" x="32" y="387">as a request-end verdict does today</text>
+    <text class="t-b" x="32" y="369">Spend stays on the request-end list</text>
+    <text class="t-s" x="32" y="387">the routine seed becomes a fill</text>
   </g>
 
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
-    <text class="t-b" x="494" y="369">A finished user must run before the drain</text>
-    <text class="t-s" x="494" y="387">then it gets its own earlier point</text>
+    <text class="t-b" x="494" y="369">A fill must land before the status</text>
+    <text class="t-s" x="494" y="387">then it is a verdict, not a fill</text>
   </g>
 </svg>

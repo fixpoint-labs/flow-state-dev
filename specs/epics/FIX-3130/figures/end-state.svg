@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 492" role="img" aria-label="What's in the box. In the box, the mechanism from FIX-3133: defineHook and one registry, resolved when a flow is built; declaring a hook with .hook() in a sequencer and declares plus ctx.hook() in a handler; filling from a block's own config. Points from FIX-3133: request and action started, completed, errored and finished; every block's completed and errored. A capability preset carries fills, from FIX-3134, with the answer points before and after the answer. A kit slot fills, from FIX-3135, with the task-settled and user-turn points and request end as two fills. A fence: a fill sees a value and never changes it. Composed in by the app: which fills it adds, which preset it turns off, which kit fill it removes. Replaced in one line: the afterAnswer and beforeAnswer options, the request observers' single block, the session request-end function. Not built: stream observers and voice, pipes that change a value, gates such as tool approval, hooks inside the generator loop, the request-end list as a hook, the coordinator as the agent flow."
+<svg viewBox="0 0 940 492" role="img" aria-label="What's in the box. In the box, the mechanism from FIX-3133: defineHook and one registry, checked when a flow is built; declaring a hook with .hook() in a sequencer and declares plus ctx.hook() in a handler; filling from a block's own config. Points from FIX-3133: request and action started, completed, errored and finished; every block's completed and errored. A capability preset carries fills, from FIX-3134, with the answer points answerStarted and answerCompleted. A kit slot fills, from FIX-3135, with taskSettled, userTurnStarted and the request points. A fence: a fill sees a value and never changes it. Composed in by the app: which fills it adds, which preset it turns off, which kit fill it removes. Replaced in one line: the afterAnswer and beforeAnswer options, the request observers' single block, the routine-seed side table. Not built: stream observers and voice, pipes that change a value, gates such as tool approval, hooks inside the generator loop, the request-end list as a hook, the coordinator as the agent flow."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -41,12 +41,12 @@
     <rect class="chip" x="330" y="70" width="282" height="34" rx="4"/>
     <text class="t-b" x="342" y="92">hooks in a preset, .with() turns it off</text>
     <rect class="chip" x="330" y="110" width="282" height="34" rx="4"/>
-    <text class="t-b" x="342" y="132">Before and after the answer</text>
+    <text class="t-b" x="342" y="132">answerStarted, answerCompleted</text>
     <text class="t-lbl" x="330" y="166">A KIT FILLS · FIX-3135</text>
     <rect class="chip" x="330" y="174" width="282" height="34" rx="4"/>
     <text class="t-b" x="342" y="196">kit.slots.hooks, .at(block) to target</text>
     <rect class="chip" x="330" y="214" width="282" height="34" rx="4"/>
-    <text class="t-b" x="342" y="236">Task settled, user turn, request end</text>
+    <text class="t-b" x="342" y="236">taskSettled, userTurnStarted, request points</text>
   </g>
 
   <g id="the-fence">
@@ -70,10 +70,10 @@
     <rect class="one" x="644" y="198" width="280" height="150" rx="8"/>
     <text class="t-lbl" x="660" y="220">REPLACED IN ONE LINE</text>
     <text class="t-b" x="660" y="246">afterAnswer, beforeAnswer options</text>
-    <text class="t-s" x="660" y="262">become hooks: { afterAnswer: [...] }</text>
+    <text class="t-s" x="660" y="262">become hooks: { answerCompleted: [...] }</text>
     <text class="t-b" x="660" y="290">request: { onFinished: block }</text>
-    <text class="t-s" x="660" y="306">becomes a list on the finished point</text>
-    <text class="t-b" x="660" y="334">The session request-end function</text>
+    <text class="t-s" x="660" y="306">becomes a list on requestFinished</text>
+    <text class="t-b" x="660" y="334">The routine-seed side table</text>
   </g>
 
   <g id="not-built">
