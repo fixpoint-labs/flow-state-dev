@@ -261,8 +261,8 @@ export interface AnsweredQuestion {
 export interface PromptRunContext extends ModeRunContext {
   /**
    * The task this attempt was claimed for, as the board packed it; a field the
-   * row lacks is an absent key. Build the prompt from this, not from
-   * {@link ModeRunContext.issue}. `metadata` is left out.
+   * row lacks is an absent key, and it is the same on every attempt. Build the
+   * prompt from this, not from {@link ModeRunContext.issue}. `metadata` is left out.
    */
   task: Pick<
     z.infer<typeof taskWorkerInputSchema>,
@@ -292,7 +292,8 @@ export interface CompletionRunContext extends ModeRunContext {
   /**
    * How the run said it stopped (`finished`, `stopped-at-limit`, `failed`), on
    * a clean verdict only. Not the run record's `outcome`. `string` widens it so
-   * a harness reporting another word is seen; `null` means no terminal result.
+   * a harness reporting another word is seen; `null` means no terminal result,
+   * not `"finished"`. The manager settles nothing on it.
    */
   stopReport: HarnessRunOutcome | (string & {}) | null;
   /**
