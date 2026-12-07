@@ -120,9 +120,9 @@ The public union, `OutputItem`, has the first thirteen rows. The trace types in 
 | `source` | A provider-native tool such as web search | `sourceType: "url"`, `sourceId`, `url`, `title?`, `providerMetadata?`, `model?` |
 | `status` | `ctx.emit.status` | `message`, `detail?`, `blocked?` (`false` lets the client send new actions while the stream is open), `sideChainTasks?` |
 | `error` | The runtime, when the request fails | `message`, `code?`, `details?` |
-| `state_change` | A state write in the request, session, user, org or block scope | `scope` (`request`, `session`, `user`, `org`, `block_instance`), `operation` (`patch`, `set`, `increment`, `push`, `delete_key`, `atomic`), `path?`, `version`, `delta?`, `blockInstanceId?` |
+| `state_change` | A state write in the request, session, user, org or block scope | `scope` (`request`, `session`, `user`, `org`, `block_instance`), `operation` (`patch`, `set`, `increment`, `push`, `delete_key`, `atomic`), `path?`, `version`, `delta?`, `blockInstanceId?`. For session, user and org state, `path` and `delta` carry only the fields the scope's `client.expose` lists: see [Values on items](#values-on-items). |
 | `resource_change` | A resource write | `scope` (`request`, `session`, `user`, `org`), `resourcePath`, `changeType` (`created`, `updated`, `deleted`), `delta?`, `version?` |
-| `suspension` | A block that calls `ctx.suspend()` | `suspensionId`, `suspensionStatus`, `reason` (`user_approval`, `user_input`, `external_event`, or a string you choose), `message`, `kind?` (`approval`, `review`, `input`), `title?`, `expiresAt?`, `data?`, `resumeSchema?`, `render? { component, props? }`, `resumeData?`, `allow?` (`approve`, `reject`, `submit`, `skip`), `blockInstanceId?` |
+| `suspension` | A block that calls `ctx.suspend()` | `suspensionId`, `suspensionStatus`, `reason` (`user_approval`, `user_input`, `external_event`, or a string you choose), `message`, `kind?` (`approval`, `review`, `input`), `title?`, `expiresAt?`, `data?`, `resumeSchema?`, `render? { component, props? }`, `resumeData?`, `allow` (the actions an answer may take, from `approve`, `reject`, `submit`, `skip`: for example `["approve", "reject"]` or `["submit"]`), `blockInstanceId?` |
 | `suspension_resume` | The runtime, when a suspension is resolved and the same request continues | `suspensionId`, `resolution` (`pending`, `approved`, `rejected`, `submitted`, `skipped`, `timed_out`, `expired`, `stopped`, `cancelled`), `resolvedBy?`, `resumeData?`, `resolvedAt` |
 | `continuation` | The runtime, when a request interrupted by a crash re-enters through `/continue` | `trigger: "recovery"`, `priorItemCount`, `resumedAtPath?`, `continuedAt` |
 | `tool_call_progress` | A generator that sets `itemVisibility`, while a tool call streams, or after it when the model call is not streamed. Sent as `item.added` then `item.done`. | `toolCallId`, `toolName`, and `argsDelta` (on the call chunk) or `result` (on the result chunk). Always `transient: true`, and carries the generator's `itemVisibility`, `agentName` and `model`. |
@@ -144,6 +144,8 @@ The public union, `OutputItem`, has the first thirteen rows. The trace types in 
 | A `tool_output` or `block_trace` value over the record limit | `output` and `modelOutput` are absent, and `outputOmitted` (or the trace's `output`) holds `{ kind: "omitted", bytes, preview }`. The limit is 256 KiB serialized, set per server with `maxRecordedValueBytes`. `preview` is the first 512 characters. `bytes` is `null` when the value could not be serialized. |
 | A resume that must hand on an omitted value | Fails with `RECORDED_VALUE_OMITTED`, naming the block. The run keeps the full value. The record, the stream and later prompts see the placeholder. |
 | A `state_change` from block state | `scope: "block_instance"`, with `blockInstanceId`. |
+| A `state_change` from session, user or org state | Cut to the fields the scope's `client.expose` lists, the same list that decides client data. A `delta` keeps only exposed keys. A write addressed to one field that is not exposed keeps its `operation` and `version` and carries no `path` or `delta`. A scope with no `expose` list exposes nothing. |
+| A `state_change` from request or block state | Carries what changed, whole. Neither scope has an `expose` list. |
 | A `data` item with no renderer | On the stream and in the session, and draws nothing. Code reads it back by `dataType`. |
 
 ### Emitting from a block
@@ -196,9 +198,9 @@ Where visibility is applied:
 | Where | What it drops |
 | --- | --- |
 | The HTTP stream, for a client connection | Every item whose resolved `client` is false, the `content.*` events of a dropped item, and `item.updated` for an item that connection never saw as client-visible. |
-| The session snapshot (`GET /sessions/:id/state`) and the session stream | Show the same set: the request's items collapsed to their [canonical log](#what-persists), then those whose resolved `client` is true, or the types the caller names with `item_types`. |
+| The session snapshot (`GET /sessions/:id/state`) and the changes read (`GET /sessions/:id/changes`) | Show the same set: the request's items collapsed to their [canonical log](#what-persists), then those whose resolved `client` is true. With `item_types`, only the named types among them. A named type that is client-hidden is served only while [trace observability](#getting-trace-events) is on. |
 | `<ItemsRenderer>` in React | Hides trace types, and a conversational item with `history: false` (sub-agent output) unless `showSubAgents` is set. `session.items` holds every client-visible item. |
-| `useClientData` | Nothing is dropped on the wire: state changes for keys a flow does not expose arrive in the browser. `useClientData` applies a `state_change` only for keys the initial snapshot carries, ignores atomic operations, and holds changes that arrive before the first snapshot until it lands. |
+| `useClientData` | Applies a `state_change` only for keys the initial snapshot carries, ignores atomic operations, and holds changes that arrive before the first snapshot until it lands. |
 
 ### What a browser draws
 
@@ -257,7 +259,7 @@ A request that suspended and resumed, or re-entered after a crash, can hold supe
 | --- | --- | --- | --- | --- |
 | A request's items | The request record, so the user who made the request (and the tenant and org when it carries them) | The owner, through the session snapshot, the request stream and the status route. Others get a `404`. A client sees the items whose resolved `client` is true. | The request store's `items` array on the record: memory, filesystem, SQLite or Postgres | One entry per saved item. A keyed `data` item is one per `(requestId, key)`. Nothing caps a request's items. |
 | A request's event log | The same record | The same owner. `starting_after` and `Last-Event-ID` read from it. | The request store, beside the record | One event per replayable emission: every event except `ping`, `debug`, `content.delta` and `content.audio.delta`. Events of transient items are included. Deleting the request deletes its events. |
-| A request's trace | The request, by id | The DevTool, and any client that asks with `?include=trace`. The session snapshot never shows it. | A separate trace store, `stores.traces` | See [Stores](./stores.md). |
+| A request's trace | The request, by id | The DevTool, and any client that asks with `?include=trace` while [trace observability](#getting-trace-events) is on. The session snapshot never shows it. | A separate trace store, `stores.traces` | See [Stores](./stores.md). |
 | The live stream buffer | The running request | The connection that holds it | Process memory | The newest 10,000 events, set per server with `maxResponseBufferSize`. |
 | The session timeline | The session | Whoever may read the session | Assembled from the session's request records | One per session, with all its requests' items. |
 
@@ -404,7 +406,7 @@ export function followRequest(
 | `startingAfter` | none | Sent as `?starting_after=<n>`. Wins over `lastEventId`. |
 | `lastEventId` | none | Sent as the `Last-Event-ID` header, only when `startingAfter` is unset. |
 | `dedupWindowSize` | `1000` | How many recent event keys are remembered to drop a duplicate. |
-| `includeTrace` | `false` | Adds `?include=trace` and delivers `block_trace`, `router_decision` and `state_snapshot` items. |
+| `includeTrace` | `false` | Adds `?include=trace` and delivers `block_trace`, `router_decision` and `state_snapshot` items, while the server has [trace observability](#getting-trace-events) on. |
 | `reconnect` | `false` | See the table below. |
 
 On every later connection the client sends the sequence number of the last event it delivered as `starting_after`.
@@ -415,19 +417,20 @@ On every later connection the client sends the sequence number of the last event
 | No `reconnect` | The stream resumes after a connection that ended with no terminal event, such as a reader cut off at the byte limit or a host that caps response length. It resumes at once if the connection delivered an event or carried a heartbeat, and after backoff otherwise. After 5 connections in a row that delivered nothing and carried no heartbeat it gives up with `onError`. An error answer is reported with `onError` and not retried. |
 | `dedupWindowSize` | The client drops events it already saw, by `requestId` and `sequence_number`, in a sliding window of 1000. |
 
-### The session stream
+### Following a session
 
-`GET /api/flows/sessions/:sessionId/stream` follows a whole session, including requests this client did not send. It has no sequence numbers.
+A session has no stream of its own. A client that follows a whole session, requests it did not send included, hears a notice on the session's topic over its one push socket and then reads what changed with `GET /api/flows/sessions/:sessionId/changes`. On a host without push it makes the same read on a timer. Nothing is held open per session.
 
 | Part | Detail |
 | --- | --- |
-| Query | `since` (server time), `session_created_at`, `item_types` (a comma list). |
-| Events | `session.item` (`requestId`, `item`: a finished item any request kept), `session.runs` (`runs[]`, the session's unfinished runs, sent on open and on each change), `ping`. Each carries `stream: "session"`, `sessionId`, `at`. No `id:` line. |
-| Reconnect | The client hands back the last `at` it heard as `since`. The server starts 5 s before it, so an item can arrive twice. Tell items apart by `requestId` and `item.id`, and keep the one that sorts later by `compareItemOrder`. |
-| Cadence | The server reads about once a second. With no `since`, the first read reaches back 60 s. A connection closes after at most 15 minutes. |
-| Stops for good | A `401`, `403`, `404`, `409` or `501` calls `onStop`, with no retries. Otherwise the client reconnects with backoff, 1 s doubling to 30 s. |
+| Query | `since` (server time), `session_created_at`, `item_types` (a comma list), `open_runs` (a JSON array of run ids), `cursor`. |
+| Answer | `{ at, sessionCreatedAt, items, runs, cursor?, restarted? }`. `items` are the finished items any request in the session kept since `since`; an item still in progress is not sent. `runs` are the session's unfinished runs. |
+| Resuming | By time, not by sequence number. The client hands back the last `at` as `since`. The server starts 5 s before it, so an item can arrive twice. Tell items apart by `requestId` and `item.id`, and keep the one that sorts later by `compareItemOrder`. With no `since`, the read reaches back 60 s. |
+| Runs | The client hands back the ids of the runs the last answer named as `open_runs`, and the server checks each again, so a run that ended leaves `runs`. More than 50 unfinished runs (`SESSION_RUNS_PAGE`) answer a page and a `cursor`: read again with the cursor at once until an answer has none. A cursor lasts 60 s. An answer with `restarted: true` is the first page again. |
+| Refusals | `404` for an unknown session, one the caller may not read, or a `session_created_at` that is not the session's. `409` for a session stored with no owner. |
+| Pace | The JS client reads at most once a second while notices arrive. On a host without push it reads every 3 s. |
 
-[UI components](./ui-components.md) covers the connection states a UI can read and the `ConnectionBanner` and `ConnectionScreen` that draw them.
+The JS client's `sessions.changes`, `sessionFeed`, `useSessionFeed` and `useSession(id, { live: true })` make this read; the [client reference](./client.md#following-a-session) has their options and the states a feed reports. [UI components](./ui-components.md) covers the `ConnectionBanner` and `ConnectionScreen` that draw those states.
 
 ### What a reload shows
 
@@ -435,14 +438,14 @@ On every later connection the client sends the sequence number of the last event
 | --- | --- |
 | Reload | `useSession` reads the saved session snapshot: client-visible, non-transient items, collapsed to their canonical log. Transient items are absent. |
 | `autoResume` (default `false`) | On mount, if the session's latest request is `in_progress`, attaches to its stream with no cursor and merges items by `id`. With `false`, the page holds one snapshot and starts no stream. |
-| `live` (default `false`) | Opens one session stream after the first snapshot, so the view hears requests it did not send. Each finished item any request keeps joins `items` about a second later. It also re-reads child sessions when a run starts or ends. It costs an open connection and a server read about once a second. |
+| `live` (default `false`) | Follows the session after the first snapshot, so the view hears requests it did not send. Each finished item any request keeps joins `items` about a second later, a few seconds on a host without push. It also re-reads child sessions when a run starts or ends. Each change costs one short read, and the page holds one connection however many sessions it follows. |
 | `session.followRequest(requestId)` | Attaches the hook to a request's stream. It resumes after the last event the hook saw for that request only when the stream had dropped. Returns `false` for a request the user stopped or dismissed. |
 
 ## Heartbeat
 
 | What | Default | Set with | Effect |
 | --- | --- | --- | --- |
-| Wire ping | 15,000 ms | `defaultSseHeartbeatMs` on `createFlowState`; `request.sseHeartbeatMs` on a flow, which wins. `0` turns it off. | The server writes the comment frame `: ping` on every live request stream, with no id and no sequence number. The client fires `onHeartbeat` and counts the connection alive. The session stream sends a `ping` event after a 15 s gap with no other event. |
+| Wire ping | 15,000 ms | `defaultSseHeartbeatMs` on `createFlowState`; `request.sseHeartbeatMs` on a flow, which wins. `0` turns it off. | The server writes the comment frame `: ping` on every live request stream, with no id and no sequence number. The client fires `onHeartbeat` and counts the connection alive. |
 | Client watchdog | 30,000 ms | `stuckThresholdMs` on `useSession`. At or below `0`, or not finite, disables it. | Records the time of the last event or heartbeat. Every `max(1000, floor(threshold / 4))` ms, if a request is in flight and the gap is over the threshold, `session.isStuck` becomes `true`. Keep the threshold at least twice the server heartbeat. |
 | Executor heartbeat | 10,000 ms | `request.heartbeatIntervalMs`. `0` disables. | While a request runs, it reports itself alive at this interval, and an abort sent through another server reaches it within one interval. |
 
@@ -475,7 +478,6 @@ The trace types are `block_trace`, `router_decision`, `state_snapshot` and `gene
 | `modelUsage?` | `{ model, promptTokens, completionTokens, totalTokens, providerMetadata?, cacheReadTokens?, cacheCreationTokens? }` | Token counts for the block. |
 | `harnessSpend?[]` | array | Each coding-harness run the block settled, as the harness reported it. |
 | `resourceLoads?[]`, `declaredResources?[]` | arrays | Resource loads during the block, and the resources it declares. Present only when tracing is on. |
-| `toolCall?` | `{ callId, arguments, generatorBlock }` | Set when the block ran as a tool. |
 | `startedAt?`, `completedAt?`, `duration?` | number | Timing, in milliseconds. |
 | `rescued?` | `true` | A `.rescue()` handler produced the output after the block threw. |
 | `lean?` | `true` | The short record written when tracing is off. |
@@ -485,7 +487,7 @@ The trace types are `block_trace`, `router_decision`, `state_snapshot` and `gene
 | --- | --- |
 | A failed block | Its trace ends `status: "failed"` with `error { message, code?, details? }`. For a generator that fails output validation, `details` has `rawOutput`, `issues` and `phase` (`"stream"` or `"final"`). A `FlowError`'s `details` passes through. `tool_output.error` and the `error` item share the shape. |
 | `input` and `output` | Descriptors: `inline { value }`, `structure { shape }`, `omitted { bytes, preview }`, and `ref { sourceItemId }` to an upstream trace. A downstream block's `input.source` is a `ref`. `stepAll`, `parallel` and `forEach` write a `structure`. |
-| A block called as a tool | Its `block_trace.output` is a `ref` to the `tool_output` item, so the result is stored once. |
+| A block called as a tool | Its `block_trace` carries no record of the call. The call is the `tool_output` item, whose `toolCall` has the name, call id, arguments and generator block. The trace's `output` is a `ref` to that item, so the result is stored once. |
 | The model call | The generator's trace update is an `item.updated` patch on the `block_trace` with `generator { model, tools, prompt, user?, history? }`. The last capture wins across a tool loop. |
 | A reactive block | Traces under `__reactive__/<resourcePath>/<reactiveKind>#<n>`. `<n>` numbers the dispatches within one server process. The block nests under the block that made the mutation, and cascades form a tree. |
 
@@ -508,9 +510,11 @@ A block's record covers its own loads. Loads before any block runs, and flow-eag
 
 | Where | Behavior |
 | --- | --- |
-| A client stream | Drops trace types by default. `?include=trace` keeps them. The JS client sends it with `includeTrace: true`, `useRequestStream` takes `includeTrace`, the DevTool requests it, and the `/continue` route takes the same parameter. |
+| A client stream | Drops trace types by default. `?include=trace` keeps them while trace observability is on. The JS client sends it with `includeTrace: true`, `useRequestStream` takes `includeTrace`, the DevTool requests it, and the `/continue` route takes the same parameter. |
+| Trace observability off | The server sends no trace item and no other client-hidden item over HTTP. `?include=trace` is ignored, on the request stream and on `/continue`. `item_types` chooses only among client-visible items. `GET /sessions/:id/requests?include_items=true` lists only client-visible items. A warning is logged once per process. |
+| A stream resumed with a cursor | Leaves out every event of a client-hidden item, its content events included, unless trace items are being sent. |
 | `fsdev run` | Unfiltered. See [below](#what-fsdev-run-streams). |
-| `FSDEV_TRACE_OBSERVABILITY` | Turns trace events on or off. [Environment variables](./environment.md) lists the values and the default. The `lean` row above says what a completed block leaves when it is off. |
+| `FSDEV_TRACE_OBSERVABILITY` | Turns trace observability on or off. It is on outside production, and in production only with `FSDEV_TRACE_OBSERVABILITY=true`. [Environment variables](./environment.md) lists the values. The `lean` row above says what a completed block leaves when it is off. |
 
 ### Where trace events are kept
 

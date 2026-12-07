@@ -13,6 +13,7 @@ import { search } from "@flow-state-dev/tools/search";
 const researcher = generator({
   name: "researcher",
   model: "openai/gpt-6-luna",
+  prompt: "Answer from what you find on the web, and cite it.",
   tools: [search()], // picks a provider from the environment
 });
 ```

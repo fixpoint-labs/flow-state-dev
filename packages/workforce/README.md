@@ -1,22 +1,21 @@
 # @flow-state-dev/workforce
 
-Workers: describe each in a `WORKER.md`, and `hireWorkforce` gives back the flows to register.
+Workers: describe each in a `WORKER.md` under your app's `workforce/` folder, and the `workforce` kit serves their flows.
 
 ```bash
 pnpm add @flow-state-dev/workforce
 ```
 
 ```ts
-import { readDeclaredRoster } from "@flow-state-dev/workforce/loader";
-import { createWorkerInstallation, hireWorkforce } from "@flow-state-dev/workforce";
+import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
+import { workforce } from "@flow-state-dev/workforce/kit";
 
-const roster = await readDeclaredRoster("./workforce");
-if (roster.problems.length) {
-  throw new Error(`workforce: ${roster.problems.map((p) => `${p.layer} ${p.path}`).join(", ")}`);
-}
-
-const installation = createWorkerInstallation({ standardWorkers: roster.workers });
-flowRegistry.registerMany(hireWorkforce(installation)); // ["agent", "workforce-roster"]
+// Reads the `workforce/` folder beside the app at start-up, then serves the
+// worker flows and the roster flow. Node only: import it from a server entry.
+export const flowstate = createFlowState({
+  kits: [workforce({ agent: { model: "openai/gpt-6-luna" } })],
+  stores: { default: { primary: inMemoryStores() } },
+});
 ```
 
 Reference: [the `workforce` section of the Flow State API reference](https://flow-state.dev/docs/reference/api/workforce).

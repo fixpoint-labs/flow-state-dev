@@ -50,7 +50,7 @@ Put `researchBoard.drain` in a flow as a step.
 |---|---|
 | `drain` | The sequencer to put in a flow as a step. |
 | `collectionId` | The id of the task list. It matches `data.collectionId` on the items the board emits. |
-| `capability` | Put it in a block's `uses`. The board's tasks are at `ctx.cap.<name>`, with the board's `name` verbatim (`ctx.cap["my-board"]` for a hyphenated one). |
+| `capability` | Put it in a block's `uses`. The board's tasks are at `ctx.cap.<name>`, with the board's `name` verbatim (`ctx.cap["my-board"]` for a hyphenated one). Its calls are in [The board's capability](#the-boards-capability). |
 | `backing` | Where the list is stored: `"request"`, `"resource"`, `"sequencer"` or `"factory"`. See [Where the list is stored](#where-the-list-is-stored). |
 | `mode` | `"plan"` or `"delegation"`. |
 | `boardId` | The declared id, or absent. |
@@ -80,7 +80,7 @@ Put `researchBoard.drain` in a flow as a step.
 | `maxIterations` | `number` | `10000` | Per worker, how many times it loops back to claim again. Below 1 throws. `goalSeekLoop`'s `maxIterations` counts drains, and setting one does not set the other. |
 | `shouldExit` | `(collection) => boolean` | none | The stop test for `onIdle: "wait"`, run once per worker iteration and on each wake while a worker waits idle. Ignored in the other two modes. |
 | `idlePollMs` | `number` | `50` | An idle worker wakes when a task changes on the board. If none does, it re-checks after `max(idlePollMs * 100, 50)` ms, 5,000 ms by default. Below 0 throws. |
-| `toolCache` | `boolean \| { enabled?, defaultTtl?, maxEntries?, defaultScope? }` | on when a worker tool is `cacheable` | Memoizes tool results for one board run, and is torn down when the run ends. `false` turns it off. `defaultScope` is `"run"`, `"request"` or `"session"`, default `"run"`. `maxEntries` defaults to 5,000. |
+| `toolCache` | `boolean` | on when a worker tool is `cacheable` | Keeps tool results for one board run and serves a repeated call from them. `false` turns it off. See [Tool results a board keeps](#tool-results-a-board-keeps). |
 | `flowPolicy` | `TaskFlowPolicy` | `declaredDepsOnly()` | Which earlier tasks' observations a worker sees as `priorWork`. |
 
 `taskBoard()` throws at construction for:
@@ -92,7 +92,7 @@ Put `researchBoard.drain` in a flow as a step.
 | A `dispatcher` key | The option is `claimOrder`. |
 | `maxTotalTasks`, `maxEnqueuedTasks` or `maxTotalRetries` beside a supplied `defineTaskCollection` or factory | The caps apply only when the board builds its own list. |
 | A cap that is not a positive integer or `null` (`maxTotalRetries`: not a nonnegative integer or `null`), or an enqueue bound above the lifetime bound | Each cap is a count. |
-| A mode that contradicts the assignees, or a dispatching board missing `boardId`, a durable collection or `sharedToLineage` | See [What the board requires](#what-the-board-requires). |
+| A mode that contradicts the assignees, or a dispatching board missing `boardId` or a durable collection | See [What the board requires](#what-the-board-requires). |
 
 ## Task statuses
 
@@ -272,7 +272,7 @@ The `collection` option picks where the list is stored. `board.backing` reads th
 |---|---|---|---|
 | Omitted, `{ collectionId?, stateKey? }` or `{ backing: "request", ... }` | `"request"` | The request. A new request starts empty. It survives every block boundary in the request, including a second `board.drain` (a replan loop) and adds from sibling steps. | Any block in the request that lists `board.capability`, or resolves it by `collectionId` with `getOrCreateTaskCollection({ ctx, backing: "state", collectionId })`. |
 | `{ backing: "sequencer", collectionId, stateKey? }` | `"sequencer"` | One `board.drain` invocation. Two calls give two lists. The parent sequencer's `stateSchema` needs a `Record<string, Task>` slot at `stateKey` (default `"tasks"`). No public schema for it is exported. | Blocks inside the board's own sequencer. The capability throws from outside it. |
-| `defineTaskCollection({ id, scope, ... })` | `"resource"` | Stored as resources, so it outlives the request, for the scope named. No cap or retry budget is enforced. | By `scope`: `"session"` one session, `"user"` one user within one organization, `"org"` one organization. |
+| `defineTaskCollection({ id, scope, ... })` | `"resource"` | Stored as resources, so it outlives the request, for the scope named. No cap or retry budget is enforced. | By `scope`. `"session"`: one board per session, and a block reaches another session's by naming it. `"user"`: one board for the user within one organization. `"org"`: one for the organization. |
 | A function `(ctx) => TaskCollectionRef` | `"factory"` | Whatever your store does. `collectionId` is the literal `"factory-supplied"`. The board applies no caps. | Whatever your store allows. |
 
 Which sessions and users reach a stored list is in [Resources](./resources.md).
@@ -281,12 +281,96 @@ Which sessions and users reach a stored list is in [Resources](./resources.md).
 |---|---|---|---|---|
 | The list on the request | The request | Blocks in the request | `ctx.request.state[stateKey]`, with `stateKey` defaulting to `collectionId`, which defaults to the board `name` | One per `collectionId` in a request |
 | The list on a sequencer | The `board.drain` call | Blocks inside that sequencer | The sequencer's state at `stateKey` | One per invocation |
-| The list as resources | The scope's owner | The users the scope names | The store, one resource instance per task at `<id>/**` | One per `id` per scope instance |
+| The list as resources | The scope's owner | The users the scope names | The store, one resource instance per task at `<id>/**` | One per `id` per scope instance: per session, per user or per organization |
 | A task | The list it is in | As the list | In the list | One per task, with at most 20 messages and 20 questions |
 | `task-change` and `task-board-meta` items | The request that made the change | The client, not the model's history | The request's item stream | One `task-change` key per task, one `task-board-meta` key per `collectionId` |
 | The tool-result cache | The board run | The board run | Memory, torn down when the run ends | One per run |
 
-The options of `defineTaskCollection` are in [Task collections](./task-collections.md). `taskToolActions` throws for a board on any backing but a `defineTaskCollection`. Including a board in a flow installs its collection resources on the drain and on `board.capability`.
+The options of `defineTaskCollection` are in [Task collections](./task-collections.md#definetaskcollection). `taskToolActions` throws for a board on any backing but a `defineTaskCollection`. Including a board in a flow installs its collection resources on the drain and on `board.capability`.
+
+### The board's capability
+
+A block that lists `board.capability` in `uses` gets the board at `ctx.cap.<name>`. Every call resolves the list again, so a read after an add in the same request sees it.
+
+| Call | Resolves to |
+|---|---|
+| `createTask(init)` | The filed `Task`. |
+| `createTasks(inits)` | The filed `Task[]`. See [Filing a batch](./task-collections.md#filing-a-batch). |
+| `getTask(id)` | The `TaskHandle`, or `undefined`. |
+| `listTasks(filter?)` | `TaskHandle[]`. |
+| `countTasks(filter?)` | `number`. |
+| `tasks()` | The whole `TaskCollectionRef`, for the methods in [Task collections](./task-collections.md#collection-methods). On a stored list each call loads the list, so for several reads in a row call `tasks()` once and keep the ref. |
+
+### A board in another session
+
+A board on a `defineTaskCollection({ scope: "session" })` list keeps one board per session, and its capability has three more calls.
+
+```ts title="src/flows/research/blocks/stored-research-board.ts"
+import { defineTaskCollection } from "@flow-state-dev/orchestration/tasks";
+import { taskBoard } from "@flow-state-dev/orchestration/task-board";
+import { analyst } from "./analyst";
+
+const researchTasks = defineTaskCollection({ id: "research-tasks", scope: "session" });
+
+export const storedResearchBoard = taskBoard({
+  name: "research",
+  collection: researchTasks,
+  workers: analyst,
+});
+```
+
+```ts title="src/flows/research/blocks/every-session.ts"
+import { handler } from "@flow-state-dev/core";
+import { z } from "zod";
+import { storedResearchBoard } from "./stored-research-board";
+
+export const everySession = handler({
+  name: "every-session",
+  inputSchema: z.object({ session: z.string() }),
+  outputSchema: z.object({ open: z.number(), sessions: z.array(z.string()) }),
+  uses: [storedResearchBoard.capability],
+  execute: async (input, ctx) => {
+    const there = ctx.cap.research.at({ session: input.session });
+    const open = await there.countTasks({ status: "pending" });
+
+    const page = await ctx.cap.research.acrossSessions().list();
+    return { open, sessions: page.entries.map((entry) => entry.session) };
+  },
+});
+```
+
+| Call | What it is |
+|---|---|
+| `at({ session })` | The board in another session of the same owner, with `createTask`, `createTasks`, `getTask`, `listTasks`, `countTasks` and `tasks()`. The session is admitted as `ctx.resources.at` admits one: another user's, organization's or tenant's session, or an id nobody holds, rejects every call with `SessionNotFoundError`, and nothing is written. |
+| `acrossSessions().list({ after?, where? })` | One page of the board's tasks in every session the owner has: `{ entries, next? }`, each entry `{ session, task }`, ordered by session, then task id. Pass `next` as `after` with the same `where` for the following page. A page can be short, or empty, while `next` is set. Read-only. |
+| `task()` | In a claimed worker of this board, `{ id, session }`: the task the run works and the session whose board holds it. `undefined` anywhere else. |
+
+`where` narrows an `acrossSessions` read:
+
+| `where` | Reads |
+|---|---|
+| `{ taskId }` | That task in whichever session holds it. |
+| `{ session }` | One session's board. A session the caller cannot reach reads as an empty board. |
+| `{ session, taskId }` | One task on one session's board. |
+
+- A worker whose run is in a session other than the one that filed its task settles it there: `ctx.cap.research.at({ session: ctx.cap.research.task()!.session })`.
+- A task filed on another session's board is heard by the views open on that board.
+- A [view](./views.md) that reads `acrossSessions()` runs again when any of the owner's sessions writes a task, a session created after the view opened included.
+- Only a durable, session-scoped board has the three calls, and TypeScript enforces it. A `user` or `org` board, a request, sequencer or factory board, and a session board declared `sharedToLineage: true` (one board for the whole lineage) have none, and calling one is a compile error.
+
+### Tool results a board keeps
+
+A board keeps the results of its workers' tool calls for the length of one run and serves a repeated call from them. Only a task board does: a tool called outside a board run always runs.
+
+| Rule | Detail |
+|---|---|
+| Which tools | A tool block that declares `cacheable: true`, or `cacheable: { ttl?, scope? }`. A tool without it always runs. [Tools](./tools.md) has the block option. |
+| When it is on | When any worker tool is `cacheable`. `toolCache: false` turns it off for the board. |
+| The key | The tool's name and its arguments in canonical form, so key order does not matter. |
+| What is kept | Every successful result. An error is never kept. |
+| `ttl` | Milliseconds. Default 5 minutes. |
+
+Identical calls made at the same moment in one request share one execution. A served result emits a normal `tool_output` item with `cached: true` and `cacheAgeMs`, and one served to a different task than the one that made the call also carries `sourceTask: { collectionId, taskId }`.
 
 ## Assignees that dispatch
 
@@ -319,7 +403,6 @@ The task tools refuse an assignee that is not on a roster you give them. Without
 | `mode: "delegation"`, `workers` is a registry, and every assignee dispatches: the named ones and `defaultWorker` | A board with no inline assignee. |
 | `boardId` is set | Any board with a dispatching assignee or `newSession`. |
 | `collection` is a `defineTaskCollection()` | Request, sequencer and factory lists are refused. A request or sequencer list ends before a dispatched run settles its task. |
-| A `session`-scoped collection declares `sharedToLineage: true` | `user` and `org` need nothing extra. |
 | The dispatcher sits at a named registry entry or `defaultWorker` | A uniform `workers` block cannot dispatch, so a delegation board always has a registry. |
 | A plan board's dispatcher does not say `wait: false`, and a delegation board's does not say `wait: true` | Plan and delegation boards with a dispatcher. |
 | A delegation board has at least one dispatcher | Delegation boards. |
@@ -339,6 +422,7 @@ A board that dispatches freezes the assignee on an `in_progress` task: a change 
 | `{ by: (task, ctx) => { key } \| { id } }` | Chosen per task: a keyed run, or an existing session by id. The id is never created. A missing session, or one that is not the principal's or the flow's, fails the task with `session-not-found` or `session-not-addressable`. An answer that is not exactly one non-empty `key` or `id` fails the task. |
 
 - The two presets fold `boardId` into the key, so two boards' runs stay apart. A custom `key` is used as returned.
+- On a session-scoped board the dispatch names the session whose board holds the task, as `session` on the dispatch envelope, and the run settles the task on that board. `sharedToLineage: true` gives the dispatching session and the runs it starts one board instead.
 - A task keeps its session for its whole life. When a worker asks a question, the answer returns to that session on the same attempt.
 - `flowKind` may be a function `(task, ctx) => string | undefined` on a `task` dispatcher, with `session: "per-task"`. An `undefined` or empty answer is refused `flow-not-found`.
 - `action` may be `{ among: string[], by: (task, ctx) => string }`. Every name in `among` must be under `task.actions`. An answer outside `among` fails the task with `no-entry` before anything is sent.

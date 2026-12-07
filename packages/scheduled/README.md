@@ -15,10 +15,11 @@ export const billing = defineFlow({
   authentication: {
     resolvePrincipal: createBearerSecretPrincipalResolver({
       secret: process.env.FSDEV_SCHEDULER_SECRET!,
-      principal: { userId: "system" },
+      principal: { userId: "system", orgId: "org_billing" },
     }),
     requireUser: true,
   },
+  actions: { /* ... */ },
   schedules: { static: { "monthly-invoices": { cron: "0 0 1 * *", block: generateMonthlyInvoices } } },
 });
 

@@ -50,6 +50,8 @@ export function TicketThread({ sessionId }: { sessionId: string }) {
 
 `session.items` is every item in the session, in order, and the hook updates it as pieces arrive, so the reply grows on screen. The key pairs `requestId` with `id` because an item's `id` is unique only within its request. Drawing cards and tool calls too is [Rendering items](./what-the-browser-sees.md).
 
+The hook streams the requests this page sends. A request someone else sends, such as an agent answering the same ticket from another tab, shows up with `useSession(sessionId, { live: true })`: each finished item joins the list about a second after it is saved. A page that follows many sessions this way shares one connection between them.
+
 ## The items you will meet
 
 Each item has a `type` and a `status`, and records the block that made it. A block is the framework's unit of work, and [Blocks](./blocks.md) explains it. These four types cover what this page shows.
@@ -112,7 +114,7 @@ fsdev run hello-chat chat -i '{"message":"Say hi in four words."}' --quiet
 {"type":"item_done","item":{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Hi there, my friend!"}], …}}
 ```
 
-The terminal also prints trace rows such as `block_trace`. A browser's stream leaves them out unless the client asks for them, as [the items reference](../reference/items.md) explains.
+The terminal also prints trace rows such as `block_trace`. A browser's stream leaves them out. [The items reference](../reference/items.md#getting-trace-events) says how a client asks for them and when the server sends them.
 
 ## If the connection drops
 

@@ -74,7 +74,7 @@ export const allowed = ["release-notes"];
 export const skills = createSkillsLibrary({ initialSkills });
 ```
 
-`createSkillsLibrary` returns the skills library: a capability that stores the skills and puts them in a generator's prompt. Listing `skills` in `uses` on its own gives a generator no skills. `skills.config({ allowed })` says which ones it gets (see Give skills to one generator).
+`createSkillsLibrary` returns the skills library: a capability that stores the skills and puts them in a generator's prompt. Listing `skills` in `uses` on its own gives a generator no skills. `skills.with({ allowed })` says which ones it gets (see Give skills to one generator).
 
 ### How a skill activates
 
@@ -124,31 +124,13 @@ export const writer = generator({
   model: "openai/gpt-6-luna",
   prompt: "You help the team write up what shipped.",
   user: (input: { message: string }) => input.message,
-  uses: [skills.config({ allowed, activeState }).presets({ dynamicActivation: true })],
+  uses: [skills.with({ allowed, activeState, dynamicActivation: true })],
 });
 ```
 
-`allowed` is the set `loadSkill` may pull from. `activeState` names the field the matcher writes, so the generator reads what the matcher picked. `dynamicActivation` gives it `loadSkill`. `skills.config({ active: ["release-notes"] })` instead puts that skill's body in the prompt on every step. [Binding options](../reference/skill-md.md#binding-options) has every key.
+`allowed` is the set `loadSkill` may pull from. `activeState` names the field the matcher writes, so the generator reads what the matcher picked. Every generator bound to the same field reads the same skills. `dynamicActivation` gives it `loadSkill`. `skills.with({ active: ["release-notes"] })` instead puts that skill's body in the prompt on every step. [Binding options](../reference/skill-md.md#binding-options) has every key.
 
 **Keep skills off helper generators.** A generator's `itemVisibility` says whether its output reaches the client and the conversation history. Give the library an `itemVisibility` and its skills attach only to generators with the same value. A generator with none set counts as `{ client: true, history: true }`. Set the library to that value and a helper to `{ client: true, history: false }`, and the helper gets no skills. The `supervisor` pattern, where one generator hands parts of a task to helper generators, marks its default reviewer that way. See [library options](../reference/skill-md.md#library-options).
-
-**One skill list for the whole session.** `createSkillsCapability` keeps activations in one session list, read by every generator that lists the capability. Use the library unless that is what you want.
-
-```ts title="src/flows/changelog/blocks/session-writer.ts"
-import { generator } from "@flow-state-dev/core";
-import { createSkillsCapability } from "@flow-state-dev/orchestration";
-import { initialSkills } from "../skills";
-
-export const sessionWriter = generator({
-  name: "session-writer",
-  model: "openai/gpt-6-luna",
-  prompt: "You help the team write up what shipped.",
-  user: (input: { message: string }) => input.message,
-  uses: [createSkillsCapability({ initialSkills })],
-});
-```
-
-It gives the generator a `runSkill` tool in place of `loadSkill`. The model calls it with a skill's name, and that skill's body joins the prompt. It stays there until the session ends, alongside any skills loaded later, in every generator of the session that lists the capability. A generator without it never sees the body. The limits of `runSkill` are under [capability options](../reference/skill-md.md#capability-options).
 
 ## Change it
 

@@ -26,9 +26,9 @@ The capability installs no collections. It mounts the ones the generator already
 
 `createBashCapability()` with no options uses the `just-bash` provider. It is an in-process emulator of bash with 60+ built-in commands, not a real shell. Files live in memory and no real processes start, so `npm install` fails: nothing can be installed. There is no network either, so `curl https://example.com` fails until you allow hosts with `network.allowedUrls`, or everything with `network.dangerouslyAllowFullInternetAccess`.
 
-Install the optional `just-bash` package to use it. Without the package, every command except `find` fails with exit code 1.
+Install the optional `just-bash` package to run commands. Without it the sandbox reads and writes files, so `bash-read-file` and `bash-write-file` work, but every command except `find` fails with exit code 1 and `install just-bash for full bash support` on `stderr`.
 
-To run the host's real binaries (`npm`, `python`, `gcc`), switch to the `local` provider, covered below. It is a real `/bin/bash` on the server host, run as the server's user, and it is not an isolation boundary. For untrusted commands use `moat` (a container) or `vercel` (a remote sandbox).
+The host shell is never the default. To run the host's real binaries (`npm`, `python`, `gcc`), choose the `local` provider, covered below. It is a real `/bin/bash` on the server host, run as the server's user, and it is not an isolation boundary. For untrusted commands use `moat` (a container) or `vercel` (a remote sandbox).
 
 ## Use it
 
@@ -71,6 +71,8 @@ export const reportWriter = generator({
 
 Bash finds every collection on the generator and mounts it at its pattern prefix. The collection `artifacts/**` appears in the sandbox at `/workspace/artifacts/`. When the model runs `echo "# Q3" > artifacts/q3.md`, the file is saved to the `artifacts` collection as `q3.md`. A second collection with the pattern `skills/**` would mount at `/workspace/skills/`, and a file goes to the collection whose prefix matches its path most closely.
 
+Two kinds of collection can't be shown as a directory and are not mounted: a read-through projected collection, and one whose pattern has a parameter, such as `notes/[id]/body`. The guidance text leaves them out, so the model is never pointed at a directory that isn't there.
+
 `/workspace/tmp/` is scratch: files there are never saved, and nothing warns about them. A file outside a mount or `tmp/` is never saved either, and one in the workspace root is dropped with a warning in the server log. The guidance text tells the model this up front, so it writes under a mount or `tmp/`.
 
 Files under `node_modules/` or `.git/` inside a mount are never saved.
@@ -111,6 +113,8 @@ export const bashCap = createBashCapability({
 
 On `local`, `scope` decides who shares a workspace directory. `session`, the default, gives each session one, so a conversation's runs build on each other. `run` gives each request its own, which is what you want when several agents work at the same time. `user` and `org` share one across sessions. `cwd` pins one fixed directory instead of a scoped one. It can't be combined with `scope`, and setting both throws at construction.
 
+A `run` directory is removed when its request ends. A request that suspends keeps its directory for the resume. `session`, `user` and `org` directories, and a `cwd` you name, are never removed. The files worth keeping are in the collections either way.
+
 `local` runs commands as the same OS user as the server. It is not an isolation boundary, so use `moat` or a container for untrusted commands.
 
 For `vercel`, you pass in the SDK's `Sandbox` class. Importing the SDK yourself lets your bundler trace it for deployment.
@@ -125,6 +129,24 @@ export const bashCap = createBashCapability({
 ```
 
 For credentials and cost, see the [Deploying to Vercel guide](../../build/deploy/vercel.md).
+
+## Limit what commands can change
+
+`access` caps what the sandbox's commands and `bash-write-file` can change. It takes one of three levels.
+
+```ts title="src/lib/bash.ts"
+import { createBashCapability } from "@flow-state-dev/tools/bash";
+
+export const bashCap = createBashCapability({ access: "contained" });
+```
+
+- `read-only`: nothing changes. The collections are copied in, and the agent can read them and run commands that only read.
+- `contained`: the agent can change files inside the workspace and nothing outside it, a symlink that points out of it included.
+- `full`, or no `access`: no cap.
+
+A provider runs under a level only if it can hold it. The emulator holds all three. `moat` and `vercel` hold `contained` and `full`. The host shell and a `custom` sandbox hold only `full`. The [Tools reference](../../reference/tools.md#access-levels) has the table.
+
+There is no fallback. With a level the provider can't hold, such as `access: "contained"` on `local`, every tool call fails with the reason and nothing runs. A `read-only` workspace needs the emulator; a `contained` one needs the emulator, `moat` or `vercel`.
 
 ## What gets saved
 
@@ -150,7 +172,7 @@ To release a sandbox when a request ends, wire `bashCap.cleanupBlock` into the f
 
 ## Next steps
 
-- [Tools reference](../../reference/tools.md): every provider and its options, mounting rules, the sync steps, MOAT setup and the error table.
+- [Tools reference](../../reference/tools.md): every provider and its options, access levels, mounting rules, the sync steps, MOAT setup and the error table.
 - [Resources reference](../../reference/resources.md): what a collection needs to be mountable.
 - [Workspace](./workspace.md): the package bash uses to copy files in and out.
 - [Skills](../skills.md): skill bundle files are reachable in bash when the skills collection is installed.

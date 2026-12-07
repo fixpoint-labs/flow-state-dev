@@ -108,7 +108,7 @@ For each part: who owns it, who can see it, where it is stored, and how many exi
 | Tool-cache entry | The store: one request, or one task-board run | Any generator in that request or run that calls the same tool with the same arguments | In memory, a least-recently-used map; not in a `stores` entry | At most `maxEntries` (default 5000) per store, one per `(scope, id, tool, arguments)`. Dropped with the store. See [Tools](./tools.md#caching-a-tools-result) |
 | Suspension record | The request's user and flow instance | The request's owner, who is listed their pending stops. Debug endpoints list them when `debugEndpointsEnabled` is on | `stores.suspensions`; `suspension_records` | One per `ctx.suspend()` call, kept until pruned |
 | Resume lease | The request | Nobody | `stores.leases`; `leases` | At most one active per request |
-| Wake (a stored note that a session owes work by a time) | The session's owner: flow kind, user, org, tenant | Nobody | `stores.wakes` (optional); `wakes` | One per (tenant, session, entry) |
+| Wake (a stored note that a session owes work by a time) | The session's owner: flow kind, user, org, tenant | Nobody | `stores.wakes` (optional); `wakes` | One per (tenant, session, entry, `resolvedBy`) |
 | Active-request entry | The request | Nobody directly; it drives `interrupted` marking and cross-process abort | `stores.activeRequests`; `active_requests` | One per in-flight request, removed at the end |
 | Trace events | The request | The DevTool and debug reads | `stores.traces`; see [Trace store](#trace-store) | Bounded |
 | Attachment bytes | The session, deleted with it | The session's owner, through the upload and read routes | The `blobs` slot | One per upload |
@@ -142,7 +142,8 @@ A session's suspension record, with its fields and statuses, is in [Pause, resum
 | On every open | `journal_mode = WAL`, `busy_timeout = 5000`, `synchronous = NORMAL`, `cache_size = -20000`, `foreign_keys = ON`, `temp_store = MEMORY` |
 | Writers | One at a time. A second writer, in the same process or another, waits up to 5000 ms for the lock and then fails with `SQLITE_BUSY`. Readers are not blocked by a writer |
 | Schema | Created on open: `sessions`, `requests`, `users`, `orgs`, `active_requests`, `request_items`, `request_events`, `request_runonce`, `resource_content`, `resource_state`, `resource_index`, `resource_index_built`, `sequencer_checkpoints`, `trace_request_roster`, `trace_events`, `schedule_index`, `suspension_records`, `leases`, `wakes` |
-| `skipSchemaInit` | Skips the DDL. The database must already have every table, the resource-index tables included. The PRAGMAs are applied either way |
+| An older database | Refused at open. When an existing table lacks a column the current schema has, the store throws `this database was created by an older @flow-state-dev/store-sqlite schema (<table> has no <column> column); create a fresh database, older databases are not migrated`. A fresh database initializes as normal |
+| `skipSchemaInit` | Skips the DDL and the older-database check. The database must already have every table, the resource-index tables included. The PRAGMAs are applied either way |
 | `close()` | `createSQLiteStores` returns a registry with `close()`. The adapter calls it on dispose |
 | `sharedAcrossProcesses` | Always `false`. Treat a SQLite file as local to one host, even on a shared volume |
 | Change bus | Does not back `bus`, so each process gets its own in-memory bus, which says it crosses processes. An open session view then does no timed read, and another process's write to the file is not pushed to it. See [The change bus](#the-change-bus) |
@@ -155,6 +156,7 @@ A session's suspension record, with its fields and statuses, is in [Pause, resum
 | Connection | `connectionString`, then `FSD_DB_URL`, then `DATABASE_URL`. With none of these and no `poolOptions` host, it throws "no connection string provided". Other shapes: `{ pool }` (your `pg.Pool`) and `{ executor }` (a `QueryExecutor` such as PGlite; process-local) |
 | Pool options | `max` (10), `connectionTimeoutMillis` (10000), `idleTimeoutMillis` (30000), `poolOptions` (merged over those, the caller wins), `createPool` |
 | Schema | Created on every `createPostgresStores` call, idempotent, under an advisory lock. On a connection string it tries the lock 20 times, 500 ms apart, and if it never gets it logs "could not acquire schema advisory lock; skipping init" and goes on. `skipSchemaInit: true` runs none, for a migration run out of band |
+| An older database | Refused during schema init, as on SQLite: the error names the table and the column it lacks, with `store-postgres` as the package. A fresh database initializes as normal, and `skipSchemaInit: true` runs no check |
 | Tail pool | `liveTailPool` omitted: a connection-string store makes its own pool (`max` from `LIVE_TAIL_POOL_MAX`, default 10) for `LISTEN`. `{ pool }` and `{ executor }` get none unless you pass one. `null` turns `LISTEN` off |
 | Tables | The SQLite names without the `trace_*` tables, since traces stay in memory. Payloads are JSONB |
 | Item ids | An item id over 2600 characters is refused. SQLite has the same limit |
@@ -174,9 +176,10 @@ A session's suspension record, with its fields and statuses, is in [Pause, resum
 | Checkpoint | `(requestId, blockInstanceId)` | the request |
 | Suspension | `(requestId, suspensionId)` | `userId`, `flowId`, `sessionId` |
 | Lease | `requestId` | none |
-| Wake | `(tenantId, sessionId, entry)` | `flowKind`, `userId`, `orgId` |
+| Wake | `(tenantId, sessionId, entry, resolvedBy)`, the `WakeKey`. `resolvedBy` is optional, and an absent one is a key value of its own | `flowKind`, `userId`, `orgId` |
 | Active request | `requestId` | `flowKind`, `flowId`, `userId`, `sessionId`, `orgId`, `tenantId` |
 
+- **Building a user key.** `resolveUserStorageKey(userId, orgId, { id, isolateUserState })` from `@flow-state-dev/engine` returns the key of a user record.
 - **Key escaping.** In user and org keys, `\` and `:` inside an id are backslash-escaped. An id with neither keys as itself. Two different (user, flow) pairs never produce one key.
 - **A user in two organizations has two records.** Alice in `acme` and Alice in `globex` read and write different user records and different user-scoped resources.
 - **A missing organization throws.** Building a user key with a missing, blank or malformed org throws `OrgRequiredError`. A valid org id is a non-empty, non-whitespace string with no lone surrogate.
@@ -256,6 +259,19 @@ export function ticketSessions(userId: string, orgId: string) {
 - `encodeURIComponent` escapes every `|`, so no two (org, user, ticket) triples join to one id. `client.flow("support-desk").identity()` returns the caller's `{ userId, orgId }`.
 - A derived id is create-if-absent: a second create at it gets `409` and leaves the first record as it was. The status codes are in [HTTP API](./http-api.md).
 
+## Storage size
+
+`StoreRegistry.storageSize()` is optional. It resolves to a `StorageSize`, `{ kind, bytes, location? }`, measured when called. The type imports from `@flow-state-dev/engine/host`. The DevTool header reads it through `GET /api/flows/debug/storage` ([HTTP API](./http-api.md#debug-routes)).
+
+| Store | `kind` | `bytes` counts | `location` |
+| --- | --- | --- | --- |
+| SQLite | `"sqlite"` | The database file plus its `-wal` and `-shm` files | The file's path. A `":memory:"` database offers no reading |
+| Filesystem | `"filesystem"` | Every file under `rootDir`, blobs included. A folder not yet created counts 0 | The folder's path |
+| Postgres | `"postgres"` | The sum of `pg_total_relation_size` over the store's own tables | The database name, never the connection string |
+| In-memory | | No reading | |
+
+A custom registry that sets `storageSize` reports its own `kind`. Keep credentials out of `location`.
+
 ## What a custom store must guarantee
 
 A custom store is a `StoreAdapter` whose `resolve()` returns a registry, or part of one. Members it leaves out come from in-memory. `StoreAdapter`, `StoreRegistry`, `CapabilitySlot` and `StoresConfig` import from `@flow-state-dev/engine`, and the store interfaces from `@flow-state-dev/engine/host`. The contract is the doc comments on those interfaces, and the conformance suites in `@flow-state-dev/engine/testing`, which the built-in stores run. The member lists below name the types, and the package source is the authority for exact signatures.
@@ -266,6 +282,7 @@ A custom store is a `StoreAdapter` whose `resolve()` returns a registry, or part
 | `wakes` | No. Without it the host logs once at start: `[flow-state] this host keeps no wakes: debts are paid on their fast paths only`. A host without `wakes` does not retry work owed by a time after a crash. How this affects task-board notices is in [Task board](./task-board.md) |
 | `bus` | No. An in-memory bus fills in |
 | `blobs` | No. Without it the upload and read routes answer `attachments_not_configured` |
+| `storageSize` | No. Without it the DevTool shows no store size. See [Storage size](#storage-size) |
 | `checkpoints.persists`, `suspensions.persists` | Set `false` only when the store keeps nothing past the process. Absent means it persists. This decides durable execution's default |
 
 ### What must be atomic
@@ -281,7 +298,7 @@ A custom store is a `StoreAdapter` whose `resolve()` returns a registry, or part
 | A request `set` that settles it | Land the items it carries in the same write as the status. A `set` that omits `items` keeps the stored ones |
 | Resource-state `set` and `delete` | Compare the live version and write together. The first create writes `1`, each commit adds 1, and a version is never reused. `0` is create-if-absent, and a tombstone satisfies it. `"absent"` is refused by a tombstone. Snapshot the caller's value before yielding. Index entries commit with the row or not at all |
 | Lease `acquire` | One active lease per request: concurrent first acquires from different holders grant exactly one. An expired lease can be taken over. A stale holder's release does not free a newer holder's lease |
-| Wake `owe`, `move`, `clear` | A wake has `dueAt`, when the work is due, and `landBy`, when the run that owes the work should have finished writing. A check that finds nothing owed before `landBy` keeps the wake until `landBy` instead of clearing it. `owe` keeps one wake per key, with the earlier `dueAt` and the later `landBy`, and adds 1 to its version. `move` and `clear` take the version the caller read and apply only if the wake is at that version, so a wake written while the host is handling the old one survives |
+| Wake `owe`, `move`, `clear` | A wake is keyed by all four parts of its `WakeKey`: tenant, session, entry and `resolvedBy`. Two wakes that differ only in `resolvedBy`, one of them absent, are two wakes. A wake has `dueAt`, when the work is due, and `landBy`, when the run that owes the work should have finished writing. A check that finds nothing owed before `landBy` keeps the wake until `landBy` instead of clearing it. `owe` keeps one wake per key, with the earlier `dueAt` and the later `landBy`, and adds 1 to its version. `move` and `clear` take the version the caller read and apply only if the wake is at that version, so a wake written while the host is handling the old one survives |
 | Resource index `completeBuild` | Add the entries and mark `built` in one commit, only if the `building` marker it began is there. A `set` leaves the key's entries as exactly the ones it lists, in the row's commit |
 | `listPendingForUser` | One query joining each suspension to its request, not a read then a filter |
 
@@ -298,11 +315,15 @@ A custom store is a `StoreAdapter` whose `resolve()` returns a registry, or part
 | `subscribeToEvents(requestId, options)` | Catch-up for `sequence_number > fromSequence`, then live, with no duplicates across the boundary. Ends on `signal.abort`, on a terminal event (`completed`, `failed`, `incomplete`, `aborted`, `suspended`, `interrupted`), or after `livenessTimeoutMs` (default 30000) of silence with a synthetic `request.interrupted`. `followThroughSuspend` keeps going past `request.suspended`. More than `maxPendingEvents` (default 1000) pending throws `StoreSubscriptionError("backpressure_overflow")`. Call `options.isStillAuthorized` after every read that returned events and before yielding any; end without yielding when it resolves `false` or throws. SQLite, filesystem, and Postgres without `liveTailPool` poll until one of those ends it. No built-in store ends after the catch-up |
 | `getRunOnceResult`, `setRunOnceResult` | `{ found, value }`. `set` replaces any prior value for `(requestId, key)`. Removed when the request is deleted; deleting `r` leaves the results of an id that merely starts with `r` |
 | `RequestRecord` fields | Persist `finalizedAtMs` (`null` means not finished, absent means unknown; tell them apart with `=== null`), `heartbeatsUntilFinalized`, `incarnation` (the id described under `setFieldsIfStatus` in [What must be atomic](#what-must-be-atomic): stamped once at creation, carried unchanged), `result` (its shape is in [HTTP API](./http-api.md)), `spentByModel`, `spentThroughItemIndex`, `spentHarnessRuns`, `source` (a record without one reads as `"http"`), `attachments`, `historyStart` |
-| `SessionRecord` fields | Persist `flowId`, `parentSessionId`, `lineageId`, `topic`, `coordinate`. An unset field may read back `null` from a store that nulls absent keys, so guard `== null` |
+| `SessionRecord` fields | Persist `flowId`, `parentSessionId`, `lineageId`, `incarnationToken`, `topic`, `coordinate`. An unset field may read back `null` from a store that nulls absent keys, so guard `== null` |
+| `SessionStore.set` and `incarnationToken` | The token is written once, by the `set` that creates the session, and kept. A later `set` that omits it keeps the stored one, and one that carries a different value does not change it. With none stored, the incoming value is written. A SQL store applies the rule inside the write statement, not with a read before it |
 | Filters | `tenantId` and `orgId` as present-versus-absent exact match, safe with NULL. `parentage` and `flowId` as below |
 | `ContentStore` | `get`, `set` (create or overwrite, last write wins), `delete`, `getAll`, `getByPrefix` (an empty prefix returns all; wildcards are literal), `deleteAll`. Keyed `(scopeType, scopeId, resourceKey)` |
+| `getByPrefix` on a SQL store | The built-in SQLite and Postgres stores answer it as a range on the key's index, `key >= prefix AND key < successor` in byte order, so a collection read does not scan the scope. `keyPrefixSuccessor(prefix)` from `@flow-state-dev/core/helpers` returns that upper bound for an adapter of your own, or `null` when there is none (an empty prefix), and the read is then `key >= prefix` alone |
 | `ResourceStateStore` | Reads return live rows only; a tombstone reads as absent. `delete` keeps the version and drops the payload. `deleteAll` tombstones the scope. `purgeTombstones` is the only reclaim. A numeric `expectedVersion` must be a non-negative integer, or it throws `TypeError`, never a conflict. A row with no version reads as live at version 1. Every state crossing the boundary is a deep copy |
 | `ResourceStateStore.indexes` | All four verbs (`state`, `beginBuild`, `completeBuild`, `findKeys`) or none. Without them, lookups scan |
+| `ResourceStateStore.listAcrossSessions(query)` | Optional. One page of a collection's live session-scoped rows under `keyPrefix`, across every session `query.owner` holds, joined to the session store on the full owner: the same `userId`, `tenantId` and `orgId`, an absent one matching only absent. Ordered by session storage key, then row key, in byte order; rows strictly after `query.after`, at most `query.limit`. `query.session` narrows to one session's rows and stays joined on the owner; `query.key` and `query.index` narrow further. Without the method, a read across sessions is refused |
+| `createInMemoryResourceStateStore({ sessions })`, `createFilesystemResourceStateStore(rootDir, { sessions })` | From `@flow-state-dev/engine/host`. `sessions` is the session store the read across sessions joins to. Built without it, `listAcrossSessions` throws a `FlowStateConfigError` that names the factory. `createInMemoryStores` and `createFilesystemStores` pass it |
 | `CheckpointStore` | Latest only per `(requestId, blockInstanceId)`. `delete` at sequencer end. `deleteForRequest` is idempotent |
 | `SuspensionStore` | `set`, `get`, `list`, `deleteForRequest`, `pruneTerminalBefore(cutoff, limit)` (never touches pending; returns rows deleted), `listPendingForUser` |
 | `TraceStore` | `appendEvent`, `flush`, `getEvents(requestId, fromSequence?)` (exclusive lower bound), `listRequestIds` (insertion order). Bounded retention is the store's job |
@@ -322,7 +343,7 @@ A custom store is a `StoreAdapter` whose `resolve()` returns a registry, or part
 | `RequestListOptions.withItems` | Default `false`: SQLite and Postgres leave `items` off. In-memory and filesystem keep items on the record and return them whatever the flag |
 | `limit`, `offset` | On every list |
 
-Each member's conformance suite is exported from `@flow-state-dev/engine/testing`, listed in [Engine API](/docs/reference/api/engine).
+Each member's conformance suite is exported from `@flow-state-dev/engine/testing`, listed in [Engine API](/docs/reference/api/engine). `createAcrossSessionsConformanceTests` covers `listAcrossSessions`, and `createSessionChangesConformanceTests` covers the reads behind `GET /sessions/:sessionId/changes`. A schedule index of your own implements `ensure` as well as `upsert`, `claimDue` and `remove`: see [Schedules](./schedules.md#the-schedule-index).
 
 ## Concurrency and sharing
 
@@ -370,13 +391,13 @@ A bus carries notices that something under a topic changed. It never carries row
 | Bus | Behaviour |
 | --- | --- |
 | In-memory (the default, and what a SQLite profile gets) | `crossesProcesses` is always `true`, even when another process writes the same SQLite file, so views on it do no timed read. It is right for an app that runs as one process. `createInMemoryBus()` from `@flow-state-dev/engine/host` lets an adapter fan out in-process |
-| Postgres | One `LISTEN` connection per process, taken from the tail pool by the first subscriber and handed back by the last. A process with no open view (a worker, `fsdev run`) publishes and holds none. It pings itself every 2 s and says it crosses while it hears its own ping. Unheard for 3 s, or connection lost, it says it does not, views go back to the once-a-second read, it reconnects with backoff (100 ms to 30 s), sends each subscriber one `resync` notice, and says it crosses again on the next ping heard. A payload of 8000 bytes or more drops its ids and task-board partition first, then its resource narrowing, and goes out as the bare scope. A transaction-mode pooler accepts `LISTEN` and delivers nothing; the ping is how that shows |
+| Postgres | One `LISTEN` connection per process, taken from the tail pool by the first subscriber and handed back by the last. A process with no open view (a worker, `fsdev run`) publishes and holds none. It pings itself every 2 s and says it crosses while it hears its own ping. Unheard for 3 s, or connection lost, it says it does not, views go back to their timed read, it reconnects with backoff (100 ms to 30 s), sends each subscriber one `resync` notice, and says it crosses again on the next ping heard. A payload of 8000 bytes or more drops its ids and task-board partition first, then its resource narrowing, and goes out as the bare scope. A transaction-mode pooler accepts `LISTEN` and delivers nothing; the ping is how that shows |
 | Postgres with no tail pool | `{ executor }` or `{ pool }` without `liveTailPool`, or `liveTailPool: null`: it never listens and never says it crosses. Writes notify for `{ pool }` (so `vercelPostgresStores`) and a connection string. `{ executor }` with no tail pool sends no notices |
 | Your own registry | A `StoreRegistry` you build can set `bus`. The engine otherwise fills an in-memory bus |
 
 With Postgres and several servers, a view open on one server sees a change saved on another as soon as it is saved, with no configuration.
 
-On SQLite, a write from another process reaches an open view only when a change made in the view's own process wakes a read of that session, or when the view reconnects (the server closes each session stream after 15 minutes and the client reconnects). That covers several servers on one SQLite file, and `fsdev run` or `fsdev chat` writing the SQLite file a running `fsdev dev` reads.
+On SQLite, a write from another process reaches an open view only when a change made in the view's own process wakes a read of that session, or when the view's socket reconnects. That covers several servers on one SQLite file, and `fsdev run` or `fsdev chat` writing the SQLite file a running `fsdev dev` reads.
 
 Which store each `fsdev` command opens, and `--store`, are in [CLI](./cli.md).
 

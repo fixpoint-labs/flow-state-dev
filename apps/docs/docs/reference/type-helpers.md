@@ -233,7 +233,9 @@ Import all of these from `@flow-state-dev/core`, except `SchemaInput` and `Schem
 | `ParallelStepOutput<TStep>` | The output type of one step in a sequencer's `.parallel({...})`. What each step contributes: [Sequencer methods](./sequencer-methods.md). | One parallel step. |
 | `FactoryConfig<TFactory>` | The parameter type of a block factory function. | `typeof createDraftReply`. |
 | `InferCapabilities<TUses>` | The helper namespaces `ctx.cap` carries, from the capabilities in a `uses` array. | A `uses` tuple. |
-| `ConfigArgOf<Self>` | The argument of a capability's `.config()` call. | A defined capability. |
+| `ConfigArgOf<Self>` | The config half of a capability's `.with()` argument. `never` when it declares no `config`. | A defined capability. |
+| `WithArg<Self, Names, Presets>` | The whole `.with()` argument: config input and preset overrides. | A capability, its preset names and its presets. |
+| `ConfigCarried` | The marker every `.with()` result carries. Type-only. | Nothing. |
 | `SlotValue<S>` | What a kit's `install` receives for a slot. Its shape per slot kind: [Kits and slots](./kits.md). | A slot declaration. |
 | `SchemaInput<T>` and `SchemaOutput<T>` | `T["_input"]` and `T["_output"]` of a Zod type. `never` for anything else. Import from `@flow-state-dev/core/types`. | A Zod schema. |
 
@@ -250,7 +252,7 @@ A block's `ctx` is typed from the capabilities listed directly in its `uses`, fr
 | `stateSchema` | `ctx.self.state` |
 | `fns` | `ctx.cap.<name>` |
 
-The type-only fields `sessionStateType`, `resourcesType`, `targetStatesType`, `sequencerStateType` and `stateSchemaType` override the type their matching field gives. They carry no runtime value, and setting one without its schema or map is a compile error. They survive `.presets()`, `.config()` and either chain. The `ctx.cap` namespace is the intersection over the listed capabilities, keyed by `name`.
+The type-only fields `sessionStateType`, `resourcesType`, `targetStatesType`, `sequencerStateType` and `stateSchemaType` override the type their matching field gives. They carry no runtime value, and setting one without its schema or map is a compile error. They survive `.with()`, chained or not. The `ctx.cap` namespace is the intersection over the listed capabilities, keyed by `name`.
 
 Limits:
 
@@ -261,7 +263,7 @@ Limits:
 - A capability with no `fns` types as `Record<string, never>` at `ctx.cap.<name>`, but at runtime no such key exists and reading it gives `undefined`.
 - A sequencer's `ctx` is not typed from its `uses`. Handler, generator, router and evaluator are.
 
-Everything else about capabilities, including what `.config()` refuses: [Capabilities](./capabilities.md).
+Everything else about capabilities, including what `.with()` refuses: [Capabilities](./capabilities.md).
 
 ## In React
 

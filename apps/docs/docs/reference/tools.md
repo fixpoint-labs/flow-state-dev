@@ -35,7 +35,7 @@ export const researcher = generator({
 | `tools.search()` | handler | `search` | Throws when it runs, not when it is built |
 | `tools.fetch()` | handler | `fetch` | Works: the built-in reader |
 | `tools.crawl()` | handler | `crawl` | Works: the built-in crawler |
-| `createBashCapability()` | capability of three blocks | `bash`, `bash-read-file`, `bash-write-file` | Works: `just-bash`, needs its optional package |
+| `createBashCapability()` | capability of three blocks | `bash`, `bash-read-file`, `bash-write-file` | Works: the `just-bash` emulator, which runs commands only with its optional package installed |
 | `createBashTool()` | AI SDK `tool()` objects | `bash`, `readFile`, `writeFile` | Same default provider |
 
 Tool objects read the environment on every call, so a key set after construction is picked up. `search`, `fetch` and `crawl` are also exported on their own (`search`, `fetch`, `crawl`) and each has a subpath: `@flow-state-dev/tools/search`, `/fetch`, `/crawl`, `/bash`, `/mcp`.
@@ -111,11 +111,11 @@ The choice is made on every call. Perplexity and Sonar share a key and Perplexit
 | `searchMode` | string | none | A provider's own mode, passed through and preferred over the `tier` mapping: Exa `type`, Parallel `mode`, Sonar model name. Other providers ignore it |
 | `includeDomains` | `string[]` | none | Restrict results to these domains |
 | `excludeDomains` | `string[]` | none | Drop these domains |
+| `maxResults` | number | 5 | The result count used when the model's call leaves `maxResults` out |
+| `topic` | `general` \| `news` | `general` | The topic used when the model's call leaves `topic` out |
 | `keys` | `Partial<Record<SearchProviderName, string>>` | environment | Explicit keys |
 
-`SearchConfig` also declares `maxResults` and `topic`, but the config values have no effect. Both are call parameters the model sets.
-
-The model supplies: `query` (required), `maxResults` (default 5), `topic` (`general` or `news`, default `general`) and, with `agentControlsTier`, `tier`. `topic: "news"` is honoured by Tavily and Serper; the others ignore it. Results are capped at `maxResults`.
+The model supplies `query` (required) and may supply `maxResults`, `topic` and, with `agentControlsTier`, `tier`. A value the model passes wins over the configured one: `tools.search({ maxResults: 10, topic: "news" })` searches news for 10 results until a call says otherwise. `topic: "news"` is honoured by Tavily and Serper; the others ignore it. Results are capped at `maxResults`.
 
 ### `tier` and `searchDepth` by provider
 
@@ -175,9 +175,10 @@ Search throws plain `Error`s: no `code`, no `retryable`. A non-2xx response thro
 | --- | --- | --- | --- |
 | `provider` | `firecrawl` \| `jina` \| `builtin` | auto-select | Forces a provider |
 | `waitForJS` | boolean | `false` | Firecrawl only, which then waits 5000 ms for scripts. Jina and the built-in reader ignore it |
+| `allowedHosts` | `string[]` | any public host | The only hostnames the tool reads from. See [Allowed hosts](#allowed-hosts) |
 | `keys.firecrawl`, `keys.jina` | string | environment | Beat `FIRECRAWL_API_KEY` and `JINA_API_KEY` |
 
-Timeouts, limits and request headers are not configurable.
+The built-in reader's time limit, size limit and request headers are fixed; see [Limits of the built-in reader](#limits-of-the-built-in-reader).
 
 ### Providers
 
@@ -191,7 +192,7 @@ Rendering JavaScript and getting past bot walls are what Firecrawl and Jina offe
 
 ### Which provider runs
 
-`provider: "builtin"` runs the built-in reader. `provider: "firecrawl"` with no key throws `Fetch provider "firecrawl" requested but no API key found. Set FIRECRAWL_API_KEY or pass it via config.keys.firecrawl`. `provider: "jina"` works without a key. With no `provider`: Firecrawl if its key is set, else Jina if its key is set, else the built-in reader. Fetch never fails for lack of a provider. The choice is made on every call.
+With `allowedHosts` set, the built-in reader runs, even when a Firecrawl or Jina key is set. Otherwise: `provider: "builtin"` runs the built-in reader. `provider: "firecrawl"` with no key throws `Fetch provider "firecrawl" requested but no API key found. Set FIRECRAWL_API_KEY or pass it via config.keys.firecrawl`. `provider: "jina"` works without a key. With no `provider`: Firecrawl if its key is set, else Jina if its key is set, else the built-in reader. Fetch never fails for lack of a provider. The choice is made on every call.
 
 ### Output
 
@@ -211,26 +212,58 @@ Rendering JavaScript and getting past bot walls are what Firecrawl and Jina offe
 
 ### Destinations the built-in reader refuses
 
-The built-in reader and the built-in crawler check every URL, and every redirect hop, before connecting. They refuse:
+The built-in reader and the built-in crawler check the URL asked for and every redirect hop. They refuse:
 
 - a URL that is not absolute `http` or `https`, or that carries credentials;
-- `localhost`, `*.localhost`, and any host that resolves to a private, loopback, link-local, multicast or reserved address. One non-public address among the answers is enough to refuse.
+- `localhost`, `*.localhost` and a literal IP address that is private, loopback, link-local, multicast or reserved;
+- a hostname unless every address it resolves to is public. The name is resolved once, when the socket connects, and the connection uses the addresses that were checked.
 
-Up to 5 redirects are followed, and each hop is checked. The sixth throws. A name that answers with a public address to the check and a private one to the connection (DNS rebinding) is not caught. Firecrawl and Jina are not checked: this package sends them the URL as given.
+A refusal is `fetch_blocked_url`. Firecrawl and Jina are not checked: this package sends them the URL as given.
+
+### Allowed hosts
+
+`allowedHosts` limits fetch, and crawl, to the hostnames listed. It is checked on the URL asked for and on every redirect hop, after the checks above.
+
+```ts title="src/flows/research/tools/read-docs-page.ts"
+import { tools } from "@flow-state-dev/tools";
+
+export const readDocsPage = tools.fetch({ allowedHosts: ["docs.example.com"] });
+```
+
+| Rule | Detail |
+| --- | --- |
+| Matching | Exact, case-insensitive. `example.com` does not allow `www.example.com`. An empty list allows no host |
+| A refusal | `fetch_blocked_url`, not retryable. The message names the host and the hop: `builtin fetch blocked: Host "evil.example" is not an allowed host (redirect hop 1: https://evil.example/)`. For the URL asked for, the hop reads `the starting URL` |
+| In a crawl | A refused page is skipped |
+| Provider | Setting `allowedHosts` selects the built-in provider, whatever keys are set |
+| With a hosted provider | `provider: "firecrawl"` or `"jina"` together with `allowedHosts` throws `Fetch provider "<name>" cannot enforce allowedHosts; use the builtin provider or remove allowedHosts` when the tool runs. Crawl throws the same with `Crawl provider`. `firecrawlFetch`, `jinaFetch` and `firecrawlCrawl` name a provider, so they throw too |
+
+### Limits of the built-in reader
+
+| Limit | Value | Past it |
+| --- | --- | --- |
+| Time | 30 seconds for every redirect hop and the body together | `fetch_transport_error`, `errorType: "timeout"`, retryable |
+| Body size | 5 MiB | The body is cut off: `fetch_response_too_large`, `errorType: "too_large"`, not retryable |
+| Redirects | 5 | The sixth throws `fetch_transport_error`, `errorType: "unknown"`, not retryable |
+
+Cancelling the run aborts the request in flight: `fetch_transport_error`, `errorType: "abort"`, not retryable. A non-2xx response is `fetch_http_error` whatever its size; a body over the limit only loses its `responseBody` excerpt. Firecrawl and Jina requests have none of these limits and are not aborted by a cancel.
 
 ### Errors
 
-Structured fetch failures are `FlowError`s; the shared shape is on [Errors](./errors.md). `details.errorType` is one of `http`, `network`, `timeout`, `abort`, `parse`, `blocked`, `unknown`. Whether a retry happens is the generator's decision, from `retryable`.
+Structured fetch failures are `FlowError`s; the shared shape is on [Errors](./errors.md). `details.errorType` is one of `http`, `network`, `timeout`, `abort`, `parse`, `blocked`, `too_large`, `unknown`. `retryable` is what a retry policy reads; see [Tool hooks](#tool-hooks).
 
 | Failure | `code` | `errorType` | `retryable` | `details` |
 | --- | --- | --- | --- | --- |
 | Non-2xx from Jina or the built-in reader | `fetch_http_error` | `http` | 5xx, 429, 408: yes. Other 4xx: no | `httpStatus`, `httpStatusText`, `url`, and `responseBody` when non-empty, cut at 1000 characters |
-| DNS, socket or TLS failure | `fetch_transport_error` | `network`, `timeout` or `abort` | `network` and `timeout`: yes. `abort`: no | `errorType`, `url`; `cause` kept on the error |
-| Destination refused | `fetch_blocked_url` | `blocked` | no | `errorType`, `url` |
+| DNS, socket or TLS failure, the time limit, or a cancel | `fetch_transport_error` | `network`, `timeout` or `abort` | `network` and `timeout`: yes. `abort`: no | `errorType`, `url`; `cause` kept on the error |
+| Destination refused, or a host outside `allowedHosts` | `fetch_blocked_url` | `blocked` | no | `errorType`, `url` |
+| Body over 5 MiB | `fetch_response_too_large` | `too_large` | no | `errorType`, `url` |
 | Firecrawl reports failure with no HTTP response | `fetch_provider_error` | `unknown` | no | `errorType`, `url` |
 | More than 5 redirects | `fetch_transport_error` | `unknown` | no | `errorType`, `url` |
 
-A 404 is `http` and not retryable. A 403 bot wall is `http`, not retryable, with the wall's body in `responseBody`. For the built-in reader an HTTP error reports the final URL after redirects; for Jina, the URL requested. `parse` is classified but no bundled provider produces it. A forced provider with no key, or a missing package, throws a plain `Error` with no `code`.
+A 404 is `http` and not retryable. A 403 bot wall is `http`, not retryable, with the wall's body in `responseBody`. For the built-in reader an HTTP error reports the final URL after redirects; for Jina, the URL requested. `parse` is classified but no bundled provider produces it. A forced provider with no key, a missing package, or a hosted provider named with `allowedHosts` throws a plain `Error` with no `code`.
+
+A provider you write implements `FetchProviderAdapter`. Its `fetch(url, options)` receives `waitForJS`, `apiKey?`, `allowedHosts?` and an optional `signal`, the run's abort signal. `CrawlProviderAdapter`'s `crawl` options carry the same optional `signal` and `allowedHosts`.
 
 ## Crawl
 
@@ -241,14 +274,15 @@ A 404 is `http` and not retryable. A 403 bot wall is `http`, not retryable, with
 | Option | Type | Default | Set by | Effect |
 | --- | --- | --- | --- | --- |
 | `provider` | `firecrawl` \| `builtin` | auto-select | config | Forces a provider |
-| `maxPages` | number | 20 | the call | Page limit. The model sets it |
-| `maxDepth` | number | 2 | the call | Link depth from the root; the root is 0. The model sets it |
+| `maxPages` | number | 20 | config, and the call below it | The most pages one crawl returns |
+| `maxDepth` | number | 2 | config, and the call below it | The deepest link depth from the root; the root is 0 |
 | `includePatterns` | `string[]` | `[]` | config | Only these URL paths are crawled |
 | `excludePatterns` | `string[]` | `[]` | config | Skip these. Checked first; wins over include |
+| `allowedHosts` | `string[]` | any public host | config | The only hostnames the crawl reads from. See [Allowed hosts](#allowed-hosts) |
 | `waitForJS` | boolean | `false` | config | Firecrawl only: waits 5000 ms per page |
 | `keys.firecrawl` | string | environment | config | Beats `FIRECRAWL_API_KEY` |
 
-`CrawlConfig` declares `maxPages` and `maxDepth`, but the config values never apply: the tool's input schema supplies 20 and 2, and the model can set both. Patterns are the limits only you set.
+`maxPages` and `maxDepth` are ceilings. The tool's input takes an optional `maxPages` and `maxDepth` with no default, and the crawl uses the smaller of the model's value and yours. `tools.crawl({ maxPages: 30 })` called with `maxPages: 100` reads 30 pages; called with `maxPages: 5`, it reads 5.
 
 ### Providers
 
@@ -263,7 +297,7 @@ A 404 is `http` and not retryable. A 403 bot wall is `http`, not retryable, with
 | Page `contentType` | Always `text/html` | The response's |
 | Page `description` | Yes | Never |
 
-Provider choice: `provider: "builtin"` runs the built-in crawler; `provider: "firecrawl"` runs Firecrawl, or throws `Crawl provider "firecrawl" requested but no API key found. Set FIRECRAWL_API_KEY or pass it via config.keys.firecrawl`; with neither, Firecrawl if its key is set, else the built-in crawler. It never throws for lack of a provider.
+Provider choice: with `allowedHosts` set, the built-in crawler runs. Otherwise `provider: "builtin"` runs the built-in crawler; `provider: "firecrawl"` runs Firecrawl, or throws `Crawl provider "firecrawl" requested but no API key found. Set FIRECRAWL_API_KEY or pass it via config.keys.firecrawl`; with neither, Firecrawl if its key is set, else the built-in crawler. It never throws for lack of a provider.
 
 ### The built-in crawler
 
@@ -272,7 +306,9 @@ Provider choice: `provider: "builtin"` runs the built-in crawler; `provider: "fi
 - A link's `#hash` and one trailing `/` on a non-root path are dropped before the visited check.
 - It waits 1000 ms before each request after the first page is collected.
 - It skips without error any request that fails, any non-2xx response and any response whose `content-type` is not HTML. That includes the root: an unreachable, refused or non-HTML root returns `pages: []` and no error.
-- The destination checks above run on every queued URL.
+- The destination checks above, and `allowedHosts`, run on every queued URL and every redirect hop. A refused page is skipped.
+- Each page has the built-in reader's limits: 30 seconds for its redirect hops and body together, and a 5 MiB body. A page past either is skipped.
+- Cancelling the run ends the crawl. It throws the cancel and returns no pages.
 - It does not render JavaScript, handle bot protection or authentication, or read `robots.txt`.
 
 ### Patterns
@@ -285,7 +321,7 @@ Built-in patterns match the URL's path, anchored at both ends, and a trailing `/
 
 ### Errors
 
-The built-in crawler throws only for a root that is not a URL (`TypeError: Invalid URL`). Under Firecrawl, a forced provider with no key or a missing package throws, and so does any error the Firecrawl SDK raises. A Firecrawl result with no data comes back as `pages: []`, not an error.
+The built-in crawler throws for a root that is not a URL (`TypeError: Invalid URL`) and for a cancelled run. Naming Firecrawl together with `allowedHosts` throws a plain `Error`. Under Firecrawl, a forced provider with no key or a missing package throws, and so does any error the Firecrawl SDK raises. A Firecrawl result with no data comes back as `pages: []`, not an error.
 
 ## Bash
 
@@ -296,8 +332,10 @@ Bash runs shell commands in a sandbox whose files sync with the flow's resource 
 | Entry | Returns | Default provider | Mounts |
 | --- | --- | --- | --- |
 | `createBashCapability(options)` | A capability with presets `tools` and `guidance` (both on) and a `cleanupBlock` | `just-bash` | Discovered from `ctx.resources`, narrowed by `collections` or `exclude` |
-| `createBashBlocks(options)` | `{ bashCommand, bashReadFile, bashWriteFile }`: handler blocks, or sequencers around a handler when the provider needs setup: all three for `vercel` and `upstash`, and `bashCommand` and `bashReadFile` for `moat` (its `bashWriteFile` is a plain handler) | `local` | Same |
+| `createBashBlocks(options)` | `{ bashCommand, bashReadFile, bashWriteFile }`: handler blocks, or sequencers around a handler when the provider needs setup: all three for `vercel`, and `bashCommand` and `bashReadFile` for `moat` (its `bashWriteFile` is a plain handler) | `just-bash` | Same |
 | `createBashTool(options)` | `Promise<{ tools: { bash, readFile, writeFile }, sandbox }>`, for `providerTools` | `just-bash` | Only the `collections` you pass; all writable |
+
+With no `provider`, all three run commands in the `just-bash` emulator. The host shell is a choice you write down: `provider: { type: "local" }`.
 
 The destination is `/workspace` (`/vercel/sandbox/workspace` for Vercel, except under `createBashTool`, which always uses `/workspace`). A capability and blocks read `ctx.resources` at the first command of a sandbox and fix the mounts then.
 
@@ -315,13 +353,23 @@ export const bashCap = createBashCapability({ collections: ["artifacts"], provid
 | --- | --- | --- |
 | `collections` | `string \| { key, writable? }[]` | Mount only these. Strings are writable. When set, `exclude` is ignored |
 | `exclude` | `string[]` | Mount everything except these |
-| `provider` | `SandboxProvider` | See [Sandbox providers](#sandbox-providers) |
+| `provider` | `SandboxProvider` | See [Sandbox providers](#sandbox-providers). Default `{ type: "just-bash" }` |
+| `access` | `"read-only" \| "contained" \| "full"` | How far commands and `bash-write-file` reach. See [Access levels](#access-levels). Default: no level |
 | `destination` | string | Where the mounts appear in the sandbox |
 | `createState` | `(relativePath) => ProjectedEntryExtra` | Extra state stamped on each entry written. Capability default: `{ title: <file name> }`; blocks default: `{}`. Cannot set `path`, `hash` or `updatedAt` |
 
-A collection with no pattern prefix, or whose prefix is `tmp`, is not mounted. A requested key that is not on `ctx.resources` logs `[bash] collection "<key>" was requested but not found on ctx.resources — skipped`.
+Some collections are never mounted, and the capability's guidance text does not list them:
 
-`createBashTool` options: `collections` (a record of name to collection ref), `bashSession` (a resource ref for `BashSessionState`), `provider`, `destination`, `persist` (default `false`), `onBeforeCommand(cmd)` (a returned string replaces the command) and `onAfterCommand(cmd, result)` (a returned `CommandResult` replaces the result). It has no auto-discovery, no guidance text, no `exclude`, no read-only mounts, no idle release and no cleanup block: call `sandbox.stop()` yourself. A local provider with a `scope` throws at call time. Its `bash` tool does not prefix `cd`; the capability's does.
+| Collection | Why |
+| --- | --- |
+| A pattern with no prefix | It names no directory to mount at |
+| A prefix of `tmp` | `tmp/` is the scratch directory |
+| A read-through projected collection | It cannot be laid out as files |
+| A parameterized pattern, such as `notes/[id]/body` | Its entries cannot be addressed from a file path |
+
+`createBashTool` logs a `[bash] collection "<name>" ... — skipped` warning naming each one. Under the capability and blocks, a key you list in `collections` that is not on `ctx.resources`, or is one of the above, logs `[bash] collection "<key>" was requested but not found on ctx.resources — skipped`.
+
+`createBashTool` options: `collections` (a record of name to collection ref, typed `ResourceCollectionRef<ProjectedEntryState>`), `bashSession` (a resource ref for `BashSessionState`), `provider`, `destination`, `persist` (default `false`), `onBeforeCommand(cmd)` (a returned string replaces the command) and `onAfterCommand(cmd, result)` (a returned `CommandResult` replaces the result). It has no auto-discovery, no guidance text, no `exclude`, no read-only mounts, no `access`, no idle release and no cleanup block: call `sandbox.stop()` yourself. A local provider with a `scope` throws at call time. Its `bash` tool does not prefix `cd`; the capability's does.
 
 ### The tools the model sees
 
@@ -351,7 +399,7 @@ With `createBashTool` the file tools are `readFile` and `writeFile`.
 - Flush, after `bash` only: the mount directories and the files directly in the workspace root are listed. A file under a writable mount is saved to its collection with the prefix stripped. A file under a read-only mount is skipped. A file under `tmp/` is skipped and never persisted. A root-level file under no mount is dropped with a console warning. A file in an unmounted subdirectory is dropped without one. `node_modules` and `.git` trees under a mount are never listed or saved.
 - A file the run deleted is deleted from its collection only if this run laid it down or saved it earlier and nobody else changed it. A file another run added is never deleted by this one.
 - Only files whose SHA-256 differs from what was laid down are written.
-- Each saved entry's state holds `path`, `hash` and `updatedAt` plus any `createState` fields, so the collection's state schema must accept those three. The content is the entry's content.
+- Each saved entry's state holds `path`, `hash` and `updatedAt` plus any `createState` fields, so the collection's state schema must accept those three. `ProjectedEntryState`, exported from `@flow-state-dev/workspace`, is that type. The content is the entry's content.
 - If listing the workspace fails, the flush is skipped and logged, and the command's result is returned. A failed collection read or write propagates.
 
 Conflicts, refusals between concurrent runs and read-only behaviour are the projection's; see [Workspace](#workspace).
@@ -367,13 +415,35 @@ Conflicts, refusals between concurrent runs and read-only behaviour are the proj
 | `vercel` | `Sandbox` (the `@vercel/sandbox` class), `sandboxId?`, `createOptions?` | You pass the class in; there is no peer dependency. `sandboxId` reconnects, absent creates | Remote |
 | `moat` | See [MOAT](#moat) | A local container run by the `moat` CLI | The host directory, bind-mounted |
 | `custom` | `sandbox: Sandbox` | Your own implementation | Yours |
-| `upstash` | `client`, `boxId?` | Not implemented. Resolving it throws `Upstash Box adapter is not yet implemented.` | n/a |
 
-If `just-bash` cannot be imported or constructed, the sandbox falls back to an in-memory file map that runs no commands: every command except `find ...` returns exit code 1 with `In-memory sandbox: install just-bash for full bash support`.
+`just-bash` is an optional peer dependency. Without it the default sandbox reads and writes files, so the file tools and the collection sync work, but it runs no commands: every command except `find ...` returns exit code 1 with `In-memory sandbox: install just-bash for full bash support` on `stderr`.
 
 `just-bash` options: `network` is `{ dangerouslyAllowFullInternetAccess?, allowedUrls?: { url, methods?, headers? }[] }`. `executionLimits` takes `maxCallDepth`, `maxCommandCount`, `maxLoopIterations`, `maxAwkIterations`, `maxSedIterations`. `javascript` is `boolean | { bootstrap? }`, run as `js-exec`.
 
 A `custom` sandbox implements `executeCommand(command)`, `readFile(path)`, `writeFile(path, content)`, and optionally `stop()` and `hostMountSource`. `CommandResult` is `{ stdout, stderr, exitCode }`.
+
+#### Access levels
+
+`access` on `createBashCapability` and `createBashBlocks` caps what the sandbox's commands and `bash-write-file` can change. A provider runs under a level only when it can hold it. `BASH_ACCESS`, exported from `@flow-state-dev/tools/bash`, is this table as data.
+
+| Provider | `read-only` | `contained` | `full` |
+| --- | --- | --- | --- |
+| `just-bash` | Holds | Holds | Holds |
+| `local` | Refuses | Refuses | Holds |
+| `moat` | Refuses | Holds | Holds |
+| `vercel` | Refuses | Holds | Holds |
+| `custom` | Refuses | Refuses | Holds |
+
+| Level | What it means |
+| --- | --- |
+| `read-only` | No command and no `bash-write-file` call changes anything. Mounted collections are still copied in, and reads work |
+| `contained` | Nothing outside the workspace folder (`destination`) changes, a write through a symlink that leads out of it included |
+| `full`, or no level | The provider runs as it does without one |
+
+- **A level the provider can't hold refuses every call.** `bash`, `bash-read-file` and `bash-write-file` each throw before any sandbox is made, with the reason: `This workspace's bash runs contained, and the local bash provider can't hold a contained workspace, so nothing ran. The provider holds full.`
+- **A refused command** in `just-bash` returns a non-zero `exitCode` with the reason on `stderr`. A write to `/dev/null` is allowed at every level.
+- **A refused `bash-write-file`** throws: `This workspace is read-only, so the write to "<path>" was refused.`, or under `contained`, for a path that leaves the workspace, `This workspace is contained, so the write to "<path>", outside <destination>, was refused.`
+- **`moat` and `vercel` hold `contained`** because their commands run in a container or on a remote machine, out of reach of the host's disk.
 
 #### The local provider
 
@@ -397,8 +467,19 @@ The `local` provider takes a `scope`. The directory is `<process.cwd()>/.fsdev/w
 - `user` and `org` are keyed on a verified identity and are shared across tenants. `user` with no `userId` in the context uses the session workspace, tenant included; `org` with no `orgId` does the same. The caller gets a narrower workspace than the scope named, never a shared one.
 - A `run` directory is keyed on the request and its incarnation. A retry or resume of the same request reuses it. A new request that reuses a deleted request's id gets an empty one.
 - `session`, `user` and `org` workspaces can hold two runs at once. Only `run` gives one request a workspace nothing else shares.
-- Finished directories are never removed.
 - Only `local` takes a scope. Every other provider has one sandbox per session.
+
+`scopeFolder(root, scope, principal)` from `@flow-state-dev/workspace` returns the same path for a principal read with `principalFromContext(ctx)`. It spells the request scope `"request"`, and its folder is `run`.
+
+When a workspace directory is removed:
+
+| Workspace | Removed |
+| --- | --- |
+| `run` | When its request ends, on every ending except `suspended` |
+| `run`, request suspended | Kept for the resume. It is removed when the resumed request has used bash again and ended; a request that never does keeps its directory |
+| `run`, the server process died mid-request | The next time a server builds run-scoped bash blocks in the same working directory, once per process |
+| `session`, `user`, `org` | Never |
+| A `cwd` you name | Never |
 
 ### Sandbox lifetime and cleanup
 
@@ -589,26 +670,35 @@ A `Place` has `read(path): Promise<string | null>`, `write(path, content): Promi
 | `onToolCompleted` | After a successful call, after any retries | `{ toolName, input, output }` |
 | `onToolErrored` | Once per call that ends in a throw, after every retry attempt is used and before the error propagates | `{ toolName, input, error }` |
 
-The event type is `ToolLifecycleEvent`: `{ toolName, input, output?, error?, cached? }`. A cache hit fires started and completed with `cached: true`. `onToolErrored` never fires on a hit, because errors are not cached. Retry and timeout defaults for tools are on [Flows and actions](./flows.md).
+The event type is `ToolLifecycleEvent`: `{ toolName, input, output?, error?, cached? }`. A cache hit fires started and completed with `cached: true`. `onToolErrored` never fires on a hit, because errors are not cached.
+
+`defineFlow({ tools: { defaults: { retry, timeoutMs } } })` sets a retry policy and a timeout for every tool call; the option is on [Flows and actions](./flows.md) and the policy's fields on [Errors](./errors.md#retry).
+
+| Tool retry rule | Detail |
+| --- | --- |
+| What is retried | Any error except a `FlowError` with `retryable: false`, a pause signal, or, with `retryableErrors` set, an error outside those classes. `fetch_blocked_url` and `fetch_response_too_large` are never retried; a fetch timeout is |
+| Backoff | `baseDelayMs × 2^(n−1)` before retry *n*, capped at 5 seconds unless the policy sets `maxDelayMs` |
+| Cancel | An aborted request stops the retries: no further attempt starts and a backoff wait ends at once |
 
 ## Caching a tool's result
 
-`cacheable` on a block memoizes its result when the block is installed as a tool of a generator, and only when a cache store is in scope. Without a store, the tool runs on every call. `cacheable: true` is shorthand for `{}`. `BlockCacheableConfig`:
+A task board caches the results of tools that declare `cacheable`, for the length of one board run. Nothing else does: on a generator outside a board, a `cacheable` tool runs on every call. [Tools](../catalog/tools/index.md#cache-a-tools-results) has an example.
+
+`cacheable: true` is shorthand for `{}`. `BlockCacheableConfig`:
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
-| `ttl` | `number` (ms) | the store's default, 5 minutes | `0` never serves a hit, and logs `[tool-cache] cacheable: { ttl: 0 } disables caching for this tool` on every call unless `NODE_ENV` is `production`. An entry older than `ttl` is not served. |
-| `scope` | `"run" \| "request" \| "session"` | the store's `defaultScope`, `"run"` | Part of the cache key, `<scope>:<id>:<tool>:<args>`. `run` and `request` key on the request id. `session` keys on the session id. |
-| `keyFn` | `(input, ctx) => string` | recursive key-sorted JSON of the arguments | A custom key. Arguments holding a function, symbol, bigint, non-finite number or class instance have no default key: the call is not cached and a warning is logged. |
-| `cacheIf` | `(output, input) => boolean` | cache every success | A `false` skips the write. |
+| `ttl` | `number` (ms) | 5 minutes | An entry older than `ttl` is not served. `0` never serves a hit, and logs `[tool-cache] cacheable: { ttl: 0 } disables caching for this tool` unless `NODE_ENV` is `production`. |
+| `scope` | `"run" \| "request" \| "session"` | `"run"` | Part of the cache key, `<scope>:<id>:<tool>:<args>`. `run` and `request` key on the request id, `session` on the session id. |
 
-An entry lives as long as its store. A capability's store belongs to one request, so a `session` scope does not carry entries to another request unless the app binds one store across requests with `bindToolCacheStore`.
-
-- **Where a store comes from.** `createToolCacheCapability(options?)` in a block's `uses`, `bindToolCacheStore(ctx, store)` with `createInMemoryToolCacheStore(options?)`, or a task board. The options are `defaultTtl` (5 minutes), `maxEntries` (5000, least recently used evicted first), `defaultScope` (`"run"`) and `name` (`"toolCache"`).
-- **A task board** installs a store for each run unless `toolCache: false`. `toolCache: { defaultTtl, maxEntries, defaultScope, enabled }` tunes it. Only tools that declare `cacheable` use it, and the store is dropped when the board's run ends.
-- **Errors are never cached.**
+- **The key is the tool's canonical arguments**: recursive key-sorted JSON, so two calls whose argument objects differ only in key order share an entry. `canonicalizeToolArgs` from `@flow-state-dev/core` produces the same string. Arguments holding a function, symbol, bigint, non-finite number or class instance have no key: the call is not cached and a warning is logged.
+- **Every successful result is stored.** Errors are never cached.
+- **Turning it off.** `taskBoard({ toolCache: false })`. `toolCache` is a boolean.
+- **An entry lives as long as the board's run**, whatever its `scope`. Each run gets a fresh store, dropped when the run ends or errors.
 - **Identical calls share one run** when the second starts after the first has begun: it waits for the first and gets its result, or its error. Two calls issued in the same tick both run.
 - **A hit** emits the tool's `tool_output` with `cached: true` and `cacheAgeMs` (the entry's age in milliseconds), plus `sourceTask: { collectionId, taskId }` when the entry came from another task on the board, and fires `onToolStarted` and `onToolCompleted` with `cached: true`. The output is served verbatim from the store.
+
+`@flow-state-dev/core` exports two types for the store a board holds. `ToolCacheStore` is `{ defaultTtl?, defaultScope?, get(key), set(key, entry) }`. `ToolCacheEntry` is `{ output, storedAt, ttl?, toolName, sourceTask? }`.
 
 ## What is stored
 
@@ -617,10 +707,10 @@ Search, fetch and crawl store nothing; results are returned to the generator.
 | Part | Owner | Visible to | Stored in | How many |
 | --- | --- | --- | --- | --- |
 | File entries synced from a mount | The collection's own scope; bash is a view | Whoever can read the collection, and the model through the tools | The collection's store | One per file key per collection |
-| Local workspace directory | The scope instance (`run`, `session`, `user` or `org`) | Any run in that scope, and the server's OS user | `<process.cwd()>/.fsdev/workspaces/<scope>/<...>/`, or `cwd`. Never removed | One per scope instance |
+| Local workspace directory | The scope instance (`run`, `session`, `user` or `org`) | Any run in that scope, and the server's OS user | `<process.cwd()>/.fsdev/workspaces/<scope>/<...>/`, or `cwd`. A `run` directory is removed when its request ends; the others never | One per scope instance |
 | Live sandbox | The server process | In-process | A process-wide map. Lost on restart; released after 30 idle minutes | One per scope instance, per session for every provider but `local` |
 | `bashSession` singleton (`sandboxId`, `provider`, `lastSyncedAt`, `workingDirectory`) | The resource you pass to `createBashTool` | Whoever can read that resource | That resource's store, written only with `persist: true` and a provider that returns an id (Vercel: the sandbox id; MOAT: the run name) | One |
 | Projection ownership and claims | The projection and the operation | In-process | Memory. Claims are released at the end of each flush or put | One ownership record per projection |
 | MOAT container and `moat.yaml` | The host operator's machine | The operator (`moat list`) and the framework process | The container runtime; `moat.yaml` in the workspace and under `<os tmpdir>/fsdev-moat/<runName>` | One per session by default; 50 `fsdev-*` runs kept |
-| Tool-cache entry | The store: one request, or one task-board run | Any generator in that request or run that calls the same tool with the same arguments. The `tool_output` carries `cached`. | In memory, a least-recently-used map | At most `maxEntries` (default 5000) per store, one per `(scope, id, tool, arguments)`. Dropped with the store |
+| Tool-cache entry | One task-board run | Any generator in that run that calls the same tool with the same arguments. The `tool_output` carries `cached`. | In memory | At most 5000 per run, least recently used dropped first; one per `(scope, id, tool, arguments)`. Dropped when the run ends |
 | MCP connections and catalog | The manager | In-process | Memory. `close()` clears it | One connection per server |

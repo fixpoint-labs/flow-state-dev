@@ -10,7 +10,7 @@ Work with more than one step needs somewhere to keep its state: which items exis
 
 `getOrCreateTaskCollection` returns the handle, a `TaskCollectionRef`, and this page lists what it holds and does. A task board builds one for you. Build one yourself to file tasks before the board runs or to read results after. For how a board uses the list, read [Tasks and boards](../concepts/tasks-and-boards.md). The loop that works through it, and the board's options, are on [Task board](./task-board.md).
 
-Names on this page come from `@flow-state-dev/orchestration/tasks`, except these, which come from `@flow-state-dev/orchestration/task-board`: `taskBoard`, `taskWorkerInputSchema`, `taskLedgers`, `taskToolActions`, `askMidway`, `UnknownTaskLedgerError`, `TaskBoardRecorderFailureError`, `TaskBoardReportFailureError` and the `RecorderFailureReport` type. The package root exports none of them. `readEveryCollectionPage` comes from `@flow-state-dev/client`, `defineSessionBoard` from `@flow-state-dev/workforce`, `sessionIdOfFiling` from `@flow-state-dev/workforce/browser`, and `useView` from `@flow-state-dev/react`.
+Names on this page come from `@flow-state-dev/orchestration/tasks`, except these, which come from `@flow-state-dev/orchestration/task-board`: `taskBoard`, `taskWorkerInputSchema`, `taskLedgers`, `taskToolActions`, `askMidway`, `UnknownTaskLedgerError`, `TaskBoardRecorderFailureError`, `TaskBoardReportFailureError` and the `RecorderFailureReport` type. The package root exports none of them. `suspensionHoldId` and `createInboxClient` come from `@flow-state-dev/orchestration/inbox`, and `steerLineOf` and `steerLineMetadata` from `@flow-state-dev/orchestration/steer-line`. `readEveryCollectionPage` comes from `@flow-state-dev/client`, `defineSessionBoard` from `@flow-state-dev/workforce`, `conversationBoardViewRef` from `@flow-state-dev/workforce/browser`, and `useView` from `@flow-state-dev/react`.
 
 The examples belong to one app. Its `research` flow has a board named `research` that works one task per competitor (`acme`, `globex`, `initech`), then a `compare` task that waits on all three. A handler files the four tasks in one batch.
 
@@ -79,8 +79,8 @@ export const writer = handler({
 | Field | Type | Meaning |
 |---|---|---|
 | `goal` | `string` | Required. |
-| `id` | `string?` | Generated when omitted. On a partitioned ledger it must be one path segment. |
-| `title`, `context` | `string?` | A label; prose the worker reads. |
+| `id` | `string?` | Generated when omitted. |
+| `title`, `context` | `string?` | A short label the filer chooses, see [Titles](#titles); prose the worker reads. |
 | `attachments` | `FileContent[]?` | Set from the turn's files when a board files the task, never from model input. |
 | `status` | `TaskStatus?` | Default `"pending"`. `held: true` wins over it. A task filed `cancelled` keeps its `error` and `causedBy`. |
 | `held` | `boolean?` | File the task `held`. |
@@ -102,7 +102,7 @@ A filed task gets `status: "pending"` (`"held"` or `"cancelled"` when filed that
 
 | Field | Written by | Meaning |
 |---|---|---|
-| `id`, `goal`, `title`, `context`, `input` | filer | As filed. |
+| `id`, `goal`, `title`, `context`, `input` | filer | As filed. `title` holds only what the filer chose, and is absent on a task filed without one. |
 | `attachments` | filer | The brief's files, in the order attached. Fixed once the task starts. |
 | `status` | collection | One of six, see [Statuses](#statuses). |
 | `attempts` | collection | Advanced by every claim except one that takes a turn on the same attempt. |
@@ -124,11 +124,21 @@ A filed task gets `status: "pending"` (`"held"` or `"cancelled"` when filed that
 | `steers`, `holds` | collection | Messages sent into the task, and what holds it for a user or an outside event. See [Steers](#steers) and [Holds](#holds). |
 | `session`, `resultTo`, `target`, `targetSessionId`, `followUpOf`, `filedByTask` | filer | Never changed. `session` and `resultTo` absent read `"new"` and `"filer"`. |
 | `sealed` | filer | See [What you set](#what-you-set-when-you-file-a-task). |
-| `createdBy`, `filer`, `filedUnder` | collection | The user whose request filed the task; the session it was filed from (where its ending is delivered); that request's tenant and org. Server-only. |
+| `createdBy`, `filer`, `filedUnder` | collection | The user whose request filed the task; who filed it, `{ sessionId, requestId? }`, the session its ending is delivered to (a follow-up copies its root's); that request's tenant and org. Server-only. |
 | `createdAt`, `updatedAt`, `startedAt`, `completedAt` | collection | Epoch ms. `startedAt` is set on the first claim and kept. `completedAt` is set when the task completes, errors or is cancelled. |
 | `revision`, `writeLog`, `writeLogTruncated`, `incarnationId`, `wait`, `resumeOwed`, `cancelOwed`, `cascadeOwed`, `turn`, `turnOwed`, `askedInTurn`, `retryPending`, `keptOpenBy` | collection | Bookkeeping the collection maintains. Do not write them. |
 
 `keptOpenBy` is `"suspended"`, `"filed"`, `"steer"` or `null`, and is only set on an `in_progress` task: what keeps a running task open with no lease (its request is suspended, work it filed is open, or a steer no request has taken).
+
+### Titles
+
+`taskTitle(task)` is what a task is called wherever it is listed: the title the filer chose, else a title derived from the goal, else the goal as it is. Read a task's name through it, not through `task.title`.
+
+| Name | What it is |
+|---|---|
+| `taskTitle(task)` | `task.title` when set, else `derivedTitle(task.goal)`, else `task.goal`. |
+| `derivedTitle(goal)` | The goal's first line, cut at the end of its first sentence of at least three words. Past 80 characters it is cut at the last space before the limit and ends with an ellipsis. `undefined` for a goal with no text. |
+| `DERIVED_TITLE_MAX_LENGTH` | `80`, the longest derived title in characters, the ellipsis included. |
 
 ### Filtering
 
@@ -179,7 +189,7 @@ Reads (`get`, `list`, `count`) are synchronous and read the latest committed vie
 | `fail(id, error, options?)` | outcome | A retry or a terminal failure, see [Retry budgets](#retry-budgets). `FailOptions.noRetry` makes it terminal whatever budget is left. |
 | `cancel(id, reason?, options?)` | outcome | Advisory: a task already terminal declines `terminal` rather than throwing. `reason` is stored as `error`; `CancelOptions.via` sets `cancelledVia`. |
 | `hold(id)`, `release(id)` | outcome | `pending` to `held` and back. No options. |
-| `patchSettings(id, patch)` | outcome | Until the task first starts, changes `held`, `deps` (replaced whole), `maxAttempts`, `goal`, `title`, `context`, `input`, `priority`, `labels` (replaced whole), `metadata` (merged) or `assignee`. Declines `started` or `terminal`; `unchanged` when nothing changes. New `deps` are checked like a filing's and cancel the task if a dependency ended meanwhile. |
+| `patchSettings(id, patch)` | outcome | Until the task first starts, changes `held`, `deps` (replaced whole), `maxAttempts`, `goal`, `title`, `context`, `input`, `priority`, `labels` (replaced whole), `metadata` (merged) or `assignee`. Declines `started` or `terminal`; `unchanged` when nothing changes. New `deps` are checked like a filing's and cancel the task if a dependency ended meanwhile. With `ifRevision` in the patch (a `TaskSettingsPatch` field), the edit is written only while the task is at that `revision`, an absent one reading as 0; otherwise it declines `revision-moved`. |
 | `retry(id)` | outcome | Optional. See [Statuses](#statuses). |
 | `renewLease(id, leaseUntil, { claim })` | outcome | Pushes the lease out. Needs the claim's ticket and a finite deadline, else it throws. Writes one field and emits no `task-change`. |
 | `reclaim(now?)` | `number` | Resets every `in_progress` task whose lease has passed to `pending` and returns the count, with one `task-change` of kind `resumed` each. Does not spend the abandonment allowance. Leaves a task with an open hold alone. |
@@ -196,7 +206,7 @@ Reads (`get`, `list`, `count`) are synchronous and read the latest committed vie
 | `get(id)`, `list(filter?)`, `count(filter?)` | `TaskHandle`, `TaskHandle[]`, `number` | Reads. |
 | `getCommitted?(id)` | `Promise<TaskHandle \| undefined>` | Optional. The task as stored at the time of the call, where `get` reads it as this request first did. |
 | `refresh?(id)` | `Promise<void>` | Optional, on the resource backing. Brings one task to its committed state. |
-| `collectionId`, `partition`, `now`, `maxTotalRetries` | properties | The id that matches `data.collectionId` on emitted items; the partition this ref reads and writes; the clock that stamps and judges leases (compare leases against it, not `Date.now()`); the retry budget this ref enforces, `null` when none is in force. |
+| `collectionId`, `session`, `now`, `maxTotalRetries` | properties | The id that matches `data.collectionId` on emitted items; on a list kept per session, the session whose board this ref reads (the running one, or the one `ctx.cap.<name>.at` named), absent elsewhere; the clock that stamps and judges leases (compare leases against it, not `Date.now()`); the retry budget this ref enforces, `null` when none is in force. |
 
 The ref also carries optional wait and notice methods that a board uses for `getTask`'s `wait` and a filer's ending notice. Both built-in backings have them. A hand-written ref without them cannot host a wait.
 
@@ -246,8 +256,8 @@ On the resource backing the view is loaded when the ref is built. Two refs resol
 | `maxTotalTasks`, `maxEnqueuedTasks`, `maxTotalRetries` | state | The caps, below. Asking for one on the resource arm is a type error. |
 | `collection` | resource | The resource collection ref, such as `ctx.resources.orgTasks`. |
 | `immutableAssignee` | resource | Refuse `setAssignee` on an `in_progress` task. Set for a board with dispatching assignees. |
-| `partition` | resource | A non-empty string. Required when the collection was declared with `partitionBy`, refused otherwise. |
-| `readFor` | resource | The conversation a user view reads for, in place of the running session. |
+| `session` | resource | The session whose board `collection` is, when you reached another session's through `ctx.resources.at`. Omitted, a list kept per session is the running session's. |
+| `readFor` | resource | The session a user view reads the board for, in place of the running session. |
 
 | Backing | The tasks live | They last |
 |---|---|---|
@@ -264,15 +274,18 @@ Declares a resource collection `<id>/**` at `session`, `user` or `org` scope, va
 | Option | Meaning |
 |---|---|
 | `id` | The collection id: the resource pattern, the `ctx.resources` key and the board's `collectionId`. One plain segment, with no `*`, `[param]` or `/`. |
-| `scope` | `"session"`, `"user"` or `"org"`. |
-| `sharedToLineage` | One ledger across the session lineage, so a dispatched child session settles against the same rows. Session scope only. |
-| `partitionBy` | `(ctx) => string \| Promise<string>`. One set of rows per partition, at the owner's user scope. User scope only; not with `maxInstances`. Sees only server-set identity (`sessionId`, `lineageId?`, `userId`, `orgId?`, `tenantId?`). Task ids must be one path segment. Rows load a partition at a time, and the collection keeps a `byTaskId` index so a bare task id can be found. |
+| `scope` | `"session"`: one board per session. `"user"`: one for the user. `"org"`: one for the organization. |
+| `sharedToLineage` | One list across the session lineage, so a session a task was dispatched into settles against the same tasks as the session that dispatched it. Session scope only. |
 | `recordEnding` | `(row, ending) => row`. Runs inside every ending write and only the returned `metadata` is kept, so it must be pure (it may run twice). `ending` is `completed`, `errored`, `retried` or `cancelled`. |
 | `settings` | `{ session?: ["new" \| "ongoing"], resultTo?: ["filer" \| "conversation"] }`. The filing settings the ledger honours beyond the defaults (`["new"]`, `["filer"]`). |
 | `cascadeFiled` | `{ owes(row, ending), pay(ctx, row) }`. Cancels the open tasks a failed, retried or cancelled task filed elsewhere. |
 | `delivery` | How endings reach the sessions that filed them. |
 | `stateSchema` | Zod schema for each task's `input`. Default `z.unknown()`. |
 | `maxInstances` | A cap on rows retained. A capacity limit, not a lifetime ceiling: `delete` frees a slot. |
+
+A board kept per conversation is a session-scoped list: `defineTaskCollection({ id, scope: "session" })`. There is no `partitionBy` option, and a declaration that passes one throws, naming it.
+
+The returned `DefinedTaskCollection<TScope, TShared>` carries the declared `scope` and `sharedToLineage` in its type. `PerSessionLedger` is `DefinedTaskCollection<"session", false>`, a session-scoped list not shared to a lineage. A board on one has `at`, `acrossSessions` and `task` on its capability, see [A board in another session](./task-board.md#a-board-in-another-session), and its claims name the session whose board holds the task.
 
 A `defineTaskCollection` value sets no `client` config, so a browser reads none of its rows until the declaring layer adds one (`client: { state: { read: true }, expose: [...] }`). While an attempt holds a task on a dispatching board, `setAssignee` declines `immutable-assignee` from every ref to that ledger. The rule belongs to the declaration, so a second flow that uses the same `defineTaskCollection` value gets it too, even when its board does not dispatch.
 
@@ -303,7 +316,7 @@ A task is claimable when it has no open hold, every id in `deps` names a `comple
 | `eligibility` | `ClaimOptions.eligibility(task, rows)` narrows the claimable set and never widens it. Do not test `status === "pending"` in it: an abandoned task is `in_progress`, so that switches recovery off. |
 | What a claim writes | `status: "in_progress"`, `attempts` + 1 (not when it takes a turn on the same attempt), `turn` + 1, `leaseUntil`, `leaseDurationMs`, `claimedBy`, `startedAt` (kept if set). It clears `keptOpenBy`, `retryPending` and `turnOwed`, and clears `run` unless it only takes a turn on the same attempt. It marks every steer taken by the new attempt. Recovering a lapsed task also advances `abandonments`. |
 | Nothing to claim | `claim` returns `null` when nothing is claimable and when it lost a race. It can also write: a task whose abandonment allowance is spent is settled `errored` in the claim, and the scan goes on to the work behind it. |
-| Ticket | `ticketForClaim(collectionId, claimedTask, partition?)` mints the ticket a fenced write presents. |
+| Ticket | `ticketForClaim(collectionId, claimedTask, session?)` mints the ticket a fenced write presents, a `TaskClaimTicket`. On a list kept per session pass the ref's `session`, the session whose board holds the task. A dispatch carries it, so the run it starts reads and settles the task on that board. |
 | Lease | Every claim carries one. `ClaimOptions.leaseDurationMs` defaults to 120,000 ms (2 minutes). A value below 1,000 ms, above 2,147,483,647 × 3 ms (about 74.5 days) or not finite throws; nothing is rounded into range. |
 | Renewal | A task you claim by hand is not renewed: call `renewLease(id, deadline, { claim })`. A worker the board drives is renewed for you. |
 | Lost lease | A ticketed write on an `in_progress` task whose lease has lapsed declines `lost-claim`. That includes a renewal committed after the lease it extends and a settlement from a worker that ran past its lease. |
@@ -365,6 +378,7 @@ A decline is a value, not an error. A missing task, a store failure, or a write 
 | `lost-claim` | The ticket names this task but does not own it: it was reclaimed or re-queued, or its lease ran out. |
 | `follow-up` | An assignee change on a follow-up, which keeps its root's worker. |
 | `started` | `hold` or `patchSettings` on a task that has ever started. |
+| `revision-moved` | A `patchSettings` with `ifRevision`, on a task another write has moved past that revision. |
 | `unknown-status` | The stored status is not one the board knows. |
 | `untaken-steers` | A `complete` with `refuseUntakenSteers` while a steer is untaken. |
 | `steer-limit` | A steer past 20. An open question reserves one place for its answer. |
@@ -415,18 +429,19 @@ A task waiting on a user or an outside event keeps its status and gains an entry
 | `openedAt` | Epoch ms. |
 | `due` | When it ends unanswered. Absent: it waits until answered or cancelled. |
 | `ask` | `{ kind, prompt, title? }`. An own hold's `kind` is `question`, `confirm` or `external`, and a confirm also carries `onNo?: "cancel" \| "continue"`, `"cancel"` unless filed otherwise. A suspension hold's `kind` is `approval`, `review` or `input`. |
-| `source` | `{ kind: "task", closedBy }` for an own hold, `closedBy` a list of `{ by: "answer" }` or `{ by: "event", event, key }`. `{ kind: "suspension", requestId, suspensionId }` for a suspension hold. |
+| `source` | `{ kind: "task", closedBy }` for an own hold, `closedBy` a list of `{ by: "answer" }` or `{ by: "event", event, key }`. `{ kind: "suspension", requestId, suspensionId, closedBy? }` for a suspension hold, where `closedBy` lists the `{ by: "event", event, key }` events that end the stop unanswered, and is absent on a stop that names none. |
 | `midway` | Own holds only. `true` when asked midway by the turn holding the claim, not at filing. |
 
 A prompt is at most 1,000 characters and a task takes at most 20 questions. `openHolds(row)` lists the open ones: an own hold is open until a steer carries its id, a suspension hold while it is on the row, and none on an ended row. `holdActorOf(row)` returns `"user"` while any open hold is a user's, else `"system"` while an external wait is open, else `undefined`.
 
 - A task filed with `questions` stays `pending` and starts no attempt until each is answered. Each answer joins the first attempt's brief.
-- A worker asks midway with `ask(id, asks, { claim })` from the turn holding the claim. The write drops the lease and ends the turn unsettled, and the task stays `in_progress`. The last answer owes one more turn on the same attempt, which does not count against `maxAttempts`.
+- A worker asks midway with `ask(id, asks, { claim })` from the turn holding the claim. `askMidway` and the `holdTaskForUser` tool ask questions only. A confirm is filed with its task, in `createTask({ questions })`. The write drops the lease and ends the turn unsettled, and the task stays `in_progress`. The last answer owes one more turn on the same attempt, which does not count against `maxAttempts`.
 - `awaitExternal(id, wait, { claim })` opens one external wait (`actor: "system"`, kind `external`, never midway, no deadline), released by any steer that answers it. `wait` is `{ prompt, title?, events: { event, key }[] }`, with at least one event and no blank name, key or prompt.
 - `answer(id, { questionId, message, from, by?, key? })` is kept as a steer carrying the hold's id. The last open answer lets the work go on in the same write. The same words from the same sender again are `unchanged`, even after the task finished. Other words or sender decline `answered`; a finished task declines `terminal`; an unknown id declines `no-such-question`. Who may answer which hold is the caller's rule.
 - A question has no deadline unless the host sets `userDeadlineMs`. Past it, `payHoldDeadlines()` (the board calls it for you) closes the question with "No answer came before this question's deadline. Go on from your brief without it." and the work goes on as if answered. A question with no `due` is never closed that way.
 - A turn waits once: it cannot ask while its run waits on a stop, and its run cannot stop for a user while its own questions are open (`open-question`).
 - A cancel closes every hold. A cancelled task that was suspended keeps that hold in `holds` until its suspended run is resumed as cancelled.
+- The Inbox gives a suspension hold a wider id. A suspension id is unique only within its request, so `InboxHold.id` for a stop is `suspensionHoldId(requestId, suspensionId)`, and two requests that stop on the same suspension id are two Inbox items. Read `hold.source.suspensionId` for the suspension itself.
 
 ## Steers
 
@@ -435,8 +450,10 @@ A prompt is at most 1,000 characters and a task takes at most 20 questions. `ope
 - `from` is `"filer"` or `"user"` from a caller. Stored steers can also be `"board"` (closing a question at its deadline) or `"service"` (words from outside the app, sender in `by`).
 - A task takes at most 20 (`steer-limit`). A finished task takes none (`terminal`). `key` makes a repeat `unchanged`.
 - A steer to a task waiting on work it filed sets `keptOpenBy: "steer"` so a turn can start.
-- A claim marks every steer taken by the new attempt, and the worker input carries all of them as `steers`. A request already working the task reads later ones with `takeSteers(id, { claim, takenIn })`. It marks them taken and returns their ids as `taken`. Run again under the same `takenIn`, it takes none and returns none.
-- A steer is `taken` for the current attempt when `takenBy === attempts`. `getTask` lists steers oldest first, with `at`, `answers?` and `taken`.
+- A claim marks every steer taken by the new attempt, and the worker input carries all of them as `steers`. A request already working the task reads later ones with `takeSteers(id, { claim, takenIn, requestId })`. `takenIn` names the read and `requestId`, required, is the request taking them. It marks them taken and returns their ids as `taken`. Run again under the same `takenIn`, it takes none and returns none.
+- A steer is `taken` for the current attempt when `takenBy === attempts`. One taken through `takeSteers` also carries `takenFor`, the request that took it. A request that is stopped is given back the steers taken for it: they are untaken, and the next turn takes them. `getTask` lists steers oldest first, with `at`, `answers?` and `taken`.
+- From a browser, `createInboxClient(client).board(at).steer(id, message)` sends the words through the board's `updateTask` action. It resolves to the board's note when the words were kept and no turn could start for them, so the sender can be told, and to `undefined` otherwise. A refused answer or board action rejects with the server's own words.
+- A message the filer or the board sends into a running task is shown in the task's session as a message item whose `metadata` carries a marker. `steerLineOf(item)` reads it as `{ from, words }`, `from` being `"filer"` or `"board"`, and returns `undefined` for any other item. `steerLineMetadata({ from, words })` builds the same `metadata`. A user's steer is their own `user` message and carries none.
 
 ## What a newly started task knows about earlier work
 
@@ -489,7 +506,7 @@ The board's default is `flowPolicy.declaredDepsOnly()`. `planAndExecute` pins `r
 
 `formatPriorWork(priorWork)` renders `Prior work in this run:` and one line per observation, `- [taskId] tool(args) → result: …`, or `→ error: …` when the observation has an error, with `(cached)` appended for a cache hit. Args are cut at 200 characters, a result at 400, an error at 200. It returns an empty string for no observations.
 
-A tool opts into result caching with `cacheable` on its block config, and the cache is separate from the ledger: a tool that is not cacheable lands in it too. `taskBoard({ toolCache })` is `boolean | { enabled?, defaultTtl?, maxEntries?, defaultScope? }`. It is on when any worker tool declares `cacheable`, and `false` always wins. The store is built per drain and lives in memory, with defaults of 5 minutes, 5,000 entries (least recently used first) and scope `"run"`. A cache hit emits a normal `tool_output` item with `cached: true` and `cacheAgeMs`, and a cross-task hit also carries `sourceTask: { collectionId, taskId }`.
+The observation ledger is separate from the board's tool-result cache: a call to a tool that is not `cacheable` is recorded in the ledger too. The cache, and the `toolCache` option that turns it off, are on [Task board](./task-board.md#tool-results-a-board-keeps).
 
 ### What does a task see of its dependencies?
 
@@ -506,7 +523,7 @@ Every write that changes a task's lifecycle emits a `task-change` data item `{ c
 
 `kind` is one of `added`, `claimed`, `completed`, `errored`, `retried`, `retry_requested`, `held`, `released`, `settings_changed`, `resumed`, `cancelled`, `label_changed`, `metadata_changed`, `priority_changed`, `assignee_changed`, `run_linked`, `progress_reported`, `resume_settled`, `steered`, `cancel_owed`, `wait_changed`, `asked` or `answered`. `retried` is a failure with attempts left, an ending. `retry_requested` is a user's or an app's retry, not an ending. `resumed` is `reclaim`. `run_linked` is published on the run's own session.
 
-`renewLease`, `takeSteers`, `recordSpend` and `setKeptOpenBy` emit no `task-change`. Every committed write also publishes a board notice to the session that filed the task, naming the board and task and carrying no rows. A view reads the board again when one arrives.
+`renewLease`, `takeSteers`, `recordSpend` and `setKeptOpenBy` emit no `task-change`. Every committed write also publishes a board notice to the session that filed the task, naming the board and task and carrying no rows. A view reads the board again when one arrives. A task added to a stored list is announced on the list's own scope as well, so the views open on a session's board hear a task that another session filed there.
 
 `onTaskChangeFor(collectionId)` is the wake filter for `.waitForCondition({ wakeOn })`: true only for `task-change` items of that collection.
 
@@ -516,9 +533,9 @@ Every write that changes a task's lifecycle emits a `task-change` data item `{ c
 |---|---|---|---|---|
 | A task on a request-backed board | The running request | The flow's blocks through the ref. A browser sees only the `task-change` items. | `ctx.request`, at the `collectionId`. Ends with the request. | One per task. `taskBoard` defaults: 500 total, 100 enqueued, 50 retries. |
 | A task on a sequencer-backed board, and the tasks `routedSpecialists`, `roundRobin` and `debate` keep | The sequencer invocation | As above | The sequencer's state at `tasks` (or `stateKey`), checkpointed with it | One per task. `routedSpecialists`: one per iteration, up to `maxIterations` (default 10). `roundRobin` and `debate`: one per agent per round. |
-| A task on a resource-backed ledger | The scope you declare: `session`, `user` or `org` | The flow's blocks. A browser only if the declaring layer sets `client.state.read`, and `expose` or `exclude` limit the fields. | A resource collection at `<id>/<task id>`, or `<id>/<partition segment>/<task id>` on a partitioned ledger (in the user's own cell) | One per task. `maxInstances` is the only cap enforced. |
+| A task on a resource-backed ledger | The scope you declare: `session`, `user` or `org` | The flow's blocks. A browser only if the declaring layer sets `client.state.read`, and `expose` or `exclude` limit the fields. | A resource collection at `<id>/<task id>`, in the session's, user's or organization's own storage | One per task. `maxInstances` is the only cap enforced. |
 | `task-change` items | The session that made the change | The client by default; never the model | The response's item stream | One per committed lifecycle change; the latest per task replaces |
-| Observation ledger, tool-result cache | The drain | Policies and workers (`priorWork`); not a client | Memory, cleared when the drain ends | Up to 10,000 entries; up to `maxEntries` (default 5,000) |
+| Observation ledger, tool-result cache | The drain | Policies and workers (`priorWork`); not a client | Memory, cleared when the drain ends | Up to 10,000 observations; up to 5,000 cached results |
 | `holds`, `steers`, `retryLedger`, `writeLog` | The task | As the task | In the task | 20 questions, 20 steers, 4 receipts |
 
 ## Task tools
@@ -532,11 +549,11 @@ Refusals are results, not throws, and nothing is written.
 | `createTask` | `{ ok: true, taskId, status?: "held" }` or `{ ok: false, error }`. Takes `goal` (required), `title`, `context`, `assignee`, `deps`, `priority`, `input` (a JSON object), `labels`, `metadata`, `followUpOf`, `held`, `questions` (strings, or `{ kind: "question" \| "confirm", prompt, onNo? }`), `session`, `resultTo`, `target`, `maxAttempts`. |
 | `getTask({ id })` | `{ ok: true, task, cancelled? }`, the row nested under `task`: `id`, `goal`, `title?`, `status`, `assignee?`, `context?`, `deps?`, `priority?`, `labels?`, `metadata?`, `attempts`, `maxAttempts?`, `session?`, `resultTo?`, `target?`, `input?`, `output?`, `checkpoint?`, `statusNote?`, `error?`, `holds`, `keptOpenBy`, `followUpOf?`, `filedByTask?`, `run?`, `completedAt?`, `steers?`, `current?`. An `input`, `metadata` or `output` over 20,000 characters as JSON comes back cut, flagged `inputCut`, `metadataCut` or `outputCut`. `cancelled` lists the tasks it filed that this ending cancelled. An unknown id: `{ ok: false, error: "task_not_found", taskId }`. |
 | `listTasks` | Input `status`, `assignee`, `filedByTask`, all optional, ANDed. Rows carry `id`, `goal`, `title?`, `status`, `assignee?`, `attempts`, `statusNote?`, `filedByTask?`, `run?`, `waitedOn?`, hold fields and `current?` (the id of the latest completed follow-up), never the output. The board's own read, an action or a view, adds `spend`, `updatedAt`, `createdAt`, `startedAt?`, `completedAt?`, `leaseUntil?`, `error?`, `deps?`, `attachments?`. |
-| `updateTask` | Flat fields beside `id`. `labels`, `deps` and `input` replace the whole value, `metadata` merges. Each field follows [Which fields can be changed](#which-fields-can-be-changed). |
+| `updateTask` | Flat fields beside `id`. `labels`, `deps` and `input` replace the whole value, `metadata` merges. Each field follows [Which fields can be changed](#which-fields-can-be-changed). Answers `{ ok: true, cancelled?, note? }`: `cancelled` lists the dependents a cancel took along, and `note` says a `message` was kept but no turn could start for it. |
 | `retryTask` | Input `{ id }`. `{ ok: true }` or `{ ok: false, taskId?, error }`. |
 | `reportProgress` | Input `{ statusNote?, output? }`. Neither changes the status. |
 
-`getTask({ id, wait: true, deadline? })` is offered only where a board wakes a waiting turn. It waits 5 minutes by default, one wait per step. Its refusals are on [Task board](./task-board.md). A model asks a user a question midway with `holdTaskForUser({ question })`; code uses `askMidway(ctx, tasks, [{ prompt }])`, where `tasks` is the `TaskCollectionRef` of the ledger the request resolves.
+`getTask({ id, wait: true, deadline? })` is offered only where a board wakes a waiting turn. It waits 5 minutes by default, one wait per step. Its refusals are on [Task board](./task-board.md). A model asks a user a question midway with `holdTaskForUser({ question })`; code uses `askMidway(ctx, tasks, [{ prompt }])`, one `{ prompt }` per question, where `tasks` is the `TaskCollectionRef` of the ledger the request resolves. It resolves to `{ ok: true, questions }`, the new holds' ids, or `{ ok: false, reason }`. Neither asks a confirm.
 
 `createTask` errors, by what the string starts with:
 
@@ -550,6 +567,7 @@ Refusals are results, not throws, and nothing is written.
 | `enqueued_task_cap_exceeded`, `total_task_cap_exceeded` | A creation cap. |
 | `task_files_not_kept` | The turn's files could not be kept with the task. |
 | A `TaskFilingRule` code | The filing breaks a board rule. |
+| Another code, as `<code>: <message>` | The collection threw a `TaskWriteRefusedError(code, message, taskId?)`. A `TaskCollectionRef` with rules of its own throws it from the write it refuses, and the task tools answer it as a result. |
 
 With no assignee named, a model's filing goes unassigned when there is no roster or the board's default worker claims unassigned tasks, goes to the one worker on a roster of one, goes unassigned when held, and is otherwise `assignee_required`. A follow-up with an assignee is refused at input.
 
@@ -580,11 +598,13 @@ With no assignee named, a model's filing goes unassigned when there is no roster
 
 ### Reading a user's tasks in a browser
 
-Workforce's conversation board keeps its tasks in a ledger with the id `"tasks"`, so its actions are `createTask_tasks`, `getTask_tasks`, `listTasks_tasks` and `updateTask_tasks`. The task list is also a session view, `listTasks_tasks`, with the same rows, watched with `useView`. It also lists the steps its worker filed for itself when planning is wired.
+Workforce's conversation board keeps its tasks in a session-scoped ledger with the id `"tasks"`, one board per conversation, so its actions are `createTask_tasks`, `getTask_tasks`, `listTasks_tasks` and `updateTask_tasks`. The task list is also a session view, `listTasks_tasks`, with the same rows, watched with `useView`. It also lists the steps its worker filed for itself when planning is wired.
 
-A browser reads the ledger as the `tasks` collection through any of the user's sessions, covering the tasks of every session the user filed from and never another user's. The session must be on a flow that declares it (the built-in worker flow, the coordinator flow, or one built with `defineSessionBoard`), or the read fails with a 404 `Unknown resource "tasks"`. Each row is stored under a topic `<partition segment>/<task id>`. Pass the first segment, URI-decoded, to `sessionIdOfFiling` from `@flow-state-dev/workforce/browser` to get the session that filed the task.
+A screen of one conversation reads that conversation's board at user scope, with no session of its own: `useView(conversationBoardViewRef, { sessionId })`, with `conversationBoardViewRef` and the `ConversationBoardView` type from `@flow-state-dev/workforce/browser`. The rows are keyed by task id, and a session the user cannot reach reads as an empty board. [Workforce](./workforce.md) covers the view.
 
-Sent to the browser, 22 fields: `id`, `title`, `goal`, `context`, `attachments`, `status`, `assignee`, `run`, `priority`, `attempts`, `maxAttempts`, `deps`, `labels`, `error`, `feedback`, `holds`, `steers`, `spend`, `createdAt`, `updatedAt`, `startedAt`, `completedAt`. A task's `input`, `output` and `metadata` are never sent. The read answers in pages, 50 by default and up to 200 with `limit`; `readEveryCollectionPage` follows `nextCursor`.
+A browser can also read the ledger as the `tasks` collection through a session, which gives that session's board. The session must be on a flow that declares the ledger (the built-in worker flow, the coordinator flow, or one built with `defineSessionBoard`), or the read fails with a 404 `Unknown resource "tasks"`.
+
+Sent to the browser, 22 fields: `id`, `title`, `goal`, `context`, `attachments`, `status`, `assignee`, `run`, `priority`, `attempts`, `maxAttempts`, `deps`, `labels`, `error`, `feedback`, `holds`, `steers`, `spend`, `createdAt`, `updatedAt`, `startedAt`, `completedAt`. A task's `input`, `output` and `metadata` are never sent. `title` is the stored one, so name a row with `taskTitle(row)`. The read answers in pages, 50 by default and up to 200 with `limit`; `readEveryCollectionPage` follows `nextCursor`.
 
 ## `taskLedgers`
 
@@ -593,7 +613,7 @@ Sent to the browser, 22 fields: `id`, `title`, `goal`, `context`, `attachments`,
 | Option | Meaning |
 |---|---|
 | `name` | Names the assembled blocks and the binding, so a refusal says which entry it came from. The binding's `boardId` is `<name> (by ledger)`. |
-| `resolve` | `(ledgerId, ctx, partition, taskId) => Promise<TaskCollectionRef \| undefined>`. `ledgerId` is the id the dispatch carries and is untrusted, so resolve against `ctx`, never a process-wide map. `partition` is present when the sending board's ledger keeps one set of rows per partition: resolve the ledger at it, or the dispatch is refused before a row is read. `taskId` is untrusted too, and the row it names is re-read and checked on the ledger you return. |
+| `resolve` | `(ledgerId, ctx, session, taskId) => Promise<TaskCollectionRef \| undefined>`. `ledgerId` is the id the dispatch carries and is untrusted, so resolve against `ctx`, never a process-wide map. `session` is present when the sending board's list is kept per session: resolve that session's board, through `ctx.resources.at({ session })`, or the dispatch is refused before a row is read. `taskId` is untrusted too, and the row it names is re-read and checked on the ledger you return. |
 | `uses` | Declarations the resolved ledgers need in scope. |
 | `onError` | `"skip"` (default) or `"fail"`: the worker-failure policy, as on a board. |
 | `allowSessionState` | Accept an entry whose blocks keep session state. Refused by default. |

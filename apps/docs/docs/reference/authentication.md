@@ -108,7 +108,7 @@ A machine caller with no end user returns `{ orgId }` and lets `defaultUserId` n
 | `defaultUserId` | `string` | none | Used when the resolver returns no `userId` |
 | `requireUser` | `boolean` | `true` | See [`requireUser` and `defaultUserId`](#requireuser-and-defaultuserid) |
 
-`defineFlow` also takes `requireUser` at the top level. The first one set wins, in this order: the instance's `authentication.requireUser`, the definition's `authentication.requireUser`, the instance's top-level `requireUser`, the definition's top-level `requireUser`, then `true`. So an instance's top-level `requireUser` loses to the definition's `authentication.requireUser`.
+`authentication.requireUser` is the one spelling of the user requirement. A `requireUser` at the top level of a flow, on the definition or on an instance, is refused when the flow is built: `Flow "support" sets top-level "requireUser", which is not a flow option. Set "authentication: { requireUser }" instead, or leave it out: a flow requires a user by default.`
 
 A flow definition used as several instances can override `authentication` per instance. The merge is per field: an instance's `resolvePrincipal`, `defaultUserId` and `authentication.requireUser` each win over the definition's, and a field the instance leaves unset falls through to the definition.
 
@@ -125,6 +125,18 @@ For one request:
 7. The principal is stamped on the request and the run continues.
 
 `requireUser` and `defaultUserId` are the picked flow's own.
+
+### The principal a run carries
+
+Code that hosts a transport calls `host.resolvePrincipal(context)`, which runs the steps above and resolves a `Principal`. The type is exported from `@flow-state-dev/engine/host`.
+
+| Field | Meaning |
+| --- | --- |
+| `userId`, `orgId` | The user and organization the resolver settled on |
+| `tenantId` | The tenant, when the request named one |
+| `resolvedBy` | The identity of the resolver that answered. Absent on a principal no resolver produced, such as the user a schedule names |
+
+A principal is set once, where the request comes in. A dispatch into another session, a sub-flow, a turn a write started in another session, a scheduled run and a webhook's run each carry it unchanged, and a retried request runs under the `resolvedBy` of the original. Nothing on a principal says whether a user or a machine is behind it: the owner, which is the user, organization and tenant together, is the only boundary the framework checks.
 
 ### Which resolver wins when two apply?
 
@@ -166,7 +178,8 @@ Every request runs in an organization. A session, a request, a dispatched child 
 
 - The organization never comes from the request body, a query, a header or metadata. With a resolver, a posted `orgId` is ignored on session create, and the new session is bound to the authenticated organization.
 - `DEFAULT_ORG_ID` is a development default, not a security boundary. A configured resolver cannot return it.
-- A stored session or request with no organization answers an authenticated caller `409 migration-required`. A caller the resolver could not identify gets the ordinary `401`, and listings omit the record. [Persistence](../concepts/persistence.md) covers the migration.
+- A stored session with no organization answers an authenticated caller `409 migration-required`. A caller the resolver could not identify gets the ordinary `401`, and listings omit the record. [Persistence](../concepts/persistence.md) covers the migration.
+- A stored request record with no organization belongs to no one. Its own user, in the same tenant, gets `409 migration-required` from every request route (status, stream, abort, retry, continue, resume, answer) and from an action call that reuses its id. Anyone else gets the answer for an id nobody used, and listings leave the record out.
 
 ## What is checked when a session id is sent?
 
@@ -190,13 +203,16 @@ Routes that name something other than a session:
 
 | Route | What is checked | Answer on failure |
 | --- | --- | --- |
-| Request routes: status, stream, retry, continue, resume, answer, abort | The request's user and organization are the principal's | `404`, as for an id nobody used. A request stream resumed from a cursor (`starting_after`, `Last-Event-ID`) answers an empty `200` |
+| Request routes: status, stream, retry, continue, resume, answer, abort | The request's user, organization and tenant are each exactly the principal's. A record with no tenant matches only a request with no tenant | `404`, as for an id nobody used. A request stream resumed from a cursor (`starting_after`, `Last-Event-ID`) answers an empty `200` |
+| A session a [view](./views.md#reading-other-sessions-from-a-view) or a block reads by id | The same exact match on user, organization and tenant | The read fails as for an id no session has |
 | A stored file | The session that owns it is checked | `404` naming nothing, for another user's, another organization's or an unowned file |
 | `/users/:userId/...` | The path's user is the caller | `403 { error: "Caller is not the owner of the requested resource" }` |
 | Debug resource routes | As a session read | `404 { error: "session_not_found" }` for a missing or hidden session |
 | `POST /api/flows/:flowId/sessions` | None on the body. The new session's `userId` and `orgId` come from the principal | A body `orgId` is never read. A body `userId` is ignored when a resolver is configured |
 
 Creating a session with an id that is taken answers `409`.
+
+Session ids that start with `fsd-internal.` are reserved to the server's own runs. `POST /api/flows/:flowId/sessions` naming one, and an action call sent to one, answer `400 { error: "reserved-session-id" }`. The session's owner can list and read it.
 
 The id does not decide who owns a request. A client may choose its own `requestId`. If another principal already holds it, the caller gets a new request of their own, with the new id in the `x-request-id` response header and the `202` body, and the first user's request is untouched. Sending the id again reaches the caller's own.
 
@@ -213,6 +229,7 @@ The resolver is not given the body on management routes (`metadata` is `{}`).
 | Route | What the caller gets |
 | --- | --- |
 | `GET /api/flows/sessions` | Only the caller's sessions. A `userId` query parameter is ignored: asking for another user's id returns the caller's own sessions |
+| `GET /api/flows/active-requests` | Only requests whose user, organization and tenant are each exactly the caller's. A request record with no organization is left out for every caller |
 | `GET /api/flows/sessions` and `GET /api/flows/active-requests`, for a flow with its own resolver | Rows go only to the caller that flow's resolver names as the row's owner. A caller that resolver refuses gets no error and none of that flow's rows |
 | The same, in a mixed app with no `createFlowState` resolver | The open flows' rows stay. The authenticated flow's rows are withheld from an anonymous caller. The route answers `200` |
 | With a `createFlowState` resolver that refuses the caller | `401` for the listing, whatever the flows' own resolvers would say |

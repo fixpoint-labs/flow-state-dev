@@ -6,7 +6,7 @@ description: "Every setting a WORKER.md accepts, how a worker's id is formed fro
 
 # `WORKER.md`
 
-A `WORKER.md` is the file that defines one standard worker: a named agent your app ships with. Its frontmatter holds settings, such as what the worker is for and which flow it runs on. Its body is the worker's instructions. The app reads these files once, when it starts, so a standard worker is a file you review and commit like code. A user can edit it in the running app, which saves the user's own copy (see [When an edit takes effect](#when-an-edit-takes-effect)).
+A `WORKER.md` is the file that defines one standard worker: a named agent your app ships with. Its frontmatter holds settings, such as what the worker is for and which flow it runs on. Its body is the worker's instructions. The app reads these files once, when it starts, so a standard worker is a file you review and commit like code. A user can edit it in the running app, which saves the user's own copy (see [When an edit takes effect](#when-an-edit-takes-effect)). The copy can add instructions after the file's. It cannot replace them, or change the worker's `capabilities` or `tools`.
 
 This page lists the settings, the rules for the id, and what makes a file unusable. For what a worker is and who can change it, see [Workers](../concepts/workers.md).
 
@@ -72,7 +72,7 @@ A file with no `flow:` line runs on this flow.
 | `model` | string | the flow's `model` option, else `intent/chat` | The model a turn runs on. `intent/chat` is a placeholder your app's resolver maps to a model. |
 | `tools` | list of strings | absent | Absent: the worker gets the tools of the presets it names under `capabilities` and the blocks of packages it holds. A written list is the whole grant, and `[]` is no tools. Each name is looked up in the worker's own `blocks/` folder, then its team's, then the app's catalog; the first match wins. A name nothing registers is refused at hire. |
 | `skills` | object: `active` (names), `activateTool` (boolean), `enableLlmClassifier` (boolean) | `{ active: [], enableLlmClassifier: false }` | `active` skills are always in context. A name the worker does not hold is refused on its first turn. `activateTool` gives the model the `loadSkill` tool to load a held skill mid-turn; unset, it is on for a worker that holds a skill, unless `defaults` turns `skillsIndex` off. `true` installs the tool even then, without the list of skills. `enableLlmClassifier` runs a model call per turn to match the message to skills. |
-| `capabilities` | map from capability name to list of preset names | `{}` | Presets the worker adds. A worker that names none gets each installed capability's own default presets and none of their tools. An unknown capability or preset is refused at hire. |
+| `capabilities` | map from capability name to list of preset names | `{}` | Presets the worker adds. A worker that names none gets each installed capability's own default presets and none of their tools. An unknown capability or preset is refused at hire. `hireWorkers: [tools]` gives the worker the `hire` and `fire` tools. |
 | `discover` | list of `workers`, `skills`, `resources` | absent: every domain the scope carries | Narrows what the worker can look up. `[]` shows nothing. It cannot widen: a domain the app did not install shows nothing. A misspelt domain is refused at hire. |
 
 If a `tools:` name is a block in a worker's `blocks/` folder, run `fsdev gen` to register it.
@@ -95,6 +95,30 @@ These apply on every flow and narrow what the worker can reach.
 | --- | --- | --- | --- |
 | `harness` | one of the harness ids the kit was given, such as `codex` | the kit's `defaultHarness` | Which coding harness the worker's runs use. A harness this machine is not set up for fails the task at once, saying why. It never moves to another. |
 | `review` | boolean | the kit's `review` option, `false` | `true`: a run that committed waits for the user's review before its task completes. |
+| `lock` | object with any of `harness`, `mode`, `model`, `plan` | none | Values every task for this worker runs with. See below. |
+
+A locked worker's tasks are never changed to fit: a task that would run with another value on a locked field is refused, naming the field, the worker's value and the one asked for.
+
+```md title="workforce/teams/engineering/workers/explainer/WORKER.md"
+---
+description: Answers questions about the code. Never changes it.
+flow: coder
+lock: { mode: answer }
+---
+
+Read the code and answer the question. Cite the files you read.
+```
+
+That file assumes the app's harness kit registers a mode named `answer`.
+
+| `lock` key | Accepts | Refusal code when a task differs |
+| --- | --- | --- |
+| `harness` | One of the harness ids the kit was given | `harness_locked` |
+| `mode` | One of the modes the kit was given | `mode_locked` |
+| `model` | A harness model: an id, or `{ id, params }`. Compared whole, so the same id with other `params` differs | `model_locked` |
+| `plan` | boolean | `plan_locked` |
+
+Any other key under `lock:`, or a harness or mode the kit was not given, refuses the hire. The lock is checked when a task is filed and again when it is claimed, on the values the task would run with, an inherited one included. The refusal reads `worker "<id>" always runs with <field> <value>; this task asked for <value>. File it to a worker that isn't locked, or ask the user.` A coder a user hires in the running app is locked to the harness it names.
 
 ### Settings of the `coordinator` flow
 
@@ -166,7 +190,7 @@ A coordinator file it cannot run is refused the same way: `rounds` above 3, an u
 | Edit | Takes effect |
 | --- | --- |
 | A `WORKER.md` | At the next app start. `fsdev dev --watch` (only when the server listens on localhost) restarts the app when a file the config loaded changes; plain `fsdev dev` does not. |
-| A user editing a standard worker | The next turn. The edit saves the user's own copy under the same id; the standard file is not touched. |
+| A user editing a standard worker | The next turn. The edit saves the user's own copy under the same id; the standard file is not touched. The copy reads the file's body, `capabilities` and `tools` on every turn, so a change to those in the file reaches it at the next app start. |
 
 ## Next
 

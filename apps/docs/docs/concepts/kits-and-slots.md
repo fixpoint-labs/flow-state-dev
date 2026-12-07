@@ -106,6 +106,14 @@ export const harnesses = defineKit({
 
 `install` returns the flows the kit serves itself. This one returns none: what it brings goes into `workforce`'s slots. The real kit fills two more of them, with a readiness check and a `harnesses` flow, and [Harness runs](../reference/harness-runs.md#what-the-kit-adds) lists both.
 
+## Work once the app is serving
+
+`install` can return a second thing beside `flows`: `onStarted(host)`, a function the app runs once per process when it begins serving. Serving means its HTTP router is built, or a job-queue worker starts processing. A process that only resolves the runtime, such as `fsdev run`, never runs it.
+
+`workforce` uses it to repair its schedules. Each user's routines are stored with that user, and the index that fires them on time is kept beside them. At start the kit walks every user and puts their enabled clock routines and poll schedules back into the index, so one lost while the app was down fires again.
+
+The `host` gives a kit that walk: `host.userCells()` lists every user's storage cell, one per user per organization, and `host.readUserResources(cell, prefix)` reads one cell's stored resources whose key starts with `prefix`. Start-up does not wait for `onStarted`. If it throws, the error is logged with the kit's name and the next start runs it again.
+
 ## Filling a slot from your app
 
 Say you want Codex beside Claude Code. The slot is the one `harnesses` opened, and your app fills it from `fsdev.config.ts`.

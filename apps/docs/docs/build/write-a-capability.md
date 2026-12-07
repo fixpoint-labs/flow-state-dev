@@ -65,7 +65,7 @@ export const orderLog = defineResource({
 `defineCapability` takes a name, the resources, helpers in `fns`, and presets. A preset is a named part of the capability that a block can switch on or off. The context and the tools each get one, and `default` lists the presets that are on unless a block says otherwise.
 
 ```ts title="src/flows/support/capabilities/orders.ts"
-import { defineCapability, type ContextOf } from "@flow-state-dev/core";
+import { defineCapability } from "@flow-state-dev/core";
 import { orderLog } from "../resources/order-log";
 import { lookUpOrder } from "../tools/look-up-order";
 
@@ -73,7 +73,7 @@ export const orders = defineCapability({
   name: "orders",
   resources: { orderLog },
   fns: (ctx) => {
-    const log = ctx.resources.orderLog as ContextOf<typeof orderLog>;
+    const log = ctx.resources.orderLog;
     return {
       lastOrderId: (): string | null => log.state.lastOrderId,
       clearLastOrder: () => log.patchState({ lastOrderId: null }),
@@ -87,7 +87,7 @@ export const orders = defineCapability({
 });
 ```
 
-`fns` runs once per block run with that block's `ctx`; its helpers land at `ctx.cap.orders`, keyed by the capability's name. That `ctx` is not typed with the capability's resources, so the cast to [`ContextOf`](../reference/type-helpers.md) gives `orderLog` its `state` and `patchState`, and `lastOrderId` declares what it returns.
+`fns` runs once per block run with that block's `ctx`; its helpers land at `ctx.cap.orders`, keyed by the capability's name. Inside `fns`, `ctx.resources` is typed from the capability's own `resources`, so `orderLog` has its `state` and `patchState` without a cast.
 
 A generator lists it.
 
@@ -161,7 +161,7 @@ A handler that lists `orders` with its context or tools on throws when it is bui
 Presets switch parts the capability already has. They cannot change a resource's scope, which is set where the resource is defined. To let each app pick it, write a function that returns the capability. The file below replaces `capabilities/orders.ts` from step 4. The tool and the resource depend on the scope, so they move into the function; delete `tools/look-up-order.ts` and `resources/order-log.ts`.
 
 ```ts title="src/flows/support/capabilities/orders.ts"
-import { defineCapability, defineResource, handler, type ContextOf } from "@flow-state-dev/core";
+import { defineCapability, defineResource, handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import { findOrder } from "../../../lib/orders";
 
@@ -188,7 +188,7 @@ export function createOrdersCapability(options: { scope: "session" | "user" }) {
     name: "orders",
     resources: { orderLog },
     fns: (ctx) => {
-      const log = ctx.resources.orderLog as ContextOf<typeof orderLog>;
+      const log = ctx.resources.orderLog;
       return {
         lastOrderId: (): string | null => log.state.lastOrderId,
         clearLastOrder: () => log.patchState({ lastOrderId: null }),
@@ -211,7 +211,7 @@ The capability stores nothing itself. The resource lives in the flow's store, wh
 
 Call the factory once, in this file, and have every block import `orders`. If two blocks each called `createOrdersCapability({ scope: "session" })` in their own files, each call would make its own `orderLog`, and building the flow would throw `Resource conflict`.
 
-A plain value, such as a limit, can go through `.config()` instead; see the [reference](../reference/capabilities.md).
+A plain value, such as a limit, can go through `.with()` instead; see the [reference](../reference/capabilities.md).
 
 ## Next
 

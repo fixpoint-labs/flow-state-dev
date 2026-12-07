@@ -3,22 +3,26 @@
 A task-board worker that turns a row into a supervised coding run, with the coding agent as a slot you fill.
 
 ```bash
-pnpm add @flow-state-dev/harness-manager
+pnpm add @flow-state-dev/harness-manager @flow-state-dev/workspace @flow-state-dev/claude-code
 ```
 
 ```ts
+import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { harnessManager } from "@flow-state-dev/harness-manager";
-import { claudeCodeAgent } from "@flow-state-dev/claude-code";
+import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 
 const manager = harnessManager({
   boardCollectionId,
   boardCollection: tasks,
   tenant,
-  phase: implementPhase(),
-  workspace: { root, sourceRepo, baseRef },
+  mode: {
+    name: "implement",
+    instructions: (run) => run.task.goal,
+    doneWhen: { check: (run) => run.stopReport === "finished" },
+  },
+  workspace: localRepoWorkspaceHost({ root: "/srv/runs", repo: "/srv/app", baseRef: "main" }),
   runTimeoutMs: 30 * 60_000,
-  harness: ({ cwd, resume, onSession, onUsage, onActivity }) =>
-    claudeCodeAgent({ cwd, resume, onSession, onUsage, onActivity, detached: true, recordWork: true }),
+  harness: claudeCodeHarness().agent,
 });
 ```
 

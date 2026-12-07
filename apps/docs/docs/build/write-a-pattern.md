@@ -179,7 +179,6 @@ const wordCount = planMapReduce({
 
 const wordCountFlow = defineFlow({
   kind: "word-count",
-  requireUser: true,
   actions: { count: wordCount },
   session: { stateSchema: z.object({}) },
 });

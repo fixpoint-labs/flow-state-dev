@@ -121,7 +121,7 @@ The order of items across a pause, the `suspension_resume` and `continuation` it
 |---|---|---|
 | `reason` | `"user_approval" \| "user_input" \| "external_event" \| string` | Required. `user_approval` and `user_input` make the stop a user's stop, the kind the `answer` route takes. Any other string is a custom gate. |
 | `message` | `string` | The body shown with the stop, markdown allowed. Omitted, the text is `Flow suspended: <reason>`. |
-| `allow` | `ResumeAction[]` | What an answerer may do. Defaults by reason: `user_input` gives `["submit"]`; every other reason gives `["approve", "reject"]`. Add `"skip"` for an optional step. |
+| `allow` | `ResumeAction[]` | What an answerer may do. Defaults by reason: `user_input` gives `["submit"]`; every other reason gives `["approve", "reject"]`. Add `"skip"` for an optional step. The resolved list is always stored on the suspension record and carried on the `suspension` item. |
 | `timeoutMs` | `number` | Deadline, counted from the call. Omitted or `0`, the pause has no deadline. |
 | `resumeSchema` | Zod schema or JSON Schema | Stored as JSON Schema. The resume and answer routes check `submit`, and an `approve` that carries data, against it. |
 | `suspensionId` | `string` | A name you choose, unique within the request and the same on every replay of the call. Omitted, one is minted. |
@@ -155,7 +155,8 @@ The order of items across a pause, the `suspension_resume` and `continuation` it
 
 | Call | Behavior |
 |---|---|
-| `ctx.suspendForUser({ kind, prompt, title?, deadline?, resumeSchema?, data?, render? })` | Stops for a user and returns the answer as a value. Needs durable execution, as `ctx.suspend` does. |
+| `ctx.suspendForUser({ kind, prompt, title?, deadline?, resumeSchema?, data?, render?, closedBy? })` | Stops for a user and returns the answer as a value. Needs durable execution, as `ctx.suspend` does. It catches the `SuspensionRejectedError` a raw `ctx.suspend` would throw, so a no, an expired approval and a cancel come back as values. |
+| `closedBy: [{ event, key }]` | Names events outside the request that end the stop unanswered. Each entry is one kind of thing (`event`, such as `"pull-request"`) and which one (`key`). When one of them ends the stop, the call returns `{ cancelled: true }`. |
 | A rejection | Only an `approval` returns one as a value. A review or an input has no "no". |
 
 | `kind` | Returns | At the deadline |
@@ -164,6 +165,7 @@ The order of items across a pause, the `suspension_resume` and `continuation` it
 | `review` | `{ cancelled: false, answer }` | Throws `SuspensionTimeoutError` |
 | `input` | `{ cancelled: false, answer }` | Throws `SuspensionTimeoutError` |
 | any, when the task is cancelled while it waits | `{ cancelled: true }`. The block runs to its end and nothing it writes to the task is kept. Any later wait for a user in the run is cancelled at once. | |
+| any, when a `closedBy` event ends the stop | `{ cancelled: true }`, with the task running on. The block decides what to do next. | |
 
 | Deadline | Rule |
 |---|---|
@@ -319,7 +321,7 @@ What each caller gets back from the resume route, for a request Alice owns and B
 | Choice | What it does |
 |---|---|
 | Continue: `RequestHandle.continue()`, or `POST /:flowKind/sessions/:sessionId/requests/:requestId/continue` | Keeps the request id, replays the item log, injects every finished block and runs the in-flight step again, so a side effect inside it can fire a second time. Writes one `continuation` item and no `suspension_resume`. A step that is a gate nobody resolved pauses again. |
-| Refusals | `409` unless the status is `interrupted` (it says to use `/resume` for a suspended request and `/retry` for a fresh run), `400` for a session or flow mismatch, `404` for a source that is not re-enterable, `409` for a dynamic scheduled dispatch, and `409` "Concurrent continuation in progress" when another resume or continue is already running on the request. |
+| Refusals | `409` unless the status is `interrupted` (it says to use `/resume` for a suspended request and `/retry` for a fresh run), `400` for a session or flow mismatch, `404` for a source that is not re-enterable or a scheduled fire that cannot be run again ([Scheduled fires](#scheduled-fires)), and `409` "Concurrent continuation in progress" when another resume or continue is already running on the request. |
 | Discard: `RequestHandle.abort()`, or `POST /api/flows/:flowKind/requests/:requestId/abort` (`useSession().abortRequest()` in React) | With no gate holding the request, ends it `aborted` and removes it from the interrupted list. HTTP `204`. |
 | Retry | A new request id. See above. |
 
@@ -349,6 +351,7 @@ The record's fields, who owns it, who sees it and where it is stored: [Stores](.
 | Fact | Detail |
 |---|---|
 | `status` | `pending`, or one of `approved`, `rejected`, `submitted`, `skipped`, `timed_out`, `expired`, `stopped` or `cancelled`. Only `pending` can be answered. |
+| `allow` | Required on the record. `ctx.suspend` fills it from the call's `allow`, or from the reason. The resume and answer routes refuse a record stored without one: `409`, whatever the action. |
 | `timed_out` | Never written. A gate past its deadline reads `expired`. |
 | `provider.listSuspended(filter)` | The filter takes `flowKind`, `userId`, `sessionId`, `status`, `limit`, `createdBefore` and `resolvedBefore`. |
 
@@ -408,12 +411,31 @@ Defaults per command and store, the providers `createFlowApiRouter` and `runActi
 | `GeneratorToolUnavailableError` | A generator resume where the paused tool is missing from the resolved tool set | `details.toolName` |
 | `RecordedValueOmittedError` | A resume of a finished block whose output was over the record limit | `details.blockName`, `details.bytes` |
 
-`SuspensionRejectedError`, raised by a reject, an expired gate or a cancel, is in [Errors](./errors.md). `RouteUnavailableError`, `GeneratorToolUnavailableError` and `RecordedValueOmittedError` are fatal, with `retryable: false`.
+`SuspensionRejectedError` is what a reject, an expired gate or a cancel throws from `ctx.suspend`; `ctx.suspendForUser` catches it and returns a value. Its fields are in [Errors](./errors.md). `RouteUnavailableError`, `GeneratorToolUnavailableError` and `RecordedValueOmittedError` are fatal, with `retryable: false`.
 
 | A resume that fails | Result |
 |---|---|
 | Before the request goes `in_progress`: the record is unreadable, the flow is unregistered, or the checkpoint or replay build throws | The request stays `suspended`, the gate `pending`, so the same resume can be sent again. |
 | After that | A durable `failed`. |
+
+### Pauses and retry policies
+
+| Policy | A pause signal |
+|---|---|
+| A block's or an action's `retry` | `SuspensionError`, `SuspensionRejectedError` and `SuspensionTimeoutError` are never retried. A rejected or timed-out stop ends the attempt at once. |
+| `tools.defaults.retry` on the flow | The same. A tool retry follows the rules of a block's policy: a `FlowError` with `retryable: false` is not retried, backoff is capped at 5 seconds unless `maxDelayMs` says otherwise, and an aborted request stops the retries. Fields: [Errors](./errors.md#retry). |
+
+A block that waits between its own attempts can use `sleep(ms, signal?)` from `@flow-state-dev/core/helpers`. Given `ctx.signal`, the wait ends as soon as the request is aborted.
+
+## Scheduled fires
+
+| Fire | Pausing | Running it again |
+|---|---|---|
+| A static schedule, in a session of its own (`session: "per-fire"`) | Pauses and resumes like any request. | Retry, continue and resume work. |
+| Any schedule, in its schedule's own session (`session: "per-schedule"`) | `ctx.suspend()` and `ctx.suspendForUser()` fail the fire. A wait is refused with `wait_unavailable`. Nothing is held. | Retry, continue and resume answer `404`. |
+| A stored (dynamic) schedule, in any session | The same: a stop fails the fire, and a wait is refused with `wait_unavailable`. | Retry, continue and resume answer `404`. |
+
+A session's request list marks a fire that cannot be run again `retryable: false`. Declare a schedule under `schedules.static`, with the default `"per-fire"` session, when its fires stop or wait. [Schedules](./schedules.md#fires-that-stop-wait-or-run-again) has the rest.
 
 ## Related
 

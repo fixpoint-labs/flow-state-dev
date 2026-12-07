@@ -1,7 +1,7 @@
 ---
 title: Kits and slots
 type: reference
-description: "The fields of defineKit, keyed and list slots, install order, a kit's folder, fill and without, and every refusal that stops an app from starting, with what each message names."
+description: "The fields of defineKit, keyed and list slots, install order, a kit's folder, fill and without, the harness kit's options, modes and run settings, and every refusal that stops an app from starting."
 ---
 
 # Kits and slots
@@ -12,10 +12,10 @@ A kit is a feature an app installs: it brings flows, and often a folder of files
 Kits are experimental. `defineKit`, slots and the kit options can change between releases.
 :::
 
-The tables use the `support` app, which installs the three kits that ship with the framework:
+The tables use the `support` app, which installs the two kits that ship with the framework:
 
 ```ts title="fsdev.config.ts"
-import { claudeCode } from "@flow-state-dev/claude-code";
+import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
 import { cursorHarness } from "@flow-state-dev/cursor";
 import { createFlowState } from "@flow-state-dev/engine";
@@ -32,25 +32,28 @@ const workspace = localWorkspaceHost({
 
 export const app = createFlowState({
   kits: [
-    claudeCode(),
     harnesses({ workspace, defaultHarness: "cursor" }),
     workforce({ agent: { model: "openai/gpt-6-luna" } }),
   ],
   fill: {
-    [harnesses.slots.harnesses]: [codexHarness(), cursorHarness()],
+    [harnesses.slots.harnesses]: [
+      claudeCodeHarness(),
+      claudeCodeHarness({ plan: true }),
+      codexHarness(),
+      cursorHarness(),
+    ],
   },
 });
 ```
 
-`claudeCode` is listed first and installs last. `fill` is the app's own contribution to a slot.
+`harnesses` is listed first and installs after `workforce`, which it requires. `fill` is the app's own contribution to a slot.
 
 | Kit | Import | Requires | Declares | Folder |
 | --- | --- | --- | --- | --- |
-| `workforce` | `@flow-state-dev/workforce/kit` | none | `workerFlows` (keyed), `uses` (list), `flows` (keyed) | `workforce/` |
+| `workforce` | `@flow-state-dev/workforce/kit` | none | `workerFlows` (keyed), `uses` (list), `flows` (keyed), `sessionFields` (keyed) | `workforce/` |
 | `harnesses` | `@flow-state-dev/harness-manager/kit` | `workforce` | `harnesses` (keyed by each entry's `id`) | none |
-| `claudeCode` | `@flow-state-dev/claude-code` | `harnesses` | none | none |
 
-What each kit puts in which slot, and the `workspace` that `harnesses` requires, is on [Harness runs](./harness-runs.md).
+The harness kit's options are under [The harness kit](#the-harness-kit). What it fills in Workforce's slots, and the `workspace` it requires, are on [Harness runs](./harness-runs.md#what-the-kit-adds).
 
 ## `defineKit` fields
 
@@ -99,7 +102,30 @@ The entry is a plain harness value with its own `id`, which becomes its key.
 
 ### The harness value
 
-A harness value has `id` (what a worker's `harness:` names and readiness rows are keyed by), `label`, `agent(feeds)` (the block one run runs), `readiness(check?)`, `pass` (environment variable names the run is given beside the base ones), and optional `usage` and `models`. The slot refuses an entry missing `id`, `agent`, `readiness` or `pass`. The `feeds` the manager hands `agent` are on [Harness runs](./harness-runs.md#the-result-handle).
+A harness value is one coding agent, as a plain object: the `Harness` type from `@flow-state-dev/core/harness`. `claudeCodeHarness()`, `codexHarness()` and `cursorHarness()` each return one, and `harnessSchema` from the same subpath is what the slot checks an entry against.
+
+| Field | Required | What it is |
+| --- | --- | --- |
+| `id` | yes | The slot key: what a worker's `harness:` and a *Code with* pick name, and what readiness rows are keyed by |
+| `label` | no | The name a user sees, such as `Codex`. Defaults to `id` |
+| `agent(feeds)` | yes | Builds the block one run runs, from the `HarnessFeeds` its runner hands it |
+| `readiness(options?)` | yes | Checks, with no run, whether this machine can run it. Answers a `HarnessReadiness` |
+| `pass` | yes | The environment variable names a run is given, beside the base ones |
+| `defaultModel` | no | The model a run uses when it is fed none |
+
+| Field | Required | What it is |
+| --- | --- | --- |
+| `models(options?)` | no | Lists the models it offers |
+| `usage(options?)` | no | Reads how much of its subscription the machine has used |
+| `access` | no | The value's own access level: `"read-only"`, `"contained"` or `"full"`. Every run of it is narrowed to at most this |
+
+- `claudeCodeHarness()` has the id `claude-code` and names no `defaultModel`. `claudeCodeHarness({ plan: true })` has the id `claude-code-plan` and `access: "read-only"`. Fill both for an app with workers of each kind.
+- `codexHarness({ model })` and `cursorHarness({ model })` set `defaultModel`. `cursorHarness()` with no model names `"default"`, Cursor's own pick.
+- Each factory takes `access`, and `extraEnv`: variables set on every run, as values.
+- A model is a `HarnessModel`: an id, or `{ id, params }`. Two values with one id and different `params` are different models. `harnessModelId(model)` and `harnessModelLabel(model)` read one, and `harnessModelSchema` checks one.
+- A value whose `access` is `read-only` is a plan harness. [Run settings](#run-settings) says what that changes.
+
+The access levels, and which of them each agent can hold, are on [Harness runs](./harness-runs.md#access). The `feeds` are on [Harness runs](./harness-runs.md#the-result-handle).
 
 ## Keyed and list slots
 
@@ -152,12 +178,11 @@ What `workforce` claims from `workforce/` is on [Workforce folder](./workforce-f
 
 `fill` is an option of `createFlowState`: a record from slot key to entries. A keyed slot takes a record, or a list of entries that each carry a string `id`. A list slot appends the app's entries after every kit's.
 
-Harnesses show both ways to fill a slot, from the app's `fill` or from a kit. `codexHarness()` and `cursorHarness()` return a plain harness value and install nothing, so the app puts them in `fill`. `claudeCode()` installs a flow of its own, so it is a kit that requires `harnesses` and fills the slot itself.
+Harnesses show both ways to fill a slot. `claudeCodeHarness()`, `codexHarness()` and `cursorHarness()` return a plain harness value and install nothing, so the app puts them in `fill`. A kit that requires `harnesses` can fill the slot from its `contributes`, as `reviewKit` does above.
 
 `without(slotKey, key?)` is a method on a kit instance. It returns a copy of the kit with its contribution to `slotKey` dropped. List the copy in `kits`.
 
 ```ts title="fsdev.config.ts"
-import { claudeCode } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
@@ -175,13 +200,12 @@ export const app = createFlowState({
   kits: [
     workforce({ agent: { model: "openai/gpt-6-luna" } }),
     harnesses({ workspace }).without(workforce.slots.workerFlows, "coder"),
-    claudeCode().without(harnesses.slots.harnesses, "claude-code"),
   ],
   fill: { [harnesses.slots.harnesses]: [codexHarness()] },
 });
 ```
 
-`fill` supplies a harness because dropping `claude-code` leaves the `harnesses` slot empty, which the harness kit refuses.
+The app above keeps the harness kit's views and drops its `coder` flow, for an app with a coding flow of its own.
 
 | Call | What it drops |
 | --- | --- |
@@ -192,6 +216,217 @@ export const app = createFlowState({
 A dropped entry is not checked against the slot's schema and cannot collide with another. A `key` on a list slot has no effect, and a `without` naming a slot the kit does not contribute to does nothing and raises no error.
 
 A drop can break a worker that depended on it. A worker file that says `flow: coder` in the app above is refused at `ready()`; the message is on [Workforce](./workforce.md).
+
+## The harness kit
+
+`harnesses(config)` from `@flow-state-dev/harness-manager/kit` runs coding tasks on the harness values in its slot. It serves the `coder` flow, which every coding worker's file names in `flow:`, and the `harnesses` flow, which holds the kit's views. [Harnesses](../catalog/harnesses/index.md) is the guide, and [Harness runs](./harness-runs.md) covers one run.
+
+### Options
+
+`HarnessesConfig` is the type. An unknown key is refused when `harnesses(config)` is called.
+
+| Option | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `workspace` | `WorkspaceHost` | required | Where each run works and where its files come from, such as `localRepoWorkspaceHost({ root, repo, baseRef })` from `@flow-state-dev/workspace`. See [workspace options](./harness-runs.md#workspace-options) |
+| `defaultHarness` | harness id | none | The harness a coding task carries when it is filed outside any coding run, in a conversation with no *Code with* pick, and the one a worker with no `harness:` runs on |
+| `modes` | record of name to mode | the kit's `default` mode | The kinds of work a task can name. See [Modes](#modes) |
+| `defaultMode` | mode name | `default` | The mode written on a task that names none |
+| `project` | boolean | `false` | A task works in its session's project: it needs one, runs in its checkout and passes the project's checks in place of `checks` |
+| `branchPrefix` | string | `fsd/` | What each run's branch starts with |
+
+| Option | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `checks` | `{ commands, timeoutMs? }` | none | Commands a run that changed files must pass in its checkout. `timeoutMs` bounds them together, 10 minutes by default |
+| `screenshots` | `{ commands?, timeoutMs?, env? }` | none | Photographs the screens a run changed, before and after, once its checks pass, for the review. Never decides done. `timeoutMs` is 10 minutes by default. With `project`, the project's commands replace `commands` |
+| `review` | boolean | `false` | A run that committed waits for a user's review before its task completes. A worker's `review: true` turns review on when this is off. A worker's `review: false` does not turn it off when this is on |
+| `pullRequests` | boolean | `true` | A task whose run opened a pull request waits for it to merge or close |
+| `approveTools` | boolean | `false` | A run asks the user before its tool calls. Needs a harness that asks per call, which Claude Code does, and a host with durable execution |
+| `replies` | a review-reply poster | none | The poster a run's replies to review comments go through, such as Workforce's `operatorGitHub(…).reviewReplies` |
+
+| Option | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `idleTimeoutMs` | positive integer | 20 minutes | How long a run's harness may send nothing before the run is stopped and the attempt fails |
+| `runTimeoutMs` | integer, 0 or more | 4 hours | A cap on one run's total time. `0` turns it off |
+| `onPullRequestRecorded` | `(installation) => follower` | none | Builds the follower each pull request a run opens is handed to, so the run's session hears its reviews, comments and CI |
+| `worker` | `{ settings?, resources?, actions? }` | none | The app's own additions to the `coder` flow: settings a worker's file may set (a Zod schema by key), documents installed at flow level, and actions built on the installation. The flow carries them and never reads them |
+| `logReadiness` | boolean | `false` | Checks every harness at start and logs a table. A missing sign-in never stops the app |
+| `exposeAccount` | boolean | `false` | Gives the `readiness` view's callers who each harness is signed in as. See [Readiness](#readiness) |
+
+A run settles on its mode's done check, then its pull requests and its review. [Harness runs](./harness-runs.md#what-marks-a-runs-task-complete) has the order.
+
+`codingDrainBudgetMs(options)` answers how long a shutdown should wait for a run in progress. It takes the same `checks`, `project`, `screenshots`, `modes`, `defaultMode`, `idleTimeoutMs` and `runTimeoutMs` you give the kit. Pass its answer to `createFlowState` as `dispatchDrainTimeoutMs`.
+
+### Modes
+
+A mode is one kind of coding work: how a run is told what to do and when it counts as done. A task names its mode, and each mode's runs are kept apart from the others'.
+
+```ts title="src/lib/coding-modes.ts"
+import type { CoderMode } from "@flow-state-dev/harness-manager/kit";
+
+export const codingModes: Record<string, CoderMode> = {
+  implement: {
+    instructions: (run) => `Implement issue ${run.trackerIssue}. ${run.task.goal} Commit what you change.`,
+    doneWhen: (run) => run.stopReport === "finished",
+    requires: ["issue"],
+  },
+  answer: {
+    instructions: (run) => `Answer in full and change nothing. ${run.task.goal}`,
+    doneWhen: { check: (run) => run.answer !== null, timeoutMs: 5_000 },
+  },
+};
+```
+
+Pass it as `harnesses({ workspace, modes: codingModes, defaultMode: "answer" })`.
+
+| Field | Required | What it is |
+| --- | --- | --- |
+| `instructions` | yes | `(run) => string`, sync or async. The run's prompt, rebuilt each time the run starts or wakes. `run.task` holds the task's `goal`, `title`, `context` and `input` |
+| `doneWhen` | yes | `{ check, timeoutMs?, validate? }`, or the check function alone. `check(run)` answers a boolean or a `ModeDoneVerdict`. `timeoutMs` is a minute when unset. `validate(workspace)` runs at start and throws to refuse the workspace |
+| `workspace` | no | A workspace host for this mode's runs. Absent: the kit's |
+| `requires` | no | The task-input fields a task in this mode needs: `"issue"`, `"project"` |
+| `project` | no | This mode's runs work in their task's project and run its checks, whatever the kit's `project` says. Whether a filing needs a project stays the kit's |
+
+- With no `modes`, the kit has one mode, `default` (`KIT_MODE`): the kit's coding brief with the worker's own instructions, done when the harness reports it finished.
+- A `default` entry is completed from the kit's, so `modes: { default: { instructions } }` keeps the kit's done check and workspace. Any other entry needs `instructions` and `doneWhen`.
+- The kit's `checks` and `screenshots` wrap every mode: a run that changed files must pass `checks` as well as its mode's check.
+- A run is keyed `<epic>/<issue>/<mode>`, and its branch and checkout carry the mode's name. Two tasks in different modes never share a run.
+- A `ModeDoneVerdict` is `{ done, reason?, checks?, screenshots? }`. `reason` reaches the next attempt as feedback.
+- The package root exports the types `ModeSpec` (`{ name, instructions, doneWhen }`), `ModeDoneVerdict` and `ModeRunContext`, and `commandCheck(mode, options)`, which takes a `ModeSpec` and returns one that is done only when its own check and then the commands pass.
+
+Bad mode config stops the app at start, naming the mode. The messages are under [What stops an app from starting](#at-createflowstate-the-entries).
+
+### A coding task's input
+
+A task for a coding worker names its work in `input`:
+
+```json title="A createTask call"
+{ "title": "Ship the cart fix", "goal": "Make cart.test.ts pass.", "assignee": "engineering.coder", "input": { "mode": "implement", "issue": "SHOP-142" } }
+```
+
+| Field | Who writes it | What it is |
+| --- | --- | --- |
+| `mode` | the filer | One of the app's modes. Absent: the app's `defaultMode` is written on the task at filing |
+| `issue` | the filer | A tracker key: letters and digits joined by single `-` or `_`, at most 64 characters |
+| `harness`, `model`, `plan` | the server | The [run settings](#run-settings). A filer's values are dropped |
+| `doneWhen`, `workspace` | nobody | They belong to a mode. A filer's values are dropped |
+| any other field | the filer | Kept as sent |
+
+Every write that files a task for a coding worker, or moves one onto it, is checked. A refused write stores nothing, and its message says what to do:
+
+| Code | When |
+| --- | --- |
+| `mode_unknown` | `mode` is not one the app registered. The message lists the modes there are |
+| `mode_needs_input` | The mode's `requires` names a field the task lacks. The message names the field |
+| `issue_malformed` | `issue` is not a tracker key |
+| `harness_locked`, `mode_locked`, `model_locked`, `plan_locked` | The task differs from the worker's [lock](#a-workers-lock) |
+| `no_root` | The filing traces to no conversation of the caller's |
+
+The mode, its `requires` and the lock are checked again when the task is claimed. A task refused there fails with an error that starts with the code.
+
+`isCheckedCodingTask(task)` from the kit subpath answers whether this check wrote a stored task's input. Ask it before reading a stored task's `mode` or `issue` outside the flow: on any other task they are fields a model wrote. `codingTaskInputSchema` and `CodingTaskInput` are the input's schema and type.
+
+### Run settings
+
+A coding task's run settings are `harness`, `model` and `plan`. The server writes them when the task is filed, from the first of these that applies:
+
+| The task is filed | It carries |
+| --- | --- |
+| From inside a coding run, or from a task or session below one | That run's settings |
+| From a conversation, or a task or delegate session that traces to one, with a *Code with* pick | The pick's harness and model |
+| Anywhere else | The kit's `defaultHarness` and that harness's `defaultModel` |
+| With none of those naming a harness | No settings. The task runs on its worker's `harness:` line |
+
+Under a pick or the default, `plan` is `true` when the harness is a plan harness and `false` otherwise.
+
+The first claim freezes the harness, model, plan setting, review setting and mode for the task's whole life. Later attempts, steers, messages and lines typed in the run's session read the frozen values. A change to a worker file or a kit default reaches only tasks not yet claimed.
+
+| At the first claim | What happens |
+| --- | --- |
+| The task names no model | It freezes the harness's `defaultModel`, else the default its `models()` list marks |
+| The harness doesn't list the task's model, `params` included | The run uses the harness default. The refusal is on the task's [coding board](./harness-runs.md#the-coding-board) row as `modelRefused` |
+| The harness is a plan harness | The run is a plan run, whatever the task's `plan` says. A plan run that changed its checkout fails its attempt, naming what it wrote |
+| The task carries `plan: true` and the harness is not a plan harness | The task fails with `plan_unsupported`. Nothing runs |
+| The worker names no `harness:` and nothing else named one | The task fails, naming the worker |
+| This machine can't run the harness | The task fails with the [readiness](#readiness) reason and remedy. It never moves to another harness |
+
+A claimed task whose frozen harness is missing from the app's slot fails with `harness_removed`.
+
+### A worker's lock
+
+`lock:` in a coding worker's file fixes values its tasks must run with: `harness`, `mode`, `model` and `plan`.
+
+```md title="workforce/teams/engineering/workers/reviewer/WORKER.md"
+---
+description: Answers questions about the shop's code. Changes nothing.
+flow: coder
+lock:
+  harness: claude-code-plan
+  mode: answer
+---
+
+Read what you need and answer in full.
+```
+
+- A filing or a move onto the worker that differs on a locked field is refused with `harness_locked`, `mode_locked`, `model_locked` or `plan_locked`. The message names the worker, its value and the one asked for. The task is never changed to fit.
+- The lock compares the values the task would run with: its own harness, else the worker's `harness:`, else `defaultHarness`, and its own mode, else `defaultMode`.
+- A model is compared whole. The same id with other `params` is refused.
+- The lock is checked again at claim, so a lock added after a task was filed refuses it there.
+- A lock naming a harness or mode the app doesn't have stops the app at `ready()`.
+- Hiring a coder with `settings: { harness: "cursor" }` stores `lock: { harness: "cursor" }` with it, and an edit to its harness moves the lock.
+
+`WorkerLock` from the kit subpath is the type.
+
+### Code with
+
+*Code with* is a user's pick of harness and model for one conversation's coding work. The kit fills Workforce's `sessionFields` slot with the field `codeWith`, whose value is `{ harness, model?, plan? }`. `CODE_WITH_FIELD` is its name, and `codeWithSchema` and `CodeWith` are its schema and type, from the kit subpath. `CODE_WITH_FIELD` and `CodeWith` are also exported from `@flow-state-dev/harness-manager/browser`.
+
+```ts title="src/lib/code-with.ts"
+import type { Client } from "@flow-state-dev/client";
+import { CODE_WITH_FIELD, harnessModelsViewRef, type CodeWith } from "@flow-state-dev/harness-manager/browser";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+
+export const modelsFor = (client: Client, harness: string) => client.view(harnessModelsViewRef(), { harness });
+
+export const pickCoder = (client: Client, sessionId: string, pick: CodeWith) =>
+  createWorkforceClient(client).setSessionFields(sessionId, { [CODE_WITH_FIELD]: pick });
+
+export const sendWithCoder = (client: Client, sessionId: string, text: string, pick: CodeWith) =>
+  createWorkforceClient(client).send(sessionId, text, { fields: { [CODE_WITH_FIELD]: pick } });
+```
+
+- `setSessionFields` writes the pick with no message sent. `send` with `fields` writes it as the turn starts. Either can write it again later.
+- The pick is checked where it is written. A harness the app didn't fill, a model the harness doesn't list, or a `plan` that isn't a boolean refuses the whole request: neither the pick nor the message is stored. A model equal to the harness's own `defaultModel` is taken without reading the list.
+- `plan` on a pick is stored and not read. A task filed under a pick of a plan harness stores `plan: true`.
+- The pick belongs to the conversation it was written on. A coding task filed from that conversation, or from a task or delegate session that traces to it, carries the pick in force at filing.
+
+The `models` view on the `harnesses` flow feeds a model picker. Its input is `{ harness, refresh? }`, and `refresh: true` reads the harness's list again. It answers a `HarnessModelsView`:
+
+| Field | What it is |
+| --- | --- |
+| `harness` | The harness's id |
+| `defaultModel` | The model the harness names as its default, or `null` when it names none |
+| `list` | `{ status: "models", models }`, each model with `id`, `label`, `description?` and `isDefault`, or `{ status: "failed", reason }` |
+
+A harness the app didn't fill is refused.
+
+### Follow-ups
+
+A task filed with `followUpOf` continues its root task's run: the same checkout, branch and coding session. It stores the run settings of its chain, whatever pick or default is in force when it is filed. A follow-up in another mode than its root's has a run of its own, and stores the settings its own filing resolves to.
+
+One task of a run runs at a time. A task claimed while another task of its run is in progress fails that attempt. To keep it waiting unclaimed on a board of your own, pass a claim order from the package root as `taskBoard({ claimOrder })`:
+
+| Claim order | What it does |
+| --- | --- |
+| `followUpChainClaimOrder()` | Leaves a follow-up pending, with no attempt spent, while another task of its run is in progress |
+| `runOwnerClaimOrder()` | The same, and on a board kept per organization never claims a task whose run another user started |
+
+### Readiness
+
+The `readiness` view on the `harnesses` flow has one row per harness filled, read with no session. Its row fields and each agent's check are on [Harness runs](./harness-runs.md#readiness).
+
+- A ready `HarnessReadiness` can carry `credential`, `"login"` or `"api-key"`, and for a login `account`, an email or a plan name. Neither is ever a key or token value, and absent means unknown.
+- The view gives every caller `credential`. It gives `account` only with `exposeAccount: true` on the kit, and `null` otherwise. Every user of the app reads the view, so turn it on only where the one user owns the machine. `harnessReadinessView(readiness, { exposeAccount: true })` from the package root is the same switch for a view you install yourself.
+- The kit adds the readiness rows to a coordinator's context. Under them it names the conversation's *Code with* pick by its label when there is one, and otherwise the `defaultHarness` as the app's default coder. `harnessReadinessCapability(readiness, defaultHarness?)` builds that context entry for a flow of your own.
 
 ## What stops an app from starting
 
@@ -237,11 +472,21 @@ A kit's `contributes` can refuse too, and that throws from `createFlowState` as 
 
 | Problem | The message |
 | --- | --- |
-| A bad `harnesses(config)` option: an unknown key, a missing `workspace`, an empty `defaultHarness`, `idleTimeoutMs: 0`, a negative `runTimeoutMs`, `checks.timeoutMs: 0` or a bad `branchPrefix` | Thrown when `harnesses(config)` is called, and names the key. |
+| A bad `harnesses(config)` option: an unknown key, a missing `workspace`, an empty `defaultHarness` or `defaultMode`, `idleTimeoutMs: 0`, a negative `runTimeoutMs`, `checks.timeoutMs: 0`, an unknown key under `screenshots` or `worker`, or a bad `branchPrefix` | Thrown when `harnesses(config)` is called, and names the key. |
 | An empty `harnesses` slot | ``coder: no harness is filled; fill the harness kit's `harnesses` slot.`` |
 | A `defaultHarness` nobody filled | `coder: the default harness "<id>" is not one of <ids>.` |
+| `modes: {}` | ``coder: `modes` registers no mode; omit it for the kit's "default" mode.`` |
+| A mode other than `default` with no `instructions` or `doneWhen` | ``coder: mode "<name>" needs `instructions` and `doneWhen`.``, naming the one that is missing |
 
-A worker whose `harness:` names a harness nobody filled is refused at `ready()`, below. That includes `claude-code-plan` when `claudeCode()` was not given `plan: true`.
+| Problem | The message |
+| --- | --- |
+| A mode name that can't be part of a run's key | `coder: mode "<name>" can't name a run`, with the reason or the spelling to use |
+| A mode's `workspace` that isn't a workspace host | `coder: mode "<name>" names a workspace that isn't a workspace host` |
+| A mode's `requires` naming an unknown field | `coder: mode "<name>" requires "<field>", which a task doesn't carry; a mode can require "issue", "project".` |
+| A `defaultMode` that isn't registered | `coder: the default mode is "<name>", which is not registered; its modes are <names>.` |
+| A `worker.settings` or `worker.actions` name the flow already has | ``coder: the app's `worker.settings` declares "<name>", which the flow already declares.``, or the same for `worker.actions` and `respond` or `harness` |
+
+A worker whose `harness:` or `lock:` names a harness or mode the app doesn't have is refused at `ready()`, below. That includes `claude-code-plan` when the app did not fill `claudeCodeHarness({ plan: true })`.
 
 ### At `ready()`: folders
 
