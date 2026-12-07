@@ -42,6 +42,8 @@ Written by `docs-writer` (sonnet), 716 words. Scenario: A support desk: `classif
 
 - After the loop (review): the page says a provider needs its package installed as well as its key; the resolver throws `Package ... is not installed` without it (`createModelResolver.ts:198`).
 
+- After the release docs pass for 2026-12-07, page sha256 1948a824a108: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 58d6531d917e, and the 7 Reference row(s) pass 6 moved.
@@ -52,6 +54,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 58d
 - Reference row 7: "An evaluator takes one string: no intents, no list." Row 7 says an evaluator accepts "one string only". Untrue: An evaluator's model is `string | EvaluationModel`. It also accepts an evaluation model instance. It refuses intents, arrays and functions (including selectModel), and refuses a generate-only model instance. (packages/core/src/blocks/evaluator.ts:143-165 and :349) The row is recorded corrected.
 - "Only generators and evaluators take a model." Untrue: The harness agent blocks (Codex, Cursor and Claude Code) also take a `model` option, though it is a harness-specific id and not a framework model string. Among the block kinds that resolve framework model strings it is true. The sentence should say so. (packages/codex/src/agent.ts:143; packages/cursor/src/agent.ts:205; packages/claude-code/src/sdk/types.ts:408)
 - Reference row 2: "When the first model fails the call, for a rate limit or an outage, the next one answers" (Row 2 "what counts as a failure") Untrue: For generate, any error moves on to the next model after retries, though only retryable ones (429/500/502/503, network errors, isRetryable) are retried first. For streaming, a non-retryable error before content is thrown instead of falling through. Provider-load and file-prepare failures do skip to the next model. Row 2's definition of failure should be written to match. (packages/core/src/models/fallbackModel.ts:41-76, 179-203, 255-279) The row is recorded corrected.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 1948a824a108): every line the pass added or changed was checked against packages/ by a read-only code reader, about 1 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

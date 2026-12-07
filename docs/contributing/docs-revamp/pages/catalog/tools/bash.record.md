@@ -37,6 +37,8 @@ Skipped: K-34 is kept in the sitemap, and the page was already at `bash.md`.
 - After the loop (review): Codex P2: the capability's default `createState` returns `updatedAt: Date.now()` (packages/tools/src/bash/capability.ts:215-218), which the projection spreads over its ISO `updatedAt` (packages/workspace/src/projection.ts:462-464), so the collection's `z.string()` schema refused every saved file. `bash.ts` now passes `createState: () => ({ updatedAt: new Date().toISOString() })`. Type-check in apps/kitchen-sink/zz-p2, deleted afterwards: only the planted error. 1320 words. Page sha256 5721fa2a57a7.
 - Re-check after the updatedAt fix: `node scripts/check-docs-page.mjs docs/contributing/docs-revamp/pages/catalog/tools/bash.md` exit 0, catalog, 1042 words. The `src/lib/bash.ts` example is `createBashCapability()` with no `createState`. Page sha256 287b4f4f55d9de1f.
 
+- After the release docs pass for 2026-12-07, page sha256 46b5390a3c9e: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 19fed49fcbc1, and the 31 Reference row(s) pass 6 moved.
@@ -50,6 +52,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Re-run after the review edit: the edit changed link targets only, so no claim changed. Each new target is a sitemap entry (specs/epics/FIX-2696/SITEMAP/*.md) that covers what the link text names.
 - Re-run after the review edit: projection merge `{ path, hash, updatedAt, ...extra }` (packages/workspace/src/projection.ts:462-464); default createState (packages/tools/src/bash/capability.ts:215-218); `FileEntryState.updatedAt: string` (packages/tools/src/bash/types.ts:66); state validated by `stateSchema.safeParse` (packages/engine/src/resources/normalize-resource-state.ts:58).
 - Re-check after the updatedAt fix: the example no longer returns `updatedAt` from `createState`. The projection writes `path`, `hash`, and `updatedAt` after the mount's extra fields (`packages/workspace/src/projection.ts`), and the capability default `createState` sets `title` only (`packages/tools/src/bash/capability.ts`). A collection schema `updatedAt: z.string()` accepts the saved row.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 46b5390a3c9e): every line the pass added or changed was checked against packages/ by a read-only code reader, about 14 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

@@ -47,6 +47,8 @@ Written by `docs-writer` (sonnet), 2790 words. Scenario: The `digest` flow: stat
 
 - Re-run after the 2026-11-24 release docs pass, which added this release's changes to the page: `node scripts/check-docs-page.mjs` ok (3392 words), brand lint 0 findings, and each new or changed TypeScript example type-checked in a scratch folder, with a planted error caught.
 
+- After the release docs pass for 2026-12-07, page sha256 90e26599e015: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 64a3c744cfbc, and the 15 Reference row(s) pass 6 moved.
@@ -57,6 +59,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 64a
 - Re-run after the review edit: `isFiveFieldCron` is exported from `@flow-state-dev/core/internal` only (packages/core/src/internal/index.ts:172); `parseNextFireAt` from the `@flow-state-dev/scheduled` root (packages/scheduled/src/index.ts:33) returns `null` on a cron it cannot parse; `isKnownTimeZone` is on `@flow-state-dev/core/types` (packages/core/src/types/index.ts:151).
 
 - Re-run after the 2026-11-24 release docs pass: the writer checked each new claim and name against the package entries and source it describes. This was the writer's check, not a separate code-reader pass.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 90e26599e015): every line the pass added or changed was checked against packages/ by a read-only code reader, about 12 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

@@ -56,6 +56,8 @@ Written by `docs-writer` (sonnet), 751 words. Scenario: A help-desk app that ins
 
 Cutover, 2026-11-24, after the move to `apps/docs/docs/concepts/kits-and-slots.md`: the Next link to Write a kit (B-04, not written) is dropped; the page is the one its replacement would point at. `node scripts/check-docs-page.mjs` on the page: ok. The site build, broken links included: passes.
 
+- After the release docs pass for 2026-12-07, page sha256 d4d79c8036c2: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 6030ce3e30d6, and the 8 Reference row(s) pass 6 moved.
@@ -71,6 +73,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 603
 - Re-run after the review edit: checked against `packages/workspace/src/local-host.ts:681,1427-1431`. No untrue claim remains open.
 
 Cutover, 2026-11-24: the Next link to Write a kit (B-04, not written) is dropped; the page is the one its replacement would point at. No claim is added; the edit changes wording or a link target only. Checked by the cutover pass against this record's earlier entries, not by a fresh `code-reader` run.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 d4d79c8036c2): every line the pass added or changed was checked against packages/ by a read-only code reader, about 20 claims. 1 untrue, corrected on the page before commit: Workforce's `onStarted` was said to make routines fire again after a restart; it puts back a routine or poll schedule index lost while the app was down (packages/workforce/src/kit/workforce-kit.ts:197-203). Fixed. No untrue claim remains open.
 
 ## 6 · Depth pass
 
