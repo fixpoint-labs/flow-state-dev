@@ -108,6 +108,17 @@ describe("the old lifecycle fields, refused by name", () => {
     expect(() => sequencer({ name: "old-seq", onErrored: () => {} } as never)).toThrow(/Block "old-seq": onErrored was removed/);
   });
 
+  it("keeps the base's other request points when a flow copy fills one", () => {
+    // A copy that fills requestFinished must not drop the base's requestStarted
+    // fill (a worker load, a session setup) with no error.
+    const started = handler({ name: "started", inputSchema: z.any(), execute: () => ({}) });
+    const finished = handler({ name: "finished", inputSchema: z.any(), execute: () => ({}) });
+    const flow = defineFlow({ kind: "copy-keeps", actions: { run }, request: { hooks: { requestStarted: [started] } } } as never);
+    const copy = flow({ request: { hooks: { requestFinished: [finished] } } } as never);
+    expect(copy.lifecycleFills?.requestStarted).toEqual([started]);
+    expect(copy.lifecycleFills?.requestFinished).toEqual([finished]);
+  });
+
   it("refuses a point request.hooks does not take, naming the ones it does", () => {
     expect(build({ request: { hooks: { requestCompleted: [noop] } } })).toThrow(
       /request\.hooks\.requestCompleted is not a point request raises\. It takes "requestStarted", "requestFinished"/
