@@ -21,7 +21,7 @@
 **Controls:** each on the same command.
 - `GOAL_CONTROL=no-capture`: `capture: false` on each app's listing (Teammates' and Kitchen Sink's sources are planted; the devteam's own switch stays off). Must FAIL **a** in each app.
 - `GOAL_CONTROL=double`: Kitchen Sink keeps `.sideChain(mem.captureFromItems)` beside the point. Runs Kitchen Sink's session 1 only. Must FAIL **b** (also red: **c**, which reads the planted source).
-- `GOAL_CONTROL=main`: leg c read against `origin/main`. Must FAIL **c**.
+- `GOAL_CONTROL=main`: leg c read against the tree before this change: `GOAL_COMMIT`, else the hooks epic's base `9745fb55fb`. Must FAIL **c**. (It read `origin/main` until the closure, FIX-3136, found it green once this change merged there.)
 
 ## Verdict log
 
@@ -32,3 +32,4 @@
 | 2026-12-07 | `fix/fix-3134-memory-capture-hook` | openai/gpt-6-luna | CONTROL HELD | `double`: b red, "observer ran 2 times for one answer"; c red on the planted side chain |
 | 2026-12-07 | `fix/fix-3134-memory-capture-hook` (review round 1: transitive split, composing `.with()`, `.asTool()` fix) | openai/gpt-6-luna | **PASS** | a, b, c, d green again; "lopetsa64" recalled in all three apps, one observer run per answer |
 | 2026-12-07 | `origin/main` sources | n/a | CONTROL HELD | `main`: c red in all four files (`afterAnswer`, `captureFromItems`, the side chain, the lab's `afterAnswer: titler()`) |
+| 2026-12-08 | `0fc28da4d5` (`main` at `9b188193e5`), re-run by the closure (FIX-3136) | openai/gpt-6-luna | **PASS** | "zanveklo75" recalled in all three apps, one observer run each, lab titled. Kitchen Sink now runs as a user drawn per run: before, its shared store let session 2 answer an older run's word. `main` control now reads `9745fb55fb` and fails c in all four files. |

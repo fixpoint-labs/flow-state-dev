@@ -74,8 +74,10 @@ const APPS: App[] = [
   {
     name: "kitchen-sink",
     turn: (message, session) =>
-      // Its local SQLite profile; the word drawn per run keeps an older run's memory out.
-      run(KITCHEN_SINK, "chat-agent", "run", { message, mode: "ask" }, session)
+      // Its local SQLite profile, which every run shares. Memory is the user's, so
+      // a user drawn per run keeps an older run's word out: a word alone did not,
+      // as two favourite words in one user's memory compete.
+      run(KITCHEN_SINK, "chat-agent", "run", { message, mode: "ask" }, session, { args: ["--user", `u_memory_goal_${WORD}`] })
   },
   {
     name: "teammates",
@@ -116,7 +118,11 @@ const PLANTS: Record<string, Plant[]> = {
   main: []
 };
 
-/** The app sources leg c reads: today's, or `main`'s under the `main` control. */
+/**
+ * The app sources leg c reads: today's, or, under the `main` control, the tree
+ * before this change: `GOAL_COMMIT`, else the hooks epic's pinned base. Not
+ * `origin/main`, which holds this change once it merges.
+ */
 const SOURCES = {
   teammates: "labs/teammates/host.mts",
   devteam: "packages/shift-manager/teams/devteam/memory.mts",
@@ -126,7 +132,7 @@ const SOURCES = {
 };
 const source = (path: string): string =>
   CONTROL === "main"
-    ? execFileSync("git", ["show", `origin/main:${path}`], { cwd: REPO_ROOT, encoding: "utf8" })
+    ? execFileSync("git", ["show", `${process.env.GOAL_COMMIT ?? "9745fb55fb"}:${path}`], { cwd: REPO_ROOT, encoding: "utf8" })
     : readFileSync(join(REPO_ROOT, path), "utf8");
 
 // runGoal ends the process, so the plants are put back inside its body.
