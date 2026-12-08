@@ -50,6 +50,8 @@ Written by `docs-writer` (sonnet), 1920 words. Scenario: The `support` flow: ses
 
 - After the loop (Blocks depth pass): the Blocks page moved its mechanism here, the page that owns it: a `transientSlot` section. Its sentences repeating the ordering, timeout and checkpoint lines were cut; what is new stays. A read-only fact check of the moved lines found two untrue claims across the receiving pages and eight lines that repeated or contradicted text already on a page; all were fixed. check-docs-page and lint-brand (parses as MDX) pass. 2010 words. Page sha256 d23b9ca90976.
 
+- After the release docs pass for 2026-12-07, page sha256 ff1c295d6b66: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 903b0ecd3e3e, and the 9 Reference row(s) pass 6 moved.
@@ -64,6 +66,8 @@ Final fact check of the page as it closed, sha256 189c396ac63b: 1 untrue, fixed 
 - Re-run after the review edit: each changed claim was checked against the code it cites by the writer; the signature and the scope-persist fallback were re-read in review. No untrue claim remains open.
 
 - Re-run after the review edit: the moved content was fact-checked against the code (about 95 claims); the fixes were checked against the code they cite. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 ff1c295d6b66): every line the pass added or changed was checked against packages/ by a read-only code reader, about 14 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

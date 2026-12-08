@@ -131,10 +131,33 @@ export async function saveNote(projection: Projection, content: string) {
 
 A place only holds files; it doesn't run commands. You can write your own with `read`, `write` and `list`. A `list` that can't read the place must throw rather than return an empty array. An empty array says the place is readable and empty, and the flush then deletes every entry the projection owns. The [Tools reference](../../reference/tools.md) has the interface and what each shipped place refuses.
 
+## Checkouts for coding runs
+
+A **workspace host** makes the checkout a coding run works in: a git worktree on a branch of its own. `localRepoWorkspaceHost` builds one for a single repository on this machine. `localWorkspaceHost` is the longer form, for a source that changes per run.
+
+```ts title="src/lib/workspace-host.ts"
+import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
+import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
+
+export const workspace = localRepoWorkspaceHost({
+  root: ".fsdev/runs",
+  repo: "/srv/support",
+  access: "contained",
+  processes: { dev: { command: ["pnpm", "dev"], port: true } },
+  onRemoved: [claudeCodeStateRemover()],
+});
+```
+
+- `access` sets how far a run reaches in the host's places: `read-only`, `contained` (writes stay inside the checkout, and the host commits for the run) or `full`. Leave it out and each coding agent keeps its own options.
+- `processes` declares commands the host can run in a worktree, such as a dev server to test a run's work on. `host.startProcess({ cwd }, "dev")` starts one on a free port.
+- `onRemoved` hooks run after `host.remove` takes a worktree. This one deletes what Claude Code kept for that path.
+
+Pass the host to the `harnesses` kit as `workspace`. Every option, what each access level means per agent, and what a removal refuses are in [Harness runs](../../reference/harness-runs.md#workspace-options). `fsdev worktrees` does the listing, removing and serving from a terminal: see the [CLI reference](../../reference/cli.md#fsdev-worktrees).
+
 ## Pull requests on a branch
 
 A coding session records the pull requests its tool calls open (see
-[Pull requests a session opened](../../reference/harness-runs.md)).
+[Pull requests a session opened](../../reference/harness-runs.md#pull-requests)).
 A pull request opened some other way, by a raw API call or a tool the recorder
 doesn't recognise, is on the checkout's branch all the same. `recordBranchPullRequests`
 asks GitHub which pull requests that branch has and adds them to the session's
@@ -164,9 +187,10 @@ export async function recordPullRequests(
 }
 ```
 
-It asks GitHub through the signed-in `gh` on the machine, so it works for GitHub repositories only. It never throws: the result is `recorded` with the pull requests found, or `unavailable` with a reason. The flow needs `observedPullRequestsCollection` from `@flow-state-dev/core/harness`, which the coding agent blocks declare by default. Which branches it checks, what `openedSince` filters, how existing rows are kept and the time limit are in the [Tools reference](../../reference/tools.md).
+It asks GitHub through the signed-in `gh` on the machine, so it works for GitHub repositories only. It never throws: the result is `recorded` with the pull requests found, or `unavailable` with a reason. Pass `repository` (`host/owner/name`) to name the GitHub repository yourself, so the checkout's own remotes never pick it. The flow needs `observedPullRequestsCollection` from `@flow-state-dev/core/harness`, which the coding agent blocks declare by default. Which branches it checks, what `openedSince` filters, how existing rows are kept and the time limit are in the [Tools reference](../../reference/tools.md).
 
 ## Next
 
+- [Harness runs](../../reference/harness-runs.md): workspace hosts, access levels, host processes and removal.
 - [Tools reference](../../reference/tools.md): mount options, every flush outcome, refusal scope, places and the pull request lookup.
 - [Coding harnesses](../../concepts/coding-harnesses.md): how a coding session records the pull requests it opens.

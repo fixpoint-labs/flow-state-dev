@@ -1,4 +1,3 @@
-// BP-012.
 /**
  * Seed initial tasks into a Task Board collection.
  *
@@ -27,7 +26,6 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { TaskCollectionRef, TaskInit } from "../../tasks";
 
-// FIX-2210; BP-031.
 /**
  * The drains marked to run over the board as it stands, without its
  * `initialTasks` seed, by request id and collection id. For a
@@ -79,7 +77,7 @@ export function createSeedCollection<TInput = unknown>(
       if (initialTasks.length === 0) return;
       const collection = await collectionFactory(ctx);
       if (unseededDrains.delete(unseededKey(ctx, collection.collectionId))) return;
-      // ONE atomic `createTasks`, not a per-task loop (FIX-931). A loop that awaits
+      // ONE atomic `createTasks`, not a per-task loop. A loop that awaits
       // each insert commits tasks up to a creation cap and only then throws — a
       // partial seed. The batch is all-or-nothing, so an oversized seed leaves
       // the board exactly as it found it.

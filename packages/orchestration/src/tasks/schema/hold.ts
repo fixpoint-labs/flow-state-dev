@@ -1,4 +1,3 @@
-// FIX-2133 D2, the epic FIX-2058's ER-8; FIX-2129; FIX-2578; FIX-2479 D1.
 /**
  * What holds a task: one list of holds, `Task.holds`, whatever the task's
  * status.
@@ -35,7 +34,6 @@
  */
 import { z } from "zod";
 
-// BP-042.
 /** The most characters of a hold's prompt a task keeps: a list of tasks stays small. */
 export const MAX_QUESTION_PROMPT = 1_000;
 
@@ -72,7 +70,6 @@ export const suspensionHoldSchema = z.object({
     kind: z.literal("suspension"),
     requestId: z.string(),
     suspensionId: z.string(),
-    // FIX-3008.
     /**
      * The events outside the board that end the stop unanswered, as its call
      * named them (`suspendForUser`'s `closedBy`): a review of work on a pull
@@ -94,7 +91,6 @@ export const ownHoldSchema = z.object({
   ...holdBase,
   source: z.object({ kind: z.literal("task"), closedBy: z.array(releaserSchema) }),
   ask: z.object({
-    // FIX-2578.
     /** `question` and `confirm` wait on a person; `external` (`actor: "system"`) on something outside the board. */
     kind: z.enum(["question", "confirm", "external"]),
     prompt: z.string(),
@@ -110,8 +106,8 @@ export const ownHoldSchema = z.object({
   }),
   /**
    * Asked midway, by the turn holding the task's claim, rather than at
-   * filing. Only a midway question may be answered by the filer's own tool
-   * (ER-4); every other own hold is the user's.
+   * filing. Only a midway question may be answered by the filer's own tool;
+   * every other own hold is the user's.
    */
   midway: z.literal(true).optional(),
 });
@@ -132,7 +128,6 @@ export interface ExternalWaitEvent {
   readonly key: string;
 }
 
-// FIX-2578.
 /**
  * What the turn holding a task's claim waits on outside the board:
  * a line a screen can show (`prompt`), and the events that end the wait.
@@ -147,7 +142,6 @@ export interface ExternalWait {
 export type QuestionInit = Readonly<
   Omit<OwnHold["ask"], "kind"> & {
     kind: Exclude<OwnHold["ask"]["kind"], "external">;
-    // FIX-2538.
     /**
      * No deadline, whatever the host's `userDeadlineMs`: the hold waits until
      * the user answers it or the task is cancelled, so a deadline never releases

@@ -68,7 +68,7 @@ export function defineWorkerRosterFlow(
       ...((routines?.resources ?? {}) as Record<string, never>)
     },
     ...(routines === undefined ? {} : { schedules: routines.schedules }),
-    ...(routines?.seed === undefined ? {} : { request: { onStarted: routines.seed } }),
+    ...(routines?.seed === undefined ? {} : { request: { hooks: { requestStarted: [routines.seed] } } }),
     actions,
     // FIX-2623: the roster, answered at user scope with no session. FIX-2624:
     // and what each of the user's workers spent, the same way.

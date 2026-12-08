@@ -16,12 +16,12 @@
 
 export * from "./skills";
 
-// The one task-turn test (FIX-1816 BR-5a; FIX-1817 S1 imports it): a turn the
+// The one task-turn test: a turn the
 // receiving gate serves. Node-only, since the claim it reads is an
 // async-context stamp.
 export { isTaskTurn } from "./task-board/task-turn";
 
-// How a filer hears a delegated task end (FIX-2078): the `onTaskSettled`
+// How a filer hears a delegated task end: the `onTaskSettled`
 // entry any flow that hands rows out declares.
 export {
   taskSettledEntry,

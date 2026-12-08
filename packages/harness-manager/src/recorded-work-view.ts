@@ -1,4 +1,3 @@
-// FIX-2725.
 /**
  * Recorded work as a session view on the coding worker flow: the plan a run's
  * harness recorded and the pull requests it opened, read in the run's own

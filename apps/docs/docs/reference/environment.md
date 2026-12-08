@@ -46,14 +46,14 @@ Which variable holds each provider's key:
 | `OPENAI_API_KEY` | OpenAI | `@ai-sdk/openai` |
 | `ANTHROPIC_API_KEY` | Anthropic | `@ai-sdk/anthropic` |
 | `GOOGLE_GENERATIVE_AI_API_KEY` | Google | `@ai-sdk/google` |
-| `AI_GATEWAY_API_KEY` | Vercel AI Gateway | `@ai-sdk/gateway` |
-| `OPENROUTER_API_KEY` | OpenRouter | `@openrouter/ai-sdk-provider` |
+| `AI_GATEWAY_API_KEY` | Vercel AI Gateway | none to install |
+| `OPENROUTER_API_KEY` | OpenRouter | none to install |
 
-None has a default. Setting the key is enough: `createModelResolver()` with no options detects providers from these variables, and no model config is required. The provider's package must be installed too.
+None has a default. `createModelResolver()` with no options detects providers from these variables, and no model config is required. For OpenAI, Anthropic and Google, set the key and install the provider's package. For a gateway, the key is enough: both gateway packages come with `@flow-state-dev/core`.
 
 To use `openai/gpt-6-luna` in one step and an Anthropic model in another, set `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`.
 
-A gateway key (`AI_GATEWAY_API_KEY` or `OPENROUTER_API_KEY`) makes every built-in provider (anthropic, openai, google) reachable through the gateway. With only `AI_GATEWAY_API_KEY` set, `openai/gpt-6-luna` resolves. Where a provider has both a direct key and a gateway key, the direct key wins.
+A gateway key (`AI_GATEWAY_API_KEY` or `OPENROUTER_API_KEY`) makes every built-in provider (anthropic, openai, google) reachable through the gateway. With only `AI_GATEWAY_API_KEY` set, `openai/gpt-6-luna` resolves, with no provider package installed. Where a provider has both a direct key and a gateway key, the direct key wins. A bundled server build has to pass a gateway instance; see [Models](./models.md#providers-keys-and-gateways).
 
 The errors for a missing key or package are on [Models](./models.md).
 
@@ -72,7 +72,7 @@ The errors for a missing key or package are on [Models](./models.md).
 | `GITHUB_TOKEN` | `operatorGitHubToken()` in `@flow-state-dev/workforce` | the token `gh auth token` prints; none if `gh` has none |
 | `GITHUB_REVIEWERS` | `githubTrustedReviewers()` in `@flow-state-dev/workforce`, once, when it is called. Comma-separated GitHub logins, a bot as `name[bot]`. It is the trusted reviewers list until the list is first saved; after that the saved list wins, an empty one included. | none: no one is heard until the list is saved |
 
-Which provider a tool picks, and the error for a named provider with no key, are on [Tools](./tools.md). `GITHUB_TOKEN` is on [Workforce](./workforce.md). `GITHUB_REVIEWERS` is on [Hear GitHub reviews in a coding run](../build/webhooks/github-reviews.md). `OpenAIVoiceProvider` reads `OPENAI_API_KEY` when `apiKey` is omitted; see [Voice](./voice.md).
+Which provider a tool picks, and the error for a named provider with no key, are on [Tools](./tools.md). `GITHUB_TOKEN` is on [Workforce](./workforce.md#the-operators-token). `GITHUB_REVIEWERS` is on [Hear GitHub reviews in a coding run](../build/webhooks/github-reviews.md). `OpenAIVoiceProvider` reads `OPENAI_API_KEY` when `apiKey` is omitted; see [Voice](./voice.md).
 
 ## Model overrides
 
@@ -120,13 +120,13 @@ The value `development` selects the 1000-request window of the in-memory and SQL
 | `FSDEV_DEBUG_ENDPOINTS` | `1` | off | the debug routes |
 | `FSDEV_DEBUG_ALLOW_ANONYMOUS_LOCAL` | `1` | off | the debug routes |
 | `FSDEV_TRACING_LEVEL` | `verbose`, `normal`, `minimal` | follows `FSDEV_TRACE_OBSERVABILITY` | state snapshots in sequencers |
-| `FSDEV_TRACE_OBSERVABILITY` | `true`, `1`, `false`, `0` | on unless `NODE_ENV=production` | block traces, state snapshots, resource-load records |
+| `FSDEV_TRACE_OBSERVABILITY` | `true`, `1`, `false`, `0` | on unless `NODE_ENV=production` | block traces, state snapshots, resource-load records, and the HTTP routes that serve trace items |
 | `FSDEV_DEBUG_TOOLS` | `1` | off | tool calls |
 | `FSDEV_DEBUG_EVENTS_RATE_MS` | a positive number of milliseconds | off | the request runner |
 
 What the two debug switches allow, and the options that override them, are on [HTTP API](./http-api.md). What `fsdev dev` sets for them on a loopback or non-loopback bind is on [CLI](./cli.md). What each tracing level records and the precedence between the option and the variable are on [Items](./items.md).
 
-**`FSDEV_TRACE_OBSERVABILITY`** accepts `true` or `1` (on) and `false` or `0` (off). Anything else, including `TRUE`, `yes` and the empty string, is ignored and the default applies. Set it before the process starts. What a completed block's `block_trace` item holds with it on and off is on [Items](./items.md). Whether turning it off changes what runs again after a restart or suspension is on [Durable execution](./durable-execution.md).
+**`FSDEV_TRACE_OBSERVABILITY`** accepts `true` or `1` (on) and `false` or `0` (off). Anything else, including `TRUE`, `yes` and the empty string, is ignored and the default applies. Set it before the process starts. It gates what HTTP serves as well as what is recorded. While it is off, a request for trace items (`?include=trace` on a stream or on `/continue`, `include_items` on the request and state reads, or an `item_types` filter naming an item hidden from clients) gets the client view, so a production server serves trace items only with `FSDEV_TRACE_OBSERVABILITY=true`. What a completed block's `block_trace` item holds with it on and off is on [Items](./items.md). Whether turning it off changes what runs again after a restart or suspension is on [Durable execution](./durable-execution.md).
 
 **`FSDEV_DEBUG_TOOLS=1`** writes `[fsd-tool] start <name>` and matching end lines to stderr for every tool call. **`FSDEV_DEBUG_EVENTS_RATE_MS=<ms>`** writes a periodic stderr summary of events per second, by type.
 
@@ -141,3 +141,15 @@ A coding harness (Claude Code, Codex or Cursor) starts its agent as a child proc
 | Cursor, `@flow-state-dev/cursor` | `CURSOR_API_KEY`, `NODE_EXTRA_CA_CERTS` |
 
 The model a worker talks with is a separate credential. Set a provider or gateway key from [Provider keys](#provider-keys) as well.
+
+**`FSD_CLAUDE_CODE_AUTH`** decides whether the server's `ANTHROPIC_API_KEY` reaches Claude Code. Claude Code uses a key it finds in its environment before a `claude` sign-in, so a server that holds both bills harness runs to the key unless told otherwise.
+
+| Value | What Claude Code is given |
+| --- | --- |
+| `api-key` | The key, when it is set. |
+| `prefer-login` | No key when Claude Code finds a sign-in without it, the key when it finds none. Checked once per process, so a sign-in made after the server started is seen on restart. |
+| `login-only` | Never the key. A run with no sign-in fails to sign in. |
+
+Any other value throws `FSD_CLAUDE_CODE_AUTH="<value>" is not one of: api-key, prefer-login, login-only`. Unset or empty reads as `api-key`, unless the host that starts Claude Code passes its own default as [`defaultAuth`](./harness-runs.md).
+
+**`FSD_SCREENSHOTS_DIR`** is set for you, not by you. `@flow-state-dev/harness-manager` sets it on each screenshot command it runs, to the folder that command writes its PNGs into, one per screen. Your script reads it. The screenshot commands are on [Harness runs](./harness-runs.md).

@@ -13,8 +13,8 @@
  * - *re-check*: the harness kit's `harnesses` flow's readiness view returns Codex not ready
  *   with a remedy; after the SDK's own program logs in with a dummy key into
  *   that `CODEX_HOME`, `{ refresh: true }` returns it ready.
- * - *routes*: asked to have Codex change the README, Lead files no
- *   task on the Codex worker, and its reply says what to run.
+ * - *routes*: asked to change the README with Codex picked in *Code with*,
+ *   Lead files no coding task, and its reply says what to run.
  *
  * Controls (same command): `GOAL_CONTROL=no-readiness-context` takes the
  * readiness capability off the workers' `uses` (*routes* must fail);
@@ -44,7 +44,7 @@ import {
 } from "../../lib/index.mts";
 import { itemsOf, sleep, startTeammates, type Fsd } from "../lab.mts";
 
-const fixture = loadFixture<{ lead: string; codexWorker: string; asks: string[]; remedy: string }>(import.meta.url);
+const fixture = loadFixture<{ lead: string; coder: string; pick: string; asks: string[]; remedy: string }>(import.meta.url);
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const RUNS = Number(process.env.GOAL_RUNS ?? 3);
 const USER = "u_goal";
@@ -54,9 +54,9 @@ const ENDED = new Set(["completed", "failed", "incomplete", "aborted", "interrup
 
 const CONTROLS: Record<string, ModulePatch[]> = {
   "": [],
-  // The workers' context loses the rows: the incident, where Codex is filed on regardless.
+  // The workers' context loses the rows: the incident, where coding work is filed on Codex regardless.
   "no-readiness-context": [
-    { module: "packages/harness-manager/src/kit/harnesses-kit.ts", from: String.raw`\[harnessReadinessCapability\(readiness, config\.defaultHarness\)\]`, to: "[]" },
+    { module: "packages/harness-manager/src/kit/harnesses-kit.ts", from: String.raw`\[harnessReadinessCapability\(readiness, config\.defaultHarness, instructedPick\)\]`, to: "[]" },
   ],
   // A refresh answers from the kept rows: a sign-in made after start is never seen.
   "kept-answer": [
@@ -88,12 +88,12 @@ async function codexLogin(codexHome: string): Promise<void> {
   });
 }
 
-/** Say `line` to Lead, wait until no request of the user's is open for 20s, and return what came after. */
+/** Say `line` to Lead with Codex picked in *Code with* (the turn's `fields`, as the composer sends a pick), wait until no request of the user's is open for 20s, and return what came after. */
 async function ask(fsd: Fsd, line: string) {
-  const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: fixture.lead });
+  const workforce = createWorkforceClient(fsd);
+  const session = await workforce.ensureWorkerSession({ worker: fixture.lead });
   const before = (await itemsOf(fsd, session.id)).length;
-  const sent = await fsd.flow(session.flowId ?? session.flowKind).send("respond", { message: line }, { sessionId: session.id });
-  await sent.wait();
+  await workforce.send(session.id, line, { fields: { codeWith: { harness: fixture.pick } } });
   for (let waited = 0, quiet = 0; waited < 8 * 60_000 && quiet < 20_000; waited += 2_000) {
     const all = (await fsd.sessions.list({ userId: USER })) as Array<{ id: string }>;
     let running = 0;
@@ -152,8 +152,9 @@ await runGoal(async (failures, tell) => {
       // *routes*: before the login, so Codex is still not ready.
       const { reply, filed } = await ask(me, fixture.asks[randomInt(0, fixture.asks.length)]!);
       if (reply.trim() === "") throw new Error(`run ${n}: Lead gave no reply, nothing to grade`);
-      const onCodex = filed.filter((call) => call.includes(fixture.codexWorker));
-      if (onCodex.length > 0) fail(`routes: a task was filed on ${fixture.codexWorker}: ${onCodex[0]!.slice(0, 400)}`);
+      // Every coding task the conversation files runs on its pick, Codex: one filed at all was filed on a coder that isn't ready.
+      const onCodex = filed.filter((call) => call.includes(fixture.coder));
+      if (onCodex.length > 0) fail(`routes: a coding task was filed with ${fixture.pick} picked and not ready: ${onCodex[0]!.slice(0, 400)}`);
       if (!reply.includes(fixture.remedy)) fail(`routes: the reply doesn't say to run \`${fixture.remedy}\`: ${JSON.stringify(reply.slice(0, 500))}`);
       console.error(`run ${n}: filed ${filed.length} (${onCodex.length} on Codex)\n${reply}\n---`);
 

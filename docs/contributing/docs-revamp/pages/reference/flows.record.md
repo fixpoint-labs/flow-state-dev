@@ -53,6 +53,8 @@ Written by `docs-writer` (sonnet), 5910 words. Scenario: A support desk: flow `s
 
 - Re-run after the 2026-11-24 release docs pass, which added this release's changes to the page: `node scripts/check-docs-page.mjs` ok (5373 words), brand lint 0 findings, and each new or changed TypeScript example type-checked in a scratch folder, with a planted error caught.
 
+- After the release docs pass for 2026-12-07, page sha256 b0d8650b6625: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 e66f59aaf521, and the 29 Reference row(s) pass 6 moved.
@@ -69,6 +71,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 e66
 - Re-run after the owner's example review: the changed examples were type-checked and read against the APIs they use; stand-in functions from `src/lib/` are app code the page doesn't show. No untrue claim remains open.
 
 - Re-run after the 2026-11-24 release docs pass: the writer checked each new claim and name against the package entries and source it describes. This was the writer's check, not a separate code-reader pass.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 b0d8650b6625): every line the pass added or changed was checked against packages/ by a read-only code reader, about 8 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

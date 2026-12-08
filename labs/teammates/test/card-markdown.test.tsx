@@ -29,7 +29,7 @@ function drawTask(task: CodingBoardTask) {
       nameOf={(id) => id}
       lookOf={(id) => lookOf({ id, name: id })}
       isCoding={() => true}
-      coders={[]}
+      harnesses={[]}
       onClose={() => {}}
     />
     </TestProvider>,

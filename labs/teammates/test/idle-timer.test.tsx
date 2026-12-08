@@ -78,7 +78,7 @@ describe("a task waiting on you shows a stopped clock", () => {
     const { client } = stubServer({ board: { conversation: [waiting] } });
     render(
       <TestProvider client={client}>
-        <PopupView popup={{ kind: "task", sessionId: "conversation", taskId: "t1" }} nameOf={(id) => id} lookOf={() => ({}) as never} isCoding={() => true} coders={[]} onClose={() => {}} />
+        <PopupView popup={{ kind: "task", sessionId: "conversation", taskId: "t1" }} nameOf={(id) => id} lookOf={() => ({}) as never} isCoding={() => true} harnesses={[]} onClose={() => {}} />
       </TestProvider>,
     );
     const popup = await screen.findByRole("dialog");

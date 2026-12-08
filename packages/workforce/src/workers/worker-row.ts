@@ -18,7 +18,6 @@ import { z } from "zod";
 import { ROSTER_FLOW, WORKERS_PATTERN } from "./keys";
 import { shownSettingsOf, type ShownSettingsOf } from "./shown-settings";
 
-// BP-030.
 /**
  * One stored worker.
  *
@@ -31,26 +30,21 @@ export const workerResourceStateSchema = z.object({
   flow: z.string().min(1),
   /**
    * The name a user reads it by, or `null` when it has none (a view shows its
-   * id). Display only: the id stays its address. Absent on rows stored before
-   * names existed, which read as `null`.
+   * id). Display only: the id stays its address.
    */
-  // BP-030: tolerate rows stored before this field.
   name: z.string().nullable().default(null),
   /** One line saying what the worker is for. */
   description: z.string().nullable().default(null),
   /**
    * The worker's own instructions. `null` for a worker with none, and on the
-   * user's copy of a standard worker, whose core instructions are its file's.
-   * A copy stored before additional instructions existed may carry text here,
-   * read as additional instructions (`instructionsOf`).
+   * user's copy of a standard worker, whose core instructions are its file's:
+   * a copy's text here is not read (`instructionsOf`).
    */
   instructions: z.string().nullable().default(null),
   /**
    * What the user added after the core instructions, read under their own
-   * heading after them on each turn. `null` for none. Absent on rows stored
-   * before it existed, which read as `null`.
+   * heading after them on each turn. `null` for none.
    */
-  // BP-030: tolerate rows stored before this field.
   additionalInstructions: z.string().nullable().default(null),
   /**
    * The shared instructions a fork copied from the standard worker it came

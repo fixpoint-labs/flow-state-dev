@@ -82,13 +82,13 @@ export const projectAddressSchema = z
 /** @see projectAddressSchema */
 export type ProjectAddress = z.infer<typeof projectAddressSchema>;
 
-// BP-023, BP-030.
+// BP-023.
 /**
  * One project, as it is stored.
  *
  * `id`, `title` and `ownerUserId` are required: a row that lost one is not a
  * thinner project, it is one nobody can address or own. Every other field
- * carries a default so a row written by an earlier version still reads.
+ * carries a default: a row without it reads as unset.
  *
  * `members` decides who opens workstreams in a shared project. It is written
  * only by trusted code — the creator's own
@@ -109,39 +109,34 @@ export const projectResourceStateSchema = z.object({
    * owner. A private project has only its owner.
    */
   members: z.array(z.string()).default([]),
-  // BP-030.
   /**
    * The git remote the project's code lives in, as a member wrote it (for
    * example `https://github.com/acme/storefront.git` or
    * `git@github.com:acme/storefront.git`), or `null` for a project with no
    * repository. A remote, never a folder on some machine: the writes refuse a
    * bare path and a value carrying a credential (`repository-value.ts`).
-   * A row written before the field existed has no key in storage, and stored
-   * state is not re-parsed on read: read rows through this schema, or guard
-   * with `== null`.
+   * Stored state is not re-parsed on read: read rows through this schema, or
+   * guard with `== null`.
    */
   repository: z.string().nullable().default(null),
-  // BP-030.
   /**
    * The MCP servers every coding run on the project gets, by the bare names
    * the host offers (for example `["linear"]`). Names only: where a server
    * lives is the host's config, and the key a run uses is its owner's own.
-   * `[]` names none. A row written before the field existed reads as `[]`
-   * through this schema; guard with `== null` when reading a stored row raw.
+   * `[]` names none, as does a row without the field through this schema;
+   * guard with `== null` when reading a stored row raw.
    */
   mcpServers: z.array(z.string()).default([]),
-  // BP-030.
   /**
    * The commands that check the project's code (for example
    * `["pnpm typecheck", "pnpm --filter web test"]`), run in a coding run's
    * checkout before the run counts as done, on a host that opts in with
    * `projectChecks()`. Each is one program and its arguments, run with no
    * shell (`checkoutCommandProblem` in `@flow-state-dev/workspace`). `[]`
-   * names none. A row written before the field existed reads as `[]` through
-   * this schema; guard with `== null` when reading a stored row raw.
+   * names none, as does a row without the field through this schema; guard
+   * with `== null` when reading a stored row raw.
    */
   checks: z.array(z.string()).default([]),
-  // BP-030.
   /**
    * The commands that photograph the project's screens (for example
    * `[{ command: "pnpm --filter web screenshots", paths: ["web/src/**"] }]`),
@@ -149,9 +144,9 @@ export const projectResourceStateSchema = z.object({
    * (globs from the repository's root) match, once the checks pass, on a host
    * that opts in with `projectScreenshots()`. A command writes one PNG per
    * screen into the folder `FSD_SCREENSHOTS_DIR` names; it is one program and
-   * its arguments, run with no shell, as a check is. `[]` names none. A project
-   * written before the field existed reads as `[]` through this schema; guard
-   * with `== null` when reading a stored project raw.
+   * its arguments, run with no shell, as a check is. `[]` names none, as does
+   * a project without the field through this schema; guard with `== null`
+   * when reading a stored project raw.
    */
   screenshots: z.array(screenshotCommandSchema).default([])
 });

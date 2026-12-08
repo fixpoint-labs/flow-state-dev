@@ -100,7 +100,7 @@ function quietAgent(catalog: Record<string, BlockDefinition<any, any>>, installa
     configSchema: settings,
     session: installation.session(),
     resources: { ...installation.resources },
-    request: { onStarted: loadWorker },
+    request: { hooks: { requestStarted: [loadWorker] } },
     actions: {
       respond: {
         inputSchema: turnInput.strict(),

@@ -6,7 +6,6 @@
  */
 import type { PanelRow } from "./reads";
 
-// BP-030.
 /**
  * One row as a board publishes it.
  *

@@ -1,4 +1,3 @@
-// FIX-2086.
 /**
  * The steer record on a task: its schema and the most a task
  * takes. A leaf, so the task schema and the hold predicates read it without
@@ -6,7 +5,7 @@
  */
 import { z } from "zod";
 
-/** The most steers one task takes; the next is refused, naming the limit (D1). */
+/** The most steers one task takes; the next is refused, naming the limit. */
 export const MAX_STEERS = 20;
 
 /**
@@ -18,7 +17,6 @@ export const taskSteerSchema = z.object({
   id: z.string(),
   /** The words, as sent. */
   message: z.string(),
-  // FIX-2133; FIX-2578.
   /**
    * Who sent it: `"filer"`, the filer's model through its `updateTask` tool;
    * `"user"`, a person, from a screen or a line typed in the task's session;
@@ -32,7 +30,6 @@ export const taskSteerSchema = z.object({
   by: z.string().optional(),
   /** When it was kept, in epoch ms. */
   at: z.number(),
-  // FIX-2133.
   /**
    * The own hold this steer answers: its id. An own hold is open
    * while no steer carries its id. **Absent** on a steer that answers nothing.
@@ -45,7 +42,6 @@ export const taskSteerSchema = z.object({
    * claim took it, as part of the brief.
    */
   takenIn: z.string().optional(),
-  // FIX-2899.
   /**
    * The request whose read took it in that attempt: what a stopped request
    * matches to give its steers back. **Absent** when the claim took it.

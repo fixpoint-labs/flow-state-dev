@@ -66,7 +66,7 @@ const SETTLE_MS = 120_000;
 const FIXTURE_PATCHES: ModulePatch[] = [
   {
     module: "packages/harness-manager/src/scripted-harness.ts",
-    from: String.raw`finalMessage: "A scripted run, no model: it wrote SCRIPTED-RUN\.md\.",`,
+    from: String.raw`finalMessage: \(run\) => scriptedReport\(run, reportsAs\),`,
     to: `finalMessage: () => process.getBuiltinModule("node:fs").readFileSync(process.env.GOAL_FINAL_FILE, "utf8"),`,
   },
   {
@@ -224,7 +224,7 @@ await runGoal(async (failures, tell) => {
           nameOf: (id: string) => id,
           lookOf: (id: string) => lookOf({ id, name: id }),
           isCoding: (id: string) => id === fixture.coder,
-          coders: [],
+          harnesses: [],
           onClose: () => {},
           onOpen: (next: unknown) => void opened.push(next),
         }),

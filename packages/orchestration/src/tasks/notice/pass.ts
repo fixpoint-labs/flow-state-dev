@@ -1,4 +1,3 @@
-// FIX-2078; FIX-2080 D2; FIX-2133; FIX-2170; FIX-2082; FIX-2149.
 /**
  * What a board's pass pays, in the filer's own session: every debt
  * its delegated rows still owe, each by its due time, so nothing waits on a
@@ -87,7 +86,6 @@ export interface PayBoardDebtsOptions {
    * notices by.
    */
   readonly filerOf?: (row: Task) => string | undefined;
-  // FIX-2849.
   /**
    * `false`: a claimed row's lease end is no debt the answer counts. A
    * session that can no longer run a pass (its every turn is refused) can't
@@ -126,7 +124,7 @@ export async function payBoardDebts(
   } catch (error) {
     log("a pass's cascades failed and stay owed", { error: (error as Error).message });
   }
-  // 2b: held questions past their deadline (FIX-2133): the work goes on without an answer.
+  // 2b: held questions past their deadline: the work goes on without an answer.
   try {
     await ref.payHoldDeadlines?.();
   } catch (error) {
@@ -145,7 +143,7 @@ export async function payBoardDebts(
 
   // 5: notices past due, sent again here; one too old ends. A notice last
   // turned away for its filing request, which has since parked or ended, is
-  // due now, past its backoff (FIX-2149).
+  // due now, past its backoff.
   const rows = ref.list();
   const released = options.resend === false ? new Set<string>() : await stoppedFilingRequests(ctx, ref, rows);
   for (const row of rows) {
@@ -161,7 +159,7 @@ export async function payBoardDebts(
       const times = noticeTimes(row, notice);
       if (times === undefined) continue;
       // Its age counts from its due time, or from the last time a busy session
-      // turned it away (FIX-2113), which is no failed delivery.
+      // turned it away, which is no failed delivery.
       if (tooOld(times.since)) {
         const detail = `it was still owed ${Math.round((now - times.since) / 1000)} s past its due time`;
         log("a notice past the maximum debt age was settled undeliverable", { taskId: row.id, ending: notice.ending });
@@ -207,7 +205,7 @@ export async function payBoardDebts(
       }
     }
     if (row.cascadeOwed != null) owe(Math.max(row.cascadeOwed.due, now + NOTICE_DUE_MS));
-    // A held question's deadline, when the host set one (FIX-2133).
+    // A held question's deadline, when the host set one.
     const held = nextHoldDue(row);
     if (held !== undefined) owe(Math.max(held, now + NOTICE_DUE_MS));
     // A claimed row's lease: if its worker died, the lease lapses, and the
@@ -217,7 +215,6 @@ export async function payBoardDebts(
   return { nextDue };
 }
 
-// FIX-2149.
 /**
  * The filing requests that notices on `rows` were last turned away for and
  * that no longer run: parked or ended. One read of those requests,
@@ -276,7 +273,6 @@ export async function settlePassWake(
   }
 }
 
-// FIX-2078.
 /**
  * The boards this flow hands rows out from, this session's own: every
  * declared task collection with a delivery. What the plain

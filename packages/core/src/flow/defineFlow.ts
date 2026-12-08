@@ -9,8 +9,9 @@
  * build time. Conflict detection across flows still lives in the cross-flow
  * schema registry path.
  */
-import { generator, type GeneratorConfig } from "../blocks/generator";
+import { AUTHORED_TOOLS, generator, type GeneratorConfig } from "../blocks/generator";
 import { mergeDeclaredResources } from "../blocks/internal/build-block";
+import { rejectToolObservers } from "./retired-tool-observers";
 import { isBlockDefinition } from "../blocks/internal/utils";
 import { isViewDefinition } from "./defineView";
 import type { AuthenticationConfig } from "../types/auth";
@@ -51,6 +52,17 @@ import { validateConcurrencyConfig } from "../types/concurrency";
 import { validateWebhookConfig, type WebhookConfig, type WebhookEventBinding } from "../types/webhooks";
 import { hasZodObjectCatchall, introspectStateKeys, isZodObject } from "../helpers/zod-introspect";
 import { walkBlockGraph } from "../helpers/block-graph";
+import { resolveHookFills } from "../hooks/resolve";
+import {
+  ENTRY_POINTS,
+  REQUEST_POINTS,
+  assertLifecycleHooks,
+  refuseRetiredEntryFields,
+  refuseRetiredRequestFields,
+  resolveLifecycleFills,
+  type EntryHooksConfig,
+  type RequestHooksConfig
+} from "../hooks/lifecycle";
 import { warnOnceDev } from "../helpers/deprecation";
 import { mergeFlowScopeStateSchemas } from "./scope-state-schemas";
 import {
@@ -484,12 +496,7 @@ function mergeToolsConfig(base: ToolsConfig | undefined, override: ToolsConfig |
             ...override.defaults
           };
 
-  return {
-    defaults,
-    onToolStarted: override?.onToolStarted ?? base?.onToolStarted,
-    onToolCompleted: override?.onToolCompleted ?? base?.onToolCompleted,
-    onToolErrored: override?.onToolErrored ?? base?.onToolErrored
-  };
+  return { defaults };
 }
 
 function mergeConfig<TConfig extends object | undefined>(base: TConfig, override: TConfig): TConfig {
@@ -517,12 +524,15 @@ function withFlowTools(
 
   const generatorConfig = block.config as unknown as GeneratorConfig;
   const mergedTools = mergeToolsConfig(flowTools, generatorConfig.flowTools);
-  // Hand back the authored static array, not the built `tools`: when `uses` is
-  // present the built slot is already a resolver, and a rebuild from it would
-  // lose `staticTools` — the edge resource collection and dispatch walk read.
+  // Hand back the authored slot, not the built `tools` or `staticTools`: when
+  // `uses` is present the built slot is a resolver (capabilities would apply
+  // twice), and `staticTools` is the walk list, which also holds capability
+  // tools and drops an authored function.
   const rebuilt = generator({
     ...generatorConfig,
-    tools: block.staticTools !== undefined ? [...block.staticTools] : generatorConfig.tools,
+    tools: Object.hasOwn(generatorConfig, AUTHORED_TOOLS)
+      ? (generatorConfig as unknown as Record<symbol, GeneratorConfig["tools"]>)[AUTHORED_TOOLS]
+      : generatorConfig.tools,
     flowTools: mergedTools
   });
 
@@ -627,8 +637,7 @@ function mergeActions(
  * Apply the flow's `tools` config to every webhook handler block, mirroring
  * `mergeActions` for caller actions. A webhook binding is an action in webhook
  * form, so a generator handler must see the flow-level `tools` (tool
- * timeout/concurrency/retry defaults, `onToolStarted`/`onToolCompleted`
- * observers) exactly as it would as a caller action. `withFlowTools` only
+ * timeout and retry defaults) exactly as it would as a caller action. `withFlowTools` only
  * rewrites a root generator block (a no-op otherwise), so non-generator
  * handlers pass through. Returns the input unchanged when the flow declares no
  * webhooks or no flow-level tools — those flows are wholly unaffected (same
@@ -687,23 +696,62 @@ function withFlowToolsSchedules(
  */
 /**
  * Every block one `ActionCore` statically declares: the root, plus the
- * lifecycle observers `runAction` executes alongside it.
+ * `actionErrored` fills `runAction` executes alongside it.
  *
- * The observers are collected for the same reason the root is. They run as real
+ * The fills are collected for the same reason the root is. They run as real
  * blocks in the request, so whatever they declare — resources, detached
  * worker bindings — is as load-bearing as the root's. A board mounted
- * under `onCompleted` is a board this flow has to be able to route to, and a
+ * under `actionErrored` is a board this flow has to be able to route to, and a
  * resource it needs is one the registry has to install.
  */
 function actionCoreBlocks(core: {
   block: BlockDefinition;
-  onCompleted?: BlockDefinition<any, any>;
-  onErrored?: BlockDefinition<any, any>;
+  hooks?: EntryHooksConfig;
 }): BlockDefinition[] {
-  const blocks: BlockDefinition[] = [core.block];
-  if (core.onCompleted !== undefined) blocks.push(core.onCompleted);
-  if (core.onErrored !== undefined) blocks.push(core.onErrored);
-  return blocks;
+  return [core.block, ...(core.hooks?.actionErrored ?? [])];
+}
+
+/** An entry that carries an `ActionCore`: its block, and its lifecycle fills. */
+type AnyActionCore = { block: BlockDefinition; hooks?: EntryHooksConfig };
+
+/**
+ * Every entry that carries an `ActionCore`, with the label an error names it
+ * by: caller actions, internal and task entries, webhook bindings and static
+ * schedules. The one enumeration the walk, the lifecycle checks and the
+ * lifecycle fills read.
+ */
+function* actionCores(
+  actions: AnyActions,
+  internal: Record<string, InternalEntry> | undefined,
+  tasks: Record<string, TaskEntry> | undefined,
+  webhooks: WebhookConfig | undefined,
+  schedules: SchedulesConfig | undefined
+): Generator<readonly [string, AnyActionCore]> {
+  for (const [name, entry] of Object.entries(actions)) yield [`action "${name}"`, entry as AnyActionCore];
+  for (const [name, entry] of Object.entries(internal ?? {})) yield [`internal entry "${name}"`, entry as AnyActionCore];
+  for (const [name, entry] of Object.entries(tasks ?? {})) yield [`task entry "${name}"`, entry as AnyActionCore];
+  for (const [source, sub] of Object.entries(webhooks ?? {})) {
+    for (const [event, binding] of Object.entries(sub.on ?? {})) yield [`webhook "${source}" event "${event}"`, binding as AnyActionCore];
+  }
+  for (const [id, schedule] of Object.entries(schedules?.static ?? {})) yield [`schedule "${id}"`, schedule as AnyActionCore];
+}
+
+/**
+ * Check every lifecycle `hooks` map the flow sets, and refuse each retired
+ * lifecycle field by name: `request.on*` and an entry's `onCompleted` /
+ * `onErrored` are hooks now, each a list of blocks.
+ */
+function validateLifecycleHooks(
+  kind: string,
+  request: unknown,
+  cores: Iterable<readonly [string, unknown]>
+): void {
+  refuseRetiredRequestFields(`Flow "${kind}": request`, request);
+  assertLifecycleHooks(`Flow "${kind}": request`, "request", (request as { hooks?: unknown } | undefined)?.hooks, REQUEST_POINTS);
+  for (const [label, entry] of cores) {
+    refuseRetiredEntryFields(`Flow "${kind}": ${label}`, entry);
+    assertLifecycleHooks(`Flow "${kind}": ${label}`, label, (entry as { hooks?: unknown } | undefined)?.hooks, ENTRY_POINTS);
+  }
 }
 
 /**
@@ -725,32 +773,11 @@ function actionBlocks(
   tasks: Record<string, TaskEntry> | undefined,
   webhooks: WebhookConfig | undefined,
   schedules: SchedulesConfig | undefined,
-  request?: { onStarted?: BlockDefinition<any, any>; onCompleted?: BlockDefinition<any, any>; onErrored?: BlockDefinition<any, any>; onFinished?: BlockDefinition<any, any> }
+  request?: { hooks?: RequestHooksConfig }
 ): BlockDefinition[] {
   const blocks: BlockDefinition[] = [];
-  for (const action of Object.values(actions)) blocks.push(...actionCoreBlocks(action));
-  if (internal !== undefined) {
-    for (const entry of Object.values(internal)) blocks.push(...actionCoreBlocks(entry));
-  }
-  if (tasks !== undefined) {
-    for (const entry of Object.values(tasks)) blocks.push(...actionCoreBlocks(entry));
-  }
-  if (webhooks !== undefined) {
-    for (const sub of Object.values(webhooks)) {
-      for (const binding of Object.values(sub.on ?? {})) blocks.push(...actionCoreBlocks(binding));
-    }
-  }
-  if (schedules?.static !== undefined) {
-    for (const schedule of Object.values(schedules.static)) blocks.push(...actionCoreBlocks(schedule));
-  }
-  for (const hook of [
-    request?.onStarted,
-    request?.onCompleted,
-    request?.onErrored,
-    request?.onFinished
-  ]) {
-    if (hook !== undefined) blocks.push(hook);
-  }
+  for (const [, core] of actionCores(actions, internal, tasks, webhooks, schedules)) blocks.push(...actionCoreBlocks(core));
+  blocks.push(...(request?.hooks?.requestStarted ?? []), ...(request?.hooks?.requestFinished ?? []));
   return blocks;
 }
 
@@ -1434,6 +1461,8 @@ function normalizeFlowConfig(
 
   const requireUser = authentication?.requireUser ?? true;
 
+  rejectToolObservers(definition.tools, `Flow "${definition.kind}"`, "tools");
+  rejectToolObservers(options?.tools, `Flow "${definition.kind}" instance options`, "tools");
   const tools = mergeToolsConfig(definition.tools, options?.tools);
   const kind = options?.kind ?? definition.kind;
   const actions = mergeActions(definition.actions, options?.actions, tools);
@@ -1495,7 +1524,29 @@ function normalizeFlowConfig(
   // merged one. Collecting from `definition.*` would read the blocks the flow was
   // authored with rather than the blocks it will execute — missing an override's
   // declarations, and keeping a replaced block's.
-  const requestMerged = mergeConfig(definition.request, options?.request);
+  // `hooks` merges per point: a copy that fills one point keeps the base's others.
+  const requestOverride = options?.request as { hooks?: RequestHooksConfig } | undefined;
+  const requestMerged = mergeConfig(
+    definition.request,
+    requestOverride?.hooks === undefined
+      ? options?.request
+      : ({
+          ...requestOverride,
+          hooks: { ...(definition.request as { hooks?: RequestHooksConfig } | undefined)?.hooks, ...requestOverride.hooks }
+        } as typeof definition.request)
+  );
+  validateLifecycleHooks(
+    kind,
+    requestMerged,
+    actionCores(actions, declaredInternal, declaredTaskEntries, definition.webhooks, definition.schedules)
+  );
+  // The request and action lifecycle fills, resolved here; the runtime reads
+  // only this. Off the entries as authored: a task entry rebuilt behind its
+  // claim gate spreads the entry, so it carries the same `hooks` object.
+  const lifecycleFills = resolveLifecycleFills(
+    requestMerged as { hooks?: RequestHooksConfig } | undefined,
+    actionCores(actions, declaredInternal, declaredTaskEntries, webhooks, schedules)
+  );
 
   // The address check runs over the reachable closure of every entry as
   // authored: every dispatcher the flow can reach — through composition, a
@@ -1538,6 +1589,10 @@ function normalizeFlowConfig(
   // into the schema each scope's reads fill defaults from. Refuses here, at
   // definition, when two of them disagree on a field.
   const scopeStateSchemas = mergeFlowScopeStateSchemas(kind, { session, user, org }, declaredReachable);
+  // Off the same walk: every hook the flow reaches, registered by identity,
+  // and each declaration's fills in order. Refuses here, at definition, a
+  // second hook with one name and a fill on a block that does not declare it.
+  const hookFills = resolveHookFills(kind, declaredReachable);
   const flowOwnResources = options?.resources ?? definition.resources;
   // Accessor keys declared in the flow's OWN `resources` map, captured before
   // block-tree/capability resources bubble up and merge in (FIX-688). The
@@ -1611,7 +1666,9 @@ function normalizeFlowConfig(
     costEstimator: options?.costEstimator ?? definition.costEstimator,
     isolateUserState,
     isolateOrgState,
-    scopeStateSchemas
+    scopeStateSchemas,
+    hookFills,
+    lifecycleFills
   };
 }
 
@@ -1702,6 +1759,8 @@ export function defineFlow<
     flowLevelResourceKeys: baseInstance.flowLevelResourceKeys,
     // Mirrored so a blueprint the registry admits in place of an instance
     // fills its blocks' defaults like a minted copy does.
-    scopeStateSchemas: baseInstance.scopeStateSchemas
+    scopeStateSchemas: baseInstance.scopeStateSchemas,
+    ...(baseInstance.hookFills !== undefined ? { hookFills: baseInstance.hookFills } : {}),
+    ...(baseInstance.lifecycleFills !== undefined ? { lifecycleFills: baseInstance.lifecycleFills } : {})
   });
 }

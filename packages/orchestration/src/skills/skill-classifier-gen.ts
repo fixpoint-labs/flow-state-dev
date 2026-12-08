@@ -17,7 +17,6 @@ import { resolveSkillsCollection } from "./partition";
 import { listOfferedSkills } from "./skill-catalog";
 import { matchedSkillSchema, skillActivatorStateSchema } from "./skill-activation-types";
 
-// FIX-311.
 /** Default confidence threshold matching the classifier gate. */
 export const DEFAULT_CONFIDENCE_THRESHOLD = 0.65;
 

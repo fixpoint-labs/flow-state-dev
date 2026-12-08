@@ -59,6 +59,8 @@ Written by `docs-writer` (sonnet), 856 words. Scenario: engineering.coder fixing
 
 - After the loop (review): the answer paragraph now separates questions from reviews. A typed session line answers a question; a review is answered in the Inbox, where accepting completes the task without resuming the agent (`manager.ts:577`, `session-door.ts:293`; fact 48).
 
+- After the release docs pass for 2026-12-07, page sha256 3a6806e1b889: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 be5017eee047, and the 10 Reference row(s) pass 6 moved.
@@ -67,6 +69,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 be5
 - Reference row 4: Row 4: "a repository left out is cloned by the host" Untrue: Only a remote the host's `remotes.allow` admits is cloned. A bare local path left out of `localRepositories` is refused. (/home/user/flow-state-dev/packages/workspace/src/local-host.ts:229 ; /home/user/flow-state-dev/packages/workspace/src/remotes.ts:187) The row is recorded corrected.
 - Page: "The agent can ask when its brief tells it where to leave a question" (implying a coding worker's agent can raise a question in the kit) Untrue: The kit's `coder` flow brief (`PHASE.buildPrompt`) never mentions the ask-marker path (the run's question-file path is not used anywhere outside manager.ts), so a coding worker's agent is never told where to leave a question. In the kit the questions that surface are the judge's "ask" (and held work that does not match its record). (/home/user/flow-state-dev/packages/harness-manager/src/kit/coder-flow.ts:116-135 ; /home/user/flow-state-dev/packages/harness-manager/src/manager.ts:2834 ; page line 104)
 - Reference row 8: Row 8: who can raise a question is "the agent, the judge" Untrue: With the harness kit's `coder` flow only the judge (and held work that does not match its record) raises a question. The agent's marker-file ask exists in `harnessManager`, but the coder flow's brief never points the agent at it. (/home/user/flow-state-dev/packages/harness-manager/src/kit/coder-flow.ts:116-135 ; /home/user/flow-state-dev/packages/harness-manager/src/ask-step.ts:5-12) The row is recorded corrected.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 3a6806e1b889): every line the pass added or changed was checked against packages/ by a read-only code reader, about 30 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

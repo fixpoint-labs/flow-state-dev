@@ -9,8 +9,8 @@
  * here draws an entry. The goal check (`goals/teammates-lab/`) and the
  * contract test (`test/contract/`) prove the real host; this proves the UI.
  *
- * Three teammates, each with one conversation, and three hidden coding
- * workers, one per harness (Claude Code, Codex, Cursor). Your first ask to
+ * Three teammates, each with one conversation, and one hidden coding
+ * worker, whose tasks run on the harness the server filled. Your first ask to
  * Lead makes it message researcher; researcher looks the fact up and
  * replies. The stand-in files no tasks: a conversation's tasks are read
  * through the coding board view, which a test serves from `stub-server.ts`
@@ -137,9 +137,7 @@ const ROSTER: ScriptedTeammate[] = [
   { id: "teammates.chief-of-staff", name: "Lead", icon: "pip", color: "amber", role: "Plans the launch with you, and asks the other workers when it needs a fact or a draft." },
   { id: "teammates.researcher", name: "Researcher", icon: "hex", color: "teal", role: "Finds facts for the team, and replies to whoever asked." },
   { id: "teammates.writer", name: "Writer", icon: "tally", color: "violet", role: "Drafts and tightens copy when you or another worker asks." },
-  { id: "teammates.claude-code", name: "Claude Code", role: "Runs coding tasks on Claude Code.", takesTasks: true, harness: "claude-code" },
-  { id: "teammates.codex", name: "Codex", role: "Runs coding tasks on Codex.", takesTasks: true, harness: "codex" },
-  { id: "teammates.cursor", name: "Cursor", role: "Runs coding tasks on Cursor.", takesTasks: true, harness: "cursor" },
+  { id: "teammates.coder", name: "Coder", role: "Runs coding tasks in the background, on the coder picked in Code with.", takesTasks: true },
 ];
 const LEAD = "teammates.chief-of-staff";
 const RESEARCHER = "teammates.researcher";
@@ -720,6 +718,8 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       };
     },
     resource: () => ({
+      // The worker inventory, the one resource the page lists: a conversation's door takes a turn's fields.
+      listAll: async () => [{ value: { kind: "agent", doorTakesTask: false, doorTakesFields: true } }],
       async send(action: string, input: any) {
         rosterWrites.push({ action, input });
         if (action === "hire") return hire(input);

@@ -67,7 +67,7 @@ The default strategy, `llm-filter`, runs in three steps.
 
 A fact's age does not by itself keep it out. The filter model decides, and it sees each fact's stored confidence. Each result's `score` is its rank rescaled so the top item is 1. It is not a probability.
 
-To use a different strategy, set `tool: { strategy }` on `system()` or `createMemoryCapability`. The strategy contract is in the memory reference.
+To use a different strategy, pass a strategy object as `tool: { strategy }` on `system()` or `createMemoryCapability`. The [strategy contract](../../reference/memory.md#custom-strategies) is in the memory reference.
 
 ## When it comes back empty or fails
 

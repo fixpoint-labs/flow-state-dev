@@ -1,4 +1,3 @@
-// FIX-2624.
 /**
  * The client's handles on usage: the view a host serves with
  * `harnessUsageFlow`, typed through a type import, and Re-check, a send to the

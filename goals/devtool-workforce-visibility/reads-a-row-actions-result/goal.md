@@ -9,10 +9,10 @@
 **Signal:** Chromium on the shipped DevTool bundle, rebuilt at the start of the run, at **1280×800**. The page talks to the server through a pass-through proxy the check runs. Each leg runs its action from the row's own Actions strip, with the task id locked in the form. Every failure line names its leg.
 
 - **handover.** A transient block refuses. Then the hook leg's dispatch takes the one live stream, and the handover row is graded again: it still reads `refused` with the fixture's words.
-- **hook.** A refusal with the flow's `onStarted`/`onCompleted`/`onFinished` hooks running as root blocks of the same request. The row reads `refused` with the fixture's words.
+- **hook.** A refusal with the flow's `requestStarted` and `requestFinished` fills running as root blocks of the same request. The row reads `refused` with the fixture's words.
 - **ref.** A sequencer whose step returns the answer. The row reads `ok` and shows that value.
 - **suspend.** A durable sequencer suspends for a person. While suspended the row reads pending (checked after 4.5s). The check resumes it over HTTP with the fixture's answer, and the same row then reads `ok` with it.
-- **hook-fails.** The action refuses, then its own `onCompleted` hook throws. The row reads `failed` with the hook's error and the action's refusal.
+- **hook-fails.** The action refuses, then a `requestFinished` fill throws. A fill after the action's block never fails the request (FIX-3133), so the row reads `refused` with the action's words.
 - **api.** Through the proxy, `GET /sessions/:id/requests?include_result_output=true` lists each leg's request with its recorded result and output. Without the flag it lists the status, `result.error` and `hasOutput` only.
 - The page loads once. Any further main-frame navigation fails the run.
 

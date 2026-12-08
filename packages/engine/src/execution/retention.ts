@@ -112,11 +112,11 @@ export async function applyRetentionPolicy(
   });
 
   // A request's record turns `completed` before its run has finished writing
-  // (the terminal event and `onFinished` follow), and a live-tail stream may
+  // (the terminal event and `requestFinished` follow), and a live-tail stream may
   // still be following it. Deleting it then would free the id while either is
   // active, so a request is evictable only once its run has stamped
   // `finalizedAtMs` and the grace window has passed since. Time alone cannot
-  // stand in for the stamp: `onFinished` is unbounded, and a process-local
+  // stand in for the stamp: `requestFinished` is unbounded, and a process-local
   // registry cannot see a run in another process. A run that dies before
   // stamping is stamped by the stale-request sweep if it was heartbeating
   // through its tail; otherwise its record is kept.

@@ -29,7 +29,7 @@ fsdev dev
 | `fsdev serve` | HTTP server for the flow API and MCP endpoints, with no DevTool. Needs a committed config. |
 | `fsdev gen` | Writes the module an app registers its code from, using a code generator one of its dependencies supplies. |
 | `fsdev ui add <components...>`, `fsdev ui list` | Installs components from the UI registry, or lists them. |
-| `fsdev worktrees <root>` | Lists, or removes, the git worktrees a workspace host made for coding runs. |
+| `fsdev worktrees <root>` | Lists or removes the git worktrees a workspace host made for coding runs, runs a declared process in one, and builds a preview branch that merges them. |
 | `fsdev benchmark <file>` | Runs a `defineBenchmark` file and prints a scorecard. |
 
 `shift-manager` is a separate command from `@flow-state-dev/shift-manager`. It is not an `fsdev` subcommand; see [The `shift-manager` command](#the-shift-manager-command).
@@ -281,12 +281,73 @@ A refusal of what the root holds is thrown as an error carrying `problems: strin
 
 ## `fsdev worktrees`
 
-`fsdev worktrees <root>`. Flags: `--repo <path...>`, `--remove <dir>`, `--delete-branch`, `--force`, `--json`.
+`fsdev worktrees <root>` works on the git worktrees a workspace host made under `<root>`. With no flag it lists them. It looks in the repositories that hosts using that root have listed, plus any you name with `--repo`.
 
-- **Listing** is the default. One line per worktree: `clean`, `dirty` or `gone` (its folder is missing), then the branch (`(detached)` for a detached HEAD), then the folder. `No worktrees.` when none. `--json` prints an array of `{ place, dir, cwd, repository, branch, head, dirty }`.
-- **`--remove <dir>`** removes that worktree. `--delete-branch` deletes its branch too. `--force`, with `--delete-branch`, deletes a branch holding the only copy of some commits. Success prints `Removed <cwd>` and one of `.`, ` and deleted branch <b>.` or `; branch <b> kept.`
-- **Refusals** exit 1 with `Refused (<reason>): <message>`, and remove nothing. How worktrees are found and what each reason means: [Harness runs](./harness-runs.md).
-- A missing `<root>` exits 2.
+| Flag | What it does |
+| --- | --- |
+| `--repo <path...>` | More repositories on this machine to look in. |
+| `--json` | Prints the listing, the `--remove-merged` result, the preview or its status as JSON. |
+| `--remove <dir>` | Removes the worktree at that directory. |
+| `--delete-branch` | With `--remove`, deletes its branch too. |
+| `--force` | With `--delete-branch`, deletes a branch holding the only copy of some commits. |
+| `--remove-merged` | Removes every worktree whose work has merged, and keeps its branch. |
+| `--dry-run` | With `--remove-merged`, says what would be removed and removes nothing. |
+| `--gh <path>` | The `gh` to ask GitHub with, for `--remove-merged` and `--preview`. Default: `gh` on `PATH`. |
+| `--serve <dir>` | Starts the process `--name` names in the worktree at that directory. |
+| `--stop <dir>` | Stops the process `--name` names there. |
+| `--name <name>` | With `--serve` or `--stop`, a name a host on the root declared in `processes`. |
+| `--preview` | Builds the preview branch, `preview/<user>`: one local branch that merges every worktree's branch. It is built in the repository's primary checkout, the folder the repository was first cloned or created in, not one of its worktrees. |
+| `--status` | With `--preview`, reports the last build against the branches as they are, and changes nothing. |
+| `--primary <dir>` | With `--preview`, the primary checkout. Default: the one of the repository the command runs in. |
+| `--user <name>` | With `--preview`, whose preview: the branch `preview/<user>`. Default: the OS account's name. |
+| `--base <ref>` | With `--preview`, the branch the preview is cut from. Default `main`. |
+| `--checks <commands>` | With `--preview`, each branch's checks, `;`-separated, run at its tip. |
+| `--boot <module>` | With `--preview`, a module whose `PREVIEW_BOOTS` export lists the apps to boot on the merged tree. |
+| `--opt-in <branch...>` | With `--preview`, merges these branches although they change a lockfile. Stop the app first. |
+
+**Listing.** One line per worktree: `clean`, `dirty` or `gone` (its folder is missing), then the branch (`(detached)` for a detached HEAD), then the folder. Each process a host runs in it follows, indented: its name, `port <n>` or `no port`, and `log <path>`. `No worktrees.` when none. `--json` prints `{ place, dir, cwd, repository, branch, head, dirty, processes }` per worktree.
+
+**`--serve` and `--stop`.** `--serve` prints `Running <name> in <cwd>, port <n>, log <path>.` and returns; the process keeps running. `--stop` prints `Stopped <name> in <dir>.` or `No <name> runs in <dir>.` What a process is: [Host processes](./harness-runs.md#host-processes).
+
+**`--remove`.** Success prints `Removed <cwd>` and one of `.`, ` and deleted branch <b>.` or `; branch <b> kept.` The command also deletes the state Claude Code and Cursor kept for that worktree's path, and prints a `left behind  <path>  <reason>` line for anything it could not take. Codex's state is not removed.
+
+**`--remove-merged`.** Removes each worktree whose branch has a commit of its own, whose merge is seen (a merge commit on the default branch, or a merged pull request with nothing past its head), and which has no open pull request. It skips the worktree the command runs in, fetches nothing and never deletes a branch.
+
+- One line per worktree: `removed`, `would remove`, `kept` or `failed`, then the branch, the reason and the folder.
+- A closing line names what it judged against: `Judged <repo> against <ref> at <commit> and GitHub <repo>.`, or ending `, with no GitHub repository named.` when the repository names none. Another counts the kept worktrees GitHub could not be read for.
+- A fast-forward merge leaves no merge commit, so without a merged pull request the worktree is kept.
+- The command cannot see which sessions are attached to a worktree. A session attached to a removed one fails its next turn.
+
+**`--preview`.** Switches the primary checkout to the preview branch, resets that branch to the base as fetched, and merges every branch that has a worktree and has not merged, so the app you run from the primary shows them together. The branch is local and is never pushed. Uncommitted edits in the primary are carried across, and a build stops instead of overwriting one. One build runs at a time: a second caller is told who holds it.
+
+| Output line | Meaning |
+| --- | --- |
+| `preview` | The branch, the commit it is on and the base's commit. |
+| `merged` | The branches in the preview, each with its tip. |
+| `left out <branch>: <why>` | A branch not merged: it holds commits made on the preview, it changes a lockfile (`--opt-in`), its `--checks` are red or could not run, it conflicts with a branch merged before it, an app from `--boot` does not boot with it in, the merge failed (`didn't merge: ...`), or git config `preview.branch` lists it and no such branch exists. |
+| `landed` | Branches already merged into the base. |
+| `listed` | A branch named in git config `preview.branch`, which a build merges as well. |
+| `kept` | An app does not boot on the base itself. The preview branch is left unchanged. |
+| `not shown <branch>: <why>` | The branch's worktree holds uncommitted work or is in the middle of a rebase. Only its commits are in the preview. |
+| `install owed for <branches>` | Run `pnpm install` in the primary checkout, then restart the app. The command never installs. |
+| `not boot-checked` | Apps the `--boot` module names in `PREVIEW_NOT_BOOTED`. |
+
+`--preview --status` prints the last build's time, base and merged branches, then a `stale` line for branches that moved since or are new, and a `changed` line when the preview was moved by hand.
+
+A preview build that cannot go on is refused. Every refusal but `merge-failed` leaves the primary checkout as it was:
+
+| Refusal | When |
+| --- | --- |
+| `preview-busy` | Another build holds the preview. The message names it. |
+| `checkout-busy` | The primary checkout is in the middle of a merge or rebase. |
+| `checkout-in-use` | A run is working in the primary checkout itself. |
+| `base-unreadable` | The base could not be fetched. |
+| `switch-stopped` | Switching the primary checkout to the preview branch stopped. |
+| `preview-own-commits` | The preview branch holds a commit no build made and no listed branch has. |
+| `reset-stopped` | The rebuild would overwrite an uncommitted edit in the primary checkout. |
+| `merge-failed` | A merge failed and the primary checkout could not be put back. Check it for a merge in progress (`git merge --abort`) before building again. |
+
+**Exit codes.** A refusal exits 1 with `Refused (<reason>): <message>` and changes nothing. A `--remove-merged` with any `failed` line also exits 1. A missing `<root>`, `--serve` or `--stop` without `--name`, `--remove-merged` with `--remove`, `--delete-branch` or `--force`, and `--dry-run` without `--remove-merged` exit 2. A removal's refusal reasons are under [What happens to the checkout after a run](./harness-runs.md#what-happens-to-the-checkout-after-a-run), and `undeclared-process` is under [Host processes](./harness-runs.md#host-processes).
 
 ## `fsdev benchmark`
 

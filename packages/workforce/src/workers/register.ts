@@ -121,7 +121,7 @@ function hire(installation: WorkerInstallation, options: HireWorkforceOptions): 
       `hireWorkforce: worker flow${unbound.length === 1 ? "" : "s"} ${unbound.map((flowName) => `"${flowName}"`).join(", ")} ` +
         `${unbound.length === 1 ? "doesn't" : "don't"} declare this installation's session, so ${unbound.length === 1 ? "its" : "their"} ` +
         `sessions would run no checked worker. Declare \`session: installation.session()\` on each, and load the worker ` +
-        `with \`installation.resolveWorker\` on every turn (the flow's \`request.onStarted\` runs on a resumed one too).`
+        `with \`installation.resolveWorker\` on every turn (the flow's \`request.hooks.requestStarted\` runs on a resumed one too).`
     );
   }
   // Every worker on an installation can be messaged, so every worker flow

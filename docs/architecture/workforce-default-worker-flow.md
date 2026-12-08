@@ -234,7 +234,7 @@ the layer, and it is free text nothing checks.
 
 **The history summary is the layer's third section (FIX-2500), in the context half.** Core's
 `historySummary` with the summarizer the Teammates lab proved, on the worker's own model: its fold
-runs as a `.tapIf` before `beforeAnswer`, and its `<earlier-conversation>` section and history
+runs as a `.tapIf` before the `answerStarted` point, and its `<earlier-conversation>` section and history
 mark reach the answer as a per-turn `uses` entry, its resource declared statically. One reader of
 `defaults.historySummary` decides both halves (`defaults: false` turns it off too). An app that
 brings its own summary — a top-level static `uses` capability declaring a resource on core's
@@ -244,6 +244,18 @@ resource is core's one definition at the default name, `historySummaryResource`,
 entry exports so a screen reads the same resource (`useResource(historySummaryResource, { sessionId })`)
 and draws the "earlier turns summarized" divider beside the session turns view's `historyStart`
 (FIX-2772 D1).
+
+**The answer points (FIX-3134).** `agent-run` declares core's `answerStarted` (after the summary's
+fold, waited for: a fill that throws fails the turn) and `answerCompleted` (after the answer,
+alongside, with the answer text). The agent option `hooks` fills them, then any capability in
+`uses` whose preset carries fills, in `uses` order. Each answer raises both, planned steps and
+answer-again included. `answerCompleted` keeps the after-answer failure split (FIX-2088 D1): its
+`rescue` handler keeps the answer in a task whose result goes to the conversation and rethrows
+anywhere else. The answering generators declare no point, so `splitHookCapabilities`
+(`core/internal`) gives them each fill-carrying capability with its hooks presets off and gives
+`agent-run` a copy with its generator presets off: memory listed once reads on the generator and
+captures on `agent-run`. A worker file naming a hook-carrying preset is refused at the mint.
+`afterAnswer` and `beforeAnswer` are refused by name.
 
 ### C1a — Settings are a default layer, not the only layer
 

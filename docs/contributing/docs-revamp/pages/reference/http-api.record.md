@@ -50,6 +50,8 @@ Written by `docs-writer` (sonnet), 6065 words. Scenario: none: reference page; o
 
 - After a code change (every request names its session): the action route's check order gains step 0, a send that names no session is `400 session-required` before the flow is looked up, and `attachments_need_session` leaves the attachment refusals, since no send reaches them without a session. Page sha256 edd28e3a184f: exit 0. 4803 words.
 
+- After the release docs pass for 2026-12-07, page sha256 1eb9646f763a: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 51dea3abe090, and the 19 Reference row(s) pass 6 moved.
@@ -67,6 +69,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 51d
 
 - Re-run after the review edit: with the default resolver and no authenticating flow, management routes return before any owner check. True.
 - Re-run after the code change, on the page at sha256 edd28e3a184f: "A send that names no session (no `sessionId` in the path or the body, or an empty one) is `400 { error: "session-required", message }`, before the flow is looked up or the caller resolved." True. (packages/engine/src/routes/action-routes.ts:82-94, the flow lookup after it at :97-104) `attachments_need_session` is gone from the refusal lists: no package source answers it. True.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 1eb9646f763a): every line the pass added or changed was checked against packages/ by a read-only code reader, about 24 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

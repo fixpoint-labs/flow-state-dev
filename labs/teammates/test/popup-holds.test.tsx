@@ -83,7 +83,7 @@ function playRun({ asks = false, review = true, lands = false, says = 'The typo 
   /** The run goes on past its question, or past nothing: it edits, then waits for review or completes, once the popup follows its session. */
   const carryOn = (): void => void setTimeout(() => (!server.streaming("run-1") ? carryOn() : review ? stopForReview() : complete()), 50);
   const server = stubServer({
-    board: { [BOARD]: [codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo in the README's first line", status: "in_progress", run: { sessionId: "run-1", requestId: "q1", attempt: 1 }, ...(asks ? { asks: [hold("question", QUESTION)] } : {}) })] },
+    board: { [BOARD]: [codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo in the README's first line", status: "in_progress", run: { sessionId: "run-1", requestId: "q1", attempt: 1 }, ...(asks ? { asks: [hold("question", QUESTION)] } : {}) })] },
     items: { "run-1": [said("s1", says)] },
     answer: (posted) => {
       // A question's answer: the board's updateTask on the conversation, naming the hold.
@@ -344,7 +344,7 @@ describe("accepting a coding task's review says where its work goes", () => {
   }, 20_000);
 
   it("names where an accepted task's work landed on its line in the thread", () => {
-    const landed = codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo", status: "completed", landed: { kind: "pull-request", url: "https://github.com/acme/relay/pull/7", number: 7, branch: BRANCH, base: "main" } });
+    const landed = codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo", status: "completed", landed: { kind: "pull-request", url: "https://github.com/acme/relay/pull/7", number: 7, branch: BRANCH, base: "main" } });
     const { container } = render(<TaskCard task={landed} coding nameOf={(id) => id} onOpen={() => {}} />);
     expect(container.querySelector("[data-task-landed]")?.textContent).toBe("PR #7");
   });

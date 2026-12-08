@@ -44,6 +44,8 @@ Written by `docs-writer` (sonnet), 626 words. Scenario: The Workforce roster sid
 
 Cutover, 2026-11-24, after the move to `apps/docs/docs/concepts/views.md`: the figure description's "for the ask" reads "for the request" twice (a word the published-docs vocabulary sweep retires, replaced at the move). `node scripts/check-docs-page.mjs` on the page: ok. The site build, broken links included: passes.
 
+- After the release docs pass for 2026-12-07, page sha256 5432757177ae: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 06daef5b77dc, and the 6 Reference row(s) pass 6 moved.
@@ -53,6 +55,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 06d
 - Post-loop edit: no new claim; `edited: true` is facts' own field for an edited standard worker.
 
 Cutover, 2026-11-24: the figure description's "for the ask" reads "for the request" twice (a word the published-docs vocabulary sweep retires, replaced at the move). No claim is added; the edit changes wording or a link target only. Checked by the cutover pass against this record's earlier entries, not by a fresh `code-reader` run.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 5432757177ae): every line the pass added or changed was checked against packages/ by a read-only code reader, about 1 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

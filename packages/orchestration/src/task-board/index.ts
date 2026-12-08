@@ -1,80 +1,22 @@
-// FIX-446; BP-011; FIX-2076; FIX-626; FIX-2131.
 /**
- * Task Board Pattern
+ * Task Board pattern: a concurrent drain over a task collection, with dependency gating and
+ * per-task worker routing by `task.assignee`. Mid-drain enqueues are picked up automatically.
  *
- * Concurrent drain over a `TaskCollection` with dependency gating and
- * per-task worker routing. The unified Plan/Task primitive's canonical
- * validation case: dispatch is CAS-safe, workers are routed by
- * `task.assignee`, and mid-drain enqueues are picked up automatically.
+ * Outer: `.tap(seedCollection?) → .forEach(workerId, makeWorker)`. Each worker loops
+ * `claimTask → stepIf(claimed, workerBody) → checkBoard → loopBack`, and `workerBody` is
+ * `workerStep → recordSuccess`, `.rescue(recordError)`. The worker block runs as a step, never
+ * from inside another block. Both recorders read the claim from the worker's own state and
+ * present it to the substrate, so a throw fails exactly the task this worker still owns.
  *
- * ## Pipeline shape
+ * `mode: "plan"` (default) runs and waits on every row; `"delegation"` hands every row to
+ * another session through a dispatcher and waits on none (`./board-mode`).
  *
- * Outer sequencer:
- *   `.tap(seedCollection?) → .forEach(workerId, makeWorker)`
+ * `onIdle`: `"complete-or-blocked"` (default) exits when drained, or when nothing is in flight
+ * and nothing pending is claimable (`terminationReason` tells the two apart); `"complete"` waits
+ * until nothing is pending or in progress; `"wait"` defers to `shouldExit`. A row waiting on a
+ * person is in flight but not an active worker, so such a board exits `blocked` and leaves it.
  *
- * Each worker (own sequencer state):
- *   `.step(claimTask)
- *      .stepIf(claimed, claim → task, workerBody)
- *      .step(checkBoard)
- *      .loopBack(claimTask, when=shouldContinue)`
- *
- * `workerBody`:
- *   `.step(workerStep) .tap(recordSuccess) .rescue(recordError)`
- *
- * `workerStep` is the user's worker block directly (uniform case) OR
- * a `router` that selects by `task.assignee` (registry case). The
- * worker block runs as a first-class step in the sequencer — it is
- * NOT invoked from inside another block's `execute`.
- *
- * `recordSuccess` reads `currentClaim` from the worker's own
- * sequencer state and calls `collection.complete`. `recordError` runs
- * via `.rescue()` and calls `collection.fail` against the same
- * per-state `currentClaim` — so a thrown error fails exactly one
- * task, never a sibling's concurrently-claimed work. The claim is
- * presented to the substrate as well as read from, so the guarantee
- * holds against a task the worker no longer owns, not just against
- * one it never named.
- *
- * ## Mode
- *
- * `mode: "plan"` (default): every row runs in the drain, and the drain waits on
- * every one. `mode: "delegation"`: every row is handed to another session
- * through a dispatcher assignee, and the drain waits on none. The board refuses
- * assignees that contradict its mode at construction (`./board-mode`).
- *
- * ## Termination
- *
- * - `onIdle: 'complete-or-blocked'` (default): exit when the
- *   collection drains, OR when no active worker is in-flight and no
- *   `pending` task is claimable (every remaining pending has a
- *   non-`completed` dep). Handles the DAG case where an upstream task
- *   errors and downstream pendings can never run. The final
- *   `task-board-meta` item carries `terminationReason:
- *   "all-completed" | "blocked-by-failures"` so callers can tell the
- *   two outcomes apart without inspecting `counts`.
- *
- * - `onIdle: 'complete'`: exit only when no `pending` or `in_progress`
- *   tasks remain. Use when a pending task with a
- *   non-completed dep is a transient state an external pump will
- *   eventually resolve.
- *
- * - `onIdle: 'wait'`: never exit on drained-ness. Defer to
- *   `shouldExit`; the loop runs until that returns `true` or
- *   `maxIterations` trips.
- *
- * A running row waiting on a person (an open hold: a question it asked, or
- * its run's stop for a review or an approval) is in flight but is no active
- * worker, so a `complete-or-blocked` board whose only open rows
- * wait on a person exits `blocked` and leaves them as they are. The answer
- * owes the task its next turn; a board built with the removed review option is
- * refused by name.
- *
- * ## CAS-safe dispatch
- *
- * The substrate's `collection.claim` runs eligibility scan + CAS flip
- * inside one mutator pass; under contention exactly one worker wins
- * and the other immediately re-scans for the next eligible task. No
- * pattern-level coordination beyond that.
+ * Dispatch is CAS-safe: `collection.claim` scans and flips in one mutator pass.
  */
 import { handler, sequencer, defineCapability, utility } from "@flow-state-dev/core";
 import { z } from "zod";
@@ -184,7 +126,7 @@ export type {
   RecordErrorOptions,
   RecorderFailureWiring,
 } from "./blocks/record-result";
-// FIX-963 — a board that saved a result and could not announce it.
+// A board that saved a result and could not announce it.
 export {
   TaskBoardRecorderFailureError,
   TaskBoardReportFailureError,
@@ -220,9 +162,8 @@ export {
   type TaskBoardSessionTarget,
 } from "./capability";
 export { currentWorkerClaim, type WorkerClaimReader } from "./flow-policy-wiring";
-// The wait on a task (FIX-1816; one wait since FIX-2082): under `getTask({ wait })`
-// and a plan board's drain on a row it handed to another session, and whether
-// this request's host can hold one. Node-only, like the claim seam it reads.
+// The wait on a task, under `getTask({ wait })` and a plan board's drain on a row it handed
+// over, and whether this host can hold one. Node-only.
 export {
   waitOnTask,
   canHoldWait,
@@ -249,8 +190,7 @@ export {
 export type { TaskDispatchInput } from "./task-entry";
 export { askMidway, cancelFromTurn, noteTaskAnswer, taskRequestAdmission, waitExternally, SPEND_TICK_MS, type TurnCancel } from "./task-request";
 export type { MidwayAsk, TaskEndRules, TaskRequestAdmissionOptions } from "./task-request";
-// A durable board's eight task tools as flow actions (FIX-1629). Defined with
-// the tools; its one home is this entry, where a board's author reaches for it.
+// A durable board's task tools as flow actions, exported where a board's author looks for them.
 export {
   taskToolActions,
   type TaskToolActionsBoard,
@@ -261,42 +201,22 @@ export {
 // ---------------------------------------------------------------------------
 
 /**
- * Request-scoped collection spec — the **default** backing.
- *
- * Tasks live on `ctx.request` so the collection survives every block boundary,
- * including multiple invocations of `board.drain` from a parent sequencer's
- * outer loop and adds from a sibling or outer step *before* the board drains.
- * Both `backing` and `collectionId` are optional: an omitted `collection` (or an
- * object with neither field) is request-backed with `collectionId` defaulting to
- * the board `name`.
- *
- * The capability built for this backing does NOT declare `targetStateSchemas`
- * and reaches the collection from any block in the request, not just blocks
- * under `board.drain`'s subtree.
+ * Request-scoped collection spec, the default backing: tasks on `ctx.request`, so they survive
+ * re-entry of `board.drain` and adds from sibling or outer steps before the drain. Its capability
+ * reaches the collection from any block in the request. `collectionId` defaults to the board name.
  */
 export interface TaskBoardRequestCollectionSpec {
   backing?: "request";
   /** Stable collection id. Defaults to the board `name`. */
   collectionId?: string;
-  /**
-   * Top-level field on `ctx.request.state` holding the `Record<id, Task>`.
-   * Defaults to `collectionId` so multiple boards in one request stay
-   * namespaced without manual setup.
-   */
+  /** Top-level `ctx.request.state` field holding the `Record<id, Task>`; defaults to `collectionId`. */
   stateKey?: string;
 }
 
 /**
- * Sequencer-state-backed collection spec — explicit opt-in. Wires
- * `getOrCreateTaskCollection({ backing: "state", state:
- * <board-state-ref> })` at runtime. The outer sequencer's `stateSchema` must
- * include a `Record<string, Task>` slot at `[stateKey]` (default `"tasks"`) —
- * `taskBoardStateSchema` is the canonical shape.
- *
- * Single-invocation only: sequencer state is per-invocation and won't survive
- * across `board.drain` calls. For re-entry across an outer loop, use the default
- * request backing; for a board whose tasks outlive the request, use a
- * `DefinedTaskCollection` (`defineTaskCollection`).
+ * Sequencer-state-backed spec (opt-in): the outer sequencer's `stateSchema` must include a
+ * `Record<string, Task>` at `[stateKey]` (default `"tasks"`; see `taskBoardStateSchema`).
+ * Single-invocation: it does not survive across `board.drain` calls.
  */
 export interface TaskBoardSequencerCollectionSpec {
   backing: "sequencer";
@@ -310,61 +230,33 @@ export type TaskBoardCollectionFactory<TInput, TOutput> = (
 ) => MaybePromise<TaskCollectionRef<TInput, TOutput>>;
 
 export interface TaskBoardConfig<TInput = unknown, TOutput = unknown> {
-  /**
-   * Name for this task board. Used as the outer sequencer name and as a
-   * prefix for every internal block name (must be globally unique inside
-   * a flow if you have multiple boards).
-   */
+  /** Board name: the outer sequencer's name and every internal block's prefix (unique in a flow). */
   name: string;
 
   /**
-   * Explicit, stable identifier for this board. **Required when any assignee
-   * holds a task dispatcher (`dispatcher({ action, session })`)**, optional otherwise.
-   *
-   * A dispatched row's child session is keyed on this value together with the
-   * assignee and the row, so it lands in a persisted key. It cannot be derived
-   * from `name` (unique per flow, not per session) or from `collectionId`
-   * (the literal `"factory-supplied"` for every factory board), which is why
-   * it is declared rather than inferred.
-   *
-   * Renaming it is a **breaking re-key**: live child sessions keyed on the
-   * old value are orphaned.
+   * Stable board identifier, required when any assignee holds a task dispatcher. A dispatched
+   * row's child session is keyed on it, so renaming it orphans live child sessions. It can't be
+   * derived from `name` (unique per flow, not session) or `collectionId` (constant for factories).
    */
   boardId?: string;
 
-  // FIX-2076; FIX-2082.
   /**
-   * Whether the drain waits on its rows. The author's choice,
-   * checked against the assignees when the board is built:
+   * Whether the drain waits on its rows, checked against the assignees at construction:
    *
-   * - `"plan"` (**default**): the drain waits on every row. A row runs inline,
-   *   in the drain, or, through a `dispatcher({ action, session })` assignee or
-   *   `newSession`, in another session that the drain waits on until the row
-   *   ends. A dispatcher that says `wait: false` is refused.
-   * - `"delegation"`: every row is handed to another session through a
-   *   `dispatcher({ action, session })` assignee, and the drain waits on none
-   *   of them; the session that works a row settles it. An assignee that runs
-   *   inline is refused, and so is a board with no dispatcher.
-   *
-   * `goalSeekLoop` refuses a delegation board: its judge would rule while the
-   * rows still run.
+   * - `"plan"` (default): waits on every row, inline or dispatched (`dispatcher` or `newSession`).
+   *   A dispatcher with `wait: false` is refused.
+   * - `"delegation"`: every row goes to another session through a dispatcher, which settles it;
+   *   the drain waits on none. Inline assignees are refused. `goalSeekLoop` refuses this mode.
    */
   mode?: TaskBoardMode;
 
   /**
-   * Where the collection lives — a once-chosen internal detail. Optional; an
-   * omitted collection is request-backed with `collectionId` = `name`. One of:
+   * Where the collection lives:
    *
-   * - `TaskBoardRequestCollectionSpec` (**default**) — tasks on `ctx.request`.
-   *   Survives re-entry across `board.drain` invocations and adds from sibling
-   *   or outer steps before the drain. Omit `collection` entirely to get this.
-   * - `DefinedTaskCollection` (`defineTaskCollection`) — durable, resource-backed
-   *   tasks that outlive the request. The board registers and resolves it for
-   *   you; consumers touch only `board.capability`.
-   * - `TaskBoardSequencerCollectionSpec` — explicit opt-in; tasks on the board's
-   *   own sequencer state. Single-invocation; per-call state.
-   * - `TaskBoardCollectionFactory<TInput, TOutput>` — caller-supplied
-   *   `(ctx) => collection` for externally-managed / custom stores.
+   * - `TaskBoardRequestCollectionSpec` (default, or omitted): on `ctx.request`.
+   * - `DefinedTaskCollection`: durable, resource-backed; the board registers and resolves it.
+   * - `TaskBoardSequencerCollectionSpec`: on the board's sequencer state; single-invocation.
+   * - `TaskBoardCollectionFactory`: caller-supplied `(ctx) => collection`.
    */
   collection?:
     | TaskBoardRequestCollectionSpec
@@ -373,126 +265,57 @@ export interface TaskBoardConfig<TInput = unknown, TOutput = unknown> {
     | TaskBoardCollectionFactory<TInput, TOutput>;
 
   /**
-   * Worker(s) to dispatch tasks to. A single uniform worker runs
-   * every claimed task; a registry routes by `task.assignee`. Workers
-   * are standard `BlockDefinition`s consuming the substrate's
-   * `TaskWorkerInput` shape.
-   *
-   * On a `mode: "delegation"` board, a registry value is a
-   * `dispatcher({ action, session })` block — an **assignee that dispatches**:
-   * the stamped address is `type: "task"`, the row is dispatched to the `task`
-   * entry the dispatcher names, and the flow that declares that entry owns the
-   * worker. The board runs the dispatch through its own claim gate, so the
-   * child settles the same row this drain claimed.
+   * Worker(s): one uniform worker, or a registry routed by `task.assignee`. On a delegation board a
+   * registry value is a `dispatcher({ action, session })`: the row is dispatched through the
+   * board's claim gate to the `task` entry it names, so the child settles the row this drain claimed.
    */
   workers: TaskWorker<TInput, TOutput> | TaskAssigneeRegistry;
 
-  // FIX-940.
   /**
-   * Optional default worker — the board's **floor**.
-   * Registry path only: wired as the worker router's `fallback`, it runs
-   * any task whose `assignee` is unknown or absent. Omit it and a
-   * registry miss still fails the task per `onError` exactly as before;
-   * declared workers are never routed through it (reached only on a
-   * genuine miss). Blackboard and the patterns leave it unset.
+   * Registry path only: the router's `fallback`, run for an unknown or absent assignee. Without it
+   * a miss fails the task per `onError`.
    */
   defaultWorker?: AnyTaskAssignee;
 
-  // FIX-2082.
   /**
-   * A plan board's way to run a row in a session of its own: a
-   * `dispatcher({ action, session })`. A row filed `session: "new"` is handed
-   * to it under its own assignee, and the drain waits on it until it ends, as
-   * it waits on every row; every other row runs in `workers`. A row filed with
-   * no session runs inline. A delegation board refuses it: it hands every row
-   * over already.
+   * A plan board's way to run a row in its own session: a row filed `session: "new"` is handed to
+   * this dispatcher and waited on. Refused on a delegation board.
    */
   newSession?: TaskDispatcherBlock;
 
-  /**
-   * Maximum parallel workers. Default: 4. The pattern spawns exactly
-   * this many worker sequencers via `.forEach({ maxConcurrency })`.
-   */
+  /** Maximum parallel workers (`.forEach({ maxConcurrency })`). Default 4. */
   concurrency?: number;
 
-  // FIX-931.
   /**
-   * Maximum tasks that may be *added* while others are still `pending`.
-   * Default 100. Checked at creation against the resulting
-   * `pending` count, so it refreshes as tasks drain — this bounds a single
-   * up-front fan-out burst, not concurrent `pending` (a retry, unblock,
-   * resume, or reclaim re-pends without passing the cap). `null` is
-   * explicitly unbounded; omitting it reapplies the default.
+   * Maximum tasks added while others are `pending` (default 100; `null` unbounded), checked at
+   * creation, so it bounds one fan-out burst. Only when the board builds its own collection;
+   * passing it with a supplied `collection` is a construction error.
    *
-   * Applies ONLY when the board constructs its own collection — the
-   * declarative request/sequencer forms. Passing it alongside a supplied
-   * `collection` (a `DefinedTaskCollection` or a factory) is a construction
-   * error: that collection carries whatever caps it was built with, and a
-   * board cannot retrofit limits onto a collection it did not construct.
-   *
-   * IMPORTANT — the bound holds for writers that go through this board's
-   * `collectionFactory` or `capability`. It is closed over by the resolved
-   * `TaskCollectionRef`, and `getOrCreateTaskCollection` never caches, so a
-   * writer that resolves the SAME ledger into its own ref enforces nothing and
-   * can insert past the bound. Such a writer must be handed `board.caps`.
+   * The bound lives in the resolved ref's closure and refs are never cached, so a writer resolving
+   * the same ledger into its own ref must be handed `board.caps`.
    */
   maxEnqueuedTasks?: number | null;
 
-  // FIX-931.
   /**
-   * Maximum tasks the board may ever hold, terminal ones included.
-   * Default 500. Never refunded by draining, so it is the backstop against a
-   * drain-then-re-enqueue runaway. `null` is explicitly unbounded; same
-   * supplied-collection rule as `maxEnqueuedTasks`.
-   *
-   * For how far the count persists (it is derived from the ledger, so it lasts
-   * exactly as long as the ledger — which differs by backing, and does NOT
-   * simply reset on resume), see the lifetime section in
+   * Maximum tasks the board may ever hold, terminal ones included (default 500; `null`
+   * unbounded): the backstop against drain-then-re-enqueue runaways. Lifetime: see
    * `tasks/collection/task-caps.ts`.
    */
   maxTotalTasks?: number | null;
 
-  // FIX-948.
   /**
-   * Cumulative failure retries this board may authorize, across every task.
-   * Default 50. `null` is explicitly unbounded; same
-   * supplied-collection rule as `maxEnqueuedTasks`.
-   *
-   * The creation caps above count only *new* tasks, and a retry re-runs one that
-   * already exists — so a failing task keeps spending while both of them sit
-   * still. This is the one number that bounds that. At the bound a failing task
-   * settles terminal `errored` rather than re-pending, and the board's
-   * completion item reports `terminationReason: "retry-budget-exhausted"`.
-   *
-   * `0` is legal and means "run every task once, never retry". Only failure
-   * retries count — `unblock` and `reclaim` also re-pend a
-   * task and do not consume the budget. See `tasks/collection/task-caps.ts` for
-   * the full semantics, including why the budget is spent at authorization.
+   * Cumulative failure retries across every task (default 50; `null` unbounded; `0` never
+   * retries). At the bound a failing task settles `errored` and the board reports
+   * `retry-budget-exhausted`. `unblock` and `reclaim` don't count. See `tasks/collection/task-caps.ts`.
    */
   maxTotalRetries?: number | null;
 
-  /**
-   * Claim order for ready-task selection. Either a `ClaimOrder`
-   * instance or a string naming one of the standard claim orders
-   * (`"fifo"`, `"priority"`). Default: `"fifo"`. Neither claims a task
-   * with unmet `deps`: the substrate's admission rule gates on them.
-   */
+  /** Claim order: a `ClaimOrder`, or `"fifo"` (default) / `"priority"`. Unmet `deps` never claim. */
   claimOrder?: TaskBoardClaimOrderInput;
 
-  // FIX-626.
   /**
-   * Termination behavior when the worker pool is idle.
-   *
-   * - `"complete-or-blocked"` (default): exit when the
-   *   collection drains, OR when no in-flight worker is active and no
-   *   `pending` task is claimable. The final `task-board-meta` item's
-   *   `terminationReason` field distinguishes `"all-completed"` from
-   *   `"blocked-by-failures"`.
-   * - `"complete"`: exit only when no `pending` or `in_progress`
-   *   tasks remain. The former default; preserved
-   *   for boards that wait on an external pump to mark deps complete.
-   * - `"wait"`: never auto-exit; defer to `shouldExit`. Long-running
-   *   session-scoped boards.
+   * Termination when the worker pool is idle: `"complete-or-blocked"` (default), `"complete"`, or
+   * `"wait"` (defer to `shouldExit`). See the module doc.
    */
   onIdle?: "wait" | "complete" | "complete-or-blocked";
 
@@ -500,66 +323,36 @@ export interface TaskBoardConfig<TInput = unknown, TOutput = unknown> {
   initialTasks?: readonly TaskInit<TInput>[];
 
   /**
-   * Worker-failure policy. Default: `"skip"`.
-   *
-   * - `"skip"`: capture error on the failing task via `fail`,
-   *   siblings continue.
-   * - `"fail"`: the worker sequencer rethrows after writing `fail`,
-   *   the parent forEach rejects, the board fails.
-   *
-   * Fails the offending task only — siblings concurrently in-progress
-   * are unaffected because each worker tracks its own `currentClaim`
-   * in worker state.
+   * Worker-failure policy. `"skip"` (default): fail the task, siblings continue. `"fail"`: rethrow
+   * after `fail`, failing the board. Either way only the worker's own claimed task is failed.
    */
   onError?: "skip" | "fail";
 
-  /**
-   * Per-worker `loopBack` safety cap. Each worker exits after this
-   * many iterations even if the board is non-empty. Circuit-breaker
-   * for pathological enqueue cycles. Default: 10_000.
-   */
+  /** Per-worker `loopBack` cap: a circuit-breaker for enqueue cycles. Default 10_000. */
   maxIterations?: number;
 
-  /**
-   * Predicate for `onIdle: 'wait'` — return `true` to terminate the
-   * loop. Evaluated once per iteration in `checkBoard`. Ignored in
-   * `onIdle: 'complete'` and `onIdle: 'complete-or-blocked'` modes.
-   */
+  /** For `onIdle: 'wait'`: return `true` to terminate; checked once per iteration in `checkBoard`. */
   shouldExit?: (collection: TaskCollectionRef) => boolean;
 
-  /**
-   * Sleep duration when a worker's claim returns null. Bounds the
-   * busy-wait cost while waiting for new pending tasks. Default: 50ms.
-   */
+  /** Sleep when a claim returns null. Default 50ms. */
   idlePollMs?: number;
 
-  // FIX-610 Layer B.
   /**
-   * Per-board tool-result memoization. Enabled
-   * automatically when any worker tool declares `cacheable`; pass
-   * `false` to disable. The cache is bound to a single board run — it's
-   * torn down whether the board completes or errors, so cross-run leakage
-   * stays impossible by construction. Defaults: 5-minute TTL, 5,000
-   * entries, scope `"run"`; a tool tunes its own with `cacheable`.
+   * Per-run tool-result memoization, on when any worker tool declares `cacheable`; `false`
+   * disables. Torn down when the run ends or errors.
    */
   toolCache?: boolean;
 
   /**
-   * Per-board flow policy. Decides which prior-task observations a
-   * soon-to-dispatch worker sees on `TaskWorkerInput.priorWork`.
-   * Default: `flowPolicy.declaredDepsOnly()`. Pattern factories like
-   * `planAndExecute` pin richer defaults (`recentTrajectory({ n: 8 })`).
+   * Which prior-task observations a worker sees on `TaskWorkerInput.priorWork`. Default
+   * `flowPolicy.declaredDepsOnly()`.
    */
   flowPolicy?: import("../tasks").TaskFlowPolicy;
 }
 
-// FIX-910.
 /**
- * The board's once-chosen storage backing, surfaced on the handle so a
- * consumer can classify it without re-deriving from the `collection` config.
- * Mirrors the four discriminants the capability distinguishes:
- * `request`/`resource` are re-enterable (survive `board.drain` re-entry);
- * `sequencer` is single-invocation; `factory` is caller-opaque.
+ * The board's storage backing: `request` / `resource` re-enter `board.drain`; `sequencer` is
+ * single-invocation; `factory` is opaque.
  */
 export type TaskBoardBacking = "request" | "resource" | "sequencer" | "factory";
 
@@ -570,92 +363,36 @@ export interface TaskBoardHandle<
   TReach extends boolean = false,
 > {
   /**
-   * The composed drain sequencer — the block that runs the board's
-   * tasks. Plug into a parent flow or sequencer.
-   *
-   * Only when `collection` opts into `{ backing: "sequencer" }`: the parent
-   * sequencer's `stateSchema` MUST include a `Record<string, Task>` slot at
-   * `[stateKey]` (default `"tasks"`) — `taskBoardStateSchema` declares the
-   * canonical shape. The default (request) and durable (resource) backings put
-   * tasks off the parent sequencer, so no such slot is required.
+   * The drain sequencer. On `{ backing: "sequencer" }`, the parent's `stateSchema` must include
+   * the tasks slot (`taskBoardStateSchema`).
    */
   drain: SequencerDefinition<any, any>;
   /** Stable identifier for the collection — matches `data.collectionId` on emitted `task-change` items. */
   collectionId: string;
   /**
-   * Capability exposing the board's tasks at `ctx.cap.<name>` (the board name
-   * verbatim; hyphenated names via bracket access, e.g. `ctx.cap["my-board"]`).
-   * Add to any block's `uses` array and call the sugar directly —
-   * `ctx.cap.<name>.createTask({...})`, `.listTasks(...)`, `.tasks()` for the full
-   * ref.
-   *
-   * A board on a durable, session-scoped collection also names another
-   * session's board, `ctx.cap.<name>.at({ session })`, and reads every
-   * session's at once, `ctx.cap.<name>.acrossSessions()` (`TaskBoardReach`).
-   * No other board has them, by type.
-   *
-   * Backing-aware: the request default (and resource backing) let sibling and
-   * outer blocks read/mutate the board; the sequencer opt-in additionally
-   * auto-declares the board's `tasks` slot via `targetStateSchemas` and throws
-   * if used from outside the board's subtree (state must be in scope). Factory-
-   * backed boards defer entirely to the user's factory.
-   *
-   * Carries the board's `TInput`/`TOutput` AND its name literal, so a consumer
-   * doing `ctx.cap.<name>.createTask({ input })` type-checks the payload against the
-   * board's task input rather than `unknown`, and only the actual `<name>` key is
-   * exposed on `ctx.cap` (a wrong key is a compile error, not a runtime
-   * `undefined`).
+   * The board's tasks at `ctx.cap.<name>` (`ctx.cap.<name>.createTask(...)`, `.tasks()` for the
+   * ref), typed by the board's `TInput` / `TOutput` and name literal. A durable session-scoped board
+   * also has `.at({ session })` and `.acrossSessions()`. On the sequencer backing it throws outside
+   * the board's subtree.
    */
   capability: DefinedCapability<TName, TaskBoardAccessor<TInput, TOutput, TReach>>;
-  // FIX-910.
-  /**
-   * The board's once-chosen storage backing. Lets a consumer such as
-   * `goalSeekLoop` reject an unsupported backing at construction (it requires a
-   * re-enterable `request`/`resource` board) instead of waiting for a runtime
-   * capability throw. Additive and always populated.
-   */
+  /** The board's backing, so a consumer like `goalSeekLoop` can reject one at construction. */
   backing: TaskBoardBacking;
-  // FIX-2076.
-  /**
-   * The board's declared mode: `"plan"`, whose drain runs and waits
-   * on every row, or `"delegation"`, whose drain hands every row off and waits
-   * on none. A consumer that needs every row ended when the drain returns,
-   * such as `goalSeekLoop`, refuses a delegation board on this.
-   */
+  /** The board's mode; a consumer needing every row ended when the drain returns refuses `"delegation"`. */
   mode: TaskBoardMode;
-  /**
-   * The board's declared `boardId`, or `undefined` when it declared none.
-   * Always present on a board with a dispatcher assignee — that is what
-   * `assertDispatchBoardSupported` enforces.
-   */
+  /** The declared `boardId`; always present when a dispatcher assignee exists. */
   boardId?: string;
-  /**
-   * The assignees holding a task dispatcher, in declaration order.
-   * Empty on every board that declares no dispatcher assignee.
-   */
+  /** The assignees holding a task dispatcher, in declaration order. */
   dispatchers: readonly DispatchingAssignee[];
-  // FIX-910.
   /**
-   * Whether the board's own `initialTasks` seed carries any task without a
-   * stable `id`. An idless initial task is re-added on every drain
-   * re-entry (`createSeedCollection` only dedups stable ids), so a multi-drain
-   * consumer must reject such a board up front. `false` when there are no
-   * initial tasks or all carry ids.
+   * Whether `initialTasks` has a task without a stable `id`; such a task is re-added on every
+   * drain re-entry, so a multi-drain consumer rejects the board.
    */
   hasIdlessInitialTasks: boolean;
-  // FIX-931.
   /**
-   * The board's resolved creation caps — defaults applied, validated.
-   * Empty (`{}`) when the caller supplied the collection, since the board then
-   * applies none.
-   *
-   * Surfaced because the caps live in a ref's closure and
-   * `getOrCreateTaskCollection` never caches, so a SECOND ref over the same
-   * ledger enforces nothing. Any writer that resolves this board's collection
-   * itself — rather than through `collectionFactory` or `capability` — must pass
-   * these, or it silently writes past the bounds the board advertises. That is
-   * what `patterns`' planner-seed and event-record paths do; see the note on
-   * `TaskBoardConfig.maxEnqueuedTasks`.
+   * The resolved creation caps (empty when the caller supplied the collection). A writer resolving
+   * this board's collection outside `collectionFactory` / `capability` must pass these, or it
+   * writes past the bounds (see `maxEnqueuedTasks`).
    */
   caps: TaskCapOptions;
 }
@@ -664,24 +401,16 @@ export interface TaskBoardHandle<
 // Factory
 // ---------------------------------------------------------------------------
 
-/**
- * Build a Task Board pattern instance. See module doc for the
- * pipeline semantics and termination rules.
- */
+/** Build a task board. See the module doc. */
 export function taskBoard<
   TInput = unknown,
   TOutput = unknown,
   const TName extends string = string,
   TCollection extends TaskBoardConfig<TInput, TOutput>["collection"] = TaskBoardConfig<TInput, TOutput>["collection"],
 >(
-  // `& { name: TName }` captures the board name as a literal so the returned
-  // handle's `capability` is keyed by that literal on `ctx.cap` (see
-  // `TaskBoardHandle.capability`). Inference-only callers get the precise key;
-  // explicit-generic callers (`taskBoard<In, Out>(…)`) fall back to `string`.
-  // `collection?: TCollection` captures the collection's declared scope the
-  // same way, so only a session-scoped board's capability has the reach. An
-  // explicit-generic caller names it too (`taskBoard<In, Out, "work", typeof ledger>`):
-  // TypeScript infers no type argument once any is written.
+  // `& { name: TName }` captures the name literal so `capability` is keyed by it on `ctx.cap`, and
+  // `TCollection` captures the collection's scope so only a session-scoped board gets the reach.
+  // TypeScript infers no type argument once any is written explicitly.
   config: TaskBoardConfig<TInput, TOutput> & { name: TName; collection?: TCollection }
 ): TaskBoardHandle<TInput, TOutput, TName, TaskBoardReach<TCollection>> {
   const {
@@ -704,9 +433,8 @@ export function taskBoard<
     flowPolicy: flowPolicyConfig,
   } = config;
 
-  // The claim order's option was `dispatcher` (FIX-2245), the word the block
-  // keeps. Refused by name, so a board built with it does not quietly drop its
-  // claim order, and with it a guard such as `runOwnerClaimOrder()`.
+  // `dispatcher` was the claim order's old option name. Refused by name so a board doesn't
+  // silently drop its claim order (and a guard such as `runOwnerClaimOrder()`).
   if ((config as { dispatcher?: unknown }).dispatcher !== undefined) {
     throw new Error(
       `[task-board] "${name}" sets \`dispatcher\`, which is now \`claimOrder\`. Pass the same ` +
@@ -732,9 +460,7 @@ export function taskBoard<
     );
   }
 
-  // Read every assignee down to the bare block the drain composes, refusing the
-  // removed assignee shapes by name. A board with only inline assignees produces
-  // exactly the values it was handed.
+  // Read every assignee down to the bare block the drain composes, refusing removed shapes by name.
   const resolvedWorkers = resolveWorkerSlots({
     name,
     // The cast only widens the input side: a dispatcher's input is the
@@ -769,9 +495,7 @@ export function taskBoard<
     drainUses,
   } = binding;
 
-  // The dispatch refusals — loudly and by name, never degraded with a
-  // warning. After the binding, because the once-chosen backing is only known
-  // then.
+  // The dispatch refusals, after the binding, since the backing is known only then.
   assertDispatchBoardSupported({
     name,
     boardId,
@@ -779,7 +503,7 @@ export function taskBoard<
     dispatchers: allDispatchers,
   });
 
-  // FIX-2076: the declared mode against the assignees. After the dispatch
+  // The declared mode against the assignees. After the dispatch
   // refusals, so a board that can't dispatch at all is told that first.
   assertBoardModeSupported({
     name,
@@ -793,10 +517,7 @@ export function taskBoard<
       defaultWorker !== undefined && !dispatchers.some((assignee) => assignee.kind === "floor"),
   });
 
-  // Seed-inspectability for construction-time guards (FIX-910): an initial task
-  // without a stable id is re-added on every drain re-entry, so a multi-drain
-  // consumer must be able to reject such a board. Derived from the top-level
-  // `initialTasks` config field (not the `collection` spec).
+  // An initial task without a stable id is re-added on every drain re-entry.
   const hasIdlessInitialTasks = initialTasks.some((t) => t.id === undefined);
 
   const seedBlock = createSeedCollection<TInput>({
@@ -805,14 +526,10 @@ export function taskBoard<
     initialTasks,
   });
 
-  // A drain is a touch of the board (FIX-2080 D2): a cascade an ending still
-  // owes past its due time (a crash between the ending and its cascade) is
-  // paid by an idle worker before the exit check (`makeWorker`), from the
-  // rows it holds. This last step pays once more, unconditionally, for the
-  // rows only the store shows: a dependent another process filed. Not before
-  // the first claim: this step resolves the collection again, and a
-  // resource-backed board's resolution reads the store, which would hold
-  // back every start behind it.
+  // A drain is a touch of the board: an idle worker pays cascades owed past their due time
+  // (`makeWorker`); this last step pays once more for rows only the store shows (another
+  // process's dependent). Not before the first claim: resolving a durable board reads the store
+  // and would delay every start.
   const payOwedCascades = handler({
     name: `${name}-pay-owed-cascades`,
     transient: true,
@@ -829,12 +546,8 @@ export function taskBoard<
     collectionId,
   });
 
-  // One predicate, built once from the declared mode and handed to EVERY
-  // consumer (FIX-982, FIX-2076). Building it per call site is how the wake
-  // test and the exit check drifted apart before; the completion meta is the
-  // third reader (FIX-1074), and it has to agree with the other two — a board
-  // that exited because its work is running elsewhere must not then report
-  // that exit as a failure. A plan board passes none: it waits on every row.
+  // One predicate from the declared mode for every consumer (wake test, exit check, completion
+  // meta), so a board that exited because its work runs elsewhere doesn't report a failure.
   const runsElsewhere = runsElsewhereFor(mode);
 
   const boardMetaCompleted = createBoardMetaCompleted({
@@ -852,13 +565,8 @@ export function taskBoard<
     workerId: (ctx) => resolveWorkerIdFromCtx(ctx, name),
   });
 
-  // FIX-610 run state — installed on the request by `installFlowState` at
-  // the top of the outer sequencer and consulted by every worker dispatch
-  // in that request. Cleared by `teardownFlowState` on both completion and
-  // error paths so a board re-entered within the same request starts each
-  // run fresh. It is per request, not per board definition, so two drains
-  // of this board overlapping in one process cannot see each other's
-  // (FIX-1244).
+  // Run state installed on the request at the top of the outer sequencer and cleared on both
+  // completion and error, so a re-entered board starts fresh. Per request, not per definition.
   const installFlowState = createInstallBoardFlowState({
     name,
     collectionId,
@@ -868,46 +576,29 @@ export function taskBoard<
   });
   const teardownFlowState = createTeardownBoardFlowState({ name });
 
-  // The dispatch. A dispatcher assignee routes to a block that puts the claimed
-  // row through the dispatch seam and returns, instead of to the dispatcher
-  // itself. The drain's shape is untouched (claim, route, record); only what
-  // the route does changes, so an inline board composes exactly as it did.
-  //
-  // Substituted here rather than inside `buildWorkerStep` because the routing
-  // table is the one place that already maps an assignee to a block. The substitute
-  // receives the same packed `TaskWorkerInput` an inline worker would, which
-  // is what makes the two paths agree on what the worker sees.
-  // Keyed by ASSIGNEE, never by block identity: one dispatcher may legitimately
-  // sit at two assignees, and each assignee's dispatch carries its own name so the
-  // row's assignee is what the child's gate checks.
-  //
-  // The dispatch carries the board's BINDING — its id and the claim gate — so
-  // `defineFlow`, reaching it through the drain, can put the entry it addresses
-  // behind this board's gate. The gate is built once for the board: it is the
-  // same ledger and the same failure policy whichever assignee dispatches.
+  // A dispatcher assignee routes to a block that puts the claimed row through the dispatch seam
+  // instead of running it; the drain's shape is unchanged. Keyed by assignee, not block identity
+  // (one dispatcher may sit at two assignees). The dispatch carries the board's binding (its id
+  // and its one claim gate) so `defineFlow` can put the addressed entry behind this board's gate.
   const dispatchByAssignee = new Map<string, TaskWorker>();
   let floorDispatch: TaskWorker | undefined;
   let newSessionDispatch: TaskWorker | undefined;
-  // A plan board's drain waits on every row it hands over (FIX-2082 D2).
+  // A plan board's drain waits on every row it hands over.
   const planWaits = mode === "plan" ? { collection: collectionFactory } : undefined;
-  // The entry the filer's pass runs in, which its flow must declare: a plan
-  // board's rows owe no notice, only the drain's resume, paid by the pass its
-  // ledger names (FIX-2082); every other board's by `onTaskSettled`.
+  // The entry the filer's pass runs in: a plan board's rows owe only the drain's resume; every
+  // other board's owe `onTaskSettled`.
   const passEntry =
     mode === "plan" ? (collectionDeclaration?.__taskCollection.delivery?.passEntry ?? TASK_SETTLED_ENTRY) : TASK_SETTLED_ENTRY;
   if (boardId !== undefined && allDispatchers.length > 0) {
-    // A board that hands rows out delivers each ending to its filer (FIX-2078),
-    // whose flow must declare `onTaskSettled` (named on the binding below). A
-    // plan board's endings owe no notice: its drain waits on every row, and the
-    // ending of one it handed over resumes it (FIX-2082).
+    // A board that hands rows out delivers each ending to its filer's `onTaskSettled`; a plan
+    // board's endings just resume its drain.
     if (collectionDeclaration !== undefined) markDelegating(collectionDeclaration, mode === "plan" ? { notices: false } : {});
     const gate = createTaskGate({
       name,
       boardId,
       collection: collectionFactory,
       ...(collectionInSession !== undefined ? { collectionInSession } : {}),
-      // The board's failure policy decides the child's outcome exactly as it
-      // decides the drain's, so it is threaded rather than re-chosen.
+      // The board's failure policy decides the child's outcome as it decides the drain's.
       onError,
       // The gated entry is reached by a task dispatch, not through the drain,
       // so it has to declare the board's durable collection itself.
@@ -920,12 +611,7 @@ export function taskBoard<
           name: `${name}-to-new-session`,
           boardId,
           address: assignee.dispatch,
-          // An entry that reads its tasks off a ledger by id (a worker's own
-          // `work` entry) takes this board's rows through its own gate.
-          // Its pass entry is not required of the flow: a row filed
-          // `session: "new"` is refused where it has none to run in, and
-          // without the pass the drain still reads the ending at its next
-          // deadline.
+          // An entry that reads tasks off a ledger by id takes this board's rows through its own gate.
           binding: { boardId, gate, viaEntrySource: true },
           ...(planWaits !== undefined ? { wait: planWaits } : {}),
         });
@@ -979,7 +665,7 @@ export function taskBoard<
     collection: collectionFactory,
     resolveFlowPolicy: createFlowPolicyResolver(name),
   });
-  // FIX-2082: a row filed `session: "new"` goes to `newSession`, the rest to
+  // A row filed `session: "new"` goes to `newSession`, the rest to
   // the assignees. Inline or handed over is read per row, not per board.
   const workerStep =
     newSessionDispatch === undefined
@@ -1000,11 +686,8 @@ export function taskBoard<
           select: (task: Task) => (task.session === "new" ? "new-session" : "inline"),
         });
 
-  // FIX-963. The inline batch is the one place that may DEFER: a recorder
-  // failure is reported here and raised at `raiseRecorderFailures` below, so
-  // every sibling finishes before the run fails. Said explicitly because the
-  // recorders default to raising — deferring is only safe where something
-  // downstream is known to read the report, and this is that place.
+  // The inline batch is the one place a recorder failure may be deferred: reported here and raised
+  // at `raiseRecorderFailures`, so siblings finish first.
   const recorderFailure = {
     runId: (ctx: BlockContext) => currentBoardRunId(name, ctx),
     onRecorderFailure: "defer" as const,
@@ -1032,75 +715,38 @@ export function taskBoard<
   const quiescence: BoardQuiescenceOptions = { onIdle, shouldExit, ...(runsElsewhere !== undefined ? { runsElsewhere } : {}) };
   const checkBoard = createCheckBoard({ name: `${name}-worker-check-board`, collection: collectionFactory, ...quiescence });
 
-  // Worker body: the worker block runs directly (BP-011 conformance —
-  // no handler wrapping). The body sequencer owns its own state with
-  // `currentClaim`; the leading `.tap()` stamps the claimed task's
-  // ticket so `recordSuccess` (success path) and `recordError`
-  // (`.rescue()` path) can both read the same scoped value via
-  // `ctx.sequencer`. Per-iteration scoping prevents stale claims from
-  // leaking across loop turns.
+  // Worker body: the worker block runs directly. Its own state holds `currentClaim`, stamped by
+  // the leading `.tap()`, so both recorders read the same per-iteration claim.
   const workerBody = sequencer({
     name: `${name}-worker-body`,
-    // `taskSchema` is intentionally NOT used as the inputSchema generic
-    // arg here — embedding it as `typeof taskSchema` in the sequencer's
-    // type chain causes TS depth-instantiation OOMs (same family as
-    // `tasksRecordSchema` in schemas.ts). The runtime input is still a
-    // `Task`; the framework validates shape via the substrate's own
-    // CAS path before this body runs.
+    // Not `taskSchema` as the input generic: `typeof taskSchema` in this type chain OOMs TypeScript.
     stateSchema: taskBoardWorkerBodyStateSchema,
   })
     .tap(async (task: Task, ctx) => {
-      // FIRST STATEMENTS, before any await (FIX-1005). Opens the claim slot and
-      // the lease scope; past the first `await` both publish to nobody. The
-      // renewal scope also stops its driver if this setup throws after the
-      // claim is committed. See `openWorkerClaimScope` and `withLeaseRenewalScope`.
+      // First statements, before any await: past the first `await` the claim slot and lease scope
+      // publish to nobody.
       openWorkerClaimScope();
       return withLeaseRenewalScope(async () => {
-        // The ONE mint site for this board's claim tickets (FIX-981). `task` is
-        // what `claim()` returned, so `attempts` is already incremented and this
-        // is this worker's attempt, not the pre-claim one.
-        //
-        // The board id comes from the RESOLVED ref, never from this closure's
-        // `collectionId`. They are not always the same string: a board handed a
-        // caller-supplied `(ctx) => TaskCollectionRef` factory reports
-        // `"factory-supplied"` here while the ref carries its own id, and the
-        // guard compares against the ref's. Minting from the wrong one refuses
-        // every write-back the board makes, so the board never drains.
+        // The one mint site for this board's claim tickets; `task` is what `claim()` returned, so this
+        // is this worker's attempt. The board id comes from the resolved ref: a factory board's closure
+        // id is `"factory-supplied"`, and minting from it would refuse every write-back.
         const boardCollection = await collectionFactory(ctx);
-        // On a board kept per session the ticket names the session whose
-        // board the claim was taken on, so a dispatch can put it on the dispatch.
+        // On a per-session board the ticket names the session the claim was taken on.
         const ticket = ticketForClaim(
           boardCollection.collectionId,
           task,
           boardCollection.session
         );
-        // Stamped onto the body state so both recorders can scope their
-        // write-back to the claim that produced it (FIX-951, retargeted by
-        // FIX-981): a displaced attempt declines, and so does a write aimed at
-        // any task other than this one.
+        // Both recorders scope their write-back to this claim.
         await ctx.sequencer!.patchState({ currentClaim: ticket });
-        // FIX-658: mark this worker-body scope so every item the worker emits
-        // (messages, tool calls, sources, reasoning) is stamped with the task
-        // id at emit time. This makes per-task attribution correct under
-        // concurrent fan-out — a sibling worker's items no longer fall inside
-        // this task's render window — and across sequential `loopBack` turns,
-        // where the execution path repeats but each turn is a fresh scope.
+        // Stamp items the worker emits with the task id, for correct per-task attribution under
+        // concurrency and across `loopBack` turns.
         ctx._markTaskScope?.(task.id);
-        // FIX-610: also stamp the claim onto the per-worker AsyncLocalStorage
-        // seam, so any cacheable tool the worker invokes attributes cache writes
-        // to this task (later hits get `sourceTask`) — and, since FIX-981, so any
-        // task tool the worker calls presents this ticket without the model ever
-        // seeing it.
+        // Also on the per-worker AsyncLocalStorage seam, so cache writes attribute to this task and task
+        // tools present the ticket without the model seeing it.
         stampCurrentClaim(ticket, ctx);
-        // FIX-1005: start renewing this claim's lease, and stamp the driver onto
-        // the same per-worker seam. Renewal is what makes a lapsed lease mean
-        // "no live worker holds this" rather than "the worker is taking a while",
-        // which is what lets `claim` recover an abandoned row at all.
-        //
-        // It rides the seam rather than the body state because an AbortController
-        // is not persistable state, and rather than a closure because
-        // `workerBody` is built once and shared by every worker on the board — a
-        // closure cell here would be one cell for `concurrency` workers.
+        // Renew the lease while working, so a lapsed lease means "no live worker". On the seam because
+        // an AbortController isn't state, and `workerBody` is shared by every worker.
         stampLeaseRenewal(
           startLeaseRenewal({
             collection: boardCollection,
@@ -1111,33 +757,14 @@ export function taskBoard<
         );
       });
     })
-    // The worker runs under the driver's lease-loss signal, composed with the
-    // request's by the step dispatch (FIX-1005). Losing the claim stops the
-    // worker paying for work it can no longer record; it is not what makes the
-    // dispatch safe, which is the substrate's write fence.
+    // The worker runs under the driver's lease-loss signal. Stopping it saves cost; the write fence
+    // is what makes dispatch safe.
     .step(workerStep, {
       abortSignal: () => currentLeaseRenewal()?.signal,
-      // The recorders below stop the driver on the two exits they own, but a
-      // worker that calls `ctx.suspend()` takes neither: `SuspensionError`
-      // bypasses `.rescue()` by design and a suspended request never aborts
-      // its signal. Without this the driver would go on renewing an
-      // `in_progress` row for as long as the host lives — the task would be
-      // held by a worker that is parked, and no other worker could ever
-      // recover it: a deadlock, built out of a park.
-      //
-      // ONLY on that exit. This hook fires on the returned and threw paths as
-      // well, and on both of those a recorder further down still owes the
-      // substrate a ticket-fenced write. Stopping here would stop renewal
-      // *before* that write, so a healthy worker's result could be refused on
-      // a lapsed lease and its work redone — see `stopLeaseRenewal` in
-      // `blocks/record-result.ts`.
-      //
-      // Stopping is the honest answer rather than parking the renewal: the
-      // lease means "a live worker is on this row right now", and a suspended
-      // worker is not one. The row lapses, another worker recovers it, and the
-      // suspended worker's own write-back is refused by the fence when it
-      // resumes — bounded duplicate work, which is inside the mechanism's
-      // stated cost.
+      // A worker that calls `ctx.suspend()` exits through neither recorder (`SuspensionError`
+      // bypasses `.rescue()`), so the driver would renew a parked worker's task forever and nothing
+      // could recover it. Stop renewal only on that exit: on the others a recorder still owes a
+      // ticket-fenced write, and stopping first could have it refused on a lapsed lease.
       onSettled: (_ctx, outcome) => {
         if (outcome === "suspended") currentLeaseRenewal()?.stop();
       },
@@ -1146,23 +773,9 @@ export function taskBoard<
     .rescue([{ block: recordError }]);
 
   function makeWorker(workerId: number) {
-    // Per-worker mutable cell holding the resolved collection ref. The
-    // `.waitForCondition` predicate signature is `(items) => boolean`
-    // and does not receive a ctx, so we capture the ref via a leading
-    // `.tap` step the first time this worker runs. Predicate reads from
-    // `cell.collection!` — guaranteed populated because the tap runs
-    // before the wait.
-    //
-    // Resolving once per worker is safe because every resolution inside
-    // one request reads one task set, so a task added through any other
-    // resolution is visible through this cached ref too. That was not true
-    // before FIX-990: the durable backing gave each resolution a private
-    // view of which tasks existed, and this comment claimed an idempotence
-    // the code did not have — a sibling's mid-wait add stayed invisible to
-    // a parked worker, which both defeated the event-driven wake and let a
-    // board retire with work outstanding. The shared record is what makes
-    // the cache correct; see `tasks/collection/resource-backed.ts` for the
-    // contract and its same-request boundary.
+    // Per-worker cell holding the resolved ref: the `.waitForCondition` predicate gets no ctx, so a
+    // leading `.tap` captures it. Resolving once per worker is safe because every resolution in one
+    // request reads one task set (see `tasks/collection/resource-backed.ts`).
     const cell: {
       collection?: TaskCollectionRef;
       wakeFilter?: (item: OutputItem) => boolean;
@@ -1171,11 +784,8 @@ export function taskBoard<
     const idleWait = sequencer({
       name: `${name}-worker-${workerId}-idle-wait`,
       inputSchema: z.unknown(),
-      // idleWait is the false-branch sibling of `claimTask`: both feed the
-      // worker's `.stepIf((out: ClaimResult) => ...)` gates below, so its
-      // terminal `.map` must produce a `ClaimResult`. The trailing `.map`
-      // erases the tracked schema (so `.validate()` can't see it), so this
-      // contract is enforced by the sequencer's runtime exit gate.
+      // Feeds the same `.stepIf` gates as `claimTask`, so it must produce a `ClaimResult`; the
+      // trailing `.map` erases the schema, so the runtime exit gate enforces it.
       outputSchema: claimResultSchema,
     })
       .tap(async (_input, ctx) => {
@@ -1183,14 +793,9 @@ export function taskBoard<
           cell.collection = await collectionFactory(ctx);
           cell.wakeFilter = onTaskChangeFor(cell.collection.collectionId);
         }
-        // A drain is a touch of the board (FIX-2080 D2), and it must pay
-        // before the exit check reads the rows: a row behind a dead dependency
-        // is never claimable, so on `onIdle: "complete"` it would keep the
-        // drain waiting to `maxIterations`, and on the default the completion
-        // item would report it pending. Here, once nothing is claimable, on
-        // the ref this worker already holds, and only when the payer would
-        // cancel one of its rows now: paying before the first claim, or on
-        // every idle turn, reads the store and holds back the board's starts.
+        // Pay owed cascades before the exit check reads the rows: a row behind a dead dependency is never
+        // claimable and would stall the drain. Only once nothing is claimable and the payer would cancel
+        // a row now, since paying reads the store.
         if (owesATouch(cell.collection.list(), cell.collection.now())) await cell.collection.payOwedCascades?.();
       })
       .waitForCondition(
@@ -1198,29 +803,12 @@ export function taskBoard<
           cell.collection === undefined
             ? false
             : whenBoardClaimable(cell.collection, quiescence)(items),
-        // Long timeout: a quiet board still wakes on task-change items.
-        // The timeout is the upper bound on starvation if the wake
-        // signal is somehow missed — the worker's outer `loopBack`
-        // re-evaluates exit on every wake, so even a hard timeout
-        // cycles cleanly back through `checkBoard`. Per spec §3.6,
-        // scale to `idlePollMs * 100` so test boards with tiny poll
-        // intervals still cycle quickly.
-        //
-        // `wakeOn` (FIX-660): fast-path the listener so transient
-        // `resource_change` and `block_trace` items emitted by sibling
-        // workers do not trigger a full collection scan. Without this
-        // filter, a 16-worker `eventActors` board pays
-        // `16 × collection.list()` per workspace patchState — visible
-        // as multi-second idle gaps. `cell.collection` is guaranteed
-        // populated by the leading `.tap`.
+        // Long timeout (`idlePollMs * 100`) as the bound on a missed wake; `loopBack` re-checks exit on
+        // every wake. `wakeOn` keeps sibling workers' `resource_change` / `block_trace` items from
+        // triggering a full scan each.
         {
           timeoutMs: Math.max(idlePollMs * 100, 50),
-          // Defer to the cell because `cell.wakeFilter` is only known
-          // after the leading `.tap` resolves the collection at runtime.
-          // The outer closure is stable; the inner call is one
-          // indirection per fan-out event. Pre-tap (impossible by
-          // construction, but typed-defensively) the filter is open
-          // (`true`) so no signal is dropped before the cell populates.
+          // Deferred to the cell, which the leading `.tap` fills; open (`true`) before then.
           wakeOn: (item) =>
             cell.wakeFilter === undefined ? true : cell.wakeFilter(item),
         }
@@ -1239,9 +827,7 @@ export function taskBoard<
       )
       .stepIf(
         (out: ClaimResult) => out.claimed,
-        // Connector: ClaimResult → Task (the workerStep's input).
-        // `task` is guaranteed defined when claimed === true; the
-        // non-null assertion is safe here.
+        // `task` is defined when `claimed === true`.
         (out: ClaimResult) => out.task!,
         workerBody
       )
@@ -1255,14 +841,11 @@ export function taskBoard<
   const drain = sequencer({
     name,
     stateSchema: taskBoardStateSchema,
-    // Resource-backed boards install the durable collection on the drain's
-    // action tree via the internal resource-declaring capability, so the seed
-    // and worker blocks can resolve it from `ctx.resources`.
+    // Resource-backed boards install the durable collection on the drain's tree, so seed and worker
+    // blocks resolve it from `ctx.resources`.
     ...(drainUses !== undefined ? { uses: drainUses } : {}),
   })
-    // FIX-610: install run-scoped cache + ledger BEFORE seed so any
-    // tool a seed handler might call (rare but possible via custom
-    // seed paths) sees the binding too.
+    // Install run state before seed, so a tool a seed handler calls sees it too.
     .tap(installFlowState)
     .tap(boardMetaActive)
     .tap(seedBlock)
@@ -1271,54 +854,31 @@ export function taskBoard<
       (workerId: number) => makeWorker(workerId),
       {
         maxConcurrency: concurrency,
-        // The per-worker wrapper is built at run time, so the walk `defineFlow`
-        // makes over the drain would otherwise stop here and never see the
-        // row dispatchers sitting in the worker router. The blocks every
-        // worker is composed from are static and shared, and declaring them
-        // is what lets a flow that reaches this drain without declaring the
-        // task entry an assignee dispatches to be refused at definition rather than
-        // at the first dispatch.
+        // The per-worker wrapper is built at run time, so `defineFlow`'s walk would miss the dispatchers
+        // in the worker router. Declaring the static blocks lets a flow missing a dispatched task entry
+        // be refused at definition.
         blocks: [claimTask, workerBody, checkBoard],
       }
     )
     .tap(boardMetaCompleted)
     .tap(payOwedCascades)
-    // FIX-963: the run fails here if this drain saved a result it could not
-    // announce. Deliberately BEFORE teardown, whose sibling `.rescue` below
-    // still tears the run state down when this throws.
+    // Fail the run if this drain saved a result it could not announce; before teardown, which the
+    // `.rescue` below still runs.
     .tap(raiseRecorderFailures)
-    // FIX-610: teardown on the success path. The `.rescue` below also
-    // runs teardown on errors so cleanup is symmetric — leaving stale
-    // run-state across re-entries inside the same request would
-    // otherwise misattribute cache hits.
+    // Teardown on success; the `.rescue` below runs it on error, so stale run state never crosses
+    // re-entries.
     .tap(teardownFlowState)
     .rescue([{ block: teardownFlowState }]);
 
-  // A dispatched board's assignee is fixed while an attempt holds a task, because it is what
-  // the child's routing key derives from. Recorded on the LEDGER declaration
-  // rather than on the refs built from it: two boards may bind the same
-  // durable collection and only one need declare a dispatcher assignee, yet they
-  // share rows, so a reassignment through either board's ref moves a key the
-  // dispatched board routes by. Reading it back at resolution time
-  // (`resolveResourceTaskCollection`) also makes construction order
-  // irrelevant — the sibling board is as likely to be declared first.
-  //
-  // Deliberately the LAST thing this function does. The mark is one-way and
-  // outlives a failed construction, so it must not run until everything that
-  // can throw has not: `assertDispatchBoardSupported` refuses a durable
-  // dispatched board that omits a `boardId`, and a caller that catches it — a
-  // config fallback, a hot reload, a test — would otherwise be left with a
-  // declaration that declines valid `setAssignee` calls for a board that was
-  // never created.
+  // A dispatched board's assignee is fixed while an attempt holds a task (the child's routing key
+  // derives from it). Recorded on the ledger declaration, not the ref: another board may bind the
+  // same ledger. Last, because the mark is one-way and must not survive a construction that throws.
   if (dispatchers.length > 0 && isDefinedTaskCollection(collectionConfig)) {
     freezeLedgerAssignee(collectionConfig);
   }
 
-  // Capability, collectionId, and (for durable boards) the drain's resource
-  // `uses` all come from `resolveCollectionBinding` — one place that maps the
-  // once-chosen backing onto every downstream wiring, so no call site restates
-  // it. `board.capability` is always defined; `uses: [board.capability]` gets a
-  // typed `ctx.cap.<name>` accessor regardless of backing.
+  // `resolveCollectionBinding` maps the backing onto every downstream wiring, so `uses:
+  // [board.capability]` gets a typed accessor regardless of backing.
   const handle: TaskBoardHandle<TInput, TOutput, TName, TaskBoardReach<TCollection>> = {
     drain,
     collectionId,
@@ -1330,8 +890,7 @@ export function taskBoard<
     hasIdlessInitialTasks,
     caps,
   };
-  // So `taskToolActions(board)` reaches these rows through the same resolver
-  // the drain uses, without the handle carrying one publicly.
+  // So `taskToolActions(board)` reaches the rows through the drain's resolver without a public field.
   recordBoardResolver(handle, collectionFactory);
   return handle;
 }
@@ -1339,7 +898,6 @@ export function taskBoard<
 // ---------------------------------------------------------------------------
 // Internals
 
-// FIX-2082.
 /**
  * Read a board's `newSession`: a task dispatcher, on a plan board.
  *
@@ -1369,18 +927,10 @@ function resolveNewSession(
 }
 // ---------------------------------------------------------------------------
 
-// FIX-931.
 /**
- * Resolve the board's creation caps.
- *
- * Caps belong to the COLLECTION, so `taskBoard`'s options apply only when the
- * board is the one constructing it — the declarative request/sequencer forms,
- * where the 500/100 defaults land. When the caller SUPPLIES a collection (a
- * `DefinedTaskCollection` or a factory), the board applies nothing and inspects
- * nothing: that collection carries whatever caps it was built with and remains
- * the sole authority. Passing cap options anyway is a config error, refused here
- * at construction with a message pointing at where the caps do belong — a board
- * cannot retrofit limits onto a collection it did not construct.
+ * Resolve the board's creation caps. Caps belong to the collection: they apply only when the
+ * board constructs it (request/sequencer forms). With a supplied collection, cap options are
+ * refused at construction.
  */
 function resolveBoardCaps(
   name: string,
@@ -1406,11 +956,7 @@ function resolveBoardCaps(
     return {};
   }
 
-  // Declarative: the board constructs the collection, so the defaults apply.
-  // `resolveTaskCapDefaults` owns both the default values and the validation, so
-  // this site never restates 500/100. It throws at `taskBoard()` construction
-  // rather than on first resolve, mirroring the concurrency/maxIterations checks
-  // above.
+  // The board constructs the collection, so the defaults apply (`resolveTaskCapDefaults` owns them).
   return resolveTaskCapDefaults(`[task-board] "${name}"`, {
     maxTotalTasks: config.maxTotalTasks,
     maxEnqueuedTasks: config.maxEnqueuedTasks,
@@ -1419,10 +965,8 @@ function resolveBoardCaps(
 }
 
 /**
- * Everything the board factory needs that depends on the once-chosen backing:
- * the runtime collection factory, the public `collectionId`, the accessor
- * capability, and (durable boards only) the extra `uses` the drain sequencer
- * must install to make the resource collection resolvable.
+ * Everything that depends on the backing: the collection factory, `collectionId`, the accessor
+ * capability, and (durable only) the drain's extra `uses`.
  */
 interface CollectionBinding<TInput, TOutput, TName extends string, TReach extends boolean> {
   collectionFactory: (
@@ -1433,20 +977,13 @@ interface CollectionBinding<TInput, TOutput, TName extends string, TReach extend
     TName,
     TaskBoardAccessor<TInput, TOutput, TReach>
   >;
-  // FIX-910.
   /** The once-chosen backing, surfaced on the handle. */
   backing: TaskBoardBacking;
-  // FIX-1074.
-  /**
-   * The durable collection's own declaration, when there is one.
-   * Only the `resource` backing has one; the others carry no scope at all, and
-   * a dispatched board on them is already refused on `backing`.
-   */
+  /** The durable collection's declaration; only the `resource` backing has one. */
   collectionDeclaration?: DefinedTaskCollection;
   /**
-   * Resolve the board in a named session, for a ledger kept per session. The
-   * claim gate reads a dispatch's row through it, on the board of the session
-   * the dispatch names, never the child's own.
+   * Resolve the board in a named session (a per-session ledger): the claim gate reads a dispatch's
+   * row on the board of the session the dispatch names.
    */
   collectionInSession?: (
     ctx: BlockContext,
@@ -1455,28 +992,16 @@ interface CollectionBinding<TInput, TOutput, TName extends string, TReach extend
   drainUses?: readonly DefinedCapability[];
 }
 
-// FIX-931.
 /**
- * Map the once-chosen `collection` config onto every backing-dependent wiring.
- * Five forms, resolved here so no call site restates the backing:
+ * Map the `collection` config onto every backing-dependent wiring:
  *
- * - omitted / request spec (**default**) — `getOrCreateTaskCollection({ backing:
- *   "state" })` with no `state`, so it lands on the request; `collectionId`
- *   defaults to the board name. Reachable from any
- *   block in the request (sibling adds, outer-loop re-entry).
- * - `DefinedTaskCollection` — durable resource backing. Registers the collection
- *   via an internal resource-declaring capability (distinct name) threaded onto
- *   both `board.capability`'s and the drain's `uses`; resolves from
- *   `ctx.resources`.
- * - sequencer spec — `getOrCreateTaskCollection({ backing: "state" })` with
- *   `state: ctx.getTarget(boardName)` (falling back to `ctx.sequencer` for the
- *   top-level seed handler).
- * - factory — caller-supplied `(ctx) => collection`, passed through unchanged.
+ * - omitted / request spec (default): state backing on the request; reachable from any block.
+ * - `DefinedTaskCollection`: resource backing, registered by an internal capability on both
+ *   `board.capability`'s and the drain's `uses`.
+ * - sequencer spec: state backing on `ctx.getTarget(boardName)` (or `ctx.sequencer` for the seed).
+ * - factory: passed through.
  *
- * `caps` is populated only for the two branches that CONSTRUCT the
- * collection, and is empty for the supplied forms — see `resolveBoardCaps`. It
- * is threaded into both the runtime factory and the capability, so every writer
- * that reaches this board resolves a capped collection, not just the drain.
+ * `caps` apply only where the board constructs the collection, on both factory and capability.
  */
 function resolveCollectionBinding<
   TInput,
@@ -1510,8 +1035,7 @@ function resolveCollectionBinding<
     const definedCollection = collectionConfig;
     const resourceKey = definedCollection.__taskCollection.id;
     const collectionId = resourceKey;
-    // Internal resource-declaring capability — named distinctly from the public
-    // `ctx.cap.<name>` board cap so the two never collide in `flattenCapabilities`.
+    // Named apart from the public board cap so the two never collide in `flattenCapabilities`.
     const resourceCapability = defineCapability({
       name: `${boardName}__taskCollection`,
       resources: taskLedgerResources(definedCollection),
@@ -1555,12 +1079,9 @@ function resolveCollectionBinding<
   // 3. Sequencer opt-in.
   if (collectionConfig !== undefined && collectionConfig.backing === "sequencer") {
     const { collectionId, stateKey } = collectionConfig;
-    // NOTE: the `ctx.sequencer` fallback below is for the DRAIN factory only —
-    // the board's own seed handler runs directly under the drain, where
-    // `ctx.sequencer` IS the board sequencer. The capability accessor
-    // (`createTaskBoardCapability` sequencer branch) is deliberately stricter:
-    // `getTarget` only, no `ctx.sequencer` fallback, so a sibling can't silently
-    // write to the wrong state. The two resolution paths are not identical.
+    // The `ctx.sequencer` fallback is the drain's only (its seed handler runs under the board
+    // sequencer). The capability accessor uses `getTarget` only, so a sibling can't write to the
+    // wrong state.
     const collectionFactory = (ctx: BlockContext) => {
       const target = ctx.getTarget<Record<string, unknown>>(boardName);
       const stateRef = (target ?? ctx.sequencer) as
@@ -1621,12 +1142,8 @@ function resolveCollectionBinding<
 }
 
 /**
- * Synthesize a stable per-worker id from the runtime ctx. The worker
- * sequencer's instance id includes the parent forEach index, so the
- * tag is unique per worker for the request's lifetime.
- *
- * Falls back to a board-prefixed default when the ctx lacks identity
- * information (test contexts, etc).
+ * A stable per-worker id from the ctx (the instance id includes the forEach index), or a
+ * board-prefixed default without identity.
  */
 function resolveWorkerIdFromCtx(ctx: BlockContext, boardName: string): string {
   const identity = (ctx as { _blockIdentity?: { blockInstanceId?: string } })

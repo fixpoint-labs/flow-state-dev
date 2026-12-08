@@ -56,6 +56,7 @@ import type {
   HarnessUsageHook,
 } from "@flow-state-dev/core/harness";
 import type { UsesSlot } from "@flow-state-dev/core";
+import type { HookFillsConfig } from "@flow-state-dev/core/hooks";
 import { z } from "zod";
 import {
   closeStreamingItems,
@@ -452,18 +453,15 @@ export interface ClaudeCodeAgentOptions {
    */
   uses?: UsesSlot;
   /**
-   * Ran after this block's execution threw, with the error and the block's own
-   * context — the standard block lifecycle hook, forwarded.
+   * Fills for this block's lifecycle points, forwarded to the block's own
+   * `hooks`: `blockErrored` runs its blocks, in order, after this block's
+   * execution threw (never for a suspension), and `blockCompleted` after it
+   * returned. Releasing something the run was holding when it FAILS is the
+   * case that made it necessary.
    *
-   * Reachable only through this option because nothing else can supply it: a
-   * capability contributes resources, state and tools, never lifecycle hooks,
-   * so anything that has to run when a run FAILS has nowhere else to hook.
-   * Releasing something the run was holding is the case that made it
-   * necessary.
-   *
-   * It does not swallow the error; the run still fails.
+   * A `blockErrored` fill does not swallow the error; the run still fails.
    */
-  onErrored?: (error: Error, ctx: HarnessCallbackContext) => Promise<void> | void;
+  hooks?: HookFillsConfig;
   /**
    * The directory this run works in. Default: unset, which is the directory the
    * server process itself is running in — byte for byte what every existing
@@ -913,9 +911,15 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
     sandbox,
     mcpTools,
     uses,
-    onErrored,
+    hooks,
     name = "claude-code-agent",
   } = options;
+  // The old failure callback, refused by name: a caller attaches blocks now.
+  if ((options as { onErrored?: unknown }).onErrored !== undefined) {
+    throw new Error(
+      "claudeCodeAgent: `onErrored` was removed. Use `hooks: { blockErrored: [block] }`: a list of blocks that run when the run throws.",
+    );
+  }
   const runSettings: Record<string, unknown> = { disableAllHooks: true, ...settings };
 
   // **Two owners of one decision, refused where a host can still act on it.**
@@ -977,7 +981,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         }
       : {}),
     ...(uses !== undefined ? { uses } : {}),
-    ...(onErrored !== undefined ? { onErrored } : {}),
+    ...(hooks !== undefined ? { hooks } : {}),
     execute: async (input, ctx): Promise<ClaudeCodeAgentHandle> => {
       const promptText = (
         pickPrompt ? pickPrompt(input, ctx) : input.prompt

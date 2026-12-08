@@ -39,6 +39,8 @@ Written by `docs-writer` (sonnet), 658 words. Scenario: The support desk's `orde
 
 - After PR review (Gitar): step 6 says `refundOrder` also takes the caller and refuses an order the caller doesn't own, so the saved `lastOrderId` is never trusted on its own. 799 words. Page sha256 202f8c16ecb0.
 
+- After the release docs pass for 2026-12-07, page sha256 0c529dfaea96: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 c25ca765b6eb, and the 7 Reference row(s) pass 6 moved.
@@ -48,6 +50,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 c25
 - Re-run after the owner's read: checked against `packages/core/src/capability/merge.ts:559-579` (ran: a handler with the context preset on throws), `packages/core/src/blocks/internal/build-block.ts:293-312`, `packages/core/src/capability/types.ts:296-297`, the five block builders' `uses` options, and a `testBlock` run of `refundLastOrder` (facts 48-57). No untrue claim remains open.
 
 - Re-run after the security edit: checked against `packages/core/src/types/block.ts:353`, `packages/core/src/types/scope.ts:9-13,298`, `packages/engine/src/context/createExecutionContext.ts:1056-1058,3313-3320` and `packages/core/src/types/projected-resource-collection.ts:96-110`. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 0c529dfaea96): every line the pass added or changed was checked against packages/ by a read-only code reader, about 5 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

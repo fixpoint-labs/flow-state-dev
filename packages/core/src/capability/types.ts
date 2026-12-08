@@ -25,6 +25,7 @@ import type {
 import type { ItemVisibility } from "../items/types";
 import type { ItemQuery } from "../types/scope";
 import type { MaybePromise } from "../schema/common";
+import type { HookFillsConfig } from "../hooks/define-hook";
 
 // ---------------------------------------------------------------------------
 // Preset definition
@@ -133,6 +134,16 @@ export type PresetDef<TSessionState = any> = {
    * (`{ afterRequestId }`). A function is resolved on every run.
    */
   history?: ItemQuery | ((ctx: BlockContext) => MaybePromise<ItemQuery>);
+
+  /**
+   * Fills for points a consuming block declares: hook name to the blocks that
+   * fill it, in order. Valid on any block kind. A fill reaches only a block
+   * whose own `uses` lists the capability and that declares the point; any
+   * other placement is refused as the flow is built, naming the capability,
+   * the preset and the point. Resolved at build time only: a preset carrying
+   * `hooks` reached through a dynamic `uses` entry is refused.
+   */
+  hooks?: HookFillsConfig;
 
   // Generator-only singletons. Block-kind validated at merge time — declaring
   // any of these on a capability used by a handler/sequencer/router throws a

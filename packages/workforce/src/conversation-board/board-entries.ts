@@ -61,7 +61,7 @@ export const PIECE_OF = "pieceOf";
  */
 export const FILED_MARKER = "filedFrom";
 
-// FIX-2106; BP-030.
+// FIX-2106.
 /**
  * The metadata key on a task holding the worker-message hop count and
  * chain of the turn that filed it: the task's turn starts there,
@@ -69,12 +69,11 @@ export const FILED_MARKER = "filedFrom";
  * it runs in, beside how many user's lines the filer's session had taken.
  * Server-written by the filing, and cleared (`null`) by the claim once the
  * user has written in the filer's conversation since; a caller's filing or
- * patch never reaches it. **Absent** on a row filed before rows carried it, whose turn
- * reads its session's count, as before.
+ * patch never reaches it. A row without it reads its session's count, as a cleared one does.
  */
 export const FILED_HOP = "filedAtHop";
 
-// FIX-2161; BP-030.
+// FIX-2161.
 /**
  * The metadata key on a task naming the project it was filed in,
  * in `projectRef` form: the filing session's project
@@ -82,9 +81,8 @@ export const FILED_HOP = "filedAtHop";
  * task that session holds. The hand-over copies it onto the task session as
  * `filingProjectId`, and a held row's run reads it, so a task keeps its
  * project when its conversation's project changes. Server-written by the
- * filing; a caller's filing or patch never reaches it. `null` on a row filed
- * with no project. **Absent** on a row filed before rows carried it, whose
- * hand-over reads its conversation's project, as before.
+ * filing; a caller's filing or patch never reaches it. `null`, or absent, on a
+ * row filed with no project.
  */
 export const FILED_PROJECT = "filedInProject";
 

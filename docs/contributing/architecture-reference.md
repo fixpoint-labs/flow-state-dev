@@ -92,32 +92,35 @@ Conflict rule: more specific reference wins (e.g. `docs/architecture/streaming.m
 
 → [Streaming](../architecture/streaming.md)
 
-## Block interception (internal-only)
+## Block interception
 
-- There is **no** block-middleware system — no `middleware:` on
-  `createFlowApiRouter`, `defineFlow`, or `BlockConfig`, no `Middleware`
-  export, and no internal composition seam. The public contract was retracted
-  and the dormant internal seam removed with it (zero consumers).
-- Framework-internal interception flows through `InternalExecutionSeams`
-  (`interceptBlockInput` / `interceptBlockOutput` / `interceptNormalizedError`
-  / `onGeneratorLifecycle` / `onActionLifecycle`); production runs the no-op
-  set. There are no streaming or route seams.
-- App authors use lifecycle hooks, `.tap()`, capabilities, the trace system, or
-  `errorCapture` instead. See
-  [`../architecture/internal-execution-seams.md`](../architecture/internal-execution-seams.md).
+- There is **no** block-middleware system: no `middleware:` on
+  `createFlowApiRouter`, `defineFlow`, or `BlockConfig`, and no `Middleware`
+  export. There is no framework-internal interception seam either: the
+  execution seams were deleted with no consumer outside engine tests, and
+  `executeBlock` refuses `internalSeams` by name.
+- No tool observers: `tools.onToolStarted` / `onToolCompleted` /
+  `onToolErrored` are refused by name.
+- App authors use hooks, `.tap()`, capabilities, the trace system, or
+  `errorCapture` instead.
 
-→ [Internal Execution Seams](../architecture/internal-execution-seams.md)
+→ [Hooks](../architecture/hooks.md)
 
 ## Lifecycle Hooks
 
-| Hook | When |
-|------|------|
-| `onStarted` | Request begins |
-| `onCompleted` | Terminal success only |
-| `onErrored` | Terminal failure only |
-| `onFinished` | Always |
+Lifecycle points are hooks, each filled with an ordered list of blocks:
 
-→ [Execution and Errors](../architecture/execution-and-errors.md)
+| Point | Filled through | When | A fill's failure |
+|------|------|------|------|
+| `requestStarted` | `request.hooks` | Request begins | Fails the request |
+| `actionErrored` | an entry's `hooks` | Terminal failure only | Reported, next fill runs |
+| `requestFinished` | `request.hooks` | Always | Reported, next fill runs |
+| `blockCompleted` | a block's `hooks` | The block returned | Fails the block |
+| `blockErrored` | a block's `hooks` | The block threw (never a suspension) | Reported, next fill runs |
+
+The old `on*` fields are refused by name.
+
+→ [Hooks](../architecture/hooks.md) · [Execution and Errors](../architecture/execution-and-errors.md)
 
 ## Package Boundaries
 

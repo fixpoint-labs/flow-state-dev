@@ -24,10 +24,18 @@ describe("forceModelResolver", () => {
     const forced = forceModelResolver(resolver, "openai/gpt-5.4-mini");
 
     forced("anthropic/claude-haiku-4-5", "writer");
-    expect(generate).toHaveBeenCalledWith("openai/gpt-5.4-mini", "writer");
+    expect(generate).toHaveBeenCalledWith("openai/gpt-5.4-mini", "writer", undefined);
 
     expect(await forced.resolveEvaluationModel!("typesafe-ai/jev", "triage")).toBe(evaluationModel);
     expect(hook).toHaveBeenCalledWith("typesafe-ai/jev", "triage");
+  });
+
+  it("forwards the per-call options (a provider preference) to the base", () => {
+    const { resolver, generate } = baseResolver(false);
+    forceModelResolver(resolver, "openai/gpt-5.4-mini")("anthropic/claude-haiku-4-5", "writer", {
+      preferProvider: "openai",
+    });
+    expect(generate).toHaveBeenCalledWith("openai/gpt-5.4-mini", "writer", { preferProvider: "openai" });
   });
 
   it("adds no evaluation hook when the base has none", () => {

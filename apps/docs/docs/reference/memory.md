@@ -89,12 +89,11 @@ export default defineFlow({
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `consolidationModel` | `string \| string[]` | `model` | Model for consolidation. An array is a fallback chain on retryable provider errors. |
-| `pruneModel` | `string \| string[]` | `model` | Model for prune. |
 | `name` | `string` | `memory/...` names | Prefix for the capture pipeline's block names, such as `<name>/observe` and `<name>/janitor`. |
 | `source` | `(input, ctx) => string` | reads `ctx.session.items` | The text the observer reads. |
-| `maxAssistantChars` | `number` | `500` | Characters of assistant text `mem.captureFromItems` includes. Longer text is cut and ` [truncated]` is appended. |
 | `evaluator` | evaluator block | none | Asked before the observer. See [Capture evaluator](#capture-evaluator). |
+
+The observer, consolidation and prune all run on `model`. With an array, each of them walks the list on a retryable provider error.
 
 ### Construction errors
 
@@ -114,12 +113,12 @@ Both entry points check tier dependencies when they are built.
 |---|---|---|
 | `capability` | always | The composed capability, for `uses`. |
 | `capture` | always | Sequencer: observe, reflect, tick, plus consolidate and prune as side chains when `semantic` is set. It reads the session's unread `message` items. A string input is used only when there are none. |
-| `captureFromItems` | always | `capture`, reading its input from session items: the last user message, up to 3 earlier user messages as context, and the assistant reply. Run it after the generator with `.sideChain()`. |
+| `captureFromItems` | always | `capture`, reading its input from session items: the last user message, up to 3 earlier user messages as context, and the assistant reply. A message with no text is left out, and assistant text past 500 characters is cut and ends ` [truncated]`. Run it after the generator with `.sideChain()`. |
 | `consolidate`, `prune` | `semantic` set | Standalone sequencers. |
 | `janitor`, `janitorResource` | `hygiene` not `false`, and `semantic` or `episodic` set | See [The janitor](#the-janitor). |
 | `regenerateDigest` | `digest` set | Digest regeneration, with `force: true`. |
 | `recall(ctx, cue?)` | always | Cross-store ranked recall. See [`mem.recall`](#memrecall). |
-| `contextFormatter`, `formatContext` | always | The digest and working sections by default. |
+| `contextFormatter` | always | The digest and working sections by default. |
 | `working`, `episodic`, `semantic`, `digest` | per tier | `{ resource, helpers }`. |
 | `sessionResources` | always | `workingMemory`, `memorySystem`, and `janitor` when the janitor exists. |
 | `userResources` | per tier | `episodicMemory`, `semanticMemory`, `digestMemory`. |
@@ -143,7 +142,7 @@ The defaults are exported as `DEFAULT_WORKING_MEMORY_CONFIG`, `DEFAULT_EPISODIC_
 
 Salience is `importance * decay(turns since last access)`, clamped to `[0, 1]`, and is recomputed each time the turn counter advances. `refresh` resets an entry's last-access turn. `evict` removes a pinned entry. An observation with importance `0.85` or above is pinned when a slot is free. Working memory belongs to the session, so its turn counter starts again in each session.
 
-`workingMemoryCapture(config?)` is the standalone capture for a setup without `system()`. It takes `name`, `model` (default `'gpt-6-luna'`), `capacity`, `maxPinnedSlots`, `decay` and `maxExtractPerTurn` (default `3`), runs its own observer, and takes a string.
+`workingMemoryCapture(config?)` is the standalone capture for a setup without `system()`. It takes `name`, `model` (default `'gpt-6-luna'`), `capacity`, `maxPinnedSlots`, and `decay`, runs its own observer, and takes a string. The observer extracts up to 3 items a turn.
 
 ### Episodic
 
@@ -334,7 +333,7 @@ The model reads a summary string, not the envelope: `- <content>` per result, wi
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `strategy` | `'llm-filter' \| RetrievalStrategy` | `'llm-filter'` | How candidates are found and chosen. An unknown string throws `Unknown recall strategy: <name>`. |
+| `strategy` | `RetrievalStrategy` | `createLlmFilterStrategy({ model })` | How candidates are found and chosen. Omit it for the built-in `llm-filter` strategy. |
 | `model` | `string` | `model`, first entry of an array | Model for the strategy's filter call. |
 | `defaults.limit` | `number` | `5` | Used when the agent omits `limit`. |
 | `defaults.perItemCharCap` | `number` | `400` | Longer result content is cut and ends with `… [truncated, re-query with narrower terms for full content]` (`TRUNCATION_MARKER`). The result gets `truncated: true`. If the cap is at most the marker's length, content is cut with no marker. |
@@ -351,7 +350,7 @@ The model reads a summary string, not the envelope: `- <content>` per result, wi
 
 `sinceTurn` applies before the episode scoring. Semantic facts do not pass through the episode cap.
 
-The extra exact-phrase episodes in Candidates are always on through `tool`. Only `createLlmFilterStrategy({ model, exactPhrasePassThrough })` turns them off.
+`createLlmFilterStrategy({ model })` builds the same strategy with another filter model. The extra exact-phrase episodes in Candidates are always on.
 
 ### Custom strategies
 
@@ -368,7 +367,7 @@ The pipeline runs prepare, then filter only when `shouldFilter` is `true` and th
 
 A `MemoryItem` has `id`, `content`, `source`, the semantic fields (`subject`, `category`, `confidence`, `reinforcementCount`, `lastReinforced`), the episodic fields (`occurredAtTurn`, `significance`, `encodedAt`), and for relations `from`, `to` and `relationType`. Relation content reads `"<from> <type> <to>"`.
 
-Exported for custom strategies: `capContent`, `buildResult`, `buildResultMetadata`, `defaultFormatBlock`, `semanticToMemoryItem`, `episodeToMemoryItem`, `intrinsicSemanticScore`, `intrinsicEpisodicScore`, `extractExactPhrases`, `exactPhraseMatches`, `PRE_RANK_EPISODIC_CAP`, `RECENCY_HALF_LIFE`, `EXACT_PHRASE_CAP` and `resolveStrategy`.
+Exported for custom strategies: `capContent`, `buildResult`, `buildResultMetadata`, `defaultFormatBlock`, `semanticToMemoryItem`, `episodeToMemoryItem`, `intrinsicSemanticScore`, `intrinsicEpisodicScore`, `extractExactPhrases`, `exactPhraseMatches`, `PRE_RANK_EPISODIC_CAP`, `RECENCY_HALF_LIFE` and `EXACT_PHRASE_CAP`.
 
 ### `mem.recall`
 
@@ -399,7 +398,7 @@ Presets on the composed capability. `MEMORY_CAPABILITY_PRESETS` exports `digest`
 | `episodic` | off | Adds `<memory><episodic>`: the 5 most recent episodes by `occurredAtTurn`, as `- (category, turn n) content`. Empty without the tier. |
 | `connect` | on with relations | Installs `memory/connect`. A no-op without relations. |
 
-Switch them with `mem.capability.with({ recall: false })` or `.presets({ ... })`. Presets change only what one block's prompt and tools contain (see [Capabilities](./capabilities.md)). The capture pipeline runs for every configured tier whatever the presets say, and the `ctx.cap` helpers and resources are installed regardless.
+Switch them with `mem.capability.with({ recall: false })`. Presets change only what one block's prompt and tools contain (see [Capabilities](./capabilities.md)). The capture pipeline runs for every configured tier whatever the presets say, and the `ctx.cap` helpers and resources are installed regardless.
 
 For another `topN` or `limit`, call `createMemoryContextFormatter({ digest?, working?, semantic?: boolean | { topN? }, episodic?: boolean | { limit? } })` and register the result under `context: { memory: ... }`. It returns `undefined` when every section is empty, so no `<memory>` block is rendered. `DEFAULT_SEMANTIC_TOP_N` (`10`) and `DEFAULT_EPISODIC_LIMIT` (`5`) are exported, with `createDigestEntry`, `createWorkingEntry`, `createSemanticEntry` and `createEpisodicEntry`.
 

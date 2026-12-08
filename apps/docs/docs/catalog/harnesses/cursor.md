@@ -8,7 +8,7 @@ description: Run Cursor's coding agent as a coding harness for a worker, or as o
 
 `@flow-state-dev/cursor` runs Cursor's coding agent as a block. Cursor has its own loop, tools and idea of when it is done, so the framework does not drive it step by step. The block starts or resumes a Cursor agent in a directory you choose, sends one prompt, mirrors what the run says and does into the item stream, and returns a result, called a handle.
 
-The handle has the same shape for Claude Code and Codex, the other coding agents Flow State runs. Code that reads it does not change when the agent does. How the shared result and harnesses fit together is on [Coding harnesses](../../concepts/coding-harnesses.md).
+The handle has the same shape for Claude Code and Codex, the other coding agents Flow State runs. How the shared result and harnesses fit together is on [Coding harnesses](../../concepts/coding-harnesses.md).
 
 ## What you get
 
@@ -30,19 +30,16 @@ Cursor signs in with a `CURSOR_API_KEY` or a stored login. Cursor runs only on t
 `cursorHarness()` is a plain value, not a kit. Put it in the `harnesses` slot of the harness kit with `fill`, which puts values into a slot another kit opened:
 
 ```ts title="fsdev.config.ts"
-import { cursorHarness } from "@flow-state-dev/cursor";
+import { cursorHarness, cursorStateRemover } from "@flow-state-dev/cursor";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
-import { localWorkspaceHost } from "@flow-state-dev/workspace";
+import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
-const repo = "/work/acme-shop";
-
-const workspace = localWorkspaceHost({
+const workspace = localRepoWorkspaceHost({
   root: "./runs",
-  remotes: { allow: [] },
-  localRepositories: [repo],
-  source: () => ({ kind: "repo", repo }),
+  repo: "/work/acme-shop",
+  onRemoved: [cursorStateRemover()],
 });
 
 export default createFlowState({
@@ -54,7 +51,9 @@ export default createFlowState({
 });
 ```
 
-`workspace` is where runs get their checkouts. `cursorHarness()` turns Cursor's sandbox off unless you pass `agent: { local: { sandboxOptions: { enabled: true } } }`, so by default a command Cursor runs is not confined to the checkout. Options, defaults, the model id and sandbox settings are in [Harness runs](../../reference/harness-runs.md).
+`workspace` is where runs get their checkouts. When the host removes a checkout, `cursorStateRemover()` deletes what Cursor kept for that path: its agents and their transcripts.
+
+A run uses the model its task or session picked. With none picked it uses the harness's `model`, and with no `model` it uses `"default"`, Cursor's own pick. `extraEnv` sets variables on every run beside the ones Cursor needs, such as the [GitHub account](../../concepts/coding-harnesses.md#whose-name-is-on-the-commits) from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`. Options and defaults are in [Harness runs](../../reference/harness-runs.md).
 
 A worker names the harness by its id, `cursor`:
 
@@ -71,6 +70,18 @@ Fix what the task describes. Keep the change small.
 To move a worker off Cursor, change its `harness:` line. Startup refusals for a harness nobody filled are in [Kits](../../reference/kits.md).
 
 Slots it opens: none. Slots it fills: `harnesses`, with the id `cursor`. It serves no view of its own. The harness kit's `readiness` view has a row for it.
+
+## How far a run reaches
+
+`cursorHarness()` turns Cursor's sandbox off unless you pass `agent: { local: { sandboxOptions: { enabled: true } } }`, so a command Cursor runs is not confined to the checkout. An access level says how far a run reaches: `read-only`, `contained` or `full`. The workspace host sets one with `localRepoWorkspaceHost({ access })`. Cursor supports two of them:
+
+| Level | What the run gets |
+| --- | --- |
+| `read-only` | Reading tools only: `read`, `grep`, `glob`, `ls`, `semSearch`, `readLints` and `readTodos`. No MCP server, custom tool or subagent, and no settings loaded from the checkout. |
+| `contained` | No run. A task in a contained checkout says Cursor can't run at that level and does not start it. |
+| `full` | The sandbox off |
+
+`cursorHarness({ access })` narrows every run of the value and never widens what the host set. To run Cursor on a host that sets `contained`, there is no option: use Claude Code or Codex there.
 
 ## As a step
 
@@ -96,7 +107,7 @@ export const tidyImports = cursorAgent({
 // Step it in a flow with { prompt: "Tidy the imports in src/." }
 ```
 
-The block's input, option tables, the error list and `cwd` are in [Harness runs](../../reference/harness-runs.md).
+`access: () => "read-only"` gives the block one of the levels above. A block fed `contained` fails before Cursor starts. The block's input, option tables, the error list and `cwd` are in [Harness runs](../../reference/harness-runs.md).
 
 ## Moving a worker to a new server
 
@@ -109,14 +120,14 @@ import { cursorSignIn } from "@flow-state-dev/cursor";
 
 export async function cursorIsReady(env: Record<string, string>): Promise<boolean> {
   const signIn = await cursorSignIn(env);
-  // { status: "key" }, { status: "login" } or { status: "none", reason }
+  // { status: "key" }, { status: "login", email? } or { status: "none", reason }
   return signIn.status !== "none";
 }
 ```
 
 The stored login is looked up under `HOME`, so keep `HOME` the same for the check and for the run.
 
-On the harness path you do not call it yourself. Before each coding task the harness slot checks the environment the run will get, and the harness kit's `readiness` view has a row for `cursor`. A worker naming a harness that cannot run, such as `desk.coder-cursor` on a server with no sign-in, fails at once with the reason and the remedy ("Set CURSOR_API_KEY, or sign in to Cursor"). It never falls back to another agent.
+On the harness path you do not call it yourself. Before each coding task the harness kit's readiness check runs over the environment the run will get, and the kit's `readiness` view has a row for `cursor`. A ready row in that view ([Kits](../../reference/kits.md#readiness)) carries `credential`: `"api-key"` for a `CURSOR_API_KEY`, otherwise `"login"`. A task for a worker whose harness cannot run, such as `desk.coder-cursor` on a server with no sign-in, fails at once with the reason and the remedy ("Set CURSOR_API_KEY, or sign in to Cursor"). It never falls back to another agent.
 
 ## Continuing a conversation
 
@@ -130,13 +141,15 @@ The package keeps no session state, so the id lives wherever your app puts it. H
 
 If the id points at an agent Cursor does not know, the run throws a `CursorAgentRunError` instead of opening a new agent, and the stored id is left as it was. `harnessFailureKind(error)`, from `@flow-state-dev/core/harness`, reads `"unknown-conversation"` for that case and `null` for any other failure.
 
+A server restart can leave Cursor recording a run as active on an agent whose process is gone. The next turn on that agent cancels the leftover run, says so in a status item, and sends once more. A client of your own from `resolveCursorClient` gets the same by giving its agents a `releaseActiveRun()` method. Without one, the turn fails once, saying the agent has a run in progress.
+
 ## What a run gives back
 
-While Cursor works, its assistant text arrives as `message` items and its thinking as `reasoning`. Each tool call, including a change to Cursor's to-do list, is a `tool_output` that is settled with its result. Lifecycle arrives as `status`, and a finished run ends with a kept status like `Cursor run completed in <duration>.`
+While Cursor works, its assistant text arrives as `message` items and its thinking as `reasoning`. An `onActivity` function passed to the block is called with `{ kind: "thinking" }`, without the text. Each tool call, including a change to Cursor's to-do list, is a `tool_output` that is settled with its result. Lifecycle arrives as `status`, and a finished run ends with a kept status like `Cursor run completed in <duration>.`
 
 Read success off the returned handle, not off those status items. `outcome` is `"finished"` or `"failed"`, taken from Cursor's own final record.
 
-Token counts never reach the stream. They ride the handle, with Cursor's detail on `cursorUsage`. `cost` is an estimate and is `null` for most runs, because Cursor's own model ids, like `composer-2.5`, are not in the price table. Read `cursorUsage` for what a run used.
+Token counts never reach the stream. They ride the handle: `usage.inputTokens` is the whole prompt, cache reads and writes included, and `cursorUsage` keeps Cursor's raw counters. `cost` is an estimate and is `null` for most runs, because Cursor's own model ids, like `composer-2.5`, are not in the price table. Read `cursorUsage` for what a run used.
 
 ## When a run stops or fails
 

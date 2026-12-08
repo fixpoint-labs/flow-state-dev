@@ -1,4 +1,3 @@
-// FIX-2794.
 /**
  * The stops a harness run's step runs under: stopped once its harness has
  * gone silent, and, when the host sets one, at a cap on its run time. The
@@ -70,20 +69,12 @@ interface Watch {
 }
 
 /**
- * Each running step's stops, by request. `arm` starts them when the step
- * starts, `heard` restarts the silence window on each event, `clear` lets
- * them go when the step settles, and `takeFired` says, once, which stop
- * fired on the step, with the message it ends with. Only a step that threw
- * keeps that for `takeFired`: one that returned or suspended reaches no
- * rescue, so its stop is forgotten as it settles.
- *
- * A silence stop on a step whose harness never sent a single event warns
- * once, for the host: its harness is likely not handed `onEvent`, so every
- * run is stopped at the window however busy it is.
- *
- * One silence timer per step, not one per event: an event only notes the
- * time (`heardAt`), and the timer, when it fires, measures the silence from
- * that time and, if it is short of the window, waits out what is left.
+ * Each running step's stops, by request: `arm` starts them, `heard` restarts
+ * the silence window on each event, `clear` lets them go, and `takeFired`
+ * says once which stop fired, with its message (only for a step that threw).
+ * A silence stop on a step that never sent an event warns once: its harness
+ * likely isn't handed `onEvent`. One timer per step; an event only notes the
+ * time.
  *
  * @param idleTimeoutMs The silence window; checked by the caller.
  * @param harness What the harness is called in a person's words, for the messages. Default `"the harness"`.

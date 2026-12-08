@@ -1,20 +1,9 @@
-// FIX-2317; FIX-2133 D2; the epic FIX-2058's ER-8.
 /**
- * The one hold write, and the one predicate every reader asks of it, *open
- * holds* (a question is one kind of
- * hold).
- *
- * Both backings call {@link holdWrite} for every change to `Task.holds`, decided
- * on the committed row inside their write: a filing or a midway ask opens row
- * holds, an answer or a deadline releases one, the claim gate's stop arm opens
- * a task run's mirror and its resume closes it. Cancel closes every hold with
- * the row: an ended row has no open hold ({@link openHolds}), and its mirror
- * stays only as the address of the `cancelled` resume it owes
- * ({@link keptOnEnding}).
- *
- * Pure: reads the row it is handed and nothing else, so two writes at once
- * decide on the row each committed against, and the backing's conditional
- * write lets one through.
+ * The one hold write, {@link holdWrite}, and the one predicate every reader asks of it,
+ * {@link openHolds} (a question is one kind of hold). Both backings call it for every change to
+ * `Task.holds`, on the committed row inside their write. An ended row has no open hold; a cancelled
+ * row keeps its stop's mirror only as the address of the resume it owes ({@link keptOnEnding}).
+ * Pure, so concurrent writes each decide on their own committed row.
  */
 import { generateId } from "../generate-id";
 import type { Task } from "../schema/task";
@@ -34,7 +23,6 @@ export function isOwnHold(hold: { readonly source: { readonly kind: string } }):
   return hold.source.kind === "task";
 }
 
-// FIX-2578.
 /**
  * Whether `hold` is an external wait: the running turn waits on something
  * outside the board. Reads an unparsed hold as {@link isOwnHold} does.
@@ -54,7 +42,7 @@ export function answerOf(row: Pick<Task, "steers">, questionId: string): TaskSte
 }
 
 /**
- * **Open questions**, the one predicate (ER-8): what `row` waits on now, oldest
+ * **Open questions**, the one predicate: what `row` waits on now, oldest
  * first. None on an ended row: a cancel closes every question. A task's own question is open
  * while no steer carries its id; a suspension question, while it is on the row.
  */
@@ -63,7 +51,6 @@ export function openHolds(row: Pick<Task, "status" | "holds" | "steers">): TaskH
   return row.holds.filter((hold) => !isOwnHold(hold) || answerOf(row, hold.id) === undefined);
 }
 
-// FIX-2133.
 /**
  * The turn-asked fact: whether `row` records that the turn a
  * ticket holds asked questions midway, on that ticket's attempt. The one
@@ -79,7 +66,6 @@ export function hasOpenHold(row: Pick<Task, "status" | "holds" | "steers">): boo
   return openHolds(row).length > 0;
 }
 
-// FIX-2578.
 /**
  * **Who `row` waits on now**, the one reading of a hold's `actor`:
  * `"user"` while any open hold is a person's (a question, a confirm, a run's
@@ -93,7 +79,6 @@ export function holdActorOf(row: Pick<Task, "status" | "holds" | "steers">): "us
   return open.some((hold) => hold.actor === "user") ? "user" : "system";
 }
 
-// FIX-2578.
 /** The row's open external wait, if it has one: a turn opens at most one. */
 export function externalHoldOf(row: Pick<Task, "status" | "holds" | "steers">): OwnHold | undefined {
   return openHolds(row).find(isExternalHold) as OwnHold | undefined;
@@ -178,7 +163,6 @@ export function externalWaitProblem(wait: ExternalWait): string | undefined {
   return undefined;
 }
 
-// FIX-2578.
 /**
  * The one constructor of an external wait: `actor: "system"`, kind
  * `external`, one `{ by: "event" }` releaser per event, opened at `at`. Never
@@ -200,7 +184,6 @@ export interface QuestionAnswer {
   /** The own hold it answers. */
   readonly questionId: string;
   readonly message: string;
-  // FIX-2578.
   /**
    * Who sent it: a person (`"user"`), the filer for a midway question
    * (`"filer"`), or words from outside the app, a delivered message
@@ -234,9 +217,8 @@ export type HoldChange =
 export type HoldWriteResult = { readonly patch: Partial<Task> } | "unchanged" | { readonly decline: TaskWriteDeclineReason };
 
 /**
- * The patch that follows a write closing own questions on `next`: none left open
- * on a running row owes one more turn on its same attempt (D3). A pending row
- * needs nothing: with no open question it is claimable, its first attempt a start.
+ * The patch after a write closing own questions on `next`: a running row with none left open is
+ * owed one more turn on its same attempt. A pending row needs nothing.
  */
 function released(before: Task, next: Pick<Task, "status" | "holds" | "steers">): Partial<Task> {
   const wasHeld = openOwnHolds(before).length > 0;
@@ -244,9 +226,8 @@ function released(before: Task, next: Pick<Task, "status" | "holds" | "steers">)
   return { turnOwed: true };
 }
 
-// FIX-2578.
 /**
- * The one question write (ER-8), decided on the committed row `task`.
+ * The one question write, decided on the committed row `task`.
  *
  * - `ask`: refused `open-question` while a suspension questions the row (one wait per
  *   turn, one source at a time), and `steer-limit` when its answers would
@@ -337,11 +318,9 @@ function withoutMirror(holds: Task["holds"]): Task["holds"] {
 }
 
 /**
- * What an ending keeps of a row's questions (cancel closes every question, ER-8): an
- * ended row whose run was parked on a stop for a person owes that run its
- * `cancelled` resume (`resumeOwed`), paid to the stop its mirror names, so the
- * mirror stays until the debt is paid. `prev` is the row before the write,
- * `next` after it. Run by every write both backings make (`applyTransition`).
+ * What an ending keeps of a row's holds: a cancel closes every hold, but a row whose run was
+ * parked on a stop for a person owes that run its `cancelled` resume, so the mirror stays until it
+ * is paid. Run by every write both backings make (`applyTransition`).
  */
 export function keptOnEnding(prev: Task, next: Task): Partial<Task> | undefined {
   if (isTerminalStatus(prev.status) || !isTerminalStatus(next.status)) return undefined;
@@ -371,14 +350,10 @@ export function nextHoldDue(row: Pick<Task, "status" | "holds" | "steers">): num
   return next;
 }
 
-// FIX-2086.
 /**
- * Whether `row` owes a turn on its same attempt that the claim takes (D3): a
- * running row with no lease and no open question, marked `turnOwed` by its last
- * own question's release, or by the turn a steer no request took is owed
- * (beside its `keptOpenBy: "steer"`). The mark, not `keptOpenBy`:
- * `"steer"` is also what a later request parked after the task answered
- * leaves, with that request still to resume.
+ * Whether `row` owes a turn on its same attempt that the claim takes: running, with no lease and
+ * no open question, and marked `turnOwed` (by its last own question's release, or a steer no
+ * request took). The mark, not `keptOpenBy: "steer"`, which a parked later request also leaves.
  */
 export function owesTurn(row: Pick<Task, "status" | "holds" | "steers" | "leaseUntil" | "turnOwed">): boolean {
   if (row.status !== "in_progress" || row.leaseUntil != null || hasOpenHold(row)) return false;

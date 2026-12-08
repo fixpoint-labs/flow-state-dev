@@ -4,8 +4,9 @@
  * reads the same whether a hook's read failed or a write the screen sent was
  * refused.
  *
- * The one shift-manager file that imports `failureOf` and `ViewReadFailure`
- * from react; every other file takes them from here.
+ * Only `failureOf` and `ViewReadFailure` go through here: this is the one
+ * shift-manager file that imports those two from react, and every other file
+ * takes them from here. Other react internals are imported where they are used.
  */
 import type { ViewReadFailure } from "@flow-state-dev/react/internal";
 
