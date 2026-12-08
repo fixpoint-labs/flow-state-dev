@@ -478,7 +478,10 @@ describe("the process dies between an ending and its notice (BR-26a)", () => {
 });
 
 describe("a notice that can't land (BR-28)", () => {
-  it("is refused when the conversation was deleted, and said in the task session; the ending stands", async () => {
+  it("is refused when the conversation's record is gone but its board remains, and said in the task session; the ending stands", async () => {
+    // Only a store-level delete of the record leaves the board: the engine's
+    // session delete removes the board and its tasks too, and a task ending after
+    // that is not reported (filer-gone-report.test.ts).
     const host = bootBoardHost();
     try {
       const conv = await host.conversation("alice", "desk");
@@ -488,7 +491,7 @@ describe("a notice that can't land (BR-28)", () => {
       const stores = (await host.state.getRuntime()).stores;
       await stores.session.delete(conv);
       await host.settled();
-      // The deleted conversation's record is gone, so its board is read from the store directly.
+      // The conversation's record is gone, so its board is read from the store directly.
       void filing;
       const row = (await stores.resourceState.get("session", conv, `tasks/${filed.taskId!}`))?.state as Task | undefined;
       expect(row?.status).toBe("completed");

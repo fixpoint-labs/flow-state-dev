@@ -233,10 +233,12 @@ tool observer and no execution seam.
 package's prefix. Workforce fills it with a final failure's report
 (`workforce-report-task-failure`) and a failed or cancelled task's subscriptions
 ending (`workforce-end-task-subscriptions`), so the board's own settle paths
-call neither. An ending no conversation hears (a filer that is gone, a notice
-aged out) raises nothing: the board's `onUndeliverable` reports it
-(`conversation-board/delivery.ts`, still importing the report until the ledger
-is built per installation). A refused turn's failures are reported through the
+call neither. An ending no conversation hears (a filer that is gone while its
+board remains, a notice aged out) raises nothing: the board's `onUndeliverable`
+reports it (`conversation-board/delivery.ts`, still importing the report until
+the ledger is built per installation). Deleting a conversation deletes its board
+and the tasks on it, so a task that fails after the delete has no row to end and
+is not reported. A refused turn's failures are reported through the
 same report function before its notices are settled
 (`error-reporter/refused-failures.ts`), and raise nothing either: the refused
 turn runs inside whichever block loads the worker.

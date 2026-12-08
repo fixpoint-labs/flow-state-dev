@@ -37,7 +37,7 @@ The check reads what the reporter holds, the stored row and the request's items,
 | How we verify | |
 |---|---|
 | **Goal check** | Legs b and c of the closure, [FIX-3136](https://linear.app/fixpoint-labs/issue/FIX-3136), on the devteam, on the goal DSL, run by this issue's implementer first, `fsdev run`, real model; verdict in the implementation PR |
-| **Signal** | b: for a failure settled at each of the five sites (the entry, a running turn's take, a refused turn, the pass's age-out, the write whose filer is gone), the Error Reporter holds exactly one occurrence; no file under `conversation-board/` imports `subscriptions/`, and the only `error-reporter/` import there is the board's `onUndeliverable`. c: the row the EM files from a user's line that links a pull request carries that link (`OPERATOR_LINKS`, `operator-links.ts:51`); a task the EM filed ends while its notice is owed, and the user's next line's request holds the ending's line and its `getTask` read |
+| **Signal** | b: for a failure settled at each of the five sites (the entry, a running turn's take, a refused turn, the pass's age-out, the write whose filer is gone while its board remains), the Error Reporter holds exactly one occurrence; no file under `conversation-board/` imports `subscriptions/`, and the only `error-reporter/` import there is the board's `onUndeliverable`. c: the row the EM files from a user's line that links a pull request carries that link (`OPERATOR_LINKS`, `operator-links.ts:51`); a task the EM filed ends while its notice is owed, and the user's next line's request holds the ending's line and its `getTask` read |
 | **Input** | A task told to throw, with a random marker in its error; a pull-request link with a random number; an EM task whose result carries a random marker |
 | **Anti-game** | Assert on the reporter's rows, the stored row and the request's items. A reply that mentions the ending doesn't count: a notice turn already carries it on today's `main` |
 | **Control that must fail** | Load-time patches (`goals/lib/module-patch`). b: the report fill removed FAILs *one occurrence* at the three hook sites. c: the mark fill removed FAILs *links stamped* and *ending taken*. Today's `main` FAILs *no board import* and *links stamped* |
@@ -86,7 +86,7 @@ flowchart LR
   U --> F3["report the failure · the one remaining copy"]
 ```
 
-Five sites settle a notice. The two that hear it raise the point ([D1](DECISIONS.md#d1)). A refused turn runs inside whichever block loads the worker, so it reports through the same report function from outside the board and raises nothing; its notices are settled undeliverable. The two undeliverable ones already call one `onUndeliverable` (`task-settled-entry.ts:213`, `pass.ts:167`, `delivery.ts:173`), which reports.
+Five sites settle a notice. The two that hear it raise the point ([D1](DECISIONS.md#d1)). A refused turn runs inside whichever block loads the worker, so it reports through the same report function from outside the board and raises nothing; its notices are settled undeliverable. The two undeliverable ones already call one `onUndeliverable` (`task-settled-entry.ts:213`, `pass.ts:167`, `delivery.ts:173`), which reports. The filer-gone site covers a filer whose session refuses delivery while its board remains. Deleting a conversation deletes its board and the tasks on it, so a task that fails after the delete is not reported (owner decision, Dec 8, FIX-3145).
 
 ## What stays as it is
 
