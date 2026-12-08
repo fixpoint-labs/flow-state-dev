@@ -166,7 +166,7 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
     if (ON_BASE) {
       const base = childGoal(CHILD_GOALS.memory, { GOAL_CONTROL: "main", GOAL_COMMIT: COMMIT! });
       const hits = failuresTagged(base.output, "c:listed-once");
-      const unknown = unmappedFailures(base.output, ["c:listed-once"]);
+      const unknown = unmappedFailures(base.output, MEMORY_TAGS);
       check("ran", (base.status === 0 || base.status === 1) && unknown.length === 0, `the memory goal's main control exited ${base.status}: ${unknown.slice(0, 3).join(" | ")}`);
       check("listed-once", hits.length === 0, hits.join(" | "));
       return;

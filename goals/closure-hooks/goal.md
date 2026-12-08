@@ -49,3 +49,4 @@
 | 2026-12-08 | the leg-b fix | openai/gpt-6-luna | CONTROL HELD | `no-entry-site`: b:entry-reached red, "no try reached the entry site in 5 of 5", every ending taken by the line's own request. Before, one reached site satisfied `over` and a missed one was skipped (Codex P2). |
 | 2026-12-08 | the leg-a and leg-b fixes, `GOAL_LEGS=a,b` | openai/gpt-6-luna | **PASS** | a: "brapetqui60" recalled in all three apps; b: take and entry each one report occurrence (1 try each). |
 | 2026-12-08 | the leg-b fix | openai/gpt-6-luna | CONTROL HELD | `no-report-fill` re-run on the new leg b: b:one-report, 0 occurrences at the take and at the entry; both sites reached. |
+| 2026-12-08 | leg a's base path reads every memory-goal tag (Gitar) | openai/gpt-6-luna | CONTROL HELD | `GOAL_COMMIT=9745fb55fb`: count:after-pattern, a:listed-once, b:no-board-import, c:links-stamped red; `a:ran` green. |
