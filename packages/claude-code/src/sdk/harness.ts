@@ -2,19 +2,11 @@
  * `claudeCodeHarness()`: Claude Code as one harness value, for the harness
  * kit's `harnesses` slot, the same way Codex and Cursor are filled.
  *
- * Each run gets only Claude Code's environment (`harnessEnv` over
- * `CLAUDE_CODE_PASS`), records its work, may read, write, edit and run
- * commands (a host can add tools with `extraAllowedTools`), and reads the
- * working folder's own settings with every hook off: a turn could write a hook
- * into `.claude/settings.json` that would run by itself on the next one.
- * `acceptEdits` is its permission mode; with
- * `plan: true` the value is `claude-code-plan`, in `plan` mode, for workers
- * that only plan, and its own level is `read-only` (`Harness.access`): every
- * run of it is fed `read-only`, and a host reads the level to know its runs
- * are plan runs.
- *
- * The collections a run records its work into are declared on the agent block
- * (`recordWork`), so the flow that runs it installs them.
+ * Each run gets only Claude Code's environment, records its work, may read,
+ * write, edit and run commands in `acceptEdits`, and reads the folder's own
+ * settings with every hook off: a turn could write a hook that runs itself on
+ * the next. `plan: true` gives `claude-code-plan`, in `plan` mode, whose own
+ * level is `read-only`.
  */
 import { harnessEnv, harnessModelId, ownLevelAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
 import { checkClaudeCodeReadiness } from "./account-probe";
