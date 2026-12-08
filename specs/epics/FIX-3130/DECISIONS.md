@@ -168,6 +168,10 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
 - **Spec-set review round 1, the EM's calls (2026-12-07).** Three points with no user dropped
   (D4). No kit fill is removed by name; controls are load-time patches. `hooks.at()` stays, the
   owner's call. FIX-3133 writes `ctx.hook()` into BP-011.
+- **Owner, Dec 8 (FIX-3145): a deleted conversation's failures are not reported.** The
+  undeliverable report for a filer that is gone covers a filer whose board remains. Deleting a
+  conversation deletes its board and the tasks on it, so a task that fails after the delete has
+  no row to end and nothing reports it. Found by the closure's live run.
 
 ## What the end-state POC showed
 
@@ -212,5 +216,7 @@ independent run found it argued the wrong direction.
 - **Spec set (Dec 7).** Amended by the issue specs' PR, on `main` at 9745fb55: the calls listed
   under *Decided in review*. The inventory still counts 14 before and 8 after: no row moved.
 - **Spec-set review round 1 (Dec 7).** Still 14 → 8: the dropped points were names, not rows.
+- **Amended (Dec 8), FIX-3145.** The owner's call on a deleted conversation's failures, under
+  *Decided in review*. No row moved.
 
 **Open: none.**

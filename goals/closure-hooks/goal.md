@@ -30,7 +30,7 @@
 
 **What the lab changes, and why.** `lab/fsdev.config.mts` opens the devteam's own tree with `openLab`, with three differences. `reviewChanges` is off, so a committed run ends its task. The scripted coder throws when its brief says `[throws:<marker>]` and waits on `[slow:<seconds>]`. The reporter drafts with a stub, since leg b counts rows. Each EM line names the coder's input shape and is retried in a fresh session, up to five, when the EM files nothing. That works around the `listDelegates` finding below, and the try count is in the evidence.
 
-**Not covered end to end.** Leg b settles a failure at two of the five sites the spec names: the take in a user's turn, and the queued notice at the entry. The other three are covered only by FIX-3135's deterministic tests, which the sweep runs: a refused session, the pass's age-out, and the write whose filer is gone. Deleting the filer's conversation doesn't reach the filer-gone site, because it removes the board and the row with it.
+**Not covered end to end.** Leg b settles a failure at two of the five sites the spec names: the take in a user's turn, and the queued notice at the entry. The other three are covered only by FIX-3135's deterministic tests, which the sweep runs: a refused session, the pass's age-out, and the write whose filer is gone while its board remains. Deleting the filer's conversation doesn't reach the filer-gone site: it removes the board and the row with it, so a task that fails afterwards is not reported, by the owner's decision (FIX-3145).
 
 ## Verdict log
 

@@ -138,7 +138,7 @@ the set, eight: the seven that stay, and hooks.
 |---|---|
 | **Removes** | Seven mechanisms (rows 1–7; row 6 is Workforce's two options), two of the board's three report copies, the board's import of subscriptions and all but one of its imports of the reporter, the EM bug |
 | **Adds** | One mechanism with three doors, and a glossary entry |
-| **Leaves** | One report copy, for an ending no conversation hears: the board's `onUndeliverable` in `conversation-board/delivery.ts`, and with it the board's one import of the reporter (known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118). The closure names it. The word *hook* still names the internal request-end list's type and the kit's `onStarted`; both are framework-only and out of scope. The glossary entry exempts them |
+| **Leaves** | One report copy, for an ending no conversation hears (a filer gone while its board remains, a notice aged out): the board's `onUndeliverable` in `conversation-board/delivery.ts`, and with it the board's one import of the reporter (known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118). The closure names it. Deleting a conversation deletes its board and the tasks on it, so a task that fails after the delete is not reported (owner decision, Dec 8, FIX-3145). The word *hook* still names the internal request-end list's type and the kit's `onStarted`; both are framework-only and out of scope. The glossary entry exempts them |
 
 **Net: down.** Fourteen attach mechanisms become eight: seven out, hooks in.
 
