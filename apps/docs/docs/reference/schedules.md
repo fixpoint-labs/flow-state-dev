@@ -126,8 +126,17 @@ A schedule's session is the scheduled dispatch's own:
 | Who | What happens |
 | --- | --- |
 | The user the fires run as | Can list the session, read it and read its requests. |
-| Any caller, the owner included | Creating a session with its id, or sending an action to it, answers `400 reserved-session-id`. Retrying, continuing or resuming a request in it answers `404`, and its requests list with `retryable: false`. |
-| A block in a fire | A stop (`ctx.suspend`) fails the fire. A wait is refused with `wait_unavailable`. A schedule whose fires stop or wait keeps `"per-fire"`. |
+| Any caller, the owner included | Creating a session with its id, or sending an action to it, answers `400 reserved-session-id`. |
+
+### Fires that stop, wait or run again
+
+| Fire | A stop or a wait in its block | Retry, continue and resume |
+| --- | --- | --- |
+| A static schedule with `session: "per-fire"` | Works as in any request. | Work as for any request. |
+| Any schedule with `session: "per-schedule"` | `ctx.suspend()` and a stop for a user fail the fire. A wait is refused with `wait_unavailable`. | `404`. |
+| A stored (dynamic) schedule, in either kind of session | The same: a stop fails the fire, and a wait is refused with `wait_unavailable`. | `404`. |
+
+A fire that cannot be run again lists with `retryable: false` among its session's requests. Declare a schedule under `schedules.static`, and leave `session` at `"per-fire"`, when its fires stop or wait.
 
 A fire that `onOverlap: "skip"` skips never reaches the session.
 
@@ -268,6 +277,7 @@ Pass the same index to `defineScheduleCollection({ pattern, index })`, so collec
 | Item | Rule |
 | --- | --- |
 | `upsert(row)` | Inserts or updates the row for `(cell, key)`. `upsert` takes `nextFireAt` from the caller and does not parse the cron. |
+| `ensure(row)` | Required. Inserts the row only when the index holds none for its `(cell, key)`. A row already there is left as it is, its `nextFireAt` included, so a fire it has missed stays due. |
 | `claimDue(now, limit?)` | In one transaction, claims rows with `nextFireAt <= now`, advances each to its next time, and returns them with the earlier `nextFireAt`. `limit` defaults to 100. A row whose cron fails to parse is skipped and left alone, with one warning per process per row. |
 | `remove({ cell, key })` | Removes that row. No-op when there is none. Never touches another cell's row with the same key. |
 | `ScheduleIndexEntry` | `cell` (opaque: store and compare it, never parse it), `userId`, `orgId?`, `key`, `cron`, `timezone?`, `nextFireAt` in milliseconds. One schedule is one row, identified by `(cell, key)`. |
@@ -275,6 +285,8 @@ Pass the same index to `defineScheduleCollection({ pattern, index })`, so collec
 | Delivery | At most once. `claimDue` advances rows before returning them, so a fire the endpoint refuses is dropped. |
 | Entry with no organization | Not dispatched and logged. The rest of the batch fires. |
 | Time an entry fires for | Its latest due time from the cron and zone it carries, not the first it missed. |
+
+The index is written only when the collection is written, so an index that loses rows (a deleted or reset file) does not get them back by itself. `reassertSchedules({ index, pattern, cell, userId, orgId, schedules })` from `@flow-state-dev/scheduled` puts every enabled schedule of one cell back through `ensure` and resolves to how many it asserted. `schedules` is the cell's stored rows by full storage key, as the resource-state store's `getByPrefix` returns them. Rows are read and never written, a disabled row or one whose cron does not parse is skipped, and a row the index already holds does not move.
 
 ### Backends
 
@@ -299,7 +311,7 @@ The table is `schedule_index`, with columns `cell`, `key`, `user_id`, `org_id`, 
 - **The organization is fixed when the row is created.** `create` records the creating run's organization, and the schedule fires into it, not into the organization of whatever run is ticking. A write that names another organization is refused. An update from a run in a different organization than the one stored takes the schedule out of the index.
 - **A user in another organization cannot reach the row.** The row lives in the user's data for one organization.
 - **Edits and deletes take effect on the next tick.** A delete removes the stored schedule and its index entry together. A fire already under way when you delete the schedule can run once more. If it does not, it answers `404 schedule_not_found` and is dropped. `enabled: false` pauses a schedule without deleting it.
-- **Each fire is a new run**, in a one-off session or in the schedule's own session: see [Where a fire runs](#where-a-fire-runs). A static schedule with `durable` set recovers after a crash. A stored schedule has no `durable` field, and its run is lost if the process running it crashes.
+- **Each fire is a new run**, in a one-off session or in the schedule's own session: see [Where a fire runs](#where-a-fire-runs). A static schedule with `durable` set recovers after a crash. A stored schedule has no `durable` field, and its run is lost if the process running it crashes. It cannot stop or wait either: see [Fires that stop, wait or run again](#fires-that-stop-wait-or-run-again).
 
 ### What is stored, and who sees it
 
@@ -319,4 +331,5 @@ The table is `schedule_index`, with columns `cell`, `key`, `user_id`, `org_id`, 
 - Delivery is at most once, with no retry from the tick and no backfill. A tick fires each due schedule once.
 - On the memory and filesystem stores the once-per-time record holds within one process only. Use SQLite or Postgres for more than one.
 - The listing shows static schedules only.
+- A stored schedule's fire, and any fire in a `"per-schedule"` session, cannot stop or wait, and is never retried, continued or resumed.
 - A scheduled block is not reachable through the action surface or MCP.

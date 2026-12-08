@@ -67,7 +67,7 @@ function leadWith(kind: "question" | "review", items: unknown[] = [], prompt?: s
       [BOARD]: [
         codingTask({
           id: "t1",
-          assignee: "teammates.cursor",
+          assignee: "teammates.coder",
           harness: "cursor",
           title: "Let the lead hire a teammate",
           status: "in_progress",
@@ -229,7 +229,7 @@ describe("a task waiting on you for more than one thing", () => {
         [BOARD]: [
           codingTask({
             id: "t1",
-            assignee: "teammates.cursor",
+            assignee: "teammates.coder",
             harness: "cursor",
             title: "Let the lead hire a teammate",
             status: "in_progress",
@@ -264,7 +264,7 @@ describe("a task waiting on you for more than one thing", () => {
 describe("several reviews waiting on you", () => {
   it("stack as one line each, each opening its own review", async () => {
     const review = (id: string, title: string, run: string) =>
-      codingTask({ id, assignee: "teammates.cursor", harness: "cursor", title, status: "in_progress", run: { sessionId: run, requestId: `q-${id}`, attempt: 1 }, asks: [hold("review", "Asked: something", { id: `hold-${id}`, requestId: `q-${id}` })] });
+      codingTask({ id, assignee: "teammates.coder", harness: "cursor", title, status: "in_progress", run: { sessionId: run, requestId: `q-${id}`, attempt: 1 }, asks: [hold("review", "Asked: something", { id: `hold-${id}`, requestId: `q-${id}` })] });
     const server = stubServer({ board: { [BOARD]: [review("t1", "Use one errorText", "run-1"), review("t2", "Fix the JSDoc", "run-2")] }, answer: () => ({ ok: true }) });
     window.history.replaceState(null, "", `/?worker=${LEAD}&session=${BOARD}`);
     render(

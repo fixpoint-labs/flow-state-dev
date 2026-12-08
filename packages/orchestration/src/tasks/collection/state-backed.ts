@@ -1,4 +1,3 @@
-// FIX-443 §3.1; FIX-401.
 /**
  * State-backed TaskCollection.
  *
@@ -49,7 +48,6 @@ export interface StateBackedOptions extends TaskCapOptions {
    * cleared marker): with `onChange`, every row write reaches one of the two.
    */
   onWrite?: (task: Task) => void;
-  // FIX-480.
   /**
    * Item-log accessor for `TaskHandle.items()`. Reads the
    * response's persistent item buffer at call time so synthesizer
@@ -60,7 +58,6 @@ export interface StateBackedOptions extends TaskCapOptions {
   getItems?: () => readonly OutputItem[];
   /** Clock injection for tests. Default: `Date.now`. */
   now?: () => number;
-  // FIX-1005.
   /**
    * Execution coordinate stamped onto `task.claimedBy` at claim time.
    * The factory reads it off the `BlockContext` it already
@@ -73,18 +70,15 @@ export interface StateBackedOptions extends TaskCapOptions {
    * no filer.
    */
   createdBy?: string;
-  // FIX-2080.
   /**
    * The filing settings this board honours. Omitted, only the
    * defaults: a filing with any other `session` or `resultTo` is refused.
    */
   settings?: TaskSettingsSupport;
-  // FIX-2133.
   /** What every row this collection files is stamped with beside its filer. */
   filing?: FilingStamp;
 }
 
-// FIX-965; BP-031; FIX-943.
 /**
  * Own-property task lookup. `id` is model-supplied (task tool
  * calls declare `taskId: z.string()`), so it is untrusted — indexing directly
@@ -139,7 +133,6 @@ export function createStateBackedTaskCollection<TInput = unknown, TOutput = unkn
     });
   }
 
-  // FIX-931.
   /**
    * Enforce the creation caps against the map an insertion WOULD produce.
    * Called from inside `casWrite`'s mutator, so it re-evaluates
@@ -223,14 +216,14 @@ export function createStateBackedTaskCollection<TInput = unknown, TOutput = unkn
 
     async insert(rows, check, inserted) {
       await casWrite((tasks) => {
-        // Against the committed map, inside the write (FIX-2080).
+        // Against the committed map, inside the write.
         check(viewOf(tasks));
         const next = { ...tasks };
         for (const task of rows) {
           if (ownTask(next, task.id) !== undefined) {
             throw new Error(`[tasks] task with id "${task.id}" already exists`);
           }
-          // Own-property insertion (FIX-965): `next[task.id] = task` is a
+          // Own-property insertion: `next[task.id] = task` is a
           // phantom write when task.id is `"__proto__"` — it sets the
           // object's prototype instead of creating an own property, so the
           // task reports as added but is then absent from get/list/count.
@@ -248,7 +241,7 @@ export function createStateBackedTaskCollection<TInput = unknown, TOutput = unkn
 
   return createTaskMethodTable<TInput, TOutput>({
     collectionId: options.collectionId,
-    // The one clock this collection stamps and judges leases against (FIX-1005).
+    // The one clock this collection stamps and judges leases against.
     now: options.now ?? Date.now,
     storage,
     ...(options.onChange !== undefined ? { onChange: options.onChange } : {}),

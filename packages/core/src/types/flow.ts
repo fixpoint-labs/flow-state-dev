@@ -30,36 +30,11 @@ export type ScopeClientConfig<TState extends JsonObject = JsonObject> = {
   expose?: ReadonlyArray<keyof TState & string>;
 };
 
-export type HookHandler<TInput = unknown> = (
-  input: TInput,
-  ctx: BlockContext
-) => Promise<void> | void;
-
-export type ToolLifecycleEvent = {
-  toolName: string;
-  input: unknown;
-  output?: unknown;
-  error?: Error;
-  // FIX-610.
-  /**
-   * True when the tool's result was served from the per-tool memoization
-   * cache rather than executed against the upstream. Observers
-   * fire on the cache-hit path with the same `onToolStarted` /
-   * `onToolCompleted` ordering as a normal call so consumers can attribute
-   * downstream side-effects either way. `onToolErrored` never fires on
-   * the cache path — errors are never cached.
-   */
-  cached?: boolean;
-};
-
 export type ToolsConfig = {
   defaults?: {
     timeoutMs?: number;
     retry?: RetryPolicy;
   };
-  onToolStarted?: HookHandler<ToolLifecycleEvent> | BlockDefinition<any, any>;
-  onToolCompleted?: HookHandler<ToolLifecycleEvent> | BlockDefinition<any, any>;
-  onToolErrored?: HookHandler<ToolLifecycleEvent> | BlockDefinition<any, any>;
 };
 
 export interface ModelUsageEntry {
@@ -171,8 +146,12 @@ export type ActionCore<
    * contract, escape hatches like `z.unknown()`).
    */
   inputSchema?: TBlock["inputSchema"];
-  onCompleted?: BlockDefinition<any, any>;
-  onErrored?: BlockDefinition<any, any>;
+  /**
+   * Fills for this action's lifecycle points: `actionErrored`, an ordered list
+   * of blocks run when the request fails, with `{ requestId, actionName, error }`.
+   * A fill that throws is reported on the request's logger and the next runs.
+   */
+  hooks?: import("../hooks/lifecycle").EntryHooksConfig;
   /**
    * The request's input as a `user` message item, written when the request
    * starts: the text alone, or the text with `metadata` the item carries for
@@ -400,10 +379,15 @@ export type SessionLabel = (session: SessionLabelInput) => string | undefined;
 
 export type RequestConfig = {
   stateSchema?: ZodTypeAny;
-  onStarted?: BlockDefinition<any, any>;
-  onCompleted?: BlockDefinition<any, any>;
-  onErrored?: BlockDefinition<any, any>;
-  onFinished?: BlockDefinition<any, any>;
+  /**
+   * Fills for the request's lifecycle points, each an ordered list of blocks:
+   * - `requestStarted`, before the action's block, with `{ requestId, actionName }`.
+   *   A fill that throws fails the request.
+   * - `requestFinished`, once the run has ended and its status is recorded,
+   *   with `{ requestId, actionName, status }` plus `output` or `error`. A
+   *   fill that throws is reported on the request's logger and the next runs.
+   */
+  hooks?: import("../hooks/lifecycle").RequestHooksConfig;
   // FIX-1131.
   /**
    * Heartbeat interval in milliseconds for the active request registry.
@@ -815,6 +799,18 @@ export type FlowInstance<
     readonly org?: ZodTypeAny;
   };
   /**
+   * Internal, read by the engine: every hook fill the flow resolved at
+   * `defineFlow`, by declaring block and declaration, in order. Absent on an
+   * instance not built by `defineFlow`, which runs no fills.
+   */
+  hookFills?: import("../hooks/resolve").HookFills;
+  /**
+   * Internal, read by the engine: the request and action lifecycle fills the
+   * flow resolved at `defineFlow`. Absent on an instance not built by
+   * `defineFlow`, which runs no fills.
+   */
+  lifecycleFills?: import("../hooks/lifecycle").LifecycleFills;
+  /**
    * Owner pin for an owner-pinned instance. Absent on shared flows. See {@link InstanceOwnerPin}.
    */
   ownerPin?: InstanceOwnerPin;
@@ -875,6 +871,10 @@ export type FlowType<
   flowLevelResourceKeys: ReadonlySet<string>;
   /** Mirror of `FlowInstance.scopeStateSchemas`. */
   scopeStateSchemas?: FlowInstance["scopeStateSchemas"];
+  /** Mirror of `FlowInstance.hookFills`. */
+  hookFills?: FlowInstance["hookFills"];
+  /** Mirror of `FlowInstance.lifecycleFills`. */
+  lifecycleFills?: FlowInstance["lifecycleFills"];
 
   (
     options?: FlowInstanceOptions<TResources, TConfigSchema>

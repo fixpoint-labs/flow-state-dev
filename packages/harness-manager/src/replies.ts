@@ -1,4 +1,3 @@
-// FIX-2831 D1.
 /**
  * How a coding run hands the host its replies to review comments: one file
  * per reply, in a folder its brief names, read when its turn ends and handed

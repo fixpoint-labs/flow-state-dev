@@ -118,44 +118,10 @@ function renderOutput(output: unknown): string {
 /**
  * Session state this pipeline persists: which finished ledger rows it has
  * already announced.
- *
- * Exported, with {@link alreadyReportedTaskIds}, so a test can exercise the
- * REAL schema and the REAL read rule. The first version of that test mirrored
- * both locally, which meant dropping the legacy key from production left every
- * assertion passing — a test that cannot fail when the logic changes (CLAUDE.md
- * rule 5), pinning a duplicate-announcement bug it could not have caught.
  */
-export const reportAcknowledgementSchema = z.object({
+const reportAcknowledgementSchema = z.object({
   reportedSideChainTaskIds: z.array(z.string()).default([]),
-  /**
-   * The pre-rename spelling of the key above, read-only.
-   *
-   * FIX-766 renamed the middle execution tier from `work` to `sideChain`,
-   * and this key travelled with it as an ordinary identifier — which it is
-   * NOT: it is a persisted session-state key, so a conversation that
-   * started before the deploy holds its acknowledgements under the old
-   * name. Reading only the new one would default to `[]` and re-announce
-   * every job the user has already been told about.
-   *
-   * That is a third persisted surface. FIX-766 decision 2 accepted "no
-   * shim" for exactly two — `provenance.phase` (a value nothing reads to
-   * decide anything) and the block path (an identifier, where the alias
-   * would have to land in every prefix comparison in the path grammar).
-   * Neither argument covers this one: it IS read to decide something, and
-   * dual-reading a flat state key is four lines. So it gets the shim
-   * BP-030 asks for rather than an exemption argued from the other two.
-   *
-   * Never written. The union below is persisted under the new name on the
-   * next acknowledgement, so a session converges after one report and this
-   * key can be deleted once no live session predates the deploy.
-   */
-  reportedBackgroundTaskIds: z.array(z.string()).default([]),
 });
-
-/** The tasks this conversation already reported, including pre-rename acknowledgements. */
-export function alreadyReportedTaskIds(state: z.infer<typeof reportAcknowledgementSchema>): Set<string> {
-  return new Set([...state.reportedSideChainTaskIds, ...state.reportedBackgroundTaskIds]);
-}
 
 /**
  * The dispatched worker.
@@ -281,14 +247,13 @@ const reportBackgroundWork = handler({
     // collection per call, so `tasks()` once is the documented shape.
     const ledger = await ctx.cap["background-work"].tasks();
     const handles = await ledger.list();
-    const alreadyReported = alreadyReportedTaskIds(ctx.session.state);
+    const alreadyReported = new Set(ctx.session.state.reportedSideChainTaskIds);
 
     // Terminal rows this conversation has ALREADY told the user about are not
     // news. The ledger is durable and `list()` returns all of it, so without
     // this every later turn re-reports every finished job and the reply grows
-    // with the whole session's history. `== null` rather than a truthiness
-    // check: a row filed before this marker existed has no key at all
-    // (BP-030), and it is marked below after being reported once.
+    // with the whole session's history. A row is marked below after being
+    // reported once.
     const finished = handles.filter((row) => row.status === "completed" && !alreadyReported.has(row.id));
     const running = handles.filter(
       (row) => row.status === "pending" || row.status === "in_progress",

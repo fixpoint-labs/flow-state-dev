@@ -4,7 +4,7 @@
  * wrap a resolver with it, keeping the base resolver's gateways/providers in
  * play. Reached through `@flow-state-dev/core/internal`.
  */
-import type { ModelResolver } from "../types/model";
+import type { ModelResolver, ResolveModelCallOptions } from "../types/model";
 
 /**
  * Wraps a model resolver so every generator resolves to `modelId`, delegating
@@ -14,8 +14,11 @@ import type { ModelResolver } from "../types/model";
  * forwarded unchanged.
  */
 export function forceModelResolver(base: ModelResolver, modelId: string): ModelResolver {
-  const override = ((_modelId: string, blockName?: string) => base(modelId, blockName)) as ModelResolver;
-  override.resolveId = (id: string) => base.resolveId(id);
+  const override: ModelResolver = Object.assign(
+    (_modelId: string, blockName?: string, options?: ResolveModelCallOptions) =>
+      base(modelId, blockName, options),
+    { resolveId: (id: string) => base.resolveId(id) }
+  );
   const providerOf = base.providerOf;
   if (providerOf !== undefined) override.providerOf = (id: string) => providerOf.call(base, id);
   // `--model` names a generator model; evaluators keep resolving their own

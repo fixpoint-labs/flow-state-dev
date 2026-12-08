@@ -182,13 +182,13 @@ function buildHost(stores: StoreAdapter): FlowState {
       session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
       resources: { ...installation.resources, ...board.resources },
       request: {
-        onStarted: handler({
+        hooks: { requestStarted: [handler({
           name: "boards-per-session-builder-worker",
           inputSchema: z.unknown(),
           outputSchema: z.object({ worker: z.string() }),
           resources: { ...installation.resources },
           execute: async (_input, ctx) => ({ worker: (await installation.resolveWorker(ctx, "builder")).id })
-        })
+        })] }
       },
       actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
       views: { ...board.views },

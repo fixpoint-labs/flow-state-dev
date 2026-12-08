@@ -1,4 +1,3 @@
-// FIX-2384; FIX-2623; BP-042; BP-031.
 /**
  * What a board run changed, read from the run's session: the
  * files its commits changed and their lines, or one file's patch.

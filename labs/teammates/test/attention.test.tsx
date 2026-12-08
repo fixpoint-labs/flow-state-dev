@@ -196,10 +196,16 @@ describe("a teammate waiting on your yes, on screen", () => {
     Reflect.deleteProperty(document, "visibilityState");
   });
 
+  // The lab's first draw is render work with no fixture timer, past waitFor's 1 s default under CI load.
+  const FIRST_DRAW = { timeout: 3_000 };
+  // A conversation's follow reads at most once a second, so what a send or an answer changes lands up to a
+  // second after it: right at waitFor's 1 s default, and past it under load.
+  const READ = { timeout: 3_000 };
+  // Each case below waits on the first draw and several paced reads: ~4 s alone, past vitest's 5 s default under load.
   const workers = () => screen.getByRole("navigation", { name: "Workers" });
   const row = (name: string) => workers().querySelector<HTMLElement>(`[data-worker="${name}"]`)!;
 
-  it("badges its row, leads its line, counts in the tab's title, and notifies a hidden tab", async () => {
+  it("badges its row, leads its line, counts in the tab's title, and notifies a hidden tab", { timeout: 15_000 }, async () => {
     const sent: string[] = [];
     const Fake = Object.assign(
       function (this: unknown, _title: string, options: { body: string }) {
@@ -209,44 +215,44 @@ describe("a teammate waiting on your yes, on screen", () => {
     );
     vi.stubGlobal("Notification", Fake);
     render(<ScriptedProvider server={scriptedServer({ speed: 0.05 })}><App /></ScriptedProvider>);
-    await waitFor(() => expect(row("Writer")).toBeTruthy());
+    await waitFor(() => expect(row("Writer")).toBeTruthy(), FIRST_DRAW);
     await act(async () => fireEvent.click(within(workers()).getByRole("switch", { name: "Notify me when tasks finish" })));
     expect(within(workers()).getByRole("switch", { name: "Notify me when tasks finish" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(row("Writer"));
     // The tab goes to the background before the question arrives.
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    const box = await screen.findByLabelText("Message Writer");
+    const box = await screen.findByLabelText("Message Writer", undefined, FIRST_DRAW);
     await act(async () => {
       fireEvent.change(box, { target: { value: "Publish the draft." } });
       fireEvent.keyDown(box, { key: "Enter" });
     });
-    await waitFor(() => expect(row("Writer").querySelector("[data-status]")?.textContent).toBe("Needs you · 1"));
+    await waitFor(() => expect(row("Writer").querySelector("[data-status]")?.textContent).toBe("Needs you · 1"), READ);
     expect(row("Writer").querySelector("[data-needs-you]")).toBeTruthy();
-    await waitFor(() => expect(document.title).toBe("(1) Teammates"));
+    await waitFor(() => expect(document.title).toBe("(1) Teammates"), READ);
     expect(sent).toEqual(["Writer needs your OK: Publish the draft to the team page?"]);
 
-    const card = await screen.findByRole("region", { name: "Writer asks" });
+    const card = await screen.findByRole("region", { name: "Writer asks" }, READ);
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Approve" })));
-    await waitFor(() => expect(row("Writer").querySelector("[data-needs-you]")).toBeNull());
-    await waitFor(() => expect(document.title).toBe("Teammates"));
+    await waitFor(() => expect(row("Writer").querySelector("[data-needs-you]")).toBeNull(), READ);
+    await waitFor(() => expect(document.title).toBe("Teammates"), READ);
   });
 
-  it("with Notify me off, points at the switch while something waits on you, and stops once it is answered", async () => {
+  it("with Notify me off, points at the switch while something waits on you, and stops once it is answered", { timeout: 15_000 }, async () => {
     // A wait nobody hears about sits for minutes: the switch must be findable exactly then.
     vi.stubGlobal("Notification", Object.assign(function () {}, { permission: "default", requestPermission: async () => "granted" }));
     render(<ScriptedProvider server={scriptedServer({ speed: 0.05 })}><App /></ScriptedProvider>);
-    await waitFor(() => expect(row("Writer")).toBeTruthy());
+    await waitFor(() => expect(row("Writer")).toBeTruthy(), FIRST_DRAW);
     expect(workers().querySelector("[data-notify-nudge]")).toBeNull();
     fireEvent.click(row("Writer"));
-    const box = await screen.findByLabelText("Message Writer");
+    const box = await screen.findByLabelText("Message Writer", undefined, FIRST_DRAW);
     await act(async () => {
       fireEvent.change(box, { target: { value: "Publish the draft." } });
       fireEvent.keyDown(box, { key: "Enter" });
     });
-    await waitFor(() => expect(row("Writer").querySelector("[data-needs-you]")).toBeTruthy());
-    await waitFor(() => expect(workers().querySelector("[data-notify-nudge]")).toBeTruthy());
-    const card = await screen.findByRole("region", { name: "Writer asks" });
+    await waitFor(() => expect(row("Writer").querySelector("[data-needs-you]")).toBeTruthy(), READ);
+    await waitFor(() => expect(workers().querySelector("[data-notify-nudge]")).toBeTruthy(), READ);
+    const card = await screen.findByRole("region", { name: "Writer asks" }, READ);
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Approve" })));
-    await waitFor(() => expect(workers().querySelector("[data-notify-nudge]")).toBeNull());
+    await waitFor(() => expect(workers().querySelector("[data-notify-nudge]")).toBeNull(), READ);
   });
 });

@@ -248,7 +248,7 @@ function workerFlowsOn(installation: WorkerInstallation) {
       session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
       // The org's worker inventory on the conversation's flow, where Shift Manager's read finds it.
       resources: { ...installation.resources, ...board.resources, ...(kind === "desk" ? { inventoryWorkers: defineWorkerInventoryCollection() } : {}) },
-      request: { onStarted: resolveWorker(kind) },
+      request: { hooks: { requestStarted: [resolveWorker(kind)] } },
       actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
       views: { ...board.views },
       internal: { actions: board.entries(turn as never) },

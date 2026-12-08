@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 const failed = (id: string, sessionId: string): CodingBoardTask =>
-  codingTask({ id, assignee: "teammates.cursor", harness: "cursor", title: `Task ${id}`, status: "failed", run: { sessionId, requestId: `q-${id}`, attempt: 1 } });
+  codingTask({ id, assignee: "teammates.coder", harness: "cursor", title: `Task ${id}`, status: "failed", run: { sessionId, requestId: `q-${id}`, attempt: 1 } });
 
 function renderPanel(data: StubData) {
   const server = stubServer(data);

@@ -15,6 +15,11 @@ vi.mock("@flow-state-dev/engine", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@flow-state-dev/engine")>()),
   createFlowState: (config: NonNullable<typeof seen.config>) => { seen.config = config; },
 }));
+// No app is built here, so there is no runtime to write the worker inventory through.
+vi.mock("../flows/inventory.mts", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  openAppInventory: async () => undefined,
+}));
 vi.mock("../../../packages/claude-code/src/sdk/agent", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   claudeCodeAgent: (options: ClaudeCodeAgentOptions) => { seen.agent = options; return {}; },

@@ -1,30 +1,12 @@
 /**
- * The dispatcher assignee: how a board dispatches a row through the dispatch
- * protocol.
+ * The dispatcher assignee: how a board dispatches a row. A `dispatcher({ type: "task" })` at an
+ * assignee position (on a `mode: "delegation"` board) routes each row claimed for that assignee to
+ * a child session, into the block the flow declares at `flow.task.actions[action]`. This module
+ * only reads assignees (a bare block runs inline, a dispatcher dispatches, anything else is
+ * refused) and makes the construction-time refusals; execution is `blocks/dispatch-task.ts` and
+ * `task-entry.ts`.
  *
- * An assignee under `workers` is a block. A `dispatcher({ type: "task" })` in that
- * position is the assignee that **dispatches**: the board routes each row it claims
- * for the assignee to that dispatcher, and the row runs in a child session, in the
- * block the flow declares at `flow.task.actions[action]`. A worker is just a
- * block; to run it elsewhere instead of inline, the assignee holds a dispatcher,
- * on a board that declares `mode: "delegation"` (`./board-mode`).
- * This module owns two things and nothing else:
- *
- * 1. reading a board's assignees — a bare block means inline, a dispatcher
- *    dispatches, and anything else is refused;
- * 2. the construction-time refusals — `assertDispatchBoardSupported` for the
- *    board, `assertDispatchEntrySupported` for the entry block the gate is
- *    given.
- *
- * **No execution lives here.** The drain-side dispatch is `blocks/dispatch-task.ts`
- * and the child-side gate is `task-entry.ts`; this module only decides what a
- * declaration *means* and refuses the ones that cannot work.
- *
- * ## Where a dispatched assignee's rows land
- *
- * The dispatcher's `session` policy decides which child session a row runs in.
- * Two questions decide it: does the work get its own request (yes, for every
- * task dispatcher), and what keys its session?
+ * The dispatcher's `session` policy decides which child session a row runs in:
  *
  * | `session`         | keyed on                                   | use it when |
  * |-------------------|--------------------------------------------|-------------|
@@ -33,13 +15,8 @@
  * | `{ key: fn }`     | a value the function reads off the task    | one issue across spec, implement and review |
  * | `{ by: fn }`      | per row: a key, or an existing session's id | some rows run apart, others join a running session |
  *
- * The entry is declared the same way: a string `action`, or `{ among, by }`,
- * which picks one of the declared names per row.
- *
- * A shared session serialises its rows: `defineFlow` defaults the entry a
- * `per-worker`, `key` or `by` assignee dispatches to `queue` concurrency (an explicit
- * policy on the entry wins), so two rows dispatched into one child do not
- * interleave their writes.
+ * The entry is a string `action`, or `{ among, by }` picking a declared name per row. A shared
+ * session serialises its rows: `defineFlow` defaults such an entry to `queue` concurrency.
  */
 import { type DispatchHandle } from "@flow-state-dev/core";
 import { getBaseCapability } from "@flow-state-dev/core/capability";
@@ -58,15 +35,9 @@ export type TaskDispatcherBlock = BlockDefinition<any, any, TaskDispatchInput, D
 export type TaskAssignee<TIn = unknown, TOut = unknown> = TaskWorker<TIn, TOut> | TaskDispatcherBlock;
 
 /**
- * Any one assignee, whatever its worker's payload and output: what a registry
- * value or a board's `defaultWorker` may hold.
- *
- * Not `TaskAssignee`: under `strictFunctionTypes` (any app on `strict: true`) a
- * block's input and output types are invariant, so a typed worker fits no
- * `unknown`-typed one (`task-board-workers-strict.test-d.ts`). The payload and
- * output are `any`; the rest of the task envelope stays checked. A worker that
- * requires its payload needs the second member, since an optional `input` and a
- * required one are not interchangeable.
+ * Any one assignee, whatever its payload and output: what a registry value or `defaultWorker`
+ * may hold. Not `TaskAssignee`, because block types are invariant under `strictFunctionTypes`;
+ * payload and output are `any`, the rest of the envelope stays checked.
  */
 export type AnyTaskAssignee =
   | TaskWorker<any, any>
@@ -74,19 +45,12 @@ export type AnyTaskAssignee =
   | TaskDispatcherBlock;
 
 /**
- * A worker registry whose values may also be task dispatchers.
- *
- * Deliberately **not** parameterized by the board's `TInput`/`TOutput`:
- * `TaskWorkerRegistry` is not either, because registry workers are
- * heterogeneous — each declares its own payload schema and the board's
- * generics describe the collection, not every route.
+ * A worker registry whose values may also be task dispatchers. Not parameterized by the board's
+ * payload types: registry workers each declare their own.
  */
 export type TaskAssigneeRegistry = Record<string, AnyTaskAssignee>;
 
-/**
- * True when `block` is a task dispatcher — a block carrying a `task` address —
- * and so an assignee that dispatches rather than runs inline.
- */
+/** True when `block` carries a `task` address, so it dispatches rather than runs inline. */
 export function isTaskDispatcher(block: unknown): block is TaskWorker & { dispatch: TaskAssigneeAddress } {
   if (typeof block !== "object" || block === null) return false;
   const candidate = block as { run?: unknown; dispatch?: { type?: unknown } };
@@ -96,15 +60,13 @@ export function isTaskDispatcher(block: unknown): block is TaskWorker & { dispat
 /** One assignee that dispatches: its assignee name and the address it carries. */
 export interface DispatchingAssignee {
   /**
-   * The assignee's name — the row's `assignee`, which the dispatch is
-   * addressed by. Empty when the dispatcher sat at a uniform or floor assignee.
+   * The assignee's name (the row's `assignee`, which addresses the dispatch). Empty at a uniform or
+   * floor position.
    */
   name: string;
-  // FIX-2082.
   /**
-   * Where the dispatcher sat: a named assignee, the uniform `workers` block,
-   * the `defaultWorker` fallback, or a plan board's `newSession`,
-   * which takes the rows filed `session: "new"`. What every reader branches on.
+   * Where the dispatcher sat: a named assignee, the uniform `workers` block, the `defaultWorker`
+   * fallback, or a plan board's `newSession` (rows filed `session: "new"`).
    */
   kind: "named" | "uniform" | "floor" | "newSession";
   /** `assignee:<name>`, `uniform`, `floor` or `newSession` — the readable form, for refusals. Never branched on. */
@@ -113,10 +75,8 @@ export interface DispatchingAssignee {
 }
 
 /**
- * Read one assignee's value: the block that runs there and, when the block is a
- * task dispatcher, where it dispatches to.
- *
- * Anything else is refused, with what an assignee is.
+ * Read one assignee's value: its block and, for a task dispatcher, its address. Anything else is
+ * refused.
  */
 function resolveWorkerSlot(
   slot: unknown,
@@ -140,15 +100,9 @@ function describe(value: unknown): string {
 }
 
 /**
- * Flatten a board's worker declarations into the blocks the drain composes
- * and the assignees that dispatch.
- *
- * Returns the bare-block shapes `buildWorkerStep` already understands — a task
- * dispatcher is a block like any other — so reading an assignee costs the drain
- * nothing: a board with no dispatcher assignees produces exactly the values it was
- * handed. A dispatcher at a position that is not a named assignee (uniform, floor) is
- * collected with an empty name so {@link assertDispatchBoardSupported} can
- * refuse it by its label.
+ * Flatten a board's worker declarations into the blocks the drain composes (a dispatcher is a
+ * block like any other) and the assignees that dispatch. A dispatcher at a uniform or floor
+ * position is collected with an empty name, for {@link assertDispatchBoardSupported} to refuse.
  */
 export function resolveWorkerSlots(config: {
   name: string;
@@ -208,11 +162,8 @@ export function resolveWorkerSlots(config: {
 }
 
 /**
- * Read a block's authored `sessionStateSchema`.
- *
- * `BlockDefinition.config` is typed as the narrow `BlockConfig`, which omits
- * the scope-state schemas, but the builders spread the caller's whole config
- * onto it (`blocks/handler.ts`), so the authored value is there at runtime.
+ * Read a block's authored `sessionStateSchema`: the builders spread the whole config onto
+ * `BlockDefinition.config`, though its type omits it.
  */
 function authoredSessionStateSchema(
   block: TaskWorker
@@ -221,9 +172,8 @@ function authoredSessionStateSchema(
     | { sessionStateSchema?: unknown; __resolvedCapabilities?: unknown[] }
     | undefined;
   if (config?.sessionStateSchema !== undefined) return { schema: config.sessionStateSchema };
-  // A capability's own top-level schema is unconditional whenever the
-  // capability is used, so it is as walkable as the block's. (A preset's
-  // contribution is not: it is conditional on runtime opt-out.)
+  // A capability's top-level schema applies whenever it is used (a preset's is conditional, so not
+  // walked).
   for (const ref of config?.__resolvedCapabilities ?? []) {
     const base = getBaseCapability(ref as Parameters<typeof getBaseCapability>[0]);
     if (base.sessionStateSchema !== undefined) {
@@ -234,14 +184,8 @@ function authoredSessionStateSchema(
 }
 
 /**
- * The first block at or under `root` that authors a session-state schema.
- *
- * Composed children are the reachable half of this refusal. A dispatched block
- * is routinely a sequencer or a router, and the block that declares the schema
- * is usually a step inside it — which runs in the child's session exactly as
- * the root does. A capability a block `uses` is read through the block's
- * resolved capabilities, for its own top-level schema; a preset's contribution
- * is conditional on runtime opt-out and is not walked.
+ * The first block at or under `root` that authors a session-state schema. A dispatched block is
+ * often a sequencer or router whose step declares it, running in the child's session like the root.
  */
 function nestedSessionStateSchema(
   root: TaskWorker
@@ -264,11 +208,9 @@ function nestedSessionStateSchema(
 }
 
 /**
- * Construction-time refusals for a board with at least one dispatcher assignee.
- *
- * Every refusal is **by name and loud** — never a warning, never a degrade.
- * A board that quietly runs dispatched work on a backing that cannot settle it
- * fails only after the first restart.
+ * Construction-time refusals for a board with at least one dispatcher assignee, all by name and
+ * loud: a board that quietly runs dispatched work on a backing that cannot settle it fails only
+ * after the first restart.
  *
  * @throws {Error} naming the board, the offending declaration, and the fix.
  */
@@ -283,9 +225,8 @@ export function assertDispatchBoardSupported(options: {
 
   const declared = dispatchers.map((assignee) => assignee.label).join(", ");
 
-  // A dispatch is addressed by the row's assignee: a named assignee's name, or,
-  // for the fallback, the assignee the row was claimed with. A uniform worker
-  // stands in for every row whatever it names, so it has no address.
+  // A dispatch is addressed by the row's assignee; a uniform worker stands in for every row, so it
+  // has none.
   const unnamed = dispatchers.filter((assignee) => assignee.kind === "uniform");
   if (unnamed.length > 0) {
     throw new Error(
@@ -296,11 +237,8 @@ export function assertDispatchBoardSupported(options: {
     );
   }
 
-  // A child session id is derived from the key plus `boardId`, and the gate
-  // the board binds is scoped to it, so the value lands in persisted keys and
-  // in the flow definition. `name` is unique per flow rather than per session
-  // and `collectionId` is the literal "factory-supplied" for every factory
-  // board, so neither can stand in.
+  // The child session id and the gate are derived from `boardId`, so it lands in persisted keys;
+  // `name` and a factory board's `collectionId` are not unique enough to stand in.
   if (boardId === undefined || boardId.length === 0) {
     throw new Error(
       `[task-board] "${name}" dispatches assignees (${declared}) but has no boardId — a board ` +
@@ -310,10 +248,8 @@ export function assertDispatchBoardSupported(options: {
     );
   }
 
-  // `backing: "resource"` is the only durable one. The default `request`
-  // backing's lifetime IS the request, so a dispatched worker on it runs with
-  // nothing able to settle or observe it; `sequencer` is per-invocation;
-  // `factory` is caller-opaque, so the board cannot establish durability.
+  // Only `backing: "resource"` is durable; on any other, nothing could settle or observe the
+  // dispatched row.
   if (backing !== "resource") {
     throw new Error(
       `[task-board] "${name}" dispatches assignees (${declared}) on a ${backing}-backed ` +
@@ -325,15 +261,9 @@ export function assertDispatchBoardSupported(options: {
 }
 
 /**
- * The refusal the board's claim gate applies to the entry block it is put in
- * front of, at `defineFlow`.
- *
- * A dispatched block runs in a session it may share with other rows (the
- * per-key and per-worker policies), so two blocks declaring the same
- * session-state key with different shapes would corrupt each other silently —
- * `createScopeStateOps` performs no parse. Keep the block's state on the task
- * instead. Checked at definition rather than at `taskBoard()` because the
- * block lives on the flow, not the board.
+ * The refusal the claim gate applies to its entry block at `defineFlow`. A dispatched block may
+ * share its session with other rows, and two blocks declaring one session-state key with
+ * different shapes would corrupt each other silently, so keep the block's state on the task.
  *
  * @throws {Error} naming the board, the entry, the block, and the fix.
  */

@@ -1,4 +1,3 @@
-// FIX-621.
 /**
  * Predicate factories for the task-board worker idle-wait.
  *
@@ -14,7 +13,6 @@ import type { TaskCollectionRef } from "../tasks";
 import { boardQuiescence, type BoardQuiescenceOptions } from "./quiescence";
 import { hasClaimableTask } from "./shared";
 
-// FIX-2131; FIX-990; FIX-982, FIX-2076.
 /**
  * Wake-up predicate for the worker idle-wait. Semantics depend on
  * `onIdle`:

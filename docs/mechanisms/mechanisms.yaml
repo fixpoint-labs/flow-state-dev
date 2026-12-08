@@ -169,6 +169,17 @@ mechanisms:
     status: canonical
     doc: docs/architecture/capabilities.md
 
+  - id: hook
+    job: Let any block declare a named point and run an ordered list of blocks there, filled from the block's config and resolved as the flow is built, instead of an option threaded by hand.
+    package: "@flow-state-dev/core"
+    anchor: defineHook
+    file: packages/core/src/hooks/define-hook.ts
+    builtOn: [block, sequencer-dsl]
+    overlaps:
+      - { id: capability, relation: distinct-jobs, note: "A capability bundles what one block uses; a hook is a point a block raises, which config fills with blocks." }
+    status: canonical
+    doc: docs/architecture/hooks.md
+
   - id: item
     job: One unit on the stream and in the log (messages, tool calls, traces). Packages share the taxonomy through contracts.
     package: "@flow-state-dev/contracts"
@@ -305,7 +316,7 @@ mechanisms:
     builtOn: [execution, store]
     overlaps: []
     status: unconfirmed
-    doc: docs/architecture/internal-execution-seams.md
+    doc: docs/architecture/execution-and-errors.md
 
   - id: lease
     job: Hold a place for one run at a time on a key, and plan how a second arrival waits (defer or queue). Redis is the BullMQ adapter.

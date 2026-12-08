@@ -11,7 +11,6 @@ import type { InboxHold, InboxTaskInput, InboxSuspension } from "./types";
 export const NO_FLOW_UNANSWERABLE =
   "This ask can't be answered from the Inbox: its session was written before sessions recorded their owning flow, so there is no flow to answer it through.";
 
-// FIX-2774.
 /** Why a hold from a run with no conversation, whose run names no flow, can't be answered. */
 export const NO_RUN_FLOW_UNANSWERABLE =
   "This ask can't be answered from the Inbox: its run has no conversation and names no flow to answer it through.";
@@ -83,7 +82,7 @@ export function openUserHolds<TDetail>(
     const title = hold.ask.title !== undefined ? { title: hold.ask.title } : {};
     const due = hold.due !== undefined ? { due: hold.due } : {};
     if (isOwnHold(hold)) {
-      // An external wait is the system's (FIX-2578): never a person's to answer here.
+      // An external wait is the system's: never a person's to answer here.
       const kind = hold.ask.kind;
       if (kind === "external") continue;
       const holder = row.holder ?? null;

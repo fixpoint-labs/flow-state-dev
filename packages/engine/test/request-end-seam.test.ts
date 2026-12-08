@@ -67,7 +67,7 @@ describe("request-end seam", () => {
         }
       },
       request: {
-        onFinished: sequencer({ name: "finished" }).sideChain(slowWrite(log, "on-finished"))
+        hooks: { requestFinished: [sequencer({ name: "finished" }).sideChain(slowWrite(log, "on-finished"))] }
       }
     })();
 
@@ -105,7 +105,7 @@ describe("request-end seam", () => {
                 }
               })
             ),
-          onErrored: sequencer({ name: "errored" }).sideChain(slowWrite(log, "on-errored"))
+          hooks: { actionErrored: [sequencer({ name: "errored" }).sideChain(slowWrite(log, "on-errored"))] }
         }
       }
     })();
@@ -438,13 +438,13 @@ describe("request-end seam", () => {
           }
         },
         request: {
-          onFinished: handler({
+          hooks: { requestFinished: [handler({
             name: "finished",
             inputSchema: z.any(),
             execute: async (input: { requestId: string }) => {
               seenAtOnFinished[kind] = terminalTypes(await stores.request.getEvents(input.requestId));
             }
-          })
+          })] }
         }
       })();
 

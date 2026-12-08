@@ -798,7 +798,7 @@ describe("what a turn changed", () => {
   });
 
   it("has the turn's end written by the time its terminal status is stored, so a page refreshing on it can read the turn", async () => {
-    // The engine emits a turn's terminal status before `request.onFinished`
+    // The engine emits a turn's terminal status before the `requestFinished` fills
     // runs, and a page refreshes on that status: an end written after it lands
     // on a page that has already read the turn. Snapshot the session the
     // first time the request's events are flushed with its record settled.

@@ -14,7 +14,8 @@
     "registry/components/tool-grouping.ts",
     "registry/components/tool-naming.ts",
     "registry/components/task-plan-state.ts",
-    "registry/components/working-status.ts"
+    "registry/components/working-status.ts",
+    "registry/components/dialog-focus.ts"
   ],
   "exclude": ["registry/**/*.tsx", "test/render/**"],
   "references": [{ "path": "../contracts" }, { "path": "../core" }]

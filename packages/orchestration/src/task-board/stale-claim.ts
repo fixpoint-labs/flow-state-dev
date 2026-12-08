@@ -1,4 +1,4 @@
-// FIX-2847: moved out of task-entry.ts, so the check at a request's end can share it.
+// Moved out of task-entry.ts, so the check at a request's end can share it.
 /**
  * A dispatch's claim that is no longer the row's: the error the start gate
  * throws for it, and the takeover of a row whose lease lapsed before anything

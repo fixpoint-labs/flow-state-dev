@@ -1,4 +1,4 @@
-// FIX-2078; FIX-2083; BP-030; FIX-2241.
+// FIX-2078; FIX-2083; FIX-2241.
 /**
  * How a session's board delivers each ending to the session that filed it:
  * the conversation ledger's `delivery`, which orchestration's one

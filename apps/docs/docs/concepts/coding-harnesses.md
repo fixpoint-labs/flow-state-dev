@@ -44,31 +44,24 @@ It returns one result shape whichever agent ran, so code that reads it does not 
 The harness kit turns coding tasks into supervised runs. It needs Workforce, the kit that runs workers, and an agent to run:
 
 ```ts title="fsdev.config.ts"
-import { claudeCode } from "@flow-state-dev/claude-code";
+import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
-import { localWorkspaceHost } from "@flow-state-dev/workspace";
+import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
-const repo = "/work/acme-shop";
-
-const workspace = localWorkspaceHost({
-  root: "./runs",
-  remotes: { allow: [] },
-  localRepositories: [repo],
-  source: () => ({ kind: "repo", repo }),
-});
+const workspace = localRepoWorkspaceHost({ root: "./runs", repo: "/work/acme-shop", baseRef: "main" });
 
 export default createFlowState({
   kits: [
     workforce({ agent: { model: "openai/gpt-6-luna" } }),
     harnesses({ workspace, checks: { commands: ["pnpm test"] } }),
-    claudeCode(),
   ],
+  fill: { [harnesses.slots.harnesses]: [claudeCodeHarness()] },
 });
 ```
 
-`workspace` says where runs work and where their files come from, and `checks` are commands a run has to pass. A worker is an agent defined by a file, and it becomes a coding worker with two lines:
+`workspace` says where runs work and where their files come from, and `checks` are commands a run has to pass. `fill` hands the kit its agent. A worker is an agent defined by a file, and it becomes a coding worker with two lines:
 
 ```md title="workforce/teams/engineering/workers/coder/WORKER.md"
 ---
@@ -82,54 +75,74 @@ Fix what the task describes. Keep the change small.
 
 ## Its own checkout
 
-Each task gets its own git branch and its own directory, and a retry picks up the work already in it. Two users working the same issue get separate checkouts. Setting up a run never touches your working tree or index. They do share the repository's refs: a run can create or move branches and tags in a repo you list in `localRepositories`.
+Each task gets its own git branch and its own directory, and a retry picks up the work already in it. Two users working the same issue get separate checkouts. Setting up a run never touches your working tree or index. They do share the repository's refs: a run can create or move branches and tags in the repository it was cut from.
 
-The checkout is where the agent is pointed, not a jail. The sandbox on its harness sets what it may run, and `claudeCode()` as installed above has none: it can run shell commands as the server's user, so a task, or a file the agent reads, can reach the rest of the machine. [Harness runs](../reference/harness-runs.md) has the workspace options and how to turn on each agent's sandbox.
+The checkout is where the agent is pointed, not a jail. How far a run reaches is its access level: `read-only`, `contained` to its working folder, or `full`. The app above sets none, so Claude Code runs shell commands as the server's user and can reach the rest of the machine, whether a task tells it to or a file it reads does. Set a level on the workspace, or on one agent with `claudeCodeHarness({ access: "contained" })`. [Harness runs](../reference/harness-runs.md#access) has what each level allows for each agent.
 
 ## A verdict before it counts
 
-The agent finishing and the task being done are separate facts. A task completes when the run ended normally and, if it changed files, your `checks` pass in the checkout. For a task with a goal, the judge, on by default, reads the goal against the agent's answer and its commits. A confident "not done" fails the attempt; a doubtful one, or a judge that errors, leaves the decision to the checks. A run that opened a pull request waits for it instead: the task completes when the pull request merges, even if the judge said not done, and the judge's reason shows as a note on the task. A run that spends its turns or budget stops cleanly and is not done.
+The agent finishing and the task being done are separate facts. A task completes when the run ended normally and, if it changed files, your `checks` pass in the checkout. A run that opened a pull request then waits for it: the task completes when the pull request merges, and is cancelled if it closes unmerged. A run that spends its turns or budget stops cleanly and is not done.
 
 Anything short of done fails the attempt, and the next attempt is told why. A green check is evidence, not proof: the checkout's scripts are ones the agent could edit. Set `review: true` on the kit to have a user read the commits before the task completes. The order of the conditions and the run's statuses are in [Harness runs](../reference/harness-runs.md).
 
 ## Asking you a question
 
-A task can stop and wait on you. While it waits it holds no lease and no checkout, and starts no other run. The question shows in your Inbox, the list of things waiting on a user. The judge puts one there when it cannot tell whether the goal is met, and a review you turned on waits there too. By default the agent does not ask you questions itself. [Harness runs](../reference/harness-runs.md) shows how to let it.
+A review, or a run you let ask, stops the task and waits on you. While it waits nothing runs, and its checkout stays on disk. The question shows in your Inbox, the list of things waiting on a user. A review you turned on waits there. By default the agent does not ask you questions itself. [Harness runs](../reference/harness-runs.md) shows how to let it.
 
 You answer a question in the Inbox, or by typing a line in the run's session. The answer resumes the same coding session in the same checkout, and does not use up a retry. A review is answered in the Inbox: accepting it completes the task, and asking for changes sends your words to the same session for one more run.
 
 ## Choosing a harness
 
-Agents go in a slot called `harnesses`. A slot is an opening the harness kit leaves for other kits to fill, and each agent is one value in it. A worker's `harness:` line names one by id.
+Agents go in a slot called `harnesses`. A slot is an opening the harness kit leaves for an app to fill, and each agent is one value in it, with an id.
 
-<Figure svg={HarnessSlot} caption="The agent is a value in a slot" description={"Three boxes from left to right. The worker file for engineering.coder says flow coder and harness claude-code; the harness line is highlighted as the one line you change. An arrow leads to the coder flow, which takes the checkout, runs the agent and reads the verdict, the same for every agent. An arrow leads to the harnesses slot, which holds two values in boxes, claude-code from claudeCode() and codex from codexHarness()."} />
+<Figure svg={HarnessSlot} caption="The agent is a value in a slot" description={"Three boxes from left to right. The worker file for engineering.coder says flow coder and harness claude-code; the harness line is highlighted as the one line you change. An arrow leads to the coder flow, which takes the checkout, runs the agent and reads the verdict, the same for every agent. An arrow leads to the harnesses slot, which holds two values in boxes, claude-code from claudeCodeHarness() and codex from codexHarness()."} />
 
-Moving `engineering.coder` from Claude Code to Codex changes the `harness:` line to `codex`, and puts Codex's value in the slot. Codex is not a kit like Claude Code, so it goes in with `fill`, which puts values into a slot another kit opened. In `fsdev.config.ts`, drop `claudeCode()` from `kits` and add `fill` beside it:
+Add Codex by putting its value beside Claude Code's:
 
-```ts title="fsdev.config.ts"
+```ts title="src/lib/coding-agents.ts"
+import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
-import { createFlowState } from "@flow-state-dev/engine";
-import { harnesses } from "@flow-state-dev/harness-manager/kit";
-import { workforce } from "@flow-state-dev/workforce/kit";
-// workspace as in the first example
 
-export default createFlowState({
-  kits: [
-    workforce({ agent: { model: "openai/gpt-6-luna" } }),
-    harnesses({ workspace, checks: { commands: ["pnpm test"] } }),
-  ],
-  fill: { [harnesses.slots.harnesses]: [codexHarness()] },
-});
+export const codingAgents = [claudeCodeHarness(), codexHarness({ model: "gpt-6-luna" })];
 ```
 
-The flow does not change, and what differs between agents, such as the sandbox, lives inside each harness value. Before each task the flow checks that the named harness can run on this machine. If it can't, say Codex has never been signed in here, the task fails at once with the reason and what to run, such as `codex login`. It never falls back to another agent.
+Pass it as `fill: { [harnesses.slots.harnesses]: codingAgents }`. In this app, moving `engineering.coder` to Codex changes its `harness:` line to `codex`. The flow does not change, and what differs between agents lives inside each value.
+
+The worker's line is a fallback. The server decides which agent a task runs on when the task is filed, and whoever files it can't choose. A task filed from inside a coding run stays on that run's agent. Otherwise it takes the agent a user picked for the conversation, called *Code with*, then the kit's `defaultHarness`. The worker's `harness:` line applies when none of those names one. To hold a worker to one agent whatever was picked, give its file a `lock:` block with `harness: codex` under it, and a task that would run elsewhere is refused, naming the worker.
+
+Whatever a task starts on, it keeps. Its first run freezes the agent, the model and the mode, which says what work the task is. A retry, or a line you type to the run later, reaches the same ones.
+
+Before each task the flow checks that its harness can run on this machine. If it can't, say Codex has never been signed in here, the task fails at once with the reason and what to run, such as `codex login`. It never falls back to another agent.
+
+## Whose name is on the commits
+
+A run's git and `gh` act as whoever the server's machine is signed in as. To have runs commit, push and open pull requests as an account of their own, give each harness value that account's environment. Here is `coding-agents.ts` again, with an account:
+
+```ts title="src/lib/coding-agents.ts"
+import { claudeCodeHarness } from "@flow-state-dev/claude-code";
+import { codexHarness } from "@flow-state-dev/codex";
+import { gitHubAccountEnv, gitHubAccountFrom } from "@flow-state-dev/core/harness";
+
+const bot = gitHubAccountFrom(process.env, {
+  token: "SHOP_BOT_TOKEN",
+  name: "SHOP_BOT_NAME",
+  email: "SHOP_BOT_EMAIL",
+});
+
+const asBot = bot === undefined ? {} : { extraEnv: gitHubAccountEnv(bot) };
+
+export const codingAgents = [claudeCodeHarness(asBot), codexHarness({ model: "gpt-6-luna", ...asBot })];
+```
+
+`gitHubAccountFrom` reads a token, a name and an email from three variables you name. All three set is an account, none set is `undefined`, and some set throws. `gitHubAccountEnv` builds the variables that make git and `gh` act on github.com as that account, and `extraEnv` sets them on every run. The agent can read its own environment, so give the token no more reach than the repository needs.
 
 ## What it gets you
 
 - **Failures stay in a branch.** A failed attempt leaves its changes on its own branch, not in your checkout.
 - **Done means checked.** `fix-cart-test` is not closed because the agent went quiet.
 - **Questions wait for you.** Your answer continues the same session, without using a retry.
-- **Agents are interchangeable.** Switching from Claude Code to Codex changes the worker's `harness:` line and the slot's value. The flow stays the same.
+- **Agents are interchangeable.** Codex is one more value in the slot. The flow stays the same.
+- **A task keeps its agent.** A retry of `fix-cart-test` next week runs on the agent and model it started with.
 
 ## How it fits with the others
 
@@ -137,6 +150,8 @@ A coding worker is a [worker](./workers.md) on the `coder` flow. A lead that del
 
 ## Next
 
-- [Harness runs](../reference/harness-runs.md) has run states, the verdict contract, workspace options and per-agent differences.
+- [Harnesses](../catalog/harnesses/index.md) is the kit's page: install it, modes, *Code with* and its views.
+- [Harness runs](../reference/harness-runs.md) has run states, the verdict contract, access levels and per-agent differences.
+- [The harness kit](../reference/kits.md#the-harness-kit) has every option, modes, run settings, locks and *Code with*.
 - [Workers](./workers.md) covers the file that makes `engineering.coder`.
-- [Kits and slots](./kits-and-slots.md) covers how the harness kit and an agent fit together.
+- [Kits and slots](./kits-and-slots.md) covers how a kit opens a slot and an app fills it.

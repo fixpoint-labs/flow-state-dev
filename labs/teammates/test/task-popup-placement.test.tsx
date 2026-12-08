@@ -27,7 +27,7 @@ const open = (anchored: boolean) => {
     <TestProvider client={server.client}>
       <TaskAnchorsProvider>
         {anchored ? <TaskAnchor sessionId="wks_cos" taskId="task_r" /> : null}
-        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} harnesses={[]} onClose={() => {}} />
       </TaskAnchorsProvider>
     </TestProvider>,
   );
@@ -51,7 +51,7 @@ describe("a task popup's placement", () => {
       <TestProvider client={server.client}>
         <TaskAnchorsProvider>
           <TaskAnchor sessionId="wks_other" taskId="task_r" />
-          <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
+          <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} harnesses={[]} onClose={() => {}} />
         </TaskAnchorsProvider>
       </TestProvider>,
     );
@@ -71,7 +71,7 @@ describe("a task popup's anchor, in the app", () => {
         [BOARD]: [
           codingTask({
             id: "t1",
-            assignee: "teammates.cursor",
+            assignee: "teammates.coder",
             harness: "cursor",
             title: "Fix merge conflicts",
             status: "in_progress",

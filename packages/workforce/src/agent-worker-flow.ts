@@ -61,6 +61,7 @@
  */
 
 import { defineFlow, generator, handler, sequencer, MANIFEST_DOMAINS } from "@flow-state-dev/core";
+import { answerCompleted, answerStarted, splitHookCapabilities } from "@flow-state-dev/core/internal";
 import { flattenCapabilities, getBaseCapability, resolveActivePresets } from "@flow-state-dev/core/capability";
 import { withOutcome } from "@flow-state-dev/core/helpers";
 import type {
@@ -242,23 +243,54 @@ function workerSkillsOf(ctx: BlockContext): InitialSkill[] {
   return (turnConfigOf(ctx) as Partial<WorkerConfig>).workerSkills ?? [];
 }
 
-/** `afterAnswer`, rescuing only when the task says the result goes to the conversation. */
-function afterAnswerStep(block: BlockDefinition<any, any>) {
-  const keepTheAnswer = handler({
-    name: "agent-after-answer-rescue",
-    inputSchema: z.unknown(),
-    execute: async (error, ctx) => {
-      if (!(await worksConversationResultTask(ctx))) throw error;
-      // eslint-disable-next-line no-console
-      console.error(
-        `[agent] Background work "${block.name}" failed; the task's result goes to the conversation, so it keeps its answer:`,
-        error instanceof Error ? error.message : error
+/**
+ * `answerCompleted`'s rescue: a failed fill keeps the answer only in a task
+ * whose result goes to the conversation. Anywhere else it rethrows, so it
+ * fails a task attempt as any background step's failure does; in a
+ * conversation turn the point runs alongside, so it never fails the turn.
+ */
+const keepTheAnswer = handler({
+  name: "agent-after-answer-rescue",
+  inputSchema: z.unknown(),
+  execute: async (error, ctx) => {
+    if (!(await worksConversationResultTask(ctx))) throw error;
+    // eslint-disable-next-line no-console
+    console.error(
+      "[agent] An answerCompleted fill failed; the task's result goes to the conversation, so it keeps its answer:",
+      error instanceof Error ? error.message : error
+    );
+  }
+});
+
+/** The answer points `hooks` fills on the agent flow. */
+export type AgentAnswerHooks = {
+  /** Run before the worker answers, with the turn's input. A fill that throws fails the turn. */
+  readonly answerStarted?: readonly BlockDefinition<any, any>[];
+  /**
+   * Run alongside, after the worker answers, with the answer text (a string).
+   * A fill cannot change the answer, and its failure never fails a
+   * conversation turn; in a task it fails the attempt, unless the task's
+   * result goes to the conversation.
+   */
+  readonly answerCompleted?: readonly BlockDefinition<any, any>[];
+};
+
+/** Removed options, refused by name with what replaces each. */
+const RETIRED_AGENT_OPTIONS: Readonly<Record<string, string>> = {
+  afterAnswer: "hooks: { answerCompleted: [block] }",
+  beforeAnswer: "hooks: { answerStarted: [block] }"
+};
+
+/** Refuse a removed answer option by name, naming its replacement. */
+function refuseRetiredAgentOptions(options: object): void {
+  for (const [option, replacement] of Object.entries(RETIRED_AGENT_OPTIONS)) {
+    if ((options as Record<string, unknown>)[option] !== undefined) {
+      throw new Error(
+        `The agent flow's ${option} option was removed. Use ${replacement}. ` +
+          "A capability that carries its own fill (memory's capture) needs neither: list it in uses."
       );
     }
-  });
-  return sequencer({ name: "agent-after-answer", inputSchema: z.unknown() })
-    .step(block)
-    .rescue([{ block: keepTheAnswer }]);
+  }
 }
 
 /** What the app supplies. Everything else is a worker's own setting. */
@@ -354,31 +386,25 @@ export interface AgentWorkerFlowOptions {
    * both directions, so one worker flow can isolate some tiers and share others.
    */
   isolateUserState?: boolean;
-  // FIX-2088.
+  // FIX-2088, FIX-3134.
   /**
-   * A block run after the worker answers, as a side-chain — it cannot change
-   * the answer, and a failure in it never fails a conversation turn. In a
-   * task it fails the attempt, as any background step's failure does, except
-   * in a task whose result goes to the conversation, where it is logged and
-   * the task keeps its answer.
+   * Blocks run at the agent's two answer points, filled in order after any a
+   * capability in {@link uses} carries:
    *
-   * **It receives the answer generator's output: the assistant's reply text,
-   * as a string.** `.sideChain` with no connector passes the preceding step's
-   * output straight through, and `agent-answer` declares no `outputSchema`.
-   * The type here is deliberately wide (core's own `.sideChain` takes
-   * `BlockDefinition<any, any>`), so a block expecting some other shape
-   * compiles and fails at run time — check yours against a string, or give it
-   * a `connectInput` connector that reads what it actually needs.
-   * `mem.captureFromItems` is the latter: its connector ignores this input
-   * and reads the session's items.
+   * - `answerStarted`, before the worker answers, with the turn's input. A
+   *   fill that throws fails the turn. An app's own history summary puts its
+   *   fold here (`answerStarted: [earlier.fold]`, with `earlier.capability`
+   *   in {@link uses}), and it replaces the default.
+   * - `answerCompleted`, alongside, after the worker answers, with the answer
+   *   text as a string. A fill cannot change the answer and never fails a
+   *   conversation turn; in a task it fails the attempt, unless the task's
+   *   result goes to the conversation, where it is logged.
    *
-   * The write-side door. Memory's capture pipeline goes here
-   * (`afterAnswer: mem.captureFromItems`); without it a worker carrying
-   * memory reads what something else stored and records nothing of its own.
-   *
-   * Omitted, the flow's sequence is exactly what it is today.
+   * Memory needs neither: listed in {@link uses}, its capture fills
+   * `answerCompleted` itself. Each answer fires both, planned steps and
+   * answer-again included.
    */
-  afterAnswer?: BlockDefinition<any, any>;
+  hooks?: AgentAnswerHooks;
   /**
    * How many model steps a turn may take: each step is one model call, and a
    * step that calls tools leads to another. The last one offers no tools, so a
@@ -387,21 +413,6 @@ export interface AgentWorkerFlowOptions {
    * researcher reading a whole repository spends a step per file.
    */
   maxSteps?: number;
-  /**
-   * A block run on every turn just before the worker answers, the mirror of
-   * {@link afterAnswer}. It runs as a `.tap`: it sees the turn's input and
-   * cannot change it, and its output is dropped. Unlike `afterAnswer`, a
-   * failure in it fails the turn, so a block that must not (a history
-   * summary's fold, say) rescues its own.
-   *
-   * Every worker already folds older turns into a history summary by
-   * default. An app that wants its own summary puts its fold here
-   * (`beforeAnswer: earlier.fold`, with `earlier.capability` in {@link uses}),
-   * and it replaces the default: fold, context section and all.
-   *
-   * Omitted, the flow's sequence is exactly what it is today.
-   */
-  beforeAnswer?: BlockDefinition<any, any>;
   // FIX-2159.
   /**
    * Answer again, in the same request, with the tasks that finished while the
@@ -546,7 +557,7 @@ function settingsSchema(
          */
         active: z.array(z.string()).default([]),
 
-        // FIX-2498; BP-030.
+        // FIX-2498.
         /**
          * Let the model pull a held skill into context mid-turn, with a tool.
          *
@@ -914,7 +925,7 @@ const AGENT_TURN: AgentTurnShare = { kind: AGENT_FLOW, answerName: "agent-answer
 /**
  * The built-in agent's turn, built once per flow that runs it: its settings
  * schema, the `run` sequence (skill matching, the worker's default skills,
- * and the answer), the request `onStarted` that loads the turn's worker, the
+ * and the answer), the `requestStarted` fill that loads the turn's worker, the
  * session and resources a flow on an installation declares, the cross-key
  * checks a mint runs, and the names the answer's messages carry as
  * `agentName` (`answerNames`).
@@ -928,6 +939,7 @@ const AGENT_TURN: AgentTurnShare = { kind: AGENT_FLOW, answerName: "agent-answer
  */
 export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: AgentTurnShare = AGENT_TURN) {
   const options: AgentWorkerFlowOptions = given;
+  refuseRetiredAgentOptions(options);
   const catalog = mergeFlowCatalog(options.uses, options.catalog);
   // Before anything is built from it. A catalog key that disagrees with its
   // block's own name would hand the model a tool no worker's `tools:` can
@@ -991,9 +1003,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     // Every worker gets its own drawer. The storage layer keys an isolated
     // resource on the id of the worker's flow copy, which is minted with the worker's
     // id — so two workers' catalogs are two different buckets, with no second
-    // collection key, prefix or scope. (A collection seeded before this was
-    // switched on re-seeds from the new key; the old rows are orphaned, not
-    // lost — BP-030.)
+    // collection key, prefix or scope.
     collectionConfig: { flowIsolation: true },
     // One drawer per worker on a copy the installation runs every worker on:
     // the worker this turn's `resolveWorker` loaded and checked, never a value
@@ -1119,6 +1129,14 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   const answerResources =
     summary === undefined ? catalogResources : { ...(catalogResources ?? {}), ...summary.resources };
 
+  // Each preset of a capability that carries fills lands on one block: its
+  // hooks presets on `agent-run`, which declares the answer points, and its
+  // generator surface on the answering generators, which declare none. The
+  // app lists it once; the split is the one writer of both copies.
+  // The history summary rides the same pass for placement only: it carries no
+  // fills today, so it stays whole on the generator, where its context belongs.
+  const split = splitHookCapabilities([...usesEntries, ...(summary !== undefined ? [summary.uses] : [])]);
+
   const answerWith = (binding: ReturnType<typeof skills.with>, name: string) =>
     generator({
       name,
@@ -1146,7 +1164,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
       // The skills binding stays FIRST and is never displaced: an app's own
       // capabilities compose beside it. That is what the `uses` option is for.
       // The history summary's context and mark, per turn, after the app's own.
-      uses: [binding, ...usesEntries, ...(summary !== undefined ? [summary.uses] : [])],
+      uses: [binding, ...split.answering],
       // The prompt seam — A MARKED INSERTION POINT, NOT AN ABSTRACTION.
       //
       // Four layers, in this order every time: the framework's default layer
@@ -1333,7 +1351,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
    * The turn's worker, loaded before anything reads a setting: every read
    * below goes through `turnConfig`, which returns this worker's
    * configuration once it is loaded. It runs as the flow's request
-   * `onStarted`, which runs at the start of every run of a request, a resumed
+   * `requestStarted`, which runs at the start of every run of a request, a resumed
    * one included. A step of the turn would not: a resumed request injects a
    * completed step's recorded output rather than running it again, so the
    * worker would be loaded on the first run only, and a tool that waited for
@@ -1350,16 +1368,25 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     }
   });
 
-  const prepared = sequencer({ name: "agent-run", inputSchema, flowConfigSchema: settings })
+  // `agent-run` declares both answer points. Its fills: the app's `hooks`
+  // first, then the capabilities that carry fills, in `uses` order.
+  const prepared = sequencer({
+    name: "agent-run",
+    inputSchema,
+    flowConfigSchema: settings,
+    ...(split.declaring.length > 0 ? { uses: split.declaring } : {}),
+    ...(options.hooks !== undefined ? { hooks: options.hooks } : {})
+  })
     .tapIf((_input, ctx) => turnConfig(ctx).skills.enableLlmClassifier !== true, matcherWithoutClassifier)
     .tapIf((_input, ctx) => turnConfig(ctx).skills.enableLlmClassifier === true, matcherWithClassifier)
     .tap(appendWorkerDefaults);
   // The history summary's fold, on the same reader as its context half, so a
   // worker that turned it off neither folds nor reads a summary.
   const folded = summary !== undefined ? prepared.tapIf((_input, ctx) => summary.on(ctx), summary.fold) : prepared;
-  // Appended only when the app passed one, like afterAnswer below, so a call
-  // without it builds the sequence it built before the option existed.
-  const answered = (options.beforeAnswer ? folded.tap(options.beforeAnswer) : folded)
+  // After the default summary's fold, so an app's own fold on `answerStarted`
+  // runs where the default's would.
+  const answered = folded
+    .hook(answerStarted)
     // Two arms rather than two `.stepIf`s: the answer is the sequencer's OUTPUT,
     // and a second conditional step would have to be typed against the first
     // one's result. A branch says what this is — one answer, built two ways —
@@ -1374,14 +1401,10 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
       ]
     });
 
-  // Appended only when the app passed one, so a no-argument call still builds
-  // the sequence it built before this option existed rather than one carrying
-  // an inert extra step. `.sideChain` rather than `.step`: a post-answer block
-  // must not be able to change the answer, and a failure inside it — a capture
-  // call that times out, say — is not a conversation failure.
-  const answeredRun = options.afterAnswer
-    ? answered.sideChain(afterAnswerStep(options.afterAnswer), { name: options.afterAnswer.name })
-    : answered;
+  // Alongside: a fill must not change the answer, and its failure (a capture
+  // call that times out, say) is not a conversation failure. In a task it
+  // fails the attempt unless the task's result goes to the conversation.
+  const answeredRun = answered.hook(answerCompleted, { alongside: true, rescue: [{ block: keepTheAnswer }] });
   // On an installation, every turn runs with its plan (FIX-2076 D1, D2): a
   // step the worker files for itself is worked after the turn, in the same
   // request, one turn of `answeredRun` each, and the worker answers once more.
@@ -1402,7 +1425,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
           session: installation.session(board?.sessionStateShape),
           resources: { ...installation.resources, ...installation.documents, ...(board?.resources ?? {}) },
           resourceVisibility: installation.resourceVisibility,
-          request: { onStarted: resolveTurnWorker }
+          request: { hooks: { requestStarted: [resolveTurnWorker] } }
         }
       : {};
 
@@ -1450,7 +1473,7 @@ type AgentTurnBinding = {
   session?: SessionConfig;
   resources?: Record<string, DeclaredResourceEntry>;
   resourceVisibility?: ResourceVisibilityRule;
-  request?: { onStarted: BlockDefinition<any, any> };
+  request?: { hooks: { requestStarted: BlockDefinition<any, any>[] } };
 };
 
 /** The built-in `agent` flow: the agent's turn behind its door, its workstream entries, and its task entry. */

@@ -78,13 +78,13 @@ Nothing runs yet. Step 3 shows these two working.
 ## 2 A board with four tasks
 
 ```ts title="src/flows/research/board.ts"
-import { taskBoard, type TaskAssigneeRegistry } from "@flow-state-dev/orchestration/task-board";
+import { taskBoard } from "@flow-state-dev/orchestration/task-board";
 import { analyst } from "./blocks/analyst";
 import { writer } from "./blocks/writer";
 
 export const board = taskBoard({
   name: "research",
-  workers: { analyst, writer } as TaskAssigneeRegistry,
+  workers: { analyst, writer },
   initialTasks: [
     { id: "acme", goal: "Research Acme", assignee: "analyst" },
     { id: "globex", goal: "Research Globex", assignee: "analyst" },
@@ -99,7 +99,7 @@ export const board = taskBoard({
 });
 ```
 
-`workers` maps each task's `assignee` to the block that does it. The cast to `TaskAssigneeRegistry` is there because, under TypeScript's `strict` mode, a block with a typed `outputSchema` does not fit the board's type for `workers`. `deps` on `compare` lists the three tasks it waits on, so it starts only after all three have finished. The board's loop, the drain, starts ready tasks together. [The task board reference](../reference/task-board.md) has the readiness rule and how many tasks run at once.
+`workers` maps each task's `assignee` to the block that does it. `deps` on `compare` lists the three tasks it waits on, so it starts only after all three have finished. The board's loop, the drain, starts ready tasks together. [The task board reference](../reference/task-board.md) has the readiness rule and how many tasks run at once.
 
 <Figure svg={BoardMoments} caption="The board at three moments" description={"Three boxes side by side, each listing the tasks acme, globex, initech and compare with their status. In the first, before the drain, all four are pending. In the second, while it runs, acme, globex and initech are in_progress and compare is pending; that row is highlighted as the one that cannot start yet. In the third, when the drain ends, all four are completed. Two notes below say that the drain starts the ready tasks together, so the three research tasks run at once, and that compare waits until all three are completed, then runs once."} />
 
@@ -147,7 +147,6 @@ const researchRun = sequencer({ name: "research-run", inputSchema: z.object({}) 
 
 export default defineFlow({
   kind: "research",
-  requireUser: true,
   actions: { run: researchRun },
 })();
 ```
@@ -237,7 +236,6 @@ const researchRun = sequencer({
 
 export default defineFlow({
   kind: "research",
-  requireUser: true,
   actions: { run: researchRun },
 })();
 ```
@@ -252,7 +250,7 @@ If the planner returns Jira, Asana and Trello, the board holds `analyst-0` to `a
 
 So the only thing that changed is where the tasks come from: a list in the flow, or a block's output filed before the drain. The workers, `deps` and failure behaviour are the same.
 
-Three things to know before you run this for real users:
+Before you run this for real users:
 
 - **Each request has its own board.** This board's tasks live on the request, so two users sending requests at the same moment never see each other's tasks, and the tasks are gone when the request ends. Running the same request again starts from an empty board, whether the app runs in memory or on a persistent store. [Tasks and boards](../concepts/tasks-and-boards.md) covers keeping a list across requests.
 - **Ids must be unique.** `analyst-${i}` gives each task its own id, because `i` differs per competitor. If a planner-built batch repeated an id, `createTasks` would refuse the whole batch and file nothing.

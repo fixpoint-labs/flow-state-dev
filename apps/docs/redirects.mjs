@@ -11,10 +11,10 @@
  */
 
 /** The current Upgrading page. Every earlier `reference/upgrading/<date>` address goes here. */
-const UPGRADING = "/docs/reference/upgrading/2026-11-24";
+const UPGRADING = "/docs/reference/upgrading/2026-12-07";
 
 /** Earlier Upgrading pages, removed when a later release wrote its own. */
-const EARLIER_UPGRADING = [];
+const EARLIER_UPGRADING = ["/docs/reference/upgrading/2026-11-24"];
 
 /** Old address → new address. */
 const OLD_ADDRESSES = {

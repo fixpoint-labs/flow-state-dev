@@ -1,76 +1,28 @@
-// FIX-1668; FIX-1305.
 /**
- * The claim gate a board puts in front of each task entry its assignees dispatch
- * to — what a `task` dispatch actually enters in the child session.
+ * The claim gate a board puts in front of each task entry its assignees dispatch to. `taskBoard()`
+ * builds it once and `defineFlow` applies it to every entry a reachable dispatch addresses, so a
+ * `task` dispatch never reaches the bare block.
  *
- * The flow declares a task entry as a plain block, `task: { actions: { implement:
- * { block } } }`. The board cannot wrap it itself — the flow owns the entry — so
- * `taskBoard()` builds this gate once and binds it onto the dispatch it
- * installs at each dispatcher assignee (`bindTaskDispatcher`), and `defineFlow`
- * applies it to every entry a reachable dispatch addresses. A `task` dispatch
- * therefore resolves the *gate around the block* and never the bare block;
- * there is no path from a `task` dispatch to an entry that skips the sequence
- * below.
+ * One durable read per dispatched request does four jobs before the worker runs:
  *
- * ## The four things that must happen before a dispatched worker runs
+ * 1. **The start gate.** A cancel or reclaim between claim and dispatch would leave the claimant
+ *    running from a stale snapshot, so the gate re-reads the row and aborts unless the claim is
+ *    current: `attempts`, `createdAt`, incarnation, `in_progress`, and the same assignee. It
+ *    checks which row as well as which attempt, because a delete-and-recreate resets `attempts`.
+ * 2. **The task-scope mark.** `_markTaskScope` walks up to the first sequencer parent, so it runs
+ *    in the root sequencer's leading `.tap`, before any child scope exists; otherwise the worker's
+ *    items are unattributed.
+ * 3. **The claim-ticket re-mint**, from the row just verified. The parent's ticket lives in
+ *    `AsyncLocalStorage` and cannot reach here, and a ticket carried on a payload is forgeable.
+ * 4. **Lease renewal**, started from the child's own async chain.
  *
- * All four are the same read, which is the point — one durable read per
- * dispatched request, doing four jobs:
+ * Then one write: **the run link** (this run's session, request and attempt), fenced by the
+ * ticket, written before the ticket goes on state.
  *
- * 1. **The start gate.** Between claim and dispatch there is no request, so a
- *    cancel or a reclaim landing in that gap leaves the claimant proceeding from
- *    a stale snapshot — a cancelled task running to completion. The gate re-reads
- *    the row and aborts unless the claim is still current: `attempts` matches,
- *    `createdAt` matches, the row's incarnation matches, the status is still
- *    `in_progress`, and the row still routes to THIS assignee. A lease that ran out
- *    while the dispatch queued is taken back rather than refused — see "what a
- *    lapsed lease is allowed to mean here", below.
- * 2. **The task-scope mark.** `_markTaskScope` walks up to the first sequencer
- *    parent, so the entry's root must be a sequencer and this must happen in
- *    its leading `.tap`, before any child scope exists. Without it every item the
- *    worker emits is unattributed and the task's own item view is empty.
- * 3. **The claim-ticket re-mint.** The parent stamped its ticket into an
- *    `AsyncLocalStorage`, which is per-process and per-async-chain and therefore
- *    cannot reach here — deliberately, since a ticket carried on a payload is the
- *    forgeable shape the substrate rejects. The ticket is re-minted from the row
- *    the gate just verified, which makes it server-derived.
- * 4. **Lease renewal**, started from the child's own async chain, so a lapsed
- *    lease means "no live worker holds this" rather than "the worker is taking
- *    a while".
- *
- * And one write, between the re-mint and the ticket going on state: **the run
- * link**. The gate writes this run's session, request and attempt
- * onto the row, fenced by the ticket, so a reader can open exactly the run
- * working the task. A declined link is a stale claim; a thrown one stops the
- * attempt before the worker, with nothing on state for the rescue to settle.
- *
- * ## Why this is an identity check and not a counter check
- *
- * A task deleted and recreated under the same id inside the claim→dispatch
- * window passes an attempt-only gate: the recreate resets `attempts`, and the
- * replacement's first claim lands the counter right back where the dispatch
- * left it. So the gate checks *which row* as well as *which attempt* —
- * `createdAt` as the cheap half, `incarnationId` as the sound one.
- *
- * ## And what a lapsed lease is allowed to mean here
- *
- * Nothing renews a dispatched row's lease between the parent's dispatch and the
- * child's first breath, so a child that waits in the host's queue longer than
- * the lease arrives at a row the substrate already counts as free. Refusing it
- * on that alone is more conservative than this gate's own evidence: with
- * `attempts`, `createdAt`, the incarnation, the status and the assignee all still
- * matching, no reclaim has happened — a lapsed lease only means one *could*
- * have. Under an external runner with a sustained backlog that reading
- * fails every dispatch before it starts, and each re-dispatch spends an
- * attempt, so backlog alone can fail a task.
- *
- * So the lapse arm asks the substrate instead of the clock: renew the lease
- * with the claim's own ticket, and let the atomic write decide. Every other
- * ownership guard still runs inside it, so the renewal is recorded only while
- * the row is still on this attempt and still `in_progress`, and declines the
- * moment a reclaim has moved either. Winning the write *is* the takeover —
- * same attempt, no second dispatch. Losing it is a real successor, and that is
- * the only case still refused.
+ * A lease that lapsed while the dispatch queued is not refused on the clock: with every identity
+ * check passing, the gate renews it with the claim's own ticket and lets the atomic write decide.
+ * Winning is the takeover; losing means a real successor. Refusing on the clock alone would let a
+ * sustained queue backlog fail every dispatch.
  */
 import { sequencer } from "@flow-state-dev/core";
 import type { DefinedCapability } from "@flow-state-dev/core";
@@ -114,57 +66,40 @@ export interface TaskGateOptions {
   /** The board's stable id — what a dispatch for this board carries, and what the gate is scoped to. */
   boardId: string;
   /**
-   * Resolve this board's collection from a block context.
-   *
-   * **Resolved against the running context, which in the child is the child's
-   * own session.** A board kept per session is never read through it: see
-   * `collectionInSession`.
+   * Resolve this board's collection from a block context: in the child, the child's own session.
+   * A board kept per session is read through `collectionInSession` instead.
    */
   collection: (ctx: BlockContext) => Promise<TaskCollectionRef>;
   /**
-   * Resolve this board in a named session, present exactly when the ledger
-   * keeps one board per session. The gate then reads each dispatch's row on
-   * the board of the session the dispatch names, the one the board claimed it
-   * on, and never calls `collection`: the child's own context names the
-   * child's board, not the filer's.
+   * Resolve this board in a named session, present exactly when the ledger keeps one board per
+   * session; the gate then reads each row on the board the dispatch names.
    */
   collectionInSession?: (ctx: BlockContext, session: string) => Promise<TaskCollectionRef>;
   /**
-   * The board's own resource declarations — the same `uses` the drain carries.
-   * The entry is a second action root, not a step under the drain: a `task`
-   * dispatch enters here directly, so nothing the drain installed is in scope.
+   * The board's resource declarations, the same `uses` the drain carries: a `task` dispatch enters
+   * here directly, so nothing the drain installed is in scope.
    */
   uses?: readonly DefinedCapability[];
   /**
-   * The board's worker-failure policy, threaded rather than re-chosen.
-   * `"skip"` settles the row and lets the child's request complete; `"fail"`
-   * additionally fails that request.
+   * The board's worker-failure policy: `"skip"` settles the row and lets the child's request
+   * complete; `"fail"` also fails that request.
    */
   onError: "skip" | "fail";
-  // FIX-2077, rule 6.
   /** What else holds a task open at a request's end. */
   endRules?: TaskEndRules;
 }
 
 /**
- * Build this board's claim gate: the function `defineFlow` applies to each task
- * entry a reachable dispatch of this board addresses.
- *
- * The gated entry's `inputSchema` is the dispatch envelope narrowed to THIS
- * board — `runAction` parses the input before the block is entered, so a
- * dispatch addressed to a board that has since been removed or renamed is
- * refused before the gate reads a row. Without that the gate could pass every
- * arm on a row that happens to match under a different board's ledger. The
- * entry's own execution policy (`concurrency`, hooks) rides through untouched.
+ * Build this board's claim gate: the function `defineFlow` applies to each task entry a
+ * reachable dispatch of this board addresses. Its `inputSchema` is narrowed to this board, so a
+ * dispatch addressed to a removed or renamed board is refused before any row is read.
  */
 export function createTaskGate(options: TaskGateOptions): TaskBinding["gate"] {
   const { boardId, collection, collectionInSession } = options;
   return buildTaskGate({
     ...options,
-    // One board, one ledger: every dispatch this entry accepts names this
-    // board (the input schema below refuses any other before the tap reads),
-    // so the ledger does not depend on the dispatch, except for the session
-    // whose board a board kept per session claimed it on.
+    // Every dispatch this entry accepts names this board, so the ledger does not depend on the
+    // dispatch, except for the session of a board kept per session.
     ledger: {
       kind: "board",
       boardId,
@@ -178,25 +113,13 @@ export interface TaskLedgersOptions {
   /** Names the assembled blocks and the binding, so a refusal says which entry it came from. */
   name: string;
   /**
-   * The ledger a dispatch's tasks are read from, by the id the dispatch
-   * carries (`boardId` on the envelope), or `undefined` when this entry takes
-   * no tasks from it.
+   * The ledger a dispatch's tasks are read from, by its `boardId`, or `undefined` when this entry
+   * takes no tasks from it.
    *
-   * **The id is untrusted.** It travels on the envelope, so the resolver must
-   * answer only for ledgers the running context may read: resolve against
-   * `ctx`, never a process-wide map of every ledger. The row re-read on the
-   * returned ledger is what authorizes the run, exactly as on a board's gate.
-   *
-   * `session` is the session whose board the dispatch names, present when the
-   * sending board's ledger keeps one board per session: resolve the ledger
-   * there (`ctx.resources.at({ session })`, which admits only the running
-   * owner's sessions). A ledger resolved on any other session's board is
-   * refused before a row is read.
-   *
-   * `taskId` is the row the dispatch (or the claim being settled) names, so a
-   * resolver can answer for a ledger only when that row is one the running
-   * session may take: it is untrusted too, and the row it names is re-read
-   * and checked on the returned ledger.
+   * **The id is untrusted**: resolve against `ctx`, never a process-wide map of every ledger; the
+   * row re-read on the returned ledger is what authorizes the run. `session` (present for a ledger
+   * kept per session) names the board to resolve on, via `ctx.resources.at({ session })`.
+   * `taskId` is untrusted too; its row is re-read and checked on the returned ledger.
    */
   resolve: (
     ledgerId: string,
@@ -209,30 +132,20 @@ export interface TaskLedgersOptions {
   /** The worker-failure policy, as on a board. Default `"skip"`. */
   onError?: "skip" | "fail";
   /**
-   * Accept an entry whose blocks keep session state. Refused by default, as
-   * on a board's entry, because a dispatch under a shared session policy
-   * (`per-worker`, a `key`) runs several rows in one child session. Set it
-   * when the entry is handed tasks one session per task, or when its session
-   * state is the entry's own, the same shape for every task.
+   * Accept an entry whose blocks keep session state. Refused by default because a shared session
+   * policy (`per-worker`, a `key`) runs several rows in one child session.
    */
   allowSessionState?: boolean;
-  // FIX-2077, rule 6.
   /** What else holds a task open at a request's end. See {@link TaskEndRules}. */
   endRules?: TaskEndRules;
 }
 
 /**
- * A task entry's own source: take tasks from any ledger `resolve` answers
- * for, read per dispatch, instead of from the one board that dispatches to it.
- *
- * Pass the result as the entry's `from` (`task: { actions: { work: { block,
- * from: taskLedgers({ name, resolve }) } } }`). `defineFlow` then gates the
- * entry with no board in the flow: each dispatch's ledger id is resolved, an
- * id the resolver does not answer for is refused before any row is read, and
- * then every check a board's gate runs (row, attempt, identity, status,
- * assignee, lease, run link) runs on that ledger. A sender's board dispatches
- * under its `boardId`, so a board over a shared ledger dispatches under the
- * ledger's id for a resolver keyed on ledger ids to find it.
+ * A task entry's own source: take tasks from any ledger `resolve` answers for, read per dispatch,
+ * instead of from the one board that dispatches to it. Pass it as the entry's `from`
+ * (`task: { actions: { work: { block, from: taskLedgers({ name, resolve }) } } }`). An id the
+ * resolver does not answer for is refused before any read; every check a board's gate runs then
+ * runs on that ledger.
  */
 export function taskLedgers(options: TaskLedgersOptions): TaskBinding {
   const { name, resolve } = options;
@@ -261,10 +174,7 @@ type GateLedger =
     }
   | { kind: "by-id"; resolve: TaskLedgersOptions["resolve"] };
 
-/**
- * The one gate, over either ledger source. The checks and their order are the
- * same for both; only where the row is read from differs.
- */
+/** The one gate, over either ledger source; only where the row is read from differs. */
 function buildTaskGate(options: {
   name: string;
   boardId: string;
@@ -276,9 +186,8 @@ function buildTaskGate(options: {
 }): TaskBinding["gate"] {
   const { name, boardId, ledger, uses, onError } = options;
 
-  // A board's ledger, on the board of the session the claim was taken on when
-  // it keeps one per session. A session named for a ledger that keeps none, or
-  // missing for one that does, is a dispatch this board's claim never made.
+  // A session named for a ledger that keeps none, or missing for one that does, is a dispatch this
+  // board's claim never made.
   const boardLedgerAt = async (
     board: Extract<GateLedger, { kind: "board" }>,
     ctx: BlockContext,
@@ -303,8 +212,7 @@ function buildTaskGate(options: {
     return board.collectionInSession(ctx, session);
   };
 
-  // The ledger a dispatch's row lives on. A resolver that does not answer is
-  // a refusal decided before any row is read.
+  // A resolver that does not answer is a refusal decided before any row is read.
   const ledgerFor = async (ctx: BlockContext, dispatch: TaskDispatchInput): Promise<TaskCollectionRef> => {
     if (ledger.kind === "board") return boardLedgerAt(ledger, ctx, dispatch.taskId, dispatch.session);
     const resolved = await ledger.resolve(dispatch.boardId, ctx, dispatch.session, dispatch.taskId);
@@ -314,9 +222,8 @@ function buildTaskGate(options: {
     return onBoardOf(resolved, dispatch.taskId, dispatch.boardId, dispatch.session);
   };
 
-  // The row read and settled is the one the dispatch named: a resolver that
-  // answered with another session's board (or with no session's) is refused
-  // before the read, and again before the recorders write.
+  // A resolver that answered with another session's board is refused before the read, and again
+  // before the recorders write.
   const onBoardOf = (
     resolved: TaskCollectionRef,
     taskId: string,
@@ -333,9 +240,7 @@ function buildTaskGate(options: {
     return resolved;
   };
 
-  // The recorders run after the tap, inside the same gate, and settle the
-  // claim the tap put on state. A board's ledger is constant up to the
-  // session the claim names; a resolved one is re-resolved from the ledger
+  // The recorders settle the claim the tap put on state; a resolved ledger is re-resolved from the
   // id the tap recorded beside the claim.
   const collectionFactory = async (ctx: TaskBoardWorkerBodyContext): Promise<TaskCollectionRef> => {
     const { currentClaim: claim, currentLedger: ledgerId } = ctx.sequencer!.state;
@@ -352,14 +257,9 @@ function buildTaskGate(options: {
     );
   };
 
-  // The error recorder the inline drain composes, bound to this board's
-  // collection: a request that throws fails the attempt where it always has.
-  // FIX-963 — the gate is a settlement site with no batch around it and no
-  // drain tail to report at, so a recorder that cannot announce a committed
-  // write raises where it stands and fails the child run. That is also the
-  // recorder's default; it is stated here because it is a property of this
-  // composition. The success settle is no recorder any more (FIX-2077): it is
-  // the check at the request's end, in `./task-request`.
+  // The inline drain's error recorder. The gate has no batch and no drain tail, so a recorder
+  // failure raises here and fails the child run. The success settle is the request-end check in
+  // `./task-request`.
   const recorderFailure = { onRecorderFailure: "raise" as const };
 
   const recordError = createRecordError({
@@ -379,8 +279,8 @@ function buildTaskGate(options: {
       ...(uses !== undefined ? { uses } : {}),
     })
       .tap(async (dispatch: TaskDispatchInput, ctx) => {
-        // FIRST STATEMENTS, before any await. Opens the claim slot and the lease
-        // scope; past the first `await` both publish to nobody.
+        // FIRST STATEMENTS, before any await: past the first `await` the claim slot and lease scope
+        // publish to nobody.
         openWorkerClaimScope();
         return withLeaseRenewalScope(async () => {
           const board = await ledgerFor(ctx, dispatch);
@@ -400,8 +300,7 @@ function buildTaskGate(options: {
               `attempt ${dispatch.attempt} was superseded by attempt ${row.attempts}`
             );
           }
-          // Two turns can share an attempt (FIX-2133 D3): a dispatch for an
-          // earlier turn of it is stale once a later turn is claimed.
+          // A dispatch for an earlier turn of this attempt is stale once a later turn is claimed.
           if (dispatch.turn !== undefined && dispatch.turn !== (row.turn ?? 0)) {
             throw new StaleTaskClaimError(
               dispatch.taskId,
@@ -425,14 +324,8 @@ function buildTaskGate(options: {
                 "addressed (its incarnation differs, though its creation stamp does not)"
             );
           }
-          // The task's own run, resumed from its wait for a user without an
-          // answer (FIX-2129). Cancelled with the task: its block reads
-          // `cancelled` and runs to its end. Stopped: the task is cancelled
-          // here, and the run ends at its suspension. Either way it holds no
-          // claim, so nothing it writes to the task, nothing it returns and no
-          // task it files is kept: it is admitted for nothing. It is still
-          // this task's run, so what it files names the task, and the board
-          // refuses that filing under the cancelled task.
+          // The task's own run, resumed from its wait for a user without an answer. It holds no claim, so
+          // nothing it writes, returns or files is kept; a stop cancels the task here.
           const resumed = userResumeOf(ctx, row);
           if (resumed === "stopped" && row.status === "in_progress") await cancelForStop(board, row);
           if (resumed === "stopped" || (resumed === "cancelled" && row.status === "cancelled")) {
@@ -446,16 +339,8 @@ function buildTaskGate(options: {
               `the task is "${row.status}", so no claim is outstanding on it`
             );
           }
-          // The row must still route to the assignee that dispatched it. A dispatch
-          // board freezes a running task's assignee precisely because it is
-          // the address the dispatch is reached by; a mismatch means that guard
-          // was bypassed, and running would mix two workers' histories under one
-          // child.
-          //
-          // Ahead of the lease arm because that arm WRITES: every refusal this
-          // gate can decide by reading has to be decided before the row is
-          // taken back, or a dispatch that is about to be refused anyway
-          // extends a lease on a row somebody else is entitled to.
+          // A dispatch board freezes a running task's assignee, so a mismatch means that guard was bypassed.
+          // Ahead of the lease arm because that arm writes: every refusal decidable by reading comes first.
           if (row.assignee !== dispatch.assignee) {
             throw new StaleTaskClaimError(
               dispatch.taskId,
@@ -463,27 +348,17 @@ function buildTaskGate(options: {
                 `"${row.assignee ?? "(no assignee)"}"`
             );
           }
-          // The one arm about liveness rather than identity — and the one the
-          // substrate decides, not this read. See the file header.
+          // The one liveness arm, decided by the substrate (see the file header).
           const held = leaseLapsed(row, board.now())
             ? await adoptLapsedLease(board, row)
             : row;
 
-          // The ticket is minted from the row just verified, never carried on the
-          // envelope — the envelope supplied the target of the check and never the
-          // authority for it. It rides the state under the SAME key the drain's
-          // worker body uses, so the shipped recorders settle this row without a
-          // second implementation of the fence.
-          // On a board kept per session it names the session whose board the row
-          // was read on, which is where the recorders below settle it.
+          // Minted from the row just verified, never carried on the envelope, and stored under the same
+          // state key the drain's worker body uses so the shipped recorders settle this row.
           let ticket = ticketForClaim(board.collectionId, held, board.session);
 
-          // THE RUN LINK (FIX-1668): this run names itself on the row. Only
-          // the run knows which session it landed in, so the coordinate comes
-          // from this context, never from the envelope. Written BEFORE the
-          // ticket goes on state: a store failure here must stop the attempt
-          // without the rescue's recorder settling the row errored, and the
-          // recorder settles only a claim it finds on state.
+          // THE RUN LINK. Written before the ticket goes on state: a store failure here must stop the
+          // attempt without the rescue's recorder settling the row errored.
           await writeRunLink(board, held, ticket, ctx);
 
           await ctx.sequencer!.patchState({
@@ -493,10 +368,7 @@ function buildTaskGate(options: {
 
           ctx._markTaskScope?.(held.id);
           stampCurrentClaim(ticket, ctx);
-          // ADMISSION (FIX-2077): a row waiting on something (a stop, filed
-          // work, a steer's turn) gets a lease again, renewed until this
-          // request ends, and the task is checked at that end. A turn the row
-          // owed, taken here, moves the claim to its turn (FIX-2133 D3).
+          // ADMISSION: a waiting row gets a lease again until this request ends, and is checked then.
           const admitted = await admitClaimedTask(ctx, {
             ref: board,
             row: held,
@@ -515,28 +387,22 @@ function buildTaskGate(options: {
           if (admitted.renewal !== undefined) stampLeaseRenewal(admitted.renewal);
         });
       })
-      // The worker receives the payload the parent packed at claim time, not a
-      // re-pack: dependency outputs and flow-policy `priorWork` are selected
-      // against the parent's live board, which does not exist here.
+      // The payload the parent packed at claim time, not a re-pack: `priorWork` and dependency outputs
+      // are selected against the parent's live board.
       .step(
         worker.connectInput<TaskDispatchInput>(
           (dispatch) => dispatch.payload as TaskWorkerInput
         ),
         {
-          // Losing the claim stops the worker paying for work it can no longer
-          // record; the substrate's write fence is what makes the dispatch safe.
+          // Losing the claim stops the worker paying for work it can no longer record.
           abortSignal: () => currentLeaseRenewal()?.signal,
-          // Suspension is the one exit neither recorder sees: `SuspensionError`
-          // bypasses `.rescue()` and a suspended request never aborts its signal,
-          // so the driver would otherwise renew a parked worker's entry forever.
+          // Suspension bypasses both recorders and never aborts the signal, so stop renewal here.
           onSettled: (_ctx, outcome) => {
             if (outcome === "suspended") currentLeaseRenewal()?.stop();
           },
         }
       )
-      // The answer is noted, not recorded: the task is checked once the
-      // request's work is over (FIX-2077), after the engine's last drain. A
-      // throw still fails the attempt here, through the inline drain's recorder.
+      // Noted, not recorded: the task is checked after the engine's last drain.
       .tap(noteTaskAnswer)
       .rescue([{ block: recordError }]);
 
@@ -572,16 +438,12 @@ export class UnknownTaskLedgerError extends Error {
   }
 }
 
-// FIX-1305.
 /** Why a stop cancels a task waiting on a user, on its row. */
 const STOPPED_WHILE_WAITING = "Stopped while it waited for a user.";
 
-// FIX-2129.
 /**
- * How the running request, `row`'s own run, resumed from its wait for a
- * user without an answer: `cancelled` (its task was cancelled, or
- * the board ended that one stop) or `stopped`. `undefined` for any other
- * request, and for an answered resume.
+ * How the running request, `row`'s own run resumed without an answer, ended its wait:
+ * `cancelled` or `stopped`. `undefined` otherwise.
  */
 function userResumeOf(ctx: BlockContext, row: Task): "cancelled" | "stopped" | undefined {
   const resumed = requestResumeOf(ctx);
@@ -589,30 +451,20 @@ function userResumeOf(ctx: BlockContext, row: Task): "cancelled" | "stopped" | u
   return resumed.resolution === "cancelled" || resumed.resolution === "stopped" ? resumed.resolution : undefined;
 }
 
-// FIX-2129, rule 12.
 /**
- * A stop of a task's run while it waits for a user cancels the task, where a
- * stopped request would otherwise fail its attempt: asked
- * again, the user would be asked the same thing. Written with the run's own
- * claim, so a row another attempt took is left alone.
+ * A stop of a run waiting on a user cancels the task (asked again, the user would be asked the
+ * same thing). Written with the run's own claim.
  */
 async function cancelForStop(board: TaskCollectionRef, row: Task): Promise<void> {
   await board.cancel(row.id, STOPPED_WHILE_WAITING, { claim: ticketForClaim(board.collectionId, row, board.session) });
 }
 
-// FIX-1668.
 /**
- * Write the run link for the attempt this dispatch holds: this
- * run's session, its request, and the attempt the gate just verified.
+ * Write the run link for the attempt this dispatch holds, fenced by the claim ticket. A committed
+ * link stays even if the gate fails after it; only the next claim clears it.
  *
- * Fenced by the claim ticket, so a claim that moved between the gate's read and
- * this write is refused inside the write rather than overwritten. A link that
- * commits stays even if the gate fails after it: it names the run the attempt
- * entered, whose request carries the error, and only the next claim clears it.
- *
- * @throws {StaleTaskClaimError} when the write is declined, or when a
- *   hand-written collection answers with no verdict — neither says this run
- *   holds the row. A thrown write propagates as any other gate failure.
+ * @throws {StaleTaskClaimError} when the write is declined, or a hand-written collection returns
+ *   no verdict.
  */
 async function writeRunLink(
   board: TaskCollectionRef,
@@ -626,9 +478,7 @@ async function writeRunLink(
       sessionId: ctx.session.identity.id,
       requestId: ctx.request.identity.id,
       attempt: held.attempts,
-      // The attempt's start, kept when this run relinks the same attempt (a
-      // resume, a lapsed lease taken back). A new attempt starts with no link
-      // (the claim clears it).
+      // Kept when this run relinks the same attempt (a resume, a lapsed lease taken back).
       startedAt: held.run?.attempt === held.attempts && held.run.startedAt != null ? held.run.startedAt : board.now(),
     },
     { claim: ticket }
@@ -649,13 +499,8 @@ async function writeRunLink(
 }
 
 /**
- * The dispatch schema, narrowed to the board this entry belongs to.
- *
- * `boardId` is half the durable address, and an entry that accepted any
- * `boardId` would let a dispatch addressed to a since-removed board be
- * re-resolved from its persisted envelope into whatever board holds this assignee
- * name now. If the two share a ledger, the gate can pass every arm — same row,
- * same attempt — because none of them asks which board the dispatch named.
+ * The dispatch schema, narrowed to this board: accepting any `boardId` would let a dispatch for a
+ * removed board be re-resolved into whatever board holds this assignee name now.
  */
 function boardScopedSchema(boardId: string) {
   return taskDispatchInputSchema.superRefine((input, ctx) => {

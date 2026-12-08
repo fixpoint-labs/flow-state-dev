@@ -1,4 +1,3 @@
-// FIX-2290.
 /**
  * A running task's progress note, from its harness run's activity.
  *

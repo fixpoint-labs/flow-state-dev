@@ -39,6 +39,7 @@ const open = () => (opened ??= createSQLiteScheduleIndex(new Database("data/supp
 
 export const scheduleIndex: ScheduleIndex = {
   upsert: (entry) => open().upsert(entry),
+  ensure: (entry) => open().ensure(entry),
   claimDue: (now, limit) => open().claimDue(now, limit),
   remove: (id) => open().remove(id),
 };
@@ -182,6 +183,6 @@ Start the app's server with `CRON_SECRET` set, call `scheduleDigest` with `{ "cr
 
 A schedule that never fires has one of two causes. Either the flow does not name `index` under `schedules`. Or the cron does not parse: the write returns normally, the row gets no index entry, and a warning is logged. Check it with `parseNextFireAt` before writing, as `scheduleDigest` does.
 
-If the server is down when a schedule is due, it fires once when the server returns, for the latest time it missed. Earlier missed times are dropped. A fire that fails is dropped, not retried. A dynamic fire runs in the ticking process and is lost if that process crashes mid-run. For work that must survive that, use a static schedule.
+If the server is down when a schedule is due, it fires once when the server returns, for the latest time it missed. Earlier missed times are dropped. A fire that fails is dropped, not retried. A dynamic fire is lost if its process crashes; `ctx.suspend()` fails it. A static schedule can pause in its default session, and survives a crash with `durable`.
 
 Everything else about the clock is in the [schedules reference](../../reference/schedules.md).

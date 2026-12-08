@@ -651,7 +651,7 @@ export function useSession(
   // send whose POST is still out, and the request the open stream follows.
   // Once that stream closes, at the end, on a drop or when another replaces
   // it, the request's notices are heard again: a write after the terminal
-  // status (`onFinished`, an error observer) reaches no stream.
+  // status (a `requestFinished` or `actionErrored` fill) reaches no stream.
   const pendingOwnRef = useRef(new Set<string>());
   const streamRequestIdRef = useRef<string | null>(null);
   // Background work running under this session. Read from the server, never

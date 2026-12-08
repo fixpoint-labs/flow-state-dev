@@ -1,4 +1,3 @@
-// FIX-443 §4.
 /**
  * `ClaimOrder` interface.
  *

@@ -21,7 +21,7 @@ import { defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
-import { defineSessionBoard, workerConfigSchema, workerFlow, workerTaskEntry, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { defineSessionBoard, filingConversationBoard, workerConfigSchema, workerFlow, workerTaskEntry, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { filingSessionIdOf } from "@flow-state-dev/workforce/internal";
 import type { Harness, HarnessModelList } from "@flow-state-dev/core/harness";
@@ -167,7 +167,7 @@ describe("a pick, where it is written", () => {
 
 describe("a coding task filed from a session no user writes to", () => {
   const resolved = resolveCoderModes({}, { name: "default", instructions: () => "kit", doneWhen: { check: () => true } }, "coder");
-  const declaration = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"], defaultPlan: false });
+  const declaration = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"] });
   /** `listedLineageId`: the incarnation the list finds, when the session was made again between the two reads. */
   type Peer = { state: Record<string, unknown>; lineageId: string; shown?: Record<string, unknown>; listedLineageId?: string };
   /**
@@ -193,7 +193,7 @@ describe("a coding task filed from a session no user writes to", () => {
         },
       },
     }) as unknown as BlockContext;
-  const fill = (ctx: BlockContext) => declaration.fill!({ ctx, at: "filing", assignee: "core.coder", worker: { id: "core.coder", config: {} }, flow: "coder" });
+  const fill = (ctx: BlockContext) => declaration.fill!({ ctx, at: "filing", input: {}, assignee: "core.coder", worker: { id: "core.coder", config: {} }, flow: "coder" });
   const link = (id: string, lineageId: string) => filingSessionIdOf({ identity: { id }, lineageId });
 
   it("runs on the root conversation's current pick, walked through every session between", async () => {
@@ -202,7 +202,7 @@ describe("a coding task filed from a session no user writes to", () => {
       researcher: { state: { workerId: "core.researcher", taskId: "t1", filingSessionId: await link("conversation", "l1") }, lineageId: "l2" },
     };
     const state = { workerId: "core.helper", taskId: "t2", filingSessionId: await link("researcher", "l2") };
-    expect(await fill(filing(state, peers))).toEqual({ harness: "cursor", model: "grok-5" });
+    expect(await fill(filing(state, peers))).toEqual({ harness: "cursor", model: "grok-5", plan: false });
   });
 
   // D3 step 6 holds below a coding run too: its settings choose the coder, never whether a root exists.
@@ -282,9 +282,10 @@ describe("a coding task filed below a coding run", () => {
    * The delegates' flow. A turn on "run" stands in for a coding run: it writes `codingRun` on its own
    * session, as the coder flow's route does, and files "split" to `core.helper`. "split" files coding
    * work and a step for itself in a session of its own, which files coding work too. Every coding task
-   * is filed held, so only what the filing stored is graded.
+   * is filed held, so only what the filing stored is graded. With `raw`, the run files "split" as a coding
+   * run's flow does, which keeps no board of its own: through the handle on the board its task was filed on.
    */
-  const takerFlow = (installation: WorkerInstallation) => {
+  const takerFlow = (raw: boolean) => (installation: WorkerInstallation) => {
     const board = defineSessionBoard({ installation, flowKind: "taker" });
     const taken = new Set<string>();
     const doorInput = z.object({ message: z.string() });
@@ -303,7 +304,8 @@ describe("a coding task filed below a coding run", () => {
         const code = (what: string) => ref!.createTask({ goal: what, assignee: "core.coder", held: true });
         if (goal === "run the fix") {
           await ctx.session.patchState({ codingRun: { harness: "cursor", plan: true } });
-          await ref!.createTask({ goal: "split the fix", assignee: "core.helper" });
+          const filing = raw ? (await filingConversationBoard(ctx))!.tasks : ref!;
+          await filing.createTask({ goal: "split the fix", assignee: "core.helper" });
         } else if (goal === "split the fix") {
           await code("code from the split");
           // A step for itself is filed through the turn's own resolver, as the model's task tools file it.
@@ -327,11 +329,14 @@ describe("a coding task filed below a coding run", () => {
     } as never);
   };
 
-  it("runs on the run's settings, plan included, over the conversation's pick, from a delegate and from its step", { timeout: 30_000 }, async () => {
+  it.each([
+    ["the run's own board", false],
+    ["the board the run's task was filed on, as a coding run's flow files", true],
+  ])("runs on the run's settings, plan included, over the conversation's pick, from a delegate and from its step, filed through %s", { timeout: 30_000 }, async (_through, raw) => {
     const dir = mkdtempSync(join(tmpdir(), "fsd-code-with-below-"));
     dirs.push(dir);
     const files: Record<string, string> = {
-      "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.runner\n"),
+      "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.runner\n  - core.helper\n"),
       "teams/core/workers/runner/WORKER.md": worker("Runner", "flow: taker\ndelegates:\n  - core.helper\n"),
       "teams/core/workers/helper/WORKER.md": worker("Helper", "flow: taker\ndelegates:\n  - core.coder\n"),
       "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\n"),
@@ -344,7 +349,7 @@ describe("a coding task filed below a coding run", () => {
       kits: [harnesses({ workspace, defaultHarness: "codex" }), workforce({ directory: dir })],
       fill: {
         [harnesses.slots.harnesses]: [harness("codex", { defaultModel: "gpt-6-luna", models: listing("gpt-6-luna", "gpt-6") }), harness("cursor", { models: listing("composer-2", "grok-5") })],
-        [workforce.slots.workerFlows]: { taker: workerFlow(takerFlow, { roles: ["contributor", "manager"] }) },
+        [workforce.slots.workerFlows]: { taker: workerFlow(takerFlow(raw), { roles: ["contributor", "manager"] }) },
       },
       stores: { default: { primary: inMemoryStores() } },
       // A step in a session of its own waits on a durable host.

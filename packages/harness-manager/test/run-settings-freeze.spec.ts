@@ -188,7 +188,7 @@ describe("a coding task's run settings", () => {
     expect(app.codex.runs).toHaveLength(1);
     expect(app.cursor.runs).toHaveLength(0);
     const [[, record]] = await app.records(done.id);
-    expect(record!.state).toMatchObject({ frozenHarness: "codex", frozenModel: null, frozenPlan: false, frozenReview: false, frozenMode: "answer", source: null });
+    expect(record!.state).toMatchObject({ frozenHarness: "codex", frozenModel: null, frozenPlan: false, frozenReview: false, frozenMode: "answer" });
   });
 
   // FIX-2878. Without a frozen model a task runs whatever its harness was built with, so a model

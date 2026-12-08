@@ -220,7 +220,7 @@ export function createBashCapability(options: CreateBashCapabilityOptions = {}) 
    * container is stopped, and a local sandbox's background jobs are stopped.
    * A sandbox no command has used for 30 minutes is released anyway, so
    * wiring this only makes the release prompt. Wire it via
-   * `defineFlow({ request: { onFinished: bashCap.cleanupBlock } })`.
+   * `defineFlow({ request: { hooks: { requestFinished: [bashCap.cleanupBlock] } } })`.
    *
    * Returned unconditionally so the capability shape is stable across providers.
    */

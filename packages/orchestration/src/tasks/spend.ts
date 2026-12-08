@@ -1,4 +1,3 @@
-// FIX-2288.
 /**
  * A task's spend: the write a task's run makes onto its row, and
  * the fold a reader shows.
@@ -84,7 +83,6 @@ export function spendAfterWrite(task: Pick<Task, "spend">, write: TaskSpendWrite
   return { requests };
 }
 
-// FIX-2288; FIX-2398.
 /**
  * A task's spend, folded for a reader, or `null` when the task
  * never ran in a request of its own. Every request counts, every attempt's
@@ -140,7 +138,6 @@ export function taskSpendView(task: Pick<Task, "spend"> & Partial<Pick<Task, "st
   };
 }
 
-// FIX-2398.
 /**
  * One request's spend, read as a task's spend reads: the row
  * {@link spendAfterWrite} settles from it, folded by {@link taskSpendView}.

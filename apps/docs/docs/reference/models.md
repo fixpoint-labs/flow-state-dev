@@ -239,10 +239,10 @@ The generator's own `retry` policy and tool retry are on [Errors](./errors.md).
 | `anthropic` | `ANTHROPIC_API_KEY` | `@ai-sdk/anthropic` |
 | `openai` | `OPENAI_API_KEY` | `@ai-sdk/openai` |
 | `google` | `GOOGLE_GENERATIVE_AI_API_KEY` | `@ai-sdk/google` |
-| Vercel gateway, route `vercel` | `AI_GATEWAY_API_KEY` | `@ai-sdk/gateway` |
-| OpenRouter gateway, route `openrouter` | `OPENROUTER_API_KEY` | `@openrouter/ai-sdk-provider` |
+| Vercel gateway, route `vercel` | `AI_GATEWAY_API_KEY` | `@ai-sdk/gateway`, installed with core |
+| OpenRouter gateway, route `openrouter` | `OPENROUTER_API_KEY` | `@openrouter/ai-sdk-provider`, installed with core |
 
-The packages are not dependencies of `@flow-state-dev/core`. Install the ones you use. The `keys` option (`{ openai: "...", anthropic: "..." }`) is read before the environment variable, for the three built-in providers.
+The two gateway packages are dependencies of `@flow-state-dev/core`, so setting a gateway key is enough to route models through it. The three provider packages are not: install the ones you use. A bundled server build, such as Next.js with webpack or Turbopack, needs a gateway instance under `gateways`, below. The `keys` option (`{ openai: "...", anthropic: "..." }`) is read before the environment variable, for the three built-in providers.
 
 **Which providers are available.** In this order: direct keys, then gateways in `gateways` in key order, then gateways whose variable is set. A provider keeps the first source that made it available, so a direct key beats a gateway, and a configured gateway beats one found in the environment. Any gateway makes `anthropic`, `openai` and `google` available through it.
 
@@ -267,7 +267,7 @@ The error is thrown when the string is resolved, not at app start. With a gatewa
 | Option | Shape | Notes |
 | --- | --- | --- |
 | `providers` | `Record<string, provider>` | The key is the name used in `name/model` and `name:model`. A value is `(modelId) => languageModel` or an object with `languageModel(modelId)`. A registered provider wins over the installed package and the environment key for that name. Other providers load as usual. |
-| `gateways` | `Record<string, { type: "vercel" \| "openrouter", apiKey? } \| instance>` | The key is the route name for `name:model`. Two entries of one `type` with different keys are two accounts. Pass an instance, such as `createGateway({ apiKey })`, where a bundler cannot find the gateway package. |
+| `gateways` | `Record<string, { type: "vercel" \| "openrouter", apiKey? } \| instance>` | The key is the route name for `name:model`. Two entries of one `type` with different keys are two accounts. Pass an instance, such as `createGateway({ apiKey })` from `@ai-sdk/gateway`, in a bundled server build (Next.js with webpack or Turbopack), where the bundler cannot find the gateway package. |
 
 ## Per-environment overrides
 

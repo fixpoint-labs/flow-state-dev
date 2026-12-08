@@ -1,23 +1,14 @@
-// FIX-2132; FIX-2133.
 /**
  * The ask step: the one place a harness run's verdict becomes a stop for a
  * person.
  *
- * Every ask the manager makes comes here: a run's own question (its marker),
- * and held work that does not match its record. Each one is
- * a question, so each holds the run's task on it through the board's one ask
- * write (`askMidway`): the question is kept on the task, the
- * row's lease is dropped, and the turn ends without settling. The Inbox lists
- * the held task as a question, and its answer, from the Inbox or a line typed
- * in the run's session, owes the task one more turn on the same attempt. That
- * turn's run resumes the coding session this attempt confirmed.
- *
- * Nothing here suspends a request, writes an inbox row, or parks a row: no
- * other module in this package asks.
- *
- * The write presents the claim this request holds, which the claim gate (or a
- * board's drain) stamped when it claimed the turn: the run's attempt and its
- * turn generation, never a ticket minted from the row as it stands now.
+ * Every ask the manager makes comes here (a run's own question, and held work
+ * that does not match its record), and holds the run's task on it through the
+ * board's one ask write (`askMidway`): the question is kept on the task, the
+ * lease is dropped, and the turn ends without settling. Its answer owes the
+ * task one more turn on the same attempt, resuming the confirmed coding
+ * session. The write presents the claim the gate stamped for this turn, never
+ * a ticket minted from the row as it stands now.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { currentLeaseRenewal, MAX_QUESTION_PROMPT } from "@flow-state-dev/orchestration/internal";
@@ -63,7 +54,6 @@ export async function askStep(ctx: BlockContext, board: TaskCollectionRef, quest
   );
 }
 
-// BR-19, BR-29.
 /**
  * Thrown to stop the manager's chain before any harness runs, once the ask
  * step held the task on a question: held work that does not match its record.

@@ -45,6 +45,8 @@ type Output = { ok: boolean; taskId?: string; error?: string };
 
 /** What a test makes the triage flow's hooks do. */
 const behaviour: { check?: "rewrite" | "nested" | "date" | "swap" } = {};
+/** What each call of the triage filler was handed: the filer's fields, and the task a follow-up names, read off the board it was handed. */
+const fills: Array<{ input: Record<string, unknown>; follows?: string; rootGoal?: string }> = [];
 /** Each run of a declared flow's block: the task and the input it was handed. */
 const seen: Array<{ flow: string; taskId: string; input: unknown }> = [];
 /** What the raw-handle worker's writes came to. */
@@ -65,7 +67,10 @@ const triageSchema = z
 const triage = taskInputSchema(triageSchema, {
   // `doneWhen` lies outside the schema: a server-owned name there is only dropped.
   serverOwned: ["requestedBy", "audit", "doneWhen"],
-  fill: ({ ctx, at }) => ({ requestedBy: `u_${userOf(ctx)}`, audit: { by: at } }),
+  fill: ({ ctx, at, input, followUp }) => {
+    fills.push({ input, ...(followUp === undefined ? {} : { follows: followUp.of, rootGoal: followUp.board.get(followUp.of)?.goal }) });
+    return { requestedBy: `u_${userOf(ctx)}`, audit: { by: at } };
+  },
   refuse: (sent) => {
     if ("ticketId" in sent) throw new TaskWriteRefusedError("old_key", "ticketId is no longer accepted; send ticket instead. Nothing was filed.");
   },
@@ -190,7 +195,7 @@ function plannerFlow(installation: WorkerInstallation) {
     configSchema: workerConfigSchema(),
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
-    request: { onStarted: resolveWorker },
+    request: { hooks: { requestStarted: [resolveWorker] } },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: planned, userMessage: (i: { message: string }) => i.message }, ...board.actions },
     internal: { actions: board.entries(planned) },
     task: { actions: { work: workerTaskEntry({ name: "planner-work", turn: planned, inputSchema: triage }) } }
@@ -242,7 +247,7 @@ function filerFlow(installation: WorkerInstallation) {
     configSchema: workerConfigSchema(),
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
-    request: { onStarted: resolveWorker },
+    request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
       respond: { inputSchema: z.object({ message: z.string() }), block: turn, userMessage: (i: { message: string }) => i.message },
       batch: { inputSchema: z.object({ tasks: z.array(z.record(z.unknown())) }), block: batch },
@@ -287,6 +292,7 @@ function boot(): Host {
 let host: Host | undefined;
 afterEach(async () => {
   behaviour.check = undefined;
+  fills.length = 0;
   seen.length = 0;
   raw.writes.length = 0;
   raw.outcomes.length = 0;
@@ -665,6 +671,23 @@ describe("the worker a task is checked for is the worker it is stored for", () =
     const out = await file(host, id, { followUpOf: rootId, goal: "more", input: { ticket: "ENG-11", severity: "high" }, held: true });
     expect(out).toMatchObject({ ok: true });
     expect(await host.row("jane", partition, out.taskId!)).toMatchObject({ assignee: "ops.triager", input: { severity: "high", requestedBy: "u_jane" } });
+  });
+
+  // A flow whose follow-up continues its root's work fills it from the root: the filler is told which task that is.
+  it("hands the filler the filer's fields and the task a follow-up names, on the board and through the raw handle", async () => {
+    host = boot();
+    const { id, partition } = await conversation(host);
+    const rootId = await completedRoot(host, id, partition);
+    expect(fills).toEqual([{ input: { ticket: "ENG-10" } }]);
+    await file(host, id, { followUpOf: rootId, goal: "more", input: { ticket: "ENG-11", requestedBy: "u_admin" }, held: true });
+    // Its server-owned field dropped; the board is the one the root is on.
+    expect(fills[1]).toEqual({ input: { ticket: "ENG-11" }, follows: rootId, rootGoal: "root" });
+    raw.writes.push(((tasks: any) => tasks.createTask({ followUpOf: rootId, goal: "raw more", input: { ticket: "ENG-12" }, held: true })) as never);
+    await file(host, id, { assignee: "ops.raw", goal: "follow up through the raw handle", input: {} });
+    await host.settled();
+    expect(raw.outcomes[0]).toBe("ok");
+    expect(fills[2]).toEqual({ input: { ticket: "ENG-12" }, follows: rootId, rootGoal: "root" });
+    expect((await host.row("jane", partition, rootId))?.goal).toBe("root");
   });
 
   it("leaves a filing with several delegates unassigned and unchecked, and checks it for the worker it is then assigned to (D2)", async () => {

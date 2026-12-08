@@ -38,6 +38,8 @@ Written by `docs-writer` (sonnet), 4316 words. Scenario: The support desk: reply
 - After the loop (review): the example of a removed three-part model string (vercel/anthropic/claude-sonnet-5.5) is now written bare rather than in a code span, on the page and in the fact sheet, so it no longer reads as a string to call; scripts/validate-model-strings.mjs flags only the quoted form, and its header says docs name the removed form bare. check-docs-page, lint-brand (parses as MDX) and validate-model-strings pass. 4390 words. Page sha256 6582704eacba.
 - After the loop (PR review, Greptile): `FSDEV_INTENT_<NAME>` and `FSDEV_DEFAULT_MODEL` replace the intent's list and `defaultModel`; the replaced values are never tried (packages/core/src/models/createModelResolver.ts:647-667). The fall-through chain is gone. check-docs-page and lint-brand pass. 4427 words. Page sha256 ad85484e8d94.
 
+- After the release docs pass for 2026-12-07, page sha256 e5f6d57bf123: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 fa69cce8338c, and the 23 Reference row(s) pass 6 moved.
@@ -57,6 +59,8 @@ Final fact check of the page as it closed, sha256 e09d9851559d: 4 untrue, fixed 
 
 - Re-run after the review edit: the only change is markup on one example; the claim it makes (any other shape throws `Invalid model format`) is unchanged and was checked by the final fact check.
 - Re-run after the review edit: each finding was checked against the code by a read-only reviewer before the fix, and the fix re-read the cited lines. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 e5f6d57bf123): every line the pass added or changed was checked against packages/ by a read-only code reader, about 3 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

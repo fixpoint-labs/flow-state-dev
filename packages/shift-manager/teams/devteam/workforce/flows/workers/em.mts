@@ -355,7 +355,7 @@ export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
     // The board's task list and the delegates, as session views a screen watches (FIX-2776).
     views: factory.views,
     // The worker is loaded first.
-    request: { onStarted: resolveEmWorker },
+    request: { hooks: { requestStarted: [resolveEmWorker] } },
     actions: {
       [FILE_ENTRY]: { block: fileRow, description: "File one feature as a row on this session's board." },
       [DRAIN_ENTRY]: { block: factory.board.triggerPass, description: "Run this session's board until nothing it can start is waiting." },

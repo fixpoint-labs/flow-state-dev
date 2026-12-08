@@ -1,4 +1,3 @@
-// FIX-2160.
 /**
  * The rows that run in one session: the one answer to "which tasks
  * is this session working?".

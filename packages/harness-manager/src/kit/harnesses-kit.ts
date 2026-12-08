@@ -175,10 +175,10 @@ export const harnesses = defineKit({
       [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow(config, filled, (id) => readiness.refusal(id)) },
       // The turn's pick is named by its label; a session whose filings would be refused names none.
       [workforce.slots.uses]: [harnessReadinessCapability(readiness, config.defaultHarness, instructedPick)],
-      // FIX-2879: the user's *Code with* pick, written by each of their turns.
-      // And a coding run's settings, which each hand-over below it carries (D3 step 2).
+      // The user's *Code with* pick, written by each of their turns.
+      // And a coding run's settings, which each hand-over below it carries.
       [workforce.slots.sessionFields]: { [CODE_WITH_FIELD]: codeWithField(filled, models), [CODING_RUN_FIELD]: codingRunField() },
-      // FIX-2725 D2: built on workforce's installation, so the coding board
+      // Built on workforce's installation, so the coding board
       // reads the roster for a task's `harness:`.
       [workforce.slots.flows]: {
         [HARNESSES_FLOW]: (installation: WorkerInstallation) => [

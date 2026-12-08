@@ -1,4 +1,3 @@
-// FIX-2878.
 /**
  * The check after a plan run's turn. A plan harness (its own level is
  * `read-only`) is fed `read-only`, and its vendor holds it there; this is

@@ -1,4 +1,3 @@
-// FIX-2133.
 /**
  * `@flow-state-dev/orchestration/inbox/check` — the check that an Inbox list
  * is the list it should be. For tests and goals in this repository:

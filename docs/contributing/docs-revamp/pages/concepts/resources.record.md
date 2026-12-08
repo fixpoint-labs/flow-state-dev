@@ -38,6 +38,8 @@ Written by `docs-writer` (sonnet), 939 words. Scenario: A support desk: refundPo
 
 - Post-review edit (Codex on #5226): opening: atomic writes plus `incState`/`updateState` apply a change to what is stored. Re-ran check-docs-page.mjs: ok.
 
+- After the release docs pass for 2026-12-07, page sha256 38f571f5d99a: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 1263fc8a2487, and the 8 Reference row(s) pass 6 moved.
@@ -47,6 +49,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 126
 - Owner review edit: atomicity checked against `docs/architecture/resources-and-client-data.md:179-181` (all five state writers are one version-checked mutation, `runResourceCAS`); the flow-level `resources` field, `packages/core/src/types/flow.ts:355`.
 
 - Post-review edit (Codex on #5226), checked against the code: opening: atomic writes plus `incState`/`updateState` apply a change to what is stored (a plain `setState` from a stale read can overwrite, `engine/src/context/resource-registry.ts:2213-2228`); `llmReadable`/`llmWritable` need `readResourceContentTool()`/`writeResourceContentTool()` (`core/src/tools/resource-content-tools.ts:25,56`).
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 38f571f5d99a): every line the pass added or changed was checked against packages/ by a read-only code reader, about 8 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

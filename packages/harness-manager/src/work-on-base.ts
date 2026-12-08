@@ -1,4 +1,3 @@
-// FIX-3022; FIX-3062.
 /**
  * Whether a run's work already reached its base outside its review: the user
  * pushed the run's commit to the base, or merged it there some other way, with

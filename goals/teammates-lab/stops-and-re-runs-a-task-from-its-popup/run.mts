@@ -28,7 +28,7 @@ import { itemsOf, sleep, startTeammates, type Fsd } from "../lab.mts";
 const fixture = loadFixture<{
   filer: string;
   coder: string;
-  rerunOn: { worker: string; label: string };
+  rerunOn: { harness: string; label: string };
   task: { title: string; goal: string; context: string };
 }>(import.meta.url);
 
@@ -65,11 +65,11 @@ const CONTROLS: Record<string, Patch[]> = {
     },
     {
       file: "src/app/tasks.ts",
-      from: "return actions.refile(brief, rerunOverrides(task, brief.context, worker));",
+      from: "return actions.refile(brief, rerunOverrides(task, brief.context));",
       to:
         // FIX-2725: Lead's other conversation, from the roster flow's worker sessions view.
         `const other = ((await client.view(viewRef("workforce-roster", "workerSessions"), { worker: ${JSON.stringify(fixture.filer)} })).value as Array<{ id: string; isDefault: boolean }>).find((s) => !s.isDefault)!; ` +
-        "return inbox.board({ flowId: await flowOf(), sessionId: other.id, board: TASK_BOARD }).refile(brief, rerunOverrides(task, brief.context, worker));",
+        "return inbox.board({ flowId: await flowOf(), sessionId: other.id, board: TASK_BOARD }).refile(brief, rerunOverrides(task, brief.context));",
       why: "Re-run is bound to a second conversation with Lead, not the one that filed the task",
     },
   ],
@@ -116,7 +116,7 @@ function buildPages(scratch: string, patches: readonly Patch[]): string {
 
 type Row = InboxTaskInput & { goal: string; title?: string; assignee?: string; attempts?: number; error?: string };
 /** A row as `getTask` answers it: its brief and its steers too. */
-type WholeRow = { status?: string; goal?: string; title?: string; context?: string; assignee?: string; attempts?: number; error?: string; steers?: { message: string }[] };
+type WholeRow = { status?: string; goal?: string; title?: string; context?: string; assignee?: string; attempts?: number; error?: string; steers?: { message: string }[]; input?: { harness?: string } };
 type Board = { flow: string; sessionId: string };
 
 /** A board's rows, as its task-list view answers: stores nothing, touches no row. */
@@ -296,7 +296,7 @@ await runGoal(async (failures, tell) => {
       }
     }
 
-    // ---- re-run on another harness: one new row on that worker, the old brief and a line naming it --
+    // ---- re-run on another harness: one new row for the same worker, filled with that harness, the old brief and a line naming it --
     const before = await wholeRow(fsd, cos, taskId);
     const idsBefore = new Set((await everyRow()).map(({ row }) => row.id));
     const rerunButton = `[data-testid="task-action-rerun"][data-label="${fixture.rerunOn.label}"]`;
@@ -306,9 +306,9 @@ await runGoal(async (failures, tell) => {
     } else {
       const answer = await pressed(page);
       const added = await until(async () => (await everyRow()).filter(({ row }) => !idsBefore.has(row.id)), (rows) => rows.length > 0, 10_000);
-      const onWorker = added.value.filter(({ row }) => row.assignee === fixture.rerunOn.worker);
+      const onWorker = added.value.filter(({ row }) => row.assignee === fixture.coder);
       if (added.value.length !== 1 || onWorker.length !== 1) {
-        failures.push(`re-run — ${added.value.length} new row(s), ${onWorker.length} on ${fixture.rerunOn.worker}, not exactly one; the page said ${JSON.stringify(answer)}`);
+        failures.push(`re-run — ${added.value.length} new row(s), ${onWorker.length} for ${fixture.coder}, not exactly one; the page said ${JSON.stringify(answer)}`);
       }
       rerun = onWorker[0];
       if (rerun !== undefined) {
@@ -319,6 +319,10 @@ await runGoal(async (failures, tell) => {
           failures.push(`re-run — its context is ${JSON.stringify(context)}, not the old context plus a line naming "${fixture.task.title}"`);
         }
         if (whole?.goal !== fixture.task.goal) failures.push(`re-run — its goal is ${JSON.stringify(whole?.goal)}, not the old task's`);
+        // The harness is the server's fill from the conversation's pick, which the press moved: read on the stored row, and on the conversation.
+        if (whole?.input?.harness !== fixture.rerunOn.harness) failures.push(`re-run — the new task's stored harness is ${JSON.stringify(whole?.input?.harness)}, not ${fixture.rerunOn.harness}`);
+        const picked = ((await fsd.sessions.get(cos.sessionId)) as { state?: { codeWith?: { harness?: string } } }).state?.codeWith?.harness;
+        if (picked !== fixture.rerunOn.harness) failures.push(`re-run — the conversation's Code with reads ${JSON.stringify(picked)}, not ${fixture.rerunOn.harness}`);
       }
       const after = await wholeRow(fsd, cos, taskId);
       const kept = (r: WholeRow | undefined) => JSON.stringify([r?.status, r?.goal, r?.title, r?.context, r?.assignee, r?.attempts, r?.steers?.length, r?.error]);
@@ -374,7 +378,7 @@ await runGoal(async (failures, tell) => {
 
     return {
       failures: CONTROL === "" ? failures : failures.map((f) => `[control ${CONTROL}] ${f}`),
-      evidence: `steered, cancelled and re-ran ${taskId} from its popup; re-run ${rerun?.row.id} on ${fixture.rerunOn.worker}, refused again as already_open, its result noticed in Lead's conversation; the board holds ${cosRows.length} rows`,
+      evidence: `steered, cancelled and re-ran ${taskId} from its popup; re-run ${rerun?.row.id} on ${fixture.rerunOn.harness}, refused again as already_open, its result noticed in Lead's conversation; the board holds ${cosRows.length} rows`,
     };
   } finally {
     await browser.close().catch(() => {});

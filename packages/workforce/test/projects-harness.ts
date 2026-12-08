@@ -275,8 +275,8 @@ export async function bootProjectsHost(extras: HostExtras, options: { stores?: S
     runtime.stores.session.list({ parentage: "all", state: { [field]: value } });
 
   /**
-   * Take the project stamp off a row of `user`'s conversation ledger, as a row
-   * stored before rows carried one; `input`, given, replaces the row's input.
+   * Take the project stamp off a row of `user`'s conversation ledger;
+   * `input`, given, replaces the row's input.
    */
   const unstamp = async (user: string, taskId: string, input?: unknown) => {
     const found = (await storedBoardEntries(runtime.stores, user, ORG, "tasks/")).find((entry) => (entry.state as { id?: unknown }).id === taskId);

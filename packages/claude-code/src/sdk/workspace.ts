@@ -224,7 +224,7 @@ export function createClaudeCodeWorkspaceCapability(
       });
       await session.hydrate();
       // Registered only once hydrate has succeeded. `reconcile` is reached
-      // through the agent's `onErrored` and through the tap after it, and this
+      // through the agent's `blockErrored` and through the tap after it, and this
       // step runs BEFORE both — so a projection registered ahead of a hydrate
       // that throws is one nothing will ever come back for. On a long-lived
       // server that is a projection and a baseline retained per failed
@@ -236,8 +236,8 @@ export function createClaudeCodeWorkspaceCapability(
   /**
    * Reconcile the run's workspace, once.
    *
-   * Called from two places — the flush tap on the way out, and the sequencer's
-   * `onErrored` when something threw — because a `.tap()` after a step does
+   * Called from two places — the flush tap on the way out, and the agent's
+   * `blockErrored` when something threw — because a `.tap()` after a step does
    * NOT run when that step fails. Without the second caller a failed run left
    * its projection and baseline resident forever AND never carried its files
    * back, which is the worse half: the run did work and the work went nowhere.
@@ -321,20 +321,13 @@ export function createClaudeCodeWorkspaceCapability(
   const agent = claudeCodeAgent({
     ...agentOptions,
     // The failure path. A `.tap()` after a step does not run when that step
-    // throws, so this is the only hook that fires when the run itself fails —
-    // and a sequencer takes no lifecycle hooks, which is why it lives on the
-    // agent block rather than the chain. Composed with a caller's own hook
-    // rather than replacing it.
-    onErrored: async (error, ctx) => {
-      // `finally`, not a second statement. A reconcile that rejects — the
-      // content store is down, say — would otherwise exit this hook before the
-      // caller's ran, and the block runtime swallows hook errors to preserve
-      // the agent's own, so their cleanup is skipped with nothing said.
-      try {
-        await reconcile(ctx);
-      } finally {
-        await agentOptions.onErrored?.(error, ctx);
-      }
+    // throws, so `blockErrored` on the agent block is what runs when the run
+    // itself fails. The caller's own fills join the same list, after ours; a
+    // fill that throws is reported and the next one still runs, so a reconcile
+    // that rejects never skips the caller's cleanup.
+    hooks: {
+      ...agentOptions.hooks,
+      blockErrored: [flushWorkspace, ...(agentOptions.hooks?.blockErrored ?? [])],
     },
     // Owned by this capability: the directory is the projection's, and it is
     // read from the sequencer state that hydrate wrote.

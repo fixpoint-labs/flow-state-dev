@@ -1,5 +1,5 @@
 /**
- * Central block execution entrypoint: dispatch, seam interception, retry, and error normalization.
+ * Central block execution entrypoint: dispatch, retry, and error normalization.
  */
 import type { BlockContext, BlockDefinition, BlockOutputHint, GeneratorModelResultPayload, ModelIdentity } from "@flow-state-dev/core/types";
 import { asRuntime } from "@flow-state-dev/core/types";
@@ -11,14 +11,6 @@ import { resolveActiveStatusMessage, cacheTokensOf, buildBlockInstanceId, ROOT_B
 import { normalizeError } from "../errors/normalize-error";
 import { getResponseItems } from "./internal/response";
 import {
-  applyBlockInputSeam,
-  applyBlockOutputSeam,
-  applyNormalizedErrorSeam,
-  emitGeneratorLifecycleSeam,
-  NOOP_INTERNAL_EXECUTION_SEAMS,
-  type InternalExecutionSeams
-} from "./internal/seams";
-import {
   DEFAULT_RUNTIME_LOGGER,
   createExecutionLogContext,
   logRuntimeEvent,
@@ -29,15 +21,9 @@ import { mergeRetryPolicy, isRetryableUnderPolicy } from "@flow-state-dev/core/h
 import type {
   ExecuteBlockContext,
   ExecuteBlockOptions,
-  ExecuteBlockResult,
-  ExecutionMetadata
+  ExecuteBlockResult
 } from "./types";
 import { createExecutionMetadata } from "./types";
-
-type ExecuteDispatcherOptions = {
-  internalSeams: InternalExecutionSeams;
-  metadata: ExecutionMetadata;
-};
 
 type GeneratorModelUsageMeta = NonNullable<BlockTraceItem["modelUsage"]>;
 
@@ -52,8 +38,7 @@ type GeneratorModelUsageMeta = NonNullable<BlockTraceItem["modelUsage"]>;
 async function executeByKind(
   block: BlockDefinition,
   input: unknown,
-  ctx: ExecuteBlockContext,
-  options: ExecuteDispatcherOptions
+  ctx: ExecuteBlockContext
 ): Promise<{ output: unknown; modelUsage?: GeneratorModelUsageMeta; modelIdentity?: ModelIdentity }> {
   // Declarative activeStatusMessage → emit.status. Fires before the block
   // actually runs so the in-flight indicator updates as soon as each block
@@ -95,33 +80,25 @@ async function executeByKind(
     };
 
     if (block.kind === "evaluator") {
-      // An evaluator makes one call and streams nothing: no generator
-      // lifecycle seams and no output hint to forward.
+      // An evaluator makes one call and streams nothing: no output hint to
+      // forward.
       const output = await asRuntime(block).run(input, generatorCtx as any);
       return { output, modelUsage, modelIdentity };
     }
 
-    const seams = options.internalSeams;
-    await emitGeneratorLifecycleSeam(seams, "before_execute", options.metadata);
-    try {
-      const output = await asRuntime(block).run(input, generatorCtx as any);
-      await emitGeneratorLifecycleSeam(seams, "after_execute", options.metadata);
+    const output = await asRuntime(block).run(input, generatorCtx as any);
 
-      // FIX-480: streaming-text generators write `_blockOutputHint` on
-      // their ctx to signal a ref-to-message `block_trace.output`. The spread
-      // above creates a new object, so the hint write doesn't propagate
-      // naturally — forward it back to the outer ctx so executeBlock's
-      // hint capture path picks it up.
-      const generatorHint = (generatorCtx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint;
-      if (generatorHint !== undefined) {
-        ctx._blockOutputHint = generatorHint;
-      }
-
-      return { output, modelUsage, modelIdentity };
-    } catch (error) {
-      await emitGeneratorLifecycleSeam(seams, "errored", options.metadata);
-      throw error;
+    // FIX-480: streaming-text generators write `_blockOutputHint` on
+    // their ctx to signal a ref-to-message `block_trace.output`. The spread
+    // above creates a new object, so the hint write doesn't propagate
+    // naturally — forward it back to the outer ctx so executeBlock's
+    // hint capture path picks it up.
+    const generatorHint = (generatorCtx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint;
+    if (generatorHint !== undefined) {
+      ctx._blockOutputHint = generatorHint;
     }
+
+    return { output, modelUsage, modelIdentity };
   }
 
   if (
@@ -134,11 +111,6 @@ async function executeByKind(
 
   throw new Error(`Unknown block kind "${String(block.kind)}"`);
 }
-
-export type ExecuteBlockInternalOptions =
-  ExecuteBlockOptions & {
-    internalSeams?: InternalExecutionSeams;
-  };
 
 /**
  * Build the ctx.cap object from a block's resolved capabilities.
@@ -167,10 +139,17 @@ function buildCapObject(
  * Executes a block and always returns a structured execution result.
  */
 export async function executeBlock(
-  options: ExecuteBlockInternalOptions
+  options: ExecuteBlockOptions
 ): Promise<ExecuteBlockResult> {
+  // BP-034: refused by name, so a caller written for the removed seams fails
+  // instead of running with its interceptors silently dropped.
+  if (Object.hasOwn(options, "internalSeams")) { // retired-name-refusal: the name it refuses
+    throw new Error(
+      `executeBlock options set "internalSeams", which was removed. ` + // retired-name-refusal: the name it refuses
+        `Read a block's run from its block_trace items, or fill a hook point the block declares.`
+    );
+  }
   const startedAt = Date.now();
-  const seams = options.internalSeams ?? NOOP_INTERNAL_EXECUTION_SEAMS;
   // Resolve the request and structural path. For the root block this falls
   // back to ROOT_BLOCK_PATH; nested blocks inherit their parent's path via
   // `_blockIdentity.blockPath`.
@@ -221,11 +200,6 @@ export async function executeBlock(
         }
       );
 
-      const interceptedInput = applyBlockInputSeam(
-        seams,
-        options.input,
-        attemptMetadata
-      );
 
       const containerConfig =
         options.block.kind === "sequencer" || options.block.kind === "router"
@@ -251,12 +225,8 @@ export async function executeBlock(
         if (options.ctx._withExecutionScope === undefined) {
           const result = await executeByKind(
             options.block,
-            interceptedInput,
-            options.ctx,
-            {
-              internalSeams: seams,
-              metadata: attemptMetadata,
-            }
+            options.input,
+            options.ctx
           );
           scopedExecutionResult = result;
           return result.output;
@@ -272,7 +242,7 @@ export async function executeBlock(
             stateSchema: options.block.config.stateSchema,
             // Recorded like a sequencer step's, so the root block's children
             // read it via `ctx.parent.input` the same as anywhere else.
-            input: interceptedInput,
+            input: options.input,
             parentInstanceId: attemptMetadata.parentBlockInstanceId,
             path: blockPath,
             phase: attemptMetadata.scope === "sideChain" ? "sideChain" : "main",
@@ -283,11 +253,11 @@ export async function executeBlock(
                     component: containerConfig.component,
                     label:
                       typeof containerConfig.label === "function"
-                        ? containerConfig.label(interceptedInput)
+                        ? containerConfig.label(options.input)
                         : containerConfig.label,
                     metadata:
                       typeof containerConfig.metadata === "function"
-                        ? containerConfig.metadata(interceptedInput)
+                        ? containerConfig.metadata(options.input)
                         : containerConfig.metadata
                   }
           },
@@ -311,12 +281,8 @@ export async function executeBlock(
             try {
               result = await executeByKind(
                 options.block,
-                interceptedInput,
-                scopedCtx as ExecuteBlockContext,
-                {
-                  internalSeams: seams,
-                  metadata: attemptMetadata,
-                }
+                options.input,
+                scopedCtx as ExecuteBlockContext
               );
             } catch (error) {
               // FIX-742: honor a bare action-root block's own `.rescue()` here,
@@ -394,7 +360,6 @@ export async function executeBlock(
         modelIdentity: scopedExecutionResult?.modelIdentity
       };
 
-      const interceptedOutput = applyBlockOutputSeam(seams, executionResult.output, attemptMetadata);
 
       logRuntimeEvent(
         logger,
@@ -403,12 +368,12 @@ export async function executeBlock(
         {
           ...createExecutionLogContext(attemptMetadata),
           durationMs: Date.now() - startedAt,
-          output: summarizeForLog(interceptedOutput)
+          output: summarizeForLog(executionResult.output)
         }
       );
 
       return {
-        output: interceptedOutput,
+        output: executionResult.output,
         modelUsage: executionResult.modelUsage,
         modelIdentity: executionResult.modelIdentity
       };
@@ -518,7 +483,7 @@ export async function executeBlock(
       output: undefined,
       items: getResponseItems(options.ctx.response),
       durationMs: Date.now() - startedAt,
-      error: applyNormalizedErrorSeam(seams, normalized, metadata)
+      error: normalized
     };
   }
 }

@@ -49,6 +49,7 @@ import {
 import { isWorkerFlowBuilder, type WorkerFlowBuilder } from "./worker-flow";
 import type { PackageManifest, WorkerManifest } from "../manifest";
 import { taskChainSchema } from "../conversation-board/chain";
+import { serverFieldsStamp } from "../conversation-board/held-task";
 import { settleRefusedSession } from "../conversation-board/refused-session";
 import { payMessageDebts } from "../messages/delivery";
 import { payReplyDebts } from "../messages/owed-replies";
@@ -331,7 +332,7 @@ export interface WorkerInstallation extends WorkerGrants {
    * The worker this turn runs as, loaded now: the session's worker read from
    * the user's roster or the standard workers, with its configuration
    * resolved. Call it on every turn of a worker flow: in the flow's
-   * `request.onStarted`, which runs again when a request resumes, or in the
+   * `request.hooks.requestStarted`, which runs again when a request resumes, or in the
    * block that reads the worker. Not in an earlier step of the turn: a
    * resumed request reuses a finished step's recorded output without running
    * it, so the worker it loaded is gone on the resumed run.
@@ -397,7 +398,7 @@ function declaredDelegates(declared: Readonly<Record<string, unknown>>): string[
   return Array.isArray(listed) ? listed.filter((name): name is string => typeof name === "string") : [];
 }
 
-// BP-030.
+// BP-034.
 /**
  * The settings a row hands its flow: its own settings, keyed as a `WORKER.md`
  * frontmatter. When the row is the user's copy of the standard worker `file`,
@@ -522,9 +523,10 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       if (found.found === "own") return { flow: found.flow, config: declaredOf(found.row, retiredOf(found.flow), copiedFile(id, found.row)) };
       if (found.found === "standard") return { flow: found.flow, config: found.manifest.declared };
       return undefined;
-    }
+    },
+    serverStamp: (ctx) => serverFieldsStamp(ctx, sessionFields)
   };
-  // BP-030.
+  // BP-034.
   /** The settings `flow` retired, which a stored row is read without. */
   const retiredOf = (flow: string): readonly string[] => (Object.hasOwn(workerFlows(), flow) ? workerFlows()[flow]!.retiredSettings : []);
   let resolvedFlows: Record<string, ResolvedWorkerFlow> | undefined;

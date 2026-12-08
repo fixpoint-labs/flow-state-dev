@@ -39,7 +39,7 @@ function conversationWith(items: object[]) {
       s1: [
         codingTask({
           id: "t1",
-          assignee: "teammates.cursor",
+          assignee: "teammates.coder",
           harness: "cursor",
           title: TITLE,
           status: "in_progress",
@@ -58,7 +58,7 @@ function conversationWith(items: object[]) {
   return onOpen;
 }
 
-const filedTask = at(100, filed("k1", "q0", { taskId: "t1", title: TITLE, assignee: "teammates.cursor" }));
+const filedTask = at(100, filed("k1", "q0", { taskId: "t1", title: TITLE, assignee: "teammates.coder" }));
 const reviewLines = () => document.querySelectorAll("[data-review-line]");
 const taskCards = () => document.querySelectorAll("[data-entry=task]");
 
@@ -103,10 +103,10 @@ describe("a review with something between it and its task", () => {
 
 describe("where each card goes", () => {
   const task = (id: string, asks: ReturnType<typeof hold>[]) =>
-    codingTask({ id, assignee: "teammates.cursor", harness: "cursor", title: id, status: "in_progress", run: { sessionId: `run-${id}`, requestId: "q1", attempt: 1 }, asks });
+    codingTask({ id, assignee: "teammates.coder", harness: "cursor", title: id, status: "in_progress", run: { sessionId: `run-${id}`, requestId: "q1", attempt: 1 }, asks });
   /** A message after every hold, so each card is placed before a line. */
   const later = at(300, message("m9", "q1", "user", "Thanks"));
-  const filedFor = (id: string, ts: number) => at(ts, filed(`k-${id}`, "q0", { taskId: id, title: id, assignee: "teammates.cursor" }));
+  const filedFor = (id: string, ts: number) => at(ts, filed(`k-${id}`, "q0", { taskId: id, title: id, assignee: "teammates.coder" }));
   /** Each slot as the keys of its cards, so a card counted twice or lost shows. */
   const slots = (tasks: ReturnType<typeof task>[], items: object[], markAt = -1) => {
     const lines = linesOf(items);

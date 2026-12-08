@@ -40,7 +40,7 @@ import { SessionConversationLoading } from "@/components/session-conversation-lo
 import { cn } from "@/lib/utils";
 import { ChevronRight, Hourglass, RotateCw } from "lucide-react";
 
-/** Label for a dispatched run's row. `topic` is display-only and may be absent (BP-030). */
+/** Label for a dispatched run's row. `topic` is display-only and may be absent. */
 function rowLabel(childSession: ChildSessionSummary): string {
   return childSession.topic ?? "Background work";
 }

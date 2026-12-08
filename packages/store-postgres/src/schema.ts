@@ -249,232 +249,6 @@ CREATE TABLE IF NOT EXISTS active_requests (
 );
 `;
 
-// FIX-438.
-/**
- * Add `source` column to older `active_requests` tables.
- * Idempotent — wrapped in a DO block so absence of the column on a fresh
- * database is a no-op.
- */
-const ADD_ACTIVE_REQUESTS_SOURCE_MIGRATION = `
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = current_schema() AND table_name = 'active_requests'
-  ) AND NOT EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = current_schema() AND table_name = 'active_requests' AND column_name = 'source'
-  ) THEN
-    EXECUTE 'ALTER TABLE active_requests ADD COLUMN source TEXT NOT NULL DEFAULT ''http''';
-  END IF;
-END $$;
-`;
-
-// FIX-999; BP-030.
-/**
- * Add the `queued_at` column to older `active_requests` tables.
- *
- * Nullable with no default, and **no backfill is possible or wanted**: the
- * column marks a request registered at enqueue time and not yet claimed by a
- * worker, which cannot be reconstructed after the fact. NULL reads back as
- * "claimed", which is how every existing row already behaves — swept on
- * `last_heartbeat_at` exactly as before. Idempotent.
- */
-const ADD_ACTIVE_REQUESTS_QUEUED_AT_MIGRATION = `
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = current_schema() AND table_name = 'active_requests'
-  ) AND NOT EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = current_schema() AND table_name = 'active_requests' AND column_name = 'queued_at'
-  ) THEN
-    EXECUTE 'ALTER TABLE active_requests ADD COLUMN queued_at BIGINT';
-  END IF;
-END $$;
-`;
-
-// FIX-682.
-/**
- * Add the `tenant_id` column to older `sessions`, `requests`, and
- * `active_requests` tables. Idempotent — wrapped in a DO block so absence of
- * the column adds it and presence is a no-op. Must run BEFORE the index DDL so
- * `idx_sessions_user_tenant` / `idx_requests_session_tenant` find the column.
- */
-const ADD_TENANT_ID_MIGRATION = `
-DO $$
-DECLARE
-  t TEXT;
-BEGIN
-  FOREACH t IN ARRAY ARRAY['sessions', 'requests', 'active_requests']
-  LOOP
-    IF EXISTS (
-      SELECT 1 FROM information_schema.tables
-      WHERE table_schema = current_schema() AND table_name = t
-    ) AND NOT EXISTS (
-      SELECT 1 FROM information_schema.columns
-      WHERE table_schema = current_schema() AND table_name = t AND column_name = 'tenant_id'
-    ) THEN
-      EXECUTE format('ALTER TABLE %I ADD COLUMN tenant_id TEXT', t);
-    END IF;
-  END LOOP;
-END $$;
-`;
-
-// BP-030.
-/**
- * Add the nullable `flow_id` column — the owning flow instance — to
- * `sessions`, `requests` and `active_requests` tables created before instance
- * ownership existed. Idempotent. Must run BEFORE the index DDL so the
- * `idx_*_flow_id` indexes find the column.
- *
- * Nullable, **no backfill**: a row from before the field is attributed by the
- * documented offline migration, which maps each historical row to a known
- * registered instance. A blanket `flow_id = flow_kind` would silently assign a
- * collection's history to whichever member happens to share the kind's name.
- * Known singleton rows need no backfill to keep working — the runtime reads a
- * NULL owner on a singleton kind compatibly.
- */
-// FIX-1442.
-/**
- * Add the nullable `org_id` column to a `schedule_index` created
- * before schedules carried an organization.
- *
- * Nullable with **no backfill**: the organization a standing instruction fires
- * into is not recoverable from the row, and defaulting it would point somebody's
- * schedule at an organization they never chose. A row that reads back with no
- * organization is quarantined rather than dispatched.
- */
-const ADD_SCHEDULE_INDEX_ORG_ID_MIGRATION = `
-ALTER TABLE IF EXISTS schedule_index ADD COLUMN IF NOT EXISTS org_id TEXT;
-`;
-
-// BP-030.
-/**
- * Re-key a `wakes` table created before wakes were kept per resolver
- * identity, from (tenant, session, entry) to (tenant, session, entry,
- * resolver identity). Every kept wake names none (`''`), so they keep
- * coalescing with each other as before. Only a table with no `resolved_by`
- * column is re-keyed. Idempotent: a table that has `resolved_by` is left
- * alone, and a fresh database, where the table is created with the key, skips
- * it.
- *
- * A nullable `resolved_by` outside the primary key never shipped (only
- * unreleased branch commits had it), so this handles main's no-column layout only.
- */
-const WAKES_RESOLVER_KEY_MIGRATION = `
-DO $$
-DECLARE
-  pk TEXT;
-BEGIN
-  IF to_regclass('wakes') IS NOT NULL THEN
-    IF NOT EXISTS (
-      SELECT 1 FROM pg_attribute
-       WHERE attrelid = to_regclass('wakes') AND attname = 'resolved_by' AND NOT attisdropped
-    ) THEN
-      ALTER TABLE wakes ADD COLUMN resolved_by TEXT NOT NULL DEFAULT '';
-      SELECT conname INTO pk FROM pg_constraint WHERE conrelid = to_regclass('wakes') AND contype = 'p';
-      IF pk IS NOT NULL THEN
-        EXECUTE format('ALTER TABLE wakes DROP CONSTRAINT %I', pk);
-      END IF;
-      ALTER TABLE wakes ADD PRIMARY KEY (tenant_key, session_id, entry, resolved_by);
-    END IF;
-  END IF;
-END $$;
-`;
-
-// FIX-1546; BP-030.
-/**
- * Re-key a `schedule_index` created before rows carried their
- * storage cell from `(user_id, key)` to `(cell, key)`.
- *
- * Every existing row is adopted as the person's own app-wide cell: every
- * released version wrote index rows only from that cell, so the value is known,
- * not guessed. The cell is the engine's storage key for it — the user
- * id with `\` and `:` escaped — so the next write from that cell updates the
- * same row rather than adding a second one.
- *
- * One DO block, so it runs as one statement: it either completes or leaves the
- * old table untouched. Idempotent — a table that already has `cell` is left
- * alone. The primary key is found by lookup rather than by name, so a table
- * whose constraint was named by hand is converted too. Runs after the `org_id`
- * migration.
- */
-const ADD_SCHEDULE_INDEX_CELL_MIGRATION = String.raw`
-DO $$
-DECLARE
-  pk TEXT;
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = current_schema() AND table_name = 'schedule_index'
-  ) AND NOT EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = current_schema() AND table_name = 'schedule_index' AND column_name = 'cell'
-  ) THEN
-    ALTER TABLE schedule_index ADD COLUMN cell TEXT;
-    UPDATE schedule_index
-       SET cell = replace(replace(user_id, '\', '\\'), ':', '\:')
-     WHERE cell IS NULL;
-    ALTER TABLE schedule_index ALTER COLUMN cell SET NOT NULL;
-    SELECT conname INTO pk
-      FROM pg_constraint
-     WHERE conrelid = 'schedule_index'::regclass AND contype = 'p';
-    IF pk IS NOT NULL THEN
-      EXECUTE format('ALTER TABLE schedule_index DROP CONSTRAINT %I', pk);
-    END IF;
-    ALTER TABLE schedule_index ADD PRIMARY KEY (cell, key);
-  END IF;
-END $$;
-`;
-
-const ADD_FLOW_ID_MIGRATION = `
-DO $$
-DECLARE
-  t TEXT;
-BEGIN
-  FOREACH t IN ARRAY ARRAY['sessions', 'requests', 'active_requests']
-  LOOP
-    IF EXISTS (
-      SELECT 1 FROM information_schema.tables
-      WHERE table_schema = current_schema() AND table_name = t
-    ) AND NOT EXISTS (
-      SELECT 1 FROM information_schema.columns
-      WHERE table_schema = current_schema() AND table_name = t AND column_name = 'flow_id'
-    ) THEN
-      EXECUTE format('ALTER TABLE %I ADD COLUMN flow_id TEXT', t);
-    END IF;
-  END LOOP;
-END $$;
-`;
-
-// FIX-1009.
-/**
- * Add the `parent_session_id` column to an older `sessions` table.
- * Idempotent — wrapped in a DO block so absence of the column adds it and
- * presence is a no-op. Must run BEFORE the index DDL so
- * `idx_sessions_parent_session_id` finds the column.
- *
- * Nullable with no default, and **no backfill is needed or possible**: nothing
- * writes a parent id yet, so every pre-existing row is genuinely top-level and
- * NULL is the correct value for all of them.
- */
-const ADD_PARENT_SESSION_ID_MIGRATION = `
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = current_schema() AND table_name = 'sessions'
-  ) AND NOT EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = current_schema() AND table_name = 'sessions' AND column_name = 'parent_session_id'
-  ) THEN
-    EXECUTE 'ALTER TABLE sessions ADD COLUMN parent_session_id TEXT';
-  END IF;
-END $$;
-`;
-
 const ACTIVE_REQUESTS_INDEXES = [
   "CREATE INDEX IF NOT EXISTS idx_active_requests_heartbeat  ON active_requests(last_heartbeat_at)",
   "CREATE INDEX IF NOT EXISTS idx_active_requests_user_id    ON active_requests(user_id)",
@@ -665,53 +439,6 @@ CREATE TABLE IF NOT EXISTS suspension_records (
 );
 `;
 
-// FIX-141: add the denormalized status / resolved_at columns to a pre-FIX-141
-// `suspension_records` table. Guarded on table existence because migrations run
-// BEFORE the CREATE TABLE DDL — on a fresh database the table doesn't exist yet
-// (the CREATE TABLE above already includes the columns), so this no-ops there.
-const ADD_SUSPENSION_STATUS_COLUMNS_MIGRATION = `
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = current_schema() AND table_name = 'suspension_records'
-  ) THEN
-    EXECUTE 'ALTER TABLE suspension_records ADD COLUMN IF NOT EXISTS status TEXT';
-    EXECUTE 'ALTER TABLE suspension_records ADD COLUMN IF NOT EXISTS resolved_at BIGINT';
-    -- Backfill from the JSONB blob: terminal records resolved before the
-    -- upgrade are never re-set(), so without this their scalar columns stay
-    -- NULL and pruneTerminalBefore never reaps them. Guarded by status IS NULL
-    -- so it only touches un-backfilled rows and is safe to re-run.
-    EXECUTE 'UPDATE suspension_records SET status = data->>''status'', resolved_at = (data->>''resolvedAt'')::bigint WHERE status IS NULL';
-  END IF;
-END $$;
-`;
-
-/**
- * Add `version` and `lifecycle` to a pre-CAS `resource_state` table.
- *
- * Purely additive: `ADD COLUMN IF NOT EXISTS ... DEFAULT`, no `DROP NOT NULL`,
- * no table rewrite, indexes untouched. `state` stays `JSONB NOT NULL` — a
- * tombstone stores `{}` rather than a null state precisely so this stays a
- * pure `ADD COLUMN`.
- *
- * The defaults are the legacy contract: an existing row becomes **live at
- * version 1**, never absent, so a reader that predates versioning keeps seeing
- * its data and an `expectedVersion: 0` create against it correctly conflicts.
- */
-const ADD_RESOURCE_STATE_VERSIONING_MIGRATION = `
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = current_schema() AND table_name = 'resource_state'
-  ) THEN
-    EXECUTE 'ALTER TABLE resource_state ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1';
-    EXECUTE 'ALTER TABLE resource_state ADD COLUMN IF NOT EXISTS lifecycle TEXT NOT NULL DEFAULT ''live''';
-  END IF;
-END $$;
-`;
-
 const SUSPENSION_RECORDS_INDEXES = [
   "CREATE INDEX IF NOT EXISTS idx_suspension_records_request_id ON suspension_records(request_id)",
   "CREATE INDEX IF NOT EXISTS idx_suspension_records_created_at ON suspension_records(created_at)",
@@ -758,93 +485,52 @@ CREATE TABLE IF NOT EXISTS wakes (
 
 const WAKES_INDEXES = ["CREATE INDEX IF NOT EXISTS idx_wakes_due_at ON wakes(due_at)"];
 
-// FIX-428.
 /**
- * One-shot rename migrations for deployments that ran the older schema
- * (project scope). Idempotent: each statement no-ops once the new name is in
- * place, so subsequent boots are cheap. Must run BEFORE the CREATE TABLE / INDEX
- * DDL so the create steps see the renamed columns and don't try to add an
- * `org_id` index to a table that still has `project_id`.
+ * Columns an older schema lacked, per table. Older databases are not migrated:
+ * a table that exists without one of these was created by an older version and
+ * is refused by {@link refuseOlderSchema}.
  */
-const PROJECT_TO_ORG_MIGRATIONS = [
-  // Rename the `projects` table to `orgs` only when `projects` exists and
-  // `orgs` does not — a fresh database skips both branches.
-  `DO $$
-  BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'projects')
-       AND NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'orgs') THEN
-      EXECUTE 'ALTER TABLE projects RENAME TO orgs';
-    END IF;
-  END $$;`,
+const COLUMNS_OLDER_SCHEMAS_LACK: Record<string, readonly string[]> = {
+  sessions: ["org_id", "tenant_id", "flow_id", "parent_session_id"],
+  requests: ["org_id", "tenant_id", "flow_id"],
+  active_requests: ["org_id", "tenant_id", "flow_id", "source", "queued_at"],
+  suspension_records: ["status", "resolved_at"],
+  resource_state: ["version", "lifecycle"],
+  schedule_index: ["org_id", "cell"],
+  wakes: ["resolved_by"]
+};
 
-  // Rename `project_id` columns on each table that carries one. Wrapped in a
-  // DO block so the absence of the old column on a fresh database is a no-op
-  // rather than a hard error.
-  `DO $$
-  DECLARE
-    t TEXT;
-  BEGIN
-    FOREACH t IN ARRAY ARRAY['sessions', 'requests', 'active_requests']
-    LOOP
-      IF EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = current_schema() AND table_name = t AND column_name = 'project_id'
-      ) AND NOT EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = current_schema() AND table_name = t AND column_name = 'org_id'
-      ) THEN
-        EXECUTE format('ALTER TABLE %I RENAME COLUMN project_id TO org_id', t);
-      END IF;
-    END LOOP;
-  END $$;`,
-
-  // Rename indexes whose names referenced the old column. `ALTER INDEX IF
-  // EXISTS` is a no-op on a fresh database (where the new name is created
-  // directly by the CREATE INDEX block below).
-  "ALTER INDEX IF EXISTS idx_requests_project_id RENAME TO idx_requests_org_id",
-  "ALTER INDEX IF EXISTS idx_projects_user_id RENAME TO idx_orgs_user_id",
-  "ALTER INDEX IF EXISTS idx_projects_updated_at RENAME TO idx_orgs_updated_at",
-
-  // FIX-438: ensure `active_requests.source` exists on pre-FIX-438 schemas.
-  // Idempotent on fresh databases.
-  ADD_ACTIVE_REQUESTS_SOURCE_MIGRATION,
-
-  // FIX-999: add the nullable `queued_at` column to pre-FIX-999
-  // `active_requests`. Existing rows read back as claimed and are swept exactly
-  // as before. Idempotent — no-op once the column exists.
-  ADD_ACTIVE_REQUESTS_QUEUED_AT_MIGRATION,
-
-  // FIX-682: add the nullable `tenant_id` column to pre-isolation `sessions`,
-  // `requests`, and `active_requests` tables. Existing rows read back as
-  // no-tenant. Idempotent — no-op once the column exists.
-  ADD_TENANT_ID_MIGRATION,
-
-  // FIX-1009: add the nullable `parent_session_id` column to pre-parentage
-  // `sessions`. Existing rows read back as top-level; no backfill is needed
-  // because nothing writes a parent id yet. Idempotent — no-op once present.
-  ADD_PARENT_SESSION_ID_MIGRATION,
-  // Instance ownership: add the nullable `flow_id` owner column to the three
-  // tables that carry it. No backfill — see the migration's note.
-  ADD_FLOW_ID_MIGRATION,
-  // FIX-141: ensure `suspension_records.status` / `resolved_at` exist on
-  // pre-FIX-141 schemas. Idempotent on fresh databases.
-  ADD_SUSPENSION_STATUS_COLUMNS_MIGRATION,
-
-  // FIX-992: add `version` / `lifecycle` to a pre-CAS `resource_state`.
-  // Purely additive; existing rows become live at version 1.
-  ADD_RESOURCE_STATE_VERSIONING_MIGRATION,
-
-  // FIX-1442: add the nullable `org_id` column to a pre-attribution
-  // `schedule_index`. No backfill — see the migration's note.
-  ADD_SCHEDULE_INDEX_ORG_ID_MIGRATION,
-
-  // FIX-1546: re-key a pre-cell `schedule_index` on (cell, key), adopting
-  // every existing row as its person's own cell. See the migration's note.
-  ADD_SCHEDULE_INDEX_CELL_MIGRATION,
-
-  // Keep a wake per resolver identity: re-key `wakes` on `resolved_by`.
-  WAKES_RESOLVER_KEY_MIGRATION
-];
+/**
+ * Throw when an existing table lacks a column the current schema declares,
+ * naming the table and column. A table that does not exist yet is fine: the
+ * DDL after this creates it in the current shape.
+ */
+async function refuseOlderSchema(
+  query: (text: string, values?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }>
+): Promise<void> {
+  const result = await query(
+    `SELECT table_name, column_name FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = ANY($1::text[])`,
+    [Object.keys(COLUMNS_OLDER_SCHEMAS_LACK)]
+  );
+  const present = new Map<string, Set<string>>();
+  for (const row of result.rows) {
+    const table = String(row.table_name);
+    const cols = present.get(table) ?? new Set<string>();
+    cols.add(String(row.column_name));
+    present.set(table, cols);
+  }
+  for (const [table, required] of Object.entries(COLUMNS_OLDER_SCHEMAS_LACK)) {
+    const cols = present.get(table);
+    if (cols === undefined) continue;
+    const missing = required.find((c) => !cols.has(c));
+    if (missing !== undefined) {
+      throw new Error(
+        `this database was created by an older @flow-state-dev/store-postgres schema (${table} has no ${missing} column); create a fresh database, older databases are not migrated`
+      );
+    }
+  }
+}
 
 /**
  * Stable advisory lock key for schema initialization.
@@ -857,13 +543,11 @@ const PROJECT_TO_ORG_MIGRATIONS = [
 const SCHEMA_LOCK_KEY = 819297; // arbitrary stable integer
 
 function getSchemaDDL(): {
-  migrations: string[];
   tables: string[];
   indexes: string[];
   concurrentIndexes: string[];
 } {
   return {
-    migrations: PROJECT_TO_ORG_MIGRATIONS,
     tables: [
       SESSIONS_TABLE,
       REQUESTS_TABLE,
@@ -924,13 +608,11 @@ export function storeTableNames(): string[] {
  * you have direct pg.Pool access.
  */
 export async function initializeSchema(executor: QueryExecutor): Promise<void> {
-  const { migrations, tables, indexes, concurrentIndexes } = getSchemaDDL();
+  const { tables, indexes, concurrentIndexes } = getSchemaDDL();
 
   await executor.query("SELECT pg_advisory_lock($1)", [SCHEMA_LOCK_KEY]);
   try {
-    for (const ddl of migrations) {
-      await executor.query(ddl);
-    }
+    await refuseOlderSchema((text, values) => executor.query(text, values));
     for (const ddl of tables) {
       await executor.query(ddl);
     }
@@ -962,7 +644,7 @@ export async function initializeSchema(executor: QueryExecutor): Promise<void> {
 export async function initializeSchemaWithDedicatedClient(
   pool: import("pg").Pool
 ): Promise<void> {
-  const { migrations, tables, indexes, concurrentIndexes } = getSchemaDDL();
+  const { tables, indexes, concurrentIndexes } = getSchemaDDL();
   const client = await pool.connect();
 
   try {
@@ -992,9 +674,7 @@ export async function initializeSchemaWithDedicatedClient(
     }
 
     try {
-      for (const ddl of migrations) {
-        await client.query(ddl);
-      }
+      await refuseOlderSchema((text, values) => client.query(text, values));
       for (const ddl of tables) {
         await client.query(ddl);
       }
