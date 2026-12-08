@@ -44,7 +44,7 @@ import type { SandboxProvider } from "@flow-state-dev/tools/bash";
  * etc.) point `MOAT_CONFIG_PATH` at it — the framework will leave that
  * file untouched and skip generating one from the env vars above. Any
  * flow that uses this provider must also wire `bashCap.cleanupBlock`
- * into `defineFlow({ request: { onFinished } })` to avoid leaking
+ * into `defineFlow({ request: { hooks: { requestFinished: [cleanupBlock] } } })` to avoid leaking
  * containers — `chat-agent/flow.ts` does this unconditionally.
  *
  * The Vercel provider takes the SDK's `Sandbox` class via the provider

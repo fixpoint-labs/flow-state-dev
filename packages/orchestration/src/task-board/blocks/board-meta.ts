@@ -1,66 +1,17 @@
-// BP-012.
 /**
- * Board-level meta emission.
+ * Board-level meta emission. Beside the per-task `task-change` items, a `task-board-meta` item
+ * carries the board's aggregate state ("drain starting", "drain finished" plus task counts), so a
+ * renderer need not infer it from task aggregates; pattern wrappers emit their own extended
+ * statuses on the same item. Both blocks are `.tap()` sentinels. The item is keyed by
+ * `collectionId`, so the latest state replaces the previous one.
  *
- * The substrate's `task-change` data items carry per-task
- * lifecycle state (added → claimed → completed/errored/...). This file
- * adds a complementary `task-board-meta` data item that carries
- * the *aggregate* state of the board itself — "the drain is starting"
- * vs "the drain is finished" — plus a summary of task counts when the
- * board exits.
+ * `"dispatched"` is its own reason: a dispatch board that did its job still has an `in_progress`
+ * row owned by a child session, which is neither a failure nor "all completed". It applies only
+ * when every remaining non-`completed` row is dispatched.
  *
- * Why a separate item type:
- *
- * - **Renderer pivot.** A future `<TaskPlan />` renderer subscribes to
- *   `task-board-meta` for board-level state (a header / status badge /
- *   completion summary) and to `task-change` for each task.
- *   Without the meta item the renderer would have to infer board state
- *   from task aggregates, which is fragile.
- *
- * - **Pattern-specific extensions.** Wrappers around `taskBoard`
- *   (P&E, supervisor) carry richer status vocabularies — `planning`,
- *   `replanning`, `reviewing`, etc. Those wrappers can emit their own
- *   `task-board-meta` updates with extended `data.status` strings on
- *   top of the substrate's baseline `active` / `completed`.
- *
- * Both emitting blocks are state-mutation-only sentinels — they
- * produce no novel output, just side-effect a data item via
- * `ctx.emit.data`. Wired with `.tap()`.
- *
- * ## Why dispatch needs a reason of its own
- *
- * The structural test is `counts.completed === counts.total`, and a dispatched
- * board that did exactly what it was built to do fails it: the row it handed
- * over is still `in_progress`, owned by a child session. So every successful
- * dispatch drain announced itself as `"blocked-by-failures"` — permanently,
- * since no later drain re-emits this item once the child settles. The feature
- * whose entire point is that background work is *visible* was reporting its own
- * success as a terminal failure.
- *
- * Reusing `"all-completed"` would be the same defect facing the other way: a
- * consumer reads it as "nothing left to do" and stops watching while a child is
- * still working. The honest answer is a third thing, so it is a third value.
- *
- * A board is `"dispatched"` only when **every** remaining non-`completed` row is
- * dispatched. One errored row alongside them is a board that had failures, and
- * `"blocked-by-failures"` still says so. When the reason is `"dispatched"`,
- * `counts.in_progress` is exactly the number of rows still running elsewhere —
- * there is no other kind of remaining row left for it to count.
- *
- * The `counts` are a final snapshot. They are descriptive, and a caller
- * reading them wants the board's actual last state.
- *
- * The retry reason is read from a persisted DENIAL MARKER on the tasks,
- * never inferred from `counts.retries === maxTotalRetries` — that
- * arithmetic does not establish a refusal. A task can consume the last
- * grant and then succeed while an unrelated task with no `maxAttempts`
- * fails normally, leaving the count exactly at the limit with an errored
- * task on the board and no retry ever denied. A termination reason that
- * can lie is worse than no new reason at all.
- *
- * The emitted item is keyed by `collectionId`, so the latest state
- * replaces the previous one in the client UI — `active` then
- * `completed` resolves to one rendered status per board.
+ * The retry reason is read from a persisted denial marker, never from
+ * `counts.retries === maxTotalRetries`: a board can reach the limit without any retry being
+ * denied.
  */
 import { handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -79,30 +30,19 @@ export interface BoardMetaOptions {
 }
 
 export interface BoardMetaCompletedOptions extends BoardMetaOptions {
-  // FIX-982; FIX-2076.
   /**
-   * Rows whose work is routed to a child session — the same predicate
-   * the board hands its exit question, and for the same reason it has to be the
-   * same one. See {@link isDispatched}.
-   *
-   * Absent for a plan board, which is what keeps the reason this
-   * block reports bit-for-bit what it was for those boards.
+   * Rows whose work is routed to a child session: the same predicate the board's exit question
+   * uses (see {@link isDispatched}). Absent for a plan board.
    */
   runsElsewhere?: RunsElsewhere;
 }
 
-/**
- * Emit `{ status: "active" }` at the top of the pipeline so consumers
- * know the board has started. Fires once per board invocation,
- * before `seedCollection`.
- */
+/** Emit `{ status: "active" }` once per board invocation, before `seedCollection`. */
 export function createBoardMetaActive(options: BoardMetaOptions) {
   const { name, collectionId } = options;
   return handler({
     name,
-    // Substrate-internal meta-emitter. The task-board-meta
-    // data item it emits IS the user-visible signal; the
-    // auto-emitted block_output trace is redundant noise.
+    // The emitted data item is the user-visible signal; the block_output trace would be noise.
     transient: true,
     inputSchema: z.unknown(),
     execute: async (_input, ctx) => {
@@ -115,71 +55,42 @@ export function createBoardMetaActive(options: BoardMetaOptions) {
   });
 }
 
-// FIX-1234.
 /**
- * Is any remaining row going nowhere — stuck on dependencies that no running
- * work will satisfy?
+ * Is any remaining row going nowhere, stuck on dependencies no running work will satisfy?
  *
- * A dispatched row is moving elsewhere right now; a `pending` row waiting on a
- * task that will never complete is moving nowhere at all, and that is the fact
- * an operator needs.
- *
- * **A reachability closure, not a one-level check**: the seed set is
- * everything that will resolve on its own (already completed, worked right
- * now under a live lease, or running and waiting on a user's answer) and the
- * loop closes over the `pending` rows those
- * release, so a dependent of a dependent of running work is not called stuck.
- * It runs once, after the pool has finished, never on the exit predicate's
- * hot path.
+ * A reachability closure, not a one-level check: the seed is everything that resolves on its own
+ * (completed, worked under a live lease, or waiting on a user), closed over the `pending` rows
+ * those release. Runs once, after the pool finishes.
  */
 function hasRowGoingNowhere(
   all: readonly Task[],
   remaining: readonly Task[],
   now: number
 ): boolean {
-  // Seed: rows this board's dependency graph is not what resolves. Either they
-  // are already done, or a running row waits on a user, or somebody is
-  // working them right now.
-  //
-  // **The last of those is a lease question, not a status or routing one**, and
-  // that is the whole correctness of this seed. `in_progress` alone would seed
-  // an ABANDONED row — a worker died, the lease lapsed, and nothing is coming
-  // back for it until a later drain reclaims it. `isDispatched` alone would miss
-  // a row another drain's live worker is holding, because that predicate needs
-  // `runsElsewhere` and a plan board passes none; the row would be called
-  // stuck while it is being actively worked. The live lease answers for both,
-  // which is why this reads it directly instead of asking where the work was
-  // routed.
+  // Seed: rows that resolve without this board's dependency graph. Worked right now is a lease
+  // question: `in_progress` alone would seed an abandoned row, and `isDispatched` would miss a row
+  // another drain's live worker holds.
   const willResolve = new Set<string>();
   for (const task of all) {
     if (
       task.status === "completed" ||
-      // A row that asked midway dropped its lease, so the lease test below
-      // would call it abandoned; the answer owes it a turn, so it is not. So
-      // does a row waiting on an event outside the board (FIX-2578).
-      // Only the running one: a `pending` row filed on questions still needs
-      // its deps once answered, so it enters through the expansion below.
+      // A running row that asked midway (or waits on an external event) dropped its lease but is owed a
+      // turn. A `pending` row filed on questions still needs its deps, so it enters below.
       waitsOnHold(task) ||
       (task.status === "in_progress" && !leaseLapsed(task, now))
     ) {
       willResolve.add(task.id);
     }
   }
-  // Close over the rows those release. `pending` only: expansion models
-  // "becomes runnable once its deps resolve", which is a property of a row
-  // waiting to be claimed. An `in_progress` row is not waiting on deps at all,
-  // so its fate is settled by the seed above and admitting it here would let a
-  // lapsed one back in through a vacuously-true empty `deps` list.
-  //
-  // Each pass adds at least one row or the loop ends, so it is bounded by the
-  // board's row count.
+  // Close over the rows those release, `pending` only: an `in_progress` row's fate is settled by
+  // the seed, and admitting it would let a lapsed one in through an empty `deps`. Bounded by the
+  // row count.
   let added = true;
   while (added) {
     added = false;
     for (const task of all) {
       if (willResolve.has(task.id)) continue;
-      // `errored` / `cancelled` / `held` never resolve, and rung 3 has
-      // already reported them by the time this runs.
+      // `errored` / `cancelled` / `held` never resolve; rung 3 already reported them.
       if (task.status !== "pending") continue;
       if ((task.deps ?? []).every((dep) => willResolve.has(dep))) {
         willResolve.add(task.id);
@@ -190,62 +101,30 @@ function hasRowGoingNowhere(
   return remaining.some((task) => !willResolve.has(task.id));
 }
 
-// FIX-948; FIX-1074; FIX-2214; FIX-2578.
 /**
- * Emit `{ status: "completed", terminationReason, counts }` after the forEach
- * drains. The counts snapshot the final lifecycle distribution so a renderer can
- * display "5 completed, 1 errored" without re-walking the per-task event stream.
- *
- * `terminationReason` says why the board stopped:
- *
- * - `"all-completed"` — every task reached `completed`.
- * - `"blocked-by-failures"` — something is stuck for a reason no review will
- *   clear.
- * - `"retry-budget-exhausted"` — the collection's cumulative retry budget
- *   refused a retry. Read from a persisted denial marker, never
- *   inferred from `counts.retries === maxTotalRetries`, which does not
- *   establish that a refusal happened.
- * - `"dispatched"` — every remaining row is running in a child session.
- *   A success, not a stall; `counts.in_progress` is how many.
- * - `"waiting-on-a-user"` — the board stopped because the work it has left
- *   waits on a user: a question, a confirm, or a run's stop for a review or
- *   approval. The same words `goalSeekLoop` ends a pass with.
- * - `"waiting-on-an-event"` — the work it has left waits on something outside
- *   the board, and none of it on a user: an external wait, such as a
- *   coding task waiting for its pull request to merge.
- *
- * **The ladder's order is the contract.** First match wins:
+ * Emit `{ status: "completed", terminationReason, counts }` after the forEach drains. `counts`
+ * is the final lifecycle snapshot. The ladder's order is the contract; first match wins:
  *
  * 1. a persisted retry-denial marker exists → `retry-budget-exhausted`.
  * 2. nothing un-`completed` remains → `all-completed`.
- * 3. any remaining row is `errored`, `cancelled`, or `held` →
- *    `blocked-by-failures`.
- * 4. any remaining row is going nowhere → `blocked-by-failures`. Rung 3 catches
- *    a row stuck by its own *status*; this catches one stuck by its
- *    *dependencies*, or abandoned by a worker that died. See
- *    {@link hasRowGoingNowhere}.
- * 5. any remaining row has an open hold whose actor is a user →
- *    `waiting-on-a-user`. Rung 3 left only `pending` and `in_progress`
- *    rows, and rung 4 already vouches for the others.
+ * 3. any remaining row is `errored`, `cancelled`, or `held` → `blocked-by-failures`.
+ * 4. any remaining row is going nowhere (stuck on dependencies, or abandoned) →
+ *    `blocked-by-failures`. See {@link hasRowGoingNowhere}.
+ * 5. any remaining row has an open hold whose actor is a user → `waiting-on-a-user` (the words
+ *    `goalSeekLoop` ends a pass with).
  * 6. any remaining row has an open external wait → `waiting-on-an-event`.
- * 7. every remaining row is dispatched → `dispatched`.
+ * 7. every remaining row is dispatched → `dispatched` (a success; `counts.in_progress` says how
+ *    many).
  * 8. otherwise → `blocked-by-failures`.
  *
- * Note: in `onIdle: "wait"` mode an early-firing `shouldExit` while tasks are
- * still `in_progress` / `pending` reports `"blocked-by-failures"` even though
- * nothing failed. Callers overriding termination can read `counts` to
- * disambiguate.
- *
- * Why each reason exists and why the ladder is ordered this way is in the module
- * header; the closure rung's reasoning is on {@link hasRowGoingNowhere}.
+ * In `onIdle: "wait"` mode an early `shouldExit` reports `"blocked-by-failures"` though nothing
+ * failed; read `counts` to disambiguate.
  */
 export function createBoardMetaCompleted(options: BoardMetaCompletedOptions) {
   const { name, collection: collectionFactory, collectionId, runsElsewhere } = options;
   return handler({
     name,
-    // Substrate-internal meta-emitter. The task-board-meta
-    // data item it emits IS the user-visible signal; the
-    // auto-emitted block_output trace is redundant noise.
+    // The emitted data item is the user-visible signal; the block_output trace would be noise.
     transient: true,
     inputSchema: z.unknown(),
     execute: async (_input, ctx) => {
@@ -259,20 +138,14 @@ export function createBoardMetaCompleted(options: BoardMetaCompletedOptions) {
         held: collection.count({ status: "held" }),
         in_progress: collection.count({ status: "in_progress" }),
         pending: collection.count({ status: "pending" }),
-        // FIX-948.
         /** Failure retries this board authorized. */
         retries: sumGrantedRetries(all),
       };
-      // Read off the COLLECTION, not this board's config: a board handed a
-      // collection it did not construct knows nothing about that collection's
-      // caps, and a caller who built one with a budget deliberately would
-      // otherwise be told `null` — "nothing was enforced" — about a limit they
-      // set themselves. `?? null` tolerates a custom `TaskCollectionRef`
-      // predating this field at runtime; `null` means no limit is in force.
+      // Read off the collection, not this board's config: a board handed a collection it did not build
+      // would otherwise report `null` for a budget the caller set. `?? null` tolerates an older custom
+      // ref.
       const maxTotalRetries = collection.maxTotalRetries ?? null;
-      // Evaluated against the collection's own clock, because the lease the
-      // dispatch test reads was stamped against it by the claim write — the
-      // same reason every other reader of that deadline takes it from here.
+      // The collection's clock, which stamped the lease the dispatch test reads.
       const now = collection.now();
       const remaining = all.filter((task) => task.status !== "completed");
       const allRemainingDispatched =

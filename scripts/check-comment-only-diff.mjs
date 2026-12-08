@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Proves a change touches comments only. For every `.ts`/`.tsx` file under `<pathspec>` that the
- * working tree changes relative to `<baseRef>`, two checks must pass:
+ * working tree changes relative to `<baseRef>`, untracked files included, two checks must pass:
  *
  *  1. Parser check: strip every comment range the TypeScript parser reports (leading and trailing
  *     trivia of every node), strip trailing whitespace and drop blank lines. Before and after must
@@ -26,9 +26,11 @@ if (!root || !base || !spec) {
 const ts = createRequire(join(root, "package.json"))("typescript");
 
 const git = (...a) => execFileSync("git", ["-C", root, ...a], { encoding: "utf8", maxBuffer: 1 << 28 });
-const files = git("diff", "--name-only", base, "--", spec)
-  .split("\n")
-  .filter((f) => /\.tsx?$/.test(f));
+// Untracked files too: `git diff` alone never lists a file that was never staged.
+const files = [
+  ...git("diff", "--name-only", base, "--", spec).split("\n"),
+  ...git("ls-files", "--others", "--exclude-standard", "--", spec).split("\n"),
+].filter((f) => /\.tsx?$/.test(f));
 
 /** The file's text with every comment and blank line removed and trailing whitespace trimmed. */
 function codeText(src, file) {
@@ -75,7 +77,12 @@ function emitted(src, file) {
 
 const show = (rev, f) => {
   try {
-    return git("show", `${rev}:${f}`);
+    // stderr silenced: a file absent at `rev` is reported below as a new file.
+    return execFileSync("git", ["-C", root, "show", `${rev}:${f}`], {
+      encoding: "utf8",
+      maxBuffer: 1 << 28,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
   } catch {
     return null;
   }

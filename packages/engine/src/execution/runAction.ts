@@ -35,9 +35,12 @@ import {
   waitGateDataOf,
   errorDetailsWithCause,
   buildBlockInstanceId,
-  blockPathObserver,
   parseBlockInstanceId,
-  ROOT_BLOCK_PATH
+  ROOT_BLOCK_PATH,
+  REQUEST_STARTED,
+  REQUEST_FINISHED,
+  ACTION_ERRORED,
+  type HookDeclaration
 } from "@flow-state-dev/core/internal";
 import {
   type TaskEntry
@@ -71,14 +74,9 @@ import type { RequestRecord, StoreRegistry, WakeKey } from "../stores/types";
 import { mergeItemsById } from "../stores/shared";
 import { createResponseEmitter, type ResponseEmitter } from "../streaming/response-emitter";
 import { executeBlock } from "./executeBlock";
+import { runObserver } from "./run-observer";
 import { recordOutput, settledRecordFields, type RecordedOutput, type RequestSettlement } from "./request-action-result";
 import { getResponseItems, getResponseItemCount } from "./internal/response";
-import {
-  applyNormalizedErrorSeam,
-  emitActionLifecycleSeam,
-  NOOP_INTERNAL_EXECUTION_SEAMS,
-  type InternalExecutionSeams
-} from "./internal/seams";
 import { applyRetentionPolicy, resolveRetentionPolicy } from "./retention";
 import type {
   ExecutionResult,
@@ -114,13 +112,6 @@ import { isUserSuspension } from "@flow-state-dev/core/types";
 import { clearParkOwed, parkOwedKey } from "../durability/park-owed";
 import { withChangeBus } from "../bus/publish-writes";
 import { errorText } from "@flow-state-dev/core/helpers";
-
-type RunActionInternalOptions<
-  TFlow extends FlowInstance = FlowInstance,
-  TActionName extends keyof TFlow["actions"] & string = keyof TFlow["actions"] & string
-> = RunActionOptions<TFlow, TActionName> & {
-  internalSeams?: InternalExecutionSeams;
-};
 
 const RUNTIME_PROVENANCE: ItemProvenance = {
   blockName: "runtime",
@@ -253,15 +244,37 @@ async function backgroundFailuresOf(
  * composition through `childBlocks`, plus a generator's static `tools`.
  */
 function assertCarriedCoreRoutable(flow: FlowInstance, core: ActionCore): void {
-  // Every block an `ActionCore` can execute, which is the root plus the two
-  // lifecycle observers — the same three `defineFlow`'s `actionCoreBlocks`
-  // collects, and for the same reason: `runAction` runs the observers as real
+  // Every block an `ActionCore` can execute, which is the root plus its
+  // `actionErrored` fills — the same blocks `defineFlow`'s `actionCoreBlocks`
+  // collects, and for the same reason: `runAction` runs the fills as real
   // blocks, so a board under one claims work exactly as a board under the root
   // does. The core's other fields declare no block (`inputSchema` and
   // `userMessage` are a schema and a pure function; `tokenBudget` and `durable`
   // are settings), so this list is the whole executable surface.
-  const carriers = [core.block, core.onCompleted, core.onErrored];
+  const carriers = [core.block, ...(core.hooks?.actionErrored ?? [])];
   assertDispatchersRoutable(flow, carriers);
+  // Fills resolve when the flow is built. A core made at dispatch time was
+  // never resolved, so fills it carries would run nowhere: refuse them here.
+  if ((core.hooks?.actionErrored?.length ?? 0) > 0 && actionErroredFills(flow, core) === undefined) {
+    throw new ValidationError(
+      `Flow "${flow.kind}": a dispatch-time action core carries hooks.actionErrored, but fills are resolved when the flow is built. ` +
+        "Declare the entry on the flow, with its hooks, instead.",
+      { scope: "request" }
+    );
+  }
+}
+
+/**
+ * The `actionErrored` fills the flow resolved for `core` when it was built,
+ * by its `hooks` object (a copy of an entry spreads it, so it carries the
+ * same one). `undefined` for a core the flow never saw.
+ */
+function actionErroredFills(
+  flow: FlowInstance,
+  core: Pick<ActionCore, "hooks">
+): readonly BlockDefinition<any, any>[] | undefined {
+  if (core.hooks === undefined) return [];
+  return flow.lifecycleFills?.actionErrored.get(core.hooks);
 }
 
 /**
@@ -808,76 +821,27 @@ function findResumedAtPath(priorItems: readonly RuntimeItem[]): string | undefin
   return best?.path;
 }
 
-/** The lifecycle hook an observer runs for: its own block path, `observer[<hook>]`. */
-type ObserverHook =
-  | "request.onStarted"
-  | "request.onCompleted"
-  | "request.onErrored"
-  | "request.onFinished"
-  | "action.onCompleted"
-  | "action.onErrored";
-
-/** How an observer runs: the hook it runs for, and the request's seams and logger. */
-type ObserverRunOptions = {
-  hook: ObserverHook;
-  internalSeams: InternalExecutionSeams;
-  logger?: RuntimeLogger;
-};
-
 /**
- * Executes observer blocks and propagates observer failures to the caller.
+ * One request or action lifecycle point, through the one list runner: its
+ * fills in order, each on a top-level path of its own beside the action's
+ * block, by the rule the point's declaration sets. `requestStarted` rethrows a
+ * fill's failure; every point after the action's block reports it on the
+ * request's logger and runs the next fill.
  */
-async function runObserver(
-  observer: BlockDefinition<any, any> | undefined,
+async function runLifecyclePoint(
+  declaration: HookDeclaration,
+  fills: readonly BlockDefinition<any, any>[] | undefined,
   input: unknown,
   ctx: ExecutionContext,
-  options: ObserverRunOptions
+  options: { logger?: RuntimeLogger }
 ): Promise<void> {
-  if (observer === undefined) {
-    return;
-  }
-
-  const result = await executeBlock({
-    block: observer,
-    input,
-    ctx,
-    internalSeams: options.internalSeams,
-    metadata: {
-      scope: "request",
-      // Beside the action block's `root`, never on it (see blockPathObserver).
-      blockPath: blockPathObserver(options.hook)
-    },
-    // Without this, executeBlock falls back to DEFAULT_RUNTIME_LOGGER, whose
-    // debug/info levels write via console.debug/console.info — straight to
-    // stdout, corrupting NDJSON (fsdev run) and the chat transcript (fsdev
-    // chat) for every request-lifecycle observer (onFinished/onCompleted/
-    // onErrored), regardless of the caller's configured log level.
+  if (fills === undefined || fills.length === 0) return;
+  await runObserver(fills, input, ctx, {
+    point: declaration.hook.name,
+    declaration,
+    placement: { kind: "beside-action" },
     logger: options.logger
   });
-
-  if (result.error !== undefined) {
-    throw result.error;
-  }
-}
-
-/**
- * Executes observer blocks while swallowing observer failures.
- */
-async function runObserverSafely(
-  observer: BlockDefinition<any, any> | undefined,
-  input: unknown,
-  ctx: ExecutionContext,
-  options: ObserverRunOptions
-): Promise<void> {
-  if (observer === undefined) {
-    return;
-  }
-
-  try {
-    await runObserver(observer, input, ctx, options);
-  } catch {
-    // Preserve primary request failure and avoid masking it with observer failures.
-  }
 }
 
 /** The request's task stamp for an item the runtime builds itself, or nothing. */
@@ -992,7 +956,7 @@ async function emitAbortedMessage(
 
 // BP-031.
 /**
- * Public action execution API using default internal seams.
+ * Public action execution API.
  *
  * A caller's `metadata` never carries a delivery origin: the key is dropped
  * here. The one origin this entry keeps is the one the host itself recorded
@@ -1044,14 +1008,11 @@ export async function runFrameworkAction<
 >(
   options: RunActionOptions<TFlow, TActionName>
 ): Promise<ExecutionResult> {
-  return runActionInternal({
-    ...options,
-    internalSeams: NOOP_INTERNAL_EXECUTION_SEAMS
-  });
+  return runActionInternal(options);
 }
 
 /**
- * Internal action execution entrypoint with injectable seams for instrumentation/testing.
+ * Internal action execution entrypoint.
  *
  * Counts the run as a live attempt of its request id for its whole duration
  * (see `request-attempts.ts`), so a run that overlaps another of the same
@@ -1061,8 +1022,16 @@ export async function runActionInternal<
   TFlow extends FlowInstance = FlowInstance,
   TActionName extends keyof TFlow["actions"] & string = keyof TFlow["actions"] & string
 >(
-  received: RunActionInternalOptions<TFlow, TActionName>
+  received: RunActionOptions<TFlow, TActionName>
 ): Promise<ExecutionResult> {
+  // BP-034: refused by name, as `executeBlock` refuses it, so a caller written
+  // for the removed seams fails instead of running with them silently dropped.
+  if (Object.hasOwn(received, "internalSeams")) { // retired-name-refusal: the name it refuses
+    throw new Error(
+      `runAction options set "internalSeams", which was removed. ` + // retired-name-refusal: the name it refuses
+        `Read a run from its block_trace items, or fill a hook point a block declares.`
+    );
+  }
   // A caller may hand a raw registry (FIX-2426): its request and session
   // writes publish on the bus all the same, so a view elsewhere hears them.
   const options = { ...received, stores: withChangeBus(received.stores) };
@@ -1116,7 +1085,7 @@ export async function runActionInternal<
  * sweep, which looks at what each waited-on request came to.
  */
 async function resumeWaitingParent(
-  options: Pick<RunActionInternalOptions, "stores" | "runtimeConfig" | "resumeContext">,
+  options: Pick<RunActionOptions, "stores" | "runtimeConfig" | "resumeContext">,
   requestId: string,
   logger: RuntimeLogger
 ): Promise<void> {
@@ -1138,7 +1107,7 @@ async function resumeWaitingParent(
  * record left unstamped stays registered for the stale-request sweep.
  */
 async function finalizeAfterLastAttempt(
-  options: Pick<RunActionInternalOptions, "stores" | "runtimeConfig" | "resumeContext">,
+  options: Pick<RunActionOptions, "stores" | "runtimeConfig" | "resumeContext">,
   requestId: string,
   incarnation: string | undefined
 ): Promise<void> {
@@ -1161,7 +1130,7 @@ async function runActionAttempt<
   TFlow extends FlowInstance = FlowInstance,
   TActionName extends keyof TFlow["actions"] & string = keyof TFlow["actions"] & string
 >(
-  options: RunActionInternalOptions<TFlow, TActionName>,
+  options: RunActionOptions<TFlow, TActionName>,
   attempt: RequestAttempt
 ): Promise<ExecutionResult> {
   const startedAt = Date.now();
@@ -1191,7 +1160,6 @@ async function runActionAttempt<
 
   // Always set by `runActionInternal`.
   const requestId = options.requestId as string;
-  const internalSeams = options.internalSeams ?? NOOP_INTERNAL_EXECUTION_SEAMS;
   const response = options.responseEmitter ?? createResponseEmitter({
     requestId,
     startSequenceNumber: options.startSequenceNumber,
@@ -1463,7 +1431,7 @@ async function runActionAttempt<
   // doubling store reads precisely when the store is already degrading.
   let abortPollInFlight = false;
   // Set once the run has reached its terminal status. The success path keeps
-  // the timer running through `onFinished` so the heartbeat shows the run is
+  // the timer running through `requestFinished` so the heartbeat shows the run is
   // still alive, but there is nothing left to cancel.
   let abortPollClosed = false;
   // Incarnation of the record this run's terminal patch wrote, so the final
@@ -2410,10 +2378,10 @@ async function runActionAttempt<
     input: summarizeForLog(options.input)
   });
 
-  // FIX-2849: the startup observers run inside the main try, so a failure
+  // FIX-2849: the `requestStarted` fills run inside the main try, so a failure
   // there ends through the one failure path every other ending takes: the
   // heartbeat through the drain, the abort classification and its re-read,
-  // the end hooks after the final drain, `onErrored`, `onFinished`, the
+  // the end hooks after the final drain, `actionErrored`, `requestFinished`, the
   // flushes and the terminal record. `failedAtStart` tells that path the
   // action never ran (see its replay branch and its rethrow).
   let failedAtStart = false;
@@ -2424,7 +2392,7 @@ async function runActionAttempt<
   // mutates the returned object cannot change the recorded answer.
   let actionAnswer: { output: unknown; recorded: RecordedOutput } | undefined;
   // A failure a request-end hook handed back, once the record was patched to it (FIX-2077).
-  let endError: ReturnType<typeof applyNormalizedErrorSeam> | undefined;
+  let endError: FlowError | undefined;
 
   try {
     failedAtStart = true;
@@ -2437,12 +2405,10 @@ async function runActionAttempt<
     const sessionEndHook = options.flow.session?.[SESSION_REQUEST_END_HOOK]?.(ctx);
     if (sessionEndHook !== undefined) onRequestEnded(ctx, sessionEndHook, { writesOutliveAbort: true });
 
-    await emitActionLifecycleSeam(internalSeams, "started", metadata);
-
-    await runObserver(options.flow.request?.onStarted, {
+    await runLifecyclePoint(REQUEST_STARTED, options.flow.lifecycleFills?.requestStarted, {
       requestId,
       actionName: options.actionName
-    }, ctx, { hook: "request.onStarted", internalSeams, logger });
+    }, ctx, { logger });
     failedAtStart = false;
 
     // Re-throw deferred parse error now that we have ctx for error handling.
@@ -2461,7 +2427,6 @@ async function runActionAttempt<
         input: parsedInput,
         ctx,
         retry: options.retry,
-        internalSeams,
         metadata: {
           scope: "request"
         },
@@ -2814,60 +2779,20 @@ async function runActionAttempt<
     }
 
     // Terminal success is only known here — after the drain, and after the
-    // abort check above. `onCompleted` "fires only on terminal success"
-    // (docs/architecture/execution-and-errors.md, "Request Lifecycle"), so it
-    // cannot run any earlier: a cancel accepted during the drain ends this
-    // request as `aborted`, and firing a success hook for it would commit
-    // business side effects or send a success notification for a request whose
-    // own `onFinished` reports `aborted`.
-    //
-    // The TTS finalize moves with them for the same reason. It runs the
-    // pipeline to completion against the client's connection, which is
-    // precisely what the abort path then undoes with `ttsHook.cancel()` — so
-    // leaving it above meant an aborted request finalized AND cancelled,
-    // paying for synthesis nobody would hear.
-    //
-    // `terminalStatus === "incomplete"` (a token budget with `onExceeded:
-    // "stop"`) skips the hooks by the same rule and is covered by
-    // run-action-edge.test.ts.
-    if (terminalStatus === "completed") {
-      await runObserver(action.onCompleted, {
-        requestId,
-        actionName: options.actionName,
-        output: result.output
-      }, ctx, { hook: "action.onCompleted", internalSeams, logger });
-
-      await runObserver(options.flow.request?.onCompleted, {
-        requestId,
-        actionName: options.actionName,
-        output: result.output
-      }, ctx, { hook: "request.onCompleted", internalSeams, logger });
-
-      if (ttsHook !== undefined) {
-        await ttsHook.finalize();
-      }
+    // abort check above. The TTS finalize runs the pipeline to completion
+    // against the client's connection, which is precisely what the abort path
+    // then undoes with `ttsHook.cancel()`, so it cannot run any earlier: an
+    // aborted request would finalize AND cancel, paying for synthesis nobody
+    // would hear. `terminalStatus === "incomplete"` (a token budget with
+    // `onExceeded: "stop"`) skips it by the same rule.
+    if (terminalStatus === "completed" && ttsHook !== undefined) {
+      await ttsHook.finalize();
     }
-
-    // Second barrier, for work the completion hooks themselves queued. Moving
-    // the hooks below the drain above took them out from under it: an
-    // `onCompleted` that is a sequencer dispatching `.sideChain()` now enqueues into
-    // a pool nothing is waiting on, so the request would emit `completed` and
-    // return while a notification or state write was still running — and the
-    // flushes below could miss its items. Cheap when the hooks queued nothing:
-    // `drainAll` is a no-op on an empty pool and the helper only emits a
-    // `sideChainTasks` status when it actually drained something.
-    //
-    // Deliberately NOT paired with a second abort check. The first one guards a
-    // wait that precedes every success hook; by here `onCompleted` has run and
-    // may have committed side effects, so flipping the request to `aborted`
-    // would report a cancellation for work that demonstrably succeeded. A
-    // cancel arriving this late is the teardown window, which §9 covers.
-    await drainRequestSideChainPool(ctx);
 
     // Stop polling for cancellation: the run is past the point where one could
     // take effect. The heartbeat itself keeps going until the record is
     // finalized below, so the stale-request sweep does not take a slow
-    // `onFinished` for a dead run.
+    // `requestFinished` for a dead run.
     abortPollClosed = true;
 
     // Flush pending item, event, and checkpoint writes before terminal status.
@@ -2890,7 +2815,7 @@ async function runActionAttempt<
       {
         completedAtMs: completedAt,
         items,
-        // The timer runs on through `onFinished` until the stamp, so a stale
+        // The timer runs on through `requestFinished` until the stamp, so a stale
         // entry from here means the run died in its tail. Not with heartbeats off.
         heartbeatsUntilFinalized: heartbeatIntervalMs > 0
       }
@@ -2953,8 +2878,6 @@ async function runActionAttempt<
     }
 
     if (terminalStatus === "completed") {
-      await emitActionLifecycleSeam(internalSeams, "completed", metadata);
-
       // Retention eviction: remove old request records if session exceeds limits
       if (resolvedRetention !== undefined) {
         try {
@@ -2981,17 +2904,18 @@ async function runActionAttempt<
       output: summarizeForLog(result.output)
     });
 
-    await runObserver(options.flow.request?.onFinished, {
+    // Once the action's block has returned, no fill fails the request: a
+    // `requestFinished` fill that throws is reported, and the next runs.
+    await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
       requestId,
       actionName: options.actionName,
       status: terminalStatus,
       output: result.output
-    }, ctx, { hook: "request.onFinished", internalSeams, logger });
-    await emitActionLifecycleSeam(internalSeams, "finished", metadata);
+    }, ctx, { logger });
 
-    // `.sideChain()` work queued by `onFinished` is still this run writing
-    // under the id; wait for it, as for `onCompleted`'s above, and for any
-    // item or event writes it and `onFinished` left pending.
+    // `.sideChain()` work queued by a `requestFinished` fill is still this run
+    // writing under the id; wait for it, and for any item or event writes it
+    // left pending.
     await drainRequestSideChainPool(ctx);
     // The request's work is over: the hooks framework packages registered for
     // its end run now, before the pending writes settle, so what they write
@@ -3018,11 +2942,7 @@ async function runActionAttempt<
       { requestId, logger, keepOwed: holdsTerminalStatus }
     );
     if (endFailure !== undefined) {
-      const normalized = applyNormalizedErrorSeam(
-        internalSeams,
-        normalizeError(endFailure, { scope: "request", blockName: action.block.name }),
-        metadata
-      );
+      const normalized = normalizeError(endFailure, { scope: "request", blockName: action.block.name });
       terminalRecordIncarnation = await settleRequestRecord(
         options.stores,
         requestId,
@@ -3138,14 +3058,10 @@ async function runActionAttempt<
     // failure immediately rather than after the side-chain work settles.
     const normalizedError = signalAborted
       ? undefined
-      : applyNormalizedErrorSeam(
-          internalSeams,
-          normalizeError(error, {
-            scope: "request",
-            blockName: action.block.name
-          }),
-          metadata
-        );
+      : normalizeError(error, {
+          scope: "request",
+          blockName: action.block.name
+        });
 
     // Everything from here to the heartbeat clear runs with the heartbeat
     // still live. The `finally` is what makes that safe: the timer has to
@@ -3222,10 +3138,10 @@ async function runActionAttempt<
     } finally {
       // Clear the heartbeat — the drain is done and the terminal write is
       // next. The success path stops polling for cancellation at the same
-      // point but heartbeats on through `onFinished`. Here the heartbeat
+      // point but heartbeats on through `requestFinished`. Here the heartbeat
       // stops now, so the terminal write records `heartbeatsUntilFinalized:
       // false` and the stale-request sweep never stamps this record: a slow
-      // `onFinished` here looks stale while it is still running.
+      // `requestFinished` here looks stale while it is still running.
       stopHeartbeatTimer();
     }
 
@@ -3253,12 +3169,11 @@ async function runActionAttempt<
         // is already gone, with nothing left to re-fetch.
         await response.emitRequestStatus("aborted");
 
-        await runObserverSafely(options.flow.request?.onFinished, {
+        await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
           requestId,
           actionName: options.actionName,
           status: "aborted"
-        }, ctx, { hook: "request.onFinished", internalSeams, logger });
-        await emitActionLifecycleSeam(internalSeams, "finished", metadata);
+        }, ctx, { logger });
 
         logRuntimeEvent(logger, "info", "[flow-state] action execution aborted", {
           ...createExecutionLogContext(metadata),
@@ -3291,12 +3206,11 @@ async function runActionAttempt<
 
         await response.emitRequestStatus("interrupted");
 
-        await runObserverSafely(options.flow.request?.onFinished, {
+        await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
           requestId,
           actionName: options.actionName,
           status: "interrupted"
-        }, ctx, { hook: "request.onFinished", internalSeams, logger });
-        await emitActionLifecycleSeam(internalSeams, "finished", metadata);
+        }, ctx, { logger });
 
         logRuntimeEvent(logger, "info", "[flow-state] action execution interrupted (client disconnect)", {
           ...createExecutionLogContext(metadata),
@@ -3332,26 +3246,18 @@ async function runActionAttempt<
 
       await response.emitRequestStatus("failed");
 
-      await runObserverSafely(action.onErrored, {
+      await runLifecyclePoint(ACTION_ERRORED, actionErroredFills(options.flow, action), {
         requestId,
         actionName: options.actionName,
         error: normalized
-      }, ctx, { hook: "action.onErrored", internalSeams, logger });
+      }, ctx, { logger });
 
-      await runObserverSafely(options.flow.request?.onErrored, {
-        requestId,
-        actionName: options.actionName,
-        error: normalized
-      }, ctx, { hook: "request.onErrored", internalSeams, logger });
-      await emitActionLifecycleSeam(internalSeams, "errored", metadata);
-
-      await runObserverSafely(options.flow.request?.onFinished, {
+      await runLifecyclePoint(REQUEST_FINISHED, options.flow.lifecycleFills?.requestFinished, {
         requestId,
         actionName: options.actionName,
         status: "failed",
         error: normalized
-      }, ctx, { hook: "request.onFinished", internalSeams, logger });
-      await emitActionLifecycleSeam(internalSeams, "finished", metadata);
+      }, ctx, { logger });
 
       logRuntimeEvent(logger, "error", "[flow-state] action execution failed", {
         ...createExecutionLogContext(metadata),
@@ -3360,7 +3266,7 @@ async function runActionAttempt<
       });
     }
 
-    // `.sideChain()` work queued by `onErrored`/`onFinished` is still this
+    // `.sideChain()` work queued by an `actionErrored` or `requestFinished` fill is still this
     // run writing under the id, as are the item and event writes they left
     // pending.
     await drainRequestSideChainPool(ctx);
@@ -3445,14 +3351,10 @@ async function runActionAttempt<
       // match: it was already delivered before the drain, the failure really
       // happened, and withdrawing information a caller has already seen is
       // worse than reporting both. What has to agree is the classification.
-      error: signalAborted || wasIntentionalAbort ? undefined : applyNormalizedErrorSeam(
-        internalSeams,
-        normalizeError(error, {
-          scope: "request",
-          blockName: action.block.name
-        }),
-        metadata
-      )
+      error: signalAborted || wasIntentionalAbort ? undefined : normalizeError(error, {
+        scope: "request",
+        blockName: action.block.name
+      })
     };
   }
 }

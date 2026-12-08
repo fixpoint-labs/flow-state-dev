@@ -1,4 +1,3 @@
-// FIX-2133, the epic FIX-2058's Inbox read; FIX-2129; FIX-2381.
 /**
  * `@flow-state-dev/orchestration/inbox` — the Inbox: one item type over what
  * holds a task for the user, and the one call that answers it.
@@ -41,14 +40,14 @@ export {
   type RefiledTask,
   type TaskActionTool,
 } from "./client";
-// A board's task-list view, as `taskListViewRef` types it (FIX-2623).
+// A board's task-list view, as `taskListViewRef` types it.
 export type { TaskListView } from "../skills/views/task-list-view";
 export { inboxItems } from "./list";
-// A suspension hold's id: its request and its suspension (FIX-2850).
+// A suspension hold's id: its request and its suspension.
 export { suspensionHoldId } from "./holds";
-// One task as a person sees it: the one status and waiting-on vocabulary (FIX-2379).
+// One task as a person sees it: the one status and waiting-on vocabulary.
 export { taskView, type TaskViewStatus, type TaskView, type TaskViewInput } from "./task-view";
-// What a row's holds are, for a reader that parses a published row (FIX-2133).
+// What a row's holds are, for a reader that parses a published row.
 export { taskHoldSchema, type TaskHold } from "../tasks/schema/hold";
 export type {
   InboxAnswer,

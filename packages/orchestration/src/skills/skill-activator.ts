@@ -1,4 +1,3 @@
-// FIX-421.
 /**
  * `createSkillActivator` — the public factory for the up-front
  * skill-activation router.

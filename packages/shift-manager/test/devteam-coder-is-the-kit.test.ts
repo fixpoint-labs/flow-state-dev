@@ -15,8 +15,7 @@
  * - **A malformed marker** (a phase and no issue): refused inside the run, so
  *   the task ends `errored`, never runs as an answer, and keys no run.
  *
- * The keys are the ones Shift Manager's runs were always stored under, so a
- * run started before the move is found where it was (BP-030). And the coder is
+ * The keys are the phases' own names. And the coder is
  * the kit's: its session answers the kit's `harness` read with the harness the
  * run ran on, and the readiness view lists exactly the harnesses the coder
  * runs.

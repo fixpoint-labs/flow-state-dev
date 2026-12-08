@@ -39,6 +39,8 @@ Written by `docs-writer` (sonnet), 1366 words. Scenario: hello-chat: flow `hello
 
 - After the loop (review): the owner's security decision on the Architect's review: the route sample's `allowUnauthenticated` is now an explicit local-only opt-in, `process.env.ALLOW_UNAUTHENTICATED === "true"`, set in `.env.local`, instead of `NODE_ENV !== "production"`, which put the default resolver on the network under `next dev` (packages/engine/src/routes/network-auth.ts:61-66). The paragraph after it says the variable is the app's own, that while it is set anyone who can reach the dev server can call the flow as any user, and never to set it in a deployment. The route sample type-checks against packages/next (`allowUnauthenticated` is `boolean`, createNextHandler.ts:45). 1407 words. Page sha256 310c387d2e4b.
 
+- After the release docs pass for 2026-12-07, page sha256 32776799c091: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 4351258abf7c, and the 9 Reference row(s) pass 6 moved.
@@ -49,6 +51,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 435
 - Re-run after the review edit: `createNextHandler(flowstate, { allowUnauthenticated })` builds the guard from that option (packages/next/src/createNextHandler.ts:43-53); every request gets 500 `{"error":"Internal server error"}` while any flow resolves to the default body-userId resolver, independent of NODE_ENV, unless `allowUnauthenticated` (packages/engine/src/routes/network-auth.ts:72-86, :44-60).
 
 - Re-run after the review edit: the changed sample and paragraph were read against the guard and handler code; no untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 32776799c091): every line the pass added or changed was checked against packages/ by a read-only code reader, about 2 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

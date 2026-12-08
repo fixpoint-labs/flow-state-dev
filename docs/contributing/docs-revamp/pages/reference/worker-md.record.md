@@ -39,6 +39,8 @@ Written by `docs-writer` (sonnet), 1976 words. Scenario: none
 
 - After the loop (batch 5 depth passes): the SKILL.md depth pass added a `skills` block table that repeated the page's `skills` and `defaults` entries; it is cut, and what was new is folded into the `skills` entry and one paragraph: the `loadSkill` tool (packages/orchestration/src/skills/load-tool.ts:109), `activateTool: true` with `skillsIndex` off installs the tool without the listing (packages/workforce/src/worker-default-layer.ts:93-99, :310), slash then classifier with no keyword tier (packages/workforce/src/agent-worker-flow.ts:1259-1272), and `classifierModel`/`confidenceThreshold` as `defineAgentWorkerFlow` options. A probe showed a file cannot set them: as top-level keys they refuse the hire, and under `skills:` they are stripped without an error (the `skills` object is not strict, agent-worker-flow.ts:535-584); the page states that. check-docs-page and lint-brand (parses as MDX) pass. 2206 words. Page sha256 d957bc3a4a17.
 
+- After the release docs pass for 2026-12-07, page sha256 664934d39ede: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 e9b0b16b209d, and the 18 Reference row(s) pass 6 moved.
@@ -53,6 +55,8 @@ Final fact check of the page as it closed, sha256 47c4e33d2251: 3 untrue, fixed 
 - Line 125 table row: "No frontmatter, or no `description`" says `WORKER.md in "<name>/" must declare a non-empty description`. Untrue: A file with no frontmatter gets a different message: `WORKER.md in "<name>/" has no frontmatter — a worker file needs at least a \`description\``. The "must declare a non-empty `description`" message is only for frontmatter that is present with a missing, non-string or blank `description`. (packages/workforce/src/loader/read-workforce-directory.ts:223-236)
 
 - Re-run after the review edit: the moved lines were fact-checked against the code (about 22 claims across the three receiving pages); the fixes were checked against the code they cite. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 664934d39ede): every line the pass added or changed was checked against packages/ by a read-only code reader, about 18 claims. 1 untrue, corrected on the page before commit: An example wrote `lock: { mode: answer }` inline; the frontmatter parser reads an inline object as a string and the file is refused at hire (packages/orchestration/src/shared/frontmatter.ts:343-346). Fixed. No untrue claim remains open.
 
 ## 6 · Depth pass
 

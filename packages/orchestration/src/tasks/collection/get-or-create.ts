@@ -1,16 +1,8 @@
 /**
- * Factory: `getOrCreateTaskCollection({ backing, ... })`.
- *
- * One-call helper that builds a `TaskCollectionRef` against one of two
- * backings — atomic state (`"state"`: a state ref you pass, or the request
- * when you pass none) or a resource collection (`"resource"`) — and adapts
- * the substrate's `onChange` callback to the framework's data-item
- * stream via `ctx.emit.data`.
- *
- * Each lifecycle transition emits a `task-change` data item keyed by
- * `${collectionId}/${taskId}`. The `key` ensures latest-wins replacement
- * per task in the client UI — `<Plan />` and the devtool subscribe to
- * these items, filter by `value.collectionId`, and render the board.
+ * `getOrCreateTaskCollection({ backing, ... })`: build a `TaskCollectionRef` over atomic state
+ * (`"state"`: a ref you pass, or the request) or a resource collection (`"resource"`), emitting
+ * each lifecycle transition as a `task-change` data item keyed `${collectionId}/${taskId}` so the
+ * client keeps the latest per task.
  */
 import type { JsonObject } from "@flow-state-dev/core";
 import { requestHostOf, publishBoardChange, publishBoardInsert, recordBoardRead, runningSessionOf } from "@flow-state-dev/core/internal";
@@ -38,49 +30,35 @@ interface CommonOptions {
   collectionId: string;
   /** Clock injection for tests. Default: `Date.now`. */
   now?: () => number;
-  // FIX-918.
   /**
-   * Visibility stamped on the `task-change` data items emitted on every
-   * lifecycle transition. Omit for the default, `{ client: true, history:
-   * false }`: the change stream drives the live `<Plan />` UI and never enters
-   * a model's history.
+   * Visibility of the emitted `task-change` items. Default `{ client: true, history: false }`: they
+   * drive the live `<Plan />` UI and never enter a model's history.
    */
   changeVisibility?: ItemVisibility;
 }
 
 /**
- * Atomic-state backing options.
+ * Atomic-state backing options: tasks live as a `Record<id, Task>` written through the state's
+ * CAS-guarded `atomicState`.
  *
- * Tasks live as a `Record<id, Task>` on one atomic state, written through its
- * CAS-guarded `atomicState`. Which state, and the default slot, follow from
- * whether you pass `state`:
+ * - **`state` passed** (e.g. `ctx.sequencer`): at `[stateKey]`, default `"tasks"`. Durability
+ *   follows the ref; only a sequencer's state is checkpointed.
+ * - **`state` omitted**: on the request, at `[stateKey]`, default the `collectionId`; ends with
+ *   the request.
  *
- * - **`state` passed** (e.g. `ctx.sequencer`, or a generator's own state via
- *   `ctx.parent`) — tasks live at `[stateKey]`, default `"tasks"`, on that ref.
- *   Durability follows the ref: a sequencer's state is checkpointed and restored
- *   on resume; a generator's own state is not.
- * - **`state` omitted** — tasks live on the request (`ctx.request`), at
- *   `[stateKey]`, default the `collectionId`, so several boards in one request
- *   stay apart. The collection survives every block boundary within the request
- *   and ends with it; for cross-request boards use `backing: "resource"`.
- *
- * The caps are accepted here and not on {@link ResourceBackingSpec}: this arm
- * builds `createStateBackedTaskCollection`, where enforcement lives, and asking
- * for a cap on a backing that enforces nothing is a type error rather than a
- * silently ignored ceiling. (That backing still *counts* retries; see
- * `task-caps.ts` on why counting and enforcing are separate there.)
+ * The caps are accepted here and not on {@link ResourceBackingSpec}, where nothing enforces them
+ * (see `task-caps.ts`).
  */
 export interface StateBackingSpec extends CommonOptions, TaskCapOptions {
   backing: "state";
   /**
-   * The atomic state that holds the tasks. Omit it to keep them on the request.
-   * A passed ref's state schema must include a record at `[stateKey]` shaped as
-   * `Record<string, Task>`.
+   * The atomic state that holds the tasks; omit to keep them on the request. Its schema must have a
+   * `Record<string, Task>` at `[stateKey]`.
    */
   state?: StateRef<Record<string, unknown>>;
   /**
-   * Top-level field holding the `Record<id, Task>`. Default: `"tasks"` on a
-   * passed `state`; the `collectionId` on the request.
+   * Field holding the `Record<id, Task>`. Default `"tasks"` on a passed `state`, else the
+   * `collectionId`.
    */
   stateKey?: string;
 }
@@ -90,26 +68,19 @@ export interface ResourceBackingSpec extends CommonOptions {
   backing: "resource";
   /** The parameterized resource collection ref. Pattern: `someTopic/{id}`. */
   collection: ResourceCollectionRef<JsonObject>;
-  // FIX-982, narrowed by FIX-1780.
   /**
-   * Refuse `setAssignee` on an `in_progress` task in this collection. Set by a task board with dispatcher assignees, whose
-   * child's routing key is derived from the assignee. Only this backing carries it — a dispatched board is refused at
-   * construction on any other.
+   * Refuse `setAssignee` on an `in_progress` task. Set by a task board with dispatcher assignees,
+   * whose child's routing key is derived from the assignee.
    */
   immutableAssignee?: boolean;
   /**
-   * The session whose board `collection` is, when the caller reached another
-   * session's (`ctx.resources.at({ session })`). Absent, a session-scoped
-   * ledger's board is the running session's. Refused on any other ledger.
+   * The session whose board `collection` is, when the caller reached another session's. Absent, a
+   * session-scoped ledger's board is the running session's.
    */
   session?: string;
-  // FIX-2725 D2.
   /**
-   * The conversation a view reads this board for, in the running session's
-   * place: a user view runs in no session, so the board's notices are heard
-   * on this one's topic (the filer of a row with none, and of a board with no
-   * rows yet). The caller passes an id its owner check admitted, never input
-   * it didn't check. Absent, the running session.
+   * The conversation a view reads this board for, in place of the running session (a user view runs
+   * in none), so notices are heard on its topic. Must be an id the owner check admitted.
    */
   readFor?: string;
 }
@@ -119,11 +90,8 @@ export type GetOrCreateTaskCollectionOptions =
   | (ResourceBackingSpec & { ctx: BlockContext });
 
 /**
- * Build a TaskCollectionRef against the chosen backing. The factory does
- * not allocate the underlying storage — the caller is expected to have
- * declared it (sequencer state schema, resource collection definition).
+ * Build a TaskCollectionRef against the chosen backing; the caller declares the storage.
  *
- * Example (on a sequencer's state):
  * ```ts
  * const tasks = await getOrCreateTaskCollection({
  *   ctx,
@@ -133,24 +101,16 @@ export type GetOrCreateTaskCollectionOptions =
  * });
  * ```
  *
- * Throws, before touching any storage, when `backing` is not `"state"` or
- * `"resource"`, or when `state` is present but empty.
- *
- * Async: the resource backing hydrates a sync read-mirror at construction
- * (see `createResourceBackedTaskCollection`). The state backing builds
- * synchronously, but the factory is uniformly `async` so
- * callers `await` it regardless of backing.
+ * Throws, before touching storage, on an unknown `backing` or an empty `state`. Always `async`;
+ * the resource backing hydrates a read-mirror at construction.
  */
 export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unknown>(
   options: GetOrCreateTaskCollectionOptions
 ): Promise<TaskCollectionRef<TInput, TOutput>> {
   assertKnownBacking(options);
 
-  // Item-log accessor for `TaskHandle.items()` (FIX-480). Duck-typed
-  // against `ctx.response` — same access pattern as
-  // `getEmitterItemCount` in `packages/core/src/blocks/generator.ts`.
-  // Optional-chains the whole expression so a missing `response` (mock
-  // contexts in tests) yields `[]` instead of throwing.
+  // Item-log accessor for `TaskHandle.items()`, duck-typed against `ctx.response`; `[]` when a mock
+  // context has none.
   const getItems = (): readonly OutputItem[] => {
     const r = options.ctx.response as
       | { getItems?: () => readonly OutputItem[] }
@@ -158,15 +118,11 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
     return r?.getItems?.() ?? [];
   };
 
-  // Where a claim on this board runs (FIX-1005). Read once at construction
-  // from the public `BlockContext` handles — a narrowed value, so the write
-  // path never holds a context. Optional-chained because mock contexts in
-  // tests wire neither handle; the field then stays absent.
+  // Read once at construction, so the write path never holds a context.
   const claimIdentity = readClaimIdentity(options.ctx);
   // Who is adding tasks through this ref: the session owner, server-set.
   const createdBy = runningSessionOf(options.ctx)?.userId;
-  // Where they file it (FIX-2133 D1), and how long a question waits when the
-  // host sets a deadline for a person (the epic's D3): server-set.
+  // Where they file it, and the host's question deadline: server-set.
   const filing = filingStampOf(options.ctx);
 
   // The engine returns the ledger declaration as the resource handle's config.
@@ -175,22 +131,21 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
   const session =
     options.backing === "resource" ? boardSessionOf(options, isDefinedTaskCollection(config) && keepsBoardPerSession(config)) : undefined;
 
-  // A board notice for every committed write of a row, lifecycle change or not,
-  // to the session that filed it (whose view shows the board); server-written
-  // (BP-031). No `Task.filer`: the board's session, else the running session.
+  // A board notice for every committed write, to the session that filed the row (else the board's
+  // session, else the running one); server-written.
 
   const runningSession = (options.backing === "resource" ? options.readFor : undefined) ?? runningSessionOf(options.ctx)?.id;
   /** The session an entry's board notices go to: the one rule for the publish and for a view's read of the board. */
   const filerOf = (task: Task): string | undefined => task.filer?.sessionId ?? session ?? runningSession;
   const onWrite = (task: Task): void => {
     const filer = filerOf(task);
-    // Names the task (FIX-2625): the board's read hides no row from any reader of the session, so its id may go out.
+    // Names the task: the board's read hides no row from any reader of the session, so its id may go out.
     if (filer !== undefined) publishBoardChange(options.ctx, { sessionId: filer, board: options.collectionId, taskId: task.id });
   };
   const onChange = (event: TaskChangeEvent): void => {
     // The notice beside the item: the item goes on the writing session's stream.
     onWrite(event.task);
-    // FIX-2625: a row added to a ledger also goes out on the ledger's own scope
+    // A row added to a ledger also goes out on the ledger's own scope
     // topic, so a view that never named its filer's session still hears it.
     if (event.kind === "added" && options.backing === "resource") {
       publishBoardInsert(options.ctx, {
@@ -205,8 +160,7 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
         collectionId: event.collectionId,
         taskId: event.taskId,
         kind: event.kind,
-        // Server-only fields are omitted here and ONLY here — this is the one
-        // boundary that spreads the whole row to a client (FIX-1005).
+        // The one boundary that spreads a whole row to a client, so server-only fields are dropped here.
         task: toEmittedTask(event.task),
         ...(event.prevStatus !== undefined ? { prevStatus: event.prevStatus } : {}),
       },
@@ -222,9 +176,7 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
     return createStateBackedTaskCollection<TInput, TOutput>({
       collectionId: options.collectionId,
       state: passed ?? requestStateRef(options.ctx.request),
-      // The two default slots are where stored tasks already live: `tasks` on
-      // a passed ref, the collectionId on the request — so multiple boards in
-      // one request each get an isolated top-level slot without namespacing.
+      // `tasks` on a passed ref, the collectionId on the request, so boards in one request stay apart.
       stateKey: options.stateKey ?? (passed ? "tasks" : options.collectionId),
       onChange,
       onWrite,
@@ -241,10 +193,10 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
 
   const { recordEnding, settings, cascadeFiled: filed, delivery: declaredDelivery } = ledger ?? {};
   const ctx = options.ctx;
-  // A ledger a board hands rows out from delivers each ending to its filer
-  // (FIX-2078), bound to this request; and stamps the filer on each row it files.
+  // A ledger a board hands rows out from delivers each ending to its filer,
+  // bound to this request; and stamps the filer on each row it files.
   const sessionId = runningSessionOf(ctx)?.id;
-  // The engine's identity of the running request (FIX-2123), never input (BP-031).
+  // The engine's identity of the running request, never input.
   const requestId = ctx.request.identity.id;
   const delivery =
     declaredDelivery !== undefined && sessionId !== undefined
@@ -274,11 +226,8 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
     ...(filed !== undefined ? { cascadeFiled: { owes: filed.owes, pay: (row: Task) => filed.pay(ctx, row) } } : {}),
     ...(delivery !== undefined ? { delivery } : {}),
   });
-  // FIX-2625: in a view, the board is heard on its own notices, as its ledger's
-  // scope allows (the engine's `ViewDependencies.board`). Here, where every
-  // write's `onWrite` publishes one naming its task, on the session `filerOf`
-  // names (each entry's, and the running one's), and every added row's goes
-  // out on the ledger's scope topic too. An org ledger's view hears no filer.
+  // In a view, the board is heard on its own notices: every write publishes on the session
+  // `filerOf` names, and added rows also on the ledger's scope topic.
   const filers = [runningSession, ...ref.list().map(filerOf)].filter((id): id is string => id !== undefined);
   recordBoardRead(ctx, {
     board: options.collectionId,
@@ -289,10 +238,8 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
 }
 
 /**
- * The session whose board a resource-backed resolution reads, on a ledger
- * kept per session: the one the caller reached, else the running session.
- * Naming a session for any other ledger is refused: it has no board per
- * session to read.
+ * The session whose board a resource-backed resolution reads on a ledger kept per session: the
+ * one reached, else the running session. Refused on any other ledger.
  */
 function boardSessionOf(options: ResourceBackingSpec & { ctx: BlockContext }, perSession: boolean): string | undefined {
   if (!perSession) {
@@ -308,10 +255,8 @@ function boardSessionOf(options: ResourceBackingSpec & { ctx: BlockContext }, pe
 }
 
 /**
- * Reject a backing this factory does not build, before any storage or context
- * handle is read. Typed callers cannot get here; an untyped caller (plain JS,
- * a cast, a config loaded at runtime) sending another spelling gets the valid
- * backings named rather than a failure one step later.
+ * Reject a backing this factory does not build, naming the valid ones, before any storage is
+ * read (for untyped callers).
  */
 function assertKnownBacking(options: GetOrCreateTaskCollectionOptions): void {
   const raw = options as { backing?: unknown; collectionId?: unknown; state?: unknown };
@@ -332,17 +277,9 @@ function assertKnownBacking(options: GetOrCreateTaskCollectionOptions): void {
   }
 }
 
-// FIX-1005.
 /**
- * Read the execution coordinate a claim on this board should record
- * — `{ sessionId, requestId, tenantId? }`.
- *
- * Sourced from `ctx.request` / `ctx.session`, which are plain public
- * `BlockContext` members carrying a `ScopeIdentity`. Nothing here reaches the
- * store registry or a request-host seam.
- *
- * Returns `undefined` where no session runs (a user view), so a partial
- * identity is never synthesized from the request alone.
+ * The execution coordinate a claim on this board records, from `ctx.request` / `ctx.session`.
+ * `undefined` where no session runs (a user view), never a partial identity.
  */
 function readClaimIdentity(ctx: BlockContext): TaskClaimIdentity | undefined {
   const requestId = ctx.request.identity.id;
@@ -356,13 +293,10 @@ function readClaimIdentity(ctx: BlockContext): TaskClaimIdentity | undefined {
   };
 }
 
-// FIX-2133.
 /**
- * What every row this ref files is stamped with beside its filer:
- * the tenant and org of the request filing it, from its verified identity
- * (D1, the caller check on answering a question), and how long a question
- * waits unanswered when the host sets a deadline for a person's stop
- * (`RequestHost.userDeadlineMs`; none by default, the epic's D3). Server-set.
+ * What every row this ref files is stamped with beside its filer: the filing request's verified
+ * tenant and org, and the host's deadline for a person's stop (`RequestHost.userDeadlineMs`).
+ * Server-set.
  */
 function filingStampOf(ctx: BlockContext): FilingStamp {
   const identity = ctx.request?.identity ?? runningSessionOf(ctx);
@@ -378,13 +312,8 @@ function filingStampOf(ctx: BlockContext): FilingStamp {
 }
 
 /**
- * Adapt `ctx.request` to the `StateRef` shape the state-backed CAS impl
- * expects — the omitted-`state` case of `backing: "state"`. Both surfaces
- * expose the same `ScopeStateOps` mutators (`atomicState`, `patchState`,
- * etc.) so the only adaptation needed is a live `state` getter and a stable
- * name/instanceId pair. Keeping this in one place lets a request board and a
- * board on a passed ref share the same mutation engine, retry semantics, and
- * `onChange` emission path.
+ * Adapt `ctx.request` to the `StateRef` the state backing expects (the omitted-`state` case), so
+ * request boards and passed-ref boards share one mutation engine.
  */
 function requestStateRef(
   request: RequestScopeHandle
@@ -392,9 +321,7 @@ function requestStateRef(
   return {
     name: "request",
     instanceId: request.identity.id,
-    // Live getter — the CAS read path inside createStateBackedTaskCollection
-    // calls `state.state` to peek at the current tasks map (e.g. inside
-    // the retry-on-fail branch). A frozen snapshot would silently desync.
+    // Live getter: the CAS path reads current state through it; a snapshot would desync.
     get state() {
       return request.state;
     },

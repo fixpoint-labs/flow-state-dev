@@ -63,7 +63,7 @@ A send that gets no answer within `sendTimeoutMs` is aborted and rejects with a 
 
 ### The fetcher
 
-- One client is one transport. Every call and every stream goes through the `fetcher`: request streams, session streams, `transcribe`, `upload`, and the request that mints the `subscribe` socket. Nothing reaches the global `fetch` once a `fetcher` is given.
+- One client is one transport. Every call and every stream goes through the `fetcher`: request streams, session reads, `transcribe`, `upload`, and the request that mints the `subscribe` socket. Nothing reaches the global `fetch` once a `fetcher` is given.
 - The default is the global `fetch`, looked up on each call, so a `fetch` installed or wrapped after the client was built is the one used. With no global `fetch` and no `fetcher`, construction throws `No fetch implementation is available. Pass a fetcher to createClient.`
 - Another user, or another server, is another client.
 - A non-2xx answer throws `ClientHttpError` with `status` (the HTTP status, or `0` when the client refused before sending) and `body` (parsed JSON, the text when it does not parse, or `{ error }` for a status-`0` refusal).
@@ -211,12 +211,14 @@ Every hook calls through one client, made as `createClient({ userId, baseUrl: ba
 | Hook and option | Default | Meaning |
 |---|---|---|
 | `useAction({ action, result })` | `result` unset or `false` | `execute(input, sessionId?)` resolves when the server accepts the send, to `ExecuteActionResponse`. With `result: true` it resolves to `request.result()` (`status`, plus `output`, `outputNotRecorded` or `error`) and `loading` stays true until the request settles. An unmount stops the wait and never the run. |
-| `useSession(sessionId, { live })` | `false` | Without it the view follows only this page's own requests. `live: true` opens one stream for the session after its first snapshot; each finished item that any request in the session stores is added to `items` about a second later, in the order a fresh load of the session would show them. If the server has no session stream, or refuses it, the item list behaves as if `live` were off, and no error is raised. The stream holds a connection open while mounted. |
-| `useSession` with `live: true` | | Also subscribes the session, user and org topics. On a `state` notice, or a `resource` notice for a resource the view's state snapshot holds, the view reads its state again. Its item history is not re-read. A connect, a tick and a `resync` read too. A change this view's own request made is skipped while that request is in flight or its stream is open; the skip applies to `state` and `resource` notices only. A host with push ([Subscribing](#subscribing)) shows the change within about a second; a host without push reads every 3 seconds, the `client.live` default for `pollIntervalMs`. |
+| `useSession(sessionId, { live })` | `false` | Without it the hook follows only this page's own requests. `live: true` follows the whole session after its first snapshot, as [a session feed does](#following-a-session): each finished item that any request in the session stores is added to `items` about a second later, a few seconds on a host without push, in the order a fresh load of the session would show them. It holds no connection of its own. If the server refuses the read, the item list behaves as if `live` were off, and no error is raised. |
+| `useSession` with `live: true` | | Also subscribes the session, user and org topics. On a `state` notice, or a `resource` notice for a resource the hook's state snapshot holds, the hook reads its state again. Its item history is not re-read. A connect, a tick and a `resync` read too. A change this hook's own request made is skipped while that request is in flight or its stream is open; the skip applies to `state` and `resource` notices only. A host with push ([Subscribing](#subscribing)) shows the change within about a second; a host without push reads every 3 seconds, the `client.live` default for `pollIntervalMs`. |
 | `Roster`, `BoardColumns`, `BoardList` `live` | `false` | Components of the workforce package, from `@flow-state-dev/workforce/react` ([Workforce](./workforce.md)). Read the roster or board again whenever another session hires, changes a worker, or changes a task. They take `client?`. A `client` that has no `subscribe` is typed to take `live: false` or no `live`; `live: true` with it does not compile. |
 | `useClientData(session, { session?, user?, org? })` | | Each scope takes `string[]` or `Record<name, ZodSchemaLike \| true>`. With a Zod schema the value is typed as the schema's output; with `true` or an array it is `unknown`. The schema only types the value: nothing is parsed at run time. The server decides what is in the snapshot. |
 | `useSubscription(topics, read, { pollIntervalMs?, enabled?, client? })` | `enabled: true`, no timer | See [Timing](#timing). `enabled: false`, or an empty topic list, subscribes nothing. |
-| `useResource(def, { pollIntervalMs?, all?, topicPrefix?, client? })` | | `pollIntervalMs` is the timer pace where push can miss a change. At user or org scope `all` reads every entry of a collection, page after page; `topicPrefix` narrows it to keys starting with it. Both are ignored for a single resource, and `all` at session scope. |
+| `useResource(def, { pollIntervalMs?, all?, newest?, topicPrefix?, client? })` | first page | `pollIntervalMs` is the timer pace where push can miss a change. The rest choose how a user or org collection is read; see [Reading a collection with `useResource`](#reading-a-collection-with-useresource). |
+| `useSessionFeed(sessionId, { itemTypes?, includeTransient?, client? })` | every type, no transient items | One session followed live, for a screen that is not a `useSession` chat view. See [Following a session](#following-a-session). |
+| `useJumpToLatest({ startAtEnd?, resetKey?, gapAboveLine? })` | `startAtEnd: true`, `gapAboveLine: 16` | Scrolls a feed of items the way a chat does. Returns `{ ref, atEnd, jump, sent, mine }`. Put `ref` on the scrolling element, spread `mine()` on each line the user sent, and call `sent()` when they send: that line rises to near the top and the reply fills in below it. Nothing else moves the view. `atEnd` is `false` when there is more below, and `jump()` scrolls to the end. `gapAboveLine` is how far below the feed's top edge, in pixels, a line the user sent comes to rest; raise it when a header floats over the feed. |
 | `useView(ref, input, { enabled?, pollIntervalMs?, client?, sessionId? })` | `pollIntervalMs: 3000` | `null` for no timer. |
 | `useRequestStream({ source, reconnect, includeTrace, ... })` | `reconnect: false` | Options are in [Items and the stream](./items.md#what-the-js-client-does). |
 
@@ -235,12 +237,19 @@ No `createClient` option or `FlowProvider` prop changes any of this. A draft key
 
 ## Subscribing
 
-`fsd.subscribe(topics, { onChange, pollIntervalMs? })` returns `{ close() }`. A notice says that something under a topic changed, never what. It carries no rows. The caller reads again through the route it already reads with, and that read is checked on the server like any other.
+`fsd.subscribe(topics, { onChange, pollIntervalMs?, onCoverage? })` returns `{ close() }`. A notice says that something under a topic changed, never what. It carries no rows. The caller reads again through the route it already reads with, and that read is checked on the server like any other.
 
 - **One connection.** All subscriptions on one client share one WebSocket. Each topic is counted; the last `close()` on a topic unsubscribes it, and the last handle's `close()` closes the socket.
 - **Push or timer.** A host with push is one whose `GET /api/flows/capabilities` answers `push: { transport: "websocket" }`. `serve()` from `@flow-state-dev/node` serves the socket unless given `push: false`. A host that answers `push: null`, or no `push` field, is a host without push. On a host with push, the client makes one request through its `fetcher` to open the socket, so the credentials the fetcher adds are what sign the socket in. On a host without push, `onChange(null)` runs only on the `pollIntervalMs` timer and no socket opens. The code is the same both ways.
 - **`onChange(notice | null)`.** `null` means a connect, a reconnect, a timer tick, or a change in whether the server's stores carry notices between processes (see [`pollIntervalMs`](#pollintervalms)). On `null`, read everything. It is called once on connect, after the server accepts the socket, and a throwing `onChange` does not stop the others.
 - **A topic the caller may not read** is left out of the subscription, as a nonexistent session is. `onChange` never hears it. With `pollIntervalMs`, the client asks again at each tick.
+- **`onCoverage(coverage)`** says whether push covers the subscription's topics, on each change. Nothing is said until the first answer is in. `client.live` takes the same option.
+
+| `PushCoverage` | Meaning |
+|---|---|
+| `"covered"` | The socket hears every topic, and the server's stores carry notices between its processes. A change arrives as a notice. |
+| `"unavailable"` | Push cannot cover the topics on this host: it has no push, as on Next.js and Vercel, or its stores do not carry notices between processes. The timer reads instead. |
+| `"lost"` | Push covered the topics, or was connecting, and has stopped: the socket is down or reconnecting, a topic was refused, or the stores stopped carrying notices. The timer reads meanwhile. |
 
 ```ts title="src/lib/watch-ticket.ts"
 import { createClient, topic } from "@flow-state-dev/client";
@@ -309,14 +318,126 @@ A session state delta and streamed items send no `run` to the user topic, though
 | `pollIntervalMs` | `3000` | The timer wherever push can miss a change. `null` for no timer; any other number sets the pace. |
 | `readNow` | `true` | `false` leaves the first read to the subscription's connect. |
 | `topicsFromResult` | `false` | `true` means each read returns a result that also names the topics to hear next. |
+| `onCoverage` | | Whether push covers the topics, as on [`subscribe`](#subscribing). |
+| `pace` | none | `{ quietMs, minIntervalMs }`. Each read waits `quietMs` after the notice that starts it, and starts no sooner than `minIntervalMs` after the read before it. Unset, a read starts as soon as the one before it settles. |
 
-One read is in flight and at most one waits. A burst runs the read once more after the one in flight, not once per change. The waiting read gets the one notice that waited, or `null` when several different ones did. A failed read tries again on its own, after 1 s doubling to 30 s, and `onStale(true)` says the screen is stale until one lands. `close()` stops it.
+It returns `{ refresh(), close() }`. `refresh()` asks for another read, under the rule below, and `close()` stops it.
+
+One read is in flight and at most one waits. A burst runs the read once more after the one in flight, not once per change. The waiting read gets the one notice that waited, or `null` when several different ones did.
+
+| A read fails with | What happens |
+|---|---|
+| Anything but a `404` | `onError` gets the error and `onStale(true)` is called. The read tries again on its own, after 1 s doubling to 30 s, and `onStale(false)` follows the read that lands. |
+| A `404` | `onError` gets the error and `onStale(true)` is called. No retry is scheduled. The next notice, timer tick or `refresh()` reads again. |
+
+Every hook built on a live read follows the same two rows, `useSubscription`, `useView` and `useResource` among them.
 
 ### Timing
 
-`useSubscription(topics, read, options)` follows the same rules over the provider's client, so the provider's `fetcher` signs the socket in. On a host with push, the read runs on each notice; on a host without push it runs every `pollIntervalMs`, and omitted means no timer. There is no read on mount: the subscription's connect is the first read. A `read` that throws tries again after 1 s doubling to 30 s. A subscription is kept across renders with an equal topic list, and the latest `read` is the one called; a changed topic list closes the old subscription and opens a new one.
+`useSubscription(topics, read, options)` follows the same rules over the provider's client, so the provider's `fetcher` signs the socket in. On a host with push, the read runs on each notice; on a host without push it runs every `pollIntervalMs`, and omitted means no timer. There is no read on mount: the subscription's connect is the first read. A `read` that throws tries again after 1 s doubling to 30 s, except after a `404`. A subscription is kept across renders with an equal topic list, and the latest `read` is the one called; a changed topic list closes the old subscription and opens a new one.
+
+### Reading a collection with `useResource`
+
+At user or org scope, `useResource(def)` on a collection returns `{ value, stale, failure?, refresh, set, update, delete, hasOlder, loadOlder }`. `value` is an array of entries, `null` until the first read.
+
+| Options | `value` holds | On a notice |
+|---|---|---|
+| none | The collection's first page, up to 200 entries. | A notice naming entries the page holds reads those entries again. |
+| `all: true` | Every entry, read page after page, in storage-key order. | The entries the notice names are read and merged in, new ones included. A notice that names none, or an entry read that fails, checks the whole collection and reads only the entries that are new or changed. |
+| `newest: true` | The newest page, newest first. `loadOlder()` adds the next older page while `hasOlder` is true. | The entries the notice names are read and merged in at their place. A notice that names none reads again the pages already loaded. |
+| `topicPrefix` with `all` or `newest` | Only entries whose storage key starts with the prefix. | Only notices that may touch those entries are heard. |
+
+`all` wins when both `all` and `newest` are set. All three options are ignored for a single resource and at session scope. `hasOlder` is `false` and `loadOlder()` does nothing unless the read asked for `newest`.
 
 `useSessionList` and `FlowNavigator` read through the user topic and list again on a `run` notice and when the page becomes visible. A disabled list subscribes to nothing.
+
+## Following a session
+
+A screen follows a session over the client's one socket. A notice on the session's topic wakes a short read of what changed, so a page that follows any number of sessions holds one connection. On a host without push the same read runs on a timer.
+
+`sessionFeed`, `useSessionFeed` and `useSession(id, { live: true })` make these reads for you.
+
+```ts title="src/lib/ticket-feed.ts"
+import { createClient, sessionFeed } from "@flow-state-dev/client";
+
+export function followTicket(userId: string, sessionId: string, show: (count: number) => void) {
+  const fsd = createClient({ userId, baseUrl: "" });
+  const feed = sessionFeed(fsd, sessionId, { itemTypes: ["message"] });
+  const stop = feed.subscribe((snapshot) => show(snapshot.items.length));
+  return () => {
+    stop();
+    feed.close();
+  };
+}
+```
+
+### `sessionFeed`
+
+`sessionFeed(client, sessionId, { itemTypes?, includeTransient?, retryMs? })` reads the session's newest 200 items, then follows it. `useSessionFeed(sessionId, options)` holds one for a component and returns `undefined` until it is open.
+
+| Member | Meaning |
+|---|---|
+| `getSnapshot()`, `subscribe(listener)` | The current snapshot, a new frozen object on each change, and a listener for changes. |
+| `snapshot.items` | The history read, the earlier pages loaded, and every item kept since, in display order. The hook's `items` is `undefined` until the history read lands. |
+| `snapshot.historyLoaded`, `hasEarlier` | Whether the history read has landed, and whether the session holds items before `items[0]`. |
+| `snapshot.runs` | The session's unfinished runs, always a whole set. `null` until the first one is read. |
+| `snapshot.state`, `error` | The status below, and the last history read's failure. |
+| `loadEarlier()` | Adds the page of up to 200 items before `items[0]`. Rejects when the read fails, and leaves the feed as it was. |
+| `followResponse(response)` | Takes the `Response` of `send(..., { stream: true })`, so a reply shows while it is written. Live reads deliver only finished items. |
+| `retry()` | Starts the live reads over, and the history of every feed that shares them. For a feed that is `stopped`, or has been `lapsed` for long. |
+| `close()` | Stops this feed. |
+
+Every feed of one session on one client object shares its live reads, whatever its `itemTypes`. Each feed reads its own history with its own filter. The live reads end when the last feed closes. Hooks share only when they are given the same client object.
+
+| `state` | Meaning |
+|---|---|
+| `connecting` | No read has landed yet. |
+| `live` | Reads land and push covers the session. On a host without push, a feed is `live` once its first read lands, and reads on its timer. |
+| `reconnecting` | Push covered the session and has stopped. Timer reads land, so the feed is at most a few seconds behind. |
+| `lapsed` | A read failed, and what is shown may be out of date. It becomes `live` again when a read lands. |
+| `stopped` | It will not come back by itself: the read answered `401`, `403`, `404` or `409`, the history read failed five times in a row, or the feed was closed. |
+
+A failed history read is tried again after `retryMs` (default 2000), doubling each time, four times.
+
+### `sessions.changes`
+
+`fsd.sessions.changes(sessionId, options?)` is the read itself, `GET /api/flows/sessions/:sessionId/changes`. It resolves to a `SessionChanges`.
+
+| Option | Meaning |
+|---|---|
+| `since` | The `at` of the last answer, or of the snapshot the reads follow on from. The read reaches 5 seconds before it. Omitted, it reaches back about a minute. |
+| `sessionCreatedAt` | The `sessionCreatedAt` of the last answer. If the id has since been reused for a new session, the read answers `404`. |
+| `itemTypes` | Answer only these item types. |
+| `openRuns` | The ids of the runs the last whole answer named as unfinished. The server checks each again, so a run that ended leaves `runs`. |
+| `cursor` | The `cursor` of the answer before, for the next page of runs. |
+| `signal` | Aborts the read. |
+
+| `SessionChanges` field | Meaning |
+|---|---|
+| `at` | Server time when the read began. Hand it back as `since`. |
+| `sessionCreatedAt` | The creation time of the session that was read. Hand it back as `sessionCreatedAt`. |
+| `items` | The finished items the session kept since `since`, from any request. Empty on a read that follows a cursor. |
+| `runs` | The session's unfinished runs. With no `cursor`, the whole set. |
+| `cursor?` | The session has more unfinished runs than one page holds (`SESSION_RUNS_PAGE`, 50). Read again with it at once, and keep each page's `runs`, until an answer comes without one. |
+| `restarted?` | The cursor handed in could not be used, and this answer is the first page again. Drop the pages read so far. |
+
+Reads overlap, so an item can come twice. Tell copies apart by `requestId` and `id`, and keep the one that sorts later by `compareItemOrder`.
+
+### Reading a session's history
+
+`readSessionTail(fsd.sessions, sessionId, { limit?, itemTypes? })` resolves to a `SessionItemsWindow` holding the session's newest `limit` items (default `SESSION_WINDOW_PAGE`, 200), oldest first. `readSessionEarlier(fsd.sessions, window, { limit? })` resolves to the window grown backward by up to `limit` items, or the same window when it already starts at the session's beginning.
+
+| `SessionItemsWindow` field | Meaning |
+|---|---|
+| `items`, `start`, `total` | The items, where `items[0]` sat in the session's list, and how many items the session held. Positions count only the window's `itemTypes`. |
+| `hasEarlier` | The session holds items before the window. |
+| `at?`, `sessionCreatedAt?` | The `since` and `sessionCreatedAt` to start `sessions.changes` from. |
+
+`readSessionEarlier` starts the window over at the session's end when the session was created again under its id, or its older items were dropped by retention.
+
+## Debug reads
+
+`fsd.debug.storage()` resolves to a `DebugStorageResponse`, `{ storage: { kind, bytes, location? } | null }`: how much space the server's store takes. `storage` is `null` when the store cannot measure itself. `fsd.sessions.debug` holds the reads of one session's resources and suspensions. Both answer `403` unless the server has its debug endpoints on; see the [HTTP API](./http-api.md#debug-routes).
 
 ## Limits
 

@@ -1,6 +1,6 @@
 {
   "filer": "teammates.chief-of-staff",
-  "coder": "teammates.cursor",
+  "coder": "teammates.coder",
   "task": {
     "title": "Add a welcome line to the README",
     "goal": "Create README.md if it is missing, add the line \"Welcome to the team.\" to it, and commit the change with git."

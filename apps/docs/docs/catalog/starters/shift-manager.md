@@ -34,11 +34,13 @@ Shift Manager is research software. Several screens are placeholders that say wh
 
 **Inbox** lists every approval and question a worker is waiting on you for, oldest first. Answer on the card, or reply to the worker beneath it. It lists asks in sessions you started and the runs those started, never another user's. It also lists asks from your workers' runs with no conversation; those you answer on the card alone, with the reply box disabled.
 
+A coding run's review is a card too. It shows what the run committed and the ways to land it, and each file in its list opens to that file's diff. What a review offers is in [Harness runs](../../reference/harness-runs.md#review).
+
 **Tasks** lists every row on every board that isn't done, grouped by state, worker or workstream. Queued rows sit behind a toggle. Open one to see that worker's run as it happens, stop it with Interrupt, or follow it into the DevTool with *Open trace*.
 
 **Projects** are shared with your organization or private to you. Each has a Stream tab for talking to its coordinator, a Workstreams tab, a Board of your own workstreams' tasks, and a Brief. [Projects](../workforce/projects.md) covers what a project is.
 
-Roster, Messages, Routines, Usage and Settings sit beside these in the sidebar. A summary reading *as of 14:02* is not live; how and when the screens refresh is in the [Workforce reference](../../reference/workforce.md).
+Roster, Messages, Routines, Usage and Settings sit beside these in the sidebar. Messages lists what your workers sent each other, newest first. A summary reading *as of 14:02* is not live; how and when the screens refresh is in the [Workforce reference](../../reference/workforce.md).
 
 ## The Shift Coordinator
 

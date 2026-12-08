@@ -20,7 +20,7 @@ import { isCopyOf, withFileLocked } from "./copy-settings";
 import { STANDARD_WORKERS_RESOURCE, WORKERS_RESOURCE } from "./keys";
 
 /** One worker on a user's roster, as the roster view answers it. */
-export const rosterEntrySchema = z.object({
+const rosterEntrySchema = z.object({
   /** The worker's id: what `ensureWorkerSession({ worker })` takes. */
   id: z.string(),
   /** The flow it runs on, and the flow its sessions are created on. */
@@ -51,6 +51,9 @@ export const rosterEntrySchema = z.object({
    */
   settings: z.record(z.unknown())
 });
+
+/** One worker on a user's roster. */
+export type RosterEntry = z.infer<typeof rosterEntrySchema>;
 
 const rosterSchema = z.array(rosterEntrySchema);
 
@@ -115,7 +118,7 @@ export async function readRosterEntries(
   };
   const byPath = (a: StoredEntry, b: StoredEntry) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const [ownEntriesStored, standardStored] = (await Promise.all([resources[WORKERS_RESOURCE].list(), everyStandard()])).map((entries) => [...entries].sort(byPath));
-  const entryOf = (stored: StoredEntry, data: Record<string, unknown>, isStandard: boolean): z.infer<typeof rosterEntrySchema> => ({
+  const entryOf = (stored: StoredEntry, data: Record<string, unknown>, isStandard: boolean): RosterEntry => ({
     id: stored.path.slice(stored.path.lastIndexOf("/") + 1),
     flow: String(data.flow),
     standard: isStandard,

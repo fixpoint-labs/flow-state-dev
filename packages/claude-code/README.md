@@ -13,6 +13,7 @@ import { createClaudeCodeAgentCapability } from "@flow-state-dev/claude-code";
 const orchestrator = generator({
   name: "orchestrator",
   model: "openai/gpt-6-luna",
+  prompt: "Hand coding work in the repository to the Claude Code agent tool.",
   uses: [createClaudeCodeAgentCapability()],
 });
 ```

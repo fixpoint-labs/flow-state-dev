@@ -1,45 +1,16 @@
-// FIX-963; FIX-989.
 /**
- * What a board says when it saved a task's result and then could not announce
- * it.
+ * What a board says when it saved a task's result and then could not announce it. Both backings
+ * announce a change after the durable write resolves, so an announcement that throws rejects a
+ * call whose write already committed. That is the board's bookkeeping failing, not a task going
+ * wrong, so `onError` is not consulted: the run fails.
  *
- * ## The event this names
+ * `didWriteLand` answers `true`, `false` or *cannot tell* (permanent for a caller-supplied store
+ * and for rows that predate write provenance). Only `false` is routine; the other two are
+ * reported, under the verdicts below.
  *
- * Both backings announce a task change as a tail call, strictly after the
- * durable write resolves and outside its `try`. So an announcement that throws
- * rejects a call whose write already committed. The write is fine; the board's
- * own bookkeeping is not.
- *
- * That is a different event from a task going wrong, and it is reported
- * differently. `onError` is a policy about a worker's outcome and is not
- * consulted here — a substrate that cannot say what it recorded has nothing
- * left to be honest with, so the run fails whatever `onError` says.
- *
- * ## Three values, not two
- *
- * `didWriteLand` answers `true`, `false`, or *cannot tell*, and the
- * third is a first-class answer rather than a shrug. It is the permanent answer
- * for any caller-supplied task store — nothing there keeps the receipt the
- * question is answered from, and `stampWrite` stays package-internal by
- * design — and it is also the answer for a row that was already in a
- * persistent store before write provenance shipped, since nothing backfills the
- * identity nonce those rows lack. Only `false` (the write committed nothing) is
- * routine and keeps its existing behaviour; `true` and *cannot tell* are both
- * reported, under the two verdicts below.
- *
- * ## Why the report is a persisted item, and an awaited one
- *
- * The bug this closes hid on transient block traces that nothing saved. So the
- * report is an ordinary persisted data item — something a caller still has
- * after the run — and it is emitted through `ctx._emitDataAwaited`, which
- * rejects rather than discarding its promise. `ctx.emit.data` returns `void`
- * and voids both emitter calls, so a report emitted that way could fail in
- * silently.
- *
- * It is stamped with the task it was recording, which would otherwise make it
- * read as that worker's output; `task-attribution.ts` excludes this type for
- * that reason. That exclusion is about *attribution* — whose output this is —
- * and is a separate axis from whether a client sees it: the report is stamped
+ * The report is a persisted data item, emitted through `ctx._emitDataAwaited`, which rejects
+ * rather than dropping its promise (`ctx.emit.data` would let it fail silently). It is stamped
+ * with its task, so `task-attribution.ts` excludes this type from that worker's output, and
  * `{ client: false, history: false }`, so it reaches no client and no model.
  */
 import { TASK_BOARD_RECORDER_FAILURE_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
@@ -47,17 +18,9 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
- * What the board could establish about the write it could not announce.
- *
- * - `committed` — the write landed. The work is saved; only the announcement
- *   failed.
- * - `undetermined` — the board cannot tell whether it landed. Never collapsed
- *   into either neighbour: collapsing restores the confident wrong answer the
- *   write record exists to remove, and it is the *permanent* answer for every
- *   custom store, so the collapse would be silent and total.
- *
- * A write that demonstrably committed nothing produces no verdict and no
- * report — it is routine, and takes the path it always took.
+ * What the board could establish about the write it could not announce: `committed` (only the
+ * announcement failed) or `undetermined`. Never collapsed: `undetermined` is the permanent answer
+ * for every custom store. A write that committed nothing produces no report.
  */
 export type RecorderWriteVerdict = "committed" | "undetermined";
 
@@ -76,12 +39,9 @@ export interface RecorderFailureReport {
   /** The announcement failure's message, verbatim. */
   error: string;
   /**
-   * The drain run this belongs to, when there is one. Entries accumulate on
-   * the per-REQUEST item buffer and a request can drain a board more than
-   * once, so the tail filters on this rather than on collection id — a second
-   * batch must not inherit the first one's failure. Absent for a settlement
-   * with no batch around it (the dispatch gate), which raises immediately and
-   * never filters.
+   * The drain run this belongs to. Reports accumulate per request and a request can drain a board
+   * more than once, so the tail filters on this. Absent where there is no batch (the dispatch gate
+   * raises at once).
    */
   runId?: string;
 }
@@ -89,13 +49,9 @@ export interface RecorderFailureReport {
 /**
  * Emit one recorder-failure report and wait for it to land.
  *
- * @throws {TaskBoardReportFailureError} when the emission rejects, or when the
- *   awaited seam is absent (a hand-built context). Deliberately, and
- *   deliberately as its own class: this is the one failure that is fatal
- *   *immediately* rather than at the drain's tail, so every recorder recognises
- *   it and refuses to let `onError` or a rescue swallow it. Falling back to
- *   `ctx.emit.data` when the seam is missing would give up the one
- *   property this call exists for, without saying so.
+ * @throws {TaskBoardReportFailureError} when the emission rejects or the awaited seam is absent (a
+ *   hand-built context): fatal at once, never swallowed by `onError` or a rescue, and never
+ *   silently downgraded to `ctx.emit.data`.
  */
 export async function reportRecorderFailure(
   ctx: BlockContext,
@@ -117,9 +73,7 @@ export async function reportRecorderFailure(
       TASK_BOARD_RECORDER_FAILURE_DATA_TYPE,
       { ...report },
       {
-        // Persisted: the entry has to survive the run. The original defect hid
-        // on items that did not. The report is for the drain's tail and for
-        // tooling, never a client's thread or a model.
+        // Persisted: the entry must survive the run. For the drain's tail and tooling only.
         transient: false,
         itemVisibility: { client: false, history: false },
       }
@@ -130,23 +84,10 @@ export async function reportRecorderFailure(
 }
 
 /**
- * Read one drain's recorder-failure reports off a request's item buffer.
- *
- * Package-internal: the only thing that can supply a usable `runId` is the
- * board's own run state, which is not exported. Anything else silently reads
- * nothing, so exporting this would offer a caller a function that can only be
- * wrong. Consumers get the data type, the payload shape and the two error
- * classes instead, which are enough to read the stream themselves.
- *
- * Scoped by `runId` alone, deliberately. The stamp is minted per drain and read
- * from a slot keyed by board name, so it already identifies both which board
- * and which of its runs — including a board nested inside another board's
- * worker, whose reports carry the inner stamp and are none of the outer tail's
- * business. Collection id would be the intuitive second filter and is the wrong
- * one: a board given a collection FACTORY reports under the ref's own id while
- * the drain knows it only as `factory-supplied`, so adding it would silently
- * drop every report on exactly the boards a custom store is reached through —
- * the population `undetermined` is permanent for.
+ * Read one drain's recorder-failure reports off a request's item buffer. Package-internal: only
+ * the board's own run state can supply a usable `runId`. Filtered by `runId` alone, which already
+ * identifies the board and the run (a nested board's reports carry its own stamp); collection id
+ * would drop every report on a factory board, which reports under the ref's own id.
  */
 export function recorderFailuresForRun(
   items: readonly unknown[],
@@ -169,15 +110,9 @@ export function recorderFailuresForRun(
 }
 
 /**
- * The board could not even report that it had failed to record something.
- *
- * Its own class because its containment rule is the opposite of every other
- * failure here: a recorder failure waits for the drain's tail so the siblings
- * finish first, but a **report** that could not be delivered is fatal where it
- * happens. There is nothing left to defer to — the deferral works by leaving
- * the report on the stream for the tail to find, and that is exactly what just
- * did not happen. Every recorder rethrows this on sight, whatever `onError`
- * says and whatever site it is composed at.
+ * The board could not even report that it had failed to record something. Fatal where it happens:
+ * the deferral works by leaving a report for the tail, and that is what failed. Every recorder
+ * rethrows it, whatever `onError` says.
  */
 export class TaskBoardReportFailureError extends Error {
   readonly code = "task-board-report-failure";
@@ -196,11 +131,8 @@ export class TaskBoardReportFailureError extends Error {
 }
 
 /**
- * The error a run fails with once its reports are in.
- *
- * Its own class so the error recorder can recognise it when it arrives as a
- * rescued error and refuse to let `onError` swallow it — the dispatch gate's
- * whole raise travels that path.
+ * The error a run fails with once its reports are in; its own class so the error recorder never
+ * lets `onError` swallow it when it arrives rescued (the dispatch gate's raise).
  */
 export class TaskBoardRecorderFailureError extends Error {
   readonly code = "task-board-recorder-failure";
@@ -213,10 +145,7 @@ export class TaskBoardRecorderFailureError extends Error {
   }
 }
 
-/**
- * Name every task whose bookkeeping failed, not just the first — a run with two
- * of them should not read as a run with one.
- */
+/** Name every task whose bookkeeping failed, not just the first. */
 function describeReports(reports: readonly RecorderFailureReport[]): string {
   const each = reports
     .map(

@@ -78,9 +78,24 @@ export function rowResultsFlow(answers: RowAnswers) {
   return defineFlow({
     kind: ROW_RESULTS_KIND,
     request: {
-      onStarted: hookBlock("row-results-on-started"),
-      onCompleted: hookBlock("row-results-on-completed"),
-      onFinished: hookBlock("row-results-on-finished"),
+      hooks: {
+        requestStarted: [hookBlock("row-results-on-started")],
+        requestFinished: [
+          hookBlock("row-results-on-completed"),
+          hookBlock("row-results-on-finished"),
+          // Throws for the hookFails action only. Once the action's block has
+          // returned no fill fails the request: it is reported, and the request
+          // keeps the action's answer.
+          handler({
+            name: "row-results-failing-hook",
+            inputSchema: z.object({ actionName: z.string() }).passthrough(),
+            execute: (input) => {
+              if (input.actionName === "hookFails") throw new Error(answers.hookFails.error);
+              return null;
+            },
+          }),
+        ],
+      },
     },
     actions: {
       ...taskToolActions(board),
@@ -116,13 +131,6 @@ export function rowResultsFlow(answers: RowAnswers) {
           name: "row-results-hook-fails",
           inputSchema: taskInput,
           execute: () => ({ ok: false, error: answers.hookFails.refusal }),
-        }),
-        onCompleted: handler({
-          name: "row-results-failing-hook",
-          inputSchema: z.unknown(),
-          execute: () => {
-            throw new Error(answers.hookFails.error);
-          },
         }),
       },
     },

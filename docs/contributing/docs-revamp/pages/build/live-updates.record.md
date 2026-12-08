@@ -45,6 +45,8 @@ Skipped: B-24 is kept in the sitemap, and the page was already at `live-updates.
 - After the loop (review): Greptile review on the PR. the hook-based `src/app/RequestList.tsx` example now opens with `"use client";`, so a Next.js App Router page can import it as shown (hooks run only in a client component). This matches the other revamp pages' client examples (catalog/ui/index.md, catalog/workforce/screens.md). No other line changed. Page sha256 410ef5e678fa.
 - After the loop (review): Codex P2: the effect's first read and the subscription's reads are unordered, so a slow first read could overwrite a newer one (`useSubscription` serializes only its own reads). `load` now takes a ticket from a `latest` ref and sets the list only when it is still the newest read; a paragraph says why. Type-check in apps/kitchen-sink/zz-p2, deleted afterwards: only the planted error. 1015 words. Page sha256 425647c75bbc.
 
+- After the release docs pass for 2026-12-07, page sha256 97f801a85c78: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 e1ada264ea63, and the 15 Reference row(s) pass 6 moved.
@@ -55,6 +57,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Re-run after the review edit: the edit changed link targets only, so no claim changed. Each new target is a sitemap entry (specs/epics/FIX-2696/SITEMAP/*.md) that covers what the link text names.
 - Re-run after the review edit: no claim changed; the directive adds no behaviour beyond marking the file a client component.
 - Re-run after the review edit: `useSubscription` serializes its own reads only (packages/react/src/hooks/useSubscription.ts:10, through `client.live`); polling is off while push covers the topic (packages/client/src/subscribe/push-hub.ts:181-186).
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 97f801a85c78): every line the pass added or changed was checked against packages/ by a read-only code reader, about 1 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

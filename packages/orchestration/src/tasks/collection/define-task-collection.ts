@@ -1,18 +1,9 @@
 /**
- * `defineTaskCollection` — declare a durable, resource-backed task collection
- * in one line, symmetric with `defineSkillsCollection` /
- * `defineScheduleCollection`.
- *
- * A durable board's tasks survive across turns because they live as instances
- * of a parameterized resource collection (`<id>/**`) at `session` / `user` /
- * `org` scope, rather than on request or sequencer state. Pass the result to
- * `taskBoard({ collection })` and the board registers + resolves it for you —
- * consumers never touch the resource wiring.
- *
- * The returned value is a real `defineResourceCollection` (it keeps the
- * `__brand: "ResourceCollection"`) plus an additive `__taskCollection` marker
- * carrying the id, so `taskBoard()` can tell a durable collection apart from a
- * request/sequencer spec.
+ * `defineTaskCollection`: declare a durable, resource-backed task collection in one line, like
+ * `defineSkillsCollection` / `defineScheduleCollection`. Tasks live as instances of a
+ * parameterized resource collection (`<id>/**`) at `session` / `user` / `org` scope, so they
+ * survive across turns; pass the result to `taskBoard({ collection })` and the board registers
+ * and resolves it. The value is a real resource collection plus a `__taskCollection` marker.
  *
  * @example
  *   const todos = defineTaskCollection({
@@ -37,19 +28,16 @@ import { assertSafeCollectionId } from "./safe-key";
 import type { DeclaredDelivery } from "../notice/delivery";
 
 /**
- * Build the resource-instance schema for a durable task: the whole `Task`
- * validated permissively, with `Task.input` narrowed to the caller's payload
- * schema. `input` stays `.optional()` (not `.nullable().default(null)`) so an
- * omitted payload round-trips as omitted rather than a synthesized `null`.
+ * The resource-instance schema for a durable task: the whole `Task`, with `input` narrowed to the
+ * caller's schema. `input` stays `.optional()` so an omitted payload round-trips as omitted.
  */
 export function taskEnvelopeSchema(inputSchema: ZodTypeAny): ZodTypeAny {
   return taskSchema.extend({ input: inputSchema.optional() });
 }
 
 /**
- * A durable task collection: a `DefinedResourceCollection` (brand preserved)
- * plus an additive marker identifying it as a task collection and carrying its
- * literal id.
+ * A durable task collection: a `DefinedResourceCollection` (brand preserved) plus a marker
+ * carrying its literal id.
  */
 export type DefinedTaskCollection<
   TScope extends ResourceScope = ResourceScope,
@@ -67,7 +55,6 @@ export type DefinedTaskCollection<
     readonly settings?: TaskSettingsSupport;
     /** Present when the ledger's tasks file work elsewhere that a cascade cancels. */
     readonly cascadeFiled?: DeclaredFiledCascade;
-    // FIX-2078.
     /**
      * Present when a board hands the ledger's rows out: each ending
      * owes its filer a notice. Declared, or set by a board with a task
@@ -77,7 +64,6 @@ export type DefinedTaskCollection<
   };
 };
 
-// FIX-2080 D2.
 /**
  * A ledger's payer for the tasks its tasks filed, as declared:
  * `pay` takes the running context, bound when the ledger is resolved.
@@ -102,68 +88,40 @@ export interface DefineTaskCollectionOptions<
   TShared extends boolean = boolean,
 > {
   /**
-   * Literal collection id. Forms the resource pattern (`<id>/**`), the
-   * `ctx.resources` lookup key, and the board's `collectionId`. Must be a
-   * single plain segment — no `*`/`[param]` pattern tokens, no `/`, no
-   * prototype-poisoning names.
+   * Literal collection id: the resource pattern (`<id>/**`), the `ctx.resources` key and the
+   * board's `collectionId`. A single plain segment (no pattern tokens, `/` or prototype names).
    */
   id: string;
   /** Intrinsic scope the collection lives in — `"session"`, `"user"`, or `"org"`. */
   scope: TScope;
-  // FIX-1068.
   /**
-   * Give a `session`-scoped board ONE ledger across the session lineage,
-   * so the child session a dispatched row runs in settles against the
-   * same rows the dispatching session holds. Without it a session-scoped board
-   * hydrates empty inside a child session and the task cannot be settled.
-   *
-   * Session-scope only — `defineResourceCollection` rejects it at user/org
-   * scope, where the ledger already spans every session the principal touches.
+   * Give a `session`-scoped board one ledger across the session lineage, so a dispatched row's child
+   * session settles against the dispatching session's rows. Session scope only.
    */
   sharedToLineage?: TShared;
   /**
-   * Hand every write that records how a task ended to this function, inside
-   * that same atomic write, and keep the `metadata` it returns on the row: a
-   * completion, a failure (for good, or with attempts left), a park, a cancel,
-   * and the claim path settling a row whose worker died too often. Whatever it
-   * adds lands with the ending or not at all, so a debt the ending creates
-   * (someone to tell) can't be lost between the two. See `TaskEnding` for
-   * what each ending carries.
-   *
-   * It must be a pure function of the row and the ending: a write that loses a
-   * version race runs it again against the fresher row. Only `metadata` is
-   * taken from what it returns; the transition decides every other field.
+   * Called inside every write that records how a task ended (completion, failure, park, cancel, and
+   * the claim path settling a row whose worker died too often); the `metadata` it returns lands
+   * with the ending, so a debt the ending creates can't be lost. Must be pure: a write that loses a
+   * version race runs it again. See `TaskEnding`.
    */
   recordEnding?: TaskEndingRecorder;
-  // FIX-2080.
   /**
-   * The filing settings this ledger honours beyond the defaults:
-   * `session: ["new", "ongoing"]` when its hand-over can run a task in the
-   * delegate's ongoing session, `resultTo: ["filer", "conversation"]` when it
-   * can send a result to the conversation. A filing with a value it doesn't
-   * list is refused, naming the setting.
+   * The filing settings this ledger honours beyond the defaults, e.g. `session: ["new", "ongoing"]`
+   * or `resultTo: ["filer", "conversation"]`. A filing with an unlisted value is refused.
    */
   settings?: TaskSettingsSupport;
-  // FIX-2080 D2.
   /**
-   * The ledger's payer for the tasks a task on it filed elsewhere. A task that fails, retries or is cancelled owes a cascade, recorded
-   * in its ending's write when `owes` says so, and paid by `pay`: at once by
-   * the ending's own pass, and by a touch of the ledger once past due.
+   * The ledger's payer for tasks a task on it filed elsewhere: an ending that fails, retries or
+   * cancels owes a cascade when `owes` says so, paid by `pay` at once and again once past due.
    */
   cascadeFiled?: DeclaredFiledCascade;
-  // FIX-2078.
   /**
-   * How the ledger's endings reach the sessions that filed them:
-   * the pass a wake runs, the entry a notice arrives on, how a filer is
-   * reached, and what a notice nobody can take does. A board with a task
-   * dispatcher gives its ledger the defaults when it declares none.
+   * How the ledger's endings reach the sessions that filed them. A board with a task dispatcher
+   * supplies the defaults when none is declared.
    */
   delivery?: DeclaredDelivery;
-  /**
-   * Schema for each task's `input` payload. Optional; defaults to
-   * `z.unknown()`. This is the typed payload a worker receives, not the whole
-   * task — the rest of the `Task` envelope is validated automatically.
-   */
+  /** Schema for each task's `input` payload (the worker's typed payload). Defaults to `z.unknown()`. */
   stateSchema?: TInputSchema;
   /** Maximum number of tasks retained in the collection. Optional. */
   maxInstances?: number;
@@ -180,7 +138,7 @@ export function defineTaskCollection<
   options: DefineTaskCollectionOptions<TInputSchema, TScope, TShared>
 ): DefinedTaskCollection<TScope, TShared> {
   assertSafeCollectionId(options.id);
-  // BP-034: a ledger kept per partition is now a session-scoped ledger, a board per session.
+  // A ledger kept per partition is now a session-scoped ledger, a board per session.
   if ((options as { partitionBy?: unknown }).partitionBy !== undefined) {
     throw new Error(
       `[tasks] defineTaskCollection "${options.id}": partitionBy is gone. A board kept per conversation ` +
@@ -194,19 +152,14 @@ export function defineTaskCollection<
     );
   }
 
-  // Type the envelope as a bare `ZodTypeAny` before handing it to
-  // `defineResourceCollection` so the extended `taskSchema` doesn't inflate the
-  // const-generic inference (the `DefinedTaskCollection` return type is
-  // hand-declared, so nothing downstream needs the precise inferred shape).
+  // Typed as a bare `ZodTypeAny` so the extended schema doesn't inflate the const-generic inference.
   const envelope: ZodTypeAny = taskEnvelopeSchema(
     (options.stateSchema ?? z.unknown()) as ZodTypeAny
   );
 
   const collection = defineResourceCollection({
-    // `<id>/**` (deep), not `<id>/*`: task ids may contain slashes (a caller can
-    // seed `{ id: "parent/child" }`, which the state backing stores
-    // fine). A single-level `/*` would reject those keys on a durable board, so
-    // the same tasks must round-trip through the resource pattern too.
+    // `<id>/**`, not `<id>/*`: task ids may contain slashes, and must round-trip here as on the state
+    // backing.
     pattern: `${options.id}/**`,
     scope: options.scope,
     stateSchema: envelope,
@@ -216,11 +169,9 @@ export function defineTaskCollection<
     ...(options.maxInstances !== undefined
       ? { maxInstances: options.maxInstances }
       : {}),
-    // A board kept per session is loaded on its first read, not when a request
-    // starts: a run reads the board when it first uses it, so a write that
-    // lands between the request's start and that read is in what it reads. A
-    // board that skips a trigger while the run it sent has not yet started
-    // relies on that: the run it is skipped behind reads the write.
+    // A board kept per session loads on first read, not at request start, so a write landing between
+    // the two is in what the run reads; a board that skips a trigger behind a not-yet-started run
+    // relies on that.
     ...(options.scope === "session" ? { prefetchMode: "lazy" as const } : {}),
   });
 
@@ -257,76 +208,35 @@ export function keepsBoardPerSession(ledger: DefinedTaskCollection): ledger is P
   return ledger.scope === "session" && ledger.sharedToLineage !== true;
 }
 
-// FIX-982; narrowed by FIX-1780.
 /**
- * Ledgers whose assignee is frozen while an attempt holds a task, keyed by the
- * declaration itself (frozen while `in_progress`).
+ * Ledgers whose assignee is frozen while an attempt holds a task. The policy belongs to the
+ * ledger declaration, not a ref: `getOrCreateTaskCollection` builds a fresh wrapper per
+ * resolution, so a per-ref option would leave other resolutions unguarded. Keyed by object
+ * identity, since ids are per-flow strings.
  *
- * The policy belongs to the **ledger**, not to a ref. `getOrCreateTaskCollection`
- * builds a fresh wrapper per resolution, so an `immutableAssignee` passed as one
- * wrapper's option guards only the caller that passed it — a second board, or any
- * other resolution of the same collection, gets an unguarded wrapper over the
- * same rows and can reassign a task the dispatched board routes by. Marking the
- * declaration instead means every resolution reads one answer.
+ * Declaration identity is not storage identity: one declaration reused across flows with
+ * disjoint storage freezes both (over-reach), and two declarations of one id at a non-isolated
+ * scope don't share a freeze (under-reach). Fixing that needs the effective storage binding,
+ * which only the flow's resource installation knows. Meanwhile it fails closed: an unnecessary
+ * decline is visible and recoverable; a missed freeze strands dispatched work.
  *
- * Keyed by object identity rather than collection id: ids are per-flow strings,
- * and two unrelated flows in one process may both call their collection `tasks`.
- * Within a flow the identity is not a choice — two boards sharing a ledger must
- * pass the same `defineTaskCollection` value, because the resource merge refuses
- * two different references under one accessor key.
- *
- * ## Known limits — declaration identity is not storage identity
- *
- * Both are real and neither is fixable here; see the note below on where the
- * policy would have to live instead.
- *
- * - **Over-reach.** One declaration reused across two flows whose storage does
- *   NOT overlap — a session-scoped collection, or a flow-isolated user/org one —
- *   freezes both, even though their rows are disjoint. A board in the second
- *   flow then declines a `setAssignee` that would have been perfectly safe.
- * - **Under-reach.** Two *separate* declarations of the same id at a
- *   non-isolated user/org scope address the same rows while counting as
- *   different ledgers here, so a freeze on one does not reach the other.
- *
- * Both need the **effective storage binding** — `(scope, ref, flowIsolation,
- * flowKind)` — which is a per-flow fact. Nothing on this path can see it:
- * `taskBoard()` runs before, and independently of, the `defineFlow` that will
- * contain it, and `BlockContext` carries no flow identity at resolution time
- * either. Fixing it properly means the policy riding the flow's resource
- * installation rather than a side table, which is a change to the resource
- * contract and not this module's to make.
- *
- * The behaviour chosen in the meantime fails **closed**: an unnecessary decline
- * is visible immediately and recoverable by giving the second flow its own
- * declaration, where a missed freeze silently strands dispatched work.
- *
- * A `WeakSet`, so a declaration that falls out of scope is collectable and tests
- * that build collections per-case do not accumulate policy.
- *
- * **Not a security boundary.** The ledger is a resource collection underneath;
- * anything holding `ctx.resources[id]` can patch a task's state without passing
- * through a `TaskCollectionRef` at all. What this makes true is that every
- * *board-mediated* path to the ledger agrees on the policy instead of disagreeing
- * by construction order.
+ * A `WeakSet`, so dropped declarations are collectable. Not a security boundary: anything holding
+ * `ctx.resources[id]` bypasses it; it makes every board-mediated path agree.
  */
 const immutableAssigneeLedgers = new WeakSet<DefinedTaskCollection>();
 
 /**
- * Freeze the assignee on every task an attempt holds (`in_progress`) in this ledger, for every ref that resolves it. Called by `taskBoard` when a board binding this collection declares
- * dispatcher assignees, whose child's routing key is derived from the assignee.
- *
- * Idempotent, and deliberately one-way: two boards on one ledger, one dispatching
- * and one not, must not disagree about whether reassignment is allowed, and
- * the dispatched board's invariant is the one that breaks silently.
+ * Freeze the assignee on every task an attempt holds in this ledger, for every ref that resolves
+ * it. Called by `taskBoard` for a board with dispatcher assignees. Idempotent and one-way, so two
+ * boards on one ledger cannot disagree.
  */
 export function freezeLedgerAssignee(collection: DefinedTaskCollection): void {
   immutableAssigneeLedgers.add(collection);
 }
 
 /**
- * Is this ledger's assignee frozen? Read at resolution time, never captured at
- * construction time — boards are constructed in an arbitrary order and a board
- * built before the dispatched one would otherwise close over a stale `false`.
+ * Is this ledger's assignee frozen? Read at resolution time, never captured at construction,
+ * since boards are built in arbitrary order.
  */
 export function hasFrozenLedgerAssignee(collection: DefinedTaskCollection): boolean {
   return immutableAssigneeLedgers.has(collection);

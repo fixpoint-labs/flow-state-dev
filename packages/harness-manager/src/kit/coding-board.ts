@@ -1,34 +1,17 @@
-// FIX-2725 D2.
 /**
- * A conversation's coding board as a user view on the harness kit's own
- * `harnesses` flow: the board's task-list rows, each with its title and the
- * state the user sees it in (orchestration's `taskView`, read with its asks),
- * what holds it for the user and where each answer goes, the harness it runs through, the model
- * its first claim refused (when it ran its harness's default instead), how its
- * review ended, where its work landed, why it failed, the numbers of the
- * pull requests it waits on, and the pull requests its run session's record
- * holds, each with its link and its state as last seen. The records are read
- * across the user's sessions too, one run session a query, and heard on the
- * owner's change topic for them: a merge a run's follow writes later reaches
- * the screen with the board, so no screen reads or polls a run session's record.
+ * A conversation's coding board as a user view on the harness kit's
+ * `harnesses` flow: each task-list row with its title and state (orchestration's
+ * `taskView`), what holds it and where each answer goes, its harness, the model
+ * its first claim refused, how its review ended, where its work landed, why it
+ * failed, and its pull requests with their state as last seen. The records are
+ * heard on the owner's change topic, so no screen polls a run session.
  *
- * It runs at user scope, so it reaches a conversation on any flow, an app's
- * own agent flow included: the conversation's board is read across the user's
- * sessions, narrowed to that one in the store's query, and the session reads
- * are the request host's, which answer only the caller's own sessions. The
- * input names the conversation; it selects among what the caller may read and
- * never admits. The read is heard on the owner's change topic, so a task
- * filed later is heard, on an empty board too.
- *
- * No action runs here. A task's harness is what its run reported, else what
- * its run froze (a follow-up's chain's), else what the server filled on it,
- * else its worker's `harness:` setting from the roster. Review, landing and error come
- * from the row, read on the server and cut to those fields. With a `taskId`
- * in the input, the row it names also carries its answer (`detail`), cut as
- * `getTask` cuts output: the read an open task's popup makes. No other row,
- * and no read without one, carries an answer, so the board stays bounded.
- * That task's answer is also read as the run's report (`report`, by
- * `runReport`), so a card draws it without parsing.
+ * It runs at user scope, so it reaches a conversation on any flow. The input
+ * names the conversation; it selects among what the caller may read and never
+ * admits. A task's harness is what its run reported, else what it froze, else
+ * the server's fill, else its worker's `harness:`. With a `taskId`, that row
+ * also carries its answer (`detail`, cut as `getTask` cuts output) and its
+ * report (`runReport`); no other row does, so the board stays bounded.
  */
 import { defineView, handler } from "@flow-state-dev/core";
 import { OBSERVED_PULL_REQUESTS, observedPullRequestsCollection } from "@flow-state-dev/core/harness";
@@ -75,7 +58,6 @@ const codingTaskSchema = listedTaskSchema.extend({
   asks: z.array(z.custom<InboxHold>((value) => typeof value === "object" && value !== null)),
   /** The harness it runs through: its run's, else its worker's `harness:` setting. `null` for a plain worker's task. */
   harness: z.string().nullable(),
-  // FIX-2878.
   /** Why its first claim refused the model it carried, naming it, when the run took its harness's default instead; `null` otherwise. */
   modelRefused: z.string().nullable(),
   /** How a coding run's review ended: `accepted`, `deadline` (nobody answered); `null` when none was asked or it isn't done. */
@@ -102,14 +84,12 @@ const codingTaskSchema = listedTaskSchema.extend({
    * `getTask` cuts output, with `answerCut` set when it was.
    */
   detail: z.object({ answer: z.string().nullable(), answerCut: z.boolean() }).nullable(),
-  // FIX-3019.
   /**
    * `detail`'s answer read as the run's report (`runReport`), on every read, so
    * a task stored before this field gets one too. `null` without an answer, or
    * when it has none of the report's headings.
    */
   report: z.custom<RunReport>((value) => typeof value === "object" && value !== null).nullable(),
-  // FIX-3019.
   /**
    * Only on the task the input's `taskId` names, `null` on every other: the
    * requests its runs were admitted under, every attempt's, once each (its
@@ -179,8 +159,8 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
         // The harness its runs reported, as the list folds the stored spend into the entry's view of it;
         // a task no run reported on yet shows the harness its run froze, read as the claim reads it (a
         // follow-up's chain's, which it continues), then the harness the server filled on it, which its
-        // first claim runs (FIX-2878), and only one that carries none takes its worker's setting.
-        // Beside it, the model refusal its run froze (FIX-2878), whatever reported the harness.
+        // first claim runs, and only one that carries none takes its worker's setting.
+        // Beside it, the model refusal its run froze, whatever reported the harness.
         const runOf = async (entry: (typeof listed)[number], task: Task): Promise<{ harness: string | null; modelRefused: string | null }> => {
           const reported = entry.spend?.harness;
           const stamped = isCheckedCodingTask(task);

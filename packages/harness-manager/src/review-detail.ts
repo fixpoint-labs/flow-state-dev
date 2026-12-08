@@ -2,19 +2,12 @@
  * The review stop's data, read for a browser card.
  *
  * With `reviewChanges` on, a run that made commits stops with
- * `suspendForUser({ kind: "review" })`, and the stop's `data` holds its
- * branch, commit count, commit subjects, the checks
- * the phase ran (`commandCheck`) and the screenshots it took, before and
- * after, and the ways an accept can land the work
- * (with the last landing that failed). Beside them, what a person decides
- * on: the task's goal, the run's own summary, the task's pull requests (and
- * the one open from the branch, which an accept lands on), this
- * round's commits and the files the run changed. This reads
- * that data as {@link ReviewDetail}, the shape the registry's `review-hold`
- * card takes as plain props, so an app never spells this package's field
- * names itself. The run's summary is read as its report too (`runReport`),
- * so no card parses the answer. Browser-safe: it imports only
- * `./run-report`, which imports nothing.
+ * `suspendForUser({ kind: "review" })`, and the stop's `data` holds what a
+ * person decides on: the branch and its commits, the checks and screenshots,
+ * the ways an accept can land the work, the goal, the run's summary, the pull
+ * requests and the files changed. This reads it as {@link ReviewDetail}, the
+ * props of the registry's `review-hold` card, so an app never spells this
+ * package's field names. Browser-safe: it imports only `./run-report`.
  */
 import { runReport, type RunReport } from "./run-report";
 
@@ -61,7 +54,6 @@ export interface ReviewDetail {
    * Optional so a review built by hand needn't.
    */
   screenshots?: ReviewScreenshots | null;
-  // FIX-2782.
   /**
    * What was asked: the task's goal. The reader always sets this and the
    * fields below; optional so a review built by hand (a test double) needn't.
@@ -69,7 +61,6 @@ export interface ReviewDetail {
   goal?: string | null;
   /** The run's own summary of what it did and why: its final message. */
   answer?: string | null;
-  // FIX-3019.
   /**
    * {@link answer} read as the run's report (`runReport`), on every read, so a
    * review stored before this field draws one too. `null` when there is no
@@ -78,7 +69,6 @@ export interface ReviewDetail {
   report?: RunReport | null;
   /** The task's pull requests, oldest first: where a person looks at the work. */
   pullRequests?: ReviewPullRequest[];
-  // FIX-2920.
   /**
    * The pull request already open from the run's branch, which a
    * `pull-request` accept puts the work on rather than opening a second one.
@@ -103,7 +93,6 @@ export interface ReviewDetail {
    * Optional, as `lands` is.
    */
   pullRequest?: ReviewWorkPullRequest | null;
-  // FIX-3023.
   /**
    * Whether an accept that lands nothing waits on the task's pull requests until they merge
    * or close (the manager's `awaitPullRequests`); an accept with `close` then completes it at

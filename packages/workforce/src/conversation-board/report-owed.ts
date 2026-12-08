@@ -1,4 +1,4 @@
-// FIX-2078; FIX-1983; FIX-2083; BP-030.
+// FIX-2078; FIX-1983; FIX-2083.
 /**
  * A task that failed for good is reported to the Error Reporter's intake,
  * riding its ending's delivery (epic decision (f)): the

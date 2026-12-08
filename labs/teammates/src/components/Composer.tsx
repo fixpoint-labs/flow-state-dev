@@ -2,6 +2,8 @@ import type { FileContent } from "@flow-state-dev/core/items";
 import { interruptChordLabel, isSendKey, useDraftSend } from "@flow-state-dev/react";
 import { AtSignIcon, ChevronDownIcon, TerminalIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import type { CodeWith, HarnessModelsView } from "@flow-state-dev/harness-manager/browser";
+import { modelName, pickFields } from "../lib/code-with";
 import { HARNESS_DOT as DOT, HARNESS_STATUS_WORDS as STATE_WORDS, harnessName, harnessState, harnessWarning } from "../lib/harness";
 import { cn } from "../lib/utils";
 import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
@@ -38,14 +40,14 @@ import { shortModelName } from "./TeammateForms";
  * the parent drops them: a box that closes and reopens (a switch away and
  * back) must not add them again.
  *
- * The toolbar under the text shows the harness coding tasks start on: the
- * lab's default, which Lead starts coding work on unless you name another.
- * A line goes as typed. A pick in the toolbar changes only what it shows
- * until the conversation carries a pick of its own; to run a task on another
- * harness, say which, or assign it on the board. When that harness can't run
- * here, a warning under the box says why before you send and offers the
- * harnesses that can; nothing is blocked, since most lines ask for no coding
- * at all.
+ * The toolbar under the text is *Code with*: the coder, and optionally one of
+ * its models, this conversation's coding tasks run on. It shows the pick the
+ * conversation holds (`codeWith`), or the lab's default when it holds none. A
+ * pick made there goes beside the next line you send, as a field the server
+ * writes on the conversation, never in the line, which goes as typed; a line
+ * sent with no new pick carries no field. When the coder shown can't run
+ * here, a warning under the box says why before you send and offers the ones
+ * that can; nothing is blocked, since most lines ask for no coding at all.
  */
 export function Composer({
   sessionId,
@@ -62,12 +64,18 @@ export function Composer({
   onPrefilled,
   harnesses,
   defaultHarness,
+  codeWith,
+  readModels,
   replyModel,
 }: {
   /** Which coding harnesses can run here, or `undefined` while the first read is out. No rows: no harness picker. */
   harnesses?: readonly HarnessReadinessChipRow[];
   /** The harness a coding task runs on when none is picked (the lab's default). */
   defaultHarness?: string;
+  /** The pick the conversation holds, as the server has it: `null` for none, `undefined` until read. */
+  codeWith?: CodeWith | null;
+  /** Reads one harness's models, for the picker's model list. With none, the picker offers harnesses only. */
+  readModels?: (harness: string) => Promise<HarnessModelsView>;
   /** The model the teammate's own replies run on (set in Edit teammate): Code with says it doesn't choose it. */
   replyModel?: string;
   /** A line to put in the box, as a starter line's click hands it; `at` makes a second click of the same line count. Never sent by itself. */
@@ -86,20 +94,20 @@ export function Composer({
   onStop: () => void;
   /** Where an attached file is stored. With none, a file is refused with a line that says so. */
   uploader?: AttachmentUploader;
-  /** Resolves once the line has landed; rejects with why it didn't. */
-  onSend: (text: string, attachments: FileContent[]) => Promise<void>;
+  /** Resolves once the line has landed; rejects with why it didn't. `fields` is a new pick, when one was made. */
+  onSend: (text: string, attachments: FileContent[], fields?: Record<string, unknown>) => Promise<void>;
   /** Words to add to the box, once per `n`. */
   prefill?: { text: string; n: number };
   /** Called once `prefill`'s words are in the box, for the parent to drop them. */
   onPrefilled?: () => void;
 }) {
   const attachments = useAttachments({ client: uploader, sessionId });
-  // The harness picked for this conversation; a switch to another conversation starts from the default again.
-  const [pick, setPick] = useState<{ sessionId: string; harness: string }>();
-  const picked = pick?.sessionId === sessionId ? pick.harness : undefined;
-  const choose = (harness: string) => setPick({ sessionId, harness });
-  const coding = picked ?? defaultHarness;
-  const warning = harnessWarning(harnesses, coding);
+  // A pick made here and not yet sent; a switch to another conversation drops it, and that conversation shows its own.
+  const [pick, setPick] = useState<{ sessionId: string; value: CodeWith }>();
+  const picked = pick?.sessionId === sessionId ? pick.value : undefined;
+  const choose = (value: CodeWith) => setPick({ sessionId, value });
+  const coding = picked ?? codeWith ?? (defaultHarness === undefined ? undefined : { harness: defaultHarness });
+  const warning = harnessWarning(harnesses, coding?.harness);
   const labelId = useId();
   const { text, setText, sending: busy, failure: error, submit, canSend } = useDraftSend("teammates:draft", sessionId, attachments);
   const current = useRef(text);
@@ -128,7 +136,12 @@ export function Composer({
   }, [seed]);
   const send = () => {
     if (!canSend || busy) return;
-    void submit((typed, files) => onSend(typed, files));
+    const fields = pickFields(picked, codeWith);
+    void submit(async (typed, files) => {
+      await (fields === undefined ? onSend(typed, files) : onSend(typed, files, fields));
+      // The conversation holds the pick now: what it holds shows from here on, a later re-run's change included.
+      setPick((held) => (held?.value === picked ? undefined : held));
+    });
   };
   // *Mention* starts a teammate's name where the cursor is: the teammate reads "@writer" as words, like the rest of the line.
   const mention = () => {
@@ -201,7 +214,7 @@ export function Composer({
               Mention
             </button>
             {harnesses !== undefined && harnesses.length > 0 ? (
-              <HarnessPicker rows={harnesses} current={coding} fallback={defaultHarness} onPick={choose} workerName={workerName} replyModel={replyModel} />
+              <HarnessPicker rows={harnesses} current={coding} fallback={defaultHarness} onPick={choose} readModels={readModels} workerName={workerName} replyModel={replyModel} />
             ) : null}
             <span aria-hidden className="flex-1" />
             <span className="mr-2 hidden font-mono text-xs text-text-3 sm:inline">
@@ -242,7 +255,7 @@ export function Composer({
                   <button
                     key={row.harness}
                     type="button"
-                    onClick={() => choose(row.harness)}
+                    onClick={() => choose({ harness: row.harness })}
                     className="rounded-md border border-border-strong px-2 py-0.5 font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
                   >
                     {row.label}
@@ -277,24 +290,32 @@ export function Composer({
 }
 
 
+/** One row of the picker's list. */
+const MENU_ROW = "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring";
+
 /**
- * The toolbar's harness picker: a dot for whether the current harness can run
- * here and its name; opens a list of every harness with the same dot, the
- * default marked. Esc or a click elsewhere closes it, and Esc there never
- * counts toward the composer's Esc Esc stop.
+ * The toolbar's *Code with* picker: a dot for whether the current harness can
+ * run here, its name, and the model when one is picked; opens a list of every
+ * harness with the same dot, the default marked, and under it the current
+ * harness's models (its own default first), read when the list opens. A
+ * harness whose models can't be listed offers no model, so its default runs.
+ * Esc or a click elsewhere closes it, and Esc there never counts toward the
+ * composer's Esc Esc stop.
  */
 function HarnessPicker({
   rows,
   current,
   fallback,
   onPick,
+  readModels,
   workerName,
   replyModel,
 }: {
   rows: readonly HarnessReadinessChipRow[];
-  current: string | undefined;
+  current: CodeWith | undefined;
   fallback: string | undefined;
-  onPick: (harness: string) => void;
+  onPick: (pick: CodeWith) => void;
+  readModels: ((harness: string) => Promise<HarnessModelsView>) | undefined;
   workerName: string;
   replyModel: string | undefined;
 }) {
@@ -317,9 +338,26 @@ function HarnessPicker({
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
-  const row = rows.find((r) => r.harness === current);
+  const harness = current?.harness;
+  // The current harness's models, read once the list is open; kept with the harness they were read for.
+  const [listed, setListed] = useState<HarnessModelsView>();
+  useEffect(() => {
+    if (!open || harness === undefined || readModels === undefined) return;
+    let live = true;
+    readModels(harness).then((view) => live && setListed(view), () => {});
+    return () => {
+      live = false;
+    };
+  }, [open, harness, readModels]);
+  const models = listed?.harness === harness && listed?.list.status === "models" ? listed.list.models : [];
+  const model = current?.model === undefined ? undefined : modelName(current.model);
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
+  const row = rows.find((r) => r.harness === harness);
   const state = row === undefined ? "unknown" : harnessState(row);
-  const name = row?.label ?? (current === undefined ? "Harness" : harnessName(current));
+  const name = row?.label ?? (harness === undefined ? "Harness" : harnessName(harness));
   // It picks where coding tasks start, never what the teammate itself answers on: say both.
   const replies = replyModel === undefined ? `${workerName}'s own replies don't use it.` : `${workerName}'s replies use ${shortModelName(replyModel)}.`;
   return (
@@ -350,7 +388,7 @@ function HarnessPicker({
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Code with ${name}, ${STATE_WORDS[state]}`}
+        aria-label={`Code with ${name}${model === undefined ? "" : `, ${model}`}, ${STATE_WORDS[state]}`}
         title={`Coding tasks start on this harness. ${replies}`}
         onClick={() => setOpen((v) => !v)}
         className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
@@ -360,6 +398,7 @@ function HarnessPicker({
         <span className="text-text-3">Code with</span>
         <span aria-hidden className={cn("size-1.5 rounded-full", DOT[state])} />
         <span className="text-foreground">{name}</span>
+        {model === undefined ? null : <span className="font-mono text-text-3">{model}</span>}
         <ChevronDownIcon aria-hidden className="size-3.5" />
       </button>
       {open ? (
@@ -374,17 +413,14 @@ function HarnessPicker({
                 key={r.harness}
                 type="button"
                 role="menuitemradio"
-                aria-checked={r.harness === current}
+                aria-checked={r.harness === harness}
                 tabIndex={-1}
                 onClick={() => {
-                  onPick(r.harness);
-                  setOpen(false);
-                  button.current?.focus();
+                  // Another harness starts on its own default model: a picked model belongs to the harness it was picked on.
+                  onPick(r.harness === harness && current !== undefined ? current : { harness: r.harness });
+                  close();
                 }}
-                className={cn(
-                  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
-                  r.harness === current && "bg-(--bluebg)",
-                )}
+                className={cn(MENU_ROW, r.harness === harness && "bg-(--bluebg)")}
               >
                 <span aria-hidden className={cn("size-1.5 rounded-full", DOT[s])} />
                 <span className="text-foreground">{r.label}</span>
@@ -393,6 +429,30 @@ function HarnessPicker({
               </button>
             );
           })}
+          {harness === undefined || models.length === 0 ? null : (
+            <div role="group" aria-label={`${name}'s models`}>
+              <div aria-hidden className="px-2 pt-2 pb-1.5 font-mono text-xs font-medium tracking-[0.08em] text-text-3 uppercase">
+                Model
+              </div>
+              {[undefined, ...models].map((m) => (
+                <button
+                  key={m?.id ?? ""}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={m?.id === model}
+                  tabIndex={-1}
+                  onClick={() => {
+                    onPick(m === undefined ? { harness } : { harness, model: m.id });
+                    close();
+                  }}
+                  className={cn(MENU_ROW, m?.id === model && "bg-(--bluebg)")}
+                >
+                  <span className="text-foreground">{m === undefined ? `${name}'s default` : m.label}</span>
+                  {m?.isDefault ? <span className="ml-auto text-text-3">default</span> : null}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       ) : null}
     </div>

@@ -52,6 +52,8 @@ Written by `docs-writer` (sonnet), 5977 words. Scenario: A support desk: the han
 
 - After the loop (owner's example review): the owner found examples contrived (made-up return values, declared pieces nothing used). docs-writer revised them: `autoReply` drafts with `draftReplyFor`; `escalate` reads the sequencer's `trimmedChars` and calls `queueForHuman`; `cleanMessage` no longer carries a `retry` (a step's `retry` is ignored, as the page's table says; only the action's root block's `retry` is applied, packages/engine executeBlock via runAction) or an own-state write nothing read, and writes `trimmedChars` to sequencer state instead of an unread `cleaned` counter. The Sequencer state paragraph names the new field and says `escalate`'s requirement passes through the router. Each changed TypeScript example type-checks under `tsc --strict` against the workspace packages, and fails when a changed accessor is broken on purpose. 3440 words. Page sha256 ac021c31eb0e.
 
+- After the release docs pass for 2026-12-07, page sha256 80ecd3651efb: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 006d0144053e, and the 27 Reference row(s) pass 6 moved.
@@ -69,6 +71,8 @@ Final fact check of the page as it closed, sha256 f6ee807fa82b: 2 untrue, fixed 
 - Re-run after the review edit: the moved lines were fact-checked against the code (about 45 claims across six pages), and the fixes re-read the cited lines. No untrue claim remains open.
 
 - Re-run after the owner's example review: the changed examples were type-checked and read against the APIs they use; stand-in functions from `src/lib/` are app code the page doesn't show. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 80ecd3651efb): every line the pass added or changed was checked against packages/ by a read-only code reader, about 3 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

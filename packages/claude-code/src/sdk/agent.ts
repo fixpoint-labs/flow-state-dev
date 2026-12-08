@@ -42,6 +42,7 @@ import type {
   HarnessUsageHook,
 } from "@flow-state-dev/core/harness";
 import type { UsesSlot } from "@flow-state-dev/core";
+import type { HookFillsConfig } from "@flow-state-dev/core/hooks";
 import { z } from "zod";
 import {
   closeStreamingItems,
@@ -347,11 +348,12 @@ export interface ClaudeCodeAgentOptions {
   /** Capabilities installed on the block, forwarded to `handler()`'s `uses`. */
   uses?: UsesSlot;
   /**
-   * The standard block lifecycle hook, run after execution threw. A capability
-   * cannot contribute lifecycle hooks, so this is the only place to release
-   * something a failed run held. The run still fails.
+   * Fills for this block's lifecycle points, forwarded to the block's own
+   * `hooks`: `blockErrored` runs after execution threw (never for a
+   * suspension), `blockCompleted` after it returned. This is the place to
+   * release something a failed run held; the run still fails.
    */
-  onErrored?: (error: Error, ctx: HarnessCallbackContext) => Promise<void> | void;
+  hooks?: HookFillsConfig;
   /**
    * The directory this run works in. Default: unset, the server process's own
    * directory.
@@ -697,9 +699,15 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
     sandbox,
     mcpTools,
     uses,
-    onErrored,
+    hooks,
     name = "claude-code-agent",
   } = options;
+  // The old failure callback, refused by name: a caller attaches blocks now.
+  if ((options as { onErrored?: unknown }).onErrored !== undefined) {
+    throw new Error(
+      "claudeCodeAgent: `onErrored` was removed. Use `hooks: { blockErrored: [block] }`: a list of blocks that run when the run throws.",
+    );
+  }
   const runSettings: Record<string, unknown> = { disableAllHooks: true, ...settings };
 
   // In-session, the block's own state owns which session a run continues, so
@@ -746,7 +754,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         }
       : {}),
     ...(uses !== undefined ? { uses } : {}),
-    ...(onErrored !== undefined ? { onErrored } : {}),
+    ...(hooks !== undefined ? { hooks } : {}),
     execute: async (input, ctx): Promise<ClaudeCodeAgentHandle> => {
       const promptText = (
         pickPrompt ? pickPrompt(input, ctx) : input.prompt

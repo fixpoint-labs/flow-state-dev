@@ -37,6 +37,8 @@ describe("a sent line's status", () => {
         return { value: log.filter((m) => wanted.has(m.id) || (m.inReplyTo !== undefined && wanted.has(m.inReplyTo))), topics: [] };
       },
       subscribe: () => ({ close: () => {} }),
+      // The conversation reads its own session once, for the pick it holds.
+      sessions: { get: async (id: string) => ({ id, flowKind: "agent", state: {} }) },
     } as unknown as Client;
     const { Follower } = standInFollower("s1", { lines, running: false, stopping: false, backgroundRunning: 0 });
     const view = render(

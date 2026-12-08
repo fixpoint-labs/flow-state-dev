@@ -1,4 +1,3 @@
-// FIX-446.
 /**
  * Schemas for the Task Board pattern.
  *
@@ -41,7 +40,6 @@ export const taskBoardStateSchema: ZodTypeAny = z.object({
   tasks: tasksRecordSchema,
 });
 
-// FIX-477.
 /**
  * Per-worker (outer) sequencer state.
  *
@@ -61,7 +59,6 @@ export const taskBoardWorkerStateSchema = z.object({
   lastClaimed: transientSlot(z.boolean().default(false)),
 });
 
-// FIX-981.
 /**
  * Worker-body sequencer state.
  *

@@ -1,4 +1,3 @@
-// FIX-2086; BP-031; FIX-2160.
 /**
  * A coding run's door: a person's line typed in the run's session.
  *
@@ -70,7 +69,6 @@ const REFUSAL_TEXT: Record<SessionDoorRefusalReason, string> = {
   "not-started": "This task hasn't started here, so there's no session to write into.",
   "cannot-continue": "This run's harness confirmed no coding session, so it can't take a message once finished.",
   "task-running": "This task is still running, so a message can't reach its coding session until it finishes.",
-  // FIX-2878 D2.
   "before-run-settings":
     "This task ran before its coder was recorded with it, so its coding session can't be continued safely. File a new task to go on with the work.",
   ...LINE_STEER_REFUSALS,
@@ -178,7 +176,6 @@ const talkStateSchema = z.object({
   repository: z.string().nullable().default(null),
   branch: z.string().nullable().default(null),
   resume: z.string().nullable().default(null),
-  // FIX-2878.
   /** The model the finished run's first claim froze; `null` for none (the harness's own options). */
   model: harnessModelSchema.nullable().default(null),
   taskId: z.string().nullable().default(null),
@@ -187,7 +184,6 @@ const talkStateSchema = z.object({
   leaseToken: z.string().nullable().default(null),
 });
 
-// FIX-2160.
 /**
  * The talk half of a coding run's door, as a block of its own: one
  * harness run resumes the coding session of this session's finished task with
@@ -230,7 +226,7 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
       const resume = sequencer?.state.resume;
       return typeof resume === "string" ? resume : null;
     },
-    // FIX-2878: the run's frozen model, so a talk never runs another model on its session.
+    // The run's frozen model, so a talk never runs another model on its session.
     model: ({ sequencer }) => (sequencer?.state.model as HarnessModel | null | undefined) ?? undefined,
     onSession: () => undefined,
     // A talk is one turn the person waits on: a line while it runs is its own talk.
@@ -333,7 +329,7 @@ export function harnessSessionDoor(options: HarnessSessionDoorOptions) {
       const refused = await steerFromLine(board.tasks, row.id, input.message, ctx);
       if (refused !== undefined) throw new SessionDoorRefused(refused);
       const after = board.tasks.get(row.id);
-      // A line that answered the task's last open question owes it its turn too (FIX-2133).
+      // A line that answered the task's last open question owes it its turn too.
       if (after?.keptOpenBy === "steer" || after?.turnOwed === true) await options.onSteered?.(ctx, after);
       return { steered: row.id };
     },

@@ -35,7 +35,7 @@ function renderOnBoard(board: Record<string, CodingBoardTask[]>, data: Omit<Stub
 
 /** A coding task on `harness`'s worker, filed from Lead's conversation. */
 const coding = (id: string, harness: "cursor" | "codex" | "claude-code", fields: Partial<CodingBoardTask> = {}) =>
-  codingTask({ id, assignee: `teammates.${harness}`, title: "Fix the typo in the README's first line", harness, status: "in_progress", ...fields });
+  codingTask({ id, assignee: "teammates.coder", title: "Fix the typo in the README's first line", harness, status: "in_progress", ...fields });
 
 /** A coding run's items in its session, in `harness`'s own shapes: it reads the file, says where the typo is, edits it, and runs the docs check. */
 const runItems = (harness: "cursor" | "codex" | "claude-code", requestId: string) => {

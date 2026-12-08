@@ -84,7 +84,8 @@ import {
 import { DEFAULT_ORG_ID, isValidOrgId } from "@flow-state-dev/core";
 import type { FlowRunner, DispatchEnvelope, LeaseTurn } from "../runner";
 import { refuseRetiredDispatcherOption } from "../runner";
-import { CLI_SOURCE, isFrameworkStampedSource, SCHEDULED_SOURCE } from "../../execution/transport-sources";
+import { CLI_SOURCE, INTERNAL_SOURCE, isFrameworkStampedSource, SCHEDULED_SOURCE } from "../../execution/transport-sources";
+import { isInternalSessionId, InternalSessionIdError } from "../../execution/internal-session-id";
 import { isFrameworkDispatch, withoutDeliveryOrigin } from "../../execution/delivery-origin";
 import {
   createInProcessRunner,
@@ -462,6 +463,9 @@ export async function resolveInProcessPrincipal(
  * A schedule session is admitted only from the scheduled transport, whose
  * `source` the transport sets and no caller can. Checked ahead of the
  * resource-send pass, so a resource send can't reach one either.
+ *
+ * An internal session is admitted only from an internal dispatch, on the same
+ * terms: the dispatch seam stamps that `source`, and no caller can.
  */
 function refuseReservedAddress(envelope: InboundRequestEnvelope): void {
   // Every run names its session: an envelope with none (an untyped caller) is
@@ -471,6 +475,9 @@ function refuseReservedAddress(envelope: InboundRequestEnvelope): void {
   }
   if (isScheduleSessionId(envelope.sessionId) && envelope.source !== SCHEDULED_SOURCE) {
     throw new ScheduleSessionIdError(envelope.sessionId);
+  }
+  if (isInternalSessionId(envelope.sessionId) && envelope.source !== INTERNAL_SOURCE) {
+    throw new InternalSessionIdError(envelope.sessionId);
   }
   if (isServerResourceSend(envelope)) return;
   if (envelope.flowKind === DEFAULT_WRITE_FLOW) throw new UnknownFlowError(envelope.flowKind);

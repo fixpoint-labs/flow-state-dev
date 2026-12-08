@@ -1,4 +1,3 @@
-// FIX-911; FIX-914.
 /**
  * Where a per-generator skill binding keeps its **dynamic** activations.
  *
@@ -59,7 +58,6 @@ export function readActivations(
   return readActiveSkills(ctx[location.scope]?.state, location.field);
 }
 
-// FIX-914.
 /**
  * Append (dedup by name+mode) a dynamic activation entry, from the writer's
  * point of view (a child block of the generator — e.g. the load tool). For the

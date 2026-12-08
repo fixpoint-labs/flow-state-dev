@@ -2,7 +2,7 @@ import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { displayName } from "../lib/roster";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { ownEscape, useFocusReturn } from "../lib/keys";
+import { ownEscape, useFocusReturn } from "@flow-state-dev/ui/components/dialog-focus.ts";
 
 /** A result matches when its value or a keyword holds the query, ignoring case; no fuzzy match, so "hire" finds Hire and no one else. */
 const contains = (value: string, search: string, keywords: string[] = []) =>

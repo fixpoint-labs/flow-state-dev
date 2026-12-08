@@ -148,7 +148,7 @@ describe("a worker's history summary", () => {
     const earlier = utility.historySummary({
       summarize: utility.summarizer({ name: "app-earlier-turns", model: "test/app-summary-model" })
     });
-    const flow = defineAgentWorkerFlow({ uses: [earlier.capability], beforeAnswer: earlier.fold });
+    const flow = defineAgentWorkerFlow({ uses: [earlier.capability], hooks: { answerStarted: [earlier.fold] } });
 
     const { answers, summaries, appSummaries } = await talk({ flow });
 

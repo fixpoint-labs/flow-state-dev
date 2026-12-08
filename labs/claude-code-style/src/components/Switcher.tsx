@@ -13,7 +13,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ownEscape, useFocusReturn } from "../lib/keys";
+import { ownEscape, useFocusReturn } from "@flow-state-dev/ui/components/dialog-focus.ts";
 import { MODES, modeOfWorker, type ModeId } from "../modes";
 
 /** A result matches when its value or a keyword holds the query, ignoring case; no fuzzy match, so "new" finds New session and nothing it only resembles. */

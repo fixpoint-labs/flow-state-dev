@@ -36,6 +36,8 @@ Skipped: K-38 is kept in the sitemap, and the page was already at `recall-tool.m
 - After the loop (review): link pass. Repointed links that led to old-site pages or to pages outside the sitemap: `../tools/overview` to `../tools/index.md`. Every link on the page now resolves to a sitemap page. No prose or example changed. Page sha256 bb6153efe364.
 - After the loop (review): Sweep after a Codex P2 on the same class: `supportAgent` answers the customer but had no `itemVisibility`; a generator with no `itemVisibility` emits no items, so the reply never reached the chat (packages/core/src/blocks/generator.ts:1271-1274). It now sets `itemVisibility: { client: true, history: true }`. Type-check in apps/kitchen-sink/zz-vis, deleted afterwards: only the planted error. 911 words. Page sha256 e63f7daf27ac.
 
+- After the release docs pass for 2026-12-07, page sha256 79ef03d3a87d: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 521c922b0120, and the 8 Reference row(s) pass 6 moved.
@@ -49,6 +51,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Reference row 6: `mem.recall()` ranks by effective confidence; with `hygiene: false` it uses raw `fact.confidence`. Untrue: Decay is applied only when hygiene has `confidenceDecay` set, so turning that one setting off also gives raw confidence, not only `hygiene: false`. The rank multiplies the confidence by a reinforcement factor (0.5 + 0.5 x min(1, reinforcementCount/10)). The result also includes working memory and episodes, deduplicated. (packages/memory/src/internal/recall.ts:55-64,164-173) The row is recorded corrected.
 - Re-run after the review edit: the edit changed link targets only, so no claim changed. Each new target is a sitemap entry (specs/epics/FIX-2696/SITEMAP/*.md) that covers what the link text names.
 - Re-run after the review edit: no auto-emitted items without `itemVisibility` (packages/core/src/blocks/generator.ts:1271-1274); the development warning for an action whose block is a silent generator (packages/core/src/flow/defineFlow.ts:548-573).
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 79ef03d3a87d): every line the pass added or changed was checked against packages/ by a read-only code reader, about 3 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

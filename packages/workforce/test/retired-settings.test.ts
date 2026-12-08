@@ -1,5 +1,5 @@
 /**
- * A setting a worker flow retired (`retiredSettings`, BP-030): a worker stored
+ * A setting a worker flow retired (`retiredSettings`, BP-034): a worker stored
  * while the flow still took it reads without it, and runs; a hire or an edit
  * that names it is refused, by name, with nothing written. FIX-2877 D3 retires
  * Teammates' per-teammate `harness` this way.

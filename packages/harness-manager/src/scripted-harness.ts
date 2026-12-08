@@ -10,6 +10,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CapabilityRef } from "@flow-state-dev/core";
+import { harnessModelId } from "@flow-state-dev/core/harness";
 import { GIT_TIMEOUT_MS, run as spawnRun } from "@flow-state-dev/workspace";
 import { harnessStub, type HarnessStub, type StubRun } from "./harness-stub";
 
@@ -19,6 +20,18 @@ export interface ScriptedHarnessOptions {
   stepEveryMs: number;
   /** Capabilities the slot holds when a host relays MCP tools (see `harnessStub`'s `mcpUses`). */
   mcpUses?: readonly CapabilityRef[];
+  /**
+   * The harness id the run's answer names, with the model and access it was
+   * handed ({@link scriptedReport}): for a host that fills several ids with
+   * this coder, where a check reads which one ran a task and on what.
+   */
+  reportsAs?: string;
+}
+
+/** The scripted coder's answer. With `reportsAs`, it ends with what the run was handed: the harness id, the model (`none` when fed none) and the access. */
+export function scriptedReport(run: Pick<StubRun, "model" | "access">, reportsAs?: string): string {
+  const answer = "A scripted run, no model: it wrote SCRIPTED-RUN.md.";
+  return reportsAs === undefined ? answer : `${answer} Ran as ${reportsAs}, model ${harnessModelId(run.model) ?? "none"}, access ${run.access ?? "none"}.`;
 }
 
 /** The task line the manager's prompt carries (`Task <id>, mode <m>, attempt <n>.`), else "a task". */
@@ -58,7 +71,7 @@ export async function commitScriptedWork(run: StubRun): Promise<void> {
  *
  * @returns The stub, whose `runs` log what each attempt was handed.
  */
-export function scriptedHarness({ stepEveryMs, mcpUses }: ScriptedHarnessOptions): HarnessStub {
+export function scriptedHarness({ stepEveryMs, mcpUses, reportsAs }: ScriptedHarnessOptions): HarnessStub {
   return harnessStub({
     steps: [
       "Reading the worker's instructions, brief and conventions.",
@@ -70,6 +83,6 @@ export function scriptedHarness({ stepEveryMs, mcpUses }: ScriptedHarnessOptions
     stepEveryMs,
     duringRun: commitScriptedWork,
     ...(mcpUses === undefined ? {} : { mcpUses }),
-    finalMessage: "A scripted run, no model: it wrote SCRIPTED-RUN.md.",
+    finalMessage: (run) => scriptedReport(run, reportsAs),
   });
 }

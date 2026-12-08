@@ -1,4 +1,3 @@
-// FIX-1794 P2; FIX-1816.
 /**
  * A durable ledger's ending recorder: what a task's ending is, how a write's
  * ending is read off the row ({@link endingOf}), and the one function a
@@ -46,7 +45,6 @@ export type TaskEnding =
   | { readonly kind: "retried"; readonly error: string }
   | { readonly kind: "cancelled"; readonly reason?: string };
 
-// FIX-1794 P2.
 /**
  * The ending a write records, read off the row before and after it, or
  * `undefined` when the write ends nothing. The one place an

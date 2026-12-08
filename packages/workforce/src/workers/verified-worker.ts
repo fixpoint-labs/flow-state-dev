@@ -82,12 +82,12 @@ export function turnConfigOf(ctx: {
  *
  * @param ctx Any block's context in the turn.
  * @throws When the turn loaded no worker: call `installation.resolveWorker`
- *   in the flow's `request.onStarted`.
+ *   in the flow's `request.hooks.requestStarted`.
  */
 export function workerConfigOf(ctx: { readonly session: object }): Readonly<Record<string, unknown>> {
   const found = verified.get(ctx.session);
   if (found === undefined) {
-    throw new Error("This turn loaded no worker: call installation.resolveWorker(ctx, flowKind) in the flow's request.onStarted.");
+    throw new Error("This turn loaded no worker: call installation.resolveWorker(ctx, flowKind) in the flow's request.hooks.requestStarted.");
   }
   return found.config;
 }

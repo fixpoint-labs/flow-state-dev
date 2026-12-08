@@ -1,4 +1,3 @@
-// FIX-1005.
 /**
  * `priorityClaimOrder` — picks the highest-`priority` `pending` task with
  * deps satisfied. Higher numeric priority wins; ties break on

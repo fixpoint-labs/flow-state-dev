@@ -105,7 +105,6 @@ export type TaskWritten<R> =
   | { readonly committed: R }
   | undefined;
 
-// FIX-2078.
 /**
  * The steps the resource backing runs around a write for its ledger's
  * delivery: the filer's wake before a write that may end a row,
@@ -249,7 +248,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
   /** The board's row by id, as read now. */
   const lookup = (id: string): Task | undefined => board.row(id);
 
-  // FIX-2080 D2.
   /**
    * What an ending records besides the ending: a cascade is owed
    * when a failed or cancelled row has an open dependent on the board the
@@ -270,7 +268,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     return row;
   }
 
-  // FIX-976; FIX-948; FIX-951.
   /**
    * Move a row's status, returning what it did. `derive` chooses
    * the target on the committed row inside the write and must be pure:
@@ -293,7 +290,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       if (reason !== undefined) return { decline: reason };
       assertTransitionAllowed(task.status, targetStatus, id);
       // Stamped inside the write, off the row this invocation read, so a
-      // replay against a fresher row stamps off that one (FIX-989).
+      // replay against a fresher row stamps off that one.
       const next = stampWrite(
         task,
         applyTransition(task, { ...patch(task), status: targetStatus }, now(), recordingIn(view, around?.ownCancel)),
@@ -305,7 +302,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     if ("declined" in written) return { outcome: "declined", reason: written.declined, status: written.status };
     const { kind, task, prevStatus } = written.committed;
     emit(kind, task, prevStatus);
-    // The ending's own pass pays the cascade it owes (FIX-2080 D2), then the
+    // The ending's own pass pays the cascade it owes, then the
     // delivery, so a notice names the dependents just cancelled.
     await payCascadeAfterWrite(cascadeWrites, task);
     if (around?.ending === true) await delivery!.afterEnding(task);
@@ -323,12 +320,10 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     return transition(id, [targetStatus], () => ({ targetStatus, kind, patch }), guards);
   }
 
-  // FIX-976.
   /**
-   * Write a row's fields, returning what it did. `declineOnTerminal`
-   * is the terminal guard for the writes that change a task's future (epic
-   * constraint A1); the plain field writes keep writing to terminal rows,
-   * which the supervisor's failure-category audit depends on.
+   * Write a row's fields, returning what it did. `declineOnTerminal` guards the writes that change a
+   * task's future; plain field writes still land on terminal rows, which the supervisor's
+   * failure-category audit depends on.
    */
   async function patch(
     id: string,
@@ -369,7 +364,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     return write();
   }
 
-  // FIX-2114, FIX-2129.
   /** Bring each outside row a batch depends on, and the task filing it, up to its committed state. */
   async function refreshDeps(batch: readonly Pick<Task, "id" | "deps" | "filedByTask">[]): Promise<void> {
     if (storage.readCommitted === undefined) return;
@@ -380,7 +374,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     }
   }
 
-  // FIX-2080 D2.
   /**
    * A dependency that ended while `id` was written. Where the
    * check before a filing or a deps edit reads the board outside the row's
@@ -404,7 +397,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     return false;
   }
 
-  // FIX-2080, ER-4.
   /** The guarded settings write: `patchSettings`, and `hold` and `release` under their own names. */
   function writeSettings(id: string, settings: TaskSettingsPatch): Promise<TaskWriteOutcome> {
     return patch(
@@ -415,7 +407,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     );
   }
 
-  // FIX-2133.
   /** The one hold write: `fence` first (a claim fence), then the hold rule. */
   function writeHolds(
     id: string,
@@ -429,7 +420,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     });
   }
 
-  // FIX-2080.
   /**
    * File `inits`: every row is checked before any is written, ids in the
    * batch count, and a dependency that ended meanwhile cancels its
@@ -467,7 +457,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     return built.map((row) => (lookup(row.id) ?? row) as Task<TInput, TOutput>);
   }
 
-  // FIX-2080 D2.
   /** The reads and writes a cascade is paid with on this board. */
   const cascadeWrites: CascadeWrites = {
     get: lookup,
@@ -488,7 +477,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     ...(options.session !== undefined ? { session: options.session } : {}),
     now,
     // `null` means no limit is in force: a storage that counts retries
-    // without capping them reports it too (FIX-948).
+    // without capping them reports it too.
     maxTotalRetries: retryBudget ?? null,
 
     async createTask(init) {
@@ -504,7 +493,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       const leaseDurationMs = claimOptions?.leaseDurationMs ?? DEFAULT_LEASE_DURATION_MS;
       assertValidLeaseDuration(leaseDurationMs);
       // A caller's `eligibility` NARROWS the substrate's candidate set; it does
-      // not replace it (FIX-1005), or recovery would be opt-out by accident.
+      // not replace it, or recovery would be opt-out by accident.
       const narrow = claimOptions?.eligibility;
       const admits = (task: Task, view: TaskBoardView, at: number): boolean =>
         isClaimable(task, view.row, at) && (narrow === undefined || narrow(task, view.rows() as Task[]));
@@ -554,7 +543,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
       requireClaimTicket(renewOptions.claim, "renewLease", RENEW_LEASE_TICKET_DETAIL);
       // Same-status, so it rides the transition path and takes every decline
       // arm, the lease fence among them. `updatedAt` moves with `leaseUntil`,
-      // keeping the committed span. A held row renews no lease (FIX-2133).
+      // keeping the committed span. A held row renews no lease.
       return transitionTo(id, "in_progress", null, () => ({ leaseUntil }), {
         ...renewOptions,
         ifAllowed: true,
@@ -564,7 +553,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
     async recordSpend(id, write, spendOptions) {
       requireClaimTicket(spendOptions?.claim, "recordSpend", "of the request whose spend it records. Only a task's run records what it spent.");
-      // Fenced by the row's identity only (FIX-2288): a terminal row and a
+      // Fenced by the row's identity only: a terminal row and a
       // lapsed claim still take a spend; a recreated row declines.
       return patch(id, null, (task) => {
         if (!ticketNamesIncarnation(spendOptions.claim, collectionId, task)) return { decline: "not-my-task" };
@@ -574,7 +563,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     },
 
     async linkRun(id, run, linkOptions) {
-      // The run naming itself on its task (FIX-1668): renewal's guards, and a `run_linked` change.
+      // The run naming itself on its task: renewal's guards, and a `run_linked` change.
       return transitionTo(id, "in_progress", "run_linked", () => runLinkPatch(run), linkRunGuards(linkOptions));
     },
 
@@ -585,7 +574,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
         "of the attempt that waits. Only the request holding a task's claim records what it waits on."
       );
       // Fenced like a run link; no `task-change`, as a renewal publishes none.
-      // A mirror of a run's stop is refused on a row a question holds (FIX-2133).
+      // A mirror of a run's stop is refused on a row a question holds.
       return transitionTo(id, "in_progress", null, (task) => waitingOnPatch(task, keptOpenBy, waitOptions), {
         ...linkRunGuards({ claim: waitOptions.claim }),
         ...(waitOptions.hold !== undefined ? { refuseWithOpenHold: "task" as const } : {}),
@@ -640,7 +629,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     },
 
     async complete(id, output, completeOptions) {
-      // A checkpoint the worker reported stays the output (FIX-2081).
+      // A checkpoint the worker reported stays the output.
       return transitionTo(id, "completed", "completed", (task) => completionPatch(task, output, now()), completeOptions);
     },
 
@@ -656,11 +645,9 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     },
 
     async fail(id, error, failOptions) {
-      // Retry-vs-terminal, and whether a retry counts against the board's
-      // budget, is `routeFailure`'s decision, made INSIDE the write (FIX-948):
-      // the sum a concurrent failure reads must include its rival's grant.
-      // `failOptions` reaches both branches, or a retry is an escape out of a
-      // terminal status. Without a budget the storage counts and never denies.
+      // Retry-vs-terminal and budget accounting are `routeFailure`'s decision, made inside the write so
+      // a concurrent failure's sum includes its rival's grant. Without a budget the storage counts and
+      // never denies.
       return transition(
         id,
         ["pending", "errored"],
@@ -715,7 +702,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     },
 
     async retry(id) {
-      // Dependencies are read as committed, so one another request ended is refused here (FIX-2383).
+      // Dependencies are read as committed, so one another request ended is refused here.
       await refreshDeps([lookup(id) ?? { id }]);
       return confirmed(id, () =>
         patch(id, "retry_requested", (task, view) =>
@@ -742,7 +729,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
           const steered = steerWrite(task, input, steerId, at);
           return steered === "limit" ? { decline: "steer-limit" } : decided(steered);
         },
-        // A finished task takes no steer: its output never changes (FIX-2086).
+        // A finished task takes no steer: its output never changes.
         { declineOnTerminal: true }
       );
     },
@@ -768,9 +755,9 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     },
 
     async cancel(id, reason, cancelOptions) {
-      // `ifAllowed` is forced AFTER the spread (FIX-981): a caller's ticket
+      // `ifAllowed` is forced AFTER the spread: a caller's ticket
       // reaches the guard, but "advisory by construction" is this method's
-      // contract. Cancelling a settled task is a reported no-op (FIX-976).
+      // contract. Cancelling a settled task is a reported no-op.
       return transitionTo(id, "cancelled", "cancelled", () => cancelPatch(reason, cancelOptions?.via, now()), {
         ...cancelOptions,
         ifAllowed: true,
@@ -779,7 +766,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
     async reclaim(nowOverride) {
       const at = nowOverride ?? now();
-      // A held row is never taken back (FIX-2133): it holds no lease.
+      // A held row is never taken back: it holds no lease.
       const lapsed = (task: Task): boolean =>
         task.status === "in_progress" && task.leaseUntil !== undefined && task.leaseUntil < at && !hasOpenHold(task);
       let reclaimed = 0;
@@ -804,10 +791,8 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     },
 
     async setAssignee(id, assignee) {
-      // Reassigning a finished task is refused (FIX-976 / A1). On a dispatched
-      // board a row an attempt holds is refused too (FIX-982, FIX-1780): its
-      // dispatch is keyed by the assignee it was claimed with. Decided inside
-      // the write, so a claim that lands first refuses the move.
+      // Reassigning a finished task is refused, and on a dispatched board so is a row an attempt holds
+      // (its dispatch is keyed by that assignee), decided inside the write.
       return confirmed(
         id,
         () =>

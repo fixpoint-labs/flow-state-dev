@@ -1,4 +1,3 @@
-// FIX-2129; FIX-2133.
 /**
  * A task whose run waits for a user: its cancel, and the debt the
  * cancel owes that run.
@@ -112,7 +111,6 @@ export async function payOwedUserResume(ctx: BlockContext, row: Task): Promise<b
   return false;
 }
 
-// FIX-3008.
 /**
  * End the stop `task`'s run is parked on for a person, unanswered, when it names
  * `event` among the events that end it (`source.closedBy`, a review naming the

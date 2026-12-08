@@ -72,7 +72,7 @@ import { useTurnLines } from "@/components/chat-agent/turn-lines";
 import { useSendingSession, useSendSignal, useSignalledFeed, type SendSignal } from "@/components/chat-feed";
 import { cn } from "@/lib/utils";
 import { railSessions } from "@/lib/rail-sessions";
-import { COORDINATOR_FLOWS, defaultConversation, isCoordinatorFlow, WORKER_FLOWS, SHELL_FLOW } from "@/lib/workforce-shell";
+import { COORDINATOR_FLOWS, isCoordinatorFlow, WORKER_FLOWS, SHELL_FLOW } from "@/lib/workforce-shell";
 import { createWorkforceClient, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import { FailedLine, LineContext, StoppedLine } from "@/components/flow-state/conversation-lines";
 import { workforceLineRenderers } from "@/components/flow-state/workforce-lines";
@@ -202,7 +202,7 @@ function KitchenSinkApp({ namedSessionId, pickedLive }: { namedSessionId: string
     // earlier page's hire session is never the one opened.
     autoSelectSession: false,
   });
-  const { selectSession, createSession } = flow;
+  const { selectSession } = flow;
   const [picked, setPicked] = useState<PickedSession | null>(null);
   // How the next address write lands: a pick adds a Back step, anything else replaces.
   const how = useRef<AddressWrite>("replace");
@@ -246,22 +246,12 @@ function KitchenSinkApp({ namedSessionId, pickedLive }: { namedSessionId: string
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   // The conversation the stream opens on, once the address's is placed: the
-  // most recent that is not an earlier page's hire session, and a new one when
-  // there is none. An empty list is `useFlow`'s to fill.
-  const isCreatingSession = useRef(false);
+  // most recent. An empty list is `useFlow`'s to fill.
   useEffect(() => {
-    if (resolving !== null) return;
-    if (flow.activeSessionId !== undefined || flow.sessions.length === 0 || isCreatingSession.current) return;
-    const latest = defaultConversation(flow.sessions);
-    if (latest !== undefined) {
-      selectSession(latest.id);
-      return;
-    }
-    isCreatingSession.current = true;
-    void createSession().finally(() => {
-      isCreatingSession.current = false;
-    });
-  }, [resolving, flow.activeSessionId, flow.sessions, selectSession, createSession]);
+    if (resolving !== null || flow.activeSessionId !== undefined) return;
+    const [latest] = flow.sessions;
+    if (latest !== undefined) selectSession(latest.id);
+  }, [resolving, flow.activeSessionId, flow.sessions, selectSession]);
   // Keep the address on the open conversation: the picked one, or the assistant's.
   const openSessionId = picked?.sessionId ?? flow.activeSessionId;
   useEffect(() => {

@@ -169,7 +169,7 @@ export function resolveWorkerFlows(
   const all: Record<string, WorkerFlowEntry> = { [AGENT_FLOW]: builtInAgentWorkerFlow, ...workerFlows };
   const resolved: Record<string, ResolvedWorkerFlow> = {};
   for (const [name, entry] of Object.entries(all)) {
-    // FIX-2894; BP-030: a removed option is refused by name, never ignored.
+    // FIX-2894; BP-034: a removed option is refused by name, never ignored.
     if (typeof entry === "object" && entry !== null && Object.hasOwn(entry, "needsProject")) throw needsProjectRemoved(`Worker flow "${name}"`);
     if (isWorkerFlowBuilder(entry)) {
       throw new Error(

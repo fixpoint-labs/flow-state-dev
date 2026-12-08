@@ -196,9 +196,9 @@ export function createClaudeCodeWorkspaceCapability(
 
   /**
    * Reconcile the run's workspace, once. Called from the flush tap and the
-   * agent's `onErrored`, because a `.tap()` does not run when its step fails.
-   * The registry entry is the "already handled" flag: whichever caller arrives
-   * first does the work.
+   * agent's `blockErrored`, because a `.tap()` does not run when its step
+   * fails. The registry entry is the "already handled" flag: whichever caller
+   * arrives first does the work.
    */
   const reconcile = async (ctx: Pick<BlockContext, "sequencer" | "resources" | "emit">): Promise<void> => {
       const key = ctx.sequencer?.state.workspaceId;
@@ -268,16 +268,12 @@ export function createClaudeCodeWorkspaceCapability(
 
   const agent = claudeCodeAgent({
     ...agentOptions,
-    // The failure path: a sequencer takes no lifecycle hooks, so it lives on
-    // the agent block, composed with the caller's own hook.
-    onErrored: async (error, ctx) => {
-      // `finally`: a rejecting reconcile must not skip the caller's hook,
-      // whose errors the runtime would swallow silently.
-      try {
-        await reconcile(ctx);
-      } finally {
-        await agentOptions.onErrored?.(error, ctx);
-      }
+    // The failure path: a `.tap()` does not run when its step throws, so the
+    // reconcile goes first in the agent's `blockErrored`, ahead of the caller's
+    // fills. A fill that throws is reported and the next one still runs.
+    hooks: {
+      ...agentOptions.hooks,
+      blockErrored: [flushWorkspace, ...(agentOptions.hooks?.blockErrored ?? [])],
     },
     // Owned by this capability: the directory is the projection's, and it is
     // read from the sequencer state that hydrate wrote.

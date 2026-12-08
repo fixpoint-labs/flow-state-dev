@@ -159,7 +159,7 @@ function refuseRetired(installation: WorkerInstallation, id: string, flow: strin
   }
 }
 
-// BP-030.
+// BP-034.
 /** The settings `flow` retired: a stored row reads without them, and a write naming one is refused. */
 function retiredOn(installation: WorkerInstallation, flow: string): readonly string[] {
   return installation.workerFlows()[flow]?.retiredSettings ?? [];
@@ -372,17 +372,8 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.instructions !== undefined ? { instructions: textOrNull(input.instructions) } : {}),
         ...(input.additionalInstructions !== undefined ? { additionalInstructions: textOrNull(input.additionalInstructions) } : {}),
-        // A standard worker's copy keeps only the additions: its core is read from the file on each turn,
-        // and a copy stored with replaced instructions moves that text to its additions (BP-030).
-        ...(file !== undefined
-          ? {
-              instructions: null,
-              additionalInstructions:
-                input.additionalInstructions !== undefined
-                  ? textOrNull(input.additionalInstructions)
-                  : instructionsOf(current, file).additionalInstructions
-            }
-          : {}),
+        // A standard worker's copy keeps only the additions: its core is read from the file on each turn.
+        ...(file !== undefined ? { instructions: null } : {}),
         ...(input.skills !== undefined ? { skills: input.skills } : {}),
         ...(input.settings !== undefined ? { settings: input.settings } : {}),
         ...(input.settingsPatch !== undefined ? { settings: { ...current.settings, ...input.settingsPatch } } : {})
@@ -390,8 +381,7 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       refuseRetired(installation, input.id, edited.flow, { ...input.settings, ...input.settingsPatch });
       refuseUnsafe(input.id, input, input.settingsPatch?.model ?? input.settings?.model, checks);
       // A setting stored before its flow retired it goes with this write. A worker of the user's own
-      // takes what its flow writes on a save; a standard worker's copy keeps what its file says, and
-      // drops grants it stored before they were read from its file (BP-030).
+      // takes what its flow writes on a save; a standard worker's copy stores no grants: its file's stand.
       const kept = withoutRetired(edited.flow, edited.settings);
       const settings = file === undefined ? savedSettings(installation, input.id, edited.flow, kept, checks) : copy ? withoutLocked(kept) : kept;
       const next: WorkerResourceState = { ...edited, settings: settings ?? {} };

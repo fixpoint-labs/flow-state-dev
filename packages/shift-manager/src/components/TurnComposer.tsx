@@ -73,11 +73,11 @@ function lineLeft(key: string | undefined, sent: string): void {
   if (key !== undefined) for (const heard of openOn.get(key) ?? []) heard(sent);
 }
 
-// BP-030.
 /**
  * Move what `from` holds (the draft and its *unconfirmed* warning) to `to`,
- * unless `to` already holds a draft, then drop `from`: a stored draft from
- * before a key changed opens in one composer, once.
+ * unless `to` already holds a draft, then drop `from`: a draft kept under a
+ * key that was replaced (a project's first line opening its session) opens in
+ * one composer, once.
  */
 function adoptLegacyDraft(from: string | undefined, to: string | undefined): void {
   if (from === undefined || to === undefined || from === to) return;

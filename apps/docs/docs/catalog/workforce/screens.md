@@ -16,7 +16,7 @@ Workforce supplies the reads that answer those, and a few React components that 
 ## What you get
 
 - **`rosterView`**, the user's hired workers and the app's standard workers, each listed once.
-- **A task list for any conversation**, from `taskListViewRef`.
+- **A task list for any conversation**, from `taskListViewRef` on its own session, or from `conversationBoardViewRef` on any screen.
 - **`BoardColumns` and `BoardList`**, which draw a board of every conversation, by status or as one list.
 - **`FlowNavigator`**, from `@flow-state-dev/react`, which lists sessions and marks the ones waiting on the user.
 - **`createWorkforceClient` and `useSessionFeed`**, for a chat screen of your own over one worker.
@@ -91,6 +91,22 @@ export function ConversationTasks({ sessionId }: { sessionId: string }) {
 
 A task waiting on a user keeps its status and gains a `holds` entry, which is where a screen finds a worker that is waiting. The list redraws whenever a task on that board changes. Task statuses, holds and `delegateAnswerOf`, which picks a delegate's answer out of the conversation's messages, are in the [Reference](../../reference/ui-components.md).
 
+That view runs on the conversation's own session, which suits a screen already showing it. A screen elsewhere, such as an inbox or a dashboard, reads the same board through `conversationBoardViewRef`, which needs only the session's id:
+
+```tsx title="src/app/inbox/running-count.tsx"
+"use client";
+import { useView } from "@flow-state-dev/react";
+import { conversationBoardViewRef } from "@flow-state-dev/workforce/browser";
+
+export function RunningCount({ sessionId }: { sessionId: string }) {
+  const { value } = useView(conversationBoardViewRef, { sessionId });
+  const running = (value ?? []).filter((task) => task.status === "in_progress");
+  return <span>{running.length} running</span>;
+}
+```
+
+It answers the rows the task list does, for the signed-in user's own conversations. A session the user can't reach reads as an empty board.
+
 ### A chat with a worker
 
 A chat screen of your own needs two pieces. `createWorkforceClient`, from `@flow-state-dev/workforce/browser`, makes the calls: open a session, send, stop, retry. `useSessionFeed`, from `@flow-state-dev/react`, follows one session live. The workforce client finds the worker's flow from the roster and the session, so its calls name only the worker and the session.
@@ -113,7 +129,7 @@ export async function sendWithFiles(workforce: WorkforceClient, sessionId: strin
 }
 ```
 
-`startSession` opens a new conversation beside the user's others, each time it is called. Give it `{ fields }` to write the app's session fields as it opens; a field the server refuses rejects the call, naming it. `upload` sends one file through the worker's flow and returns the reference `attachments` takes, so a first line can carry files before any session exists. `send` resolves to `{ requestId }` as soon as the server takes the line, before the turn ends.
+`startSession` opens a new conversation beside the user's others, each time it is called. Give it `{ fields }` to write the app's [session fields](./index.md#values-your-app-keeps-on-a-conversation) as it opens; a field the server refuses rejects the call, naming it. `send` takes `{ fields }` too, for the fields a user picks again each turn, and `setSessionFields(sessionId, fields)` writes them with no line sent. Not every worker flow's message action takes turn fields, and a send with `fields` to one that takes none rejects before anything is sent ([session fields](../../reference/workforce.md#session-fields)). `upload` sends one file through the worker's flow and returns the reference `attachments` takes, so a first line can carry files before any session exists. `send` resolves to `{ requestId }` as soon as the server takes the line, before the turn ends.
 
 ```tsx title="src/app/chat/help-chat.tsx"
 "use client";
@@ -156,7 +172,7 @@ export function HelpChat({ fsd, sessionId }: { fsd: Client; sessionId: string })
 }
 ```
 
-`items` is `undefined` until the session's history has loaded, and `[]` for a session with nothing in it, so the screen can tell "loading" from "empty". `state` says how far the feed can be trusted: `connecting`, `live`, `reconnecting`, `lapsed` or `stopped`. Keep one workforce client per screen, as the `useMemo` does: Stop knows which lines this client sent. The form sends through `sendWithFiles`, the helper above, with no files; a screen with a file picker passes the chosen ones.
+`items` is `undefined` until the session's history has loaded, and `[]` for a session with nothing in it, so the screen can tell "loading" from "empty". `state` says how far the feed can be trusted: `connecting`, `live`, `reconnecting`, `lapsed` or `stopped`. Keep one workforce client per screen, as the `useMemo` does: Stop knows which lines this client sent. Feeds share their client's connection, so a screen that follows many sessions holds one connection per tab. The form sends through `sendWithFiles`, the helper above, with no files; a screen with a file picker passes the chosen ones.
 
 To show an answer as it is written, send with `{ stream: true }`. The call resolves to the streamed `Response`, and `feed.followResponse(response)` draws it. For a long conversation, `hasEarlier` and `loadEarlier()` page back through older items.
 

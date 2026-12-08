@@ -1,18 +1,10 @@
 /**
  * Refusing what cannot work, before anything is claimed.
  *
- * Its own module so the guards can be **executed** by a suite rather than read.
- * A configuration check is exactly the code nobody runs until it is too late,
- * and these exist because the version that looked right in review was wrong on
- * contact: one compared paths where the question was repositories, the other
- * compared numbers where the value could be `NaN`.
- *
+ * Its own module so the guards can be executed by a suite rather than read.
  * **Nothing here reads the environment.** A guard takes the value and the name
  * to blame it on, so the same rule serves a host calling `harnessManager`
- * directly and a host that read the value out of `process.env` — the reading is
- * the caller's, the rule is one. Splitting it the other way is how the last
- * several defects in this area started: a rule enforced at the door someone
- * reported rather than at every door onto it.
+ * directly and one that read the value out of `process.env`.
  */
 import path from "node:path";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -22,52 +14,20 @@ import { errorText } from "@flow-state-dev/core/helpers";
 /**
  * Where the HOST's own code lives, as repository identities.
  *
- * **The host says; this module does not guess.** An earlier version consulted
- * this module's own file location as a second candidate, on the reasoning that
- * it is a fact about the running code and does not move when the process's
- * directory does. That was true while the code lived inside the application
- * that dispatched runs. Shipped as a package it is false: `import.meta.url`
- * names wherever the package was INSTALLED — under a host's `node_modules`, a
- * linked workspace, a pnpm store — which is a fact about dependency resolution
- * and says nothing about the host.
- *
- * The consequence was not a weakened guard but an unsatisfiable one. A host that
- * named its own repository and pointed a run at some OTHER repository was
- * refused whenever this package happened to be installed inside that other one,
- * with an error claiming the process was running from it. A guard a legitimate
- * host cannot satisfy is worse than no guard, because the host's only escape is
- * to stop calling it.
- *
- * **`process.cwd()` alone is not the host either**, which is the concern that
- * added the second candidate in the first place and has not gone away: a service
- * unit, a container whose `WORKDIR` is not the source tree, a process launched
- * from `/` all make `repositoryIdentity` return `undefined`. And undefined is
- * not a near miss — this guard only refuses on a MATCH, so it silently does
- * nothing.
- *
- * The answer is that such a host **passes its own root**, which is the one party
- * that actually knows. `dispatcher` is that declaration, and it is required —
- * there is deliberately no default, because every default is a guess and the
- * wrong guess here is silent. A host started from its checkout passes
- * `process.cwd()`; a host whose code spans more than one place passes a list; a
- * host with no repository at all passes `[]` and says so.
+ * **The host says; this module does not guess.** `import.meta.url` names where
+ * the package was installed, not the host, and `process.cwd()` resolves to no
+ * repository in a service unit or a container whose `WORKDIR` is elsewhere.
+ * So `dispatcher` is required, with no default: a host started from its
+ * checkout passes `process.cwd()`, one whose code spans more than one place
+ * passes a list, and one with no repository passes `[]`.
  */
 function dispatcherIdentities(variable: string, dispatcher: readonly string[]): string[] {
   return dispatcher.map((where) => {
     const identity = repositoryIdentity(where);
     if (identity !== undefined) return identity;
-    // **"I cannot tell" is refused, not treated as safe.**
-    //
-    // This guard refuses on a MATCH, so an unresolvable host matches nothing and
-    // would pass — leaving the fence inert in ordinary deployment shapes (a
-    // container whose WORKDIR is outside the source tree, a service unit, a
-    // process launched from `/`) with nothing saying so. That is the fail-open
-    // the harness version gate was changed to avoid, and the two guards in this
-    // package should not disagree about what an unknown means.
-    //
-    // A host that genuinely has no repository — a built artifact, compiled
-    // output in an image with no `.git` anywhere — says so with `[]`, which is a
-    // decision on the record rather than an accident of the working directory.
+    // **"I cannot tell" is refused, not treated as safe.** This guard refuses on
+    // a MATCH, so an unresolvable host would silently pass. A host with no
+    // repository says so with `[]`.
     throw new Error(
       `[harness-manager] the host location "${where}" given as \`dispatcher\` is not ` +
         `inside a git repository, so this guard cannot tell whether ${variable} is the ` +
@@ -80,17 +40,9 @@ function dispatcherIdentities(variable: string, dispatcher: readonly string[]): 
   });
 }
 
-// BP-034.
 /**
- * Refuse a repository that is the one this process is running from.
- *
- * **One function, because there are two callers and they drifted.** The
- * dispatcher's config gained repository-identity comparison while the goal
- * runner kept path equality — and the goal runner is the one that launches a
- * real coding agent, so the site that kept the weaker rule had the larger blast
- * radius. Adopting a rule means moving every site that speaks the old
- * vocabulary, and a rule that lives in one function cannot be adopted
- * halfway.
+ * Refuse a repository that is the one this process is running from. One
+ * function, so every caller compares repository identities, not paths.
  */
 export function assertDistinctRepository(
   variable: string,
@@ -99,9 +51,8 @@ export function assertDistinctRepository(
 ): void {
   const theirs = repositoryIdentity(repo);
   if (theirs === undefined) {
-    // **An unusable target is refused here, not discovered later.** Provisioning
-    // is what would find it — after a row is claimed — so every retry would be
-    // spent on a permanent startup error the run cannot fix.
+    // Refused here: provisioning would only find it after a claim, and spend
+    // every retry on it.
     throw new Error(
       `[harness-manager] ${variable} (${repo}) is not a git repository — it does not exist, or ` +
         "it is an ordinary directory. Checkouts are cut from it with `git worktree add`, " +
@@ -109,10 +60,8 @@ export function assertDistinctRepository(
     );
   }
 
-  // Only a MATCH is a refusal; a host genuinely unrelated to the target matches
-  // nothing and passes. **An empty list is the host saying it has no repository
-  // of its own**, which is the one way to reach that outcome without an
-  // identity — see `dispatcherIdentities` for why silence is not the other.
+  // Only a MATCH is a refusal. **An empty list is the host saying it has no
+  // repository of its own** (see `dispatcherIdentities`).
   const mine = typeof dispatcher === "string" ? [dispatcher] : dispatcher;
   if (dispatcherIdentities(variable, mine).includes(theirs)) {
     throw new Error(
@@ -130,42 +79,20 @@ export function assertDistinctRepository(
 /**
  * Refuse a checkout root the host cannot hold checkouts under.
  *
- * **The one workspace path with no filesystem preflight.** `sourceRepo` gets
- * two — {@link assertDistinctRepository} and {@link assertBaseRefExists} both
- * run `git` with it as `cwd`, so a path that is not a usable directory fails
- * at construction. `root` was checked only for being spelled absolutely, and a
- * root that names a regular file (or sits under one) is not discovered until
- * `acquireCheckout` tries to create descendants beneath it — which happens
- * AFTER the claim. The row is charged an attempt, the next attempt fails
- * identically, and a permanent host misconfiguration eats the whole retry
- * budget without the agent ever running.
+ * Otherwise a root that is a file, read-only or denied is only found by
+ * `acquireCheckout` after the claim, and every retry is spent on it.
+ * **Created, not inspected**: `mkdirSync` with `recursive` succeeds on an
+ * existing directory and throws when the path or an ancestor is a file. Then
+ * a probe child is created and removed, because an existing directory can
+ * still refuse writes.
  *
- * **Created, not merely inspected**, because the two are the same syscall here:
- * `mkdirSync` with `recursive` succeeds on a directory that already exists and
- * throws when the path or any ancestor is a file. Checking `statSync` first
- * would answer a question about the moment before the answer is used, and would
- * still leave a missing root to fail later.
- *
- * **And a probe child, because existing as a directory is not the question.**
- * `mkdirSync` on a root that is already there creates nothing, so it succeeds
- * against a read-only mount or a directory an ACL denies — certifying a root
- * that then fails at the first `acquireCheckout`, which is the whole failure
- * this guard was added to move forward. What the guard claims is that the root
- * can HOLD checkouts, so it has to create one and take it away again.
- *
- * The probe is removed on the next line, with nothing between the two — a guard
- * that litters the checkout root with its own leftovers on every construction is
- * worse than the gap it closes. **If a check is ever added between the create
- * and the remove**, the removal has to move into a `finally` first: today there
- * is no window for a throw to leak the probe, and that is a property of there
- * being no statement there rather than of the removal being protected.
+ * **If a check is ever added between the probe's create and remove**, move the
+ * removal into a `finally` first: today no statement sits there to throw.
  */
 export function assertCheckoutRootUsable(root: string, variable = "workspace.root"): void {
   try {
     mkdirSync(root, { recursive: true });
-    // `mkdtemp` rather than a fixed name: two conductors constructed at once
-    // must not collide on the probe, and a collision would read as a root that
-    // cannot hold checkouts when it can.
+    // `mkdtemp`, so two managers constructed at once never collide on the probe.
     const probe = mkdtempSync(path.join(root, ".conductor-probe-"));
     rmSync(probe, { recursive: true, force: true });
   } catch (error) {
@@ -182,20 +109,11 @@ export function assertCheckoutRootUsable(root: string, variable = "workspace.roo
 /**
  * Refuse a base ref the target repository does not have.
  *
- * `provisionCheckout` passes this straight to `git worktree add` as the
- * commit-ish for a fresh checkout, so a typo or a repository whose default
- * branch is not `main` fails **every** attempt — after the row is claimed, once
- * per retry, until the budget is gone. It is a startup fact, not a run-time
- * one, so it is checked where the operator can still see it.
- *
- * Asked through `@flow-state-dev/workspace` (`resolvesToCommit`, a
- * `rev-parse --verify` of `<ref>^{commit}`), the package that later cuts the
- * worktree from the same ref.
- *
- * `variable` names the setting in the message, so the whole rule travels to a
- * second door rather than two thirds of it. Reached programmatically the
- * failing thing is `workspace.baseRef`, and an error naming an environment
- * variable the caller never set sends them looking in the wrong place.
+ * `provisionCheckout` hands it to `git worktree add`, so a typo fails every
+ * attempt after the claim. Checked through `resolvesToCommit` from
+ * `@flow-state-dev/workspace`, the package that later cuts the worktree.
+ * `variable` names the setting in the message (`workspace.baseRef` when
+ * reached programmatically).
  */
 export function assertBaseRefExists(
   repo: string,
@@ -212,44 +130,22 @@ export function assertBaseRefExists(
 }
 
 /**
- * The largest delay the timer paths actually honour. **Measured, and the
- * measurement moved the number.**
- *
- * `AbortSignal.timeout` throws `RangeError` only above `2**32 - 1`, so that
- * looked like the ceiling. It is not: Node's timers are 32-bit *signed*, and
- * anything above `2**31 - 1` is silently clamped to 1ms with a warning — so a
- * deadline of 2^32-1 does not throw, it fires immediately and settles every row
- * errored. The louder failure was the safer one, which is why the bound is the
- * quieter limit.
+ * The largest delay the timer paths honour. Node's timers are 32-bit
+ * *signed*: above `2**31 - 1` a delay is clamped to 1ms and fires at once,
+ * while `AbortSignal.timeout` only throws above `2**32 - 1`.
  */
 export const MAX_TIMER_MS = 2_147_483_647;
 
 
 /**
- * A positive, finite, whole number of milliseconds a timer will actually honour.
+ * A positive, finite, whole number of milliseconds a timer will honour, at
+ * most {@link MAX_TIMER_MS}.
  *
- * **The rule, at every door onto it.** `harnessManager` is exported, so a host
- * passes `runTimeoutMs` directly; a host that reads the value out of the
- * environment has `Number()` to do first, and `Number("abc")` is `NaN`. Either
- * way the value arrives here.
- *
- * What each refusal costs if it is not made: `NaN` fails every comparison
- * silently — including the manager's own stale-window check, so construction
- * passes and `AbortSignal.timeout` is handed `NaN` mid-run. Measured, that is
- * `RangeError: The value of "delay" is out of range`, thrown *after* the row was
- * claimed. The config error is then charged to the task as a failed attempt,
- * once per retry, and the row settles errored for a typo in a shell. Negative
- * and fractional values throw the same way. Zero is refused too: a deadline that
- * fires immediately settles every row errored without running anything.
- *
- * The ceiling is the state that validating the others introduced. "A positive
- * safe integer" admits `2**32`, which `AbortSignal.timeout` rejects exactly as
- * it rejects `NaN` — while a plain `setTimeout` silently clamps it to 1ms and
- * fires immediately. Same defect, different clothes; see {@link MAX_TIMER_MS}
- * for why the bound is the quieter of the two limits.
- *
- * Refusing all of them at construction turns a run-time charge into a message
- * before anything is claimed.
+ * Every door reaches it: a host passes `runTimeoutMs` directly, or reads it
+ * from the environment through `Number()`, where `"abc"` is `NaN`. `NaN`,
+ * negative, fractional, zero and over-large values would each throw or fire
+ * at once mid-run, after the claim, and charge the task an attempt; refused
+ * at construction, they become a message before anything is claimed.
  */
 export function assertPositiveInt(label: string, value: number): number {
   if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_TIMER_MS) {

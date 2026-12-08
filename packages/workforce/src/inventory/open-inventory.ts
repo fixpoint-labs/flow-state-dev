@@ -22,6 +22,7 @@
  */
 
 import { errorText } from "@flow-state-dev/core/helpers";
+import { sha256Hex } from "../sha256-hex";
 import { STANDING_RULES_ACTION } from "../standing-rules/keys";
 import { workerDoorOf } from "../worker-door";
 import { INVENTORY_REGISTER_WORKERS } from "./worker-writer";
@@ -94,17 +95,46 @@ export interface InventoryActionRequest {
 export interface InventoryWorkerWriter {
   /** A flow kind carrying {@link INVENTORY_REGISTER_WORKERS}. */
   flowKind: string;
-  /** The session to run the write in. Defaults to {@link INVENTORY_WORKER_WRITER_SESSION}. */
+  /** The session to run the write in. Defaults to one per writer flow, org and user: `fsd-internal.inventory-binder-` and a digest of the three. */
   sessionId?: string;
 }
 
 /**
- * The session the worker write runs in when the caller names none.
- *
- * An ordinary session on the writer's flow, created on the first boot and
- * reused after.
+ * The engine's reserved prefix for an internal session: one no client can
+ * create or send to. Spelled here because this module runs wherever the
+ * binder is imported and takes nothing from the engine; the reservation test
+ * sends the derived id through the engine's routes, so the two cannot drift.
  */
-export const INVENTORY_WORKER_WRITER_SESSION = "inventory-binder";
+const INTERNAL_SESSION_PREFIX = "fsd-internal.";
+
+/**
+ * The session the worker write runs in when the caller names none: one per
+ * writer flow, org and user.
+ *
+ * A session belongs to one user, one org and one flow for its whole life, so
+ * the id is made from all three. Two apps that share a store each get a
+ * session of their own, and one app gets the same session on every boot.
+ *
+ * The three go in as a digest, not spelled out: a file-backed store names a
+ * file after the session id, and three ids that each fit a filename do not fit
+ * one together.
+ *
+ * Anyone who knows the three can compute the id, so it is an internal
+ * session's: it carries the engine's reserved `fsd-internal.` prefix. No
+ * client can create a session under that prefix or send an action to one, on
+ * any flow, and so none can hold this session ahead of the boot. The boot's
+ * own `runAction` door is not a client.
+ *
+ * Not on the package root: a caller who needs to know the id passes its own
+ * `workerWriter.sessionId`. That id is the caller's to keep to itself:
+ * nothing reserves it.
+ *
+ * @param writer The writer flow's kind, and the org and user the write is made as.
+ * @returns The session id: `fsd-internal.inventory-binder-` and 32 hex characters.
+ */
+export async function inventoryWorkerWriterSession(writer: { flowKind: string; orgId: string; userId: string }): Promise<string> {
+  return `${INTERNAL_SESSION_PREFIX}inventory-binder-${await sha256Hex(JSON.stringify([writer.flowKind, writer.orgId, writer.userId]), 16)}`;
+}
 
 export interface OpenInventoryOptions {
   /**
@@ -277,7 +307,7 @@ export async function openInventory(
         userId: options.userId,
         orgId,
         flowKind: writer.flowKind,
-        sessionId: writer.sessionId ?? INVENTORY_WORKER_WRITER_SESSION,
+        sessionId: writer.sessionId ?? (await inventoryWorkerWriterSession({ flowKind: writer.flowKind, orgId, userId: options.userId })),
         // The worker writer lives in `internal.actions` only — see
         // `InventoryActionRequest.source`.
         source: "internal"

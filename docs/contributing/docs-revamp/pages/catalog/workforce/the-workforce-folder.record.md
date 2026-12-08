@@ -46,6 +46,8 @@ Written by `docs-writer` (sonnet), 1102 words. Scenario: One app with a `support
 - After the loop (review): the open findings were taken. The opening names `references/` instead of an undefined "reference"; the clash sentence names the Workforce folder reference; the repeated "also" is cut. The two suspected inaccuracies were checked: "No wiring" now says a code file needs `fsdev gen`, whose module the config passes once; the tree shows a worker's own `references/`, `resources/`, `skills/` and `packages/`, which the loader reads (`packages/workforce/src/loader/read-packages-directory.ts:125-159`, `read-resources-directory.ts:6,130`). The cold-read gap is answered in Change it: tests and fixtures stay out of code folders, and `fsdev gen` refuses a dotted block name (`packages/workforce/src/codegen/discover.ts:262-268`, `validateSegment` on each code file name).
 - After the loop (PR review): the PR review was taken: placement is the access rule for references and skills; a writable `resources/` document reaches every worker unless its `resources:` line narrows the list, and what is saved is one copy for the organization. Page sha256 5146c2bf0cbd: the page check exits 0 and the brand lint has 0 findings.
 
+- After the release docs pass for 2026-12-07, page sha256 4128a5f70087: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 28c2778c0c22, and the 16 Reference row(s) pass 6 moved.
@@ -57,6 +59,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 28c
 - Reference row 9: Page line 146 and row 9: a capability in one worker's own `resources/` folder "is refused by name", and row 9 lists this among refusals. Untrue: Neither `fsdev gen` nor startup refuses it. `fsdev gen` writes the file and marks the entry with a `WorkerResourceModuleExport` type, so the refusal is a type error from the app's own typecheck. `splitResourceModules` does not re-judge it and treats it as a resource. (packages/workforce/src/codegen/render.ts:135-138, 151-155; packages/workforce/src/split-resource-modules.ts:26-36) The row is recorded corrected.
 - Reference row 1: Page line 42 and row 1: names are lowercase letters, digits and single hyphens, up to 64 characters, no leading or trailing hyphen, with nothing else refused. Untrue: Two further names are refused even when they match that pattern. `_meta` is reserved, though the pattern already rejects it because of the underscore. Lowercase Windows device names such as `con` and `nul` are refused, because a tree holding them cannot be checked out on Windows. (packages/core/src/helpers/segment-name.ts:24-27, 46-53; packages/workforce/src/loader/segments.ts:83-88) The row is recorded corrected.
 - Re-run after the review edit: the edit checked against the code, true. References are walled by place (`workers/hire.ts:922-949`, `worker-references.ts:16,101`) and skills by team (`loader/read-worker-skills.ts:224-227`); every `resources/` document is an org-scoped resource on the flow (`resources-from-docs.ts:68-82`, `kit/workforce-kit.ts:263-264`) and a worker with no `resources:` line keeps all of them (`workers/hire.ts:880-895`).
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 4128a5f70087): every line the pass added or changed was checked against packages/ by a read-only code reader, about 4 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

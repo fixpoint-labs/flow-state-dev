@@ -19,20 +19,16 @@ export type TaskChangeKind =
   | "completed"
   | "errored"
   | "retried"
-  // FIX-2383.
   /**
    * A failed or cancelled task was put back to waiting by a person or an app:
    * not an ending, unlike `retried`. It starts again as any
    * waiting task does.
    */
   | "retry_requested"
-  // FIX-2080.
   /** A task that hadn't started was held: it won't start until released. */
   | "held"
-  // FIX-2080.
   /** A held task was released: it starts once its dependencies have finished. */
   | "released"
-  // FIX-2080.
   /** A task's start or attempts settings changed before it started. */
   | "settings_changed"
   | "resumed"
@@ -41,7 +37,6 @@ export type TaskChangeKind =
   | "metadata_changed"
   | "priority_changed"
   | "assignee_changed"
-  // FIX-1668.
   /**
    * A dispatched run wrote itself onto its task — the row's `run`
    * now names that run. Published on the run's own session, like every write
@@ -49,25 +44,18 @@ export type TaskChangeKind =
    * read of the row.
    */
   | "run_linked"
-  // FIX-2081.
   /** A running task's worker reported its progress: a status note, a checkpoint of its output, or both. */
   | "progress_reported"
-  // FIX-1816.
   /** A waited-on row's resume-owed marker was cleared: its waiting turn has its answer. */
   | "resume_settled"
-  // FIX-2086.
   /** Words were sent into an open task: a steer, kept on the row for every later attempt. */
   | "steered"
-  // FIX-1844.
   /** A waited-on row's wait is over and its cancel failed: the row owes that cancel. */
   | "cancel_owed"
-  // FIX-2082.
   /** A request took the row's wait slot, the slot lapsed at its deadline, or it was released. */
   | "wait_changed"
-  // FIX-2133.
   /** A running task's turn asked questions: the row is held on them, with no lease. */
   | "asked"
-  // FIX-2133.
   /** A question or a confirm was answered, or its deadline closed it: the last one lets the work go on. */
   | "answered";
 
@@ -115,7 +103,6 @@ export function createTaskChangeEmitter<TInput, TOutput>(
   };
 }
 
-// FIX-1005.
 /**
  * Task fields the substrate keeps server-side and never publishes to a client.
  *
@@ -141,7 +128,6 @@ export const SERVER_ONLY_TASK_FIELDS = ["claimedBy", "createdBy", "filer", "file
   keyof Task
 >;
 
-// FIX-1005.
 /**
  * Project a task for client emission — the whole row minus
  * {@link SERVER_ONLY_TASK_FIELDS}.

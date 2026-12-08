@@ -21,7 +21,7 @@ import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from "re
 import type { EditWorkerInput, HireWorkerInput, WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { AppContext } from "../../flows/lab-context.mts";
-import { ownEscape, useFocusReturn } from "../lib/keys";
+import { ownEscape, useFocusReturn } from "@flow-state-dev/ui/components/dialog-focus.ts";
 import { BOT_FACES, TEAMMATE_COLORS, type BotFace, type TeammateColor } from "../lib/looks";
 import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";

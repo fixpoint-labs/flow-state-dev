@@ -1,4 +1,3 @@
-// FIX-658; FIX-480.
 /**
  * Per-task item attribution — the substrate's view of "which items did worker
  * X emit while it held task T?". Promoted from the kitchen-sink renderer

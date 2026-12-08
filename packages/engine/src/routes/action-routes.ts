@@ -39,6 +39,7 @@ import { claimRequestAttachments } from "./attachment-claim";
 import { resolveEntry } from "../execution/resolve-entry";
 import { asServerResourceSend, DEFAULT_WRITE_FLOW, isWriteSessionId, WRITE_SESSION_PREFIX } from "../resources/default-write-flow";
 import { isScheduleSessionId, ScheduleSessionIdError } from "../transports/scheduled/schedule-session-id";
+import { isInternalSessionId, InternalSessionIdError } from "../execution/internal-session-id";
 import type { ResourceSend } from "./scope-routes";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -100,6 +101,11 @@ export async function handleExecuteAction(
   // resource send included.
   if (isScheduleSessionId(sessionId)) {
     return jsonResponse(400, { error: "reserved-session-id", message: new ScheduleSessionIdError(sessionId).message });
+  }
+  // A send births the session it names, so it could hold an internal session
+  // ahead of the server run it is reserved to. A resource send included.
+  if (isInternalSessionId(sessionId)) {
+    return jsonResponse(400, { error: "reserved-session-id", message: new InternalSessionIdError(sessionId).message });
   }
   const metadata = asObject(body.metadata);
   // FIX-406 6D: optional tenant id from a configurable header.

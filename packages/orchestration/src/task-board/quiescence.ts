@@ -1,4 +1,3 @@
-// FIX-982; FIX-990; FIX-2076; FIX-2131.
 /**
  * The one definition of a task board's exit question.
  *
@@ -74,7 +73,6 @@ export interface BoardQuiescenceOptions {
   onIdle: "wait" | "complete" | "complete-or-blocked";
   /** `onIdle: "wait"` only — the caller's own termination test. */
   shouldExit?: (collection: TaskCollectionRef) => boolean;
-  // FIX-982.
   /**
    * Rows whose work is *routed* to a child session rather than this drain.
    * Omitted by every board with no dispatcher assignee, which is
