@@ -75,7 +75,10 @@
 
     "goals/scripts/*.mts",
     // The sweep discovers and spawns this runner by path. It sits above the goal-local glob.
-    "goals/closure-smarter-agents/run.mts"
+    "goals/closure-smarter-agents/run.mts",
+    // The same, for the hooks closure; its sweep spawns probes.mts by path in the tree under test.
+    "goals/closure-hooks/run.mts",
+    "goals/closure-hooks/probes.mts"
   ],
 
   // Goals load their own files by path (the runnable check, fixtures, labs,
