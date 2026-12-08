@@ -13,7 +13,7 @@
  * and the sweep's probes need none.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import ts from "typescript";
@@ -22,7 +22,7 @@ import { REPO_ROOT, repoPath } from "../lib/paths.mts";
 import { checkoutFor } from "../lib/checkout.mts";
 import { goal } from "../lib/goal.mts";
 import { count, describeCount, indexTree, PLANT_ROW_7 } from "./count.mts";
-import { CODER_SHAPE, fileFromLine, occurrencesOf, serveDevteam, waitFor, type Row, type ServedDevteam } from "./devteam.mts";
+import { CODER_SHAPE, FILE_TRIES, fileFromLine, occurrencesOf, serveDevteam, waitFor, type Row, type ServedDevteam } from "./devteam.mts";
 
 /** The epic's pinned base: `main` as the closure's spec was written, count 14. */
 const BASE = "9745fb55fb";
@@ -55,6 +55,13 @@ function childGoal(file: string, env: Record<string, string>): { status: number;
   process.stderr.write(output.split("\n").filter((l) => /^(PASS|FAIL|CAN'T TELL|CONTROL|  - )/.test(l)).join("\n") + "\n");
   return { status: child.status ?? 1, output };
 }
+
+/** The memory goal's tags, the ones leg a maps onto its own. */
+const MEMORY_TAGS = ["a:recalled", "b:once", "c:listed-once", "d:titled"];
+
+/** A child goal's failure lines under no tag in `known`: a throw, a CAN'T TELL, anything leg a can't map. */
+const unmappedFailures = (output: string, known: readonly string[]) =>
+  output.split("\n").filter((l) => l.startsWith("  - ") && !known.some((t) => l.startsWith(`  - ${t}`))).map((l) => l.slice(4));
 
 /** A child goal's failure lines under `tag` (`a:recalled`, `c:listed-once`…). */
 const failuresTagged = (output: string, tag: string) => output.split("\n").filter((l) => l.startsWith(`  - ${tag}`)).map((l) => l.slice(4));
@@ -130,6 +137,9 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
     legs: ["c"],
   })
   .control("keep-row-7", { mustFail: ["count:after-pattern"], legs: ["count"] })
+  // The goal's own check: with the entry task no longer slow, its ending lands during the line's
+  // request, so no try reaches the entry site, and leg b must say so rather than grade the take alone.
+  .control("no-entry-site", { mustFail: ["b:entry-reached"], legs: ["b"] })
   .setup(async ({ scratch, host, say }): Promise<Shared> => {
     const tree = checkoutFor(COMMIT, "closure");
     say(`tree: ${tree.describe}`);
@@ -156,58 +166,71 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
     if (ON_BASE) {
       const base = childGoal(CHILD_GOALS.memory, { GOAL_CONTROL: "main", GOAL_COMMIT: COMMIT! });
       const hits = failuresTagged(base.output, "c:listed-once");
+      const unknown = unmappedFailures(base.output, ["c:listed-once"]);
+      check("ran", (base.status === 0 || base.status === 1) && unknown.length === 0, `the memory goal's main control exited ${base.status}: ${unknown.slice(0, 3).join(" | ")}`);
       check("listed-once", hits.length === 0, hits.join(" | "));
       return;
     }
     const run = childGoal(CHILD_GOALS.memory, control === "no-capture" ? { GOAL_CONTROL: "no-capture" } : {});
     leg.memory = run;
     const tagged = (tag: string) => failuresTagged(run.output, tag);
-    check("ran", run.status === 0 || run.status === 1, `the memory goal exited ${run.status}: ${run.output.split("\n").filter((l) => /CAN'T TELL|threw|Error/.test(l)).slice(0, 3).join(" | ")}`);
+    // A child that crashed or couldn't tell exits non-zero with no tag this leg maps: that is never a pass.
+    const unknown = unmappedFailures(run.output, MEMORY_TAGS);
+    const verdictLine = run.output.split("\n").some((l) => /^(PASS|FAIL) —/.test(l));
+    const clean = run.status === 0 ? verdictLine : run.status === 1 && verdictLine && unknown.length === 0 && MEMORY_TAGS.some((t) => tagged(t).length > 0);
+    check("ran", clean, `the memory goal exited ${run.status}${verdictLine ? "" : " with no verdict"}: ${(unknown.length > 0 ? unknown : run.output.split("\n").filter((l) => /CAN'T TELL|threw|Error/.test(l))).slice(0, 3).join(" | ")}`);
     check("recalled", tagged("a:recalled").length === 0, tagged("a:recalled").join(" | "));
     check("once", tagged("b:once").length === 0, tagged("b:once").join(" | "));
     check("listed-once", tagged("c:listed-once").length === 0, tagged("c:listed-once").join(" | "));
     check("titled", tagged("d:titled").length === 0, tagged("d:titled").join(" | "));
     if (run.status === 0) evidence(run.output.split("\n").find((l) => l.startsWith("PASS"))!.slice(0, 220));
   })
-  .leg("b", "a failed task reaches the Error Reporter once; the board imports only its onUndeliverable's reporter", async ({ root, lab, check, over, evidence, say }) => {
+  .leg("b", "a failed task reaches the Error Reporter once; the board imports only its onUndeliverable's reporter", async ({ root, lab, control, check, evidence }) => {
     const imports = boardImports(join(root, "packages", "workforce", "src"));
     if (check("no-board-import", imports.ok, imports.detail)) evidence(`board imports: ${imports.detail}`);
     if (ON_BASE) return;
 
     const devteam = await lab();
-    // Site 1: the ending lands while the user's own request runs, and that request's take settles it.
-    const takeMark = marker("take");
-    const take = await fileFromLine(devteam, line(`Rebuild the cart badge [throws:${takeMark}] (issue slug cart-badge).`));
-    // Site 2: the ending lands after the turn, and the board's notice entry settles it.
-    const entryMark = marker("entry");
-    const entry = await fileFromLine(devteam, line(`Rebuild the cart footer [slow:20] [throws:${entryMark}] (issue slug cart-footer).`));
-    const sites = { take, entry } as const;
-    const graded: string[] = [];
-    for (const [site, filed] of Object.entries(sites)) {
-      if (!("row" in filed)) {
-        say(`b · ${site}: ${filed.declined}`);
-        continue;
+    // Each site is graded on its own. One budget of FILE_TRIES covers both a filing the EM
+    // declines and a filed task whose ending lands at the other site; a site no try reaches fails.
+    const sites = {
+      // The ending lands while the user's own request runs, and that request's take settles it.
+      take: (mark: string) => `Rebuild the cart badge [throws:${mark}] (issue slug cart-badge).`,
+      // The ending lands after the turn, and the board's notice entry settles it.
+      entry: (mark: string) => `Rebuild the cart footer ${control === "no-entry-site" ? "" : "[slow:20] "}[throws:${mark}] (issue slug cart-footer).`,
+    } as const;
+    for (const [site, task] of Object.entries(sites)) {
+      let used = 0;
+      let missed = "no try was made";
+      let reached: { row: Row; requestId: string } | undefined;
+      while (used < FILE_TRIES && reached === undefined) {
+        const filed = await fileFromLine(devteam, line(task(marker(site))), FILE_TRIES - used);
+        used += filed.tries;
+        if (!("row" in filed)) {
+          missed = filed.declined;
+          break;
+        }
+        const settled = await waitFor(() => {
+          const row = devteam.rows().find((r) => r.id === filed.row.id);
+          const notice = row === undefined ? undefined : noticeOf(row, "errored");
+          return row?.status === "errored" && notice?.takenBy !== undefined ? { row, notice } : undefined;
+        }, 4 * 60_000);
+        if (settled === undefined) {
+          missed = `task ${filed.row.id} never ended errored with its notice taken`;
+          continue;
+        }
+        const here = site === "take" ? settled.notice.takenBy === filed.requestId && settled.notice.landedDuring === filed.requestId : settled.notice.takenBy !== filed.requestId;
+        if (here) reached = { row: settled.row, requestId: filed.requestId };
+        else missed = `task ${filed.row.id}: notice taken by ${settled.notice.takenBy}, landed during ${settled.notice.landedDuring ?? "no request"}; the line's request was ${filed.requestId}`;
       }
-      const settled = await waitFor(() => {
-        const row = devteam.rows().find((r) => r.id === filed.row.id);
-        const notice = row === undefined ? undefined : noticeOf(row, "errored");
-        return row?.status === "errored" && notice?.takenBy !== undefined ? { row, notice } : undefined;
-      }, 4 * 60_000);
-      if (settled === undefined) {
-        say(`b · ${site}: task ${filed.row.id} never ended errored with its notice taken`);
-        continue;
-      }
-      const reached = site === "take" ? settled.notice.takenBy === filed.requestId && settled.notice.landedDuring === filed.requestId : settled.notice.takenBy !== filed.requestId;
-      if (!check(`${site}-reached`, reached, `task ${filed.row.id}: notice taken by ${settled.notice.takenBy}, landed during ${settled.notice.landedDuring ?? "no request"}; the line's request was ${filed.requestId}`)) continue;
+      if (!check(`${site}-reached`, reached !== undefined, `no try reached the ${site} site in ${used} of ${FILE_TRIES}: ${missed}`)) continue;
       // Settling is not the report: the intake runs after the take, so wait for its row before counting.
-      await waitFor(() => (occurrencesOf(devteam.reports(), filed.row.id) > 0 ? true : undefined), 30_000);
-      const n = occurrencesOf(devteam.reports(), filed.row.id);
-      graded.push(site);
-      if (check("one-report", n === 1, `${site}: the Error Reporter holds ${n} occurrences of task ${filed.row.id}'s failure, not 1`)) {
-        evidence(`${site}: one report occurrence for ${filed.row.id} (filed in ${filed.tries} ${filed.tries === 1 ? "try" : "tries"})`);
+      await waitFor(() => (occurrencesOf(devteam.reports(), reached!.row.id) > 0 ? true : undefined), 30_000);
+      const n = occurrencesOf(devteam.reports(), reached!.row.id);
+      if (check("one-report", n === 1, `${site}: the Error Reporter holds ${n} occurrences of task ${reached!.row.id}'s failure, not 1`)) {
+        evidence(`${site}: one report occurrence for ${reached!.row.id} (${used} ${used === 1 ? "try" : "tries"})`);
       }
     }
-    over("sites a failure was settled at", graded);
   })
   .leg("c", "a user's line to the EM is a marked turn: its links stamped, its ending taken in its own request", async ({ lab, check, over, evidence, say }) => {
     const devteam = await lab();
@@ -274,6 +297,9 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
       ["workforce", ["test/workforce-hook-fills.test.ts", "test/agent-answer-points.test.ts", "test/routines-seed.test.ts", "test/answer-again-finished-tasks.test.ts"]],
     ];
     for (const [pkg, files] of suites) {
+      // vitest reads a file name as a filter, so a missing file would run whatever else matched.
+      const missing = files.filter((file) => !existsSync(join(root, "packages", pkg, file)));
+      if (!check(`tests · ${pkg}`, missing.length === 0, `not in this tree: ${missing.join(", ")}`)) continue;
       const ran = spawnSync("pnpm", ["exec", "vitest", "run", ...files], { cwd: join(root, "packages", pkg), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
       const tally = `${ran.stdout ?? ""}${ran.stderr ?? ""}`.split("\n").filter((l) => /Tests\s+\d/.test(l)).join(" ").trim();
       if (check(`tests · ${pkg}`, ran.status === 0, `${files.join(", ")}: exit ${ran.status} ${tally}`)) evidence(`${pkg}: ${tally.replace(/\s+/g, " ")}`);

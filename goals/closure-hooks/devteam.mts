@@ -141,8 +141,8 @@ export async function serveDevteam(options: {
 export const CODER_SHAPE =
   'eng.coder takes input {"mode":"implement","issue":"<slug>","project":{"visibility":"shared","id":"storefront"}} and you have no listDelegates tool, so use exactly that shape.';
 
-/** The most fresh sessions {@link fileFromLine} tries before it gives up. */
-const FILE_TRIES = 5;
+/** The most fresh sessions {@link fileFromLine} tries before it gives up, by default. */
+export const FILE_TRIES = 5;
 
 /**
  * Send `line` to a fresh EM session until a turn files a row there, at most
@@ -153,14 +153,15 @@ const FILE_TRIES = 5;
 export async function fileFromLine(
   lab: ServedDevteam,
   line: string,
+  budget: number = FILE_TRIES,
 ): Promise<{ session: string; requestId: string; status: string; row: Row; tries: number } | { tries: number; declined: string }> {
-  for (let tries = 1; tries <= FILE_TRIES; tries++) {
+  for (let tries = 1; tries <= budget; tries++) {
     const session = await lab.emSession();
     const said = await lab.say(session, line);
     const row = lab.rows().find((r) => r.board === session);
     if (row !== undefined) return { session, ...said, row, tries };
   }
-  return { tries: FILE_TRIES, declined: `the EM filed nothing in ${FILE_TRIES} fresh sessions` };
+  return { tries: budget, declined: `the EM filed nothing in ${budget} fresh sessions` };
 }
 
 /** The occurrences every report holds for `taskId`: one per time the task's failure was reported. */
