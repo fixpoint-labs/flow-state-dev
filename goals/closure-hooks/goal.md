@@ -35,3 +35,11 @@
 
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-08 | `0fc28da4d5` (product = `main` at `9b188193e5`) | openai/gpt-6-luna | **PASS** | count: 8 here, 14 on `9745fb55fb`. a: "zanveklo75" recalled in all three apps, observer 1× each, lab sessions titled. b: board imports only `delivery.ts → report-owed`; take and entry each one report occurrence (filed in 1 and 3 tries). c: the row carries the drawn link; the line's request took the ending, its line in its items and its `getTask` read in its state. rerun: lifecycle goal PASS and both controls held; memory goal PASS, its `main` red. sweep: 17/17 probes, 47 + 59 + 33 tests, docs present. |
+| 2026-12-08 | `0fc28da4d5`, `GOAL_COMMIT=9745fb55fb` | openai/gpt-6-luna | CONTROL HELD | count:after-pattern (count 14), a:listed-once (four files), b:no-board-import (`take-finished.ts`/`task-settled.ts → subscriptions/`, `report-owed.ts → error-reporter/keys`), c:links-stamped (stamp `[]`). Run separately: `probes.mts` in that tree, every one of the 17 red (13 options built without an error, no `defineHook`). |
+| 2026-12-08 | `0fc28da4d5` | openai/gpt-6-luna | CONTROL HELD | `no-capture`: a:recalled red in all three apps. |
+| 2026-12-08 | `0fc28da4d5` | openai/gpt-6-luna | CONTROL HELD | `no-report-fill`: b:one-report, 0 occurrences at the take and at the entry. |
+| 2026-12-08 | `0fc28da4d5` | openai/gpt-6-luna | CONTROL HELD | `no-mark`: c:links-stamped (stamp `[]`) and c:ending-taken (taken by a later request; neither the line nor the read in the line's request). |
+| 2026-12-08 | `0fc28da4d5` | n/a | CONTROL HELD | `keep-row-7`: count 9, row 7 present at the overlay file. |
+| 2026-12-08 | `7dbe280a58` | openai/gpt-6-luna | FAIL, then fixed in the goal | c:ending-taken graded a stored `getTask` tool item, which only the model's own call writes; the answer again's read lives in request state (`task-ending-read.ts`). Graded there since `e006431e1b`. |
+| 2026-12-08 | `e006431e1b` | openai/gpt-6-luna | FAIL, then fixed in the goal | a:recalled, Kitchen Sink only: session 2 named the previous run's word. Its store is shared across runs and memory is per user; the memory goal draws a user per run since `0fc28da4d5`. |
