@@ -84,9 +84,12 @@ export function longCommentsAdded(root, base, head = "HEAD") {
       let touched = hunks.some((h) => h.d === 0 && b.start <= h.c && h.c < b.end);
       let was = 0;
       for (let n = b.start; n <= b.end; n++) {
-        if (added.has(n)) { touched = true; continue; }
-        const m = toBase(n);
-        for (const o of baseBlocks) if (o.start <= m && m <= o.end) was = Math.max(was, o.end - o.start + 1);
+        // An added line maps to the base lines its hunk replaced, so a reworded run keeps its size.
+        const spans = added.has(n)
+          ? hunks.filter((h) => h.c <= n && n < h.c + h.d).map((h) => [h.a, h.a + h.b - 1])
+          : [[toBase(n), toBase(n)]];
+        if (added.has(n)) touched = true;
+        for (const [lo, hi] of spans) for (const o of baseBlocks) if (o.start <= hi && lo <= o.end) was = Math.max(was, o.end - o.start + 1);
       }
       const size = b.end - b.start + 1;
       if (touched && size > was) found.push({ path, line: b.start, lines: size, was });

@@ -67,6 +67,12 @@ describe("check-long-comments", () => {
     assert.deepEqual(r.warnings, []);
   });
 
+  it("leaves a 40-line // run alone when the change rewords every line of it", () => {
+    const reworded = Array.from({ length: 40 }, (_, i) => `// new ${i}`).join("\n");
+    const r = run({ [FILE]: source(slashes(40)) }, { [FILE]: source(reworded) });
+    assert.equal(r.warnings.length, 0, r.out);
+  });
+
   it("warns on a block the change grows from 10 to 14 lines, naming both sizes", () => {
     const r = run({ [FILE]: source(jsdoc(10)) }, { [FILE]: source(jsdoc(14)) });
     assert.equal(r.warnings.length, 1, r.out);
