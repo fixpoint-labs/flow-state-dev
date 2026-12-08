@@ -121,7 +121,7 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
 | `agent-worker-flow.ts` | FIX-3134, 3135 | FIX-3134 declares the answer points on `agent-run` and passes it those capabilities with their generator presets off; FIX-3135 removes the door's mark tap, which a `requestStarted` fill replaces. The second to land rebases; neither moves the other's |
 | `workers/installation.ts` | FIX-3133, 3135 | `workerRequestEnd` keeps the spend verdict on `SESSION_REQUEST_END_HOOK`; the routine seed leaves it for a `requestFinished` fill ([D3](#d3)). `installation.session()` carries the kit's resolved fills; FIX-3135 puts them there and FIX-3133's resolver reads them, refusing as the flow is built (ER-1) |
 | Teammates' host (`labs/teammates/host.mts`) | FIX-3134, [FIX-3025](https://linear.app/fixpoint-labs/issue/FIX-3025) | FIX-3134 changes the host wherever `main` has it when its implementation PR opens. If FIX-3025's split PR is open then, FIX-3134 waits for it to merge and rebases. It never edits both copies |
-| The board's failure report | FIX-3135, [FIX-3118](https://linear.app/fixpoint-labs/issue/FIX-3118) | FIX-3135 turns the report into one Workforce fill on `taskSettled`, and moves the undeliverable report into the `onUndeliverable` Workforce supplies from outside the board. FIX-3118, when it resumes, moves both into its kit. FIX-3135 extracts nothing |
+| The board's failure report | FIX-3135, [FIX-3118](https://linear.app/fixpoint-labs/issue/FIX-3118) | FIX-3135 turns the report into one Workforce fill on `taskSettled`, and leaves the undeliverable report in the board's `onUndeliverable` (`conversation-board/delivery.ts`), the board's one import of the reporter (known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118). FIX-3118, when it resumes, moves both into its kit. FIX-3135 extracts nothing |
 | Contributor docs | FIX-3133, 3134, 3135 | FIX-3133 writes `docs/architecture/hooks.md` with its own points' rows, names `ctx.hook()` in BP-011 and deletes `internal-execution-seams.md`; FIX-3134 and FIX-3135 each add their points' rows in their own PR and link the doc from `capabilities.md` and `kits.md` |
 
 ## Decided in review, recorded so no child reopens them
@@ -148,8 +148,8 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
     can't recur, and the set has one point fewer. This overrides cross-spec review note 12
     ("keep D4's list"). D4, ER-4 and ER-5 read without `userTurnStarted`.
   - *No raise outside a declaring block.* The write-time report is not a `taskSettled` raise;
-    ER-2 is not widened. Workforce supplies `onUndeliverable` (today `conversation-board/delivery.ts:67-81`)
-    from outside the board, and the closure names it as the one remaining copy.
+    ER-2 is not widened. The board's `onUndeliverable` (`conversation-board/delivery.ts`) stays the one remaining
+    copy, and the closure names it; owner, Dec 7, below, keeps it in the board as debt.
   - *The kit-fill channel.* Kit fills reach worker flows the kit didn't define through
     `installation.session()` (ER-2), not through hire's copy (`workers/register.ts:113-117`):
     #6209 (FIX-3099, approved) limits a copy to `id`, `config` and `resources`, and this epic
@@ -160,6 +160,11 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
     owed ending is taken inside the user's own request. A reply that mentions the ending passes
     on today's `main`, because a notice turn already wakes the EM.
   - *Owners.* FIX-3134 builds the runtime-preset refusal (ER-2).
+- **Owner, Dec 7: option 2, one board import of the reporter allowed as debt.** The board's
+  `onUndeliverable` in `conversation-board/delivery.ts` keeps its import of the reporter: the
+  ledger is declared once, statically, so supplying it from outside the board means building
+  the conversation ledger per installation, its own issue, with FIX-3118. Subscriptions stay
+  barred from the board. Found in FIX-3135's review.
 - **Spec-set review round 1, the EM's calls (2026-12-07).** Three points with no user dropped
   (D4). No kit fill is removed by name; controls are load-time patches. `hooks.at()` stays, the
   owner's call. FIX-3133 writes `ctx.hook()` into BP-011.

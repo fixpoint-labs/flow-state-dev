@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 400" role="img" aria-label="What changes. Today, left: the conversation board calls the Error Reporter in three places and ends subscriptions itself; three doors each tap the user-turn mark and the devteam EM's door taps nothing and has no answer-again step; the routine seed rides the session's request-end symbol through a side table. After, right: three settle sites raise taskSettled, and an undeliverable ending is reported by Workforce's onUndeliverable, outside the board; a requestStarted fill marks a user's turn on every worker flow's respond door, the EM's too, which also gains the agent flow's answer-again step; requestFinished is raised on every worker flow. All three points are filled through Workforce's hooks slot: the failure report, the subscription teardown, the user-turn mark and the routine seed."
+<svg viewBox="0 0 940 400" role="img" aria-label="What changes. Today, left: the conversation board calls the Error Reporter in three places and ends subscriptions itself; three doors each tap the user-turn mark and the devteam EM's door taps nothing and has no answer-again step; the routine seed rides the session's request-end symbol through a side table. After, right: two settle sites raise taskSettled, a refused turn reports through the same report outside the board, and an undeliverable ending is reported by the board's onUndeliverable, its one import of the reporter, kept as debt until FIX-3143; a requestStarted fill marks a user's turn on every worker flow's respond door, the EM's too, which also gains the agent flow's answer-again step; requestFinished is raised on every worker flow. All three points are filled through Workforce's hooks slot: the failure report, the subscription teardown, the user-turn mark and the routine seed."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -44,7 +44,7 @@
     <text class="t-lbl" x="440" y="28">AFTER · POINTS AND FILLS</text>
     <rect class="pt" x="440" y="56" width="200" height="72" rx="5"/>
     <text class="t-b" x="456" y="80">taskSettled</text>
-    <text class="t-s" x="456" y="100">three settle sites raise it</text>
+    <text class="t-s" x="456" y="100">two settle sites raise it</text>
     <text class="t-s" x="456" y="116">orchestration defines it</text>
     <rect class="pt" x="440" y="168" width="200" height="72" rx="5"/>
     <text class="t-b" x="456" y="192">requestStarted</text>

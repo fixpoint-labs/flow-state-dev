@@ -30,7 +30,7 @@ import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, WORKSTREAM_STATE_KEY }
 import { boardSessionFromBirthState } from "./birth-state-board";
 import { DISPATCH_ENTRY, TASK_SETTLED_ENTRY } from "./board-entries";
 import { sessionIdOfFiling } from "./filing-session";
-import { sendTaskReport } from "./report-owed";
+import { sendTaskReport } from "../error-reporter/report-owed";
 import { midwayQuestionTellerOf } from "../messages/received-mark";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 

@@ -125,6 +125,11 @@ export function turnHopOf(ctx: Pick<BlockContext, "request" | "session">): numbe
   return sessionHopOf(ctx.session.state);
 }
 
+/** Whether this request started its turn at a hop already (`startTurnAtHop`): kept when it resumes. */
+export function turnStarted(ctx: Pick<BlockContext, "request">): boolean {
+  return ctx.request?.state?.[TURN_HOP_STATE] !== undefined;
+}
+
 /** How many user's lines a session has taken: 0 for one that counts none. */
 export function sessionUserLinesOf(state: unknown): number {
   const value = (state as Record<string, unknown> | undefined)?.[USER_LINES_STATE];

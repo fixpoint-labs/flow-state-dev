@@ -81,6 +81,7 @@ import { buildLoadCatalogContext, pushActiveSkill } from "@flow-state-dev/orches
 import { z } from "zod";
 import { WORKER_TASK_ENTRY } from "./worker-task-entry";
 import { doorTask, RESPOND_ACTION } from "./worker-door";
+import { markUserTurnFill } from "./standing-rules/user-turn";
 import { declareBuiltInRoles } from "./worker-roles";
 import { routedLinesStateSchema, routedTaskHistory } from "./coordinator/routed-brief";
 import { taskEndingReadsStateSchema, withTaskEndingReads } from "./conversation-board/task-ending-read";
@@ -104,7 +105,6 @@ import {
 import { WORKER_DISCOVER_KEY } from "./worker-discovery";
 import { workerSkillSchema, workerConfigSchema } from "./worker-config";
 import { turnConfigOf, verifiedWorkerOf } from "./workers/verified-worker";
-import { markUserTurnStep } from "./standing-rules/user-turn";
 import { standingRulesCapability } from "./standing-rules/rules-capability";
 import { STANDING_RULES_ACTION, standingRulesAction } from "./standing-rules/rules-action";
 import { setWorkProjectAction } from "./projects/work-project";
@@ -1496,8 +1496,15 @@ function defineAgentFlowAround(
    */
   const taskEntry = workerTaskEntry({ name: "agent-task-turn", turn: run });
 
-  // Only this door marks a user turn. Task, notice and workstream entries run `run` unmarked.
-  const userTurn = sequencer({ name: "agent-user-turn", inputSchema }).tap(markUserTurnStep).step(run);
+  // The door's turn, marked a user's turn by `markUserTurnFill`: on an
+  // installation, Workforce's `requestStarted` fill runs it; with none, no
+  // session carries that fill, so the door taps it itself (the standing-rule
+  // tools are offered only on a marked turn). Only `respond` is marked, so
+  // task, notice and workstream entries run `run` unmarked.
+  const userTurn =
+    installation === undefined
+      ? sequencer({ name: "agent-user-turn", inputSchema }).tap(() => ({ actionName: RESPOND_ACTION }), markUserTurnFill).step(run)
+      : sequencer({ name: "agent-user-turn", inputSchema }).step(run);
   // The user's turn fields, beside the message, when the app declares any.
   const door = doorFields(installation !== undefined ? inputSchema.strict() : inputSchema, installation?.sessionFields ?? {});
 

@@ -20,6 +20,7 @@ import { mintWorkers, type HireOptions } from "../src/hire";
 import type { WorkerManifest } from "../src/manifest";
 import { workerConfigSchema } from "../src/worker-config";
 import { AGENT_FLOW, defineAgentWorkerFlow } from "../src/agent-worker-flow";
+import { USER_TURN_STATE } from "../src/standing-rules/user-turn-read";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 function record(over: Partial<WorkerManifest> & { id: string }): WorkerManifest {
@@ -247,6 +248,23 @@ describe("the built-in agent worker flow's tools — the runtime fence, not just
 
     expect(result.error).toBeUndefined();
     expect(secretCalls).toBe(0);
+  });
+
+  // The standing-rule tools are offered only on a turn marked a user's own
+  // (`isUserTurn`). On an installation Workforce's requestStarted fill marks
+  // the door; an agent flow built with no installation carries no such fill,
+  // so its own door must mark the turn, or the rule tools silently refuse.
+  it("marks a user's turn on the door of an agent flow built with no installation", async () => {
+    const flow = defineAgentWorkerFlow({ catalog: { board } });
+    const [worker] = hire([record({ id: "engineering.lead", body: "Lead." })], { [AGENT_FLOW]: flow });
+    const runtime = await contextFor(worker!, {
+      "agent-answer": mockGenerator({ name: "agent-answer", script: [{ text: "done" }] })
+    });
+
+    const result = await executeBlock({ block: worker!.actions.respond.block, input: { message: "hi" }, ctx: runtime.ctx });
+
+    expect(result.error).toBeUndefined();
+    expect((runtime.ctx.request.state as Record<string, unknown>)[USER_TURN_STATE]).toBe(true);
   });
 });
 

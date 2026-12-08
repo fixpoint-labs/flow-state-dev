@@ -15,27 +15,20 @@ export interface RoutinesReach {
   // FIX-2536.
   /** Polling, when the app polls: its own schedule index (one index ticks one flow) and the default cadence. */
   readonly poll?: { readonly index: ScheduleIndex; readonly everyMinutes?: number };
-  /** The ids of the app's declared routines: a poll ends a declared event routine whose entry left config. */
-  readonly declared?: readonly { readonly id: string }[];
+  /**
+   * The app's declared routines: each worker request's seed writes them for
+   * its user, and a poll ends a declared event routine whose entry left config.
+   */
+  readonly declared?: readonly import("./routines").DeclaredRoutine[];
+}
+
+/** The providers and declared routines `installation`'s `hireWorkforce` was given, as the seed reads them; empty before it runs. */
+export function routineSeedOptionsOf(installation: object): Pick<RoutinesReach, "providers" | "declared"> {
+  const reach = given.get(installation);
+  return { ...(reach?.providers !== undefined ? { providers: reach.providers } : {}), ...(reach?.declared !== undefined ? { declared: reach.declared } : {}) };
 }
 
 const given = new WeakMap<object, RoutinesReach>();
-
-// FIX-2624.
-/** The seed of the app's declared routines for the running user, as `hireWorkforce` sets it per installation. */
-type RequestSeed = (ctx: import("@flow-state-dev/core/types").BlockContext) => Promise<unknown>;
-
-const seeds = new WeakMap<object, RequestSeed>();
-
-/** Keep the declared routines' seed for `installation`, which every worker request runs. `hireWorkforce` calls it. */
-export function setRoutineSeed(installation: object, seed: RequestSeed): void {
-  seeds.set(installation, seed);
-}
-
-/** The declared routines' seed `installation`'s `hireWorkforce` set; `undefined` before it runs. */
-export function routineSeedOf(installation: object): RequestSeed | undefined {
-  return seeds.get(installation);
-}
 
 /** Keep `options` for `installation`. `hireWorkforce`'s `routines` calls it. */
 export function setRoutinesReach(installation: object, options: RoutinesReach): void {

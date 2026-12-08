@@ -7,8 +7,8 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../src/conversation-board/report-owed", async (original) => ({
-  ...(await original<typeof import("../src/conversation-board/report-owed")>()),
+vi.mock("../src/error-reporter/report-owed", async (original) => ({
+  ...(await original<typeof import("../src/error-reporter/report-owed")>()),
   sendTaskReport: async () => "not-taken" as const
 }));
 

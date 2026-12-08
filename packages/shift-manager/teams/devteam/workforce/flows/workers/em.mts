@@ -47,6 +47,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import {
   defineSessionBoard,
+  finishedTasksAnswerAgain,
   projectAddressSchema,
   routedTaskHistory,
   workerConfigOf,
@@ -374,7 +375,9 @@ export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
         description: "Read what this worker can see of its own configuration. Writes nothing.",
       },
       [MESSAGE_ENTRY]: {
-        block: turn,
+        // A user's line is a user's turn (Workforce marks the `respond` door),
+        // so the tasks that finished while it answered are taken in this request.
+        block: factory.board.planned(turn, finishedTasksAnswerAgain()),
         inputSchema: z.object({ message: z.string() }),
         userMessage: (input: { message: string }) => input.message,
         description: "A user's line, which the EM answers, filing the coder's tasks it calls for.",
