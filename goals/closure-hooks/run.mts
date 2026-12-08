@@ -232,10 +232,12 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
     if (landed.length === 0) return;
     const items = devteam.items(filed.requestId);
     const said = items.some((i) => i.type === "message" && i.data.role === "assistant" && JSON.stringify(i.data.content ?? "").includes(filed.row.id) && /completed/.test(JSON.stringify(i.data.content ?? "")));
-    const read = items.some((i) => i.type === "tool_output" && i.data.toolCall?.name === "getTask" && JSON.stringify(i.data.toolCall?.arguments ?? "").includes(filed.row.id));
+    // The getTask read the answer again hands the model is kept in request state, never stored as an item.
+    const reads = (devteam.requestState(filed.requestId).taskEndingReads ?? []) as Array<{ taskId?: string; result?: { task?: { status?: string } } }>;
+    const read = reads.some((r) => r.taskId === filed.row.id && r.result?.task?.status === "completed");
     const taken = settled!.notice.takenBy === filed.requestId;
-    if (check("ending-taken", taken && said && read, `notice taken by ${settled!.notice.takenBy} (the line's request is ${filed.requestId}); its line in that request: ${said}; its getTask read there: ${read}`)) {
-      evidence(`the line's request ${filed.requestId} took ${filed.row.id}'s ending: its line and getTask read are in its items`);
+    if (check("ending-taken", taken && said && read, `notice taken by ${settled!.notice.takenBy} (the line's request is ${filed.requestId}); its line in that request: ${said}; its getTask read in that request's state: ${read}`)) {
+      evidence(`the line's request ${filed.requestId} took ${filed.row.id}'s ending: its line is in its items and its getTask read in its state`);
     }
   })
   .leg("rerun", "each child's goal re-run on this commit, with its controls", ({ check, evidence, leg }) => {

@@ -42,6 +42,8 @@ export interface ServedDevteam {
   reports(): Report[];
   /** The items one request stored. */
   items(requestId: string): StoredItem[];
+  /** One request's stored request state. */
+  requestState(requestId: string): Record<string, any>;
   /** Delete a session, as a person removing a conversation does. */
   deleteSession(sessionId: string): Promise<number>;
 }
@@ -115,6 +117,10 @@ export async function serveDevteam(options: {
         type: r.item_type,
         data: JSON.parse(r.data) as Record<string, any>,
       })),
+    requestState: (requestId) => {
+      const [row] = read<{ data: string }>("SELECT data FROM requests WHERE id = ?", requestId);
+      return ((row === undefined ? {} : JSON.parse(row.data).state) ?? {}) as Record<string, any>;
+    },
     deleteSession: async (sessionId) => {
       const response = await fetch(`${host.origin}/api/flows/sessions/${encodeURIComponent(sessionId)}`, {
         method: "DELETE",
