@@ -1,5 +1,5 @@
 <svg viewBox="0 0 940 994" role="img" xmlns="http://www.w3.org/2000/svg"
-     aria-label="The arc: nineteen epic lanes from Aug 10 to Dec 7. Declared surface, FIX-1127, ran inside one day, Aug 12, and is done. Durable storage, FIX-1157, ran Aug 13 to Aug 28 and is done. Verified identity, FIX-1503, had its direction approved on Sep 22 and its bar runs to the now line with its one child not started. Keeping flows alive, FIX-1637, had its direction approved on Sep 29 and its bar runs to the now line with four of eight children done. One owner per fact, FIX-2036, filed Oct 15, and durable agents, FIX-2171, filed Oct 24, have no bar: both are in Backlog, though three and two of their children are done. Mechanism sweep, FIX-2316, ran Oct 30 to Oct 31 and is done. Clean SDK, FIX-2447, had its direction approved Nov 5 and wrapped Nov 15. Vocabulary, FIX-2600, kit reads in the apps, FIX-2683, and docs revamp, FIX-2696, had their direction approved Nov 7, Nov 17 and Nov 12, and all three wrapped Nov 27 with every child done. Feature kits, FIX-2618, had its direction approved Nov 9 and wrapped Dec 6 with 24 of 26 done and two canceled. Showcase kits, FIX-2813, filed Nov 18, has no bar though three of its four children have implementation PRs open. Kit system evolution, FIX-2874, filed Nov 22, has no bar: it is open thinking. Coder selection, FIX-2876, had its direction approved Nov 23 and runs to the now line with five of six children done and its closure in development. Sessions reach each other, FIX-2941, had its direction approved Nov 25 and runs to the now line with five of nine done. One delivery path each, FIX-2965, filed Nov 28, and apps test their own code, FIX-3080, filed Dec 2, have no bar: both have children filed and none started. Hooks, FIX-3130, filed Dec 7, has no bar: its epic spec is being authored. The now line is Dec 7.">
+     aria-label="The arc: nineteen epic lanes from Aug 10 to Dec 8. Declared surface, FIX-1127, ran inside one day, Aug 12, and is done. Durable storage, FIX-1157, ran Aug 13 to Aug 28 and is done. Verified identity, FIX-1503, had its direction approved on Sep 22 and its bar runs to the now line with its one child not started. Keeping flows alive, FIX-1637, had its direction approved on Sep 29 and its bar runs to the now line with four of eight children done. One owner per fact, FIX-2036, filed Oct 15, and durable agents, FIX-2171, filed Oct 24, have no bar: both are in Backlog, though three and two of their children are done. Mechanism sweep, FIX-2316, ran Oct 30 to Oct 31 and is done. Clean SDK, FIX-2447, had its direction approved Nov 5 and wrapped Nov 15. Vocabulary, FIX-2600, kit reads in the apps, FIX-2683, and docs revamp, FIX-2696, had their direction approved Nov 7, Nov 17 and Nov 12, and all three wrapped Nov 27 with every child done. Feature kits, FIX-2618, had its direction approved Nov 9 and wrapped Dec 6 with 24 of 26 done and two canceled. Showcase kits, FIX-2813, filed Nov 18, has no bar though three of its four children have implementation PRs open. Kit system evolution, FIX-2874, filed Nov 22, has no bar: it is open thinking. Coder selection, FIX-2876, had its direction approved Nov 23 and runs to the now line with seven of nine children done and its closure in development. Sessions reach each other, FIX-2941, had its direction approved Nov 25 and runs to the now line with five of nine done. One delivery path each, FIX-2965, filed Nov 28, and apps test their own code, FIX-3080, filed Dec 2, have no bar: both have children filed and none started. Hooks, FIX-3130, filed Dec 7, had its direction approved Dec 7 and wrapped Dec 8 with all five children done. The now line is Dec 8.">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
             --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
@@ -23,7 +23,7 @@
 
   <!-- 5.6px per day: x = 200 + 5.6 * (days since Aug 10 00:00 UTC). Axis ends at 900 = Dec 13.
        Generated lane table: filed day · bar start/end (None = 3px same-day bar, NOW = runs to the now line).
-       now Dec 7 01:19 UTC = day 119.05 = x 866.7 -->
+       now Dec 8 22:10 UTC = day 120.92 = x 877.2 -->
   <g id="axis">
     <text class="t-lbl" x="16" y="20">EPIC</text>
     <text class="t-lbl" x="200" y="20">AUG 10</text>
@@ -54,14 +54,14 @@
   <g id="verified-identity">
     <text class="t-lane" x="16" y="152">verified identity</text>
     <text class="t-s"    x="16" y="166">FIX-1503 · 0/1</text>
-    <rect class="flight" x="443.9" y="138" width="422.7" height="26" rx="4"/>
+    <rect class="flight" x="443.9" y="138" width="433.3" height="26" rx="4"/>
     <text class="t-s" x="451" y="155">direction approved Sep 22 · its one child not started</text>
   </g>
 
   <g id="keeping-flows-alive">
     <text class="t-lane" x="16" y="200">keeping flows alive</text>
     <text class="t-s"    x="16" y="214">FIX-1637 · 4/8</text>
-    <rect class="flight" x="484.6" y="186" width="382.0" height="26" rx="4"/>
+    <rect class="flight" x="484.6" y="186" width="392.6" height="26" rx="4"/>
     <text class="t-s" x="492" y="203">Sep 29 · 4 done · closure spec approved</text>
   </g>
 
@@ -142,9 +142,9 @@
 
   <g id="coder-selection">
     <text class="t-lane" x="16" y="728">coder selection</text>
-    <text class="t-s"    x="16" y="742">FIX-2876 · 5/6</text>
+    <text class="t-s"    x="16" y="742">FIX-2876 · 7/9</text>
     <path class="filed" d="M787.6 714 V740"/>
-    <rect class="flight" x="791.4" y="714" width="75.3" height="26" rx="4"/>
+    <rect class="flight" x="791.4" y="714" width="85.8" height="26" rx="4"/>
     <text class="t-s" x="781" y="731" text-anchor="end">filed Nov 22 · direction Nov 23 · closure in development</text>
   </g>
 
@@ -152,7 +152,7 @@
     <text class="t-lane" x="16" y="776">sessions reach each other</text>
     <text class="t-s"    x="16" y="790">FIX-2941 · 5/9</text>
     <path class="filed" d="M804.6 762 V788"/>
-    <rect class="flight" x="804.7" y="762" width="61.9" height="26" rx="4"/>
+    <rect class="flight" x="804.7" y="762" width="72.5" height="26" rx="4"/>
     <text class="t-s" x="798" y="779" text-anchor="end">filed Nov 25 · direction Nov 25 · closure in spec review</text>
   </g>
 
@@ -172,13 +172,14 @@
 
   <g id="hooks">
     <text class="t-lane" x="16" y="920">hooks</text>
-    <text class="t-s"    x="16" y="934">FIX-3130 · 0/0</text>
-    <path class="filed" d="M866.7 902 V920"/>
-    <text class="t-s" x="860" y="915" text-anchor="end">filed Dec 7 · epic spec being authored</text>
+    <text class="t-s"    x="16" y="934">FIX-3130 · 5/5</text>
+    <path class="filed" d="M866.7 902 V928"/>
+    <rect class="done" x="867.2" y="902" width="9.9" height="26" rx="2"/>
+    <text class="t-s" x="860" y="919" text-anchor="end">filed Dec 7 · direction Dec 7 · wrapped Dec 8</text>
   </g>
 
   <g id="now">
-    <path class="now" d="M866.7 30 V960"/>
-    <text class="t-now" x="861" y="974" text-anchor="end">NOW · DEC 7</text>
+    <path class="now" d="M877.2 30 V960"/>
+    <text class="t-now" x="872" y="974" text-anchor="end">NOW · DEC 8</text>
   </g>
 </svg>

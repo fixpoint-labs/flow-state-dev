@@ -5,17 +5,16 @@
 Sequencing, not building. What order the epics run in, what each hands the next, and what is
 deliberately not next. Each epic's own plan owns its checks.
 
-![The arc: nineteen epic lanes from Aug 10 to Dec 7. Declared surface, FIX-1127, ran inside one day, Aug 12, and is done. Durable storage, FIX-1157, ran Aug 13 to Aug 28 and is done. Verified identity, FIX-1503, had its direction approved on Sep 22 and its bar runs to the now line with its one child not started. Keeping flows alive, FIX-1637, had its direction approved on Sep 29 and its bar runs to the now line with four of eight children done. One owner per fact, FIX-2036, filed Oct 15, and durable agents, FIX-2171, filed Oct 24, have no bar: both are in Backlog, though three and two of their children are done. Mechanism sweep, FIX-2316, ran Oct 30 to Oct 31 and is done. Clean SDK, FIX-2447, had its direction approved Nov 5 and wrapped Nov 15. Vocabulary, FIX-2600, kit reads in the apps, FIX-2683, and docs revamp, FIX-2696, had their direction approved Nov 7, Nov 17 and Nov 12, and all three wrapped Nov 27 with every child done. Feature kits, FIX-2618, had its direction approved Nov 9 and wrapped Dec 6 with 24 of 26 done and two canceled. Showcase kits, FIX-2813, filed Nov 18, has no bar though three of its four children have implementation PRs open. Kit system evolution, FIX-2874, filed Nov 22, has no bar: it is open thinking. Coder selection, FIX-2876, had its direction approved Nov 23 and runs to the now line with five of six children done and its closure in development. Sessions reach each other, FIX-2941, had its direction approved Nov 25 and runs to the now line with five of nine done. One delivery path each, FIX-2965, filed Nov 28, and apps test their own code, FIX-3080, filed Dec 2, have no bar: both have children filed and none started. Hooks, FIX-3130, filed Dec 7, has no bar: its epic spec is being authored. The now line is Dec 7.](figures/arc.svg)
+![The arc: nineteen epic lanes from Aug 10 to Dec 8. Declared surface, FIX-1127, ran inside one day, Aug 12, and is done. Durable storage, FIX-1157, ran Aug 13 to Aug 28 and is done. Verified identity, FIX-1503, had its direction approved on Sep 22 and its bar runs to the now line with its one child not started. Keeping flows alive, FIX-1637, had its direction approved on Sep 29 and its bar runs to the now line with four of eight children done. One owner per fact, FIX-2036, filed Oct 15, and durable agents, FIX-2171, filed Oct 24, have no bar: both are in Backlog, though three and two of their children are done. Mechanism sweep, FIX-2316, ran Oct 30 to Oct 31 and is done. Clean SDK, FIX-2447, had its direction approved Nov 5 and wrapped Nov 15. Vocabulary, FIX-2600, kit reads in the apps, FIX-2683, and docs revamp, FIX-2696, had their direction approved Nov 7, Nov 17 and Nov 12, and all three wrapped Nov 27 with every child done. Feature kits, FIX-2618, had its direction approved Nov 9 and wrapped Dec 6 with 24 of 26 done and two canceled. Showcase kits, FIX-2813, filed Nov 18, has no bar though three of its four children have implementation PRs open. Kit system evolution, FIX-2874, filed Nov 22, has no bar: it is open thinking. Coder selection, FIX-2876, had its direction approved Nov 23 and runs to the now line with seven of nine children done and its closure in development. Sessions reach each other, FIX-2941, had its direction approved Nov 25 and runs to the now line with five of nine done. One delivery path each, FIX-2965, filed Nov 28, and apps test their own code, FIX-3080, filed Dec 2, have no bar: both have children filed and none started. Hooks, FIX-3130, filed Dec 7, had its direction approved Dec 7 and wrapped Dec 8 with all five children done. The now line is Dec 8.](figures/arc.svg)
 
 Two short closed bars in August, two long live ones since late September, then fifteen epics filed
-in under eight weeks. Five of those have closed a bar: clean SDK ten days from direction to wrap,
-vocabulary, kit reads in the apps and the docs revamp together on Nov 27, and feature kits on
-Dec 6. Verified identity's bar is still direction only, eleven weeks on. Two Backlog epics have
+in under eight weeks. Six of those have closed a bar: clean SDK ten days from direction to wrap,
+vocabulary, kit reads in the apps and the docs revamp together on Nov 27, feature kits on Dec 6,
+and hooks on Dec 8, two days from filing to wrap. Verified identity's bar is still direction only, eleven weeks on. Two Backlog epics have
 children landing with no approved direction above them, and showcase kits has implementation PRs
 open the same way. Kit system evolution has no bar: it is open thinking. Coder selection and
 sessions reach each other each had direction within a day of filing, and both closures are in
 flight. One delivery path each and apps test their own code have children filed and none started.
-Hooks, filed today, has no bar yet: its epic spec is being authored.
 
 ## What each epic consumes and releases
 
@@ -26,6 +25,7 @@ Hooks, filed today, has no bar yet: its epic spec is being authored.
 | **verified identity** · FIX-1503 | Principal-owned org identity, already done outside any epic | A host-proof token mint, `/api/flows` verified by default, the two open reads closed, every HTTP consumer cut over, proved by the pentest Lab. **Not** login |
 | **keeping flows alive** · FIX-1637 | The existing webhook, schedule and dispatch docs; Public Launch's queue-host session fence, pointed to and not moved | One guide, one glossary, one config matrix. **Not** a runtime change and **not** a new product noun |
 | **clean SDK** · FIX-2447 | A review of what the Oct 16–31 window put on the public surface; every package root | **Released Nov 15:** curated package roots with no aliases, the adopter-goal check on installed tarballs passing on main `4d97cdc9a` with one expected-fail cell, `first-hour.quickstart`. Decided once 7 to 10, and PR-2. **Not** released: the quick start passing, 31 old `stores` lines, j5 in CI, all handed to [FIX-2739](https://linear.app/fixpoint-labs/issue/FIX-2739) |
+| **hooks** · FIX-3130 | The fourteen attach mechanisms in its inventory, memory capture, the board's failure report, the user-turn mark and the routine seed among the jobs riding them | **Released Dec 8:** `defineHook`, points any block declares, fills from block config, a capability or a kit, resolved at build. Seven mechanisms out and hooks in: eight left, proved by the closure. Decided once 11 to 15. **Not** released: removing the board's reporter import, [FIX-3143](https://linear.app/fixpoint-labs/issue/FIX-3143), whose route waits on the carrier question ([Decisions](DECISIONS.md) → Open) |
 
 ## Coordination seams
 
@@ -44,6 +44,14 @@ Hooks, filed today, has no bar yet: its epic spec is being authored.
 - **Keeping flows alive → Public Launch: a pointer, not a dependency.** The guide documents the
   queue-host fence on delivering into an existing session honestly and links the fix in the hard
   gates epic. It never waits on that fix and never absorbs it.
+- **Hooks → issues under no epic: four follow-ups.** [FIX-3143](https://linear.app/fixpoint-labs/issue/FIX-3143)
+  removes the board's reporter import, its route waiting on the carrier question
+  ([Decisions](DECISIONS.md) → Open). [FIX-3146](https://linear.app/fixpoint-labs/issue/FIX-3146)
+  cancels a deleted conversation's running tasks (decided once 14).
+  [FIX-3144](https://linear.app/fixpoint-labs/issue/FIX-3144) gives the devteam EM the
+  `listDelegates` tool its prompt names. [FIX-2352](https://linear.app/fixpoint-labs/issue/FIX-2352),
+  in Orchestration Primitives, folds the hand-written refusals of retired options, which hooks took
+  from 8 to 14. Lessons are on draft [PR #6264](https://github.com/fixpoint-labs/flow-state-dev/pull/6264).
 
 ## Before the epics
 
@@ -52,7 +60,7 @@ The original pass ran in May as 19 issues in three tiers: cleanup, editorial, re
 waiting on the model-layer complexity question, and voice, since moved to the Realtime Voice
 project. The tier structure is not carried forward; later work runs as epics or as single issues.
 
-**72 open issues sit under no epic**, 23 of them bugs, among them clean SDK's handoff and
+**81 open issues sit under no epic**, 25 of them bugs, among them clean SDK's handoff and
 follow-up, FIX-2739 and [FIX-2737](https://linear.app/fixpoint-labs/issue/FIX-2737). The two largest clusters are resource-store
 correctness, where stores disagree or silently discard a write, and model strings. Neither has an
 epic yet.

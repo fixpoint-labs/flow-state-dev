@@ -32,5 +32,8 @@ including BP-031 on caller input, binds every epic already and is not restated h
 - **Make client data visible by default** (→ 6).
 - **Alias a moved or renamed published export**, or keep it reachable from its old path (→ 7).
 - **Drop the install docs' `--allow-build=better-sqlite3` flag** before FIX-2737 lands (→ 9).
+- **Define a package hook without its package prefix, resolve a fill anywhere but at build, or
+  give a hook a pipe** whose output a fill returns (→ 11 to 13).
+- **Add a second board import of the error reporter** (→ 15).
 - **Add a capability under this project's name.** A cleanup that needs a new feature files it
   where features live; this is the fence in the [territory](SPEC.md).

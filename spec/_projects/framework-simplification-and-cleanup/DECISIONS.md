@@ -54,12 +54,62 @@ carries where it was settled.
    `node:sqlite` so an install needs no native build. The owner's call. Binds the docs revamp,
    which rewrites those pages: the flag goes when FIX-2737 merges, not before. *FIX-2447 wrap.*
 10. **Removing exports from a package root is a `minor` bump before 1.0**, under BP-022. *FIX-2447.*
+11. **A hook a package defines carries the package's prefix**: `memory.captured`,
+    `orchestration.taskSettled`. The generic lifecycle points (`requestStarted`, `blockCompleted`
+    and the rest) and the answer points (`answerStarted`, `answerCompleted`) stay unprefixed. Binds
+    any epic that defines a hook, kit system evolution's event bus included. *Owner, Dec 7;
+    FIX-3130, wrapped Dec 8.*
+12. **Hook fills resolve when the flow is built, in one order**: the block's own config, then
+    capabilities in `uses` order, then kit fills in install order, the app's last. A fill for an
+    unregistered hook is refused at build, as is a fill on a block that does not declare the point.
+    No epic adds a fourth way in or a runtime resolution. *FIX-3130, ER-1 and ER-2.*
+13. **Hooks are taps only.** A fill's output is dropped; there is no pipe kind, and the declaration,
+    never the fill, sets whether the point waits and what a failure does. *Owner, Dec 7; FIX-3130.*
+14. **Deleting a conversation discards its tasks, and a task that fails afterwards is not
+    reported.** The board and its rows go with the conversation, so there is no row to end.
+    Cancelling those running tasks is
+    [FIX-3146](https://linear.app/fixpoint-labs/issue/FIX-3146). Binds any epic that touches
+    session deletion or the board's undeliverable report, sessions reach each other and one
+    delivery path each included. *Owner, Dec 8, on
+    [FIX-3145](https://linear.app/fixpoint-labs/issue/FIX-3145).*
+15. **The conversation board keeps one import of the error reporter, as known debt** owned by
+    [FIX-3143](https://linear.app/fixpoint-labs/issue/FIX-3143), which removes it. No other
+    board import of the reporter is allowed, and subscriptions stay barred from the board.
+    *Owner, Dec 7; FIX-3130 (FIX-3135). How FIX-3143 removes it is open, below.*
 
 The source reports the original description names, a team synthesis and a validation synthesis
 under `docs/internal/review*`, are not on `main` today. Where they disagreed, the validation
 synthesis won; the list above is what it concluded.
 
 ## Open
+
+### Is a running flow's session config an acceptable place to carry a kit's behaviour into worker flows?
+
+**Plain terms.** Hooks carries a kit's fills into worker flows the kit did not define by putting
+them in the session config every worker flow already spreads (`SESSION_HOOK_FILLS`, internal to
+core). In the same epic, FIX-3143's cheap route, reading the error reporter off the running flow
+or its session config, was rejected as "a second attach mechanism". Both cannot stand. Hooks'
+wrap analysis ([comment](https://linear.app/fixpoint-labs/issue/FIX-3130/epic-hooks-replace-the-frameworks-one-off-attach-mechanisms#comment-98738ecf))
+found the contradiction; it binds the wrapped hooks epic and FIX-3143, and any later epic that
+carries an installation's behaviour into worker flows.
+
+**The trade-off.** Yes: FIX-3143 drops the board's reporter import in hours, with no
+per-installation ledger rebuild, and the kit-fill carrier stands as built. No: FIX-3143 is the
+two-to-four-day rebuild, and `SESSION_HOOK_FILLS` counts as an attach mechanism, so hooks' count
+of what is left is 9, not 8, and the carrier is itself a candidate for removal.
+
+**My recommendation.** Yes, one standard for both. The carrier is internal, and hire refuses a
+worker flow that does not declare the installation's session. The cleaner shape, an ordered list
+registered once on the worker as Temporal and Inngest do, is ruled out here by FIX-3099's
+allow-list on hire's copy.
+
+**What would change my mind.** A second kit writing the same session key, which spreads into one
+session as the last list only. Nothing does that today; FIX-3025 should check it. Or a wish to
+reopen FIX-3099's allow-list, which makes the worker-level list the better carrier for both.
+
+**What being wrong costs.** Low either way, and internal: yes, wrongly, leaves one hidden carrier
+to remove before 1.0; no, wrongly, spends days on a rebuild whose payoff FIX-3145 already
+shrank: the import now serves mainly the notice age-out.
 
 ### Does this project end at the public release, or stay open as the standing cleanup bucket?
 
