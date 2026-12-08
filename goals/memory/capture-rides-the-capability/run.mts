@@ -116,7 +116,11 @@ const PLANTS: Record<string, Plant[]> = {
   main: []
 };
 
-/** The app sources leg c reads: today's, or `main`'s under the `main` control. */
+/**
+ * The app sources leg c reads: today's, or, under the `main` control, the tree
+ * before this change: `GOAL_COMMIT`, else the hooks epic's pinned base. Not
+ * `origin/main`, which holds this change once it merges.
+ */
 const SOURCES = {
   teammates: "labs/teammates/host.mts",
   devteam: "packages/shift-manager/teams/devteam/memory.mts",
@@ -126,7 +130,7 @@ const SOURCES = {
 };
 const source = (path: string): string =>
   CONTROL === "main"
-    ? execFileSync("git", ["show", `origin/main:${path}`], { cwd: REPO_ROOT, encoding: "utf8" })
+    ? execFileSync("git", ["show", `${process.env.GOAL_COMMIT ?? "9745fb55fb"}:${path}`], { cwd: REPO_ROOT, encoding: "utf8" })
     : readFileSync(join(REPO_ROOT, path), "utf8");
 
 // runGoal ends the process, so the plants are put back inside its body.

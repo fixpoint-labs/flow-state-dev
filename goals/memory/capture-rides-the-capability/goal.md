@@ -21,7 +21,7 @@
 **Controls:** each on the same command.
 - `GOAL_CONTROL=no-capture`: `capture: false` on each app's listing (Teammates' and Kitchen Sink's sources are planted; the devteam's own switch stays off). Must FAIL **a** in each app.
 - `GOAL_CONTROL=double`: Kitchen Sink keeps `.sideChain(mem.captureFromItems)` beside the point. Runs Kitchen Sink's session 1 only. Must FAIL **b** (also red: **c**, which reads the planted source).
-- `GOAL_CONTROL=main`: leg c read against `origin/main`. Must FAIL **c**.
+- `GOAL_CONTROL=main`: leg c read against the tree before this change: `GOAL_COMMIT`, else the hooks epic's base `9745fb55fb`. Must FAIL **c**. (It read `origin/main` until the closure, FIX-3136, found it green once this change merged there.)
 
 ## Verdict log
 
