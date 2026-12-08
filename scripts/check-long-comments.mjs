@@ -80,7 +80,8 @@ export function longCommentsAdded(root, base, head = "HEAD") {
       return n + shift;
     };
     for (const b of headBlocks) {
-      let touched = false;
+      // A pure deletion inside the block (e.g. a removed separator) joined it without adding a line.
+      let touched = hunks.some((h) => h.d === 0 && b.start <= h.c && h.c < b.end);
       let was = 0;
       for (let n = b.start; n <= b.end; n++) {
         if (added.has(n)) { touched = true; continue; }

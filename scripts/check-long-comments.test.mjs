@@ -78,6 +78,11 @@ describe("check-long-comments", () => {
     assert.deepEqual(run({}, { [FILE]: source(`${slashes(6)}\n\n${slashes(7)}`) }).warnings, []);
   });
 
+  it("warns when deleting the blank line between two // runs joins them past the limit", () => {
+    const r = run({ [FILE]: source(`${slashes(6)}\n\n${slashes(7)}`) }, { [FILE]: source(`${slashes(6)}\n${slashes(7)}`) });
+    assert.equal(r.warnings.length, 1, r.out);
+  });
+
   it("reads package source only", () => {
     assert.deepEqual(run({}, { "packages/demo/test/thing.ts": source(jsdoc(20)), "scripts/x.ts": source(jsdoc(20)) }).warnings, []);
   });
