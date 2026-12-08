@@ -15,7 +15,8 @@
  *   `dist/` and `dist-client/` (built from linted roots) whose root the lint
  *   does not name.
  *
- * A `//` comment in compiled `.js` is a kept pointer (BP-006) and not read.
+ * A `//` comment in compiled `.js` is not read: `fsd/no-tracker-id-comments`
+ * covers it in source, and `TODO(<id>)` is allowed there.
  *
  *   node scripts/scan-tracker-ids-in-tarballs.mjs --all             # pack every published package (after `pnpm release:build`)
  *   node scripts/scan-tracker-ids-in-tarballs.mjs <file.tgz|dir>...  # tarballs or unpacked package dirs

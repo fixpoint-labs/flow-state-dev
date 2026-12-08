@@ -91,7 +91,7 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      # The rule must report each planted leak and keep `//` pointers, or the
+      # The rule must report each planted leak and keep `TODO(<id>)`, or the
       # Lint step above could pass because the rule stopped reading something.
       - name: The tracker-id rule reports its plants
         run: node --test scripts/eslint-rules/no-tracker-ids.test.mjs scripts/check-tracker-ids.test.mjs scripts/scan-tracker-ids-in-tarballs.test.mjs
