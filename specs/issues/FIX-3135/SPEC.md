@@ -6,7 +6,7 @@
 
 | Someone who… | Today | After |
 |---|---|---|
-| **maintains Workforce's conversation board** | Reports a failed task in three places and ends its subscriptions, importing the Error Reporter and subscriptions | Settles notices. The report and the teardown are Workforce fills on `taskSettled`, and the undeliverable report sits in the `onUndeliverable` Workforce supplies from outside; the board imports neither |
+| **maintains Workforce's conversation board** | Reports a failed task in three places and ends its subscriptions, importing the Error Reporter and subscriptions | Settles notices. The report and the teardown are Workforce fills on `taskSettled`, and the undeliverable report stays in the board's own `onUndeliverable`: the board imports no subscriptions, and the reporter only there (known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118; owner, Dec 7) |
 | **writes to the devteam EM** while a task it filed finishes | The turn is never marked a user's turn, and the EM's door has no answer-again step | Marked, like every other door: a task it files carries the user's links, and an owed ending is taken in that request |
 | **writes a custom worker flow** | Must remember to tap `markUserTurnStep` at its door; forgetting is silent | Writes nothing: its `respond` door is marked by Workforce's `requestStarted` fill, keyed on the door contract hire already checks |
 | **installs Workforce and wants a step when a task settles, or a request ends** | Edits Workforce, or can't | Fills `workforce.slots.hooks.taskSettled` (or `requestFinished`) |
@@ -21,7 +21,7 @@
 | **The real need** | The epic's ([FIX-3130](../../epics/FIX-3130/SPEC.md#the-goal-and-how-well-know-its-met)): the jobs wired by hand become fills, so the next kit (FIX-3118, FIX-3025) moves a fill, not a copy |
 | **Smaller, and rejected** | "Add `<kit>.slots.hooks`." Hittable while the board still reports in three places and the EM stays unmarked: a door nobody uses |
 | **Bigger, and not this issue's** | The Error Reporter as its own kit ([FIX-3118](https://linear.app/fixpoint-labs/issue/FIX-3118), on hold). This issue leaves it one fill and one `onUndeliverable` to move |
-| **Not done if** | Any file under `conversation-board/` imports `error-reporter/` or `subscriptions/` · a heard or refused settle doesn't raise `taskSettled` · an undeliverable ending is reported anywhere but Workforce's `onUndeliverable` · the EM's filed row lacks the user's links, or the owed ending isn't taken in that request · the seed side table or the seed on `SESSION_REQUEST_END_HOOK` survives · removing a fill doesn't stop its job |
+| **Not done if** | The board's own settle paths do `taskSettled` work, or call the Error Reporter or subscriptions (its `onUndeliverable` still imports the report: known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118) · a heard settle doesn't raise `taskSettled` · a refused turn's failure isn't reported once · an undeliverable ending is reported anywhere but the board's `onUndeliverable` · the EM's filed row lacks the user's links, or the owed ending isn't taken in that request · the seed side table or the seed on `SESSION_REQUEST_END_HOOK` survives · removing a fill doesn't stop its job |
 
 ```mermaid
 flowchart LR
@@ -37,7 +37,7 @@ The check reads what the reporter holds, the stored row and the request's items,
 | How we verify | |
 |---|---|
 | **Goal check** | Legs b and c of the closure, [FIX-3136](https://linear.app/fixpoint-labs/issue/FIX-3136), on the devteam, on the goal DSL, run by this issue's implementer first, `fsdev run`, real model; verdict in the implementation PR |
-| **Signal** | b: for a failure settled at each of the five sites (the entry, a running turn's take, a refused turn, the pass's age-out, the write whose filer is gone), the Error Reporter holds exactly one occurrence; a source check finds no import of `error-reporter/` or `subscriptions/` under `conversation-board/`. c: the row the EM files from a user's line that links a pull request carries that link (`OPERATOR_LINKS`, `operator-links.ts:51`); a task the EM filed ends while its notice is owed, and the user's next line's request holds the ending's line and its `getTask` read |
+| **Signal** | b: for a failure settled at each of the five sites (the entry, a running turn's take, a refused turn, the pass's age-out, the write whose filer is gone), the Error Reporter holds exactly one occurrence; no file under `conversation-board/` imports `subscriptions/`, and the only `error-reporter/` import there is the board's `onUndeliverable`. c: the row the EM files from a user's line that links a pull request carries that link (`OPERATOR_LINKS`, `operator-links.ts:51`); a task the EM filed ends while its notice is owed, and the user's next line's request holds the ending's line and its `getTask` read |
 | **Input** | A task told to throw, with a random marker in its error; a pull-request link with a random number; an EM task whose result carries a random marker |
 | **Anti-game** | Assert on the reporter's rows, the stored row and the request's items. A reply that mentions the ending doesn't count: a notice turn already carries it on today's `main` |
 | **Control that must fail** | Load-time patches (`goals/lib/module-patch`). b: the report fill removed FAILs *one occurrence* at the three hook sites. c: the mark fill removed FAILs *links stamped* and *ending taken*. Today's `main` FAILs *no board import* and *links stamped* |
@@ -46,7 +46,7 @@ The check reads what the reporter holds, the stored row and the request's items,
 
 ![Before: the board calls the reporter in three places, imports subscriptions, the EM's door runs its turn bare, and the seed rides the session's request-end symbol. After: three settle sites raise taskSettled; Workforce fills it with the report and the teardown; a requestStarted fill marks every respond door; the EM's door adds the answer-again step; requestFinished is filled by the seed](figures/what-changes.svg)
 
-Left is today, right is after. Every arrow into Workforce's fills crosses one line: the kit's hooks slot. Undeliverable endings stay with `onUndeliverable`, now supplied from outside the board.
+Left is today, right is after. Every arrow into Workforce's fills crosses one line: the kit's hooks slot. Undeliverable endings stay with the board's `onUndeliverable`, its one remaining import of the report (known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118).
 
 **What an app writes:**
 
@@ -77,15 +77,16 @@ The answer-again step is the agent flow's own (`agent-worker-flow.ts:1387-1388`)
 flowchart LR
   E["orchestration entry · heard"] --> H["taskSettled"]
   T["a running turn's take · heard"] --> H
-  R["a refused turn"] --> H
+  R["a refused turn · unheard"] --> RR["Workforce's refused-turn report · outside the board"]
+  RR --> F1
   H --> F1["report the failure"]
   H --> F2["end the task's subscriptions"]
-  P["the pass · aged out"] --> U["Workforce's onUndeliverable · outside the board"]
+  P["the pass · aged out"] --> U["the board's onUndeliverable"]
   W["the ending's write · filer gone or unknown"] --> U
   U --> F3["report the failure · the one remaining copy"]
 ```
 
-Five sites settle a notice. Three raise the point ([D1](DECISIONS.md#d1)); the two undeliverable ones already call one `onUndeliverable` (`task-settled-entry.ts:213`, `pass.ts:167`, `delivery.ts:173`), which reports.
+Five sites settle a notice. The two that hear it raise the point ([D1](DECISIONS.md#d1)). A refused turn runs inside whichever block loads the worker, so it reports through the same report function from outside the board and raises nothing; its notices are settled undeliverable. The two undeliverable ones already call one `onUndeliverable` (`task-settled-entry.ts:213`, `pass.ts:167`, `delivery.ts:173`), which reports.
 
 ## What stays as it is
 
@@ -100,7 +101,7 @@ Five sites settle a notice. Three raise the point ([D1](DECISIONS.md#d1)); the t
 | Already here | What this does with it |
 |---|---|
 | Report copies: `task-settled.ts:250`, `refused-session.ts:155`, through `report-owed.ts` | **Replaced** by one fill; `report-owed.ts` moves under `error-reporter/` |
-| The board's `onUndeliverable` (`conversation-board/delivery.ts:67-81`), the third copy | **Moved**: Workforce supplies it from outside `conversation-board/`; the closure names it as the one remaining copy |
+| The board's `onUndeliverable` (`conversation-board/delivery.ts:67-81`), the third copy | **Stays** in the board's delivery: the ledger is declared statically, so a wiring file outside the board only moved the import one hop. The one remaining copy, and the board's one remaining import of the report, known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118; the closure names it |
 | Subscription teardown in the board (`task-settled.ts:51-52,270`, `take-finished.ts:59`) | **Replaced** by one fill under `subscriptions/` |
 | `markUserTurnStep` tapped per door (`agent-worker-flow.ts:1475`, `error-reporter/flow.ts:785`), called in `coordinator-flow.ts:739` | **Replaced** by one `requestStarted` fill keyed on the door contract |
 | `finishedTasksAnswerAgain` + `board.planned` (FIX-2159) | **Reused** on the EM's door |
@@ -120,7 +121,7 @@ Five sites settle a notice. Three raise the point ([D1](DECISIONS.md#d1)); the t
 |---|---|
 | **Removes** | Two of the board's three report copies, two cross-area imports, the seed side table and its request-end call, three per-door marks, the EM bug |
 | **Adds** | One slot kind, and the fills on the session config. Permanent by design |
-| **Leaves** | One report copy, Workforce's `onUndeliverable`, for endings no conversation hears, named in the closure. Plan-board failures stay unreported, as today |
+| **Leaves** | One report copy, the board's `onUndeliverable`, for endings no conversation hears, named in the closure, and its import of the report (known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118). Plan-board failures stay unreported, as today |
 
 **Net: down.** Two copies, a side table and three marks go; one slot comes in, and the third copy leaves the board.
 
@@ -130,7 +131,7 @@ Five sites settle a notice. Three raise the point ([D1](DECISIONS.md#d1)); the t
 
 **[The debt](#whats-already-here-and-the-debt), net down.** If wrong: a hooks slot beside copies it didn't remove.
 
-**Not put to you.** D1 and D2 are engineering calls inside the epic's direction (epic-em): [D1](DECISIONS.md#d1) `taskSettled` on every heard or refused settle · [D2](DECISIONS.md#d2) `.at()` before the point name. Owner decision pending: defer `.at()`.
+**Not put to you.** D1 and D2 are engineering calls inside the epic's direction (epic-em): [D1](DECISIONS.md#d1) `taskSettled` on every heard settle, and a refused turn reports and raises nothing (EM ruling, Dec 7) · [D2](DECISIONS.md#d2) `.at()` before the point name. Owner decision (Dec 7): keep `.at()`; an `.at(name)` that names more than one declaring block in a flow, or none, is refused as the flow is built.
 
 **Open: none.**
 

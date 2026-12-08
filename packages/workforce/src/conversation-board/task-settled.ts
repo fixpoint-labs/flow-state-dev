@@ -10,9 +10,10 @@
  *   lands as a line under the delegate's name and, when its coordinator has a
  *   turn of its own (judgment or best-fit routing), wakes that turn to read it
  *   and decide. The turn reads the ending as a `getTask` call and its result
- *   for the task, the row in full, never as a user's message (`./task-ending-read`). A task that failed for good is reported to the Error Reporter
- *   first, before the notice is acknowledged, so a report the intake didn't
- *   take goes again with the notice (epic decision (f)). A notice an older version
+ *   for the task, the row in full, never as a user's message (`./task-ending-read`). Before this handling runs,
+ *   orchestration's entry raises `orchestration.taskSettled`, which Workforce
+ *   fills with a final failure's report and a failed task's subscriptions
+ *   ending; a fill that fails leaves the notice owed. A notice an older version
  *   stored for a retry, or for a waited-on row, runs the board's pass, which
  *   starts the attempt or resumes the turn.
  * - **A task whose result goes to the conversation** (`resultTo:
@@ -48,8 +49,6 @@
  * lets the conversation's wake go (`./refused-session`).
  */
 import { handler, sequencer } from "@flow-state-dev/core";
-import { endTaskSubscriptions } from "../subscriptions/subscribe";
-import { subscriptionResources } from "../subscriptions/rows";
 import { withOutcome } from "@flow-state-dev/core/helpers";
 import { taskSettledEntry as orchestrationTaskSettledEntry } from "@flow-state-dev/orchestration";
 import {
@@ -73,7 +72,6 @@ import { triggerPass, wakeIfStartable } from "./board";
 import { deleteChain, taskChainOf, taskChainResources } from "./chain";
 import { filingSessionIdOf } from "./filing-session";
 import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "./ledger";
-import { sendTaskReport } from "./report-owed";
 import { noteTaskAnswer } from "@flow-state-dev/orchestration/task-board";
 import { admitOwnTask, markAdmittedTask } from "./task-admission";
 import { anotherTurnWaitsOnItsPlan } from "./plan";
@@ -238,39 +236,13 @@ async function onEnding(ctx: BlockContext, notice: TaskNotice): Promise<void> {
 }
 
 /**
- * A final failure's report, before its notice is acknowledged (decision (f)).
- * Throws when the intake didn't take it, so the notice stays owed and the
- * report goes again with it.
- */
-async function reportFailure(ctx: BlockContext, notice: TaskNotice): Promise<void> {
-  if (notice.ending !== "errored") return;
-  const ref = await conversationLedgerAt(ctx);
-  const row = ref?.get(notice.taskId);
-  if (row === undefined) return;
-  const outcome = await sendTaskReport(
-    ctx,
-    row,
-    { attempt: notice.attempt, error: notice.error ?? "" },
-    { boardId: CONVERSATION_LEDGER_ID, session: ctx.session.identity.id },
-    "conversation-task-report"
-  );
-  if (outcome === "not-taken") {
-    throw new Error(`The Error Reporter didn't take task "${notice.taskId}"'s failure yet; its notice stays owed.`);
-  }
-}
-
-/**
  * The part of a notice's handling every taker of it runs, before what it
- * says: free its session, end its chain count, and report a final failure
- * (throws when the intake didn't take it, so the notice stays owed).
+ * says: free its session and end its chain count. What Workforce does beside
+ * (a final failure's report, a failed task's subscriptions) is filled on
+ * `orchestration.taskSettled`, which every taker raises before this runs.
  */
 async function beforeAcknowledge(ctx: BlockContext, notice: TaskNotice): Promise<void> {
   await onEnding(ctx, notice);
-  // A task that failed or was cancelled has nobody left to hear its events:
-  // the subscriptions its session made end (FIX-2534, epic ER-7 as amended).
-  // A completed task's stay, so its session hears its PR until the PR closes.
-  if (notice.ending === "errored" || notice.ending === "cancelled") await endTaskSubscriptions(ctx, notice.taskId, notice.ending, notice.attempt);
-  await reportFailure(ctx, notice);
 }
 
 /**
@@ -292,9 +264,9 @@ async function acknowledgeOnce(ctx: NoticeContext, ref: TaskCollectionRef, row: 
  * ending is heard once whichever request took it. Only what is said
  * differs: the caller says the line in its own request rather than waking a
  * turn. `true` when this is the first time the conversation acts on it, so
- * the line is the caller's to say. Throws when the Error Reporter didn't take
- * a final failure: the notice stays taken by the running request, and the
- * queued copy takes it over once that request ends.
+ * the line is the caller's to say. The caller raises `orchestration.taskSettled`
+ * first, as the entry does; when a fill fails there, the notice stays taken by
+ * the running request, and the queued copy takes it over once that request ends.
  */
 export async function settleTakenNotice(ctx: NoticeContext, ref: TaskCollectionRef, row: Task, notice: TaskNotice): Promise<boolean> {
   await beforeAcknowledge(ctx, notice);
@@ -437,7 +409,7 @@ export function taskSettledEntry(options: TaskSettledOptions) {
     outputSchema: settledSchema,
     sessionStateSchema: conversationBoardStateSchema,
     requestStateSchema: taskEndingReadsStateSchema.merge(messageTurnStateSchema),
-    resources: { ...taskChainResources, ...subscriptionResources },
+    resources: taskChainResources,
     execute: async (notice: TaskNotice, ctx): Promise<Settled> => {
       if (notice.boardId !== CONVERSATION_LEDGER_ID) return { act: "none" };
       const ref = await conversationLedgerAt(ctx);

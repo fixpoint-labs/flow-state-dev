@@ -8,8 +8,9 @@
  * - **{@link takeFinishedTasks}** takes each ending through the take record
  *   `onTaskSettled` uses (orchestration's `takeOwedNotice`), in the
  *   running request's name, and handles it with the conversation's own
- *   handling of a notice (`settleTakenNotice`): its session freed, a final
- *   failure reported, deduped and acknowledged. It then says the line under
+ *   handling of a notice (`settleTakenNotice`): `orchestration.taskSettled`
+ *   raised (a final failure reported, a failed task's subscriptions ended, by
+ *   Workforce's fills), its session freed, deduped and acknowledged. It then says the line under
  *   the delegate's name in this request, and hands the line back. The copy
  *   `onTaskSettled` queued for after the turn finds the notice cleared and
  *   does nothing, so each ending is heard once. The answer again reads each
@@ -44,6 +45,8 @@ import {
   owedNotices,
   owesAnyNotice,
   readCommittedTask,
+  taskSettledHook,
+  taskSettledValue,
 } from "@flow-state-dev/orchestration/internal";
 import {
   isTerminalStatus,
@@ -56,7 +59,6 @@ import { isUserTurn } from "../standing-rules/user-turn-read";
 import { taskChainResources } from "./chain";
 import { CONVERSATION_LEDGER_ID, conversationLedgerResources, conversationLedgerAt } from "./ledger";
 import { conversationBoardStateSchema, settleTakenNotice } from "./task-settled";
-import { subscriptionResources } from "../subscriptions/rows";
 import { noteTaskEndingRead, taskEndingReadsStateSchema } from "./task-ending-read";
 import { ENDING_FOR_THE_MODEL, resultLineOf, writeResultLine } from "./result-line";
 
@@ -95,8 +97,9 @@ export const takeFinishedTasks = handler({
   outputSchema: z.array(finishedTaskSchema),
   sessionStateSchema: conversationBoardStateSchema,
   requestStateSchema: taskEndingReadsStateSchema,
-  // `settleTakenNotice` ends a failed task's subscriptions (FIX-2534).
-  resources: { ...conversationLedgerResources, ...taskChainResources, ...subscriptionResources },
+  resources: { ...conversationLedgerResources, ...taskChainResources },
+  // A notice this turn takes is settled here, so its `taskSettled` is raised here.
+  declares: [taskSettledHook],
   execute: async (_input, ctx): Promise<FinishedTask[]> => {
     if (!isUserTurn(ctx)) return [];
     const ref = await conversationLedgerAt(ctx);
@@ -115,6 +118,12 @@ export const takeFinishedTasks = handler({
         if (notice === undefined) continue;
         let first: boolean;
         try {
+          // Before it is acknowledged, as the notice entry raises it: a fill
+          // that fails (a report the intake didn't take) leaves it owed.
+          await ctx.hook(
+            taskSettledHook,
+            taskSettledValue({ notice, task: row, boardId: CONVERSATION_LEDGER_ID, session: ctx.session.identity.id })
+          );
           first = await settleTakenNotice(ctx, ref, row, notice);
         } catch (error) {
           // Left taken by this request: the queued copy takes it over after the turn.

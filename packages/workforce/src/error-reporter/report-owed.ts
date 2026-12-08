@@ -12,7 +12,7 @@
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
-import { ERROR_REPORTER_INTAKE_FLOW, INTAKE_ENTRY, INTAKE_SESSION_ID } from "../error-reporter/keys";
+import { ERROR_REPORTER_INTAKE_FLOW, INTAKE_ENTRY, INTAKE_SESSION_ID } from "./keys";
 
 /** What the intake did with a report. */
 export type ReportOutcome = "taken" | "no-reporter" | "not-taken";

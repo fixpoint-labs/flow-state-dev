@@ -75,6 +75,7 @@ A slot key is `<kit>.<slot>`, read from the owning factory (`workforce.slots.wor
 
 - **Keyed**: a contributor gives a record, or a list of entries each keyed by its string `id`. A single entry goes in a list: a plain object is always read as a record. A key given twice is refused, naming both.
 - **List**: a contributor gives an entry or an array; entries append in install order, the app's last.
+- **Hooks** (`slot.hooks({ point: hook, ... })`): blocks put on named points in the flows the kit installs. The factory gives one key per point (`workforce.slots.hooks.taskSettled`), and `.at(name)` before the point narrows a fill to one declaring block. Each point's fills merge as a list does. How they reach a flow and resolve is in [`hooks.md`](./hooks.md#from-a-kit).
 
 Only the app (`fill`) or a kit that requires the owner can fill a slot.
 
@@ -94,7 +95,7 @@ The primitives under it (`classify`, `openStructuralDirectory`, `openRoot`, the 
 
 | Kit | From | Slots | Contributes | Serves |
 |---|---|---|---|---|
-| `workforce` | `@flow-state-dev/workforce/kit` | `workerFlows` (keyed: `workerFlow(…)` entries, built on the installation), `uses` (list: capabilities for the agent and coordinator flows it builds) | nothing | one copy per worker flow, the roster flow, GitHub's service flow when configured |
+| `workforce` | `@flow-state-dev/workforce/kit` | `workerFlows` (keyed: `workerFlow(…)` entries, built on the installation), `uses` (list: capabilities for the agent and coordinator flows it builds), `hooks` (`requestStarted`, `requestFinished`, `taskSettled`, on every worker flow, after Workforce's own fills) | nothing | one copy per worker flow, the roster flow, GitHub's service flow when configured |
 | `harnesses` | `@flow-state-dev/harness-manager/kit` (the only entry of that package that imports workforce) | `harnesses` (keyed: `Harness` values) | `coder`, the one coding worker flow, to `workerFlows`; the readiness capability to `uses` | the `harnesses` flow, its `readiness` view |
 
 Harnesses are plain values (`Harness`, from `@flow-state-dev/core/harness`), filled by the app: `claudeCodeHarness()` (with `plan: true` for its plan-mode value), `codexHarness()`, `cursorHarness()`. None is a kit. What a run records into is declared on its block, so the coder flow that runs it serves those collections. The workforce kit adds three capabilities of its own to the flows it builds, over its installation: consulting another conversation, the routine tools, and hiring and firing on the user's roster (`hireWorkers`: `hire` and `fire`, the roster flow's own blocks, only on a turn the user's own message started; a fire waits for the user's approval), each reaching only a worker whose file picks it or names its tools. The kit's `hire` config (`models`) is checked by the roster's own hire and edit, so the Hire form and a conversation refuse the same models. `createWorkerInstallation` and `hireWorkforce` are what its install runs.

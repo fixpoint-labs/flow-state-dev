@@ -15,8 +15,10 @@
  * and only its folder reader, which a kit's server entry supplies, touches the
  * file system.
  */
-import type { z } from "zod";
+import { z } from "zod";
 import type { FlowInstance } from "../types/flow";
+import type { BlockDefinition } from "../types/block";
+import type { HookDefinition } from "../hooks/define-hook";
 import { segmentNameProblem } from "../helpers/segment-name";
 
 /**
@@ -40,12 +42,41 @@ export interface ListSlot<T = unknown> {
   readonly schema: z.ZodType<T, z.ZodTypeDef, unknown>;
 }
 
-/** A slot a kit declares: keyed or list. */
-export type SlotDeclaration<T = unknown> = KeyedSlot<T> | ListSlot<T>;
+/**
+ * A slot of hook fills: blocks other kits and the app put on the points the
+ * kit names, each point a list in install order, the app's last. A
+ * contribution goes under one point's key (`workforce.slots.hooks.taskSettled`),
+ * or under `.at("<block>")` to fill only the one declaring block with that
+ * name (`workforce.slots.hooks.at("review").taskSettled`).
+ */
+export interface HooksSlot<P extends Readonly<Record<string, HookDefinition>> = Readonly<Record<string, HookDefinition>>> {
+  readonly kind: "hooks";
+  /** Every entry contributed is checked against it: a block. */
+  readonly schema: z.ZodType<BlockDefinition<any, any>, z.ZodTypeDef, unknown>;
+  /** The points the slot takes fills for, by the key a contribution names. */
+  readonly points: P;
+}
+
+/** A slot a kit declares: keyed, list, or hooks. */
+export type SlotDeclaration<T = unknown> = KeyedSlot<T> | ListSlot<T> | HooksSlot;
+
+/** One fill a hooks slot merged: the point it fills, the declaring block it names (if any), and the block. */
+export interface HookSlotFill {
+  readonly hook: HookDefinition;
+  /** Set when the contribution named one declaring block with `.at(name)`. */
+  readonly at?: string;
+  readonly block: BlockDefinition<any, any>;
+}
 
 /** What a kit's `install` receives for one slot: the merged entries. */
 export type SlotValue<S> =
-  S extends KeyedSlot<infer T> ? Readonly<Record<string, T>> : S extends ListSlot<infer T> ? readonly T[] : never;
+  S extends KeyedSlot<infer T>
+    ? Readonly<Record<string, T>>
+    : S extends ListSlot<infer T>
+      ? readonly T[]
+      : S extends HooksSlot
+        ? readonly HookSlotFill[]
+        : never;
 
 /**
  * The key a contribution to one slot goes under: `<kit>.<slot>`, read from
@@ -53,7 +84,17 @@ export type SlotValue<S> =
  */
 export type SlotKey<S extends SlotDeclaration = SlotDeclaration> = string & { readonly __slot?: S };
 
-/** The two slot shapes, each with the schema its entries are checked against. */
+/** Whether `value` is a block, as a hooks slot's entries must be. */
+const blockSchema = z.custom<BlockDefinition<any, any>>(
+  (value) =>
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { name?: unknown }).name === "string" &&
+    typeof (value as { kind?: unknown }).kind === "string",
+  { message: "a hook fill is a block" },
+);
+
+/** The slot shapes, each with the schema its entries are checked against. */
 export const slot = {
   /** A slot of entries by key; a key given twice is refused, naming both contributors. */
   keyed<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>): KeyedSlot<T> {
@@ -63,7 +104,56 @@ export const slot = {
   list<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>): ListSlot<T> {
     return { kind: "list", schema };
   },
+  /**
+   * A slot of hook fills for `points`, keyed by the name a contribution uses.
+   * Only points no capability consumer sits under belong here: the request
+   * points and a kit's own.
+   */
+  hooks<const P extends Readonly<Record<string, HookDefinition>>>(points: P): HooksSlot<P> {
+    return { kind: "hooks", schema: blockSchema, points };
+  },
 } as const;
+
+/**
+ * The keys a hooks slot is filled under: one per point, and `.at(name)` for
+ * the same points narrowed to the one declaring block named `name`.
+ *
+ * `.at()` sits before the point name because a key is a string, and a
+ * string's own `.at()` would answer `slots.hooks.taskSettled.at("x")` with a
+ * character.
+ */
+export type HookSlotKeys<P extends Readonly<Record<string, HookDefinition>>> = { readonly [K in keyof P]: SlotKey } & {
+  /**
+   * The same points, filling only the declaring block named `block`. Refused
+   * as the flow is built unless exactly one block in it declares the point
+   * under that name.
+   */
+  at(block: string): { readonly [K in keyof P]: SlotKey };
+};
+
+/**
+ * The key a fill of one point of a hooks slot goes under.
+ *
+ * The engine parses it with {@link parseHookSlotKey}; nobody spells one.
+ */
+function hookSlotKey(slotKey: string, point: string, at?: string): string {
+  return at === undefined ? `${slotKey}.${point}` : `${slotKey}.at(${JSON.stringify(at)}).${point}`;
+}
+
+const HOOK_SLOT_KEY = /^([^.]+\.[^.]+)\.(?:at\(("(?:[^"\\]|\\.)*")\)\.)?([^.()"]+)$/;
+
+/**
+ * The slot, point and target a hooks-slot key names, or `undefined` for any
+ * other key.
+ *
+ * @internal
+ */
+export function parseHookSlotKey(key: string): { readonly slot: string; readonly point: string; readonly at?: string } | undefined {
+  const match = HOOK_SLOT_KEY.exec(key);
+  if (match === null) return undefined;
+  const [, slotKey, at, point] = match;
+  return at === undefined ? { slot: slotKey!, point: point! } : { slot: slotKey!, point: point!, at: JSON.parse(at) as string };
+}
 
 /**
  * The folder a kit owns, as its reader sees it.
@@ -217,12 +307,29 @@ export type KitFactory<
 ) => KitInstance) & {
   /** The kit's name. */
   readonly kitName: Name;
-  /** The key a contribution to each of this kit's slots goes under. */
-  readonly slots: { readonly [K in keyof Slots]: SlotKey<Slots[K]> };
+  /** The key a contribution to each of this kit's slots goes under; a hooks slot's, one per point. */
+  readonly slots: {
+    readonly [K in keyof Slots]: Slots[K] extends HooksSlot<infer P> ? HookSlotKeys<P> : SlotKey<Slots[K]>;
+  };
 };
 
 /** Any kit factory, for `requires`. */
-export type AnyKitFactory = { readonly kitName: string; readonly slots: Readonly<Record<string, string>> };
+export type AnyKitFactory = { readonly kitName: string; readonly slots: Readonly<Record<string, unknown>> };
+
+/** A hooks slot's keys: each point's, and `.at(name)`, which names one declaring block. */
+function hookSlotKeysOf(slotKey: string, declaration: HooksSlot): HookSlotKeys<Readonly<Record<string, HookDefinition>>> {
+  const points = Object.keys(declaration.points);
+  const keysFor = (at?: string) => Object.freeze(Object.fromEntries(points.map((point) => [point, hookSlotKey(slotKey, point, at)])));
+  return Object.freeze({
+    ...keysFor(),
+    at: (block: string) => {
+      if (typeof block !== "string" || block.length === 0) {
+        throw new Error(`${slotKey}.at(): name the declaring block, as a non-empty string.`);
+      }
+      return keysFor(block);
+    },
+  }) as never;
+}
 
 /**
  * Define a kit. Returns its factory: the app calls it with the kit's config
@@ -249,7 +356,10 @@ export function defineKit<
   }
 
   const keys = Object.fromEntries(
-    Object.keys(definition.slots ?? {}).map((name) => [name, `${definition.name}.${name}`]),
+    Object.entries((definition.slots ?? {}) as Record<string, SlotDeclaration>).map(([name, declaration]) => {
+      const key = `${definition.name}.${name}`;
+      return [name, declaration.kind === "hooks" ? hookSlotKeysOf(key, declaration) : key];
+    }),
   );
 
   const instance = (config: unknown, directory: string | undefined, withheld: readonly KitWithheld[]): KitInstance => ({

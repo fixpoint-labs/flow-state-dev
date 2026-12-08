@@ -19,8 +19,8 @@ import { setTaskChainLimit } from "./chain-limit";
 import { setMessageLimits, type MessageLimits } from "../messages/message-limits";
 import { messageReceivedProblem } from "../messages/message-received-entry";
 import { sendWithoutPassProblem } from "../messages/delivery";
-import { checkDeclaredRoutines, defineRoutineActions, seedDeclaredRoutines, type RoutinesOptions } from "../routines/routines";
-import { setRoutineSeed, setRoutinesReach } from "../routines/routines-options";
+import { checkDeclaredRoutines, defineRoutineActions, type RoutinesOptions } from "../routines/routines";
+import { setRoutinesReach } from "../routines/routines-options";
 import { assertPollCadence } from "../subscriptions/poll";
 import { defineScheduledWork } from "../schedules/scheduled-work";
 import type { WorkerInstallation } from "./installation";
@@ -103,10 +103,10 @@ function hire(installation: WorkerInstallation, options: HireWorkforceOptions): 
   if (poll !== undefined && poll.index === options.routines?.index) {
     throw new Error("hireWorkforce: routines.poll.index is routines.index. Give polling a schedule index of its own: one index ticks one flow.");
   }
-  // The routines capability a worker flow uses, and the service flow's polling, read these from here.
+  // The routines capability a worker flow uses, the service flow's polling,
+  // and the seed every worker request ends with (Workforce's `requestFinished`
+  // fill, `../routines/seed-fill`), read these from here.
   setRoutinesReach(installation, options.routines ?? {});
-  // FIX-2624: every worker request seeds the app's declared routines for its user, as a roster request does.
-  setRoutineSeed(installation, (ctx) => seedDeclaredRoutines(ctx, installation, options.routines ?? {}));
   checkWorkerFlows(installation.workerFlows());
   checkDeclaredRoutines(options.routines?.declared ?? []);
   const copies: FlowInstance[] = [];

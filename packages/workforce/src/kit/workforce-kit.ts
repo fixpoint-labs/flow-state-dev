@@ -30,6 +30,14 @@
  *   wrote it. A create that seeds one is refused, naming it, and the
  *   client reads it off the session. Every field is visible to the session's
  *   browser: never put a secret here.
+ * - `hooks` (one key per point): blocks to run at `requestStarted`,
+ *   `requestFinished` and `taskSettled` (`orchestration.taskSettled`) on
+ *   every worker flow, built-in or the app's: `[workforce.slots.hooks.taskSettled]: [notify]`.
+ *   `.at("<block>")` before the point fills only the one declaring block with
+ *   that name. They run after Workforce's own fills on the same point (the
+ *   user-turn mark, the routine seed, a failure's report and a failed task's
+ *   subscriptions ending), other kits' in install order, the app's last.
+ *   An answer point is not here: a kit that wants one adds a capability to `uses`.
  *
  * The kit adds three capabilities of workforce's own to those flows, over its
  * installation: consulting another conversation (`consultSessions`), the
@@ -37,7 +45,8 @@
  * (`hireWorkers`). A worker gets each only by picking it in its file, or by
  * naming its tools in its `tools:` line.
  */
-import { defineKit, slot, type CapabilityRef, type UsesEntry } from "@flow-state-dev/core";
+import { defineKit, slot, type CapabilityRef, type HookSlotFill, type UsesEntry } from "@flow-state-dev/core";
+import { WORKFORCE_HOOK_POINTS } from "../workers/own-fills";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { sessionFieldSchema, type SessionField } from "../workers/session-fields";
@@ -191,6 +200,7 @@ export const workforce = defineKit({
     uses: slot.list(usesEntrySchema),
     flows: slot.keyed(flowsBuilderSchema),
     sessionFields: slot.keyed(sessionFieldSchema as z.ZodType<SessionField, z.ZodTypeDef, unknown>),
+    hooks: slot.hooks(WORKFORCE_HOOK_POINTS),
   },
   directory: { path: "workforce", read: (folder) => readWorkforceFolder(folder) },
   install: ({ config, folder, slots }) => ({
@@ -212,6 +222,7 @@ function installWorkforce(
     readonly uses: readonly UsesEntry[];
     readonly flows: Readonly<Record<string, WorkforceFlowsBuilder>>;
     readonly sessionFields: Readonly<Record<string, SessionField>>;
+    readonly hooks: readonly HookSlotFill[];
   },
 ): FlowInstance[] {
   const generated = config.generated ?? {};
@@ -275,6 +286,8 @@ function installWorkforce(
     ...(folder.references.length === 0 ? {} : { references: referencesFromDocs([...folder.references]) as never }),
     ...(config.projectCoordinator === undefined ? {} : { projectCoordinator: config.projectCoordinator }),
     sessionFields: slots.sessionFields,
+    // After Workforce's own fills, which the installation puts first.
+    hookFills: slots.hooks,
   });
   // Built before the hire: its provider joins routines, and the worker flows the hire builds reach its publish.
   const internal = config.internalEvents === undefined ? undefined : internalServiceFlow({ ...config.internalEvents, installation });
