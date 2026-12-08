@@ -9,14 +9,26 @@ import { z } from "zod";
 export const REVIEW_KIND = "review";
 
 const inputSchema = z.object({});
+const markerConfig = z.object({ marker: z.string() });
 
 export const reviewDefinition = defineFlow({
   kind: REVIEW_KIND,
   cardinality: "collection",
+  configSchema: markerConfig,
   actions: {
     run: {
       inputSchema,
-      block: handler({ name: "review-run", inputSchema, execute: () => ({}) }),
+      block: handler({
+        name: "review-run",
+        inputSchema,
+        outputSchema: z.object({ marker: z.string() }),
+        flowConfigSchema: markerConfig,
+        execute: async (_input, ctx) => {
+          const { marker } = ctx.flow.config;
+          await ctx.session.patchState({ marker });
+          return { marker };
+        },
+      }),
     },
   },
   session: {
@@ -26,21 +38,5 @@ export const reviewDefinition = defineFlow({
 
 /** A registered copy of `review` that records `marker` on every run. */
 export function reviewInstance(id: string, marker: string) {
-  return reviewDefinition({
-    id,
-    actions: {
-      run: {
-        inputSchema,
-        block: handler({
-          name: `review-run-${id}`,
-          inputSchema,
-          outputSchema: z.object({ marker: z.string() }),
-          execute: async (_input, ctx) => {
-            await ctx.session.patchState({ marker });
-            return { marker };
-          },
-        }),
-      },
-    },
-  });
+  return reviewDefinition({ id, config: { marker } });
 }

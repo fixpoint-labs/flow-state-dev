@@ -92,11 +92,6 @@ describe("the old lifecycle fields, refused by name", () => {
     expect(build({ request: { [field]: noop } })).toThrow(message);
   });
 
-  it("refuses the old request.onFinished set on a flow copy too", () => { // retired-name-refusal
-    const flow = defineFlow({ kind: "old-copy", actions: { run } } as never);
-    expect(() => flow({ request: { onFinished: noop } } as never)).toThrow(/request\.onFinished was removed/); // retired-name-refusal
-  });
-
   it.each([
     ["onCompleted", /action "run"\.onCompleted was removed\. Use request\.hooks\.requestFinished/],
     ["onErrored", /action "run"\.onErrored was removed\. Use the entry's hooks\.actionErrored/]
@@ -106,17 +101,6 @@ describe("the old lifecycle fields, refused by name", () => {
 
   it("refuses a sequencer's onErrored, which its field list would otherwise drop in silence", () => {
     expect(() => sequencer({ name: "old-seq", onErrored: () => {} } as never)).toThrow(/Block "old-seq": onErrored was removed/);
-  });
-
-  it("keeps the base's other request points when a flow copy fills one", () => {
-    // A copy that fills requestFinished must not drop the base's requestStarted
-    // fill (a worker load, a session setup) with no error.
-    const started = handler({ name: "started", inputSchema: z.any(), execute: () => ({}) });
-    const finished = handler({ name: "finished", inputSchema: z.any(), execute: () => ({}) });
-    const flow = defineFlow({ kind: "copy-keeps", actions: { run }, request: { hooks: { requestStarted: [started] } } } as never);
-    const copy = flow({ request: { hooks: { requestFinished: [finished] } } } as never);
-    expect(copy.lifecycleFills?.requestStarted).toEqual([started]);
-    expect(copy.lifecycleFills?.requestFinished).toEqual([finished]);
   });
 
   it("refuses a point request.hooks does not take, naming the ones it does", () => {

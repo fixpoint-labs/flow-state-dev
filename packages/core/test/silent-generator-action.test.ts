@@ -48,13 +48,6 @@ describe("a generator mounted as a caller action with no itemVisibility", () => 
     expect(found[0]).toContain("itemVisibility: { client: false, history: false }");
   });
 
-  it("warns for an action an instance override adds", () => {
-    const flow = defineFlow({ kind: "override-desk", actions: {} });
-    flow({ actions: { late: { block: silent() } } } as never);
-    expect(warnings(spy)).toHaveLength(1);
-    expect(warnings(spy)[0]).toContain('"late"');
-  });
-
   it("stays quiet when the generator sets itemVisibility", () => {
     defineFlow({ kind: "shown-desk", actions: { chat: { block: shown() } } })();
     expect(warnings(spy)).toHaveLength(0);

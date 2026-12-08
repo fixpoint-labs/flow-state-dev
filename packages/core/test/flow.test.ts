@@ -5,21 +5,54 @@ import { defineResource } from "../src/types/resource";
 import { defineResourceCollection } from "../src/types/resource-collection";
 import { createMockContext, runForTest } from "./helpers";
 describe("defineFlow", () => {
-  // Definition-only instance options (FIX-1048); see `rejectDefinitionOnlyOptions`.
+  // A copy takes only `id`, `config` and `resources`; everything else is the
+  // definition's. See `rejectNonInstanceOptions`.
   //
   // Runtime assertions, because the guard under test is the runtime one: the
-  // `as any` below gets past the types to reach it. (`pnpm typecheck` compiles
-  // this file, so a type-level assertion here would be checked too.)
-  it.each(["webhooks", "schedules", "mcp"])(
-    "fails closed when definition-only %s is passed to flow instance options",
-    (option) => {
-      const flow = defineFlow({ kind: "instance-transport-override", actions: {} });
+  // `as any` below gets past the types to reach it, as a plain-JS caller would.
+  // A key that used to be an instance override must not be accepted and
+  // ignored, or the copy runs on the definition's value while looking configured.
+  it.each([
+    "kind",
+    "authentication",
+    "actions",
+    "session",
+    "request",
+    "user",
+    "org",
+    "tools",
+    "voice",
+    "tokenCounter",
+    "costEstimator",
+    "isolateUserState",
+    "isolateOrgState",
+    "ownerPin",
+    "webhooks",
+    "schedules",
+    "mcp"
+  ])("refuses %s on a copy, naming the key and sending it to the definition", (option) => {
+    const flow = defineFlow({ kind: "instance-option-refusal", actions: {} });
 
-      expect(() => flow({ [option]: {} } as any)).toThrow(
-        new RegExp(`instance options set "${option}", which is not an instance option`)
-      );
-    }
-  );
+    expect(() => flow({ [option]: {} } as any)).toThrow(
+      new RegExp(
+        `Flow "instance-option-refusal" instance options set "${option}", which is not an instance option\\. ` +
+          `A copy takes only "id", "config" and "resources"\\. Declare "${option}" on defineFlow\\(\\.\\.\\.\\) instead`
+      )
+    );
+  });
+
+  it("mints a copy from id, config and resources", () => {
+    const flow = defineFlow({
+      kind: "instance-option-allowed",
+      configSchema: z.object({ tone: z.string().default("plain") }),
+      actions: {}
+    });
+
+    const copy = flow({ id: "allowed-copy", config: { tone: "warm" }, resources: {} });
+
+    expect(copy.id).toBe("allowed-copy");
+    expect(copy.config).toEqual({ tone: "warm" });
+  });
 
   it("still applies a transport config declared on the flow definition", () => {
     const webhookHandler = handler({
@@ -47,7 +80,7 @@ describe("defineFlow", () => {
     expect(instance.webhooks?.stripe.on?.["invoice.paid"]).toBeDefined();
   });
 
-  it("returns callable flow type with defaults and merge-based overrides", () => {
+  it("returns a callable flow whose copies carry the definition", () => {
     const baseAction = handler({
       name: "base-action",
       inputSchema: z.object({ value: z.number() }),
@@ -64,32 +97,16 @@ describe("defineFlow", () => {
       }
     });
 
-    const custom = flow({
-      id: "demo-custom",
-      kind: "demo-custom-kind",
-      actions: {
-        extra: handler({
-            name: "extra-action",
-            inputSchema: z.object({ message: z.string() }),
-            execute: (input) => input.message
-          })
-      },
-      session: {
-        // @ts-expect-error — source gap FIX-2025: `session` is typed as the definition's config, so a `metadata` schema the runtime accepts is refused.
-        metadata: z.object({ traceId: z.string() })
-      }
-    });
+    const custom = flow({ id: "demo-custom" });
 
     expect(flow.kind).toBe("demo");
     expect(flow.requireUser).toBe(true);
 
     expect(custom.id).toBe("demo-custom");
-    expect(custom.kind).toBe("demo-custom-kind");
+    expect(custom.kind).toBe("demo");
     expect(custom.requireUser).toBe(true);
-    expect(Object.keys(custom.actions).sort()).toEqual(["extra", "run"]);
+    expect(Object.keys(custom.actions)).toEqual(["run"]);
     expect(custom.session?.stateSchema).toBeDefined();
-    // @ts-expect-error — FIX-2025, the same source gap: the instance type does not carry `metadata`.
-    expect(custom.session?.metadata).toBeDefined();
   });
 
   describe("instance cardinality", () => {
@@ -97,13 +114,11 @@ describe("defineFlow", () => {
       run: handler({ name: "noop", inputSchema: z.object({}), execute: () => "ok" })
     };
 
-    it("defaults a singleton's id to its effective kind and mirrors the policy", () => {
+    it("defaults a singleton's id to its kind and mirrors the policy", () => {
       const flow = defineFlow({ kind: "reports", actions });
       expect(flow.cardinality).toBe("singleton");
       expect(flow().id).toBe("reports");
       expect(flow().cardinality).toBe("singleton");
-      // An instance-side kind override derives the id from the effective kind.
-      expect(flow({ kind: "reports-eu" }).id).toBe("reports-eu");
       // A supplied id is kept for direct, unregistered execution (an eval label).
       expect(flow({ id: "eval" }).id).toBe("eval");
     });
@@ -169,23 +184,7 @@ describe("defineFlow", () => {
     const flow = defineFlow({ kind: "copy-require-user", actions });
     expect(() =>
       flow({ requireUser: false } as unknown as Parameters<typeof flow>[0])
-    ).toThrow(/top-level "requireUser".*authentication: \{ requireUser \}/);
-  });
-
-  it("takes a copy's authentication.requireUser over the definition's", () => {
-    const flow = defineFlow({
-      kind: "copy-auth-overrides",
-      authentication: { requireUser: true },
-      actions: {
-        run: {
-          inputSchema: z.object({}),
-          block: handler({ name: "noop", execute: () => ({}) })
-        }
-      }
-    });
-
-    expect(flow.requireUser).toBe(true);
-    expect(flow({ authentication: { requireUser: false } }).requireUser).toBe(false);
+    ).toThrow(/instance options set "requireUser".*"authentication: \{ requireUser \}" on defineFlow/);
   });
 
   it("rejects requireUser: false when user.stateSchema is declared", () => {

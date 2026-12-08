@@ -26,16 +26,6 @@ describe("removed tool observers", () => {
       ).toThrow(new RegExp(`Flow "observed" sets "tools\\.${key}", which was removed\\. To observe tool calls, read their block_trace items.*"hooks"`));
     });
 
-    it(`refuses tools.${key} on a flow copy's options`, () => {
-      const flow = defineFlow({
-        kind: "observed-copy",
-        actions: { run: { inputSchema: z.any(), block: chat } }
-      });
-      expect(() => flow({ tools: { [key]: () => {} } } as never)).toThrow(
-        new RegExp(`"tools\\.${key}", which was removed`)
-      );
-    });
-
     it(`refuses flowTools.${key} on a generator`, () => {
       expect(() =>
         generator({
