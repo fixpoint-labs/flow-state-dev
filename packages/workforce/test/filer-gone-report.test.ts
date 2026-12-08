@@ -13,15 +13,15 @@ import { describe, expect, it, vi } from "vitest";
 const reports = vi.hoisted(() => [] as Array<{ taskId: string; from: string }>);
 vi.mock("../src/error-reporter/report-owed", async (original) => ({
   ...(await original<typeof import("../src/error-reporter/report-owed")>()),
-  sendTaskReport: async (_ctx: unknown, row: { id: string }, _failure: unknown, _board: unknown, from: string) => {
-    reports.push({ taskId: row.id, from });
+  sendTaskReport: async (_ctx: unknown, task: { id: string }, _failure: unknown, _board: unknown, from: string) => {
+    reports.push({ taskId: task.id, from });
     return "taken" as const;
   }
 }));
 
 import { bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
 
-/** Delete a session through the engine's route, as a person deleting the conversation does. */
+/** Delete a session through the engine's route, as a user deleting the conversation does. */
 const deleteSession = async (host: BoardHost, userId: string, sessionId: string) => {
   const path = ["sessions", sessionId];
   const request = new Request(`http://localhost/api/flows/${path.join("/")}`, { method: "DELETE", headers: { "x-user": userId } });
