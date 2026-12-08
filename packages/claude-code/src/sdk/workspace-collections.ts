@@ -23,7 +23,6 @@ import { z } from "zod";
  */
 export const CLAUDE_CODE_WORKSPACE_OUTCOMES = "workspace-outcomes" as const;
 
-// BP-023.
 /**
  * One outcome a flush could not settle, keyed by `<runId>/<path>`.
  *

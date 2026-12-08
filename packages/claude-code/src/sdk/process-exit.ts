@@ -53,7 +53,6 @@ export interface TrackedProcess {
    * SDK that never reached its spawn.
    */
   exited: () => Promise<void> | null;
-  // FIX-2312.
   /**
    * Send the spawned process's group `SIGKILL` (off Windows; the process
    * alone on Windows), and resolve once the process has exited. The group is

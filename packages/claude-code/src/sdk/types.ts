@@ -29,7 +29,6 @@ export type ClaudeCodeResultSubtype =
  */
 export const CLAUDE_CODE_SOURCE = "claude-code/sdk" as const;
 
-// LAB-154.
 /**
  * How the SDK's terminal subtype reads in the framework's neutral vocabulary.
  *
@@ -121,7 +120,6 @@ export type ClaudeCodeSdkMessage =
       session_id?: string;
       /** On `init`: every MCP server the run connected to, or tried to. */
       mcp_servers?: Array<{ name: string; status?: string }>;
-      // FIX-2288.
       /** On `init`: the model the run uses, as Claude Code names it. */
       model?: string;
       /** On `api_retry`: the failed call's retry attempt, its limit and the wait before it. */
@@ -143,7 +141,6 @@ export type ClaudeCodeSdkMessage =
        */
       parent_tool_use_id?: string | null;
       message?: {
-        // FIX-2288.
         /**
          * The model message's id. A parallel tool call splits one
          * model message into several assistant messages that share it, each
@@ -397,7 +394,6 @@ export type ClaudeCodeQuery = (args: {
 export interface ClaudeCodeQueryOptions {
   model?: string;
   systemPrompt?: ClaudeCodeSystemPrompt;
-  // FIX-2900.
   /** The SDK's tool ceiling: only these built-in tools are offered. Set on a read-only run alone. */
   tools?: string[];
   allowedTools?: string[];
@@ -434,7 +430,6 @@ export interface ClaudeCodeQueryOptions {
    * fake need the real dependency.
    */
   sandbox?: unknown;
-  // FIX-2997.
   /**
    * The SDK's programmatic hooks, by event. Set only by a level's mapping
    * (`claudeCodeAccessOptions`): a contained run's `PreToolUse` fence. Loosely
