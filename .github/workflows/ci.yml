@@ -231,8 +231,9 @@ jobs:
       # TypeScript parser (FIX-2631 D2), so it needs the install, and its
       # added-names reach is the same per-file ratchet against the same base.
       # Unconditional: a retired Workforce word is as wrong on main as on a PR.
-      # docs/contributing/glossary.mjs owns the terms, the areas and the exceptions.
-      - name: No retired Workforce term
+      # docs/contributing/glossary.mjs owns the terms, the areas and the exceptions; the
+      # best-practices docs own which BP ids are retired (an entry whose Status is Superseded).
+      - name: No retired Workforce term or best practice
         if: ${{ !cancelled() }}
         run: node scripts/check-retired-terms.mjs
 
