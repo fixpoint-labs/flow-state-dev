@@ -61,7 +61,8 @@ a PASS means the hook carried the job, not the old wiring.
      `agent-worker-flow.ts` declares the answer points, and Workforce's `requestStarted` mark
      runs, on one built flow. The one remaining report copy is the board's `onUndeliverable`,
      in `conversation-board/delivery.ts` (known debt until the conversation ledger is built per installation: FIX-3143, alongside FIX-3118); any other copy is a finding.
-     A worker over budget still fails its request through `SESSION_REQUEST_END_HOOK`, and a
+     Spend stays the one request-end verdict on `SESSION_REQUEST_END_HOOK`: its hook records
+     the request's spend, and fails the request only when the spend collection is missing. A
      routine is seeded after a request with no side table. An intake that doesn't take a
      report keeps the notice owed.
    - The refusals: a second `defineHook` of one name, a fill of an unregistered hook, a fill for a

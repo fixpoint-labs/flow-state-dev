@@ -135,7 +135,7 @@ export interface Row {
 }
 
 /** The inventory, one probe per row. */
-export const ROWS: readonly Row[] = [
+const ROWS: readonly Row[] = [
   { n: 1, name: "request observers, one block each", fate: "out",
     probe: (ix) => inType(ix, CORE, "RequestConfig", FIELD("onStarted|onCompleted|onErrored|onFinished", "BlockDefinition")) },
   { n: 2, name: "action observers, one block each", fate: "out",

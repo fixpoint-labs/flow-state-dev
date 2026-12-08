@@ -19,7 +19,7 @@ import { clientFor } from "../closure-smarter-agents/closure.mts";
 import { freePort, intentFreeEnv, sleep, startHost, type Host } from "../lib/index.mts";
 
 /** The EM, by its worker id. */
-export const EM = "eng.em";
+const EM = "eng.em";
 const OWNER = LAB_USERS.owner;
 const CONFIG = fileURLToPath(new URL("./lab/fsdev.config.mts", import.meta.url));
 

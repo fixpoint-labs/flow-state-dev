@@ -274,7 +274,7 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
       ["workforce", ["test/workforce-hook-fills.test.ts", "test/agent-answer-points.test.ts", "test/routines-seed.test.ts", "test/answer-again-finished-tasks.test.ts"]],
     ];
     for (const [pkg, files] of suites) {
-      const ran = spawnSync("pnpm", ["exec", "vitest", "run", ...files], { cwd: join(REPO_ROOT, "packages", pkg), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+      const ran = spawnSync("pnpm", ["exec", "vitest", "run", ...files], { cwd: join(root, "packages", pkg), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
       const tally = `${ran.stdout ?? ""}${ran.stderr ?? ""}`.split("\n").filter((l) => /Tests\s+\d/.test(l)).join(" ").trim();
       if (check(`tests · ${pkg}`, ran.status === 0, `${files.join(", ")}: exit ${ran.status} ${tally}`)) evidence(`${pkg}: ${tally.replace(/\s+/g, " ")}`);
     }
@@ -282,7 +282,7 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
     // The docs the epic's docs line names.
     const doc = (path: string) => {
       try {
-        return readFileSync(join(REPO_ROOT, path), "utf8");
+        return readFileSync(join(root, path), "utf8");
       } catch {
         return undefined;
       }
