@@ -127,7 +127,7 @@ const TYPED_FIELD = (name: string, type: string) => new RegExp(`^\\s*(?:readonly
 /** What the epic does with a row: `out` (rows 1-7), `stays` (8-14), `in` (hooks). */
 export type Fate = "out" | "stays" | "in";
 
-export interface Row {
+export interface InventoryRow {
   n: number | "H";
   name: string;
   fate: Fate;
@@ -135,7 +135,7 @@ export interface Row {
 }
 
 /** The inventory, one probe per row. */
-const ROWS: readonly Row[] = [
+const ROWS: readonly InventoryRow[] = [
   { n: 1, name: "request observers, one block each", fate: "out",
     probe: (ix) => inType(ix, CORE, "RequestConfig", FIELD("onStarted|onCompleted|onErrored|onFinished", "BlockDefinition")) },
   { n: 2, name: "action observers, one block each", fate: "out",
@@ -174,7 +174,7 @@ const ROWS: readonly Row[] = [
 ];
 
 export interface CountResult {
-  rows: Array<Row & { hits: string[] }>;
+  rows: Array<InventoryRow & { hits: string[] }>;
   count: number;
   /** Rows out of place for `expect`, and a wrong count; empty when it holds. */
   failures: string[];
