@@ -74,8 +74,10 @@ const APPS: App[] = [
   {
     name: "kitchen-sink",
     turn: (message, session) =>
-      // Its local SQLite profile; the word drawn per run keeps an older run's memory out.
-      run(KITCHEN_SINK, "chat-agent", "run", { message, mode: "ask" }, session)
+      // Its local SQLite profile, which every run shares. Memory is the user's, so
+      // a user drawn per run keeps an older run's word out: a word alone did not,
+      // as two favourite words in one user's memory compete.
+      run(KITCHEN_SINK, "chat-agent", "run", { message, mode: "ask" }, session, { args: ["--user", `u_memory_goal_${WORD}`] })
   },
   {
     name: "teammates",
