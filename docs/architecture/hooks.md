@@ -36,7 +36,7 @@ identity: a flow refuses two different hooks with one name, because a fill is
 listed by name.
 
 **Naming.** A hook a package defines carries the package's prefix:
-`memory.captured`, `workforce.taskSettled`. A point generic enough to be
+`memory.captured`, `orchestration.taskSettled`. A point generic enough to be
 framework-wide stays unprefixed, as the lifecycle points do (owner, 2026-12-07).
 
 A block declares a point in one of two ways:
