@@ -135,7 +135,7 @@ const logActivity = handler({
     // make the later write win on the same fingerprint-derived key (end state is
     // exactly one record) rather than the loser throwing on an already-created
     // key. Both may then report `deduplicated: false`; that inaccuracy is
-    // accepted — no locking or CAS (BP-038). The retry guarantee is deliberately
+    // accepted — no locking or CAS (tenet 3). The retry guarantee is deliberately
     // bounded to the pending window.
     const capturedAt = new Date().toISOString();
     await ctx.resources.inbox.create(id, { ...input, capturedAt, fingerprint }, { replace: true });

@@ -562,7 +562,6 @@ export function isSameSession(earlier: SessionRecord, current: SessionRecord): b
   );
 }
 
-// BP-030.
 /**
  * The incarnation a request record answers to: its stored token, or, for a
  * record written before tokens were stamped, one derived from its `createdAt`.
