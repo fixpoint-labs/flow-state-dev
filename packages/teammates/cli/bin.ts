@@ -245,7 +245,7 @@ async function kit(argv: readonly string[]): Promise<number> {
           rl.close();
           if (answer !== "y" && answer !== "yes") return 1;
         }
-        await installKitFile(appDir, info.file);
+        await installKitFile(appDir, info.file, info.sha256);
         process.stdout.write(`${styleText("green", "✓")} ${done} ${manifest.name} in kits/${manifest.name}. Restart Teammates to run it.\n`);
         return 0;
       }

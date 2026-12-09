@@ -4,7 +4,7 @@
  * link, or imports a package a friend won't have, is refused by name.
  */
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,9 @@ import { createKit, inspectKitFile, installKitFile, packKit, readLock, removeKit
 import { openTeammatesApp } from "../../server/open.ts";
 import { readSettings } from "../../server/settings.ts";
 import { GREETER, writeKit } from "./fixture.ts";
+
+/** The sha256 `kit add` would show for `file`; install takes it as the approval. */
+const shaOf = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -54,7 +57,7 @@ describe("sharing a kit", () => {
     expect(seen.replaces).toBeUndefined();
     expect(existsSync(join(friends, "kits", "greeter")), "inspecting writes nothing").toBe(false);
 
-    await installKitFile(friends, packed.file);
+    await installKitFile(friends, packed.file, packed.sha256);
     expect(readLock(friends).greeter).toMatchObject({ version: "0.1.0", sha256: packed.sha256 });
     expect(listKits(friends).map((k) => k.manifest.name)).toEqual(["starter", "greeter"]);
     const app = await opens(friends);
@@ -65,11 +68,12 @@ describe("sharing a kit", () => {
     const mine = await appFolder("mine");
     const friends = await appFolder("friends");
     writeKit(mine, "greeter", GREETER, { author: "Ada" });
-    await installKitFile(friends, (await packKit(mine, "greeter", join(mine, "packed"))).file);
+    const first = await packKit(mine, "greeter", join(mine, "packed"));
+    await installKitFile(friends, first.file, first.sha256);
     writeKit(mine, "greeter", GREETER, { version: "0.2.0", author: "Ada" });
     const next = await packKit(mine, "greeter", join(mine, "packed"));
     expect((await inspectKitFile(friends, next.file)).replaces).toEqual({ version: "0.1.0", author: "Ada" });
-    await installKitFile(friends, next.file);
+    await installKitFile(friends, next.file, next.sha256);
     expect(JSON.parse(readFileSync(join(friends, "kits", "greeter", "kit.json"), "utf8")).version).toBe("0.2.0");
     expect(JSON.parse(readFileSync(join(friends, ".teammates", "replaced-kits", "greeter", "kit.json"), "utf8")).version).toBe("0.1.0");
   });
@@ -133,12 +137,12 @@ describe("sharing a kit", () => {
     writeFileSync(join(src, "evil.txt"), "x");
     const escaping = join(scratch(), "escaping.teammates-kit");
     execFileSync("tar", ["-czf", escaping, "-C", src, "-P", "--transform", "s,^evil,../evil,", "kit.json", "evil.txt"]);
-    await expect(installKitFile(friends, escaping)).rejects.toThrow(/\.\.\/evil\.txt points outside the kit/);
+    await expect(installKitFile(friends, escaping, shaOf(escaping))).rejects.toThrow(/\.\.\/evil\.txt points outside the kit/);
 
     symlinkSync("/etc/hostname", join(src, "link"));
     const linked = join(scratch(), "linked.teammates-kit");
     execFileSync("tar", ["-czf", linked, "-C", src, "kit.json", "link"]);
-    await expect(installKitFile(friends, linked)).rejects.toThrow(/link is a SymbolicLink, not a file/);
+    await expect(installKitFile(friends, linked, shaOf(linked))).rejects.toThrow(/link is a SymbolicLink, not a file/);
     expect(existsSync(join(friends, "kits", "sneaky"))).toBe(false);
   });
 
@@ -187,12 +191,29 @@ describe("sharing a kit", () => {
   });
 
   // A kit is known by its name, so a file by someone else can replace an installed kit's code:
+  // `kit add` shows a file's sha256 and asks; what it then installs must be that file, not one swapped in while it waited.
+  it("refuses to install a file whose sha256 is not the one that was approved", async () => {
+    const mine = await appFolder("mine");
+    const friends = await appFolder("friends");
+    writeKit(mine, "greeter", GREETER);
+    const approved = await inspectKitFile(friends, (await packKit(mine, "greeter", join(mine, "packed"))).file);
+    writeKit(mine, "greeter", { ...GREETER, "README.md": "Swapped in while the prompt waited.\n" });
+    const swapped = await packKit(mine, "greeter", join(mine, "packed"));
+    expect(swapped.file).toBe(approved.file);
+    expect(swapped.sha256).not.toBe(approved.sha256);
+
+    await expect(installKitFile(friends, approved.file, approved.sha256)).rejects.toThrow(/changed after it was shown/);
+    expect(existsSync(join(friends, "kits", "greeter")), "nothing is installed").toBe(false);
+    expect(readLock(friends).greeter).toBeUndefined();
+  });
+
   // `kit add` shows the installed kit's author beside the file's so the person can see it.
   it("says who the installed kit was by when a file of the same name would replace it", async () => {
     const mine = await appFolder("mine");
     const friends = await appFolder("friends");
     writeKit(mine, "greeter", GREETER, { author: "Ada" });
-    await installKitFile(friends, (await packKit(mine, "greeter", join(mine, "packed"))).file);
+    const first = await packKit(mine, "greeter", join(mine, "packed"));
+    await installKitFile(friends, first.file, first.sha256);
     writeKit(mine, "greeter", GREETER, { version: "0.2.0", author: "Mallory" });
     const other = await inspectKitFile(friends, (await packKit(mine, "greeter", join(mine, "packed"))).file);
     expect(other.replaces).toEqual({ version: "0.1.0", author: "Ada" });

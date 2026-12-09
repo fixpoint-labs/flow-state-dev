@@ -152,7 +152,12 @@ export async function packKit(appDir: string, name: string, outDir: string): Pro
  *   link, its `kit.json` doesn't read, or its name is the starter team's.
  */
 export async function inspectKitFile(appDir: string, file: string): Promise<KitFileInfo> {
-  if (!existsSync(file)) throw new KitError([`${file} doesn't exist.`]);
+  return inspectAt(appDir, file, file);
+}
+
+/** {@link inspectKitFile} on the bytes at `source`, naming them `file`: install checks its own copy. */
+async function inspectAt(appDir: string, source: string, file: string): Promise<KitFileInfo> {
+  if (!existsSync(source)) throw new KitError([`${file} doesn't exist.`]);
   const problems: string[] = [];
   const files: string[] = [];
   let bytes = 0;
@@ -160,7 +165,7 @@ export async function inspectKitFile(appDir: string, file: string): Promise<KitF
   try {
     // The limit is checked as each entry is read, before its body is kept: a small file can inflate
     // to far more than the limit. A body this doesn't read is skipped when the next entry is read.
-    for await (const entry of entries(createReadStream(file))) {
+    for await (const entry of entries(createReadStream(source))) {
       const path = entry.path.replace(/^\.\//, "").replace(/\/$/, "");
       if (entry.type === "Directory") continue;
       if (entry.type !== "File" && entry.type !== "OldFile" && entry.type !== "ContiguousFile") problems.push(`${entry.path} is a ${entry.type}, not a file. A kit holds files and folders only.`);
@@ -193,22 +198,33 @@ export async function inspectKitFile(appDir: string, file: string): Promise<KitF
   const installed = join(appDir, KITS_DIR, manifest.name);
   const previous = existsSync(join(installed, KIT_FILE)) ? kitAt(installed).manifest : undefined;
   const replaces = previous === undefined ? undefined : { version: previous.version, author: previous.author };
-  return { file, manifest, sha256: sha256Of(file), files: files.sort(), contents: contentsOf(files), replaces };
+  return { file, manifest, sha256: sha256Of(source), files: files.sort(), contents: contentsOf(files), replaces };
 }
 
 /**
- * Install the `.teammates-kit` at `file` into `appDir`: checked as {@link inspectKitFile} checks it,
- * extracted beside `kits/`, then moved into place, so a failed install leaves no half a kit.
+ * Install the `.teammates-kit` at `file` into `appDir`, when its sha256 is still `approvedSha256`,
+ * the one {@link inspectKitFile} showed: the file is copied once, and that copy is what is hashed,
+ * checked as {@link inspectKitFile} checks it, and extracted. It is extracted beside `kits/`, then
+ * moved into place, so a failed install leaves no half a kit.
  *
- * @throws KitError as {@link inspectKitFile} does.
+ * @throws KitError when the file changed after it was shown, or as {@link inspectKitFile} does.
  */
-export async function installKitFile(appDir: string, file: string): Promise<KitFileInfo> {
-  const info = await inspectKitFile(appDir, file);
+export async function installKitFile(appDir: string, file: string, approvedSha256: string): Promise<KitFileInfo> {
+  if (!existsSync(file)) throw new KitError([`${file} doesn't exist.`]);
   const kits = join(appDir, KITS_DIR);
   mkdirSync(kits, { recursive: true });
-  const staging = mkdtempSync(join(kits, ".incoming-"));
+  const work = mkdtempSync(join(kits, ".incoming-"));
   try {
-    await extract({ file, cwd: staging, strict: true, preservePaths: false, filter: (path) => info.files.includes(path.replace(/^\.\//, "")) || path.endsWith("/") });
+    const copy = join(work, `kit${KIT_EXTENSION}`);
+    cpSync(file, copy);
+    const sha256 = sha256Of(copy);
+    if (sha256 !== approvedSha256) {
+      throw new KitError([`${file} changed after it was shown: its sha256 is now ${sha256}, not ${approvedSha256}. Run kit add again to see what it holds.`]);
+    }
+    const info = await inspectAt(appDir, copy, file);
+    const staging = join(work, "kit");
+    mkdirSync(staging);
+    await extract({ file: copy, cwd: staging, strict: true, preservePaths: false, filter: (path) => info.files.includes(path.replace(/^\.\//, "")) || path.endsWith("/") });
     kitAt(staging); // its kit.json reads where it landed, before anything moves
     const target = join(kits, info.manifest.name);
     if (existsSync(target)) {
@@ -218,11 +234,11 @@ export async function installKitFile(appDir: string, file: string): Promise<KitF
       renameSync(target, aside);
     }
     renameSync(staging, target);
+    await writeLock(appDir, { ...readLock(appDir), [info.manifest.name]: { version: info.manifest.version, sha256, installedAt: new Date().toISOString() } });
+    return info;
   } finally {
-    rmSync(staging, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
   }
-  await writeLock(appDir, { ...readLock(appDir), [info.manifest.name]: { version: info.manifest.version, sha256: info.sha256, installedAt: new Date().toISOString() } });
-  return info;
 }
 
 /** Remove kit `name` from `appDir`, and from the lock file. @throws KitError when `name` isn't a kit name, or there is no such kit. */
