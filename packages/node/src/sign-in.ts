@@ -311,8 +311,7 @@ function readForm(req: IncomingMessage, done: (form: URLSearchParams) => void): 
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-const STYLE = `:root{--bg:#f7f5ef;--card:#fffdf8;--ink:#1b1a15;--muted:#5f5b50;--line:#1b1a1529;--accent:#1b1a15;--on-accent:#f7f5ef;--bad:#a83e28;color-scheme:light dark}
-@media (prefers-color-scheme:dark){:root{--bg:#0c0b0a;--card:#151411;--ink:#ece7da;--muted:#aea895;--line:#ece7da22;--accent:#ece7da;--on-accent:#0c0b0a;--bad:#e27a5f}}
+const STYLE = `:root{color-scheme:light dark;--bg:Canvas;--card:Canvas;--ink:CanvasText;--muted:GrayText;--line:color-mix(in srgb,CanvasText 16%,transparent);--accent:CanvasText;--on-accent:Canvas;--bad:light-dark(#b42318,#f97066)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:360px;margin:14vh auto 0;padding:0 16px}h1{font-size:21px;font-weight:600;margin:0 0 4px}.sub{color:var(--muted);margin:0 0 24px}
 form{display:grid;gap:14px;padding:20px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
