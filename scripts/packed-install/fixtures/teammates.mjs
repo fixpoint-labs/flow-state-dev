@@ -33,7 +33,7 @@ const fail = (step, detail) => {
 
 // ---- the installed package ---------------------------------------------------
 const installed = realpathSync(join(process.cwd(), "node_modules", "@flow-state-dev", "teammates"));
-for (const file of ["bin/teammates.mjs", "dist/cli/bin.js", "dist/server/main.js", "dist/sdk/index.js", "dist-client/index.html", "teammates.schema.json", "workforce", "examples/kits/release-notes/kit.json"]) {
+for (const file of ["bin/teammates.mjs", "dist/cli/bin.js", "dist/server/main.js", "dist/fsdev.config.mjs", "dist/sdk/index.js", "dist-client/index.html", "workforce", "examples/kits/release-notes/kit.json"]) {
   if (!existsSync(join(installed, file))) fail("contents", `the installed package has no ${file}`);
 }
 for (const dir of ["cli", "server", "src", "test", "scripts"]) {
@@ -97,9 +97,9 @@ try {
   const api = await fetch(`${origin}/api/flows`);
   if (api.status !== 200) fail("api", `/api/flows: ${api.status}`);
   // The kit's screens are built at start from the installed esbuild and tailwindcss.
-  const screens = await fetch(`${origin}/kit-screens/release-notes.js`);
+  const screens = await fetch(`${origin}/api/flows/teammates-kit-screens/release-notes.js`);
   if (!screens.ok || !/javascript/.test(screens.headers.get("content-type") ?? "")) fail("kit screens", `release-notes.js: ${screens.status}: ${log.trim().slice(-600)}`);
-  const exported = await fetch(`${origin}/kits/release-notes.teammates-kit`);
+  const exported = await fetch(`${origin}/api/flows/teammates-kits/release-notes.teammates-kit`);
   if (!exported.ok) fail("kit export", `${exported.status}: ${await exported.text()}`);
   console.log(`teammates: ok (${origin} serves ${script}, /api/flows and the kit's screens for ${friend}, with the kit ${packed[0]} added and exported again)`);
 } catch (error) {

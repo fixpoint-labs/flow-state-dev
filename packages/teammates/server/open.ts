@@ -1,6 +1,7 @@
 /**
  * An app folder, opened: its settings and keys read, and the Teammates server built from them with
- * `openTeammates` (`host.mts`). What `teammates start`, `teammates serve` and the Mac app run.
+ * `openTeammates` (`host.mts`). The package's `fsdev.config.mts` is its one caller, so every route
+ * that serves the app (`teammates start`, `fsdev dev` in a checkout) opens a folder the same way.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -13,6 +14,7 @@ import { checkCommands, openTeammates, screenshotCommand, setupCommand, REVIEWER
 import { adminKeysAdapter, adminKit } from "./admin.ts";
 import { folderFingerprint, KEYS } from "./admin-ops.ts";
 import { loadEnvFile } from "./env-file.ts";
+import { kitFilesAdapter } from "./kit-files.ts";
 import { buildKitScreens, type KitScreens } from "./kits/screens.ts";
 import { assembleTeam } from "./kits/assemble.ts";
 import { listKits } from "./kits/manifest.ts";
@@ -46,6 +48,28 @@ export interface OpenAppOverrides {
 }
 
 /**
+ * What `startServer` (`start.ts`) hands the config fsdev loads for it: overrides for the config's
+ * {@link openTeammatesApp}, and a slot the config puts the opened app in. Process-wide, as
+ * `TEAMMATES_APP` is, since fsdev imports the config itself and can load its own copy of this module.
+ */
+export interface StartHandoff {
+  readonly overrides: OpenAppOverrides;
+  opened?: OpenedApp;
+}
+
+const HANDOFF = Symbol.for("@flow-state-dev/teammates:start-handoff");
+const slot = globalThis as { [HANDOFF]?: StartHandoff };
+
+/** The handoff `startServer` set in this process, or `undefined` when fsdev was run on the config directly. */
+export const startHandoff = (): StartHandoff | undefined => slot[HANDOFF];
+
+/** Set the handoff for the config fsdev is about to load, or clear it with `undefined`. */
+export function setStartHandoff(handoff: StartHandoff | undefined): void {
+  if (handoff === undefined) delete slot[HANDOFF];
+  else slot[HANDOFF] = handoff;
+}
+
+/**
  * Open the app folder at `appDir`: read `.env.local` into the environment (a variable already set
  * wins), read the settings, make the data folder and, with no working folder set, the app's own
  * workspace, then build the server.
@@ -70,7 +94,7 @@ export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrid
     tree: team.tree,
     generated: team.generated,
     kits: [...team.kits, admin],
-    adapters: [adminKeysAdapter(settings.appDir)],
+    adapters: [adminKeysAdapter(settings.appDir), kitFilesAdapter(settings.appDir, screens)],
     store: join(settings.dataDir, "teammates.sqlite"),
     model: settings.model,
     models: settings.models,

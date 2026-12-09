@@ -5,7 +5,7 @@
  * (screens), and a `README.md` the Kits screen shows.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import semver from "semver";
 import { z } from "zod";
 import { packageRoot } from "../package-root.ts";
@@ -71,6 +71,29 @@ export class KitError extends Error {
     super(problems.length === 1 ? problems[0]! : `${problems.length} problems with the kits:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
     this.name = "KitError";
   }
+}
+
+/**
+ * Every file under `dir`, by its path there with `/` separators, skipping hidden entries,
+ * `node_modules` and the names in `skip`. A link is refused: a kit that reaches outside its own
+ * folder could read anything on the machine into the team, or into the file you send.
+ *
+ * @throws KitError naming the first link it meets.
+ */
+export function walkKit(dir: string, skip: ReadonlySet<string> = new Set()): string[] {
+  const out: string[] = [];
+  const walk = (at: string) => {
+    for (const name of readdirSync(at).sort()) {
+      if (name.startsWith(".") || name === "node_modules" || skip.has(name)) continue;
+      const path = join(at, name);
+      const stat = lstatSync(path);
+      if (stat.isSymbolicLink()) throw new KitError([`${path} is a link. A kit's files are its own; copy the file in.`]);
+      if (stat.isDirectory()) walk(path);
+      else out.push(relative(dir, path).split(sep).join("/"));
+    }
+  };
+  walk(dir);
+  return out;
 }
 
 /** The version of this copy of Teammates. */

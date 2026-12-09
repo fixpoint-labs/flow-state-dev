@@ -46,7 +46,6 @@
     "dist-client",
     "workforce",
     "examples",
-    "teammates.schema.json",
     "!dist/**/*.map",
     "!dist/**/*.tsbuildinfo",
     "!dist-client/build-inputs.json"
@@ -70,7 +69,7 @@
   },
   "scripts": {
     "dev": "vite build && tsx ../../packages/fsdev/bin/fsdev.ts dev --app @flow-state-dev/teammates/app",
-    "build": "vite build && tsc -p tsconfig.build.json && node ../../scripts/add-esm-extensions.mjs dist && tsx scripts/write-schema.ts",
+    "build": "vite build && tsc -p tsconfig.build.json && node ../../scripts/add-esm-extensions.mjs dist",
     "teammates": "tsx cli/bin.ts",
     "screenshots": "pnpm install --frozen-lockfile --prefer-offline && vite build && tsx screenshots.mts",
     "fsdev": "tsx ../../packages/fsdev/bin/fsdev.ts",
@@ -90,9 +89,9 @@
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/cursor": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
+    "@flow-state-dev/fsdev": "workspace:*",
     "@flow-state-dev/harness-manager": "workspace:*",
     "@flow-state-dev/memory": "workspace:*",
-    "@flow-state-dev/node": "workspace:*",
     "@flow-state-dev/store-sqlite": "workspace:*",
     "@flow-state-dev/tools": "workspace:*",
     "@flow-state-dev/workforce": "workspace:*",
@@ -103,14 +102,13 @@
     "esbuild": "~0.27.0",
     "semver": "^7.7.4",
     "tailwindcss": "^4.1.12",
-    "tar": "^7.4.3",
+    "tar": "^8.1.5",
     "tsx": "^4.21.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {
     "@flow-state-dev/design-system": "workspace:*",
     "@flow-state-dev/devtool": "workspace:*",
-    "@flow-state-dev/fsdev": "workspace:*",
     "@flow-state-dev/orchestration": "workspace:*",
     "@flow-state-dev/react": "workspace:*",
     "@flow-state-dev/ui": "workspace:*",
@@ -133,7 +131,6 @@
     "react-dom": "^19.1.1",
     "tailwind-merge": "^3.5.0",
     "vite": "^7.1.3",
-    "vitest": "^3.2.4",
-    "zod-to-json-schema": "^3.25.1"
+    "vitest": "^3.2.4"
   }
 }

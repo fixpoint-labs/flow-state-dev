@@ -11,7 +11,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { useView } from "@flow-state-dev/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
-import { adminKitsView } from "../../server/admin-ref.ts";
+import { adminKitsView, KIT_DOWNLOADS_PATH } from "../../server/admin-ref.ts";
 import { base64Of, KIT_FILE_EXTENSION, KIT_OFFERED, takeOfferedKit } from "../lib/incoming-kit";
 import { cn } from "../lib/utils";
 import { useKitScreens } from "./kit-ui/screens";
@@ -185,7 +185,7 @@ function KitCard({ kit, pages, onOpenPage, onEnabled, onRemove }: { kit: Kit; pa
         <span className="flex-1" />
         {kit.builtIn ? null : (
           <>
-            <a className={cn(plain, "flex items-center gap-1.5")} href={`kits/${encodeURIComponent(kit.name)}${KIT_FILE_EXTENSION}`} download aria-label={`Export ${kit.name}`}>
+            <a className={cn(plain, "flex items-center gap-1.5")} href={`${KIT_DOWNLOADS_PATH.slice(1)}${encodeURIComponent(kit.name)}${KIT_FILE_EXTENSION}`} download aria-label={`Export ${kit.name}`}>
               <DownloadIcon aria-hidden className="size-3.5" /> Export
             </a>
             <button type="button" className={cn(plain, "flex items-center gap-1.5 text-destructive")} onClick={onRemove} aria-label={`Remove ${kit.name}`}>

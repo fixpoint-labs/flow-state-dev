@@ -12,6 +12,9 @@ export const ADMIN_FLOW = "teammates-admin";
 /** Where the Settings screen sets keys: a route of its own (`adminKeysAdapter`), so a key's value is never an action's recorded input. */
 export const ADMIN_KEYS_PATH = "/api/flows/teammates-keys";
 
+/** Where the Kits screen's *Export* downloads a kit, packed: `<path><kit>.teammates-kit` (`kitFilesAdapter`). */
+export const KIT_DOWNLOADS_PATH = "/api/flows/teammates-kits/";
+
 /** The app folder's settings, keys and whether a change waits for a restart. */
 export const adminSettingsView = viewRef<AdminSettingsView>(ADMIN_FLOW, "settings");
 

@@ -9,27 +9,23 @@
  * `.teammates/replaced-kits/` until the next upgrade of the same kit.
  */
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join, relative, sep } from "node:path";
-import { create, extract, list } from "tar";
+import { cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { create, entries, extract } from "tar";
 import { z } from "zod";
-import { writeFileAtomic } from "../files.ts";
-import { packageRoot } from "../package-root.ts";
-import { DATA_DIR, readSettings, writeSettings } from "../settings.ts";
-import { kitCodeMayImport } from "./code.ts";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
+import { KIT_IMPORTS, kitCodeMayImport } from "./code.ts";
 import { KIT_RUNTIME_MODULES } from "./runtime-contract.ts";
-import { kitAt, kitManifestSchema, kitNameSchema, KIT_CODE, KIT_EXTENSION, KIT_FILE, KIT_SCREENS, KITS_DIR, KitError, starterKit, STARTER_KIT, teammatesVersion, type KitManifest } from "./manifest.ts";
+import { DATA_DIR, readSettings, writeSettings } from "../settings.ts";
+import { kitAt, kitManifestSchema, kitNameSchema, KIT_CODE, KIT_EXTENSION, KIT_FILE, KIT_SCREENS, KITS_DIR, KitError, starterKit, STARTER_KIT, teammatesVersion, walkKit, type KitManifest } from "./manifest.ts";
 
 /** The lock file, in `kits/`: what was installed from which file. */
 const LOCK_FILE = "kits.lock.json";
 /** The most a packed kit may hold. */
 const MAX_KIT_BYTES = 20 * 1024 * 1024;
 const MAX_KIT_FILES = 2000;
-/** What `kit pack` leaves out of a kit folder. */
-const NOT_PACKED = new Set(["node_modules", "out", "dist", "tsconfig.json"]);
-/** The editor config a kit folder gets here; it names this machine's Teammates, so it isn't packed. */
-const EDITOR_CONFIG = "tsconfig.json";
+/** What `kit pack` leaves out of a kit folder, beside what {@link walkKit} skips. */
+const NOT_PACKED = new Set(["out", "dist"]);
 
 /** One kit in the lock file. */
 export interface LockedKit {
@@ -87,62 +83,62 @@ export function readLock(appDir: string): Record<string, LockedKit> {
   return existsSync(file) ? ((JSON.parse(readFileSync(file, "utf8")) as { kits?: Record<string, LockedKit> }).kits ?? {}) : {};
 }
 
-function writeLock(appDir: string, kits: Record<string, LockedKit>): void {
+async function writeLock(appDir: string, kits: Record<string, LockedKit>): Promise<void> {
   const sorted = Object.fromEntries(Object.entries(kits).sort(([a], [b]) => a.localeCompare(b)));
-  writeFileAtomic(join(appDir, KITS_DIR, LOCK_FILE), `${JSON.stringify({ kits: sorted }, null, 2)}\n`);
+  await atomicWriteFile(join(appDir, KITS_DIR, LOCK_FILE), `${JSON.stringify({ kits: sorted }, null, 2)}\n`);
 }
 
-/** Every file in a kit folder that `pack` includes, by its path there with `/` separators. */
-export function kitFiles(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (at: string) => {
-    for (const name of readdirSync(at).sort()) {
-      if (name.startsWith(".") || NOT_PACKED.has(name)) continue;
-      const path = join(at, name);
-      const stat = lstatSync(path);
-      if (stat.isSymbolicLink()) throw new KitError([`${path} is a link. A kit's files are its own; copy the file in.`]);
-      if (stat.isDirectory()) walk(path);
-      else out.push(relative(dir, path).split(sep).join("/"));
-    }
-  };
-  walk(dir);
-  return out;
+/** Kit `name`'s folder in `appDir`. @throws KitError when `name` isn't a kit name, so it can't point outside `kits/`. */
+function kitDir(appDir: string, name: string): string {
+  if (!kitNameSchema.safeParse(name).success) throw new KitError([`"${name}" isn't a kit name.`]);
+  return join(appDir, KITS_DIR, name);
 }
 
-/** Whether a kit's screens may import `specifier`: the kit's own files, and the modules the page lends them. */
-const screensMayImport = (specifier: string) => /^[./]/.test(specifier) || (KIT_RUNTIME_MODULES as readonly string[]).includes(specifier);
+/** Whether a kit's screens may import the bare `specifier`: the modules the page lends them. */
+const screensMayImport = (specifier: string) => (KIT_RUNTIME_MODULES as readonly string[]).includes(specifier);
 
 /**
- * The imports in a kit's TypeScript that a kit can't make, as `file: "specifier"`: `components.tsx`
- * against what its screens' build takes, every other file against what the loader takes.
+ * The imports in a kit's TypeScript a friend's copy can't follow: `packages`, bare imports a kit
+ * can't make, as `file: "specifier"`, with `components.tsx` held to what its screens' build takes and
+ * every other file to what the loader takes; and `outside`, a path that leaves the kit folder, which
+ * pack doesn't take, or an absolute one, which names this machine.
  */
-function forbiddenImports(dir: string, files: readonly string[]): string[] {
-  const out: string[] = [];
+function forbiddenImports(dir: string, files: readonly string[]): { packages: string[]; outside: string[] } {
+  const packages: string[] = [];
+  const outside: string[] = [];
   const IMPORT = /(?:^|[\s;])(?:import|export)\s[^'"`]*?from\s*["']([^"']+)["']|(?:^|[\s;])import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
   for (const rel of files.filter((f) => /\.[cm]?tsx?$/.test(f))) {
     const mayImport = rel === KIT_SCREENS ? screensMayImport : kitCodeMayImport;
     for (const match of readFileSync(join(dir, rel), "utf8").matchAll(IMPORT)) {
       const specifier = match[1] ?? match[2] ?? match[3]!;
-      if (!mayImport(specifier)) out.push(`${rel}: "${specifier}"`);
+      if (/^[./]/.test(specifier)) {
+        const up = relative(dir, resolve(dirname(join(dir, rel)), specifier));
+        if (isAbsolute(specifier) || up === ".." || up.startsWith(`..${sep}`)) {
+          outside.push(`kit file ${rel} imports "${specifier}", which is outside the kit, so a friend's copy won't have it. Copy the file into the kit.`);
+        }
+      } else if (!mayImport(specifier)) packages.push(`${rel}: "${specifier}"`);
     }
   }
-  return out;
+  return { packages, outside };
 }
 
 /**
  * Pack kit `name` in `appDir` into `<outDir>/<name>-<version>.teammates-kit`.
  *
- * @throws KitError when the kit doesn't read, or its code imports a package a kit can't reach.
+ * @throws KitError when `name` isn't a kit name, the kit doesn't read, or its code imports a package a kit can't reach or a
+ *   file outside the kit.
  */
 export async function packKit(appDir: string, name: string, outDir: string): Promise<{ file: string; sha256: string; manifest: KitManifest; files: readonly string[] }> {
-  const dir = join(appDir, KITS_DIR, name);
+  const dir = kitDir(appDir, name);
   if (!existsSync(dir)) throw new KitError([`There is no kit named "${name}" in ${join(appDir, KITS_DIR)}.`]);
   const kit = kitAt(dir);
-  const files = kitFiles(dir);
-  const forbidden = forbiddenImports(dir, files);
-  if (forbidden.length > 0) {
-    throw new KitError([`kit "${name}" imports packages a friend's Teammates won't have. Its code imports @flow-state-dev/teammates, zod and its own files; its components.tsx, react, react-dom, @flow-state-dev/teammates/ui and its own files:\n${forbidden.map((f) => `      ${f}`).join("\n")}`]);
+  const files = walkKit(dir, NOT_PACKED);
+  const { packages, outside } = forbiddenImports(dir, files);
+  const problems = [...outside];
+  if (packages.length > 0) {
+    problems.unshift(`kit "${name}" imports packages a friend's Teammates won't have. A kit imports ${KIT_IMPORTS}. Its ${KIT_SCREENS} imports ${KIT_RUNTIME_MODULES.join(", ")} and its own files.\n${packages.map((f) => `      ${f}`).join("\n")}`);
   }
+  if (problems.length > 0) throw new KitError(problems);
   mkdirSync(outDir, { recursive: true });
   const file = join(outDir, `${name}-${kit.manifest.version}${KIT_EXTENSION}`);
   await create({ gzip: true, file, cwd: dir, portable: true, noMtime: true }, files);
@@ -162,32 +158,28 @@ export async function inspectKitFile(appDir: string, file: string): Promise<KitF
   let bytes = 0;
   let manifestText: string | undefined;
   try {
-    await list({
-      file,
-      onReadEntry: (entry) => {
-        const path = entry.path.replace(/^\.\//, "").replace(/\/$/, "");
-        if (entry.type === "Directory") return entry.resume();
-        if (entry.type !== "File" && entry.type !== "OldFile" && entry.type !== "ContiguousFile") problems.push(`${entry.path} is a ${entry.type}, not a file. A kit holds files and folders only.`);
-        else if (path.startsWith("/") || /^[a-zA-Z]:/.test(path) || path.split("/").includes("..")) problems.push(`${entry.path} points outside the kit.`);
-        else {
-          files.push(path);
-          bytes += entry.size;
-          if (path === KIT_FILE) {
-            const chunks: Buffer[] = [];
-            entry.on("data", (chunk: Buffer) => chunks.push(chunk));
-            entry.on("end", () => (manifestText = Buffer.concat(chunks).toString("utf8")));
-            return;
-          }
+    // The limit is checked as each entry is read, before its body is kept: a small file can inflate
+    // to far more than the limit. A body this doesn't read is skipped when the next entry is read.
+    for await (const entry of entries(createReadStream(file))) {
+      const path = entry.path.replace(/^\.\//, "").replace(/\/$/, "");
+      if (entry.type === "Directory") continue;
+      if (entry.type !== "File" && entry.type !== "OldFile" && entry.type !== "ContiguousFile") problems.push(`${entry.path} is a ${entry.type}, not a file. A kit holds files and folders only.`);
+      else if (path.startsWith("/") || /^[a-zA-Z]:/.test(path) || path.split("/").includes("..")) problems.push(`${entry.path} points outside the kit.`);
+      else {
+        files.push(path);
+        bytes += entry.size;
+        if (bytes > MAX_KIT_BYTES) {
+          problems.push(`${file} holds more than ${MAX_KIT_BYTES / 1024 / 1024} MB; a kit holds at most ${MAX_KIT_BYTES / 1024 / 1024} MB.`);
+          break;
         }
-        entry.resume();
-      },
-    });
+        if (path === KIT_FILE) manifestText = await entry.text();
+      }
+    }
   } catch (error) {
     throw new KitError([`${file} isn't a ${KIT_EXTENSION} file: ${(error as Error).message}`]);
   }
   if (files.length > MAX_KIT_FILES) problems.push(`${file} holds ${files.length} files; a kit holds at most ${MAX_KIT_FILES}.`);
-  if (bytes > MAX_KIT_BYTES) problems.push(`${file} holds ${(bytes / 1024 / 1024).toFixed(1)} MB; a kit holds at most ${MAX_KIT_BYTES / 1024 / 1024} MB.`);
-  if (manifestText === undefined) problems.push(`${file} has no ${KIT_FILE}, so it isn't a kit.`);
+  if (manifestText === undefined && bytes <= MAX_KIT_BYTES) problems.push(`${file} has no ${KIT_FILE}, so it isn't a kit.`);
   if (problems.length > 0) throw new KitError(problems);
   let manifest: KitManifest;
   try {
@@ -226,21 +218,20 @@ export async function installKitFile(appDir: string, file: string): Promise<KitF
       renameSync(target, aside);
     }
     renameSync(staging, target);
-    writeEditorConfig(target);
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
-  writeLock(appDir, { ...readLock(appDir), [info.manifest.name]: { version: info.manifest.version, sha256: info.sha256, installedAt: new Date().toISOString() } });
+  await writeLock(appDir, { ...readLock(appDir), [info.manifest.name]: { version: info.manifest.version, sha256: info.sha256, installedAt: new Date().toISOString() } });
   return info;
 }
 
-/** Remove kit `name` from `appDir`, and from the lock file. @throws KitError when there is no such kit. */
-export function removeKit(appDir: string, name: string): void {
-  const dir = join(appDir, KITS_DIR, name);
+/** Remove kit `name` from `appDir`, and from the lock file. @throws KitError when `name` isn't a kit name, or there is no such kit. */
+export async function removeKit(appDir: string, name: string): Promise<void> {
+  const dir = kitDir(appDir, name);
   if (!existsSync(join(dir, KIT_FILE))) throw new KitError([`There is no kit named "${name}" in ${join(appDir, KITS_DIR)}.`]);
   rmSync(dir, { recursive: true, force: true });
   const { [name]: _removed, ...rest } = readLock(appDir);
-  writeLock(appDir, rest);
+  await writeLock(appDir, rest);
 }
 
 /** What {@link createKit} starts a kit with. */
@@ -256,7 +247,7 @@ export interface CreateKitOptions {
  *
  * @throws KitError on a bad name, or one a kit already has.
  */
-export function createKit(appDir: string, name: string, options: CreateKitOptions = {}): string {
+export async function createKit(appDir: string, name: string, options: CreateKitOptions = {}): Promise<string> {
   const parsed = kitNameSchema.safeParse(name);
   if (!parsed.success) throw new KitError([`"${name}" can't name a kit: ${parsed.error.issues[0]!.message}.`]);
   if (name === STARTER_KIT) throw new KitError([`"${STARTER_KIT}" is the built-in team's name. Pick another.`]);
@@ -266,65 +257,42 @@ export function createKit(appDir: string, name: string, options: CreateKitOption
   const manifest: KitManifest = { name, version: "0.1.0", description: options.description ?? `${title}: what this kit adds to your team.`, teammates: `>=${teammatesVersion()}` };
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, KIT_FILE), `${JSON.stringify(manifest, null, 2)}\n`);
-  writeFileSync(join(dir, KIT_CODE), KIT_TS);
+  writeFileSync(join(dir, KIT_CODE), kitTs(name));
   writeFileSync(join(dir, "README.md"), kitReadme(title, name, options.fromStarter === true));
-  writeEditorConfig(dir);
   if (options.fromStarter === true) {
     cpSync(starterKit().workforceDir!, join(dir, "workforce"), { recursive: true });
     const settings = readSettings(appDir);
-    writeSettings(appDir, { ...settings, disabledKits: [...new Set([...(settings.disabledKits ?? []), STARTER_KIT])].sort() });
+    await writeSettings(appDir, { ...settings, disabledKits: [...new Set([...(settings.disabledKits ?? []), STARTER_KIT])].sort() });
   } else {
     const worker = join(dir, "workforce", "teams", "teammates", "workers", name);
     mkdirSync(worker, { recursive: true });
     writeFileSync(join(worker, "WORKER.md"), workerMd(title));
   }
-  writeLock(appDir, { ...readLock(appDir), [name]: { version: manifest.version, installedAt: new Date().toISOString() } });
+  await writeLock(appDir, { ...readLock(appDir), [name]: { version: manifest.version, installedAt: new Date().toISOString() } });
   return dir;
-}
-
-/**
- * Write `tsconfig.json` in a kit folder, so an editor resolves `@flow-state-dev/teammates`, its
- * `/ui`, `zod` and React's types to the copies this Teammates runs a kit against, the way the loader
- * and the screens' build do.
- */
-function writeEditorConfig(dir: string): void {
-  const root = packageRoot(import.meta.url);
-  const sdk = (entry: string) => (existsSync(join(root, "dist", "sdk", `${entry}.d.ts`)) ? join(root, "dist", "sdk", `${entry}.d.ts`) : join(root, "sdk", `${entry}.ts`));
-  const from = createRequire(join(root, "package.json"));
-  const zod = dirname(from.resolve("zod/package.json"));
-  const react = dirname(from.resolve("@types/react/package.json"));
-  const config = {
-    compilerOptions: {
-      target: "ES2022",
-      module: "preserve",
-      moduleResolution: "bundler",
-      allowImportingTsExtensions: true,
-      noEmit: true,
-      strict: true,
-      skipLibCheck: true,
-      jsx: "react-jsx",
-      paths: { "@flow-state-dev/teammates": [sdk("index")], "@flow-state-dev/teammates/ui": [sdk("ui")], zod: [zod], react: [react], "react/*": [`${react}/*`] },
-    },
-    include: ["**/*.ts", "**/*.tsx"],
-  };
-  writeFileSync(join(dir, EDITOR_CONFIG), `${JSON.stringify(config, null, 2)}\n`);
 }
 
 const sha256Of = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
-const KIT_TS = `import { defineTeammatesKit } from "@flow-state-dev/teammates";
+const kitTs = (name: string) => `import { defineKit, workforce } from "@flow-state-dev/teammates";
 
 /**
- * What this kit adds in code, beside its workforce/ folder. Every field is optional:
+ * What this kit adds in code, beside its workforce/ folder: an FSD kit that fills the workforce
+ * kit's slots. Every contribution is optional:
  *
- * - hooks: blocks on every teammate's conversation, at requestStarted, requestFinished and
- *   taskSettled.
- * - uses: capabilities every teammate uses (context, tools, resources).
- * - flows: flows the kit serves, which its screens can call.
+ * - [workforce.slots.hooks.requestStarted], requestFinished, taskSettled: blocks on every
+ *   teammate's conversation.
+ * - [workforce.slots.uses]: capabilities every teammate uses (context, tools, resources).
+ * - install's flows: flows the kit serves, which its screens can call.
  *
  * A block is made with handler, generator, sequencer or router, all from @flow-state-dev/teammates.
  */
-export default defineTeammatesKit({});
+export default defineKit({
+  name: "${name}",
+  requires: [workforce],
+  contributes: () => ({}),
+  install: () => ({ flows: [] }),
+});
 `;
 
 const workerMd = (title: string) => `---

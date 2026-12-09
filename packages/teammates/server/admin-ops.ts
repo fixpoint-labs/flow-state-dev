@@ -8,14 +8,14 @@
  * No key's value ever leaves this module: a key is reported as set or not, and where from.
  */
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { ENV_FILE, readEnvFile, updateEnvFile } from "./env-file.ts";
-import { writeFileAtomic } from "./files.ts";
 import { DATA_DIR, HARNESSES, readSettings, resolveSettings, SETTING_VARIABLES, SETTINGS_FILE, SettingsError, writeSettings, type ResolvedSettings, type Settings } from "./settings.ts";
-import { KIT_FILE, KITS_DIR, KitError, listKits, STARTER_KIT, versionProblem, type KitManifest } from "./kits/manifest.ts";
-import { contentsOf, inspectKitFile, installKitFile, kitFiles, readLock, type KitContents } from "./kits/share.ts";
+import { KIT_FILE, KITS_DIR, KitError, listKits, STARTER_KIT, versionProblem, walkKit, type KitManifest } from "./kits/manifest.ts";
+import { contentsOf, inspectKitFile, installKitFile, readLock, type KitContents } from "./kits/share.ts";
 
 /** What the Settings screen calls each model provider and gateway core reads a key for; one it doesn't name goes by its id. */
 const PROVIDER_LABELS: Readonly<Record<string, string>> = { openai: "OpenAI", anthropic: "Anthropic (also Claude Code)", google: "Google", vercel: "Vercel AI Gateway", openrouter: "OpenRouter" };
@@ -112,7 +112,7 @@ export interface SettingsChange {
  *
  * @throws SettingsError naming each problem; nothing is written.
  */
-export function saveSettings(appDir: string, change: SettingsChange, env: NodeJS.ProcessEnv): Settings {
+export async function saveSettings(appDir: string, change: SettingsChange, env: NodeJS.ProcessEnv): Promise<Settings> {
   const file = join(appDir, SETTINGS_FILE);
   const current = readSettings(appDir);
   const touched = [...Object.keys(change.set ?? {}), ...(change.unset ?? [])] as (keyof Settings)[];
@@ -130,7 +130,7 @@ export function saveSettings(appDir: string, change: SettingsChange, env: NodeJS
   if (problems.length > 0) throw new SettingsError(file, problems);
   const next: Record<string, unknown> = { ...current, ...change.set };
   for (const key of change.unset ?? []) delete next[key];
-  writeSettings(appDir, next as Settings);
+  await writeSettings(appDir, next as Settings);
   return next as Settings;
 }
 
@@ -138,11 +138,11 @@ export function saveSettings(appDir: string, change: SettingsChange, env: NodeJS
  * Set or, with `null`, remove keys in `.env.local`. Only the keys in {@link KEYS} are taken.
  * @throws Error naming a key it doesn't take, or a value `.env.local` can't hold.
  */
-export function setKeys(appDir: string, keys: Readonly<Record<string, string | null>>): void {
+export async function setKeys(appDir: string, keys: Readonly<Record<string, string | null>>): Promise<void> {
   const known = new Set<string>(KEYS.map((k) => k.name));
   const unknown = Object.keys(keys).filter((name) => !known.has(name));
   if (unknown.length > 0) throw new Error(`${unknown.join(", ")} ${unknown.length === 1 ? "is not a key" : "are not keys"} the Settings screen sets.`);
-  updateEnvFile(appDir, Object.fromEntries(Object.entries(keys).map(([name, value]) => [name, value === null || value.trim() === "" ? undefined : value.trim()])));
+  await updateEnvFile(appDir, Object.fromEntries(Object.entries(keys).map(([name, value]) => [name, value === null || value.trim() === "" ? undefined : value.trim()])));
 }
 
 /** A kit as the Kits screen shows it. */
@@ -181,7 +181,7 @@ export function adminKits(appDir: string): AdminKit[] {
     let contents: KitContents | null = null;
     let problem = versionProblem(kit.manifest) ?? null;
     try {
-      contents = contentsOf(kitFiles(kit.dir));
+      contents = contentsOf(walkKit(kit.dir));
     } catch (error) {
       if (!(error instanceof KitError)) throw error;
       problem = error.problems.join("; ");
@@ -195,13 +195,13 @@ export function adminKits(appDir: string): AdminKit[] {
  * team, or a kit in `kits/`.
  * @throws KitError when the folder holds no such kit.
  */
-export function setKitEnabled(appDir: string, name: string, enabled: boolean): void {
+export async function setKitEnabled(appDir: string, name: string, enabled: boolean): Promise<void> {
   const settings = readSettings(appDir);
   if (name !== STARTER_KIT && !existsSync(join(appDir, KITS_DIR, name, KIT_FILE))) throw new KitError([`There is no kit named "${name}" in ${join(appDir, KITS_DIR)}.`]);
   const others = (settings.disabledKits ?? []).filter((kit) => kit !== name);
   const { disabledKits: _, ...rest } = settings;
   const disabledKits = enabled ? others : [...others, name].sort();
-  writeSettings(appDir, disabledKits.length === 0 ? rest : { ...rest, disabledKits });
+  await writeSettings(appDir, disabledKits.length === 0 ? rest : { ...rest, disabledKits });
 }
 
 /** Where a kit file the page sent waits, by its sha256, between being shown and being installed. */
@@ -217,7 +217,7 @@ export async function stageKitFile(appDir: string, bytes: Uint8Array) {
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   mkdirSync(incoming(appDir), { recursive: true });
   const file = join(incoming(appDir), `${sha256}.teammates-kit`);
-  writeFileAtomic(file, bytes);
+  await atomicWriteFile(file, Buffer.from(bytes));
   try {
     const { file: _, ...info } = await inspectKitFile(appDir, file);
     return info;
@@ -266,16 +266,18 @@ export function folderFingerprint(appDir: string): string {
     const file = join(appDir, name);
     hash.update(`${name}\0${existsSync(file) ? readFileSync(file) : ""}\0`);
   }
-  const walk = (dir: string, rel: string) => {
-    if (!existsSync(dir)) return;
-    for (const name of readdirSync(dir).sort()) {
-      if (name.startsWith(".") || name === "node_modules") continue;
-      const path = join(dir, name);
-      const stat = lstatSync(path);
-      if (stat.isDirectory()) walk(path, `${rel}${name}/`);
-      else hash.update(`${rel}${name}\0${stat.size}\0${stat.mtimeMs}\0`);
+  const kits = join(appDir, KITS_DIR);
+  if (existsSync(kits)) {
+    try {
+      for (const rel of walkKit(kits)) {
+        const stat = statSync(join(kits, rel));
+        hash.update(`${rel}\0${stat.size}\0${stat.mtimeMs}\0`);
+      }
+    } catch (error) {
+      // A link in a kit: the kit won't run, and the message is what the hash changes on.
+      if (!(error instanceof KitError)) throw error;
+      hash.update(error.message);
     }
-  };
-  walk(join(appDir, KITS_DIR), "");
+  }
   return hash.digest("hex");
 }

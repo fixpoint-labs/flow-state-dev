@@ -133,21 +133,21 @@ export function adminKit(options: AdminOptions): KitInstance {
         "Change teammates.json: values to set, and settings to clear to their defaults.",
         z.object({ set: z.record(z.string(), z.unknown()).default({}), unset: z.array(z.enum(settingKeys)).default([]) }),
         ok,
-        ({ set, unset }) => {
-          saveSettings(appDir, { set: set as never, unset: unset as never }, env);
+        async ({ set, unset }) => {
+          await saveSettings(appDir, { set: set as never, unset: unset as never }, env);
           return { ok: true as const };
         },
       ),
-      setKitEnabled: action("set-kit-enabled", "Turn a kit on or off.", kitName.extend({ enabled: z.boolean() }), ok, ({ name, enabled }) => {
-        setKitEnabled(appDir, name, enabled);
+      setKitEnabled: action("set-kit-enabled", "Turn a kit on or off.", kitName.extend({ enabled: z.boolean() }), ok, async ({ name, enabled }) => {
+        await setKitEnabled(appDir, name, enabled);
         return { ok: true as const };
       }),
-      createKit: action("create-kit", "Make a kit in kits/, or one from a copy of the starter team.", kitName.extend({ fromStarter: z.boolean().default(false), description: z.string().max(200).optional() }), ok, ({ name, fromStarter, description }) => {
-        createKit(appDir, name, { fromStarter, ...(description === undefined ? {} : { description }) });
+      createKit: action("create-kit", "Make a kit in kits/, or one from a copy of the starter team.", kitName.extend({ fromStarter: z.boolean().default(false), description: z.string().max(200).optional() }), ok, async ({ name, fromStarter, description }) => {
+        await createKit(appDir, name, { fromStarter, ...(description === undefined ? {} : { description }) });
         return { ok: true as const };
       }),
-      removeKit: action("remove-kit", "Remove a kit from kits/.", kitName, ok, ({ name }) => {
-        removeKit(appDir, name);
+      removeKit: action("remove-kit", "Remove a kit from kits/.", kitName, ok, async ({ name }) => {
+        await removeKit(appDir, name);
         return { ok: true as const };
       }),
       inspectKit: action(
@@ -218,7 +218,7 @@ export function adminKeysAdapter(appDir: string): InboundTransportAdapter {
             const parsed = keysInput.safeParse(await req.json().catch(() => undefined));
             if (!parsed.success) return json(400, { error: "invalid-keys", message: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") });
             try {
-              setKeys(appDir, parsed.data.keys);
+              await setKeys(appDir, parsed.data.keys);
             } catch (error) {
               return json(400, { error: "invalid-keys", message: errorText(error) });
             }

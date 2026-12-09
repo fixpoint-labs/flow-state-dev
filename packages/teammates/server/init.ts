@@ -5,10 +5,10 @@
  */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
-import { ENV_FILE, updateEnvFile } from "./env-file.ts";
+import { ENV_FILE, envLine } from "./env-file.ts";
 import { KITS_DIR } from "./kits/manifest.ts";
-import { writeFileAtomic } from "./files.ts";
 import { DATA_DIR, DEFAULT_MODEL, SETTINGS_FILE, writeSettings, type Settings } from "./settings.ts";
 
 /** What `init` asks, or takes from its flags. Every field is optional. */
@@ -30,33 +30,42 @@ export const MODEL_FOR_KEY: Readonly<Record<string, string>> = Object.fromEntrie
   ...Object.entries(PROVIDER_MODEL).map(([provider, model]) => [PROVIDER_ENV_VARS[provider]!, model]),
 ]);
 
+/**
+ * The command that runs Teammates with nothing installed, as every hint the app prints spells it:
+ * `npx` with the unscoped `teammates` would fetch another package.
+ */
+export const TEAMMATES_COMMAND = "npx @flow-state-dev/teammates";
+
 /** A folder `init` refuses: it already holds an app, or files that aren't one. */
 export class InitRefusal extends Error {}
 
 /**
- * Make an app folder at `dir`. The folder may exist if it is empty, or holds only a `.git`.
+ * Make an app folder at `dir`. The folder may exist if it is empty, or holds only a `.git`. Given
+ * no model, it takes the one a given key reaches, else one a key already in `env` reaches.
  *
  * @throws InitRefusal when the folder already holds an app or other files.
+ * @throws Error naming a key whose value `.env.local` can't keep, before anything is written.
  */
-export function initAppFolder(dir: string, answers: InitAnswers = {}): { readonly dir: string; readonly settings: Settings } {
+export async function initAppFolder(dir: string, answers: InitAnswers = {}, env: NodeJS.ProcessEnv = process.env): Promise<{ readonly dir: string; readonly settings: Settings }> {
   const appDir = resolve(dir);
-  if (existsSync(join(appDir, SETTINGS_FILE))) throw new InitRefusal(`${appDir} is already a Teammates app folder (it has ${SETTINGS_FILE}). Start it with: teammates start`);
+  if (existsSync(join(appDir, SETTINGS_FILE))) throw new InitRefusal(`${appDir} is already a Teammates app folder (it has ${SETTINGS_FILE}). Start it with: ${TEAMMATES_COMMAND} start`);
   if (existsSync(appDir)) {
     const other = readdirSync(appDir).filter((entry) => entry !== ".git" && entry !== ".DS_Store");
-    if (other.length > 0) throw new InitRefusal(`${appDir} isn't empty (it holds ${other.slice(0, 3).join(", ")}${other.length > 3 ? ", …" : ""}). Pick a new folder name, such as: teammates init my-team`);
+    if (other.length > 0) throw new InitRefusal(`${appDir} isn't empty (it holds ${other.slice(0, 3).join(", ")}${other.length > 3 ? ", …" : ""}). Pick a new folder name, such as: ${TEAMMATES_COMMAND} init my-team`);
   }
+  // Every key is checked before anything is written: a refused one leaves no folder behind.
+  const keyLines = Object.entries(answers.keys ?? {}).map(([key, value]) => `${envLine(key, value)}\n`);
   mkdirSync(join(appDir, KITS_DIR), { recursive: true });
-  const keyModel = Object.keys(answers.keys ?? {}).map((key) => MODEL_FOR_KEY[key]).find((model) => model !== undefined);
+  const keys = [...Object.keys(answers.keys ?? {}), ...Object.keys(MODEL_FOR_KEY).filter((key) => env[key])];
+  const keyModel = keys.map((key) => MODEL_FOR_KEY[key]).find((model) => model !== undefined);
   const settings: Settings = {
-    $schema: "./node_modules/@flow-state-dev/teammates/teammates.schema.json",
     name: answers.name ?? titleOf(basename(appDir)),
     model: answers.model ?? keyModel ?? DEFAULT_MODEL,
     ...(answers.harness === undefined ? {} : { harness: answers.harness }),
     ...(answers.workdir === undefined || answers.workdir.trim() === "" ? {} : { workdir: resolve(answers.workdir) }),
   };
-  writeSettings(appDir, settings);
-  writeFileAtomic(join(appDir, ENV_FILE), ENV_TEMPLATE, 0o600);
-  updateEnvFile(appDir, answers.keys ?? {});
+  await writeSettings(appDir, settings);
+  await atomicWriteFile(join(appDir, ENV_FILE), ENV_TEMPLATE + keyLines.join(""), { mode: 0o600 });
   writeFileSync(join(appDir, ".gitignore"), `# The app's data and your keys stay on this machine.\n${DATA_DIR}/\n.env.local\n`);
   writeFileSync(join(appDir, KITS_DIR, "README.md"), KITS_README);
   writeFileSync(join(appDir, "README.md"), appReadme(settings.name ?? "Teammates"));
@@ -98,8 +107,8 @@ A Teammates app folder.
 | \`${DATA_DIR}/\` | What the app keeps: conversations, tasks, coding runs |
 
 \`\`\`bash
-npx teammates start     # open the app
-npx teammates doctor    # check what is missing
+${TEAMMATES_COMMAND} start     # open the app
+${TEAMMATES_COMMAND} doctor    # check what is missing
 \`\`\`
 `;
 }

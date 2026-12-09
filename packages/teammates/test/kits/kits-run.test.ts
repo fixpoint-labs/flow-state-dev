@@ -20,11 +20,11 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-function appFolder(): string {
+async function appFolder(): Promise<string> {
   const root = mkdtempSync(join(tmpdir(), "teammates-kits-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const dir = join(root, "app");
-  initAppFolder(dir);
+  await initAppFolder(dir);
   return dir;
 }
 
@@ -49,7 +49,7 @@ const waitFor = async (check: () => boolean, what: string) => {
 
 describe("an app folder's kits, running", () => {
   it("adds the kit's worker to the starter team, calls its block as a tool, and runs its hook", async () => {
-    const appDir = appFolder();
+    const appDir = await appFolder();
     const kit = writeKit(appDir, "greeter", GREETER);
     const app = await open(appDir);
     const { createInProcessFetch } = await import("@flow-state-dev/engine");
@@ -66,7 +66,7 @@ describe("an app folder's kits, running", () => {
   });
 
   it("runs the team from kits alone when the starter team is off", async () => {
-    const appDir = appFolder();
+    const appDir = await appFolder();
     writeFileSync(join(appDir, "teammates.json"), JSON.stringify({ disabledKits: ["starter"] }));
     writeKit(appDir, "crew", {
       "workforce/teams/crew/TEAM.md": "---\nname: Crew\ndescription: A crew of one.\n---\n\nThe crew.\n",
@@ -82,7 +82,7 @@ describe("an app folder's kits, running", () => {
   });
 
   it("refuses two kits that bring the same file, naming both", async () => {
-    const appDir = appFolder();
+    const appDir = await appFolder();
     const worker = { "workforce/teams/teammates/workers/twin/WORKER.md": "---\nname: Twin\ndescription: One of two.\n---\n\nHi.\n" };
     writeKit(appDir, "left", worker);
     writeKit(appDir, "right", worker);
@@ -90,13 +90,19 @@ describe("an app folder's kits, running", () => {
   });
 
   it("refuses a kit whose code imports a package a kit can't reach, naming the file", async () => {
-    const appDir = appFolder();
-    const kit = writeKit(appDir, "leaky", { "kit.ts": 'import "left-pad";\nimport { defineTeammatesKit } from "@flow-state-dev/teammates";\nexport default defineTeammatesKit({});\n' });
+    const appDir = await appFolder();
+    const kit = writeKit(appDir, "leaky", { "kit.ts": 'import "left-pad";\nexport default {};\n' });
     await expect(open(appDir)).rejects.toThrow(`${join(kit, "kit.ts")} imports "left-pad", which a kit can't`);
   });
 
+  it("refuses a kit.ts whose default export isn't an FSD kit, naming the file", async () => {
+    const appDir = await appFolder();
+    const kit = writeKit(appDir, "plain", { "kit.ts": "export default { hooks: {} };\n" });
+    await expect(open(appDir)).rejects.toThrow(`${join(kit, "kit.ts")} must default-export defineKit({ ... })`);
+  });
+
   it("names the kit's own file when a block in it doesn't load", async () => {
-    const appDir = appFolder();
+    const appDir = await appFolder();
     const kit = writeKit(appDir, "broken", { "workforce/blocks/oops.ts": "export default 1;\nthrow new Error('oops at load');\n" });
     const error = await open(appDir).catch((e: Error) => e);
     expect(error).toBeInstanceOf(Error);
@@ -105,10 +111,10 @@ describe("an app folder's kits, running", () => {
   });
 
   it("refuses a kit made for another Teammates, and a folder that isn't a kit", async () => {
-    const appDir = appFolder();
+    const appDir = await appFolder();
     writeKit(appDir, "future", {}, { teammates: ">=99.0.0" });
     await expect(open(appDir)).rejects.toThrow(/kit "future" runs on Teammates >=99\.0\.0/);
-    const other = appFolder();
+    const other = await appFolder();
     writeFileSync(join(other, "kits", "README.md"), "kept");
     rmSync(join(other, "kits", "README.md"));
     writeKit(other, "loose");

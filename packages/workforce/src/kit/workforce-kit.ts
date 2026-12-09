@@ -87,7 +87,7 @@ export type WorkforceCoordinatorOptions = Omit<CoordinatorFlowOptions, "installa
 export interface GeneratedWorkforce {
   /** One worker flow per file under `flows/workers/`. One named `agent` or `coordinator` replaces the kit's own. */
   readonly workerFlows?: Readonly<Record<string, WorkerFlowEntry>>;
-  /** One block per file under `blocks/`: the agent flow's tool catalog, when its config names none. */
+  /** One block per file under `blocks/`: in the agent flow's tool catalog, beside its config's own `catalog`; a name in both is refused. */
   readonly blocks?: Readonly<Record<string, BlockDefinition<any, any>>>;
   /**
    * One export per TypeScript file in a `resources/` folder: its capabilities
@@ -255,11 +255,17 @@ function installWorkforce(
   const builtIn: Record<string, WorkerFlowEntry> = {};
   if (!Object.hasOwn(filled, AGENT_FLOW)) {
     const { showSettings, retiredSettings, ...agent } = config.agent ?? {};
+    // The folder's blocks and the app's own catalog are one catalog: a name in both is two tools.
+    const clash = Object.keys(generated.blocks ?? {}).filter((name) => Object.hasOwn(agent.catalog ?? {}, name));
+    if (clash.length > 0) {
+      throw new Error(`workforce: the folder's blocks and \`agent.catalog\` both hold ${clash.map((name) => `"${name}"`).join(", ")}. Rename the block's file, or drop the tool from the catalog.`);
+    }
+    const catalog = { ...generated.blocks, ...agent.catalog };
     builtIn[AGENT_FLOW] = workerFlow(
       (installation) =>
         defineAgentWorkerFlow({
-          ...(generated.blocks === undefined ? {} : { catalog: generated.blocks as never }),
           ...agent,
+          catalog: catalog as never,
           installation,
           uses: [...(agent.uses ?? []), ...added(installation)],
         }),

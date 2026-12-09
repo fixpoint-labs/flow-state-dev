@@ -19,49 +19,49 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function folder(): string {
+async function folder(): Promise<string> {
   const root = mkdtempSync(join(tmpdir(), "teammates-recover-"));
   roots.push(root);
   const appDir = join(root, "app");
-  initAppFolder(appDir);
+  await initAppFolder(appDir);
   return appDir;
 }
 
 describe("recoverFromFailedStart", () => {
-  it("puts the settings back, turns off the kits added since, and keeps the failure", () => {
-    const appDir = folder();
-    createKit(appDir, "standup");
-    recordGoodStart(appDir, ["standup"]);
+  it("puts the settings back, turns off the kits added since, and keeps the failure", async () => {
+    const appDir = await folder();
+    await createKit(appDir, "standup");
+    await recordGoodStart(appDir, ["standup"]);
     const good = readFileSync(join(appDir, "teammates.json"), "utf8");
 
     writeFileSync(join(appDir, "teammates.json"), JSON.stringify({ ...readSettings(appDir), name: "Broken" }));
-    createKit(appDir, "release-notes");
-    createKit(appDir, "triage");
+    await createKit(appDir, "release-notes");
+    await createKit(appDir, "triage");
 
-    expect(recoverFromFailedStart(appDir, "kits/triage/kit.ts: boom")).toBe(true);
+    expect(await recoverFromFailedStart(appDir, "kits/triage/kit.ts: boom")).toBe(true);
     const settings = readSettings(appDir);
     expect(settings.name).toBe(JSON.parse(good).name);
     expect(settings.disabledKits).toEqual(["release-notes", "triage"]);
     expect(readLastFailure(appDir)).toMatchObject({ message: "kits/triage/kit.ts: boom", disabledKits: ["release-notes", "triage"] });
 
     // Undone once: the same failure again has nothing left to undo.
-    expect(recoverFromFailedStart(appDir, "kits/triage/kit.ts: boom")).toBe(false);
+    expect(await recoverFromFailedStart(appDir, "kits/triage/kit.ts: boom")).toBe(false);
   });
 
-  it("changes nothing without a good start to go back to", () => {
-    const appDir = folder();
+  it("changes nothing without a good start to go back to", async () => {
+    const appDir = await folder();
     const before = readFileSync(join(appDir, "teammates.json"), "utf8");
-    expect(recoverFromFailedStart(appDir, "boom")).toBe(false);
+    expect(await recoverFromFailedStart(appDir, "boom")).toBe(false);
     expect(readFileSync(join(appDir, "teammates.json"), "utf8")).toBe(before);
     expect(readLastFailure(appDir)).toBeNull();
   });
 
-  it("restores the settings alone when no kit is new", () => {
-    const appDir = folder();
-    recordGoodStart(appDir, []);
+  it("restores the settings alone when no kit is new", async () => {
+    const appDir = await folder();
+    await recordGoodStart(appDir, []);
     const good = readFileSync(join(appDir, "teammates.json"), "utf8");
     writeFileSync(join(appDir, "teammates.json"), "{ \"name\": \"x\", \"harness\": \"nope\" }");
-    expect(recoverFromFailedStart(appDir, "bad harness")).toBe(true);
+    expect(await recoverFromFailedStart(appDir, "bad harness")).toBe(true);
     expect(readFileSync(join(appDir, "teammates.json"), "utf8")).toBe(good);
     expect(readLastFailure(appDir)?.disabledKits).toEqual([]);
   });

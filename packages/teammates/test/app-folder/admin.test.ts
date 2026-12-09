@@ -12,11 +12,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { scriptedModels } from "../../../../labs/test-support/contract";
-import { adminKitsView, adminSettingsView, ADMIN_FLOW, ADMIN_KEYS_PATH } from "../../server/admin-ref.ts";
+import { adminKitsView, adminSettingsView, ADMIN_FLOW, ADMIN_KEYS_PATH, KIT_DOWNLOADS_PATH } from "../../server/admin-ref.ts";
 import { initAppFolder } from "../../server/init.ts";
 import { createKit, packKit } from "../../server/kits/share.ts";
 import { readSettings } from "../../server/settings.ts";
-import { serveApp, type ServedApp } from "../../server/serve.ts";
+import { startServer, type StartedServer } from "../../server/start.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 interface Opened {
-  readonly served: ServedApp;
+  readonly served: StartedServer;
   readonly appDir: string;
   readonly root: string;
   readonly client: Client;
@@ -33,20 +33,17 @@ interface Opened {
   readonly setKeys: (keys: Record<string, string | null>, init?: RequestInit) => Promise<Response>;
 }
 
-async function open({ env = {}, restart, before }: { env?: Record<string, string>; restart?: () => void; before?: (appDir: string) => void } = {}): Promise<Opened> {
+async function open({ env = {}, restart, before }: { env?: Record<string, string>; restart?: () => void; before?: (appDir: string) => Promise<unknown> | void } = {}): Promise<Opened> {
   const root = mkdtempSync(join(tmpdir(), "teammates-admin-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const appDir = join(root, "app");
-  initAppFolder(appDir);
-  before?.(appDir);
+  await initAppFolder(appDir);
+  await before?.(appDir);
   const pages = join(root, "pages");
   mkdirSync(pages);
   writeFileSync(join(pages, "index.html"), "<!doctype html><html><head></head><body></body></html>");
-  const served = await serveApp(appDir, { port: 0, pages, handleSignals: false, env: { PATH: process.env.PATH, ...env }, modelResolver: scriptedModels({}) as never, ...(restart === undefined ? {} : { restart }) });
-  cleanups.push(async () => {
-    await served.close();
-    await served.app.state.dispose().catch(() => {});
-  });
+  const served = await startServer(appDir, { port: 0, pages, env: { PATH: process.env.PATH, ...env }, modelResolver: scriptedModels({}) as never, ...(restart === undefined ? {} : { restart }) });
+  cleanups.push(() => served.close());
   const client = createClient({ userId: served.app.settings.user, baseUrl: served.url.replace(/\/$/, "") });
   const flow = client.flow(ADMIN_FLOW);
   const { id: sessionId } = await flow.createSession();
@@ -91,7 +88,7 @@ describe("the teammates-admin flow", () => {
   it("sets and removes keys in .env.local, never sending a value back, and names a key the environment holds", async () => {
     const { client, setKeys, appDir } = await open({ env: { ANTHROPIC_API_KEY: "from-shell" } });
     expect((await setKeys({ OPENAI_API_KEY: "sk-secret 'quoted'" })).status).toBe(200);
-    expect(readFileSync(join(appDir, ".env.local"), "utf8")).toContain("OPENAI_API_KEY=`sk-secret 'quoted'`");
+    expect(readFileSync(join(appDir, ".env.local"), "utf8")).toContain("OPENAI_API_KEY=sk-secret 'quoted'\n");
     const view = (await client.view(adminSettingsView)).value!;
     expect(view.keys.find((k) => k.name === "OPENAI_API_KEY")?.from).toBe("file");
     expect(view.keys.find((k) => k.name === "ANTHROPIC_API_KEY")?.from).toBe("environment");
@@ -154,8 +151,8 @@ describe("the teammates-admin flow", () => {
   it("reads a kit file the page sends before installing it, and installs it only when asked", async () => {
     const { client, send, appDir, root } = await open();
     const friend = join(root, "friend");
-    initAppFolder(friend);
-    createKit(friend, "standup", { description: "Runs the daily standup." });
+    await initAppFolder(friend);
+    await createKit(friend, "standup", { description: "Runs the daily standup." });
     const packed = await packKit(friend, "standup", join(root, "packed"));
     const base64 = readFileSync(packed.file).toString("base64");
 
@@ -186,19 +183,19 @@ describe("the teammates-admin flow", () => {
 describe("the kit files the server hands out", () => {
   it("packs a kit to download, and refuses one that isn't there", async () => {
     const { served } = await open({ before: (dir) => createKit(dir, "standup") });
-    const download = await fetch(new URL("kits/standup.teammates-kit", served.url));
+    const download = await fetch(new URL(`${KIT_DOWNLOADS_PATH.slice(1)}standup.teammates-kit`, served.url));
     expect(download.status).toBe(200);
     expect(download.headers.get("content-disposition")).toBe('attachment; filename="standup-0.1.0.teammates-kit"');
     const bytes = new Uint8Array(await download.arrayBuffer());
     expect([bytes[0], bytes[1]]).toEqual([0x1f, 0x8b]);
-    expect((await fetch(new URL("kits/nope.teammates-kit", served.url))).status).toBe(422);
-    expect((await fetch(new URL("kits/..%2Fsecrets.teammates-kit", served.url))).status).toBe(404);
+    expect((await fetch(new URL(`${KIT_DOWNLOADS_PATH.slice(1)}nope.teammates-kit`, served.url))).status).toBe(422);
+    expect((await fetch(new URL(`${KIT_DOWNLOADS_PATH.slice(1)}..%2Fsecrets.teammates-kit`, served.url))).status).toBe(404);
   });
 
   it("serves a kit's built screens at the address the kits view names", async () => {
     const { served, client } = await open({
-      before: (dir) => {
-        createKit(dir, "counter");
+      before: async (dir) => {
+        await createKit(dir, "counter");
         writeFileSync(join(dir, "kits", "counter", "components.tsx"), `import { defineScreens } from "@flow-state-dev/teammates/ui";\nexport default defineScreens({ pages: [{ id: "count", label: "Count", component: () => <p className="p-4">1</p> }] });\n`);
       },
     });
@@ -208,6 +205,6 @@ describe("the kit files the server hands out", () => {
     expect(js.headers.get("content-type")).toMatch(/javascript/);
     expect(await js.text()).toContain("__TEAMMATES_KIT_RUNTIME__");
     expect((await fetch(new URL(screens.css!.slice(1), served.url))).headers.get("content-type")).toMatch(/css/);
-    expect((await fetch(new URL("kit-screens/other.js", served.url))).status).toBe(404);
+    expect((await fetch(new URL("api/flows/teammates-kit-screens/other.js", served.url))).status).toBe(404);
   });
 });

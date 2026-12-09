@@ -39,12 +39,12 @@ const LOAD = { timeout: 10_000 };
 vi.setConfig({ testTimeout: 40_000 });
 
 /** An app folder opened in process, and `ui` drawn over its server. */
-async function drawn(ui: React.ReactElement, { env = {}, before, restart }: { env?: Record<string, string>; before?: (appDir: string) => void; restart?: () => void } = {}) {
+async function drawn(ui: React.ReactElement, { env = {}, before, restart }: { env?: Record<string, string>; before?: (appDir: string) => Promise<unknown> | void; restart?: () => void } = {}) {
   const root = mkdtempSync(join(tmpdir(), "teammates-screens-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const appDir = join(root, "app");
-  initAppFolder(appDir);
-  before?.(appDir);
+  await initAppFolder(appDir);
+  await before?.(appDir);
   const app = await openTeammatesApp(appDir, { env: { PATH: process.env.PATH, ...env }, modelResolver: scriptedModels({}) as never, ...(restart === undefined ? {} : { restart }) });
   cleanups.push(() => app.state.dispose().catch(() => {}));
   const loopback = createInProcessFetch(app.state as never) as unknown as typeof fetch;
@@ -144,7 +144,7 @@ describe("the Kits screen", () => {
     const { appDir } = await drawn(<KitsScreen onOpenPage={() => {}} />, { before: (dir) => createKit(dir, "standup", { description: "Runs the daily standup." }) });
     const card = await screen.findByRole("article", { name: "standup" }, LOAD);
     expect(within(card).getByText("Runs the daily standup.")).toBeTruthy();
-    expect(within(card).getByRole("link", { name: "Export standup" }).getAttribute("href")).toBe("kits/standup.teammates-kit");
+    expect(within(card).getByRole("link", { name: "Export standup" }).getAttribute("href")).toBe("api/flows/teammates-kits/standup.teammates-kit");
     expect(within(screen.getByRole("article", { name: "starter" })).queryByRole("button", { name: /Remove/ })).toBeNull();
     fireEvent.click(within(card).getByRole("switch", { name: "Run standup" }));
     await waitFor(() => expect(readSettings(appDir).disabledKits).toEqual(["standup"]), LOAD);
@@ -154,8 +154,8 @@ describe("the Kits screen", () => {
   it("reads an offered kit file and shows what it adds before installing it", async () => {
     const { appDir, root } = await drawn(<KitsScreen onOpenPage={() => {}} />);
     const friend = join(root, "friend");
-    initAppFolder(friend);
-    createKit(friend, "standup", { description: "Runs the daily standup." });
+    await initAppFolder(friend);
+    await createKit(friend, "standup", { description: "Runs the daily standup." });
     const packed = await packKit(friend, "standup", join(root, "packed"));
     await screen.findByRole("article", { name: "starter" }, LOAD);
 

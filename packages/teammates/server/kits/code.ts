@@ -13,8 +13,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { packageRoot } from "../package-root.ts";
 import { nativeImport } from "./native-import.ts";
 
-/** The bare imports a kit may use: the SDK and zod. */
-const MAPPED = /^(@flow-state-dev\/teammates|zod)(\/.*)?$/;
+/** The bare imports a kit may use: the SDK and zod. `pack` refuses the same ones the loader does. */
+export const MAPPED = /^(@flow-state-dev\/teammates|zod)(\/.*)?$/;
+/** What a kit's code may import, in words, for the loader's and `pack`'s refusals. */
+export const KIT_IMPORTS = "@flow-state-dev/teammates, zod, Node's built-ins (node:) and its own files";
 const TYPESCRIPT = /\.[cm]?tsx?$/;
 
 const roots = new Set<string>();
@@ -32,7 +34,7 @@ class KitImportError extends Error {
     readonly file: string,
     readonly specifier: string,
   ) {
-    super(`${file} imports "${specifier}", which a kit can't. A kit imports @flow-state-dev/teammates, zod, and its own files.`);
+    super(`${file} imports "${specifier}", which a kit can't. A kit imports ${KIT_IMPORTS}.`);
     this.name = "KitImportError";
   }
 }
