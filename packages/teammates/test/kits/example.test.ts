@@ -5,9 +5,9 @@
  */
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { scriptedModels } from "../../../../labs/test-support/contract";
 import { notesOf } from "../../examples/kits/release-notes/lib/notes.ts";
@@ -38,7 +38,9 @@ describe("the release-notes example kit", () => {
     await installKitFile(friend, packed.file);
     const installed = join(friend, "kits", "release-notes");
     expect(existsSync(join(installed, "tsconfig.json"))).toBe(true);
-    const tsc = createRequire(import.meta.url).resolve("typescript/bin/tsc");
+    // The compiler the repo installs as `typescript`, by its own `bin` (the TypeScript 6 package calls it `tsc6`).
+    const ts = createRequire(import.meta.url).resolve("typescript/package.json");
+    const tsc = join(dirname(ts), Object.values(JSON.parse(readFileSync(ts, "utf8")).bin as Record<string, string>)[0]!);
     // Throws with tsc's report when an import doesn't resolve or a type is wrong.
     execFileSync(process.execPath, [tsc, "-p", installed], { encoding: "utf8" });
   }, 60_000);
