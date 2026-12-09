@@ -336,9 +336,9 @@ A behavior none of these rules explains is a bug in the model.
 9. A hook's fills never change the value or what runs next. Anything whose result must matter is a replaceable step.
 10. A factory takes a block for a place in its chain only as the fill of a hook or a replaceable step it declares.
 
-## Vocabulary
+## Vocabulary (proposed)
 
-One term, one thing. Retired: block slot and judge slot (say replaceable step), a block option named `after…` or `on…` that runs as a tap (say a hook fill), pipe and waterfall hook (not built; say replaceable step).
+The terms and retirements below are proposals, not in force. The name and retirement choices remain open; see Decisions.
 
 | Term | Means |
 |--|--|
@@ -361,11 +361,11 @@ One term, one thing. Retired: block slot and judge slot (say replaceable step), 
 | Factory option | An option through which a factory's caller fills a hook or replaceable step the factory declares |
 | Request-end verdict | A check after a request's work that can turn its status to failed. Not a replaceable step |
 
-### Retired terms the model removes
+### Candidate retirements
 
 Counts are files that mention the term on `main` at d3c23f73: package source, then contributor docs and specs, then apps, labs and goals.
 
-| Retired term | Say instead | Where it lives today | Files |
+| Candidate retirement | Proposed replacement | Where it lives today | Files |
 |--|--|--|--|
 | `JudgeSlot` | The judge, a required replaceable step | Goal seek's config (`orchestration/src/task-board/goal-seek-loop.ts:66`) | 2 / 1 / 0 |
 | `afterDrain` | Deleted: no users | Goal seek (`goal-seek-loop.ts:94, 494`) | 1 / 4 / 0 |
