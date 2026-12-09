@@ -25,6 +25,7 @@ import {
   assertBaseRefExists,
   assertCheckoutRootUsable,
   assertDistinctRepository,
+  assertPositiveInt,
   harnessDrainBudgetMs,
   harnessManager,
   harnessTaskInputSchema,
@@ -66,18 +67,6 @@ export interface HarnessGoalFlowOptions {
   >;
   /** The harness slot, in place of Claude Code: a model-free goal's `harnessStub().slot`. */
   slot?: (feeds: HarnessFeeds) => HarnessBlock;
-}
-
-/** The largest delay a Node timer takes; a setting above it fires at once. */
-const MAX_TIMER_MS = 2_147_483_647;
-
-/** `value` when it is a whole number from 1 to the timer ceiling; otherwise an error naming `label`. */
-function assertPositiveInt(label: string, value: number): number {
-  const found = z.number().int().positive().max(MAX_TIMER_MS).safeParse(value);
-  if (!found.success) {
-    throw new Error(`${label} must be a positive whole number no greater than ${MAX_TIMER_MS}; got ${String(value)}.`);
-  }
-  return value;
 }
 
 /** A positive whole number from the environment, or `fallback` when unset. */
