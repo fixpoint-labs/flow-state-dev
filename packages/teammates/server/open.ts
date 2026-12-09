@@ -10,7 +10,8 @@ import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
-import { checkCommands, openTeammates, screenshotCommand, setupCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL } from "../host.mts";
+import { setupCommandFrom } from "@flow-state-dev/workspace";
+import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL } from "../host.mts";
 import { assembleTeam } from "./kits/assemble.ts";
 import { listKits } from "./kits/manifest.ts";
 import { appSettings, type ResolvedSettings } from "./settings.ts";
@@ -60,8 +61,9 @@ export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrid
     runsRoot: join(settings.dataDir, "runs"),
     harness: settings.harness,
     ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),
-    setup: setupCommand(settings.setup),
-    checks: checkCommands(settings.checks.join(";")),
+    // Each was checked as one command when the settings were read (`settings.ts`), named where it was written.
+    setup: setupCommandFrom(settings.setup, "setup"),
+    checks: settings.checks.length === 0 ? undefined : [...settings.checks],
     screenshots: screenshotCommand(env.TEAMMATES_SCREENSHOTS, env.TEAMMATES_SCREENSHOT_PATHS),
     github: readOperatorGitHubToken(),
     agentGitHub: gitHubAccountFrom(env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
