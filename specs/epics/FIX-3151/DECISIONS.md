@@ -14,7 +14,8 @@ Can anyone install, extend and share Teammates without FSD's repository?
 ├─ What is the file you send a friend? ─ D6 a .teammates-kit: a checked tar of the kit folder
 ├─ How does the app change itself? ───── D7 it writes the folder and restarts its own server
 ├─ How is a server kept private? ─────── D8 a sign-in in front of a loopback server
-└─ What is the Mac app? ──────────────── D9 Electron over a bundled Node, running the same command
+├─ What is the Mac app? ──────────────── D9 Electron over a bundled Node, running the same command
+└─ Who changes the app when you ask? ─── D10 Kit Builder, writing kits, never the app's own code
 ```
 
 <a id="d1"></a>
@@ -95,7 +96,9 @@ change this epic doesn't need. **Locks in** Teammates copying each enabled kit's
 one tree under `.teammates/team/` before start, refusing two kits that declare the same worker,
 skill, package or block (naming both kits), and writing that tree's `workforce.gen.ts` with
 imports of the kits' own files, so a block's relative imports keep working. Load errors that name a
-copied path are rewritten to the kit's own path. **What would change my mind:** a second app wants
+copied path are rewritten to the kit's own path. Workforce's own codegen
+(`discoverWorkforceCode`, `renderWorkforceCode`, what `fsdev gen` runs) writes that file over the
+merged tree; Teammates owns only the merge, the collision check and the path rewrite. **What would change my mind:** a second app wants
 several workforce roots; then the merge moves into workforce as a slot.
 
 <a id="d4"></a>
@@ -205,7 +208,7 @@ Teammates server on loopback, and in front of it the super app's sign-in and pro
 shared module that both `apps/super-app` and `teammates serve` import. Its user name is optional, so
 password-only (`TEAMMATES_PASSWORD`, compared in constant time) is the Teammates case; it sets a
 signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. The Docker
-image builds on FIX-712's self-host guide, and differs where Teammates does: it runs `teammates
+image builds on the Docker deploy guide (`apps/docs/docs/build/deploy/docker.md`), and differs where Teammates does: it runs `teammates
 serve` on Node 24 with the app folder (SQLite inside it) as its volume, not Postgres and Redis. **What would change my mind:** teams want several
 users on one server; that is per-user principals, a separate epic.
 
@@ -241,12 +244,28 @@ than the time to build; then a Swift shell.
 port it last used) lives beside the app folder at `Application Support/com.fixpointlabs.teammates`,
 not in it, so `init` finds the folder empty and nothing of the window's ends up in a kit or a
 backup. The app runs `teammates start` with an IPC channel, and `start` reports over it (`ready`
-with the URL, `restarting`, `recovered`) and stops when the app goes; `doctor --json` gives the
+with the URL, and `restarting`) and stops when the app goes; `doctor --json` gives the
 first-run window the coding agents' checks as data. The page learns of a kit file opened in Finder
 and of the menu's screens through one preload global (`teammatesDesktop`, `src/lib/desktop.ts`);
 the menu never reaches into the page any other way. Without signing secrets the app is ad-hoc signed,
 not unsigned: Apple silicon refuses to run an unsigned app at all. The DMG is about 550 MB, most of
 it the coding agents' native binaries, which bundling is what "comes with everything" costs.
+
+<a id="d10"></a>
+
+## D10 · Kit Builder writes kits, never the app's own code
+
+**Instead of** a coding task on Teammates' source, or a coding task with the app folder as its
+working folder. **Because** a change to *your* Teammates is a kit: it lives in `kits/`, is checked
+at start, loads on a restart, and exports like any other. A coding task on the source makes a
+branch the running app never sees until a rebuild. **Locks in** a built-in teammate, Kit Builder,
+whose tools list, read, write and delete files only inside `kits/<name>/` (never `teammates.json`,
+`.env.local`, `.teammates/` or the built-in kit), check a kit with start's own path, and apply by a
+restart the person approves. It works locally: no shell, no git, no coding run, no pull request.
+Chief of Staff sends a change to Teammates itself to Kit Builder, a change to the project to a
+coding task, and a plain new teammate with no code to `hire`. **What would change my mind:** people
+want kit code reviewed as a diff before it runs; then Kit Builder's changes go through the
+review a coding task gets.
 
 ## Who owns what
 
