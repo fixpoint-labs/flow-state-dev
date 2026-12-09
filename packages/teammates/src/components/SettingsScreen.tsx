@@ -6,7 +6,7 @@
  * the environment sets wins over the file, so the screen says so instead of offering to change it.
  * Every change applies on a restart (`AppScreen`'s banner).
  */
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useView } from "@flow-state-dev/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
@@ -74,9 +74,14 @@ function SettingsGroup({ group, value, onSaved }: { group: (typeof GROUPS)[numbe
   const saved = useMemo(() => Object.fromEntries(group.fields.map((name) => [name, FIELDS[name].read(value)])) as Record<FieldName, string>, [group, value]);
   const [draft, setDraft] = useState(saved);
   // A save of this group, here or anywhere, lands as the new starting point; a change elsewhere (a key, another group) leaves an edit here alone.
+  // Compared while rendering, not in an effect: an effect also runs on mount, after the fields are on
+  // the page, and would write the mounted values over anything typed before it ran.
   const savedText = JSON.stringify(saved);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- resets only when this group's saved values change.
-  useEffect(() => setDraft(saved), [savedText]);
+  const [draftFrom, setDraftFrom] = useState(savedText);
+  if (draftFrom !== savedText) {
+    setDraftFrom(savedText);
+    setDraft(saved);
+  }
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [done, setDone] = useState(false);
