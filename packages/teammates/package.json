@@ -53,7 +53,7 @@
   },
   "scripts": {
     "dev": "vite build && tsx ../../packages/fsdev/bin/fsdev.ts dev --app @flow-state-dev/teammates/app",
-    "build": "vite build && tsc -p tsconfig.build.json && tsx scripts/write-schema.ts",
+    "build": "vite build && tsc -p tsconfig.build.json && node ../../scripts/add-esm-extensions.mjs dist && tsx scripts/write-schema.ts",
     "teammates": "tsx cli/bin.ts",
     "screenshots": "pnpm install --frozen-lockfile --prefer-offline && vite build && tsx screenshots.mts",
     "fsdev": "tsx ../../packages/fsdev/bin/fsdev.ts",

@@ -12,7 +12,9 @@
  * path, which is how 0.1.1 shipped broken.
  *
  * This rewrites `./items/predicates` to `./items/predicates.js`, and a directory
- * specifier to its `/index.js`, in the emitted `.js` and `.d.ts` files.
+ * specifier to its `/index.js`, in the emitted `.js` and `.d.ts` files. In a declaration
+ * file it also rewrites a TypeScript source specifier, `./settings.ts` or `./host.mts`, to
+ * the JavaScript tsc emitted for it, which tsc does in JavaScript but not in declarations.
  *
  * **Bare specifiers are never touched.** `@flow-state-dev/contracts/helpers` and
  * `zod` must stay exactly as written so npm resolves the real dependency. This
@@ -55,6 +57,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const SETTLED = /\.(js|mjs|cjs|json|node|css)$/;
 
 /**
+ * A TypeScript source extension, and the JavaScript and declaration extensions it compiles to.
+ * `rewriteRelativeImportExtensions` rewrites `./settings.ts` in emitted JavaScript, but tsc copies
+ * the specifier into a declaration file as written, naming a file `dist` doesn't have.
+ */
+const TS_SOURCE = /\.(ts|tsx|mts|cts)$/;
+const COMPILED = { ts: [".js", ".d.ts"], tsx: [".js", ".d.ts"], mts: [".mjs", ".d.mts"], cts: [".cjs", ".d.cts"] };
+
+/**
  * Every place a module specifier can appear in emitted JavaScript or a
  * declaration file: static `from`, a side-effect `import`, and dynamic
  * `import()`. Captured in three parts so the quote style is preserved.
@@ -77,6 +87,13 @@ const SPECIFIER = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(\.[^"']*)\2/g;
  */
 export function rewriteSpecifier(spec, fromDir, ext, isFile, isDir) {
   if (SETTLED.test(spec)) return null;
+  const source = TS_SOURCE.exec(spec);
+  if (source) {
+    if (ext !== ".d.ts") return null;
+    const [js, declaration] = COMPILED[source[1]];
+    const stem = spec.slice(0, -source[0].length);
+    return isFile(resolvePath(fromDir, stem) + declaration) ? stem + js : null;
+  }
   const target = resolvePath(fromDir, spec);
   // A declaration file's sibling is `foo.d.ts`, but the specifier it emits must
   // still read `foo.js` — TypeScript maps the one to the other.
@@ -238,7 +255,7 @@ function walk(dir, out = []) {
   for (const entry of entries) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) walk(full, out);
-    else if (entry.name.endsWith(".js") || entry.name.endsWith(".d.ts"))
+    else if (entry.name.endsWith(".js") || entry.name.endsWith(".d.ts") || entry.name.endsWith(".d.mts"))
       out.push(full);
   }
   return out;
@@ -272,7 +289,7 @@ function main() {
       continue;
     }
     for (const file of found) {
-      const ext = file.endsWith(".d.ts") ? ".d.ts" : ".js";
+      const ext = file.endsWith(".d.ts") || file.endsWith(".d.mts") ? ".d.ts" : ".js";
       const text = readFileSync(file, "utf8");
       const result = rewriteSource(text, dirname(file), ext, isFile, isDir);
       files += 1;
