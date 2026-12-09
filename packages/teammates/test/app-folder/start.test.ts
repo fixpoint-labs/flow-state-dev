@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@flow-state-dev/client";
 import { afterEach, describe, expect, it } from "vitest";
-import { adminSettingsView, ADMIN_FLOW } from "../../src/lib/admin-ref.ts";
+import { adminSettingsView, ADMIN_FLOW } from "../../server/admin-ref.ts";
 import { initAppFolder } from "../../server/init.ts";
 import { createKit } from "../../server/kits/share.ts";
 import { readSettings } from "../../server/settings.ts";

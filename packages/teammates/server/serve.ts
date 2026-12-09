@@ -40,7 +40,8 @@ export interface ServedApp {
 
 /** Open the app folder at `appDir` and serve it. @throws What opening throws, or a bind failure naming the port. */
 export async function serveApp(appDir: string, options: ServeAppOptions = {}): Promise<ServedApp> {
-  const app = await openTeammatesApp(appDir, options);
+  // The engine traces every action and block at info: a terminal running Teammates gets its warnings and errors.
+  const app = await openTeammatesApp(appDir, { logger: TERMINAL_LOGGER, ...options });
   const host = options.host ?? "127.0.0.1";
   const port = options.port ?? app.settings.port;
   let handle;
@@ -66,6 +67,12 @@ export async function serveApp(appDir: string, options: ServeAppOptions = {}): P
   const shown = host === "0.0.0.0" || host === "::" ? "localhost" : host.includes(":") ? `[${host}]` : host;
   return { app, url: `http://${shown}:${handle.port}/`, port: handle.port, close: () => handle.close() };
 }
+
+/** What reaches the terminal of `teammates start`: the engine's warnings and errors, not its traces. */
+const TERMINAL_LOGGER = {
+  warn: (message: string, context: Record<string, unknown>) => console.warn(message, context),
+  error: (message: string, context: Record<string, unknown>) => console.error(message, context),
+};
 
 const KIT_DOWNLOAD = new RegExp(`^/kits/([^/]+)${KIT_EXTENSION.replace(".", "\\.")}$`);
 

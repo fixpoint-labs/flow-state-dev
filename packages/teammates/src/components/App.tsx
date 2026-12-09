@@ -21,6 +21,11 @@ import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { KitScreen, useKitScreens } from "./kit-ui/screens";
+import { carriesFiles, KIT_FILE_EXTENSION, KIT_OFFERED, offerKitFile } from "../lib/incoming-kit";
+import { KitsScreen } from "./KitsScreen";
+import { ScreenFrame } from "./AppScreen";
+import { SettingsScreen } from "./SettingsScreen";
 
 /**
  * The screen: the teammates on the left, the chosen teammate's one
@@ -43,6 +48,10 @@ import { errorText } from "@flow-state-dev/core/helpers";
  * watches again on its own until a read lands. Once the screen is up, a conversation's feed that
  * loses the server draws `connection-banner` over it and greys the status
  * lines drawn from that feed.
+ *
+ * Run from an app folder, the sidebar also opens screens in the conversation's
+ * place (the address's `screen`): Settings, Kits, and each kit's pages. A
+ * `.teammates-kit` file dropped anywhere on the page opens Kits with it.
  *
  * Keys (`useAppKeys`): ⌘K switches to any teammate or hires one, Alt+↑/↓
  * steps through the teammates, `/` puts the cursor in the composer, `?` lists
@@ -82,6 +91,9 @@ export function App() {
   const [workers, setWorkers] = useState<RosterEntry[]>([]);
   const [sessions, setSessions] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<string>();
+  // A screen open in the conversation's place: Settings, Kits or a kit's page.
+  const [screen, setScreen] = useState<string>();
+  const kitScreens = useKitScreens();
   // A task or a message, open in a popup over the conversation.
   const [popup, setPopup] = useState<Popup>();
   const [switching, setSwitching] = useState(false);
@@ -151,6 +163,7 @@ export function App() {
         const named = start.current ?? {};
         setSelected((open) => open ?? (talking.some((w) => w.id === named.worker) ? named.worker : talking[0]?.id));
         setPopup((open) => open ?? fromAddress(named));
+        setScreen((open) => open ?? named.screen);
         setReady(true);
       }, failed);
     }, { onError: failed });
@@ -203,10 +216,37 @@ export function App() {
   // A user's pick: a step Back returns from, and the teammate opens with the cursor in its composer.
   const selectWorker = useCallback((id: string) => {
     how.current = "push";
+    setScreen(undefined);
     setSelected(id);
     const sessionId = conversations.current[id];
     if (sessionId !== undefined) focusComposer(sessionId);
   }, []);
+  const openScreen = useCallback((next: string) => {
+    how.current = "push";
+    setPopup(undefined);
+    setScreen(next);
+  }, []);
+  // A kit file dropped on the page, or offered by the Mac app, opens Kits, which shows what it adds.
+  useEffect(() => {
+    const over = (e: DragEvent) => {
+      if (carriesFiles(e)) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      const file = [...(e.dataTransfer?.files ?? [])].find((f) => f.name.endsWith(KIT_FILE_EXTENSION));
+      if (file === undefined) return;
+      e.preventDefault();
+      offerKitFile(file);
+    };
+    const offered = () => openScreen("kits");
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    window.addEventListener(KIT_OFFERED, offered);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+      window.removeEventListener(KIT_OFFERED, offered);
+    };
+  }, [openScreen]);
   const openPopup = useCallback((next: Popup) => {
     how.current = "push";
     setPopup(next);
@@ -252,9 +292,9 @@ export function App() {
   useEffect(() => {
     if (!ready) return;
     const task = popup?.kind === "task" ? popup : undefined;
-    writeAddress({ worker: selected, session: task?.sessionId, task: task?.taskId }, how.current);
+    writeAddress({ worker: selected, session: task?.sessionId, task: task?.taskId, screen }, how.current);
     how.current = "replace";
-  }, [ready, selected, popup]);
+  }, [ready, selected, popup, screen]);
   // Back and Forward: draw what the address names now.
   useEffect(() => {
     const onPop = () => {
@@ -268,6 +308,7 @@ export function App() {
       }
       setSelected(named.worker !== undefined && talking.includes(named.worker) ? named.worker : talking[0]);
       setPopup(fromAddress(named));
+      setScreen(named.screen);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -288,7 +329,7 @@ export function App() {
     };
   }, [calls, unopened]);
   // No teammate open, no panel column held for one.
-  const panelShown = worker !== undefined && sessionId !== undefined;
+  const panelShown = screen === undefined && worker !== undefined && sessionId !== undefined;
   const sidebar = useSidebar();
   // On a narrow window an opened sidebar lies over the conversation, so its column keeps the rail's width.
   const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : SIDEBAR_WIDTH.open;
@@ -327,7 +368,7 @@ export function App() {
           <WorkersList
             workers={teammates}
             sessions={sessions}
-            selected={worker?.id}
+            selected={screen ? undefined : worker?.id}
             nameOf={nameOf}
             lookOf={lookOf}
             isCoding={isCoding}
@@ -342,9 +383,12 @@ export function App() {
             overlay={sidebar.narrow && !sidebar.collapsed}
             onToggle={sidebar.toggle}
             onClose={sidebar.collapse}
+            places={kitScreens.available ? { pages: kitScreens.pages.map((p) => ({ screen: p.key, label: p.label })), open: screen, onOpen: openScreen } : undefined}
           />
           <SessionOverlayArea>
-            {worker && sessionId ? (
+            {screen !== undefined ? (
+              <ScreenFor screen={screen} kitScreens={kitScreens} onOpen={openScreen} />
+            ) : worker && sessionId ? (
               <Conversation
                 // One conversation per session: a draft typed to one worker never carries over to another.
                 key={sessionId}
@@ -409,6 +453,27 @@ export function App() {
         </div>
       </TaskAnchorsProvider>
     </SessionOverlayProvider>
+  );
+}
+
+/** The screen `screen` names, in the conversation's place. */
+function ScreenFor({ screen, kitScreens, onOpen }: { screen: string; kitScreens: ReturnType<typeof useKitScreens>; onOpen: (screen: string) => void }) {
+  const { available, settled, pages } = kitScreens;
+  if (screen === "settings" && available) return <SettingsScreen />;
+  if (screen === "kits" && available) return <KitsScreen onOpenPage={onOpen} />;
+  const page = pages.find((p) => p.key === screen);
+  if (page !== undefined) {
+    return (
+      <ScreenFrame title={page.label} description={<span>From the {page.kit} kit</span>}>
+        <KitScreen screen={page} props={{}} />
+      </ScreenFrame>
+    );
+  }
+  // Read before the kits' screens load, or a page whose kit is gone.
+  return (
+    <main aria-label="Screen" className="grid h-full place-items-center text-sm text-text-3">
+      {!settled ? "Loading…" : available ? "This page isn't here. Its kit may be off, or still loading." : "Settings and kits are here when Teammates runs from an app folder: teammates start."}
+    </main>
   );
 }
 

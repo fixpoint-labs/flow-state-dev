@@ -335,6 +335,7 @@ ${
 - **Workers, skills and packages** go under \`workforce/\`, as the workforce folder's convention lays them out.
 - **Tools** are blocks: a file in \`workforce/blocks/\` default-exports one, and a worker's \`tools:\` line grants it.
 - **Hooks, capabilities and flows** go in \`kit.ts\`.
+- **Screens** go in \`components.tsx\`: it default-exports \`defineScreens({ panelTabs, pages })\` from \`@flow-state-dev/teammates/ui\`, a tab in each teammate's panel and a page in the sidebar.
 
-Restart Teammates to pick up a change. Share the kit with \`teammates kit pack ${name}\`.
+Restart Teammates to pick up a change, from Settings or Kits in the app. Share the kit with *Export* on the Kits screen, or \`teammates kit pack ${name}\`.
 `;

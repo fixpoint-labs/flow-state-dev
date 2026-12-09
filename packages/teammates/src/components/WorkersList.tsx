@@ -1,5 +1,5 @@
-import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SunIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { BlocksIcon, LayoutPanelLeftIcon, MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { ItemLine } from "@flow-state-dev/react";
 import { useConversation, useTasks } from "../app";
@@ -44,6 +44,9 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * hire button, and the toggle that opens it again. The rows stay mounted, so
  * the tab's title and the notifications keep counting. With `overlay` it
  * opens over the conversation instead of taking its width.
+ *
+ * `places` are the screens that open in the conversation's place: kits' pages in a Pages section
+ * under the team, and Settings and Kits in the foot (on the rail, as icons).
  */
 export function WorkersList({
   workers,
@@ -63,6 +66,7 @@ export function WorkersList({
   overlay = false,
   onToggle,
   onClose,
+  places,
 }: {
   /** The teammates: the workers you can talk to. */
   workers: RosterEntry[];
@@ -90,6 +94,8 @@ export function WorkersList({
   onToggle?: () => void;
   /** Folds it back to the rail, for the overlay's backdrop and a pick. */
   onClose?: () => void;
+  /** The screens to list, the one open, and how to open one; none without it. */
+  places?: SidebarPlaces;
 }) {
   const [seen, markSeen] = useSeen();
   const setHiring = onHiring;
@@ -176,6 +182,17 @@ export function WorkersList({
               {list("Contributors", delegates)}
             </SidebarSection>
           )}
+          {places === undefined || places.pages.length === 0 ? null : (
+            <SidebarSection sectionId="kit-pages" title="Pages" testId="sidebar-pages" panelId="sidebar-pages-list" bare={collapsed}>
+              <ul aria-label="Pages" className="flex flex-col gap-0.5">
+                {places.pages.map((page) => (
+                  <li key={page.screen}>
+                    <PlaceButton place={page} icon={<LayoutPanelLeftIcon aria-hidden className="size-4" />} open={places.open === page.screen} compact={collapsed} onOpen={() => { places.onOpen(page.screen); if (overlay) onClose?.(); }} />
+                  </li>
+                ))}
+              </ul>
+            </SidebarSection>
+          )}
         </div>
         <div className={cn("flex flex-col gap-3 border-t border-border py-3 text-xs text-text-2", collapsed ? "items-center px-2" : "px-4")}>
           <button
@@ -205,6 +222,16 @@ export function WorkersList({
               />
             ) : null}
           </TeammateDialog>
+          {places === undefined ? null : (
+            <div className={cn("flex gap-1", collapsed ? "flex-col" : "")}>
+              {[
+                { screen: "settings", label: "Settings", icon: <SettingsIcon aria-hidden className="size-4" /> },
+                { screen: "kits", label: "Kits", icon: <BlocksIcon aria-hidden className="size-4" /> },
+              ].map((place) => (
+                <PlaceButton key={place.screen} place={place} icon={place.icon} open={places.open === place.screen} compact={collapsed} onOpen={() => { places.onOpen(place.screen); if (overlay) onClose?.(); }} />
+              ))}
+            </div>
+          )}
           {/* The rail keeps only the hire button: the notify switch and its notes wait until it opens. */}
           {collapsed ? null : (
             <>
@@ -238,6 +265,36 @@ export function WorkersList({
         </div>
       </nav>
     </div>
+  );
+}
+
+/** The screens the sidebar lists beside the team. */
+export interface SidebarPlaces {
+  /** Kits' pages, by their screen (`kit:<kit>/<page>`). */
+  readonly pages: readonly { readonly screen: string; readonly label: string }[];
+  /** The screen open in the conversation's place, if one is. */
+  readonly open: string | undefined;
+  readonly onOpen: (screen: string) => void;
+}
+
+/** One screen in the sidebar: its icon and label, raised while it is open. */
+function PlaceButton({ place, icon, open, compact, onOpen }: { place: { label: string }; icon: ReactNode; open: boolean; compact: boolean; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-current={open ? "page" : undefined}
+      aria-label={compact ? place.label : undefined}
+      title={compact ? place.label : undefined}
+      onClick={onOpen}
+      className={cn(
+        "flex items-center gap-2 rounded-md border border-transparent text-sm text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+        compact ? "size-9 justify-center" : "flex-1 px-2.5 py-1.5",
+        open ? "border-border bg-card text-foreground shadow-(--shadow-card)" : "hover:bg-accent",
+      )}
+    >
+      {icon}
+      {compact ? null : <span className="truncate">{place.label}</span>}
+    </button>
   );
 }
 

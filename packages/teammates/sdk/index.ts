@@ -1,12 +1,12 @@
 /**
  * `@flow-state-dev/teammates`: what a kit's code imports. A kit's `kit.ts` default-exports
- * {@link defineTeammatesKit}; its blocks are made with the builders re-exported here, and its
- * schemas with `z`. When Teammates loads a kit, this package and `zod` resolve to the running
+ * {@link defineTeammatesKit}; its blocks are made with the builders re-exported here, its flows
+ * (which its screens call) with `defineFlow`, and its schemas with `z`. When Teammates loads a kit, this package and `zod` resolve to the running
  * copy of Teammates, so a kit folder needs no `node_modules` of its own.
  */
 import type { BlockDefinition, CapabilityRef, FlowInstance } from "@flow-state-dev/core";
 
-export { defineCapability, evaluator, generator, handler, router, sequencer } from "@flow-state-dev/core";
+export { defineCapability, defineFlow, defineView, evaluator, generator, handler, router, sequencer } from "@flow-state-dev/core";
 export type { BlockDefinition, CapabilityRef, FlowInstance } from "@flow-state-dev/core";
 export { z } from "zod";
 

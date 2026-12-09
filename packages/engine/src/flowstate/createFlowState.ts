@@ -1118,6 +1118,7 @@ class InternalFlowState<TSettings extends object>
       userDeadlineMs: this.#options.userDeadlineMs,
       noticeIds: this.#options.noticeIds,
       errorCapture: this.#options.errorCapture,
+      logger: this.#options.logger,
       queuedGraceMs,
       publicReentrySources: this.#options.publicReentrySources,
       maxChildSessionListLimit: this.#options.maxChildSessionListLimit,

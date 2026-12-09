@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { defineScreens, type KitScreens as Screens } from "../../sdk/ui.ts";
-import { KIT_RUNTIME_GLOBAL } from "../../src/lib/kit-runtime-global.ts";
+import { KIT_RUNTIME_GLOBAL } from "../../server/kits/runtime-contract.ts";
 import { kitAt } from "../../server/kits/manifest.ts";
 import { buildKitScreens } from "../../server/kits/screens.ts";
 

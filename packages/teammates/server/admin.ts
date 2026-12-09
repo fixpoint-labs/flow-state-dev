@@ -10,7 +10,7 @@
  */
 import { defineKit, defineFlow, defineView, handler, type KitInstance } from "@flow-state-dev/core";
 import { z } from "zod";
-import { ADMIN_FLOW } from "../src/lib/admin-ref.ts";
+import { ADMIN_FLOW } from "./admin-ref.ts";
 import { adminKits, adminSettings, clearLastFailure, folderFingerprint, installStagedKit, KEYS, saveSettings, setKeys, setKitEnabled, stageKitFile } from "./admin-ops.ts";
 import { settingsSchema } from "./settings.ts";
 import type { KitScreensEntry } from "./kits/screens.ts";

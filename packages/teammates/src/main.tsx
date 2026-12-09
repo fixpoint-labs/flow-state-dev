@@ -4,6 +4,7 @@ import { createClient } from "@flow-state-dev/client";
 import { readBasePath, readBearerToken, readUserId, withBearerToken } from "@flow-state-dev/devtool/react";
 import { AppProvider } from "./app";
 import { App } from "./components/App";
+import { KitScreensProvider } from "./components/kit-ui/screens";
 import { applyTheme, initialTheme } from "./lib/theme";
 import "./styles.css";
 
@@ -18,7 +19,9 @@ applyTheme(initialTheme());
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AppProvider client={client} connection={connection}>
-      <App />
+      <KitScreensProvider>
+        <App />
+      </KitScreensProvider>
     </AppProvider>
   </StrictMode>,
 );

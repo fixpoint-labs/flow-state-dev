@@ -1,4 +1,5 @@
-import { defineCapability, defineTeammatesKit } from "@flow-state-dev/teammates";
+import { defineCapability, defineFlow, defineTeammatesKit, handler, z } from "@flow-state-dev/teammates";
+import { notesOf } from "./lib/notes";
 
 /** The house style for release notes, in every teammate's context. */
 const houseStyle = defineCapability({
@@ -14,4 +15,20 @@ const houseStyle = defineCapability({
   },
 });
 
-export default defineTeammatesKit({ uses: [houseStyle] });
+/** What the Release notes page calls: the changes in, the notes out, grouped as the tool groups them. */
+const drafts = defineFlow({
+  kind: "release-notes-drafts",
+  actions: {
+    draft: {
+      block: handler({
+        name: "draft-release-notes",
+        description: "Group a release's changes into Added, Changed and Fixed, as Markdown notes.",
+        inputSchema: z.object({ version: z.string().trim().min(1), changes: z.array(z.string()) }),
+        outputSchema: z.object({ notes: z.string() }),
+        execute: async ({ version, changes }: { version: string; changes: string[] }) => ({ notes: notesOf(version, changes) }),
+      }),
+    },
+  },
+})({ id: "release-notes-drafts" });
+
+export default defineTeammatesKit({ uses: [houseStyle], flows: [drafts] });

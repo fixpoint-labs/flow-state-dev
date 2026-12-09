@@ -15,7 +15,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, sep } from "node:path";
 import { build, type Plugin } from "esbuild";
 import { compile } from "tailwindcss";
-import { KIT_RUNTIME_GLOBAL, KIT_RUNTIME_MODULES } from "../../src/lib/kit-runtime-global.ts";
+import { KIT_RUNTIME_GLOBAL, KIT_RUNTIME_MODULES } from "./runtime-contract.ts";
 import { kitTheme } from "./kit-theme.ts";
 import type { InstalledKit } from "./manifest.ts";
 

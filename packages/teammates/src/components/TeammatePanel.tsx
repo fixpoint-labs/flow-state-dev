@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ClockIcon, GitPullRequestIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
+import { ClockIcon, GitPullRequestIcon, ListChecksIcon, PuzzleIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
 import { useView } from "@flow-state-dev/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -19,7 +19,8 @@ import { AttentionDot } from "./marks";
 import { PanelSection, panelSectionListId } from "./PanelSection";
 import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
 import { TaskAnchor } from "./task-anchors";
-import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
+import { PANEL_TABS, usePanelTab, type PanelTab, type PanelTabId } from "../lib/panel-tab";
+import { KitScreen, useKitScreens } from "./kit-ui/screens";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, openPullRequestsByTask, teammatePullRequests } from "../lib/pull-requests";
 import { waitsOnYou } from "../lib/status";
@@ -168,13 +169,17 @@ export function TeammatePanel({
   const [showingAll, setShowingAll] = useState<ReadonlySet<Section>>(new Set());
   const name = displayName(worker);
   // The panel's own tabs, the open one kept per teammate; the pull requests its tasks' runs recorded, newest task first.
-  const panelTabs = useRef<Record<PanelTab, HTMLButtonElement | null>>({ tasks: null, routines: null, "pull-requests": null });
+  const panelTabs = useRef<Partial<Record<PanelTabId, HTMLButtonElement | null>>>({});
+  // Kits' tabs, after the panel's own.
+  const kitTabs = useKitScreens().panelTabs;
   const pullRequests = useMemo(() => (board.value === undefined ? undefined : teammatePullRequests(newestFirst(board.value))), [board.value]);
   // Tasks shows once it has a task, Pull Requests once it has a pull request; until a read answers, each shows. Routines always shows.
-  const visibleTabs = PANEL_TABS.filter((id) =>
-    id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : true,
-  );
+  const visibleTabs: PanelTabId[] = [
+    ...PANEL_TABS.filter((id) => (id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : true)),
+    ...kitTabs.map((t) => t.key as PanelTabId),
+  ];
   const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs);
+  const kitTab = kitTabs.find((t) => t.key === panelTab);
   // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
   const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
   // Each task's open pull requests, for the badges on its card: the ones the PRs tab lists under that task.
@@ -280,10 +285,12 @@ export function TeammatePanel({
 
   return (
     <aside aria-label={`${name}'s panel`} className="flex h-full min-h-0 flex-col border-l border-border bg-inspector">
-      <div role="tablist" aria-label="Panel" className="flex shrink-0 gap-5 border-b border-border px-4" onKeyDown={onPanelTabKey}>
+      <div role="tablist" aria-label="Panel" className="flex shrink-0 gap-5 overflow-x-auto border-b border-border px-4" onKeyDown={onPanelTabKey}>
         {visibleTabs.map((id) => {
           const selected = panelTab === id;
-          const Icon = PANEL_ICONS[id];
+          const kit = kitTabs.find((t) => t.key === id);
+          const Icon = kit === undefined ? PANEL_ICONS[id as PanelTab] : PuzzleIcon;
+          const tabName = kit === undefined ? PANEL_NAMES[id as PanelTab] : kit.label;
           return (
             <button
               key={id}
@@ -295,8 +302,8 @@ export function TeammatePanel({
               id={`panel-tab-${id}`}
               aria-selected={selected}
               aria-controls="panel-tabpanel"
-              aria-label={`${PANEL_NAMES[id]} ${panelCounts[id]}`}
-              title={PANEL_NAMES[id]}
+              aria-label={kit === undefined ? `${tabName} ${panelCounts[id as PanelTab]}` : tabName}
+              title={kit === undefined ? tabName : `${tabName}, from the ${kit.kit} kit`}
               tabIndex={selected ? 0 : -1}
               onClick={() => setPanelTab(id)}
               className={cn(
@@ -305,8 +312,13 @@ export function TeammatePanel({
               )}
             >
               <Icon aria-hidden data-tab-icon={id} className="size-3.5 shrink-0" />
-              {PANEL_LABELS[id]}{" "}
-              <span className="font-mono text-xs font-normal text-text-3 tabular-nums">{panelCounts[id]}</span>
+              {kit === undefined ? PANEL_LABELS[id as PanelTab] : kit.label}
+              {kit === undefined ? (
+                <>
+                  {" "}
+                  <span className="font-mono text-xs font-normal text-text-3 tabular-nums">{panelCounts[id as PanelTab]}</span>
+                </>
+              ) : null}
             </button>
           );
         })}
@@ -397,6 +409,7 @@ export function TeammatePanel({
           </section>
         ) : null}
         {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
+        {kitTab === undefined ? null : <KitScreen screen={kitTab} props={{ teammate: { id: worker.id, name } }} />}
       </div>
     </aside>
   );

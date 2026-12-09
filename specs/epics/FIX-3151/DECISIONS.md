@@ -99,6 +99,10 @@ author. The earlier reason that a second copy of core breaks blocks was wrong: c
 shape and `Symbol.for` keys. `react` joins the mapping with `/ui`, since only screens import it; until
 then the loader and `pack` refuse it alike.
 
+*Amended while building screens:* `pack` and the screens build accept `react` and `react-dom`;
+the server's loader still refuses them, naming the file, since nothing `kit.ts` reaches draws. So a
+`kit.ts` that imports React packs and then fails at start with that message, not silently.
+
 <a id="d5"></a>
 
 ## D5 · A kit can add screens, into named places Teammates owns
@@ -111,6 +115,13 @@ compiles the Tailwind classes the kit uses against Teammates' tokens, and serves
 its pages. A screen that throws shows an error box in its place, not a blank app. This is
 Teammates' loader; FSD's kits keep no client half (FIX-2626 D1). **What would change my mind:** a
 second app wants kit screens; then the loader moves to `@flow-state-dev/ui`.
+
+*Amended while building screens:* the Tailwind pass is `tailwindcss`'s own `compile()` over the
+class names in the kit's files, against Tailwind's theme and utilities and the `@theme inline`
+blocks the page itself is built from (`kit-theme.css`, written beside the page at build). So a kit
+class like `bg-surface` or `text-muted-foreground` means what it means in Teammates, and a kit's CSS
+carries no copy of the page's. A screen's action runs in a session of its own (`oneOffSessionId`),
+not one per tab: what must last lives in the flow's user- or project-scoped state.
 
 <a id="d6"></a>
 
@@ -140,6 +151,13 @@ restart code, the supervisor starts it again, and the page's existing connection
 gap. A server that fails to start after a change keeps the previous settings in
 `.teammates/last-good.json` and the page says what failed. **What would change my mind:** restarts
 take long enough to annoy; then the cheap settings (model list, checks) go live.
+
+*Amended while building the screens:* the page reads and writes only through `teammates-admin`
+(views for settings and kits, actions for each change), so the page keeps one client. Two things
+are plain GETs beside the pages, because a browser fetches them itself: a kit's built screens
+(`/kit-screens/<file>`, immutable by hash) and *Export* (`/kits/<name>.teammates-kit`, packed on
+request, 422 with the reason when a kit can't be packed). A failed start is undone once: the
+supervisor restores `last-good.json`, starts again, and the page shows what failed until dismissed.
 
 <a id="d8"></a>
 

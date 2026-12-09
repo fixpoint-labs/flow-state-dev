@@ -9,7 +9,7 @@ import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
-import { checkCommands, openTeammates, screenshotCommand, setupCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL } from "../host.mts";
+import { checkCommands, openTeammates, screenshotCommand, setupCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL, type TeammatesOptions } from "../host.mts";
 import { adminKit } from "./admin.ts";
 import { folderFingerprint, KEYS } from "./admin-ops.ts";
 import { loadEnvFile } from "./env-file.ts";
@@ -41,6 +41,8 @@ export interface OpenAppOverrides {
   readonly scriptedHarnessStepMs?: number;
   /** How the Settings screen's Restart starts the server again; without it, Restart is refused. */
   readonly restart?: () => void;
+  /** Where the runtime's logs go; the console by default. */
+  readonly logger?: TeammatesOptions["logger"];
 }
 
 /**
@@ -86,6 +88,7 @@ export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrid
     ...(reachable(REVIEWERS_EDIT_MODEL, env) ? {} : { judgeModel: settings.model }),
     ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),
     ...(overrides.scriptedHarnessStepMs === undefined ? {} : { scriptedHarnessStepMs: overrides.scriptedHarnessStepMs }),
+    ...(overrides.logger === undefined ? {} : { logger: overrides.logger }),
   }).catch((error: unknown) => {
     // An error about the merged tree names the kit file it came from.
     if (error instanceof Error) error.message = team.explain(error.message);

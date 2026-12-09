@@ -10,6 +10,10 @@ const KEY = "teammates.panelTab";
 /** The panel's tabs, in order. */
 export const PANEL_TABS = ["tasks", "pull-requests", "routines"] as const;
 export type PanelTab = (typeof PANEL_TABS)[number];
+/** A panel tab: one of the panel's own, or a kit's (`kit:<kit>/<tab>`), after them. */
+export type PanelTabId = PanelTab | `kit:${string}`;
+
+const isTab = (tab: string): tab is PanelTabId => (PANEL_TABS as readonly string[]).includes(tab) || tab.startsWith("kit:");
 
 function load(): Record<string, string> {
   try {
@@ -21,18 +25,18 @@ function load(): Record<string, string> {
 }
 
 /**
- * Teammate `workerId`'s open tab among `visible` (in {@link PANEL_TABS}' order),
+ * Teammate `workerId`'s open tab among `visible` ({@link PANEL_TABS}' order, then kits' tabs),
  * and a call that opens another and remembers it. A remembered tab that isn't
  * visible now opens the first visible one instead, and stays remembered, so it
  * opens again once it shows.
  */
-export function usePanelTab(workerId: string, visible: readonly PanelTab[]): [PanelTab, (tab: PanelTab) => void] {
-  const [tab, setTab] = useState<PanelTab>(() => {
+export function usePanelTab(workerId: string, visible: readonly PanelTabId[]): [PanelTabId, (tab: PanelTabId) => void] {
+  const [tab, setTab] = useState<PanelTabId>(() => {
     const kept = load()[workerId];
-    return (PANEL_TABS as readonly string[]).includes(kept ?? "") ? (kept as PanelTab) : "tasks";
+    return kept !== undefined && isTab(kept) ? kept : "tasks";
   });
   const choose = useCallback(
-    (next: PanelTab) => {
+    (next: PanelTabId) => {
       setTab(next);
       try {
         window.localStorage.setItem(KEY, JSON.stringify({ ...load(), [workerId]: next }));

@@ -61,7 +61,10 @@ export const teammates: AppInventory = {
     ],
     "src/lib/attention.ts": ["Alert", "TeammateAttention"],
     "src/lib/looks.ts": ["TeammateColor", "BotFace", "BotStatus", "Look"],
-    "src/lib/panel-tab.ts": [{ name: "PanelTab", reason: "Which of the panel's own tabs is open, kept per teammate in this browser; no server read." }],
+    "src/lib/panel-tab.ts": [
+      { name: "PanelTab", reason: "Which of the panel's own tabs is open, kept per teammate in this browser; no server read." },
+      { name: "PanelTabId", reason: "A panel tab: one of the panel's own, or a kit's by the key the page gives it; no server read." },
+    ],
     "src/lib/pull-requests.ts": [
       {
         name: "TeammatePullRequest",

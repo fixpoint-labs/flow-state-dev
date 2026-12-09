@@ -98,8 +98,9 @@ const pageOnly = (name: string) => (): never => {
 };
 
 /**
- * The action `action` of the flow with id `flow` (a flow the kit's `kit.ts` serves). Each kit flow
- * gets one session per browser tab, made on the first run.
+ * The action `action` of the flow with id `flow` (a flow the kit's `kit.ts` serves). Each run gets a
+ * session of its own, so a run carries nothing over from the last one: keep what must last in the
+ * flow's user- or project-scoped state, and read it back with `useKitView`.
  */
 export const useKitAction: <I = unknown, O = unknown>(flow: string, action: string) => KitAction<I, O> = pageOnly("useKitAction");
 /** The view `view` of the flow with id `flow`, read with `input`, and read again when it changes. */

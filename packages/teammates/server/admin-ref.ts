@@ -1,10 +1,10 @@
 /**
- * The page's handle on the `teammates-admin` flow (`server/admin.ts`): its address and its two
- * views, typed through a type import. A leaf with no block, so the page bundles it without the
- * server's file code.
+ * The page's handle on the `teammates-admin` flow (`admin.ts`): its address and its two views,
+ * typed through a type import. A leaf with no block, beside the flow as `flows/lab-context-ref.mts`
+ * is beside its own, so the page bundles it without the server's file code.
  */
 import { viewRef } from "@flow-state-dev/client";
-import type { AdminKitsView, AdminSettingsView } from "../../server/admin.ts";
+import type { AdminKitsView, AdminSettingsView } from "./admin.ts";
 
 /** The flow the Settings and Kits screens read and change the app folder through. */
 export const ADMIN_FLOW = "teammates-admin";

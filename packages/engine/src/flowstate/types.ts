@@ -395,6 +395,14 @@ export interface CreateFlowStateOptions<
    * timing is sensitive. Read by every push edge of the app.
    */
   noticeIds?: RuntimeConfig["noticeIds"];
+
+  /**
+   * Where the runtime's logs go: every action and block trace, at `info`, and
+   * its warnings and errors. Defaults to the console. Given here it is in place
+   * before the first log line, which a logger set on `getRuntime()`'s config
+   * afterwards is not: building the runtime already logs.
+   */
+  logger?: RuntimeConfig["logger"];
   
   /**
    * Low-level escape hatch: a pre-built FlowRunner controlling where

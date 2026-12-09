@@ -90,6 +90,14 @@
     "starterTeam": {
       "type": "boolean",
       "description": "Whether the team Teammates ships with (its lead, researcher, writer and coder) is installed. Turn it off when a kit brings your team."
+    },
+    "disabledKits": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Kits in `kits/` that are kept but don't run, by name."
     }
   },
   "additionalProperties": false,

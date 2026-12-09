@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { scriptedModels } from "../../../../labs/test-support/contract";
-import { adminKitsView, adminSettingsView, ADMIN_FLOW } from "../../src/lib/admin-ref.ts";
+import { adminKitsView, adminSettingsView, ADMIN_FLOW } from "../../server/admin-ref.ts";
 import { initAppFolder } from "../../server/init.ts";
 import { createKit, packKit } from "../../server/kits/share.ts";
 import { readSettings } from "../../server/settings.ts";
@@ -64,7 +64,7 @@ describe("the teammates-admin flow", () => {
     expect((await send("saveSettings", { unset: ["checks"] })).status).toBe("completed");
     expect(readSettings(appDir).checks).toBeUndefined();
 
-    const after = (await client.view(adminSettingsView, undefined, { refresh: true })).value!;
+    const after = (await client.view(adminSettingsView)).value!;
     expect(after.file.name).toBe("Acme");
     expect(after.changed).toBe(true);
   });
@@ -87,7 +87,7 @@ describe("the teammates-admin flow", () => {
     const { client, send, appDir } = await open({ env: { ANTHROPIC_API_KEY: "from-shell" } });
     expect((await send("setKeys", { keys: { OPENAI_API_KEY: "sk-secret 'quoted'" } })).status).toBe("completed");
     expect(readFileSync(join(appDir, ".env.local"), "utf8")).toContain("OPENAI_API_KEY=`sk-secret 'quoted'`");
-    const view = (await client.view(adminSettingsView, undefined, { refresh: true })).value!;
+    const view = (await client.view(adminSettingsView)).value!;
     expect(view.keys.find((k) => k.name === "OPENAI_API_KEY")?.from).toBe("file");
     expect(view.keys.find((k) => k.name === "ANTHROPIC_API_KEY")?.from).toBe("environment");
     expect(JSON.stringify(view)).not.toContain("sk-secret");
@@ -109,13 +109,13 @@ describe("the teammates-admin flow", () => {
     await send("setKitEnabled", { name: "starter", enabled: false });
     expect(readSettings(appDir)).toMatchObject({ disabledKits: ["standup"], starterTeam: false });
     await send("createKit", { name: "release-notes", description: "Writes release notes." });
-    expect((await client.view(adminKitsView, undefined, { refresh: true })).value!.map((k) => [k.name, k.enabled])).toEqual([
+    expect((await client.view(adminKitsView)).value!.map((k) => [k.name, k.enabled])).toEqual([
       ["starter", false],
       ["release-notes", true],
       ["standup", false],
     ]);
     await send("removeKit", { name: "standup" });
-    expect((await client.view(adminKitsView, undefined, { refresh: true })).value!.map((k) => k.name)).toEqual(["starter", "release-notes"]);
+    expect((await client.view(adminKitsView)).value!.map((k) => k.name)).toEqual(["starter", "release-notes"]);
   });
 
   it("reads a kit file the page sends before installing it, and installs it only when asked", async () => {
@@ -132,7 +132,7 @@ describe("the teammates-admin flow", () => {
     expect((await client.view(adminKitsView)).value!.map((k) => k.name)).toEqual(["starter"]);
 
     expect((await send("installKit", { sha256: packed.sha256 })).status).toBe("completed");
-    expect((await client.view(adminKitsView, undefined, { refresh: true })).value!.find((k) => k.name === "standup")?.installed?.sha256).toBe(packed.sha256);
+    expect((await client.view(adminKitsView)).value!.find((k) => k.name === "standup")?.installed?.sha256).toBe(packed.sha256);
     // Installed once: the kept file is gone.
     expect((await send("installKit", { sha256: packed.sha256 })).error?.message).toContain("no longer waiting");
     expect((await send("inspectKit", { base64: Buffer.from("not a kit").toString("base64") })).status).toBe("failed");

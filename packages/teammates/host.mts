@@ -50,6 +50,8 @@ export interface TeammatesOptions {
   moreHarnesses?: readonly Harness[];
   staleThresholdMs?: number;
   modelResolver?: ModelResolver;
+  /** Where the runtime's logs go; the console by default. */
+  logger?: Parameters<typeof createFlowState>[0]["logger"];
   github?: OperatorGitHubTokenRead;
   /** The model helper calls run on (a consult, a title). Default `openai/gpt-6-luna`. */
   utilityModel?: string;
@@ -174,6 +176,7 @@ export async function openTeammates(options: TeammatesOptions) {
     devtool: { userId: options.userId },
     models: { default: options.model, intents: { utility: [options.utilityModel ?? UTILITY_MODEL] } },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
+    ...(options.logger === undefined ? {} : { logger: options.logger }),
   });
   // Each worker's door, where the page reads it: a message that carries a *Code with* pick is sent only to a door listed as taking one.
   await openAppInventory(state, () => installation, { userId: INVENTORY_WRITER, orgId: LAB_ORG });
