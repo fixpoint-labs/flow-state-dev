@@ -835,6 +835,18 @@ export const ENTRIES = [
     retires: [],
   },
   {
+    term: "Teammates kit",
+    means: "A folder in a Teammates app folder's `kits/` (`kit.json`, an optional `workforce/` tree, `kit.ts` and `components.tsx`) that adds workers, blocks, hooks, capabilities and screens to that app. Teammates installs each as one Kit that requires workforce; packed, it is the `.teammates-kit` file one person sends another.",
+    decision: "Epic FIX-3151 D3, D6",
+    retires: [],
+  },
+  {
+    term: "App folder",
+    means: "The folder a Teammates install runs from: `teammates.json` (settings), `.env.local` (keys), `kits/` (Teammates kits) and `.teammates/` (what the app keeps). `teammates init` makes one; every `teammates` command takes one.",
+    decision: "Epic FIX-3151 D2",
+    retires: [],
+  },
+  {
     term: "Slot",
     means: "A typed, named place in a kit that only its owning kit declares, with a schema and a merge policy, and other kits fill at install. The same idea as a block's slot (`ToolsSlot`, `UsesSlot`, the context slot), one level up.",
     decision: "Owner, 2026-11-10 (epic FIX-2618 O1, ER-5); FIX-2619",
