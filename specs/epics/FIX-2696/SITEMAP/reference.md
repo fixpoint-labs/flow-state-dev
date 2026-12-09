@@ -202,7 +202,8 @@ the long READMEs are replaced; nothing is carried over by hand.
 | `teammates` | `@flow-state-dev/teammates` | |
 | `voice-openai` | `@flow-state-dev/voice-openai` | |
 
-Twenty-eight sections for twenty-nine published packages (Teammates joined with FIX-3152). `@flow-state-dev/ui` is distributed
+Twenty-eight sections for twenty-nine published packages (Teammates joined with FIX-3152, its
+section with its kit SDK in FIX-3153). `@flow-state-dev/ui` is distributed
 as a registry, not an import, so its reference is R-36. Whether `contracts` gets its own section
 is FIX-2698's call.
 

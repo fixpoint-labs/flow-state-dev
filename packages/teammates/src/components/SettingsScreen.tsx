@@ -75,8 +75,10 @@ function SettingsGroup({ group, value, onSaved }: { group: (typeof GROUPS)[numbe
   const saveSettings = useAdminAction("saveSettings");
   const saved = useMemo(() => Object.fromEntries(group.fields.map((name) => [name, FIELDS[name].read(value)])) as Record<FieldName, string>, [group, value]);
   const [draft, setDraft] = useState(saved);
-  // A save, here or anywhere, lands as the new starting point.
-  useEffect(() => setDraft(saved), [saved]);
+  // A save of this group, here or anywhere, lands as the new starting point; a change elsewhere (a key, another group) leaves an edit here alone.
+  const savedText = JSON.stringify(saved);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- resets only when this group's saved values change.
+  useEffect(() => setDraft(saved), [savedText]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [done, setDone] = useState(false);
