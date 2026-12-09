@@ -282,13 +282,14 @@ async function resolveDevRuntime(options: DevCommandOptions, host: string, loopb
       // A watch child restarts on a save to an env file it loaded.
       reportWatchFiles(envFiles);
       // Never on a network bind: the debug surface reads full server state and
-      // admits Origin-less requests, which only a loopback page may make.
-      if (!loopback) {
+      // admits Origin-less requests, which only a loopback page may make. Nor
+      // with no DevTool to read it (`devtool: false`, a product's server).
+      if (!loopback || options.devtool === false) {
         // Force off rather than leave unset: a .env file, the shell, or an
         // earlier loopback run in this process may have turned them on.
         process.env.FSDEV_DEBUG_ENDPOINTS = "0";
         process.env.FSDEV_DEBUG_ALLOW_ANONYMOUS_LOCAL = "0";
-      } else if (options.config !== false && options.devtool !== false) {
+      } else if (options.config !== false) {
         process.env.FSDEV_DEBUG_ENDPOINTS ??= "1";
         // The DevTool's same-origin GETs carry no Origin header; the engine
         // closes the debug surface to those unless opted in. Safe here: this

@@ -9,7 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
-import { atomicWriteFile } from "@flow-state-dev/engine/internal";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
 
 /** The settings file's name, at the root of an app folder. */
 export const SETTINGS_FILE = "teammates.json";

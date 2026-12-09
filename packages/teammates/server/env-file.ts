@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
-import { atomicWriteFile } from "@flow-state-dev/engine/internal";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
 
 /** The keys file's name, at the root of an app folder. */
 export const ENV_FILE = ".env.local";
@@ -49,14 +49,18 @@ export async function updateEnvFile(appDir: string, changes: Readonly<Record<str
     }
     const value = pending.get(key);
     pending.delete(key);
-    if (value !== undefined) out.push(bare(key, value));
+    if (value !== undefined) out.push(envLine(key, value));
   }
-  for (const [key, value] of pending) if (value !== undefined) out.push(bare(key, value));
+  for (const [key, value] of pending) if (value !== undefined) out.push(envLine(key, value));
   await atomicWriteFile(file, `${out.join("\n")}\n`, { mode: 0o600 });
 }
 
-/** `key=value`, refused by `key` when `parseEnv` would read the value back as something else. */
-function bare(key: string, value: string): string {
+/**
+ * `key=value`, the line `.env.local` keeps a key as.
+ *
+ * @throws Error naming `key` when `parseEnv` would read the value back as something else.
+ */
+export function envLine(key: string, value: string): string {
   const line = `${key}=${value}`;
   if (parseEnv(line)[key] !== value) {
     throw new Error(`${key}'s value can't be kept in ${ENV_FILE}: it doesn't read back as written (a #, a line break, spaces at either end, or quotes around it change it). Set ${key} in the environment instead.`);

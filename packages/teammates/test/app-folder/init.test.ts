@@ -63,4 +63,14 @@ describe("teammates init", () => {
     await expect(initAppFolder(other)).rejects.toThrow(/isn't empty/);
     expect(existsSync(join(other, "teammates.json"))).toBe(false);
   });
+
+  // A pasted key often carries a trailing space; refusing it must leave no app folder behind, or
+  // the next `init` refuses the folder as "already a Teammates app folder".
+  it("refuses a key that won't read back before writing anything, so init can run again", async () => {
+    const dir = join(parent(), "d");
+    await expect(initAppFolder(dir, { keys: { OPENAI_API_KEY: "sk-pasted " } })).rejects.toThrow(/OPENAI_API_KEY/);
+    expect(existsSync(dir)).toBe(false);
+    await initAppFolder(dir, { keys: { OPENAI_API_KEY: "sk-pasted" } });
+    expect(existsSync(join(dir, "teammates.json"))).toBe(true);
+  });
 });

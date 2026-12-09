@@ -178,6 +178,15 @@ describe("fsdev dev --app <dir>", () => {
     expect(await debug.json()).toMatchObject({ error: "debug_endpoints_disabled" });
   });
 
+  // The shell or a .env file may have turned the debug surface on; a product's server still keeps it closed.
+  it("with devtool: false, keeps the debug surface closed when the environment turned it on", async () => {
+    process.env.FSDEV_DEBUG_ENDPOINTS = "1";
+    process.env.FSDEV_DEBUG_ALLOW_ANONYMOUS_LOCAL = "1";
+    const server = await dev({ config: unauthConfig, app: await pagesDir(), devtool: false });
+    const debug = await fetch(`${server.url}api/flows/sessions/s1/debug/resources`);
+    expect(await debug.json()).toMatchObject({ error: "debug_endpoints_disabled" });
+  });
+
   it("refuses a directory with no index.html, exit 3", async () => {
     const err = await refused({ config: appConfig, app: await pagesDir(false) });
     expect(err.exitCode).toBe(EXIT_CONFIG_ERROR);
