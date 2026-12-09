@@ -28,6 +28,10 @@ async function main(): Promise<void> {
     ...(values["allow-unauthenticated"] === true ? { allowUnauthenticated: true } : {}),
     ...(supervised ? { restart } : {}),
   });
+  // The Kits screen names a kit whose screens didn't build; so does the terminal, for whoever started it.
+  for (const entry of Object.values(served.app.screens.urls)) {
+    if ("error" in entry) process.stderr.write(`teammates: a kit's screens didn't build: ${entry.error}\n`);
+  }
   recordGoodStart(served.app.settings.appDir, served.app.kits);
   tell({ type: "ready", url: served.url, port: served.port });
 }

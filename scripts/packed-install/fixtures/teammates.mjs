@@ -4,8 +4,9 @@
  * `teammates doctor` it, copy in the example kit the package ships and
  * `teammates kit pack` it. Then what the friend they send it to does: `init` a
  * folder of their own, `teammates kit add` the file, and `teammates start`
- * that folder, reading the page, one of its assets, and the team's flows from
- * the address it prints. A kit that fails to load stops `start`.
+ * that folder, reading the page, one of its assets, the team's flows, the kit's
+ * built screens and the kit exported again from the address it prints. A kit
+ * that fails to load stops `start`.
  *
  * Before it runs anything, it reads the installed package: it must hold the
  * built command, server and pages and the starter team, and none of the
@@ -95,7 +96,12 @@ try {
   if (!asset.ok || !/javascript/.test(asset.headers.get("content-type") ?? "")) fail("asset", `${script}: ${asset.status} ${asset.headers.get("content-type")}`);
   const api = await fetch(`${origin}/api/flows`);
   if (api.status !== 200) fail("api", `/api/flows: ${api.status}`);
-  console.log(`teammates: ok (${origin} serves ${script} and /api/flows for ${friend}, with the kit ${packed[0]} added)`);
+  // The kit's screens are built at start from the installed esbuild and tailwindcss.
+  const screens = await fetch(`${origin}/kit-screens/release-notes.js`);
+  if (!screens.ok || !/javascript/.test(screens.headers.get("content-type") ?? "")) fail("kit screens", `release-notes.js: ${screens.status}: ${log.trim().slice(-600)}`);
+  const exported = await fetch(`${origin}/kits/release-notes.teammates-kit`);
+  if (!exported.ok) fail("kit export", `${exported.status}: ${await exported.text()}`);
+  console.log(`teammates: ok (${origin} serves ${script}, /api/flows and the kit's screens for ${friend}, with the kit ${packed[0]} added and exported again)`);
 } catch (error) {
   fail("read", String(error?.message ?? error));
 }
