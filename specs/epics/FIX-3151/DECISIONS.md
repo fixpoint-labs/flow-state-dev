@@ -190,7 +190,7 @@ take long enough to annoy; then the cheap settings (model list, checks) go live.
 > (`/api/flows/teammates-kits/<name>.teammates-kit`, packed on request, 422 with the reason when a
 > kit can't be packed). What only the command knows (how Restart starts the server again, the port
 > it pins, the environment from before fsdev read `.env.local`) reaches the config through a
-> process-wide handoff beside `TEAMMATES_APP`. A failed restart is undone once: the supervisor
+> process-wide exchange beside `TEAMMATES_APP`. A failed restart is undone once: the supervisor
 > restores `last-good.json`, starts again, and the page shows what failed until dismissed.
 
 <a id="d8"></a>

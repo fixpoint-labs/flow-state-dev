@@ -8,7 +8,7 @@ import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { executeDevCommand, type DevServer } from "@flow-state-dev/fsdev";
-import { setStartHandoff, type OpenAppOverrides, type OpenedApp, type StartHandoff } from "./open.ts";
+import { setStartExchange, type OpenAppOverrides, type OpenedApp, type StartExchange } from "./open.ts";
 import { resolveSettings } from "./settings.ts";
 
 /** `.ts` in a checkout, `.js` in an install. */
@@ -37,7 +37,7 @@ export interface StartedServer extends DevServer {
 
 /**
  * Serve the app folder at `appDir`. Sets `TEAMMATES_APP` for the config to read, and hands it the
- * rest of `options` (`startHandoff`).
+ * rest of `options` (`startExchange`).
  *
  * @throws What opening the folder throws, or a bind failure naming the port.
  */
@@ -47,8 +47,8 @@ export async function startServer(appDir: string, options: StartOptions = {}): P
   process.env.TEAMMATES_APP = settings.appDir;
   const { host, open, pages, ...overrides } = options;
   // The environment as it is before fsdev reads `.env.local` into it: a key from the file stays the file's, which Settings can change.
-  const handoff: StartHandoff = { overrides: { ...overrides, env: overrides.env ?? { ...process.env } } };
-  setStartHandoff(handoff);
+  const exchange: StartExchange = { overrides: { ...overrides, env: overrides.env ?? { ...process.env } } };
+  setStartExchange(exchange);
   let server: DevServer;
   try {
     server = await executeDevCommand({
@@ -67,12 +67,12 @@ export async function startServer(appDir: string, options: StartOptions = {}): P
     }
     throw error;
   } finally {
-    setStartHandoff(undefined);
+    setStartExchange(undefined);
   }
-  const app = handoff.opened;
+  const app = exchange.opened;
   if (app === undefined) {
     await server.close();
-    throw new Error(`${CONFIG} didn't open the app through startHandoff().`);
+    throw new Error(`${CONFIG} didn't open the app through startExchange().`);
   }
   return { url: server.url, devtoolUrl: server.devtoolUrl, close: () => server.close(), app };
 }

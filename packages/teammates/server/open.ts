@@ -52,21 +52,21 @@ export interface OpenAppOverrides {
  * {@link openTeammatesApp}, and a slot the config puts the opened app in. Process-wide, as
  * `TEAMMATES_APP` is, since fsdev imports the config itself and can load its own copy of this module.
  */
-export interface StartHandoff {
+export interface StartExchange {
   readonly overrides: OpenAppOverrides;
   opened?: OpenedApp;
 }
 
-const HANDOFF = Symbol.for("@flow-state-dev/teammates:start-handoff");
-const slot = globalThis as { [HANDOFF]?: StartHandoff };
+const EXCHANGE = Symbol.for("@flow-state-dev/teammates:start-exchange");
+const slot = globalThis as { [EXCHANGE]?: StartExchange };
 
-/** The handoff `startServer` set in this process, or `undefined` when fsdev was run on the config directly. */
-export const startHandoff = (): StartHandoff | undefined => slot[HANDOFF];
+/** The exchange `startServer` set in this process, or `undefined` when fsdev was run on the config directly. */
+export const startExchange = (): StartExchange | undefined => slot[EXCHANGE];
 
-/** Set the handoff for the config fsdev is about to load, or clear it with `undefined`. */
-export function setStartHandoff(handoff: StartHandoff | undefined): void {
-  if (handoff === undefined) delete slot[HANDOFF];
-  else slot[HANDOFF] = handoff;
+/** Set the exchange for the config fsdev is about to load, or clear it with `undefined`. */
+export function setStartExchange(exchange: StartExchange | undefined): void {
+  if (exchange === undefined) delete slot[EXCHANGE];
+  else slot[EXCHANGE] = exchange;
 }
 
 /**
