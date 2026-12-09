@@ -93,13 +93,6 @@ export function screenshotCommand(command: string | undefined, paths: string | u
 /** Where a lab run keeps its store by default: `.fsdev/` beside this file. */
 export const defaultStore = () => join(packageRoot(import.meta.url), ".fsdev", "teammates.sqlite");
 
-/** `catalog` with the tree's `blocks` added. @throws When a block takes a built-in tool's name. */
-function withBlocks<T extends object>(catalog: T, blocks: Readonly<Record<string, unknown>> | undefined): T {
-  const taken = Object.keys(blocks ?? {}).filter((name) => Object.hasOwn(catalog, name));
-  if (taken.length > 0) throw new Error(`blocks/${taken[0]}: "${taken[0]}" is a built-in tool's name. Rename the block's file.`);
-  return { ...blocks, ...catalog };
-}
-
 /** The lab's host. @throws When the working folder is unset, missing or not a checkout, or the workers' tree doesn't load. */
 export async function openTeammates(options: TeammatesOptions) {
   const workdir = workingFolder(options.workdir);
@@ -137,7 +130,7 @@ export async function openTeammates(options: TeammatesOptions) {
           showSettings: ["icon", "color", "model"],
           retiredSettings: ["harness"],
           model: options.model,
-          catalog: withBlocks({ ...projectSourceTools(workspace), search: search(), fetch: fetch() }, options.generated?.blocks),
+          catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
           uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.capability],
           maxSteps: 100,
         },

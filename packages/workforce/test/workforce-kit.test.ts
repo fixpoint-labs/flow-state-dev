@@ -188,6 +188,30 @@ describe("workforce as a kit", () => {
     expect(agent.actions.respond?.block.name).toBe("helper-door");
   });
 
+  // The generated blocks are the agent flow's catalog, and an app that also passes its own catalog
+  // (built-in tools) keeps both: a worker granted a block from the folder still starts.
+  it("gives the agent flow the generated blocks beside the app's own catalog", async () => {
+    const tool = (name: string) =>
+      handler({ name, description: `Runs ${name}.`, inputSchema: z.object({}), outputSchema: z.object({}), execute: () => ({}) });
+    const directory = tree({
+      "teams/core/workers/lead/WORKER.md": "---\nname: Lead\ndescription: Answers the user.\ntools: [note-taker, search]\n---\nYou are Lead.",
+    });
+    const generated = { blocks: { "note-taker": tool("note-taker") } };
+    const state = track(createFlowState({ kits: [workforce({ directory, generated, agent: { catalog: { search: tool("search") } } } as never)], stores }));
+    await state.ready();
+    const { registry } = await state.getRuntime();
+    expect(registry.get("agent")).toBeDefined();
+  });
+
+  it("refuses a generated block that takes the name of a tool in the app's catalog, naming it", async () => {
+    const tool = (name: string) =>
+      handler({ name, description: `Runs ${name}.`, inputSchema: z.object({}), outputSchema: z.object({}), execute: () => ({}) });
+    const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD });
+    const generated = { blocks: { search: tool("search") } };
+    const state = track(createFlowState({ kits: [workforce({ directory, generated, agent: { catalog: { search: tool("search") } } } as never)], stores }));
+    await expect(state.ready()).rejects.toThrow(/"search"/);
+  });
+
   it("installs the generated resource modules: a resource a worker is granted, and a capability its flow uses", async () => {
     const directory = tree({
       "teams/core/workers/lead/WORKER.md":
