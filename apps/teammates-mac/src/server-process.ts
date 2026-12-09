@@ -57,6 +57,19 @@ export function freePort(preferred?: number): Promise<number> {
 }
 
 /** The Teammates server, started and stopped by the app. */
+/**
+ * How a child process ended: it exited, or it never ran. A spawn failure (a Node that isn't there
+ * or can't execute) emits `error` and no `exit`, so waiting on `exit` alone would wait forever.
+ */
+function ended(child: ChildProcess): Promise<{ code: number | null; signal: NodeJS.Signals | null; error?: Error }> {
+  return new Promise((resolve) => {
+    child.once("exit", (code, signal) => resolve({ code, signal }));
+    child.once("error", (error) => {
+      if (child.pid === undefined) resolve({ code: null, signal: null, error });
+    });
+  });
+}
+
 export class TeammatesServer {
   #state: ServerState = { status: "stopped" };
   #child: ChildProcess | undefined;
@@ -101,19 +114,18 @@ export class TeammatesServer {
           this.#set({ status: "restarting", url: this.#state.status === "ready" ? this.#state.url : "" });
         }
       });
-      child.once("error", (error) => {
-        this.#write(Buffer.from(`${error.message}\n`));
-      });
-      child.once("exit", (code, signal) => {
+      ended(child).then(({ code, signal, error }) => {
         this.#child = undefined;
+        if (error !== undefined) this.#write(Buffer.from(`${error.message}\n`));
         this.#log?.end();
         this.#log = undefined;
-        if (this.#stopping) {
+        if (this.#stopping && error === undefined) {
           this.#set({ status: "stopped" });
           reject(new Error("Teammates was stopped before it started."));
           return;
         }
-        const message = signal === null ? `Teammates stopped (exit code ${code}).` : `Teammates stopped (${signal}).`;
+        const message =
+          error !== undefined ? `Teammates couldn't start: ${error.message}` : signal === null ? `Teammates stopped (exit code ${code}).` : `Teammates stopped (${signal}).`;
         this.#set({ status: "failed", message, log: this.#tail.join("\n") });
         reject(new Error(message));
       });
@@ -131,14 +143,9 @@ export class TeammatesServer {
     const child = this.#child;
     if (child === undefined) return Promise.resolve();
     this.#stopping = true;
-    return new Promise((resolve) => {
-      const kill = setTimeout(() => child.kill("SIGKILL"), this.options.stopGraceMs ?? 8000);
-      child.once("exit", () => {
-        clearTimeout(kill);
-        resolve();
-      });
-      child.kill("SIGTERM");
-    });
+    const kill = setTimeout(() => child.kill("SIGKILL"), this.options.stopGraceMs ?? 8000);
+    child.kill("SIGTERM");
+    return ended(child).then(() => clearTimeout(kill));
   }
 
   #set(state: ServerState): void {

@@ -1,7 +1,7 @@
 /**
  * The server the app runs is the checkout's real `teammates start`, as the app runs it: it reports
  * the page's address over IPC, writes its output to the log, keeps its port across a restart from
- * the menu, stops when asked, and a failure says why with its last lines.
+ * the menu, stops when asked, and a failure, a Node that won't run included, says why.
  */
 import { createServer } from "node:net";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -62,6 +62,19 @@ describe("the app's Teammates server", () => {
     expect(state.status).toBe("failed");
     expect(state.status === "failed" ? state.log : "").toMatch(/teammates\.json/);
   });
+
+  it("fails, and still stops, when the Node it was given can't run", async () => {
+    const dir = root();
+    const appDir = join(dir, "app");
+    initAppFolder(appDir);
+    const s = new TeammatesServer({ node: join(dir, "no-such-node"), teammates: TEAMMATES, appDir, logFile: join(dir, "teammates.log"), env: {} });
+    const started = s.start();
+    const stopped = s.stop();
+    await expect(started).rejects.toThrow(/ENOENT/);
+    await stopped;
+    expect(s.state.status).toBe("failed");
+    await expect(s.stop()).resolves.toBeUndefined();
+  }, 5_000);
 
   it("takes the port it used last when it is free, and another when it isn't", async () => {
     const taken = createServer();

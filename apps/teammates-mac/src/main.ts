@@ -133,8 +133,9 @@ function openSetup(): void {
   setupWindow.once("ready-to-show", () => setupWindow?.show());
   setupWindow.on("closed", () => {
     setupWindow = undefined;
-    // Closed before it was done: the app has nothing to show, so it goes, as a cancelled first run should.
-    if (!quitting && server === undefined && needsFirstRun(paths.appDir)) app.quit();
+    // Closed before Finish (which starts the server first), at any step: a cancelled first run, so the
+    // app goes rather than stay in the Dock with no server. The next launch starts with what was saved.
+    if (!quitting && server === undefined) app.quit();
   });
   void setupWindow.loadFile(join(PAGES, "setup.html"));
 }
