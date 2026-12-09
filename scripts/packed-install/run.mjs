@@ -289,12 +289,12 @@ export function isExtensionlessDistImport(result) {
 }
 
 /**
- * Checks run, in order, against the installed consumer project. Each returns
- * the failures it found; an empty list is a pass.
+ * The install checks both projects run, first: the tarballs are the copies
+ * installed, none ships a test file, and every entry point imports.
  *
  * @type {{ name: string, run: (project: Project) => string[] }[]}
  */
-export const CHECKS = [
+const INSTALL_CHECKS = [
   {
     // Every tarball the check packed is the copy the consumer loads. npm pulls
     // a registry version instead when a packed version doesn't satisfy a
@@ -346,6 +346,16 @@ export const CHECKS = [
       return failures;
     },
   },
+];
+
+/**
+ * Checks run, in order, against the installed consumer project. Each returns
+ * the failures it found; an empty list is a pass.
+ *
+ * @type {{ name: string, run: (project: Project) => string[] }[]}
+ */
+export const CHECKS = [
+  ...INSTALL_CHECKS,
   {
     // Benchmarking is reached only through its two subpaths; the testing and
     // patterns roots carry none of it, and the repo-only scanners aren't published.
@@ -387,7 +397,7 @@ export const CHECKS = [
  * among them, with no pin of the suite's. `project.packages` is the apps.
  */
 export const APP_CHECKS = [
-  ...CHECKS.filter((c) => ["installed copies are the packed tarballs", "no published package ships a test file", "every package imports"].includes(c.name)),
+  ...INSTALL_CHECKS,
   {
     // What someone who installs Teammates runs: `init`, `doctor` and `start`,
     // from the installed command, with no model key.
