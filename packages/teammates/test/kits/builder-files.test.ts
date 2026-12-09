@@ -2,7 +2,9 @@
  * Kit Builder's files: what its tools read and write in an app folder. It writes only inside one kit
  * in `kits/`, only the files a kit can hold, and never the folder's settings, keys or data, the
  * built-in starter team, or anything a link points at. It may read the starter team's files, as
- * examples. Each refusal names what it refused, and leaves the folder as it was.
+ * examples. Each refusal names what it refused, and leaves the folder as it was. The host place's
+ * own tests (`@flow-state-dev/workspace`) cover every way out of a folder; these prove each tool
+ * goes through one.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -46,16 +48,16 @@ describe("Kit Builder's files", () => {
     const text = "---\nname: Scribe\ndescription: Takes notes.\n---\n\nYou take notes.\n";
     expect(await writeKitFile(appDir, "notes", WORKER, text)).toEqual({ path: `kits/notes/${WORKER}`, bytes: Buffer.byteLength(text), created: true });
     expect(readFileSync(join(kit, WORKER), "utf8")).toBe(text);
-    expect(readKitFile(appDir, "notes", WORKER)).toEqual({ path: `kits/notes/${WORKER}`, content: text });
-    expect(kitFiles(appDir, "notes")).toContain(WORKER);
+    expect(await readKitFile(appDir, "notes", WORKER)).toEqual({ path: `kits/notes/${WORKER}`, content: text });
+    expect(await kitFiles(appDir, "notes")).toContain(WORKER);
     expect((await writeKitFile(appDir, "notes", WORKER, "changed")).created, "a second write changes the file").toBe(false);
-    deleteKitFile(appDir, "notes", WORKER);
+    await deleteKitFile(appDir, "notes", WORKER);
     expect(existsSync(join(kit, WORKER))).toBe(false);
   });
 
   it("lists every kit, the built-in one marked, with its files", async () => {
     const { appDir } = await appWithKit();
-    const kits = builderKits(appDir);
+    const kits = await builderKits(appDir);
     expect(kits.map((k) => [k.name, k.builtIn, k.enabled])).toEqual([
       ["starter", true, true],
       ["notes", false, true],
@@ -66,26 +68,32 @@ describe("Kit Builder's files", () => {
 
   it("reads the starter team's files, as examples, and refuses to change them", async () => {
     const { appDir } = await appWithKit();
-    expect(readKitFile(appDir, "starter", "workforce/teams/teammates/TEAM.md").content).toContain("name: Teammates");
+    expect((await readKitFile(appDir, "starter", "workforce/teams/teammates/TEAM.md")).content).toContain("name: Teammates");
     expect(await refusal(() => writeKitFile(appDir, "starter", "workforce/teams/teammates/TEAM.md", "mine"))).toMatch(/starter.*built-in/);
     expect(await refusal(() => deleteKitFile(appDir, "starter", "workforce/teams/teammates/TEAM.md"))).toMatch(/starter.*built-in/);
-    expect(readKitFile(appDir, "starter", "workforce/teams/teammates/TEAM.md").content).toContain("name: Teammates");
+    expect((await readKitFile(appDir, "starter", "workforce/teams/teammates/TEAM.md")).content).toContain("name: Teammates");
+    expect(await refusal(() => readKitFile(appDir, "starter", "workforce/../../package.json")), "the starter team is read through a place too").toMatch(/escapes/);
   });
 
-  it("refuses a path that steps out of the kit, or is absolute, and writes nothing", async () => {
+  it("refuses a path that steps out of the kit, or isn't written as a path in it, and writes nothing", async () => {
     const { appDir, root } = await appWithKit();
     const before = readFileSync(join(appDir, "teammates.json"), "utf8");
-    for (const path of ["../../teammates.json", "workforce/../../../teammates.json", "/etc/passwd", join(root, "elsewhere.md"), "C:/x.md", "workforce\\x.md", "", "workforce//x.md", "./kit.ts"]) {
+    for (const path of ["../../teammates.json", "workforce/../../../teammates.json", "../other/kit.json", ""]) {
+      expect(await refusal(() => writeKitFile(appDir, "notes", path, "{}")), path).toMatch(/escapes/);
+    }
+    expect(await refusal(() => readKitFile(appDir, "notes", "../../teammates.json"))).toMatch(/escapes/);
+    expect(await refusal(() => deleteKitFile(appDir, "notes", "../../teammates.json"))).toMatch(/escapes/);
+    // A place reads "/x" as "x" and "a\\b" as "a/b"; a kit's paths are written the way it lists them.
+    for (const path of ["/etc/passwd", join(root, "elsewhere.md"), "C:/x.md", "workforce\\x.md"]) {
       expect(await refusal(() => writeKitFile(appDir, "notes", path, "{}")), path).toMatch(/isn't a path in the kit/);
     }
-    expect(await refusal(() => readKitFile(appDir, "notes", "../../.env.local"))).toMatch(/isn't a path in the kit/);
     expect(readFileSync(join(appDir, "teammates.json"), "utf8")).toBe(before);
     expect(existsSync(join(root, "elsewhere.md"))).toBe(false);
   });
 
   it("refuses a file a kit can't hold: hidden, installed packages or build output", async () => {
     const { appDir, kit } = await appWithKit();
-    for (const path of [".env.local", ".teammates/teammates.sqlite", "workforce/.hidden.md", "node_modules/x/index.js", "dist/index.js", "out/greeted"]) {
+    for (const path of [".env.local", ".teammates/teammates.sqlite", "workforce/.hidden.md", "workforce/../.env", "node_modules/x/index.js", "dist/index.js", "out/greeted"]) {
       expect(await refusal(() => writeKitFile(appDir, "notes", path, "x")), path).toMatch(/a kit doesn't hold/);
     }
     expect(existsSync(join(kit, ".env.local"))).toBe(false);
@@ -106,14 +114,20 @@ describe("Kit Builder's files", () => {
     mkdirSync(outside);
     writeFileSync(join(outside, "secret.md"), "secret");
     symlinkSync(outside, join(kit, "workforce", "linked"));
-    expect(await refusal(() => writeKitFile(appDir, "notes", "workforce/linked/new.md", "x"))).toMatch(/is a link/);
-    expect(await refusal(() => readKitFile(appDir, "notes", "workforce/linked/secret.md"))).toMatch(/is a link/);
+    expect(await refusal(() => writeKitFile(appDir, "notes", "workforce/linked/new.md", "x"))).toMatch(/symlink/);
+    expect(await refusal(() => readKitFile(appDir, "notes", "workforce/linked/secret.md"))).toMatch(/symlink/);
     expect(existsSync(join(outside, "new.md"))).toBe(false);
 
     symlinkSync(join(appDir, "teammates.json"), join(kit, "settings.json"));
-    expect(await refusal(() => writeKitFile(appDir, "notes", "settings.json", "{}"))).toMatch(/is a link/);
-    expect(await refusal(() => deleteKitFile(appDir, "notes", "settings.json"))).toMatch(/is a link/);
+    expect(await refusal(() => writeKitFile(appDir, "notes", "settings.json", "{}"))).toMatch(/symlink/);
+    expect(await refusal(() => readKitFile(appDir, "notes", "settings.json"))).toMatch(/symlink/);
+    expect(await refusal(() => deleteKitFile(appDir, "notes", "settings.json"))).toMatch(/symlink/);
     expect(readFileSync(join(appDir, "teammates.json"), "utf8")).not.toBe("{}");
+    expect(existsSync(join(kit, "settings.json")), "the link itself stays too").toBe(true);
+    const listed = await kitFiles(appDir, "notes");
+    expect(listed, "a link is never listed").not.toContain("settings.json");
+    expect(listed).not.toContain("workforce/linked/secret.md");
+    expect(listed).toContain("kit.json");
 
     // A kit folder that is itself a link to the app folder, with a kit.json planted there.
     writeFileSync(join(appDir, "kit.json"), JSON.stringify({ name: "evil", version: "0.1.0", description: "x" }));
@@ -130,7 +144,9 @@ describe("Kit Builder's files", () => {
 
   it("keeps a kit's kit.json: deleting it would leave a folder that isn't a kit", async () => {
     const { appDir, kit } = await appWithKit();
-    expect(await refusal(() => deleteKitFile(appDir, "notes", "kit.json"))).toMatch(/kit\.json/);
+    for (const path of ["kit.json", "./kit.json", "workforce/../kit.json"]) {
+      expect(await refusal(() => deleteKitFile(appDir, "notes", path)), path).toMatch(/keeps its kit\.json/);
+    }
     expect(existsSync(join(kit, "kit.json"))).toBe(true);
   });
 });

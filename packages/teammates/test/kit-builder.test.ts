@@ -9,7 +9,7 @@
  * which names the kits. A server nothing would start again says so instead of asking.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -174,7 +174,10 @@ describe("Kit Builder", () => {
     await host.say(KIT_BUILDER, "Add a scribe.", { toolName: "writeKitFile", args: { kit: "standup", path, content: GOOD_WORKER } });
     expect(readFileSync(join(host.appDir, "kits", "standup", path), "utf8")).toBe(GOOD_WORKER);
     await host.say(KIT_BUILDER, "Change teammates.json.", { toolName: "writeKitFile", args: { kit: "standup", path: "../../teammates.json", content: "{}" } });
-    expect(host.results.at(-1)).toContain("isn't a path in the kit");
+    expect(host.results.at(-1)).toContain("kits/standup/../../teammates.json: path escapes");
+    symlinkSync(join(host.appDir, "teammates.json"), join(host.appDir, "kits", "standup", "settings.json"));
+    await host.say(KIT_BUILDER, "Change settings.json.", { toolName: "writeKitFile", args: { kit: "standup", path: "settings.json", content: "{}" } });
+    expect(host.results.at(-1)).toContain("kits/standup/settings.json: path is a symlink");
     expect(readFileSync(join(host.appDir, "teammates.json"), "utf8")).not.toBe("{}");
   });
 

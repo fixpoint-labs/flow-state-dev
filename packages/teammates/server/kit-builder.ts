@@ -78,7 +78,7 @@ export function kitBuilderCapability(options: KitBuilderOptions) {
     "Every kit in the app folder, on or off: its name, description, whether it is the built-in starter team (read it, never change it), and its files.",
     z.object({}),
     z.object({ kits: z.array(z.object({ name: z.string(), description: z.string().nullable(), enabled: z.boolean(), builtIn: z.boolean(), files: z.array(z.string()), moreFiles: z.number(), problem: z.string().nullable() })) }),
-    (_input, app) => ({ kits: builderKits(app.appDir).map((kit) => ({ ...kit, files: kit.files.slice(0, MAX_LISTED), moreFiles: Math.max(0, kit.files.length - MAX_LISTED) })) }),
+    async (_input, app) => ({ kits: (await builderKits(app.appDir)).map((kit) => ({ ...kit, files: kit.files.slice(0, MAX_LISTED), moreFiles: Math.max(0, kit.files.length - MAX_LISTED) })) }),
   );
   const createKitTool = tool(
     "createKit",
@@ -95,8 +95,8 @@ export function kitBuilderCapability(options: KitBuilderOptions) {
     "A kit's files, by path in the kit. `starter` lists the built-in team's workforce/ folder.",
     z.object({ kit: z.string() }),
     z.object({ kit: z.string(), files: z.array(z.string()), moreFiles: z.number() }),
-    ({ kit }, app) => {
-      const files = kitFiles(app.appDir, kit);
+    async ({ kit }, app) => {
+      const files = await kitFiles(app.appDir, kit);
       return { kit, files: files.slice(0, MAX_LISTED), moreFiles: Math.max(0, files.length - MAX_LISTED) };
     },
   );
@@ -119,8 +119,8 @@ export function kitBuilderCapability(options: KitBuilderOptions) {
     "Delete one file of a kit in kits/. A kit keeps its kit.json.",
     z.object({ kit: z.string(), path: kitPathSchema }),
     z.object({ path: z.string(), deleted: z.literal(true) }),
-    ({ kit, path }, app) => {
-      deleteKitFile(app.appDir, kit, path);
+    async ({ kit, path }, app) => {
+      await deleteKitFile(app.appDir, kit, path);
       return { path: `kits/${kit}/${path}`, deleted: true as const };
     },
   );
