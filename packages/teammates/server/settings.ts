@@ -41,6 +41,7 @@ export const settingsSchema = z
     runTimeoutMs: z.number().int().positive().nullable().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
     user: z.string().trim().min(1).optional().describe("Who the page acts as."),
     port: z.number().int().min(1).max(65535).optional().describe("The port `teammates start` listens on."),
+    starterTeam: z.boolean().optional().describe("Whether the team Teammates ships with (its lead, researcher, writer and coder) is installed. Turn it off when a kit brings your team."),
   })
   .strict();
 
@@ -62,6 +63,7 @@ export interface ResolvedSettings {
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
   readonly port: number;
+  readonly starterTeam: boolean;
   /** Which settings a variable set, so the Settings screen can say it can't change them. */
   readonly fromEnvironment: readonly (keyof Settings)[];
 }
@@ -78,7 +80,7 @@ export class SettingsError extends Error {
 }
 
 /** Read `teammates.json` in `appDir`; `{}` when there is none. @throws SettingsError when it isn't valid. */
-function readSettings(appDir: string): Settings {
+export function readSettings(appDir: string): Settings {
   const file = join(appDir, SETTINGS_FILE);
   if (!existsSync(file)) return {};
   let raw: unknown;
@@ -119,6 +121,7 @@ const ENV: Partial<Record<keyof Settings, string>> = {
   runTimeoutMs: "TEAMMATES_RUN_TIMEOUT_MS",
   user: "TEAMMATES_USER",
   port: "TEAMMATES_PORT",
+  starterTeam: "TEAMMATES_STARTER_TEAM",
 };
 
 /** The variables {@link resolveSettings} reads, by setting: what the docs and `doctor` list. */
@@ -166,6 +169,7 @@ export function resolveSettings(appDir: string, env: NodeJS.ProcessEnv = process
     runTimeoutMs: s.runTimeoutMs ?? undefined,
     user: s.user ?? "you",
     port: s.port ?? DEFAULT_PORT,
+    starterTeam: s.starterTeam ?? true,
     fromEnvironment,
   };
 }
@@ -180,6 +184,8 @@ function envValue(key: keyof Settings, value: string): unknown {
     case "port":
     case "runTimeoutMs":
       return /^\d+$/.test(value) ? Number(value) : value;
+    case "starterTeam":
+      return value === "true" ? true : value === "false" ? false : value;
     default:
       return value;
   }

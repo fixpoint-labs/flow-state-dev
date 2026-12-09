@@ -9,6 +9,7 @@ import { describeModelRoute } from "@flow-state-dev/core/models";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
 import { loadEnvFile } from "./env-file.ts";
+import { listKits, versionProblem } from "./kits/manifest.ts";
 import { resolveSettings, SETTINGS_FILE, type ResolvedSettings } from "./settings.ts";
 
 /**
@@ -62,7 +63,7 @@ export async function checkAppFolder(appDir: string, env: NodeJS.ProcessEnv = pr
         : { name: `Model ${model}`, status: model === settings.model ? "fail" : "warn", detail: route.reason, fix: "Add a key to .env.local: AI_GATEWAY_API_KEY reaches every provider, or a provider's own (OPENAI_API_KEY, ANTHROPIC_API_KEY)" },
     );
   }
-  checks.push(workdirCheck(settings));
+  checks.push(workdirCheck(settings), kitsCheck(settings));
   for (const harness of codingAgents(undefined).harnesses()) {
     try {
       const ready = await harness.readiness();
@@ -91,6 +92,19 @@ function gitCheck(): Check {
     return { name: "git", status: "ok", detail: version };
   } catch {
     return { name: "git", status: "fail", detail: "git is not installed", fix: "Install git (on a Mac: xcode-select --install)" };
+  }
+}
+
+/** The kits the app runs: each reads, and runs on this Teammates. Whether their code loads, `start` says. */
+function kitsCheck(settings: ResolvedSettings): Check {
+  try {
+    const kits = listKits(settings.appDir, { starterTeam: settings.starterTeam });
+    const problems = kits.flatMap((kit) => versionProblem(kit.manifest) ?? []);
+    if (problems.length > 0) return { name: "Kits", status: "fail", detail: problems.join("; "), fix: "Update Teammates, or remove the kit with: teammates kit remove <name>" };
+    if (kits.length === 0) return { name: "Kits", status: "fail", detail: "no team: the starter team is off and kits/ has no kit", fix: "Turn starterTeam on in teammates.json, or add a kit with a team" };
+    return { name: "Kits", status: "ok", detail: kits.map((kit) => `${kit.manifest.name} ${kit.manifest.version}`).join(", ") };
+  } catch (error) {
+    return { name: "Kits", status: "fail", detail: errorText(error), fix: "Fix the kit it names, or remove it with: teammates kit remove <name>" };
   }
 }
 

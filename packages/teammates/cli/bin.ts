@@ -5,6 +5,7 @@
  *     teammates init [folder] [--yes] [--model m] [--workdir path] [--harness id]
  *     teammates start [folder] [--port n] [--host h] [--no-open]
  *     teammates doctor [folder]
+ *     teammates kit create|pack|add|remove|list …
  *
  * Every command takes the app folder as its first argument, the current folder when it is left out.
  * Bad input stops a command with exit code 2 before anything is written or listens.
@@ -14,6 +15,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs, styleText, type ParseArgsOptionsConfig } from "node:util";
 import { createInterface } from "node:readline/promises";
+import semver from "semver";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { checkAppFolder } from "../server/doctor.ts";
 import { initAppFolder, InitRefusal, MODEL_FOR_KEY, type InitAnswers } from "../server/init.ts";
@@ -21,6 +23,8 @@ import { HARNESSES, SettingsError, resolveSettings, SETTINGS_FILE } from "../ser
 import { superviseServer } from "../server/supervise.ts";
 import { loadEnvFile } from "../server/env-file.ts";
 import { packageRoot } from "../server/package-root.ts";
+import { KitError, listKits, KIT_EXTENSION } from "../server/kits/manifest.ts";
+import { createKit, inspectKitFile, installKitFile, packKit, readLock, removeKit, type KitContents } from "../server/kits/share.ts";
 
 /** Bad arguments or a folder a command refuses. */
 const EXIT_USAGE = 2;
@@ -33,6 +37,13 @@ Usage:
   teammates init [folder]     Make an app folder (asks for a model key and a working folder)
   teammates start [folder]    Open the app in your browser
   teammates doctor [folder]   Check what the app folder needs
+
+Kits (run in an app folder, or pass --app <folder>):
+  teammates kit create <name>     Make a kit in kits/<name> (--from-starter: a copy of the starter team to change)
+  teammates kit pack <name>       Pack it into a ${KIT_EXTENSION} file to send to a friend
+  teammates kit add <file>        Install a ${KIT_EXTENSION} file (asks first; --yes doesn't)
+  teammates kit remove <name>     Remove a kit
+  teammates kit list              List the kits the app runs
 
 Options:
   init    --yes               Ask nothing: defaults, and keys from the environment
@@ -70,6 +81,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return start(rest);
     case "doctor":
       return doctor(rest);
+    case "kit":
+      return kit(rest);
     default:
       throw new UsageError(`Unknown command "${command}". Run: teammates help`);
   }
@@ -188,6 +201,80 @@ async function doctor(argv: readonly string[]): Promise<number> {
   const failed = checks.filter((c) => c.status === "fail").length;
   process.stdout.write(failed === 0 ? `\nReady to start: teammates start\n` : `\n${failed} problem${failed === 1 ? "" : "s"} to fix before it starts.\n`);
   return failed === 0 ? 0 : 1;
+}
+
+async function kit(argv: readonly string[]): Promise<number> {
+  const [sub, ...rest] = argv;
+  const { values, positionals } = args(rest, { app: { type: "string" }, yes: { type: "boolean", short: "y" }, "from-starter": { type: "boolean" }, out: { type: "string" } });
+  const appDir = appFolder(values.app);
+  const [target] = positionals;
+  const need = (what: string) => {
+    if (target === undefined) throw new UsageError(`teammates kit ${sub} needs ${what}.`);
+    return target;
+  };
+  try {
+    switch (sub) {
+      case "create": {
+        const dir = createKit(appDir, need("a name, such as daily-standup"), { fromStarter: values["from-starter"] === true });
+        process.stdout.write(`${styleText("green", "✓")} Made ${dir}\n${values["from-starter"] === true ? "  The starter team is now this kit's: change it there. starterTeam is off in teammates.json.\n" : ""}  Restart Teammates to run it. Share it with: teammates kit pack ${target}\n`);
+        return 0;
+      }
+      case "pack": {
+        const packed = await packKit(appDir, need("the kit's name"), resolve(values.out ?? process.cwd()));
+        process.stdout.write(`${styleText("green", "✓")} Packed ${packed.manifest.name} ${packed.manifest.version}: ${packed.file}\n  ${packed.files.length} files · sha256 ${packed.sha256}\n  Send it; it installs with: teammates kit add ${packed.file.split(/[\\/]/).pop()}\n`);
+        return 0;
+      }
+      case "add": {
+        const info = await inspectKitFile(appDir, resolve(need(`a ${KIT_EXTENSION} file`)));
+        const { manifest } = info;
+        const [verb, done] = info.replaces === undefined ? ["Install", "Installed"] : semver.gt(manifest.version, info.replaces) ? ["Upgrade", "Upgraded"] : semver.lt(manifest.version, info.replaces) ? ["Downgrade", "Downgraded"] : ["Reinstall", "Reinstalled"];
+        process.stdout.write(`\n${styleText("bold", `${manifest.name} ${info.replaces === undefined ? manifest.version : `${info.replaces} → ${manifest.version}`}`)}${manifest.author === undefined ? "" : ` by ${manifest.author}`}\n  ${manifest.description}\n${describeContents(info.contents)}`);
+        if (info.contents.code || info.contents.blocks.length > 0) process.stdout.write(`\n  ${styleText("yellow", "!")} This kit runs code on this machine, with your permissions. Install kits only from people you trust.\n`);
+        process.stdout.write(`  sha256 ${info.sha256}\n\n`);
+        if (values.yes !== true) {
+          if (!process.stdin.isTTY) throw new UsageError("Pass --yes to install without being asked.");
+          const rl = createInterface({ input: process.stdin, output: process.stdout });
+          const answer = (await rl.question(`${verb} it? [y/N] `)).trim().toLowerCase();
+          rl.close();
+          if (answer !== "y" && answer !== "yes") return 1;
+        }
+        await installKitFile(appDir, info.file);
+        process.stdout.write(`${styleText("green", "✓")} ${done} ${manifest.name} in kits/${manifest.name}. Restart Teammates to run it.\n`);
+        return 0;
+      }
+      case "remove":
+        removeKit(appDir, need("the kit's name"));
+        process.stdout.write(`${styleText("green", "✓")} Removed ${target}. Restart Teammates to stop running it.\n`);
+        return 0;
+      case "list": {
+        loadEnvFile(appDir);
+        const lock = readLock(appDir);
+        for (const k of listKits(appDir, { starterTeam: resolveSettings(appDir).starterTeam })) {
+          const from = k.builtIn ? "built in" : lock[k.manifest.name]?.sha256 === undefined ? "made here" : `installed ${lock[k.manifest.name]!.installedAt.slice(0, 10)}`;
+          process.stdout.write(`${styleText("bold", k.manifest.name)} ${k.manifest.version}  ${styleText("dim", from)}\n  ${k.manifest.description}\n`);
+        }
+        return 0;
+      }
+      default:
+        throw new UsageError(`Unknown kit command "${sub ?? ""}". It is one of create, pack, add, remove, list.`);
+    }
+  } catch (error) {
+    if (error instanceof KitError) throw new UsageError(error.message);
+    throw error;
+  }
+}
+
+/** What a kit adds, one line a kind. */
+function describeContents(c: KitContents): string {
+  const line = (label: string, names: readonly string[]) => (names.length === 0 ? "" : `  ${label}: ${names.join(", ")}\n`);
+  return [
+    line("Teams", c.teams),
+    line("Workers", c.workers),
+    line("Skills", c.skills),
+    line("Tools", c.blocks),
+    c.code ? "  Code: kit.ts (hooks, capabilities, flows)\n" : "",
+    c.screens ? "  Screens: components.tsx\n" : "",
+  ].join("");
 }
 
 /** Open `url` in the person's browser, quietly doing nothing where there is none. */

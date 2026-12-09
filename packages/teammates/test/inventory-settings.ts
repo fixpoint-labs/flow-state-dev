@@ -32,7 +32,7 @@ export const teammates: AppInventory = {
    * It runs before the server exists and holds no flow behaviour; the
    * server it builds is still `host.mts`, under the configuration's cap.
    */
-  outside: [/^cli\/bin\.ts$/, /^bin\//, /^server\//, /^scripts\//, /^teammates\.schema\.json$/, /^tsconfig\.build\.json$/],
+  outside: [/^sdk\//, /^examples\//, /^cli\/bin\.ts$/, /^bin\//, /^server\//, /^scripts\//, /^teammates\.schema\.json$/, /^tsconfig\.build\.json$/],
   /** `src/app/` is the read model the screen still reaches the server through: no file there may grow, and a new one fails. */
   readModel: ["src/app/"],
   /**

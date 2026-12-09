@@ -6,5 +6,10 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  test: { include: ["test/**/*.test.{ts,tsx}"], environment: "node" },
+  test: {
+    include: ["test/**/*.test.{ts,tsx}"],
+    environment: "node",
+    // A kit's code loads through Node's own loader, as it does in the command.
+    server: { deps: { external: [/server\/kits\/native-import\.ts$/] } },
+  },
 });

@@ -11,6 +11,8 @@ import { describeModelRoute } from "@flow-state-dev/core/models";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { checkCommands, openTeammates, screenshotCommand, setupCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL } from "../host.mts";
 import { loadEnvFile } from "./env-file.ts";
+import { assembleTeam } from "./kits/assemble.ts";
+import { listKits } from "./kits/manifest.ts";
 import { resolveSettings, type ResolvedSettings } from "./settings.ts";
 
 /** The workspace the app keeps when no working folder is set, inside its data folder. */
@@ -46,7 +48,11 @@ export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrid
   const settings = resolveSettings(appDir, env);
   mkdirSync(settings.dataDir, { recursive: true });
   const workdir = settings.workdir ?? ownWorkspace(settings.dataDir);
+  const team = await assembleTeam(settings.dataDir, listKits(settings.appDir, { starterTeam: settings.starterTeam }));
   const state = await openTeammates({
+    tree: team.tree,
+    generated: team.generated,
+    kits: team.kits,
     store: join(settings.dataDir, "teammates.sqlite"),
     model: settings.model,
     models: settings.models,
@@ -65,6 +71,10 @@ export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrid
     ...(reachable(REVIEWERS_EDIT_MODEL, env) ? {} : { judgeModel: settings.model }),
     ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),
     ...(overrides.scriptedHarnessStepMs === undefined ? {} : { scriptedHarnessStepMs: overrides.scriptedHarnessStepMs }),
+  }).catch((error: unknown) => {
+    // An error about the merged tree names the kit file it came from.
+    if (error instanceof Error) error.message = team.explain(error.message);
+    throw error;
   });
   return { state, settings, workdir };
 }

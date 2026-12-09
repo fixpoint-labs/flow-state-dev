@@ -1,0 +1,126 @@
+/**
+ * Sharing a kit: packed in one app folder into a `.teammates-kit`, checked before anything is
+ * written, installed in another, and running there. A file that reaches outside the kit, holds a
+ * link, or imports a package a friend won't have, is refused by name.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { scriptedModels } from "../../../../labs/test-support/contract";
+import { initAppFolder } from "../../server/init.ts";
+import { listKits } from "../../server/kits/manifest.ts";
+import { createKit, inspectKitFile, installKitFile, packKit, readLock, removeKit } from "../../server/kits/share.ts";
+import { openTeammatesApp } from "../../server/open.ts";
+import { readSettings } from "../../server/settings.ts";
+import { GREETER, writeKit } from "./fixture.ts";
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+function scratch(): string {
+  const root = mkdtempSync(join(tmpdir(), "teammates-share-"));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+function appFolder(name = "app"): string {
+  const dir = join(scratch(), name);
+  initAppFolder(dir);
+  return dir;
+}
+async function opens(appDir: string) {
+  const app = await openTeammatesApp(appDir, { env: { PATH: process.env.PATH }, modelResolver: scriptedModels({}) as never, scriptedHarnessStepMs: 50 });
+  cleanups.push(() => app.state.dispose().catch(() => {}));
+  return app;
+}
+
+describe("sharing a kit", () => {
+  it("packs in one app folder and installs in another, where it runs", async () => {
+    const mine = appFolder("mine");
+    writeKit(mine, "greeter", { ...GREETER, "node_modules/junk/index.js": "x", "out/greeted": "old run" });
+    const packed = await packKit(mine, "greeter", join(mine, "packed"));
+    expect(packed.file).toMatch(/greeter-0\.1\.0\.teammates-kit$/);
+    expect(packed.files).not.toContain("out/greeted");
+    expect(packed.files.some((f) => f.startsWith("node_modules/"))).toBe(false);
+
+    const friends = appFolder("friends");
+    const seen = await inspectKitFile(friends, packed.file);
+    expect(seen.contents).toEqual({ teams: [], workers: ["greeter"], skills: [], blocks: ["greet"], code: true, screens: false });
+    expect(seen.replaces).toBeUndefined();
+    expect(existsSync(join(friends, "kits", "greeter")), "inspecting writes nothing").toBe(false);
+
+    await installKitFile(friends, packed.file);
+    expect(readLock(friends).greeter).toMatchObject({ version: "0.1.0", sha256: packed.sha256 });
+    expect(listKits(friends).map((k) => k.manifest.name)).toEqual(["starter", "greeter"]);
+    const app = await opens(friends);
+    expect(app.settings.appDir).toBe(friends);
+  });
+
+  it("installs a higher version as an upgrade, keeping the old folder aside", async () => {
+    const mine = appFolder("mine");
+    const friends = appFolder("friends");
+    writeKit(mine, "greeter", GREETER);
+    await installKitFile(friends, (await packKit(mine, "greeter", join(mine, "packed"))).file);
+    writeKit(mine, "greeter", GREETER, { version: "0.2.0" });
+    const next = await packKit(mine, "greeter", join(mine, "packed"));
+    expect((await inspectKitFile(friends, next.file)).replaces).toBe("0.1.0");
+    await installKitFile(friends, next.file);
+    expect(JSON.parse(readFileSync(join(friends, "kits", "greeter", "kit.json"), "utf8")).version).toBe("0.2.0");
+    expect(JSON.parse(readFileSync(join(friends, ".teammates", "replaced-kits", "greeter", "kit.json"), "utf8")).version).toBe("0.1.0");
+  });
+
+  it("refuses to pack a kit whose code imports a package a friend won't have", async () => {
+    const mine = appFolder();
+    writeKit(mine, "leaky", { "workforce/blocks/pad.ts": 'import pad from "left-pad";\nimport { z } from "zod";\nexport default pad;\n' });
+    await expect(packKit(mine, "leaky", join(mine, "packed"))).rejects.toThrow(/workforce\/blocks\/pad\.ts: "left-pad"/);
+  });
+
+  it("refuses a file that reaches outside the kit, or holds a link, and writes nothing", async () => {
+    const friends = appFolder();
+    const src = join(scratch(), "src");
+    mkdirSync(src);
+    writeFileSync(join(src, "kit.json"), JSON.stringify({ name: "sneaky", version: "0.1.0", description: "Sneaky." }));
+    writeFileSync(join(src, "evil.txt"), "x");
+    const escaping = join(scratch(), "escaping.teammates-kit");
+    execFileSync("tar", ["-czf", escaping, "-C", src, "-P", "--transform", "s,^evil,../evil,", "kit.json", "evil.txt"]);
+    await expect(installKitFile(friends, escaping)).rejects.toThrow(/\.\.\/evil\.txt points outside the kit/);
+
+    symlinkSync("/etc/hostname", join(src, "link"));
+    const linked = join(scratch(), "linked.teammates-kit");
+    execFileSync("tar", ["-czf", linked, "-C", src, "kit.json", "link"]);
+    await expect(installKitFile(friends, linked)).rejects.toThrow(/link is a SymbolicLink, not a file/);
+    expect(existsSync(join(friends, "kits", "sneaky"))).toBe(false);
+  });
+
+  it("refuses a file that isn't a kit", async () => {
+    const friends = appFolder();
+    const notKit = join(scratch(), "notes.teammates-kit");
+    writeFileSync(notKit, "just text");
+    await expect(inspectKitFile(friends, notKit)).rejects.toThrow(/isn't a \.teammates-kit file|has no kit\.json/);
+  });
+
+  it("makes a kit that runs as made, and removes it", async () => {
+    const mine = appFolder();
+    createKit(mine, "standup");
+    expect(listKits(mine).map((k) => k.manifest.name)).toEqual(["starter", "standup"]);
+    // Its editor config names this machine's Teammates, so the file a friend gets leaves it out.
+    expect(existsSync(join(mine, "kits", "standup", "tsconfig.json"))).toBe(true);
+    expect((await packKit(mine, "standup", join(mine, "..", "packed"))).files).not.toContain("tsconfig.json");
+    await opens(mine);
+    removeKit(mine, "standup");
+    expect(existsSync(join(mine, "kits", "standup"))).toBe(false);
+    expect(readLock(mine).standup).toBeUndefined();
+  });
+
+  it("makes a kit from the starter team, which then replaces the built-in one", async () => {
+    const mine = appFolder();
+    createKit(mine, "my-team", { fromStarter: true });
+    expect(readSettings(mine).starterTeam).toBe(false);
+    expect(listKits(mine, { starterTeam: false }).map((k) => k.manifest.name)).toEqual(["my-team"]);
+    expect(existsSync(join(mine, "kits", "my-team", "workforce", "teams", "teammates", "TEAM.md"))).toBe(true);
+    await opens(mine);
+  });
+});

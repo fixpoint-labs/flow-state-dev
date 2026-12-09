@@ -6,11 +6,9 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { ENV_FILE, updateEnvFile } from "./env-file.ts";
+import { KITS_DIR } from "./kits/manifest.ts";
 import { writeFileAtomic } from "./files.ts";
 import { DATA_DIR, DEFAULT_MODEL, SETTINGS_FILE, writeSettings, type Settings } from "./settings.ts";
-
-/** The folder kits live in, inside an app folder. */
-const KITS_DIR = "kits";
 
 /** What `init` asks, or takes from its flags. Every field is optional. */
 export interface InitAnswers {

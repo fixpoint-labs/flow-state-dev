@@ -77,12 +77,18 @@ several workforce roots; then the merge moves into workforce as a slot.
 ## D4 · A kit's code imports the Teammates SDK, which resolves to the running copy
 
 **Instead of** asking each app folder to `npm install` FSD's packages. **Because** the Mac app's
-folder has no `node_modules`, and two copies of `@flow-state-dev/core` make blocks that the engine
-doesn't recognise. **Locks in** two entries: `@flow-state-dev/teammates/kit` (blocks, hooks,
-capabilities, `z`, `defineTeammatesKit`) and `@flow-state-dev/teammates/ui` (React, the app client,
+folder has no `node_modules`, and a kit that pinned its own FSD would drift from the Teammates it
+runs in. **Locks in** two entries: the package root, `@flow-state-dev/teammates` (blocks, hooks,
+capabilities, `z`, `defineTeammatesKit`), and `@flow-state-dev/teammates/ui` (React, the app client,
 the design-system pieces). The `teammates` command registers a module resolve hook mapping them,
 and `react` and `zod`, to its own copy. `kit pack` refuses any other bare import. **What would
 change my mind:** kits that need npm packages; then `pack` bundles them.
+
+*Amended while building kits:* the kit entry is the package root, not a `/kit` subpath. The
+root was free once the `fsdev` app contract moved to `/app`, and it is the shortest import for a kit
+author. The earlier reason that a second copy of core breaks blocks was wrong: core finds blocks by
+shape and `Symbol.for` keys. `react` joins the mapping with `/ui`, since only screens import it; until
+then the loader and `pack` refuse it alike.
 
 ## D5 · A kit can add screens, into named places Teammates owns
 

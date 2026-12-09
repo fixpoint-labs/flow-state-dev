@@ -3,6 +3,7 @@
 import type { GitHubAccount, Harness } from "@flow-state-dev/core/harness";
 import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { KitInstance } from "@flow-state-dev/core";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import { ASK_MARKER_IGNORED, assertPositiveInt, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
@@ -11,7 +12,7 @@ import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
 import { githubTrustedReviewers, operatorGitHub, projectSourceTools, type OperatorGitHubTokenRead, type WorkerInstallation } from "@flow-state-dev/workforce";
-import { workforce } from "@flow-state-dev/workforce/kit";
+import { workforce, type GeneratedWorkforce } from "@flow-state-dev/workforce/kit";
 import { readWorkforceFolder } from "@flow-state-dev/workforce/loader";
 import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, setupCommandFrom, type WorkspaceSetup } from "@flow-state-dev/workspace";
 import { z } from "zod";
@@ -56,6 +57,10 @@ export interface TeammatesOptions {
   judgeModel?: string;
   githubApiUrl?: string;
   agentGitHub?: GitHubAccount;
+  /** The tree's code (its blocks, worker flows and resources), as an app folder's kits bring it. */
+  generated?: GeneratedWorkforce;
+  /** Kits beside workforce and harnesses: an app folder's, from each kit's `kit.ts`. */
+  kits?: readonly KitInstance[];
 }
 
 /** The working folder: an existing git checkout, as an absolute path, never a fallback. @throws When unset, missing or not a checkout. */
@@ -87,6 +92,13 @@ export function screenshotCommand(command: string | undefined, paths: string | u
 }
 /** Where a lab run keeps its store by default: `.fsdev/` beside this file. */
 export const defaultStore = () => join(packageRoot(import.meta.url), ".fsdev", "teammates.sqlite");
+
+/** `catalog` with the tree's `blocks` added. @throws When a block takes a built-in tool's name. */
+function withBlocks<T extends object>(catalog: T, blocks: Readonly<Record<string, unknown>> | undefined): T {
+  const taken = Object.keys(blocks ?? {}).filter((name) => Object.hasOwn(catalog, name));
+  if (taken.length > 0) throw new Error(`blocks/${taken[0]}: "${taken[0]}" is a built-in tool's name. Rename the block's file.`);
+  return { ...blocks, ...catalog };
+}
 
 /** The lab's host. @throws When the working folder is unset, missing or not a checkout, or the workers' tree doesn't load. */
 export async function openTeammates(options: TeammatesOptions) {
@@ -125,13 +137,14 @@ export async function openTeammates(options: TeammatesOptions) {
           showSettings: ["icon", "color", "model"],
           retiredSettings: ["harness"],
           model: options.model,
-          catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
+          catalog: withBlocks({ ...projectSourceTools(workspace), search: search(), fetch: fetch() }, options.generated?.blocks),
           uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.capability],
           maxSteps: 100,
         },
         routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
         hire: { models },
         github: { provider: github, poll: true },
+        ...(options.generated === undefined ? {} : { generated: options.generated }),
       }),
       harnesses({
         workspace,
@@ -148,6 +161,7 @@ export async function openTeammates(options: TeammatesOptions) {
         exposeAccount: options.user === undefined,
         onPullRequestRecorded: reviewers.follow(github),
       }),
+      ...(options.kits ?? []),
     ],
     // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.
     fill: { [workforce.slots.flows]: { inventory: (on: WorkerInstallation) => ((installation = on), [inventoryWriterFlow]) }, [harnesses.slots.harnesses]: [...(scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")]), ...(options.moreHarnesses ?? [])] },
