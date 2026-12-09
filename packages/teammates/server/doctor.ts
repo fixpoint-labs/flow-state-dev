@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
-import { readEnvFile } from "./env-file.ts";
+import { loadEnvFile } from "./env-file.ts";
 import { resolveSettings, SETTINGS_FILE, type ResolvedSettings } from "./settings.ts";
 
 /**
@@ -27,8 +27,10 @@ export interface Check {
 const NODE_MAJOR = 24;
 
 /**
- * Check the app folder at `appDir`, with its `.env.local` read under `env` the way the server reads
- * it. Harness readiness is asked of each coding agent, which can take a few seconds.
+ * Check the app folder at `appDir`. Its `.env.local` is loaded into `env` first, as `teammates start`
+ * loads it: a variable already set wins. The coding agents read the server's `process.env`, so
+ * their readiness sees the folder's keys only when `env` is `process.env`, the default. Readiness is
+ * asked of each coding agent, which can take a few seconds.
  */
 export async function checkAppFolder(appDir: string, env: NodeJS.ProcessEnv = process.env): Promise<Check[]> {
   const checks: Check[] = [];
@@ -43,17 +45,17 @@ export async function checkAppFolder(appDir: string, env: NodeJS.ProcessEnv = pr
     checks.push({ name: "App folder", status: "fail", detail: `${appDir} has no ${SETTINGS_FILE}`, fix: "Run: teammates init <folder>, or run this in an app folder" });
     return checks;
   }
-  const withKeys = { ...readEnvFile(appDir), ...env };
+  loadEnvFile(appDir, env);
   let settings: ResolvedSettings;
   try {
-    settings = resolveSettings(appDir, withKeys);
+    settings = resolveSettings(appDir, env);
   } catch (error) {
     checks.push({ name: "Settings", status: "fail", detail: errorText(error), fix: `Fix ${SETTINGS_FILE}, or the variable it names` });
     return checks;
   }
   checks.push({ name: "Settings", status: "ok", detail: `${SETTINGS_FILE} reads${settings.fromEnvironment.length === 0 ? "" : `; set by variables: ${settings.fromEnvironment.join(", ")}`}` });
   for (const model of settings.models) {
-    const route = describeModelRoute(model, withKeys);
+    const route = describeModelRoute(model, env);
     checks.push(
       route.available
         ? { name: `Model ${model}`, status: "ok", detail: `through ${route.via}` }
@@ -75,7 +77,7 @@ export async function checkAppFolder(appDir: string, env: NodeJS.ProcessEnv = pr
     }
   }
   checks.push(
-    withKeys.GITHUB_TOKEN
+    env.GITHUB_TOKEN
       ? { name: "GitHub", status: "ok", detail: "GITHUB_TOKEN is set: routines can follow pull requests" }
       : { name: "GitHub", status: "off", detail: "no GITHUB_TOKEN: routines that follow pull requests are off (gh auth token is read at start if gh is signed in)" },
   );

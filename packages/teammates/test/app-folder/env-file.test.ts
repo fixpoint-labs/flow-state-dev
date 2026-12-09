@@ -23,9 +23,32 @@ describe("the keys file", () => {
   it("changes one key and keeps the comments and the other keys where they were", () => {
     const dir = folder();
     writeFileSync(join(dir, ".env.local"), "# my keys\nA=1\nOPENAI_API_KEY=old\nB=2\n");
-    updateEnvFile(dir, { OPENAI_API_KEY: "new", A: undefined, C: "has spaces and \"quotes\"" });
-    expect(readFileSync(join(dir, ".env.local"), "utf8")).toBe('# my keys\nOPENAI_API_KEY=new\nB=2\nC="has spaces and \\"quotes\\""\n');
-    expect(readEnvFile(dir)).toMatchObject({ OPENAI_API_KEY: "new", B: "2" });
+    updateEnvFile(dir, { OPENAI_API_KEY: "new", A: undefined, C: "has spaces" });
+    expect(readFileSync(join(dir, ".env.local"), "utf8")).toBe("# my keys\nOPENAI_API_KEY=new\nB=2\nC='has spaces'\n");
+    expect(readEnvFile(dir)).toEqual({ OPENAI_API_KEY: "new", B: "2", C: "has spaces" });
+  });
+
+  // A key is read back at every start: one that loses a character fails every call it signs.
+  it("reads back every value it writes, whatever characters the value holds", () => {
+    const dir = folder();
+    const values = {
+      DOUBLE: 'a"b',
+      BACKSLASH: "a\\b\\n",
+      SINGLE: "it's",
+      BOTH: `a"b'c`,
+      HASH: "x # y",
+      SPACES: "  padded  ",
+      NEWLINE: "line 1\nline 2",
+    };
+    updateEnvFile(dir, values);
+    expect(readEnvFile(dir)).toEqual(values);
+  });
+
+  it("refuses a value the file has no way to hold, and writes nothing", () => {
+    const dir = folder();
+    writeFileSync(join(dir, ".env.local"), "A=1\n");
+    expect(() => updateEnvFile(dir, { B: "x", C: "a\"b'c`d\ne" })).toThrow(/C/);
+    expect(readFileSync(join(dir, ".env.local"), "utf8")).toBe("A=1\n");
   });
 
   it("never replaces a variable the environment already has: a container's setting wins over the folder", () => {
