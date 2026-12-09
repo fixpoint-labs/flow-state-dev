@@ -5,7 +5,7 @@
  * which refuses a path that leaves it, by `..` or through a link. Over that, the kit's own rules:
  *
  * - the kit's name is a kit name ({@link kitDir}), the kit has its `kit.json`, and neither `kits/`
- *   nor the kit's folder is a link (a place opens the folder a link points at);
+ *   nor the kit's folder is a link (a place opens the folder a link points at), a kit made new too;
  * - the built-in starter team, which isn't in `kits/`, is read-only;
  * - a path is written the way a kit lists it, with `/` and from inside the kit;
  * - every name in it is one a kit holds, the names `walkKit` (`manifest.ts`) and `pack` take: nothing hidden
@@ -21,7 +21,7 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import { createHostPlace, type HostPlace } from "@flow-state-dev/workspace";
 import { adminKits } from "../admin-ops.ts";
 import { KIT_FILE, KITS_DIR, KitError, starterKit, STARTER_KIT } from "./manifest.ts";
-import { kitDir, NOT_PACKED } from "./share.ts";
+import { createKit, kitDir, NOT_PACKED } from "./share.ts";
 
 /** The largest file Kit Builder writes or reads, in bytes. */
 export const MAX_KIT_FILE_BYTES = 256 * 1024;
@@ -100,9 +100,20 @@ export async function writeKitFile(appDir: string, name: string, path: string, c
  */
 export async function deleteKitFile(appDir: string, name: string, path: string): Promise<void> {
   const place = changeable(appDir, name, path);
-  if (posix.normalize(path) === KIT_FILE) throw new KitError([`A kit keeps its ${KIT_FILE}: without it, kits/${name} isn't a kit. Change it instead.`]);
+  // A Mac's disk reads Kit.json as kit.json: every spelling of it is the manifest.
+  if (posix.normalize(path).toLowerCase() === KIT_FILE) throw new KitError([`A kit keeps its ${KIT_FILE}: without it, kits/${name} isn't a kit. Change it instead.`]);
   const shown = shownPath(name, path);
   if (!(await placed(shown, () => place.remove(path)))) throw new KitError([`${shown} isn't a file.`]);
+}
+
+/**
+ * Make kit `name` in `kits/`, as the Kits screen makes one, once `kits/` is no link: a kit made
+ * through one would be written where it points.
+ * @throws KitError as `createKit` does, or naming the link.
+ */
+export async function createBuilderKit(appDir: string, name: string, options: { description?: string } = {}): Promise<string> {
+  refuseLinks(appDir, name);
+  return createKit(appDir, name, options);
 }
 
 /** The place for kit `name`, which may be changed, once `path` is one a kit holds. @throws KitError on every refusal {@link writeKitFile} names. */
@@ -120,13 +131,19 @@ function changeable(appDir: string, name: string, path: string): HostPlace {
  */
 function kitPlace(appDir: string, name: string): { place: HostPlace; prefix: string } {
   if (name === STARTER_KIT) return { place: createHostPlace(starterKit().workforceDir!), prefix: "workforce/" };
+  const dir = refuseLinks(appDir, name);
+  // Checked before the place opens: opening one makes its folder.
+  if (!existsSync(join(dir, KIT_FILE))) throw new KitError([`There is no kit named "${name}" in kits/. Make it first.`]);
+  return { place: createHostPlace(dir), prefix: "" };
+}
+
+/** Kit `name`'s folder, once neither `kits/` nor it is a link. @throws KitError naming the link, or a name that isn't a kit's. */
+function refuseLinks(appDir: string, name: string): string {
   const dir = kitDir(appDir, name);
   for (const [at, shown] of [[join(appDir, KITS_DIR), KITS_DIR], [dir, `${KITS_DIR}/${name}`]] as const) {
     if (existsSync(at) && lstatSync(at).isSymbolicLink()) throw new KitError([`${shown} is a link. Kit Builder never follows one: a kit's files are its own.`]);
   }
-  // Checked before the place opens: opening one makes its folder.
-  if (!existsSync(join(dir, KIT_FILE))) throw new KitError([`There is no kit named "${name}" in kits/. Make it first.`]);
-  return { place: createHostPlace(dir), prefix: "" };
+  return dir;
 }
 
 /** What `run` does with the place, a refusal of the path named as `shown`'s. */

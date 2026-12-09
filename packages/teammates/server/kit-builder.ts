@@ -7,26 +7,27 @@
  *   included, which it reads as an example;
  * - `createKit`, `writeKitFile`, `deleteKitFile`: a kit made as the Kits screen makes one, and its
  *   files changed, each confined to that kit's folder (`kits/builder.ts` says how);
- * - `checkKit`: the next start's own steps, run without starting (`kits/check.ts`);
- * - `applyKits`: check, then restart the server on the user's yes, as Settings' Restart does.
+ * - `applyKits`: on the user's yes, the next start's own steps run without starting
+ *   (`kits/check.ts`), then the server restarts, as Settings' Restart does.
  *
  * No shell, no git, no network, no coding run: a kit is local, and a change to it needs no pull
  * request. A change takes effect at the restart.
  *
  * Only a worker whose own file picks the capability holds the tools (`holders`): a worker hired
- * later that names them is refused, as the reviewers' tool refuses one. Applying is held as a hire
- * is: only on a turn the user's own message started (a page or a teammate's message can't ask for
- * it), never past a failing check, and only on the user's approval, which names the kits.
+ * later that names them is refused, as the reviewers' tool refuses one. Applying is the one step that
+ * runs a kit's code, in the check as at the restart, with Teammates' own access; text Kit Builder read
+ * can shape that code. So it is held as a hire is: only on a turn the user's own message started (a
+ * page or a teammate's message can't ask for it), and only on the user's approval, which names the
+ * kits and comes before any of their code runs. A failing check restarts nothing.
  */
 import { defineCapability, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { isUserTurn, WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce";
 import { z } from "zod";
 import { NO_RESTART, restartServer, type AdminOptions } from "./admin.ts";
-import { builderKits, deleteKitFile, kitFiles, readKitFile, writeKitFile } from "./kits/builder.ts";
+import { builderKits, createBuilderKit, deleteKitFile, kitFiles, readKitFile, writeKitFile } from "./kits/builder.ts";
 import { checkKits } from "./kits/load.ts";
 import { kitNameSchema } from "./kits/manifest.ts";
-import { createKit } from "./kits/share.ts";
 
 /** The capability's name, as a worker file picks it: `capabilities: { kitBuilder: [tools] }`. */
 export const KIT_BUILDER_CAPABILITY = "kitBuilder";
@@ -48,7 +49,6 @@ const MAX_PROBLEMS = 20;
 const MAX_PROBLEM_CHARS = 2000;
 
 const kitPathSchema = z.string().max(500).describe("The file's path in the kit, with / between names, such as workforce/blocks/greet.ts.");
-const checkSchema = z.object({ ok: z.boolean(), problems: z.array(z.string()), kits: z.array(z.string()) });
 
 /** `kits` named for the user: `kit "a"`, or `kits "a" and "b"`. */
 const named = (kits: readonly string[]) => {
@@ -86,7 +86,7 @@ export function kitBuilderCapability(options: KitBuilderOptions) {
     z.object({ name: kitNameSchema.describe("The kit's name and its folder's: lowercase letters, digits and single hyphens."), description: z.string().trim().min(1).max(200).optional().describe("One line on what the kit adds.") }),
     z.object({ name: z.string(), path: z.string() }),
     async ({ name, description }, app) => {
-      await createKit(app.appDir, name, description === undefined ? {} : { description });
+      await createBuilderKit(app.appDir, name, description === undefined ? {} : { description });
       return { name, path: `kits/${name}` };
     },
   );
@@ -124,30 +124,21 @@ export function kitBuilderCapability(options: KitBuilderOptions) {
       return { path: `kits/${kit}/${path}`, deleted: true as const };
     },
   );
-  const checkKitTool = tool(
-    "checkKit",
-    "Check the app folder's kits as the next start would load them, without restarting: each kit.json, the merged team and its code, the workers' files, the screens. Names each problem's file as kits/<name>/…; ok means a restart would load them.",
-    z.object({ kit: kitNameSchema.describe("The kit you changed: a problem is also that it's turned off.") }),
-    checkSchema,
-    async ({ kit }, app) => {
-      const check = await checkKits(app.appDir, [kit]);
-      return { ...check, problems: bounded(check.problems), kits: [...check.kits] };
-    },
-  );
   const applyKitsTool = tool(
     "applyKits",
-    "Apply kits: check them, then, on the user's yes, restart Teammates so the change runs. Only when the user asks, in their own message. Nothing is restarted when the check fails: its problems come back instead.",
+    "Apply kits: on the user's yes, check them as the next start would (each kit.json, the merged team and its code, the workers' files, the screens), then restart Teammates so the change runs. Only when the user asks, in their own message. A failing check restarts nothing: its problems come back, each naming its file as kits/<name>/….",
     z.object({ kits: z.array(kitNameSchema).min(1).max(20).describe("The kits the change is to, named in the approval.") }),
     z.object({ applied: z.boolean(), problems: z.array(z.string()), message: z.string() }),
     async ({ kits }, app, ctx) => {
-      if (!isUserTurn(ctx)) throw new Error("A kit is applied only on a turn the user's own message started; this one can't. Nothing was restarted.");
+      if (!isUserTurn(ctx)) throw new Error("A kit is applied only on a turn the user's own message started; this one can't. Nothing was checked or restarted.");
       const asked = [...new Set(kits)];
+      // The check runs the kits' code, and the user's turn can hold text the worker read that shaped it: the user says yes first.
+      if (ctx.suspend === undefined) throw new Error("This server can't ask the user to approve, and a kit's code runs only on their yes. Nothing was checked or restarted.");
+      const then = app.restart === undefined ? "a check, then you restart Teammates yourself." : "a check, then a restart. The page reconnects once it is back.";
+      await ctx.suspend({ reason: "user_approval", message: `Apply ${named(asked)}? The kit code runs on this machine with Teammates' access: ${then}`, data: { kits: asked }, allow: ["approve", "reject"] });
       const check = await checkKits(app.appDir, asked);
-      if (!check.ok) return { applied: false, problems: bounded(check.problems), message: "The check failed, so nothing was applied. Fix each problem, check again, then apply." };
+      if (!check.ok) return { applied: false, problems: bounded(check.problems), message: "The check failed, so nothing was restarted. Fix each problem, then ask the user to apply again." };
       if (app.restart === undefined) return { applied: false, problems: [], message: `The ${named(asked)} pass the check. ${NO_RESTART}` };
-      // The user's turn can hold text the worker read that asks for this: the user says yes to each restart.
-      if (ctx.suspend === undefined) throw new Error("This server can't ask the user to approve, and Teammates restarts only on their yes. Nothing was restarted.");
-      await ctx.suspend({ reason: "user_approval", message: `Restart Teammates to apply ${named(asked)}? The page reconnects once it is back.`, data: { kits: asked }, allow: ["approve", "reject"] });
       restartServer(app);
       return { applied: true, problems: [], message: `Teammates is restarting with ${named(asked)}. The change runs once the page reconnects.` };
     },
@@ -155,6 +146,6 @@ export function kitBuilderCapability(options: KitBuilderOptions) {
 
   return defineCapability({
     name: KIT_BUILDER_CAPABILITY,
-    presets: { tools: { tools: [listKitsTool, createKitTool, listKitFilesTool, readKitFileTool, writeKitFileTool, deleteKitFileTool, checkKitTool, applyKitsTool] }, default: ["tools"] },
+    presets: { tools: { tools: [listKitsTool, createKitTool, listKitFilesTool, readKitFileTool, writeKitFileTool, deleteKitFileTool, applyKitsTool] }, default: ["tools"] },
   });
 }

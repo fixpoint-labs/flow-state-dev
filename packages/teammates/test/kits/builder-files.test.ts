@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { initAppFolder } from "../../server/init.ts";
-import { builderKits, deleteKitFile, kitFiles, MAX_KIT_FILE_BYTES, readKitFile, writeKitFile } from "../../server/kits/builder.ts";
+import { builderKits, createBuilderKit, deleteKitFile, kitFiles, MAX_KIT_FILE_BYTES, readKitFile, writeKitFile } from "../../server/kits/builder.ts";
 import { KitError } from "../../server/kits/manifest.ts";
 import { createKit } from "../../server/kits/share.ts";
 
@@ -136,6 +136,16 @@ describe("Kit Builder's files", () => {
     expect(readFileSync(join(appDir, "teammates.json"), "utf8")).not.toBe("{}");
   });
 
+  it("makes no kit through a kits/ that is a link, and writes nothing where it points", async () => {
+    const { appDir, root } = await appWithKit();
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    rmSync(join(appDir, "kits"), { recursive: true });
+    symlinkSync(outside, join(appDir, "kits"));
+    expect(await refusal(() => createBuilderKit(appDir, "standup"))).toMatch(/kits is a link/);
+    expect(existsSync(join(outside, "standup")), "nothing made where the link points").toBe(false);
+  });
+
   it("refuses a file larger than a kit file may be", async () => {
     const { appDir, kit } = await appWithKit();
     expect(await refusal(() => writeKitFile(appDir, "notes", "README.md", "x".repeat(MAX_KIT_FILE_BYTES + 1)))).toMatch(/at most/);
@@ -144,7 +154,8 @@ describe("Kit Builder's files", () => {
 
   it("keeps a kit's kit.json: deleting it would leave a folder that isn't a kit", async () => {
     const { appDir, kit } = await appWithKit();
-    for (const path of ["kit.json", "./kit.json", "workforce/../kit.json"]) {
+    // A Mac disk reads Kit.json as kit.json: every spelling is the manifest.
+    for (const path of ["kit.json", "./kit.json", "workforce/../kit.json", "Kit.json", "KIT.JSON"]) {
       expect(await refusal(() => deleteKitFile(appDir, "notes", path)), path).toMatch(/keeps its kit\.json/);
     }
     expect(existsSync(join(kit, "kit.json"))).toBe(true);

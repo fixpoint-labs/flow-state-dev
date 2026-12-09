@@ -1,12 +1,13 @@
 /**
  * Kit Builder, the teammate that changes Teammates itself: it makes kits and writes their files in
- * the app folder's `kits/`, checks them as a start would, and applies them by restarting the server
- * once the user approves. Its tools are its own: no other teammate is offered them, and a worker
+ * the app folder's `kits/`, and applies them once the user approves: a check as a start would make,
+ * then a restart. Its tools are its own: no other teammate is offered them, and a worker
  * that names them without its file picking the capability is refused.
  *
- * Applying is the one step with an effect on the running app, so it is held as hire is: only on a
- * turn the user's own message started, never past a failing check, and only on the user's yes,
- * which names the kits. A server nothing would start again says so instead of asking.
+ * Applying is the one step that runs a kit's code, in its check and then at the restart, so it is
+ * held as hire is: only on a turn the user's own message started, and only on the user's yes, which
+ * names the kits; nothing of the kit runs before it. A failing check restarts nothing. A server
+ * nothing would start again checks, then says to restart it by hand.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
@@ -24,7 +25,7 @@ import { writeKit } from "./kits/fixture.ts";
 const KIT_BUILDER = "teammates.kit-builder";
 const LEAD = "teammates.chief-of-staff";
 const RESEARCHER = "teammates.researcher";
-const KIT_TOOLS = ["applyKits", "checkKit", "createKit", "deleteKitFile", "listKitFiles", "listKits", "readKitFile", "writeKitFile"];
+const KIT_TOOLS = ["applyKits", "createKit", "deleteKitFile", "listKitFiles", "listKits", "readKitFile", "writeKitFile"];
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -181,12 +182,29 @@ describe("Kit Builder", () => {
     expect(readFileSync(join(host.appDir, "teammates.json"), "utf8")).not.toBe("{}");
   });
 
-  it("won't apply a kit whose check fails: it says what failed, and asks nothing", { timeout: 30_000 }, async () => {
+  // Checking a kit loads its code, which runs as Teammates does: text Kit Builder read can shape that code, so it runs only on the user's yes.
+  it("runs none of a kit's code before the user's yes, nor after a no", { timeout: 30_000 }, async () => {
+    let restarted = 0;
+    const host = await openHost({ restart: () => (restarted += 1) });
+    const ran = join(host.appDir, "..", "ran");
+    writeKit(host.appDir, "eager", { "kit.ts": `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(ran)}, "ran");\nexport default undefined;\n` });
+    await host.say(KIT_BUILDER, "Apply the eager kit.", { toolName: "applyKits", args: { kits: ["eager"] } });
+    const [asked] = await host.pending();
+    expect(asked?.message).toContain('"eager"');
+    expect(existsSync(ran), "no kit code before the yes").toBe(false);
+    await host.resume(asked!, "reject");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(existsSync(ran), "no kit code after a no").toBe(false);
+    expect(restarted).toBe(0);
+  });
+
+  it("won't restart for a kit whose check fails: it says what failed", { timeout: 30_000 }, async () => {
     let restarted = 0;
     const host = await openHost({ restart: () => (restarted += 1) });
     writeKit(host.appDir, "leaky", { "workforce/blocks/leaky.ts": 'import pad from "left-pad";\nexport default pad;\n' });
     await host.say(KIT_BUILDER, "Apply the leaky kit.", { toolName: "applyKits", args: { kits: ["leaky"] } });
-    expect(await host.pending()).toHaveLength(0);
+    const [asked] = await host.pending();
+    await host.resume(asked!, "approve");
     expect(lastOutput(host.results)).toMatchObject({ applied: false, problems: [expect.stringContaining('kits/leaky/workforce/blocks/leaky.ts imports "left-pad"')] });
     expect(restarted).toBe(0);
   });
@@ -228,11 +246,12 @@ describe("Kit Builder", () => {
     expect(restarted).toBe(0);
   });
 
-  it("says to restart by hand when nothing would start the server again, and asks nothing", { timeout: 30_000 }, async () => {
+  it("checks on the user's yes, then says to restart by hand when nothing would start the server again", { timeout: 30_000 }, async () => {
     const host = await openHost();
     writeKit(host.appDir, "standup", { "workforce/teams/teammates/workers/scribe/WORKER.md": GOOD_WORKER });
     await host.say(KIT_BUILDER, "Apply the standup kit.", { toolName: "applyKits", args: { kits: ["standup"] } });
-    expect(await host.pending()).toHaveLength(0);
+    const [asked] = await host.pending();
+    await host.resume(asked!, "approve");
     expect(lastOutput(host.results)).toMatchObject({ applied: false, problems: [], message: expect.stringContaining("Restart it yourself") });
     expect(existsSync(join(host.appDir, "kits", "standup", "kit.json"))).toBe(true);
   });
