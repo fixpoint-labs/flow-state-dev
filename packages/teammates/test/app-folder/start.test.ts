@@ -11,6 +11,7 @@
  * told when the page is up, and its going away stops the server.
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { createServer } from "node:net";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,6 +53,16 @@ async function appFolder(settings: Record<string, unknown> = {}): Promise<{ appD
   return { appDir, pages };
 }
 
+/** A port nothing listens on now. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer().once("error", reject).listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as { port: number };
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
 async function start(appDir: string, options: Parameters<typeof startServer>[1]): Promise<DevServer> {
   const server = await startServer(appDir, { port: 0, ...options });
   cleanups.push(() => server.close());
@@ -85,6 +96,17 @@ describe("an app folder, started", () => {
     expect(await (await fetch(server.url)).text()).not.toContain("fsdev-devtool-url");
     const debug = await fetch(new URL("api/flows/sessions/s1/debug/resources", server.url));
     expect(await debug.json()).toMatchObject({ error: "debug_endpoints_disabled" });
+  });
+
+  // `teammates start` forks the server without `.env.local` in its environment, so a key there is
+  // one Settings can change; the server's own settings still read the file.
+  it("listens on a port set only in .env.local", async () => {
+    const { appDir, pages } = await appFolder();
+    const port = await freePort();
+    writeFileSync(join(appDir, ".env.local"), `TEAMMATES_PORT=${port}\n`);
+    const server = await startServer(appDir, { pages });
+    cleanups.push(() => server.close());
+    expect(Number(new URL(server.url).port)).toBe(port);
   });
 
   it("names the port and what to do when another server holds it", async () => {
