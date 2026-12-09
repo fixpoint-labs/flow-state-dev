@@ -5,8 +5,8 @@
  */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { atomicWriteFile } from "@flow-state-dev/engine/internal";
-import { ENV_FILE, updateEnvFile } from "./env-file.ts";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
+import { ENV_FILE, envLine } from "./env-file.ts";
 import { DATA_DIR, DEFAULT_MODEL, SETTINGS_FILE, writeSettings, type Settings } from "./settings.ts";
 
 /** The folder kits live in, inside an app folder. */
@@ -44,6 +44,7 @@ export class InitRefusal extends Error {}
  * no model, it takes the one a given key reaches, else one a key already in `env` reaches.
  *
  * @throws InitRefusal when the folder already holds an app or other files.
+ * @throws Error naming a key whose value `.env.local` can't keep, before anything is written.
  */
 export async function initAppFolder(dir: string, answers: InitAnswers = {}, env: NodeJS.ProcessEnv = process.env): Promise<{ readonly dir: string; readonly settings: Settings }> {
   const appDir = resolve(dir);
@@ -52,6 +53,8 @@ export async function initAppFolder(dir: string, answers: InitAnswers = {}, env:
     const other = readdirSync(appDir).filter((entry) => entry !== ".git" && entry !== ".DS_Store");
     if (other.length > 0) throw new InitRefusal(`${appDir} isn't empty (it holds ${other.slice(0, 3).join(", ")}${other.length > 3 ? ", …" : ""}). Pick a new folder name, such as: ${TEAMMATES_COMMAND} init my-team`);
   }
+  // Every key is checked before anything is written: a refused one leaves no folder behind.
+  const keyLines = Object.entries(answers.keys ?? {}).map(([key, value]) => `${envLine(key, value)}\n`);
   mkdirSync(join(appDir, KITS_DIR), { recursive: true });
   const keys = [...Object.keys(answers.keys ?? {}), ...Object.keys(MODEL_FOR_KEY).filter((key) => env[key])];
   const keyModel = keys.map((key) => MODEL_FOR_KEY[key]).find((model) => model !== undefined);
@@ -62,8 +65,7 @@ export async function initAppFolder(dir: string, answers: InitAnswers = {}, env:
     ...(answers.workdir === undefined || answers.workdir.trim() === "" ? {} : { workdir: resolve(answers.workdir) }),
   };
   await writeSettings(appDir, settings);
-  await atomicWriteFile(join(appDir, ENV_FILE), ENV_TEMPLATE, { mode: 0o600 });
-  await updateEnvFile(appDir, answers.keys ?? {});
+  await atomicWriteFile(join(appDir, ENV_FILE), ENV_TEMPLATE + keyLines.join(""), { mode: 0o600 });
   writeFileSync(join(appDir, ".gitignore"), `# The app's data and your keys stay on this machine.\n${DATA_DIR}/\n.env.local\n`);
   writeFileSync(join(appDir, KITS_DIR, "README.md"), KITS_README);
   writeFileSync(join(appDir, "README.md"), appReadme(settings.name ?? "Teammates"));
