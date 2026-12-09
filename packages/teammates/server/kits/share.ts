@@ -24,8 +24,8 @@ const LOCK_FILE = "kits.lock.json";
 /** The most a packed kit may hold. */
 const MAX_KIT_BYTES = 20 * 1024 * 1024;
 const MAX_KIT_FILES = 2000;
-/** What `kit pack` leaves out of a kit folder, beside what {@link walkKit} skips. */
-const NOT_PACKED = new Set(["out", "dist"]);
+/** What `kit pack` leaves out of a kit folder, beside what {@link walkKit} skips: a kit doesn't hold them. */
+export const NOT_PACKED = new Set(["out", "dist"]);
 
 /** One kit in the lock file. */
 export interface LockedKit {
@@ -89,7 +89,7 @@ async function writeLock(appDir: string, kits: Record<string, LockedKit>): Promi
 }
 
 /** Kit `name`'s folder in `appDir`. @throws KitError when `name` isn't a kit name, so it can't point outside `kits/`. */
-function kitDir(appDir: string, name: string): string {
+export function kitDir(appDir: string, name: string): string {
   if (!kitNameSchema.safeParse(name).success) throw new KitError([`"${name}" isn't a kit name.`]);
   return join(appDir, KITS_DIR, name);
 }

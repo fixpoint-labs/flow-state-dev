@@ -59,8 +59,9 @@
     "labs/knowledge-hub/test/**/*.spec.ts",
     "labs/knowledge-hub/scripts/**/*.mts",
     "packages/teammates/fsdev.config.mts",
-    // `teammates start` spawns the server process by path; the publish check runs by path.
+    // `teammates start` spawns the server process by path, and Kit Builder's check its own; the publish check runs by path.
     "packages/teammates/server/main.ts",
+    "packages/teammates/server/kits/check-main.ts",
     "packages/teammates/scripts/*.mjs",
     // A kit's kit.ts, blocks and screens load by path from its folder; the example kit is one.
     "packages/teammates/examples/kits/*/kit.ts",

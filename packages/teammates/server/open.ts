@@ -15,9 +15,8 @@ import { adminKeysAdapter, adminKit } from "./admin.ts";
 import { folderFingerprint, KEYS } from "./admin-ops.ts";
 import { loadEnvFile } from "./env-file.ts";
 import { kitFilesAdapter } from "./kit-files.ts";
-import { buildKitScreens, type KitScreens } from "./kits/screens.ts";
-import { assembleTeam } from "./kits/assemble.ts";
-import { listKits } from "./kits/manifest.ts";
+import { loadKits } from "./kits/load.ts";
+import type { KitScreens } from "./kits/screens.ts";
 import { resolveSettings, type ResolvedSettings } from "./settings.ts";
 
 /** The workspace the app keeps when no working folder is set, inside its data folder. */
@@ -41,7 +40,7 @@ export interface OpenAppOverrides {
   readonly modelResolver?: ModelResolver;
   /** Every coding agent runs on the scripted harness, its steps this far apart. */
   readonly scriptedHarnessStepMs?: number;
-  /** How the Settings screen's Restart starts the server again; without it, Restart is refused. */
+  /** How the Settings screen's Restart, and Kit Builder's apply, start the server again; without it, both are refused. */
   readonly restart?: () => void;
   /** The port; `0` takes a free one. Default: the app's `port` setting. A restart keeps it. */
   readonly port?: number;
@@ -86,14 +85,14 @@ export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrid
   const settings = resolveSettings(appDir, env);
   mkdirSync(settings.dataDir, { recursive: true });
   const workdir = settings.workdir ?? ownWorkspace(settings.dataDir);
-  const installed = listKits(settings.appDir, { disabled: settings.disabledKits });
-  const team = await assembleTeam(settings.dataDir, installed);
-  const screens = await buildKitScreens(installed, join(settings.dataDir, "screens"));
-  const admin = adminKit({ appDir: settings.appDir, env, keysFromEnvironment, startedFrom, screens: () => screens.urls, ...(overrides.restart === undefined ? {} : { restart: overrides.restart }), ...(overrides.port === undefined ? {} : { port: overrides.port }) });
+  const { installed, team, screens } = await loadKits(settings.appDir, settings.dataDir, settings.disabledKits);
+  const restarts = { ...(overrides.restart === undefined ? {} : { restart: overrides.restart }), ...(overrides.port === undefined ? {} : { port: overrides.port }) };
+  const admin = adminKit({ appDir: settings.appDir, env, keysFromEnvironment, startedFrom, screens: () => screens.urls, ...restarts });
   const state = await openTeammates({
     tree: team.tree,
     generated: team.generated,
     kits: [...team.kits, admin],
+    kitBuilder: { appDir: settings.appDir, env, ...restarts },
     adapters: [adminKeysAdapter(settings.appDir), kitFilesAdapter(settings.appDir, screens)],
     store: join(settings.dataDir, "teammates.sqlite"),
     model: settings.model,
@@ -126,11 +125,12 @@ const reachable = (model: string, env: NodeJS.ProcessEnv) => describeModelRoute(
 
 /**
  * The app's own workspace in `dataDir`: a git checkout with one commit, made the first time. The
- * team reads and writes there, and coding tasks land there, until a working folder is set.
+ * team reads and writes there, and coding tasks land there, until a working folder is set. The kit
+ * check makes one in its scratch folder, to build the team in.
  *
  * @throws When git isn't installed, naming what to install.
  */
-function ownWorkspace(dataDir: string): string {
+export function ownWorkspace(dataDir: string): string {
   const dir = join(dataDir, OWN_WORKSPACE);
   if (existsSync(join(dir, ".git"))) return dir;
   mkdirSync(dir, { recursive: true });

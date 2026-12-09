@@ -140,7 +140,7 @@ export function kitAt(dir: string, builtIn = false): InstalledKit {
 export function starterKit(): InstalledKit {
   const root = packageRoot(import.meta.url);
   return {
-    manifest: { name: STARTER_KIT, version: teammatesVersion(), description: "The team Teammates starts with: a lead who runs the work, and a researcher, a writer and a coder." },
+    manifest: { name: STARTER_KIT, version: teammatesVersion(), description: "The team Teammates starts with: a lead who runs the work, a researcher, a writer, a coder, and Kit Builder, who builds kits." },
     dir: root,
     builtIn: true,
     workforceDir: join(root, "workforce"),

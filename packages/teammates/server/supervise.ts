@@ -7,6 +7,7 @@
  * the supervisor exits with it.
  */
 import { fork, type ChildProcess } from "node:child_process";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { extname } from "node:path";
 import { recoverFromFailedStart } from "./recover.ts";
@@ -21,12 +22,13 @@ export type ServerMessage = { type: "ready"; url: string; port: number } | { typ
 const SERVER_MAIN = fileURLToPath(new URL(`./main${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
 
 /**
- * The server process's Node flags: this process's own, and in a checkout, where `main.ts` is source,
- * tsx's loader by its full path, so it loads whatever folder the app is in.
+ * The Node flags for a process running one of the server's modules (the server, the kit check):
+ * this process's own, and in a checkout, where `main.ts` is source, tsx's loader by its full path,
+ * so it loads whatever folder the app is in.
  */
-function serverExecArgv(): string[] {
+export function serverExecArgv(): string[] {
   if (!SERVER_MAIN.endsWith(".ts")) return process.execArgv;
-  return [...process.execArgv, "--import", import.meta.resolve("tsx")];
+  return [...process.execArgv, "--import", createRequire(import.meta.url).resolve("tsx")];
 }
 
 /**

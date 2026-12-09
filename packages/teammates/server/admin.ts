@@ -167,17 +167,31 @@ export function adminKit(options: AdminOptions): KitInstance {
         clearLastFailure(appDir);
         return { ok: true as const };
       }),
-      restart: action("restart", "Start the server again, so the folder's changes apply. Answers the port the new server listens on: null when it takes a free one.", empty, z.object({ ok: z.literal(true), port: z.number().nullable() }), () => {
-        if (options.restart === undefined) throw new Error("This server wasn't started with `teammates start`, so nothing would start it again. Restart it yourself.");
-        const port = options.port ?? nextPort(appDir, env);
-        // Answer first: the restart closes this request's connection.
-        setTimeout(options.restart, 250);
-        return { ok: true as const, port: port === 0 ? null : port };
-      }),
+      restart: action("restart", "Start the server again, so the folder's changes apply. Answers the port the new server listens on: null when it takes a free one.", empty, z.object({ ok: z.literal(true), port: z.number().nullable() }), () => ({
+        ok: true as const,
+        ...restartServer(options),
+      })),
     },
     views: { settings: settingsView, kits: kitsView },
   });
   return defineKit({ name: "teammates-admin", install: () => ({ flows: [flow({ id: ADMIN_FLOW })] }) })();
+}
+
+/** Why a server can't restart itself: nothing would start it again. */
+export const NO_RESTART = "This server wasn't started with `teammates start`, so nothing would start it again. Restart it yourself.";
+
+/**
+ * Ask the supervisor to start the server again, a moment from now: the caller answers first, since
+ * the restart closes its connection. What the Settings and Kits screens' Restart runs, and Kit
+ * Builder's apply. Answers the port the new server listens on: `null` when it takes a free one.
+ *
+ * @throws {@link NO_RESTART} when nothing would start it again.
+ */
+export function restartServer(options: Pick<AdminOptions, "appDir" | "env" | "restart" | "port">): { port: number | null } {
+  if (options.restart === undefined) throw new Error(NO_RESTART);
+  const port = options.port ?? nextPort(options.appDir, options.env);
+  setTimeout(options.restart, 250);
+  return { port: port === 0 ? null : port };
 }
 
 /** The port the folder's settings name now: where the next start listens. A file that doesn't read starts nothing, and the supervisor puts back the last good one: `null`. */

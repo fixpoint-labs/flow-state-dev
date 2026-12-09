@@ -21,6 +21,7 @@ import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { packageRoot } from "./server/package-root.ts";
+import { KIT_BUILDER_CAPABILITY, kitBuilderCapability, type KitBuilderApp } from "./server/kit-builder.ts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
 export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
@@ -63,6 +64,8 @@ export interface TeammatesOptions {
   generated?: GeneratedWorkforce;
   /** Kits beside workforce and harnesses: an app folder's, from each kit's `kit.ts`. */
   kits?: readonly KitInstance[];
+  /** The app folder Kit Builder's tools change, and how its server restarts. Absent: the tools say there is none. */
+  kitBuilder?: KitBuilderApp;
 }
 
 /** The working folder: an existing git checkout, as an absolute path, never a fallback. @throws When unset, missing or not a checkout. */
@@ -116,6 +119,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const stub = (id: string, label: string): Harness => ({ id, label, agent: scriptedHarness({ stepEveryMs: scripted!, reportsAs: id }).slot, readiness: async () => ({ ready: true }), pass: [], models: async () => ({ status: "models", models: stubModels(id) }) });
   const beside = (index: string) => options.store.replace(/(\.[^./\\]+)?$/, `-${index}$1`);
   const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: options.judgeModel ?? REVIEWERS_EDIT_MODEL, holders: declared.filter(([, , c]) => Object.hasOwn((c ?? {}) as object, "githubReviewers")).map(([id]) => id) });
+  const kitBuilder = kitBuilderCapability({ app: options.kitBuilder, holders: declared.filter(([, , c]) => Object.hasOwn((c ?? {}) as object, KIT_BUILDER_CAPABILITY)).map(([id]) => id) });
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
   const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, ...agents.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
   let installation: WorkerInstallation | undefined;
@@ -129,7 +133,7 @@ export async function openTeammates(options: TeammatesOptions) {
           retiredSettings: ["harness"],
           model: options.model,
           catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
-          uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.capability],
+          uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.capability, kitBuilder],
           maxSteps: 100,
         },
         routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },

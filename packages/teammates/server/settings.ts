@@ -50,7 +50,7 @@ export const settingsSchema = z
     runTimeoutMs: z.number().int().positive().nullable().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
     user: z.string().trim().min(1).optional().describe("Who the page acts as."),
     port: z.number().int().min(1).max(65535).optional().describe("The port `teammates start` listens on."),
-    disabledKits: z.array(z.string().trim().min(1)).optional().describe("Kits that are kept but don't run, by name. `starter` is the team Teammates ships with (its lead, researcher, writer and coder): turn it off when a kit brings your team."),
+    disabledKits: z.array(z.string().trim().min(1)).optional().describe("Kits that are kept but don't run, by name. `starter` is the team Teammates ships with (its lead, researcher, writer, coder and Kit Builder): turn it off when a kit brings your team."),
   })
   .strict();
 
