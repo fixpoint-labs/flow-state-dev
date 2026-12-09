@@ -83,6 +83,12 @@ function writeLock(appDir: string, kits: Record<string, LockedKit>): void {
   writeFileAtomic(join(appDir, KITS_DIR, LOCK_FILE), `${JSON.stringify({ kits: sorted }, null, 2)}\n`);
 }
 
+/** Kit `name`'s folder in `appDir`. @throws KitError when `name` isn't a kit name, so it can't point outside `kits/`. */
+function kitDir(appDir: string, name: string): string {
+  if (!kitNameSchema.safeParse(name).success) throw new KitError([`"${name}" isn't a kit name.`]);
+  return join(appDir, KITS_DIR, name);
+}
+
 /**
  * The imports in a kit's TypeScript a friend's copy can't follow: `packages`, bare imports a kit
  * can't make, as `file: "specifier"`; and `outside`, a path that leaves the kit folder, which pack
@@ -109,11 +115,11 @@ function forbiddenImports(dir: string, files: readonly string[]): { packages: st
 /**
  * Pack kit `name` in `appDir` into `<outDir>/<name>-<version>.teammates-kit`.
  *
- * @throws KitError when the kit doesn't read, or its code imports a package a kit can't reach or a
+ * @throws KitError when `name` isn't a kit name, the kit doesn't read, or its code imports a package a kit can't reach or a
  *   file outside the kit.
  */
 export async function packKit(appDir: string, name: string, outDir: string): Promise<{ file: string; sha256: string; manifest: KitManifest; files: readonly string[] }> {
-  const dir = join(appDir, KITS_DIR, name);
+  const dir = kitDir(appDir, name);
   if (!existsSync(dir)) throw new KitError([`There is no kit named "${name}" in ${join(appDir, KITS_DIR)}.`]);
   const kit = kitAt(dir);
   const files = walkKit(dir, NOT_PACKED);
@@ -209,9 +215,9 @@ export async function installKitFile(appDir: string, file: string): Promise<KitF
   return info;
 }
 
-/** Remove kit `name` from `appDir`, and from the lock file. @throws KitError when there is no such kit. */
+/** Remove kit `name` from `appDir`, and from the lock file. @throws KitError when `name` isn't a kit name, or there is no such kit. */
 export function removeKit(appDir: string, name: string): void {
-  const dir = join(appDir, KITS_DIR, name);
+  const dir = kitDir(appDir, name);
   if (!existsSync(join(dir, KIT_FILE))) throw new KitError([`There is no kit named "${name}" in ${join(appDir, KITS_DIR)}.`]);
   rmSync(dir, { recursive: true, force: true });
   const { [name]: _removed, ...rest } = readLock(appDir);

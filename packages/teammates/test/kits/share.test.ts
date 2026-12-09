@@ -147,6 +147,18 @@ describe("sharing a kit", () => {
     expect(refused).not.toContain("SymbolicLink");
   });
 
+  // A name builds a path under kits/: one that climbs out would remove or pack a folder elsewhere.
+  it("refuses a name that isn't a kit name, leaving the folder it points at alone", async () => {
+    const mine = appFolder();
+    const sibling = join(mine, "..", "other");
+    mkdirSync(sibling);
+    writeFileSync(join(sibling, "kit.json"), JSON.stringify({ name: "other", version: "0.1.0", description: "Not in kits/." }));
+    expect(() => removeKit(mine, "../../other")).toThrow(`"../../other" isn't a kit name`);
+    await expect(packKit(mine, "../../other", join(mine, "..", "packed"))).rejects.toThrow(`"../../other" isn't a kit name`);
+    expect(existsSync(join(sibling, "kit.json"))).toBe(true);
+    expect(existsSync(join(mine, "..", "packed"))).toBe(false);
+  });
+
   it("refuses a file that isn't a kit", async () => {
     const friends = appFolder();
     const notKit = join(scratch(), "notes.teammates-kit");
