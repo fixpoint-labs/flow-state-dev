@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { create, entries, extract } from "tar";
-import { writeFileAtomic } from "../files.ts";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { KIT_IMPORTS, MAPPED } from "./code.ts";
 import { DATA_DIR, readSettings, writeSettings } from "../settings.ts";
 import { kitAt, kitManifestSchema, kitNameSchema, KIT_CODE, KIT_EXTENSION, KIT_FILE, KIT_SCREENS, KITS_DIR, KitError, starterKit, STARTER_KIT, teammatesVersion, walkKit, type KitManifest } from "./manifest.ts";
@@ -78,9 +78,9 @@ export function readLock(appDir: string): Record<string, LockedKit> {
   return existsSync(file) ? ((JSON.parse(readFileSync(file, "utf8")) as { kits?: Record<string, LockedKit> }).kits ?? {}) : {};
 }
 
-function writeLock(appDir: string, kits: Record<string, LockedKit>): void {
+async function writeLock(appDir: string, kits: Record<string, LockedKit>): Promise<void> {
   const sorted = Object.fromEntries(Object.entries(kits).sort(([a], [b]) => a.localeCompare(b)));
-  writeFileAtomic(join(appDir, KITS_DIR, LOCK_FILE), `${JSON.stringify({ kits: sorted }, null, 2)}\n`);
+  await atomicWriteFile(join(appDir, KITS_DIR, LOCK_FILE), `${JSON.stringify({ kits: sorted }, null, 2)}\n`);
 }
 
 /** Kit `name`'s folder in `appDir`. @throws KitError when `name` isn't a kit name, so it can't point outside `kits/`. */
@@ -211,17 +211,17 @@ export async function installKitFile(appDir: string, file: string): Promise<KitF
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
-  writeLock(appDir, { ...readLock(appDir), [info.manifest.name]: { version: info.manifest.version, sha256: info.sha256, installedAt: new Date().toISOString() } });
+  await writeLock(appDir, { ...readLock(appDir), [info.manifest.name]: { version: info.manifest.version, sha256: info.sha256, installedAt: new Date().toISOString() } });
   return info;
 }
 
 /** Remove kit `name` from `appDir`, and from the lock file. @throws KitError when `name` isn't a kit name, or there is no such kit. */
-export function removeKit(appDir: string, name: string): void {
+export async function removeKit(appDir: string, name: string): Promise<void> {
   const dir = kitDir(appDir, name);
   if (!existsSync(join(dir, KIT_FILE))) throw new KitError([`There is no kit named "${name}" in ${join(appDir, KITS_DIR)}.`]);
   rmSync(dir, { recursive: true, force: true });
   const { [name]: _removed, ...rest } = readLock(appDir);
-  writeLock(appDir, rest);
+  await writeLock(appDir, rest);
 }
 
 /** What {@link createKit} starts a kit with. */
@@ -237,7 +237,7 @@ export interface CreateKitOptions {
  *
  * @throws KitError on a bad name, or one a kit already has.
  */
-export function createKit(appDir: string, name: string, options: CreateKitOptions = {}): string {
+export async function createKit(appDir: string, name: string, options: CreateKitOptions = {}): Promise<string> {
   const parsed = kitNameSchema.safeParse(name);
   if (!parsed.success) throw new KitError([`"${name}" can't name a kit: ${parsed.error.issues[0]!.message}.`]);
   if (name === STARTER_KIT) throw new KitError([`"${STARTER_KIT}" is the built-in team's name. Pick another.`]);
@@ -251,13 +251,13 @@ export function createKit(appDir: string, name: string, options: CreateKitOption
   writeFileSync(join(dir, "README.md"), kitReadme(title, name, options.fromStarter === true));
   if (options.fromStarter === true) {
     cpSync(starterKit().workforceDir!, join(dir, "workforce"), { recursive: true });
-    writeSettings(appDir, { ...readSettings(appDir), starterTeam: false });
+    await writeSettings(appDir, { ...readSettings(appDir), starterTeam: false });
   } else {
     const worker = join(dir, "workforce", "teams", "teammates", "workers", name);
     mkdirSync(worker, { recursive: true });
     writeFileSync(join(worker, "WORKER.md"), workerMd(title));
   }
-  writeLock(appDir, { ...readLock(appDir), [name]: { version: manifest.version, installedAt: new Date().toISOString() } });
+  await writeLock(appDir, { ...readLock(appDir), [name]: { version: manifest.version, installedAt: new Date().toISOString() } });
   return dir;
 }
 

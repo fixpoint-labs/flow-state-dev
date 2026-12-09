@@ -226,18 +226,20 @@ The lab runs on a real model and a durable SQLite store, served by `fsdev dev`:
 pnpm --filter @flow-state-dev/teammates dev
 ```
 
-The command builds the pages and serves them with the lab's server (`fsdev.config.mts`). It reads:
+The command builds the pages and serves them with the lab's server (`fsdev.config.mts`), with the
+DevTool beside them. The server is an app folder, as `teammates start` serves one: `TEAMMATES_APP`
+names it, and it is `packages/teammates` itself when unset. Its settings come from that folder's
+`teammates.json`, if it has one, with these variables over it, and its store, coding runs and own
+workspace go in the folder's `.teammates/`. It reads:
 
 | Variable | What it sets | Default |
 |---|---|---|
 | `TEAMMATES_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
 | `TEAMMATES_MODELS` | the models a teammate may reply with, comma-separated, for the *Model* field of *Edit teammate* and *Hire a teammate*; each shows where its calls go (a provider's key, Vercel AI Gateway or OpenRouter) or why it can't run, and a pick is saved to that teammate | `TEAMMATES_MODEL` alone |
-| `TEAMMATES_WORKDIR` | the working folder: an absolute path to a git checkout on this machine | the root of this repository |
+| `TEAMMATES_APP` | the app folder the server opens | `packages/teammates` |
+| `TEAMMATES_WORKDIR` | the working folder: an absolute path to a git checkout on this machine | a workspace the app keeps in `.teammates/workspace`; set it to this repository's root to work on the repository |
 | `TEAMMATES_HARNESS` | the lab's default coder: a conversation with no *Code with* pick runs its coding tasks on this harness, and *Code with* starts there: `claude-code`, `codex` or `cursor` | `cursor` |
-| `TEAMMATES_STORE` | the SQLite file | `.fsdev/teammates.sqlite` here |
 | `TEAMMATES_USER` | who the page acts as | `you` |
-| `TEAMMATES_TREE` | the workers' tree | `workforce/` here |
-| `TEAMMATES_RUNS` | the folder each coding run's worktree goes in | `.fsdev/teammates-runs/` here |
 | `TEAMMATES_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
 | `TEAMMATES_SETUP` | a command each fresh worktree runs before its coding run starts, such as `pnpm install --frozen-lockfile`; no shell | none |
 | `GITHUB_TOKEN` | the token a routine that follows a GitHub pull request reads GitHub with, for the lab's own user alone | what `gh auth token` answers at start; none, and GitHub routines are refused |
@@ -278,17 +280,18 @@ own sign-in: Claude Code signed in, or `ANTHROPIC_API_KEY`; Codex signed in (`co
 search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_API_KEY`, or another
 `@flow-state-dev/tools` takes); fetching a page needs none.
 
-The team works in this repository's checkout unless `TEAMMATES_WORKDIR` names another. Naming a
+The team works in the app's own workspace unless `TEAMMATES_WORKDIR` names a checkout. Naming a
 folder that doesn't exist or isn't a git checkout stops the lab at start with an error that names
 the setting and the path; it never falls back to the current directory. Each coding run works in a
-worktree of the folder, under the lab's `.fsdev/teammates-runs/` (or `TEAMMATES_RUNS`), so the
+worktree of the folder, under the app folder's `.teammates/runs/`, so the
 checkout's `.gitignore` must ignore `**/.fsdev/`, where a run keeps its own notes; a run refuses a
 checkout that doesn't. The checkout's own branch and working tree are never changed.
 
 ### The host
 
-`host.mts` puts the lab's server together from package pieces, and `fsdev.config.mts` calls its
-`openTeammates` with the variables above. What each piece is for:
+`host.mts` puts the lab's server together from package pieces, and `fsdev.config.mts` opens the app
+folder with `openTeammatesApp` (`server/open.ts`), which calls its `openTeammates` with the folder's
+settings and the variables above. What each piece is for:
 
 - **Lead, researcher and writer** run on the workforce kit's built-in `agent` flow, so each has
   `sendMessage` and one conversation where messages land. Memory is listed once in `uses`:

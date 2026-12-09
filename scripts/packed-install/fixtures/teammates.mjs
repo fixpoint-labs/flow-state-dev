@@ -32,7 +32,7 @@ const fail = (step, detail) => {
 
 // ---- the installed package ---------------------------------------------------
 const installed = realpathSync(join(process.cwd(), "node_modules", "@flow-state-dev", "teammates"));
-for (const file of ["bin/teammates.mjs", "dist/cli/bin.js", "dist/server/main.js", "dist/sdk/index.js", "dist-client/index.html", "teammates.schema.json", "workforce", "examples/kits/release-notes/kit.json"]) {
+for (const file of ["bin/teammates.mjs", "dist/cli/bin.js", "dist/server/main.js", "dist/fsdev.config.mjs", "dist/sdk/index.js", "dist-client/index.html", "workforce", "examples/kits/release-notes/kit.json"]) {
   if (!existsSync(join(installed, file))) fail("contents", `the installed package has no ${file}`);
 }
 for (const dir of ["cli", "server", "src", "test", "scripts"]) {

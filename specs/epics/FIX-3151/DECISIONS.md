@@ -28,7 +28,12 @@ live in `packages/` (Shift Manager moved the same way). **Locks in** a `git mv` 
 `packages/teammates` with every path that names it, `dependencies` for each package the server
 imports at run time (so "it comes with every kit it needs" is the install itself), `dist/` built
 by `tsc` and `dist-client/` by Vite, and a publish check that refuses a tarball without either.
-The monorepo keeps running it from source. **What would change my mind:** you want Teammates
+`teammates start` runs fsdev's `executeDevCommand` with the app's pages, as `shift-manager` does,
+with the DevTool turned off: an earlier draft served with `@flow-state-dev/node` directly to avoid
+the DevTool's second port, but fsdev's app hook already owns page routes, config loading and
+restarts, and a `devtool: false` switch costs one option where a second server path costs a copy
+of all three. The switch is needed even with no DevTool installed: on loopback fsdev also opens its
+debug routes to anonymous callers, which an installed Teammates must not do. The monorepo keeps running it from source. **What would change my mind:** you want Teammates
 versioned apart from FSD, which is a separate repository, not a different package.
 
 <a id="d2"></a>
@@ -49,10 +54,18 @@ one home, a kit, so there is one thing to learn and one thing to share. **Locks 
 with a schema, and one rule for where a setting comes from: its `TEAMMATES_*` variable when that is
 set, else `teammates.json`, else the default (a container sets variables; a person edits the file).
 An error names the variable when the variable holds the bad value. The starter team (Lead,
-researcher, writer, coder) is a kit inside the package, on unless `starterTeam: false`. A missing
+researcher, writer, coder) is a kit inside the package named `starter`, on unless `disabledKits`
+lists it, the one switch that turns any kit off. A missing
 working folder is allowed: the team works in a git workspace the app keeps under `.teammates/`.
 **What would change my mind:** users want to write the server's wiring in code; then a
 `teammates.config.ts` is added beside the file, not instead of it.
+
+> **Amended while building: the schema is the zod schema.** "With a schema" is met by the settings'
+> zod schema, which `teammates start`, `doctor` and the Settings screen all read; no JSON Schema
+> file ships, and `teammates.json` carries no `$schema`. A `$schema` path into `node_modules` finds
+> nothing in the folders D4 is about (the Mac app, Docker, `npx`), which have no `node_modules`. If
+> editor completion is wanted later, it comes from `inlinedJsonSchema` in
+> `@flow-state-dev/core/internal`, not a converter of Teammates' own.
 
 <a id="d3"></a>
 
@@ -142,16 +155,32 @@ gap. A server that fails to start after a change keeps the previous settings in
 `.teammates/last-good.json` and the page says what failed. **What would change my mind:** restarts
 take long enough to annoy; then the cheap settings (model list, checks) go live.
 
+> **Amended while building: the server is `fsdev dev`'s app hook.** The supervisor's child serves
+> through `executeDevCommand` (as Shift Manager's command does), with the package's
+> `fsdev.config.mts` as the one wiring: it opens the app folder `TEAMMATES_APP` names with
+> `openTeammatesApp`, so the `TEAMMATES_*` variables map to options in one place, and the checkout's
+> `fsdev dev` opens a folder the same way. Port, host, page meta, the network-bind guard and opening
+> the browser are fsdev's. Teammates passes fsdev's `devtool: false`: an install would find no
+> DevTool anyway, but fsdev also opens the anonymous debug surface and verbose tracing on loopback
+> for the DevTool to read, and a product's server keeps both off. The supervisor stays, and its one
+> job is restarting on exit code 75; `--open` goes to the first start only. The lab's
+> `TEAMMATES_STORE`, `TEAMMATES_RUNS` and `TEAMMATES_TREE` are gone: an app folder's data is its
+> `.teammates/`.
+
 <a id="d8"></a>
 
 ## D8 · A server is private behind a sign-in
 
 **Instead of** the lab's model, where every caller is the one operator and the bind must be
-loopback. **Because** a server is reached from other machines. **Locks in** `teammates serve`:
-the Teammates server on loopback, and in front of it a sign-in gateway on the public port that asks
-for `TEAMMATES_PASSWORD` (compared in constant time), sets a signed, `HttpOnly` cookie, and proxies
-pages, API and WebSocket. One operator, as today. FIX-3155 decides whether the gateway is the super
-app's `auth.mjs` moved into a package or its own. **What would change my mind:** teams want several
+loopback, and instead of a gateway of Teammates' own beside the super app's. **Because** a server is
+reached from other machines, and the super app already signs people in and proxies Teammates
+(FIX-2485): two cookie-signing sign-ins are two to secure. **Locks in** `teammates serve`: the
+Teammates server on loopback, and in front of it the super app's sign-in and proxy moved into one
+shared module that both `apps/super-app` and `teammates serve` import. Its user name is optional, so
+password-only (`TEAMMATES_PASSWORD`, compared in constant time) is the Teammates case; it sets a
+signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. The Docker
+image builds on FIX-712's self-host guide, and differs where Teammates does: it runs `teammates
+serve` on Node 24 with the app folder (SQLite inside it) as its volume, not Postgres and Redis. **What would change my mind:** teams want several
 users on one server; that is per-user principals, a separate epic.
 
 <a id="d9"></a>

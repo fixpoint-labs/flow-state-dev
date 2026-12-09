@@ -24,7 +24,7 @@ describe("the release-notes example kit", () => {
     const root = mkdtempSync(join(tmpdir(), "teammates-example-"));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const appDir = join(root, "app");
-    initAppFolder(appDir);
+    await initAppFolder(appDir);
     cpSync(EXAMPLE, join(appDir, "kits", "release-notes"), { recursive: true });
     const app = await openTeammatesApp(appDir, { env: { PATH: process.env.PATH }, modelResolver: scriptedModels({}) as never, scriptedHarnessStepMs: 50 });
     cleanups.push(() => app.state.dispose().catch(() => {}));
@@ -32,7 +32,7 @@ describe("the release-notes example kit", () => {
     expect(packed.files).toContain("workforce/blocks/group-changes.ts");
 
     const friend = join(root, "friend");
-    initAppFolder(friend);
+    await initAppFolder(friend);
     await installKitFile(friend, packed.file);
     expect(existsSync(join(friend, "kits", "release-notes", "workforce", "blocks", "group-changes.ts"))).toBe(true);
   }, 60_000);

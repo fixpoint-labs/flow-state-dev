@@ -9,7 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
-import { writeFileAtomic } from "./files.ts";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
 
 /** The settings file's name, at the root of an app folder. */
 export const SETTINGS_FILE = "teammates.json";
@@ -28,9 +28,8 @@ const commandList = z.array(z.string().trim().min(1));
  * `teammates.json`. Every key is optional: an empty object is a working app folder.
  * Unknown keys are refused by name, so a misspelled setting never reads as unset.
  */
-export const settingsSchema = z
+const settingsSchema = z
   .object({
-    $schema: z.string().optional(),
     name: z.string().trim().min(1).max(60).optional().describe("The name in the page's title and the sidebar."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
     models: z.array(z.string().trim().min(1)).optional().describe("The models a teammate may be given in *Edit teammate* and *Hire a teammate*."),
@@ -95,11 +94,11 @@ export function readSettings(appDir: string): Settings {
 }
 
 /** Write `settings` to `teammates.json` in `appDir`, atomically. @throws SettingsError when they aren't valid. */
-export function writeSettings(appDir: string, settings: Settings): void {
+export async function writeSettings(appDir: string, settings: Settings): Promise<void> {
   const file = join(appDir, SETTINGS_FILE);
   const parsed = settingsSchema.safeParse(settings);
   if (!parsed.success) throw new SettingsError(file, parsed.error.issues.map(issueText));
-  writeFileAtomic(file, `${JSON.stringify(parsed.data, null, 2)}\n`);
+  await atomicWriteFile(file, `${JSON.stringify(parsed.data, null, 2)}\n`);
 }
 
 /** One schema problem as a sentence naming its key. */
@@ -123,9 +122,6 @@ const ENV: Partial<Record<keyof Settings, string>> = {
   port: "TEAMMATES_PORT",
   starterTeam: "TEAMMATES_STARTER_TEAM",
 };
-
-/** The variables {@link resolveSettings} reads, by setting: what the docs and `doctor` list. */
-const SETTING_VARIABLES: Readonly<Partial<Record<keyof Settings, string>>> = ENV;
 
 /**
  * The settings of the app folder at `appDir`: `teammates.json`, each variable that is set over it,
