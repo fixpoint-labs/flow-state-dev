@@ -98,10 +98,10 @@ function gitCheck(): Check {
 /** The kits the app runs: each reads, and runs on this Teammates. Whether their code loads, `start` says. */
 function kitsCheck(settings: ResolvedSettings): Check {
   try {
-    const kits = listKits(settings.appDir, { starterTeam: settings.starterTeam, disabled: settings.disabledKits });
+    const kits = listKits(settings.appDir, { disabled: settings.disabledKits });
     const problems = kits.flatMap((kit) => versionProblem(kit.manifest) ?? []);
     if (problems.length > 0) return { name: "Kits", status: "fail", detail: problems.join("; "), fix: "Update Teammates, or remove the kit with: teammates kit remove <name>" };
-    if (kits.length === 0) return { name: "Kits", status: "fail", detail: "no team: the starter team is off and kits/ has no kit", fix: "Turn starterTeam on in teammates.json, or add a kit with a team" };
+    if (kits.length === 0) return { name: "Kits", status: "fail", detail: "no team: the starter team is off and kits/ has no kit", fix: "Take starter out of disabledKits in teammates.json, or add a kit with a team" };
     const off = settings.disabledKits.length === 0 ? "" : `; off: ${settings.disabledKits.join(", ")}`;
     return { name: "Kits", status: "ok", detail: `${kits.map((kit) => `${kit.manifest.name} ${kit.manifest.version}`).join(", ")}${off}` };
   } catch (error) {

@@ -45,7 +45,7 @@ export interface AssembledTeam {
 export async function assembleTeam(dataDir: string, kits: readonly InstalledKit[]): Promise<AssembledTeam> {
   const problems = kits.flatMap((kit) => versionProblem(kit.manifest) ?? []);
   if (!kits.some((kit) => kit.workforceDir !== undefined)) {
-    problems.push("No kit brings a team: the starter team is off and no kit in kits/ has a workforce/ folder. Turn starterTeam on in teammates.json, or add a kit with a team.");
+    problems.push("No kit brings a team: the starter team is off and no kit in kits/ has a workforce/ folder. Take starter out of disabledKits in teammates.json, or add a kit with a team.");
   }
   const tree = join(dataDir, TEAM_DIR);
   rmSync(tree, { recursive: true, force: true });

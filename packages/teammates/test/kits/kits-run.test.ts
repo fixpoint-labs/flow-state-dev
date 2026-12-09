@@ -67,7 +67,7 @@ describe("an app folder's kits, running", () => {
 
   it("runs the team from kits alone when the starter team is off", async () => {
     const appDir = appFolder();
-    writeFileSync(join(appDir, "teammates.json"), JSON.stringify({ starterTeam: false }));
+    writeFileSync(join(appDir, "teammates.json"), JSON.stringify({ disabledKits: ["starter"] }));
     writeKit(appDir, "crew", {
       "workforce/teams/crew/TEAM.md": "---\nname: Crew\ndescription: A crew of one.\n---\n\nThe crew.\n",
       "workforce/teams/crew/workers/solo/WORKER.md": "---\nname: Solo\ndescription: Works alone.\n---\n\nYou work alone.\n",

@@ -10,12 +10,16 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useView } from "@flow-state-dev/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
-import { adminSettingsView } from "../../server/admin-ref.ts";
+import type { AppConnection } from "../lib/files";
+import { ADMIN_KEYS_PATH, adminSettingsView } from "../../server/admin-ref.ts";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useAdminAction } from "./AppScreen";
 import { Field, field, plain, primary } from "./TeammateForms";
 
 type View = NonNullable<ReturnType<typeof useView<typeof adminSettingsView>>["value"]>;
+/** The view of a settings file that reads: what it resolves to is there. */
+type Ready = View & { resolved: NonNullable<View["resolved"]> };
+const ready = (value: View): value is Ready => value.problem === null && value.resolved !== null;
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const listText = (value: unknown) => (Array.isArray(value) ? value.join("\n") : "");
@@ -53,7 +57,7 @@ export function SettingsScreen() {
     <ScreenFrame title="Settings" description={value === undefined ? undefined : <span>Saved in <code className="font-mono text-xs">{value.appDir}</code></span>}>
       {value === undefined ? (
         <p className="text-sm text-text-3">{read.stale ? `The settings didn't load: ${read.failure?.message ?? "no answer"}` : "Loading…"}</p>
-      ) : value.problem !== null ? (
+      ) : !ready(value) ? (
         <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-sm whitespace-pre-wrap text-danger">
           {value.problem}
         </p>
@@ -69,7 +73,7 @@ export function SettingsScreen() {
   );
 }
 
-function SettingsGroup({ group, value, onSaved }: { group: (typeof GROUPS)[number]; value: View; onSaved: () => void }) {
+function SettingsGroup({ group, value, onSaved }: { group: (typeof GROUPS)[number]; value: Ready; onSaved: () => void }) {
   const saveSettings = useAdminAction("saveSettings");
   const saved = useMemo(() => Object.fromEntries(group.fields.map((name) => [name, FIELDS[name].read(value)])) as Record<FieldName, string>, [group, value]);
   const [draft, setDraft] = useState(saved);
@@ -167,7 +171,7 @@ function SettingsGroup({ group, value, onSaved }: { group: (typeof GROUPS)[numbe
 }
 
 /** What a field falls back to when empty: the value the folder resolves to now. */
-function placeholderOf(name: FieldName, value: View): string | undefined {
+function placeholderOf(name: FieldName, value: Ready): string | undefined {
   const r = value.resolved;
   if (name === "name") return r.name;
   if (name === "model") return r.model;
@@ -177,7 +181,7 @@ function placeholderOf(name: FieldName, value: View): string | undefined {
 }
 
 /** A pinned setting as the variable sets it. */
-function resolvedText(name: FieldName, value: View): string {
+function resolvedText(name: FieldName, value: Ready): string {
   const r = value.resolved;
   switch (name) {
     case "models":
@@ -185,7 +189,7 @@ function resolvedText(name: FieldName, value: View): string {
     case "checks":
       return r.checks.join("\n");
     case "runTimeoutMs":
-      return r.runTimeoutMs === null ? "" : String(Math.round(r.runTimeoutMs / 60_000));
+      return r.runTimeoutMs === undefined ? "" : String(Math.round(r.runTimeoutMs / 60_000));
     case "port":
       return String(r.port);
     default:
@@ -205,8 +209,19 @@ function KeysGroup({ value, onSaved }: { value: View; onSaved: () => void }) {
   );
 }
 
+/**
+ * Set key `name` in `.env.local`, or remove it with `null`, through the keys route: a key's value is
+ * never an action's input, which the server keeps. Rejects with the server's reason.
+ */
+async function writeKey({ basePath = "", fetcher = (input, init) => fetch(input, init) }: AppConnection, name: string, value: string | null): Promise<void> {
+  const response = await fetcher(`${basePath.replace(/\/+$/, "")}${ADMIN_KEYS_PATH}`, { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ keys: { [name]: value } }) });
+  if (response.ok) return;
+  const body = (await response.json().catch(() => undefined)) as { message?: unknown } | undefined;
+  throw new Error(typeof body?.message === "string" ? body.message : `The key wasn't saved (${response.status}).`);
+}
+
 function KeyRow({ entry, onSaved }: { entry: View["keys"][number]; onSaved: () => void }) {
-  const setKeys = useAdminAction("setKeys");
+  const { connection } = useAppClient();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -215,7 +230,7 @@ function KeyRow({ entry, onSaved }: { entry: View["keys"][number]; onSaved: () =
     setBusy(true);
     setProblem(undefined);
     try {
-      await setKeys({ keys: { [entry.name]: next } });
+      await writeKey(connection, entry.name, next);
       setEditing(false);
       setText("");
       onSaved();

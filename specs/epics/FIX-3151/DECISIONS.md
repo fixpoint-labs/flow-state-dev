@@ -54,6 +54,10 @@ working folder is allowed: the team works in a git workspace the app keeps under
 **What would change my mind:** users want to write the server's wiring in code; then a
 `teammates.config.ts` is added beside the file, not instead of it.
 
+*Amended while building screens:* one switch turns any kit off, the starter team included:
+`disabledKits`, where the built-in team is the name `starter`. `starterTeam` is gone, and a
+`teammates.json` that still has it is refused, naming it.
+
 <a id="d3"></a>
 
 ## D3 · A Teammates kit installs as an FSD kit; Teammates merges the kits' trees
@@ -99,9 +103,10 @@ author. The earlier reason that a second copy of core breaks blocks was wrong: c
 shape and `Symbol.for` keys. `react` joins the mapping with `/ui`, since only screens import it; until
 then the loader and `pack` refuse it alike.
 
-*Amended while building screens:* `pack` and the screens build accept `react` and `react-dom`;
-the server's loader still refuses them, naming the file, since nothing `kit.ts` reaches draws. So a
-`kit.ts` that imports React packs and then fails at start with that message, not silently.
+*Amended while building screens:* the screens build accepts `react`, `react-dom` and `/ui`; the
+server's loader still refuses them, naming the file, since nothing `kit.ts` reaches draws. `pack`
+holds each file to one of the two rules: `components.tsx` to the screens build's, every other file
+to the loader's. So `pack` refuses what would fail at start, rather than packing it.
 
 <a id="d5"></a>
 
@@ -152,9 +157,12 @@ gap. A server that fails to start after a change keeps the previous settings in
 `.teammates/last-good.json` and the page says what failed. **What would change my mind:** restarts
 take long enough to annoy; then the cheap settings (model list, checks) go live.
 
-*Amended while building the screens:* the page reads and writes only through `teammates-admin`
-(views for settings and kits, actions for each change), so the page keeps one client. Two things
-are plain GETs beside the pages, because a browser fetches them itself: a kit's built screens
+*Amended while building the screens:* the page reads and writes through `teammates-admin`
+(views for settings and kits, actions for each change), so the page keeps one client. Keys are the
+exception: an action's input is kept in the store, so a key is set through a route of its own
+(`POST /api/flows/teammates-keys`, an inbound transport adapter as workforce's connector keys are),
+and its value goes only to `.env.local`. Two things are plain GETs beside the pages, because a
+browser fetches them itself: a kit's built screens
 (`/kit-screens/<file>`, immutable by hash) and *Export* (`/kits/<name>.teammates-kit`, packed on
 request, 422 with the reason when a kit can't be packed). A failed start is undone once: the
 supervisor restores `last-good.json`, starts again, and the page shows what failed until dismissed.

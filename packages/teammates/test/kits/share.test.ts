@@ -78,6 +78,16 @@ describe("sharing a kit", () => {
     await expect(packKit(mine, "leaky", join(mine, "packed"))).rejects.toThrow(/workforce\/blocks\/pad\.ts: "left-pad"/);
   });
 
+  it("packs only what would load: components.tsx imports what the page lends it, the kit's code what the loader maps", async () => {
+    const mine = appFolder();
+    writeKit(mine, "drawn", { "components.tsx": 'import { useState } from "react";\nimport { defineScreens } from "@flow-state-dev/teammates/ui";\nexport default defineScreens({});\n', "kit.ts": 'import { z } from "zod";\nimport { readFileSync } from "node:fs";\nexport default z;\n' });
+    await expect(packKit(mine, "drawn", join(mine, "packed"))).resolves.toMatchObject({ manifest: { name: "drawn" } });
+    writeKit(mine, "crossed", { "components.tsx": 'import { z } from "zod";\nexport default z;\n', "kit.ts": 'import { useState } from "react";\nexport default useState;\n' });
+    const refused = packKit(mine, "crossed", join(mine, "packed"));
+    await expect(refused).rejects.toThrow(/components\.tsx: "zod"/);
+    await expect(refused).rejects.toThrow(/kit\.ts: "react"/);
+  });
+
   it("refuses a file that reaches outside the kit, or holds a link, and writes nothing", async () => {
     const friends = appFolder();
     const src = join(scratch(), "src");
@@ -131,8 +141,8 @@ describe("sharing a kit", () => {
   it("makes a kit from the starter team, which then replaces the built-in one", async () => {
     const mine = appFolder();
     createKit(mine, "my-team", { fromStarter: true });
-    expect(readSettings(mine).starterTeam).toBe(false);
-    expect(listKits(mine, { starterTeam: false }).map((k) => k.manifest.name)).toEqual(["my-team"]);
+    expect(readSettings(mine).disabledKits).toEqual(["starter"]);
+    expect(listKits(mine, { disabled: readSettings(mine).disabledKits }).map((k) => k.manifest.name)).toEqual(["my-team"]);
     expect(existsSync(join(mine, "kits", "my-team", "workforce", "teams", "teammates", "TEAM.md"))).toBe(true);
     await opens(mine);
   });

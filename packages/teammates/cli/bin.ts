@@ -223,7 +223,7 @@ async function kit(argv: readonly string[]): Promise<number> {
     switch (sub) {
       case "create": {
         const dir = createKit(appDir, need("a name, such as daily-standup"), { fromStarter: values["from-starter"] === true });
-        process.stdout.write(`${styleText("green", "✓")} Made ${dir}\n${values["from-starter"] === true ? "  The starter team is now this kit's: change it there. starterTeam is off in teammates.json.\n" : ""}  Restart Teammates to run it. Share it with: teammates kit pack ${target}\n`);
+        process.stdout.write(`${styleText("green", "✓")} Made ${dir}\n${values["from-starter"] === true ? "  The starter team is now this kit's: change it there. starter is in disabledKits in teammates.json.\n" : ""}  Restart Teammates to run it. Share it with: teammates kit pack ${target}\n`);
         return 0;
       }
       case "pack": {

@@ -13,9 +13,12 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { createRequire } from "node:module";
 import { dirname, join, relative, sep } from "node:path";
 import { create, extract, list } from "tar";
+import { z } from "zod";
 import { writeFileAtomic } from "../files.ts";
 import { packageRoot } from "../package-root.ts";
 import { DATA_DIR, readSettings, writeSettings } from "../settings.ts";
+import { kitCodeMayImport } from "./code.ts";
+import { KIT_RUNTIME_MODULES } from "./runtime-contract.ts";
 import { kitAt, kitManifestSchema, kitNameSchema, KIT_CODE, KIT_EXTENSION, KIT_FILE, KIT_SCREENS, KITS_DIR, KitError, starterKit, STARTER_KIT, teammatesVersion, type KitManifest } from "./manifest.ts";
 
 /** The lock file, in `kits/`: what was installed from which file. */
@@ -27,8 +30,6 @@ const MAX_KIT_FILES = 2000;
 const NOT_PACKED = new Set(["node_modules", "out", "dist", "tsconfig.json"]);
 /** The editor config a kit folder gets here; it names this machine's Teammates, so it isn't packed. */
 const EDITOR_CONFIG = "tsconfig.json";
-/** The bare imports a kit's files may make: its code's, as `code.ts` maps them, and its screens', as `screens.ts` does. */
-const ALLOWED_IMPORT = /^(@flow-state-dev\/teammates|zod|node:[\w/]+|react|react-dom)(\/.*)?$/;
 
 /** One kit in the lock file. */
 export interface LockedKit {
@@ -38,17 +39,20 @@ export interface LockedKit {
   readonly installedAt: string;
 }
 
+const names = z.array(z.string()).readonly();
+
 /** What a kit adds, from its file list: shown before it is installed, and on the Kits screen. */
-export interface KitContents {
-  readonly teams: readonly string[];
-  readonly workers: readonly string[];
-  readonly skills: readonly string[];
-  readonly blocks: readonly string[];
-  /** Whether it has `kit.ts`: code that runs in the server. */
-  readonly code: boolean;
-  /** Whether it has `components.tsx`: screens that run in the page. */
-  readonly screens: boolean;
-}
+export const kitContentsSchema = z.object({
+  teams: names,
+  workers: names,
+  skills: names,
+  blocks: names,
+  code: z.boolean().describe("Whether it has `kit.ts`: code that runs in the server."),
+  screens: z.boolean().describe("Whether it has `components.tsx`: screens that run in the page."),
+});
+
+/** @see kitContentsSchema */
+export type KitContents = z.infer<typeof kitContentsSchema>;
 
 /** A `.teammates-kit` file, read and checked, before anything is written. */
 export interface KitFileInfo {
@@ -105,15 +109,21 @@ export function kitFiles(dir: string): string[] {
   return out;
 }
 
-/** The bare imports in a kit's TypeScript that a kit can't make, as `file: "specifier"`. */
+/** Whether a kit's screens may import `specifier`: the kit's own files, and the modules the page lends them. */
+const screensMayImport = (specifier: string) => /^[./]/.test(specifier) || (KIT_RUNTIME_MODULES as readonly string[]).includes(specifier);
+
+/**
+ * The imports in a kit's TypeScript that a kit can't make, as `file: "specifier"`: `components.tsx`
+ * against what its screens' build takes, every other file against what the loader takes.
+ */
 function forbiddenImports(dir: string, files: readonly string[]): string[] {
   const out: string[] = [];
   const IMPORT = /(?:^|[\s;])(?:import|export)\s[^'"`]*?from\s*["']([^"']+)["']|(?:^|[\s;])import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
   for (const rel of files.filter((f) => /\.[cm]?tsx?$/.test(f))) {
+    const mayImport = rel === KIT_SCREENS ? screensMayImport : kitCodeMayImport;
     for (const match of readFileSync(join(dir, rel), "utf8").matchAll(IMPORT)) {
       const specifier = match[1] ?? match[2] ?? match[3]!;
-      if (/^[./]/.test(specifier) || ALLOWED_IMPORT.test(specifier)) continue;
-      out.push(`${rel}: "${specifier}"`);
+      if (!mayImport(specifier)) out.push(`${rel}: "${specifier}"`);
     }
   }
   return out;
@@ -131,7 +141,7 @@ export async function packKit(appDir: string, name: string, outDir: string): Pro
   const files = kitFiles(dir);
   const forbidden = forbiddenImports(dir, files);
   if (forbidden.length > 0) {
-    throw new KitError([`kit "${name}" imports packages a friend's Teammates won't have. A kit imports @flow-state-dev/teammates, zod, react and its own files:\n${forbidden.map((f) => `      ${f}`).join("\n")}`]);
+    throw new KitError([`kit "${name}" imports packages a friend's Teammates won't have. Its code imports @flow-state-dev/teammates, zod and its own files; its components.tsx, react, react-dom, @flow-state-dev/teammates/ui and its own files:\n${forbidden.map((f) => `      ${f}`).join("\n")}`]);
   }
   mkdirSync(outDir, { recursive: true });
   const file = join(outDir, `${name}-${kit.manifest.version}${KIT_EXTENSION}`);
@@ -261,7 +271,8 @@ export function createKit(appDir: string, name: string, options: CreateKitOption
   writeEditorConfig(dir);
   if (options.fromStarter === true) {
     cpSync(starterKit().workforceDir!, join(dir, "workforce"), { recursive: true });
-    writeSettings(appDir, { ...readSettings(appDir), starterTeam: false });
+    const settings = readSettings(appDir);
+    writeSettings(appDir, { ...settings, disabledKits: [...new Set([...(settings.disabledKits ?? []), STARTER_KIT])].sort() });
   } else {
     const worker = join(dir, "workforce", "teams", "teammates", "workers", name);
     mkdirSync(worker, { recursive: true });

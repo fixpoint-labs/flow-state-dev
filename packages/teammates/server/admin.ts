@@ -5,16 +5,24 @@
  * change is to the folder's files (`admin-ops.ts`) and takes effect on a restart, which `restart`
  * asks the supervisor for. The flow is installed as a kit beside the folder's own.
  *
+ * Keys are set through their own route ({@link adminKeysAdapter}), not an action: an action's input
+ * is kept in the store, on its request record and its block's trace, where request history hands it
+ * back, so a key's value never goes through one.
+ *
  * The flow trusts its caller as the app's one operator, as the rest of the server does: on a
  * loopback bind that is whoever runs the machine, and a network bind sits behind a sign-in.
  */
+import { isJsonMediaType } from "@flow-state-dev/contracts/helpers";
 import { defineKit, defineFlow, defineView, handler, type KitInstance } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
+import type { InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import { z } from "zod";
-import { ADMIN_FLOW } from "./admin-ref.ts";
+import { ADMIN_FLOW, ADMIN_KEYS_PATH } from "./admin-ref.ts";
 import { adminKits, adminSettings, clearLastFailure, folderFingerprint, installStagedKit, KEYS, saveSettings, setKeys, setKitEnabled, stageKitFile } from "./admin-ops.ts";
-import { settingsSchema } from "./settings.ts";
+import { resolveSettings, settingsSchema, SettingsError } from "./settings.ts";
+import { kitManifestSchema, kitNameSchema } from "./kits/manifest.ts";
 import type { KitScreensEntry } from "./kits/screens.ts";
-import { createKit, removeKit } from "./kits/share.ts";
+import { createKit, kitContentsSchema, removeKit } from "./kits/share.ts";
 
 /** What the flow needs from the server that serves it. */
 export interface AdminOptions {
@@ -26,18 +34,21 @@ export interface AdminOptions {
   readonly startedFrom: string;
   /** Ask the supervisor to start the server again; absent when nothing would. */
   readonly restart?: () => void;
+  /** The port the command pins, which a restart keeps; unset, the next start listens on the folder's `port` setting. */
+  readonly port?: number;
   /** Each kit's screens: their bundle's address, or why they didn't build. */
   readonly screens: () => Readonly<Record<string, KitScreensEntry>>;
 }
 
 const empty = z.object({});
 const ok = z.object({ ok: z.literal(true) });
-const kitName = z.object({ name: z.string().min(1) });
+// A kit's name, before any path is built from it: `..`, a separator or an absolute path is refused here.
+const kitName = z.object({ name: kitNameSchema });
 
-const names = z.array(z.string()).readonly();
-const contentsSchema = z.object({ teams: names, workers: names, skills: names, blocks: names, code: z.boolean(), screens: z.boolean() });
-const manifestSchema = z.object({ name: z.string(), version: z.string(), description: z.string(), author: z.string().optional(), homepage: z.string().optional(), teammates: z.string().optional() });
-const kitInfoSchema = z.object({ manifest: manifestSchema, sha256: z.string(), files: names, contents: contentsSchema, replaces: z.object({ version: z.string(), author: z.string().optional() }).nullable() });
+const kitInfoSchema = z.object({ manifest: kitManifestSchema, sha256: z.string(), files: z.array(z.string()).readonly(), contents: kitContentsSchema, replaces: z.object({ version: z.string(), author: z.string().optional() }).nullable() });
+
+/** What the keys route takes: keys to set, or with `null` to remove. Only the keys the Settings screen lists. */
+const keysInput = z.object({ keys: z.record(z.enum(KEYS.map((k) => k.name) as [string, ...string[]]), z.string().max(4096).nullable()) }).strict();
 
 /** The `settings` view: what the Settings screen reads. */
 function adminSettingsViewOf(options: AdminOptions) {
@@ -51,7 +62,7 @@ function adminSettingsViewOf(options: AdminOptions) {
       outputSchema: z.object({
         appDir: z.string(),
         file: z.record(z.string(), z.unknown()),
-        resolved: z.object({ name: z.string(), model: z.string(), models: z.array(z.string()), harness: z.string(), workdir: z.string().nullable(), setup: z.string().nullable(), checks: z.array(z.string()), runTimeoutMs: z.number().nullable(), port: z.number() }),
+        resolved: z.object({ name: z.string(), model: z.string(), models: z.array(z.string()), harness: z.string(), workdir: z.string().optional(), setup: z.string().optional(), checks: z.array(z.string()), runTimeoutMs: z.number().optional(), port: z.number() }).nullable(),
         pinned: z.array(z.object({ setting: z.string(), variable: z.string() })),
         harnesses: z.array(z.string()),
         keys: z.array(z.object({ name: z.string(), label: z.string(), from: z.enum(["file", "environment"]).nullable() })),
@@ -81,10 +92,10 @@ function adminKitsViewOf(options: AdminOptions) {
       outputSchema: z.array(
         z.object({
           name: z.string(),
-          manifest: manifestSchema.nullable(),
+          manifest: kitManifestSchema.nullable(),
           builtIn: z.boolean(),
           enabled: z.boolean(),
-          contents: contentsSchema.nullable(),
+          contents: kitContentsSchema.nullable(),
           installed: z.object({ at: z.string(), sha256: z.string().nullable() }).nullable(),
           problem: z.string().nullable(),
           screens: z.union([z.object({ url: z.string(), css: z.string().nullable() }), z.object({ error: z.string() })]).nullable(),
@@ -127,16 +138,6 @@ export function adminKit(options: AdminOptions): KitInstance {
           return { ok: true as const };
         },
       ),
-      setKeys: action(
-        "set-keys",
-        "Set keys in .env.local, or remove one with null. Only the keys the Settings screen lists.",
-        z.object({ keys: z.record(z.enum(KEYS.map((k) => k.name) as [string, ...string[]]), z.string().max(4096).nullable()) }),
-        ok,
-        ({ keys }) => {
-          setKeys(appDir, keys);
-          return { ok: true as const };
-        },
-      ),
       setKitEnabled: action("set-kit-enabled", "Turn a kit on or off.", kitName.extend({ enabled: z.boolean() }), ok, ({ name, enabled }) => {
         setKitEnabled(appDir, name, enabled);
         return { ok: true as const };
@@ -167,14 +168,66 @@ export function adminKit(options: AdminOptions): KitInstance {
         clearLastFailure(appDir);
         return { ok: true as const };
       }),
-      restart: action("restart", "Start the server again, so the folder's changes apply.", empty, ok, () => {
+      restart: action("restart", "Start the server again, so the folder's changes apply. Answers the port the new server listens on: null when it takes a free one.", empty, z.object({ ok: z.literal(true), port: z.number().nullable() }), () => {
         if (options.restart === undefined) throw new Error("This server wasn't started with `teammates start`, so nothing would start it again. Restart it yourself.");
+        const port = options.port ?? nextPort(appDir, env);
         // Answer first: the restart closes this request's connection.
         setTimeout(options.restart, 250);
-        return { ok: true as const };
+        return { ok: true as const, port: port === 0 ? null : port };
       }),
     },
     views: { settings: settingsView, kits: kitsView },
   });
   return defineKit({ name: "teammates-admin", install: () => ({ flows: [flow({ id: ADMIN_FLOW })] }) })();
 }
+
+/** The port the folder's settings name now: where the next start listens. A file that doesn't read starts nothing, and the supervisor puts back the last good one: `null`. */
+function nextPort(appDir: string, env: NodeJS.ProcessEnv): number | null {
+  try {
+    return resolveSettings(appDir, env).port;
+  } catch (error) {
+    if (error instanceof SettingsError) return null;
+    throw error;
+  }
+}
+
+/** The source stamped on the keys route's principal lookups. */
+const KEYS_SOURCE = "teammates-keys";
+
+/**
+ * The route the Settings screen sets keys through, as a transport adapter for `createFlowState({ adapters })`:
+ * `POST ADMIN_KEYS_PATH` with `{ keys: { NAME: value | null } }` sets each key in `.env.local`, or
+ * removes it. No request is dispatched, so nothing is recorded: the value goes to one place, the
+ * file. The caller is resolved as the admin flow's is; no answer carries a value.
+ */
+export function adminKeysAdapter(appDir: string): InboundTransportAdapter {
+  return {
+    source: KEYS_SOURCE,
+    createBindings: (host) => ({
+      routes: [
+        {
+          method: "POST",
+          path: ADMIN_KEYS_PATH,
+          handler: async (req) => {
+            // A dedicated route answers before the router's own cross-site refusal, so it makes that refusal itself.
+            if (req.headers.get("sec-fetch-site") === "cross-site") return json(403, { error: "cross-site", message: "A key can't be set from another site." });
+            // `setKeys` is a label for the resolver to read: no action answers to it.
+            await host.resolvePrincipal({ source: KEYS_SOURCE, request: req, envelope: { flowKind: ADMIN_FLOW, action: "setKeys", input: {} } });
+            // The engine's rule for every write body: `application/json` only, so a no-preflight `text/plain` post can't write.
+            if (!isJsonMediaType(req.headers.get("content-type"))) return json(415, { error: "unsupported-media-type", message: 'Send the keys as `application/json`: `{ "keys": { "NAME": "<key>" } }`.' });
+            const parsed = keysInput.safeParse(await req.json().catch(() => undefined));
+            if (!parsed.success) return json(400, { error: "invalid-keys", message: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") });
+            try {
+              setKeys(appDir, parsed.data.keys);
+            } catch (error) {
+              return json(400, { error: "invalid-keys", message: errorText(error) });
+            }
+            return json(200, { ok: true });
+          },
+        },
+      ],
+    }),
+  };
+}
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

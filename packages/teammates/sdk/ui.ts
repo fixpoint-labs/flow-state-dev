@@ -50,12 +50,9 @@ const SCREEN_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /**
  * Define a kit's screens: `export default defineScreens({ panelTabs, pages })`.
- * @throws On a key it doesn't take, a screen without an id, a label or a component, or an id used twice, naming it.
+ * @throws On a screen without an id, a label or a component, or an id used twice, naming it.
  */
 export function defineScreens(definition: KitScreensDefinition): KitScreens {
-  for (const key of Object.keys(definition)) {
-    if (key !== "panelTabs" && key !== "pages") throw new Error(`defineScreens: "${key}" is not something a kit's screens define. They take panelTabs and pages.`);
-  }
   for (const list of ["panelTabs", "pages"] as const) {
     const seen = new Set<string>();
     for (const screen of definition[list] ?? []) {

@@ -2,7 +2,7 @@
  * What the Settings and Kits screens share: the frame a full-width screen sits in, in the
  * conversation's place, and the banners over it. A change to the app folder is saved at once and
  * applies on a restart: *Restart now* asks the server to start again, waits until the new server
- * answers, and reloads the page on it. A start that failed after a change was undone by the
+ * answers, and reloads the page on it: at the new port when the restart moved it there. A start that failed after a change was undone by the
  * supervisor; the failure banner says what failed and what was turned off, until dismissed.
  */
 import { useState, type ReactNode } from "react";
@@ -50,11 +50,25 @@ export const useAdminAction = <O = unknown,>(action: string) => useFlowAction<O>
 /** How long Restart waits for the new server before saying so. */
 const RESTART_WAIT_MS = 120_000;
 
+/** This page's address on `port`, or `undefined` when the page is on it already. */
+function addressOn(port: number | null): string | undefined {
+  const here = new URL(window.location.href);
+  if (port === null || String(port) === (here.port || (here.protocol === "https:" ? "443" : "80"))) return undefined;
+  here.port = String(port);
+  return here.href;
+}
+
+/** Whether a server answers at `address`. Another port is another origin, so the answer itself can't be read: only that one came. */
+const answers = (address: string) => fetch(new URL("/healthz", address), { mode: "no-cors" }).then(
+  () => true,
+  () => false,
+);
+
 /** The banners over a screen: a failed start that was undone, and a change waiting for a restart. */
 function RestartBanner() {
   const { client, pollIntervalMs } = useAppClient();
   const settings = useView(adminSettingsView, {}, { client, pollIntervalMs });
-  const restartServer = useAdminAction("restart");
+  const restartServer = useAdminAction<{ port: number | null }>("restart");
   const clearFailure = useAdminAction("clearFailure");
   const [restarting, setRestarting] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -64,16 +78,19 @@ function RestartBanner() {
   const restart = async () => {
     setRestarting(true);
     setProblem(undefined);
+    let moved: string | undefined;
     try {
-      await restartServer({});
+      moved = addressOn((await restartServer({})).port);
     } catch (error) {
       setRestarting(false);
       return setProblem(errorText(error));
     }
     // The old server answers until it closes: wait for one that has no change waiting, or that undid it.
+    // A changed port moves the new server: go to it there. One that undid the change comes back here.
     const deadline = Date.now() + RESTART_WAIT_MS;
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     while (Date.now() < deadline) {
+      if (moved !== undefined && (await answers(moved))) return window.location.assign(moved);
       try {
         const next = (await client.view(adminSettingsView)).value;
         if (next !== undefined && (!next.changed || next.lastFailure?.at !== value.lastFailure?.at)) return window.location.reload();

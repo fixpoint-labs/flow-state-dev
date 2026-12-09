@@ -9,6 +9,9 @@ import type { AdminKitsView, AdminSettingsView } from "./admin.ts";
 /** The flow the Settings and Kits screens read and change the app folder through. */
 export const ADMIN_FLOW = "teammates-admin";
 
+/** Where the Settings screen sets keys: a route of its own (`adminKeysAdapter`), so a key's value is never an action's recorded input. */
+export const ADMIN_KEYS_PATH = "/api/flows/teammates-keys";
+
 /** The app folder's settings, keys and whether a change waits for a restart. */
 export const adminSettingsView = viewRef<AdminSettingsView>(ADMIN_FLOW, "settings");
 

@@ -50,6 +50,11 @@ describe("an app folder's settings", () => {
     expect(() => resolveSettings(dir, {})).toThrow(/"modle" is not a setting/);
   });
 
+  it("turns the built-in team off as one more kit in disabledKits, and refuses the old starterTeam switch by name", () => {
+    expect(resolveSettings(folder({ disabledKits: ["starter"] }), {}).disabledKits).toEqual(["starter"]);
+    expect(() => resolveSettings(folder({ starterTeam: false }), {})).toThrow(/"starterTeam" is not a setting/);
+  });
+
   it("names the variable, not the file, when a variable holds the bad value", () => {
     const dir = folder({});
     const error = (() => {

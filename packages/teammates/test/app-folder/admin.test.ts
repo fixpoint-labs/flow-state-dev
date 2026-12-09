@@ -1,17 +1,18 @@
 /**
  * The `teammates-admin` flow, over HTTP as the Settings and Kits screens call it: it changes the app
- * folder's files and nothing else, never sends a key's value back, refuses a setting a variable pins,
- * and says a change waits for a restart. A kit moves through it as it does through `kit add`: read
+ * folder's files and nothing else, refuses a setting a variable pins, and says a change waits for a
+ * restart. Keys go through a route of their own, which never sends a value back and keeps none in
+ * the store. A kit moves through it as it does through `kit add`: read
  * first, installed on confirm. Beside it, the server hands out each kit packed to download, and its
  * built screens.
  */
 import { createClient, type Client } from "@flow-state-dev/client";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { scriptedModels } from "../../../../labs/test-support/contract";
-import { adminKitsView, adminSettingsView, ADMIN_FLOW } from "../../server/admin-ref.ts";
+import { adminKitsView, adminSettingsView, ADMIN_FLOW, ADMIN_KEYS_PATH } from "../../server/admin-ref.ts";
 import { initAppFolder } from "../../server/init.ts";
 import { createKit, packKit } from "../../server/kits/share.ts";
 import { readSettings } from "../../server/settings.ts";
@@ -28,6 +29,8 @@ interface Opened {
   readonly root: string;
   readonly client: Client;
   readonly send: (action: string, input: unknown) => Promise<{ status: string; output?: unknown; error?: { message: string } }>;
+  /** Set keys as the Settings screen does, through the keys route. */
+  readonly setKeys: (keys: Record<string, string | null>, init?: RequestInit) => Promise<Response>;
 }
 
 async function open({ env = {}, restart, before }: { env?: Record<string, string>; restart?: () => void; before?: (appDir: string) => void } = {}): Promise<Opened> {
@@ -48,14 +51,16 @@ async function open({ env = {}, restart, before }: { env?: Record<string, string
   const flow = client.flow(ADMIN_FLOW);
   const { id: sessionId } = await flow.createSession();
   const send = async (action: string, input: unknown) => (await (await flow.send(action as never, input as never, { sessionId })).result()) as never;
-  return { served, appDir, root, client, send };
+  const setKeys = (keys: Record<string, string | null>, init: RequestInit = {}) =>
+    fetch(new URL(ADMIN_KEYS_PATH.slice(1), served.url), { method: "POST", body: JSON.stringify({ keys }), ...init, headers: { "content-type": "application/json", ...init.headers } });
+  return { served, appDir, root, client, send, setKeys };
 }
 
 describe("the teammates-admin flow", () => {
   it("reads the folder's settings and changes teammates.json, which then waits for a restart", async () => {
     const { client, send, appDir } = await open();
     const before = (await client.view(adminSettingsView)).value!;
-    expect(before.resolved.name).toBe("App");
+    expect(before.resolved?.name).toBe("App");
     expect(before.changed).toBe(false);
     expect(before.canRestart).toBe(false);
 
@@ -84,8 +89,8 @@ describe("the teammates-admin flow", () => {
   });
 
   it("sets and removes keys in .env.local, never sending a value back, and names a key the environment holds", async () => {
-    const { client, send, appDir } = await open({ env: { ANTHROPIC_API_KEY: "from-shell" } });
-    expect((await send("setKeys", { keys: { OPENAI_API_KEY: "sk-secret 'quoted'" } })).status).toBe("completed");
+    const { client, setKeys, appDir } = await open({ env: { ANTHROPIC_API_KEY: "from-shell" } });
+    expect((await setKeys({ OPENAI_API_KEY: "sk-secret 'quoted'" })).status).toBe(200);
     expect(readFileSync(join(appDir, ".env.local"), "utf8")).toContain("OPENAI_API_KEY=`sk-secret 'quoted'`");
     const view = (await client.view(adminSettingsView)).value!;
     expect(view.keys.find((k) => k.name === "OPENAI_API_KEY")?.from).toBe("file");
@@ -93,9 +98,24 @@ describe("the teammates-admin flow", () => {
     expect(JSON.stringify(view)).not.toContain("sk-secret");
     expect(JSON.stringify(view)).not.toContain("from-shell");
 
-    expect((await send("setKeys", { keys: { OPENAI_API_KEY: null } })).status).toBe("completed");
+    expect((await setKeys({ OPENAI_API_KEY: null })).status).toBe(200);
     expect(readFileSync(join(appDir, ".env.local"), "utf8")).not.toMatch(/^OPENAI_API_KEY=/m);
-    expect((await send("setKeys", { keys: { HOME: "/" } })).status).toBe("failed");
+    const refused = await setKeys({ HOME: "/" });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { message: string }).message).toContain("HOME");
+    expect((await setKeys({ OPENAI_API_KEY: "sk-from-elsewhere" }, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    expect((await setKeys({ OPENAI_API_KEY: "sk-as-text" }, { headers: { "content-type": "text/plain" } })).status).toBe(415);
+    expect(readFileSync(join(appDir, ".env.local"), "utf8")).not.toMatch(/^OPENAI_API_KEY=/m);
+  });
+
+  it("keeps a saved key's value out of the store, where request history would hand it back", async () => {
+    const { setKeys, appDir } = await open();
+    expect((await setKeys({ OPENAI_API_KEY: "sk-kept-out-of-history" })).status).toBe(200);
+    expect(readFileSync(join(appDir, ".env.local"), "utf8")).toContain("sk-kept-out-of-history");
+    const data = join(appDir, ".teammates");
+    const stored = readdirSync(data).filter((name) => name.startsWith("teammates.sqlite"));
+    expect(stored).toContain("teammates.sqlite");
+    for (const name of stored) expect(readFileSync(join(data, name)).includes("sk-kept-out-of-history"), name).toBe(false);
   });
 
   it("lists the kits, turns one off, and makes and removes one", async () => {
@@ -107,7 +127,7 @@ describe("the teammates-admin flow", () => {
     ]);
     await send("setKitEnabled", { name: "standup", enabled: false });
     await send("setKitEnabled", { name: "starter", enabled: false });
-    expect(readSettings(appDir)).toMatchObject({ disabledKits: ["standup"], starterTeam: false });
+    expect(readSettings(appDir).disabledKits).toEqual(["standup", "starter"]);
     await send("createKit", { name: "release-notes", description: "Writes release notes." });
     expect((await client.view(adminKitsView)).value!.map((k) => [k.name, k.enabled])).toEqual([
       ["starter", false],
@@ -116,6 +136,19 @@ describe("the teammates-admin flow", () => {
     ]);
     await send("removeKit", { name: "standup" });
     expect((await client.view(adminKitsView)).value!.map((k) => k.name)).toEqual(["starter", "release-notes"]);
+  });
+
+  it("refuses a kit name that would reach outside kits/, before any path is built from it", async () => {
+    const { send, appDir, root } = await open();
+    // A folder beside the app that looks like a kit: what `../` from kits/ would reach and delete.
+    mkdirSync(join(root, "kits", "victim"), { recursive: true });
+    writeFileSync(join(root, "kits", "victim", "kit.json"), "{}");
+    for (const name of ["../../kits/victim", "..", "a/b", "a\\b", join(root, "kits", "victim")]) {
+      expect((await send("removeKit", { name })).status, name).toBe("failed");
+      expect((await send("setKitEnabled", { name, enabled: false })).status, name).toBe("failed");
+    }
+    expect(readFileSync(join(root, "kits", "victim", "kit.json"), "utf8")).toBe("{}");
+    expect(readSettings(appDir).disabledKits).toBeUndefined();
   });
 
   it("reads a kit file the page sends before installing it, and installs it only when asked", async () => {
