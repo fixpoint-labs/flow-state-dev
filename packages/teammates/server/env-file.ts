@@ -47,14 +47,24 @@ export function updateEnvFile(appDir: string, changes: Readonly<Record<string, s
     }
     const value = pending.get(key);
     pending.delete(key);
-    if (value !== undefined) out.push(`${key}=${quote(value)}`);
+    if (value !== undefined) out.push(`${key}=${quote(key, value)}`);
   }
-  for (const [key, value] of pending) if (value !== undefined) out.push(`${key}=${quote(value)}`);
+  for (const [key, value] of pending) if (value !== undefined) out.push(`${key}=${quote(key, value)}`);
   writeFileAtomic(file, `${out.join("\n")}\n`, 0o600);
 }
 
-/** A value as `.env` text: bare when it is plain, else double-quoted with its quotes and backslashes escaped. */
-function quote(value: string): string {
+/**
+ * A value as `.env` text that `parseEnv` reads back unchanged: bare when it is plain. Single and
+ * back quotes are literal there, and double quotes turn only `\n` into a line break, so a value
+ * goes in the first quote it holds none of; a line break needs double quotes. A value no quote can
+ * hold is refused, naming its key.
+ */
+function quote(key: string, value: string): string {
   if (/^[A-Za-z0-9_./:@+-]*$/.test(value)) return value;
-  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n")}"`;
+  if (!value.includes("\n")) {
+    if (!value.includes("'")) return `'${value}'`;
+    if (!value.includes("`")) return `\`${value}\``;
+  }
+  if (!value.includes('"') && !value.includes("\\n")) return `"${value.replace(/\n/g, "\\n")}"`;
+  throw new Error(`${key}'s value can't be kept in ${ENV_FILE}: it holds a line break with a double quote or a "\\n", or all three quote marks.`);
 }
