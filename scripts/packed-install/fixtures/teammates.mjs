@@ -1,8 +1,11 @@
 /**
  * Runs inside the project the packed-install check installs Teammates into,
  * and does what someone who installed it does: `teammates init` an app folder,
- * `teammates doctor` it, then `teammates start` it and read the page, one of
- * its assets, and the team's flows from the address it prints.
+ * `teammates doctor` it, copy in the example kit the package ships and
+ * `teammates kit pack` it. Then what the friend they send it to does: `init` a
+ * folder of their own, `teammates kit add` the file, and `teammates start`
+ * that folder, reading the page, one of its assets, and the team's flows from
+ * the address it prints. A kit that fails to load stops `start`.
  *
  * Before it runs anything, it reads the installed package: it must hold the
  * built command, server and pages and the starter team, and none of the
@@ -15,7 +18,7 @@
  * the step that failed.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -29,7 +32,7 @@ const fail = (step, detail) => {
 
 // ---- the installed package ---------------------------------------------------
 const installed = realpathSync(join(process.cwd(), "node_modules", "@flow-state-dev", "teammates"));
-for (const file of ["bin/teammates.mjs", "dist/cli/bin.js", "dist/server/main.js", "dist-client/index.html", "teammates.schema.json", "workforce"]) {
+for (const file of ["bin/teammates.mjs", "dist/cli/bin.js", "dist/server/main.js", "dist/sdk/index.js", "dist-client/index.html", "teammates.schema.json", "workforce", "examples/kits/release-notes/kit.json"]) {
   if (!existsSync(join(installed, file))) fail("contents", `the installed package has no ${file}`);
 }
 for (const dir of ["cli", "server", "src", "test", "scripts"]) {
@@ -41,17 +44,33 @@ const bin = join(process.cwd(), "node_modules", ".bin", "teammates");
 if (!existsSync(bin)) fail("bin", "npm linked no teammates command");
 // No key of the runner's reaches the app: a fresh install has none.
 const env = { ...process.env, ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", NO_COLOR: "1" };
-const appDir = join(mkdtempSync(join(tmpdir(), "teammates-app-")), "my-team");
+const home = mkdtempSync(join(tmpdir(), "teammates-app-"));
+const appDir = join(home, "my-team");
+const run = (step, argv) => {
+  const res = spawnSync(bin, argv, { env, encoding: "utf8", timeout: 60_000 });
+  if (res.status !== 0) fail(step, `exited ${res.status ?? res.signal}: ${`${res.stderr}${res.stdout}`.trim().slice(-600)}`);
+  return res;
+};
 
-const init = spawnSync(bin, ["init", appDir, "--yes"], { env, encoding: "utf8", timeout: 30_000 });
-if (init.status !== 0) fail("init", `exited ${init.status}: ${`${init.stderr}${init.stdout}`.trim().slice(-600)}`);
+run("init", ["init", appDir, "--yes"]);
 if (!existsSync(join(appDir, "teammates.json"))) fail("init", `wrote no teammates.json in ${appDir}`);
 
 const doctor = spawnSync(bin, ["doctor", appDir], { env, encoding: "utf8", timeout: 30_000 });
 if (doctor.error !== undefined || doctor.status === null) fail("doctor", `did not finish: ${doctor.error ?? doctor.signal}`);
 if (!/teammates\.json/.test(`${doctor.stdout}${doctor.stderr}`)) fail("doctor", `said nothing about the app folder: ${`${doctor.stdout}${doctor.stderr}`.trim().slice(-600)}`);
 
-child = spawn(bin, ["start", appDir, "--port", "0", "--no-open"], { env, stdio: ["ignore", "pipe", "pipe"] });
+// ---- a kit, packed and sent to a friend ---------------------------------------
+cpSync(join(installed, "examples", "kits", "release-notes"), join(appDir, "kits", "release-notes"), { recursive: true });
+const packs = join(home, "outbox");
+run("kit pack", ["kit", "pack", "release-notes", "--app", appDir, "--out", packs]);
+const packed = readdirSync(packs);
+if (packed.length !== 1) fail("kit pack", `wrote ${packed.length} files to ${packs}: ${packed.join(", ")}`);
+const friend = join(home, "friends-team");
+run("friend's init", ["init", friend, "--yes"]);
+run("kit add", ["kit", "add", join(packs, packed[0]), "--app", friend, "--yes"]);
+if (!existsSync(join(friend, "kits", "release-notes", "kit.json"))) fail("kit add", `installed nothing in ${friend}/kits/release-notes`);
+
+child = spawn(bin, ["start", friend, "--port", "0", "--no-open"], { env, stdio: ["ignore", "pipe", "pipe"] });
 let log = "";
 child.stdout.on("data", (d) => (log += String(d)));
 child.stderr.on("data", (d) => (log += String(d)));
@@ -76,7 +95,7 @@ try {
   if (!asset.ok || !/javascript/.test(asset.headers.get("content-type") ?? "")) fail("asset", `${script}: ${asset.status} ${asset.headers.get("content-type")}`);
   const api = await fetch(`${origin}/api/flows`);
   if (api.status !== 200) fail("api", `/api/flows: ${api.status}`);
-  console.log(`teammates: ok (${origin} serves ${script} and /api/flows for ${appDir})`);
+  console.log(`teammates: ok (${origin} serves ${script} and /api/flows for ${friend}, with the kit ${packed[0]} added)`);
 } catch (error) {
   fail("read", String(error?.message ?? error));
 }

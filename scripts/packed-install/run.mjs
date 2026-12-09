@@ -389,9 +389,10 @@ export const CHECKS = [
 export const APP_CHECKS = [
   ...CHECKS.filter((c) => ["installed copies are the packed tarballs", "no published package ships a test file", "every package imports"].includes(c.name)),
   {
-    // What someone who installs Teammates runs: `init`, `doctor` and `start`,
-    // from the installed command, with no model key.
-    name: "Teammates' installed command makes an app folder and serves it",
+    // What someone who installs Teammates runs, from the installed command
+    // with no model key: `init`, `doctor`, `kit pack` of the example kit, and
+    // a friend's `init`, `kit add` and `start`.
+    name: "Teammates' installed command makes an app folder, sends a kit to a friend's, and serves it",
     run: (project) => runFixture(project, "teammates.mjs", "teammates"),
   },
 ];
