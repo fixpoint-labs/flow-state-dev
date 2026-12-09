@@ -431,8 +431,8 @@ async function selfCheck(): Promise<void> {
       await inPage(setupWindow, `(() => { document.querySelector("#agents input[value=claude-code]").click(); document.querySelector("#open").click(); return true; })()`);
       const env = readFileSync(join(paths.appDir, ".env.local"), "utf8");
       if (!/^OPENAI_API_KEY=sk-self-check$/m.test(env)) throw new Error(".env.local doesn't hold the key the first run was given");
-      const { harness } = readSettings(paths.appDir);
-      if (harness !== "claude-code") throw new Error(`teammates.json's harness is ${harness}, not the one picked`);
+      // The pick is saved over IPC, after the click returns.
+      await until("teammates.json to name the coding agent picked", () => readSettings(paths.appDir).harness === "claude-code", 10_000);
     }
     await until("the page", () => {
       // A server that stopped won't come up: say why now, not at the timeout.
