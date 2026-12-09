@@ -12,10 +12,9 @@
  * The flow trusts its caller as the app's one operator, as the rest of the server does: on a
  * loopback bind that is whoever runs the machine, and a network bind sits behind a sign-in.
  */
-import { isJsonMediaType } from "@flow-state-dev/contracts/helpers";
 import { defineKit, defineFlow, defineView, handler, type KitInstance } from "@flow-state-dev/core";
 import { errorText } from "@flow-state-dev/core/helpers";
-import type { InboundTransportAdapter } from "@flow-state-dev/engine/host";
+import { guardSecretRoute, type InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import { z } from "zod";
 import { ADMIN_FLOW, ADMIN_KEYS_PATH } from "./admin-ref.ts";
 import { adminKits, adminSettings, clearLastFailure, folderFingerprint, installStagedKit, KEYS, saveSettings, setKeys, setKitEnabled, stageKitFile } from "./admin-ops.ts";
@@ -209,25 +208,25 @@ export function adminKeysAdapter(appDir: string): InboundTransportAdapter {
           method: "POST",
           path: ADMIN_KEYS_PATH,
           handler: async (req) => {
-            // A dedicated route answers before the router's own cross-site refusal, so it makes that refusal itself.
-            if (req.headers.get("sec-fetch-site") === "cross-site") return json(403, { error: "cross-site", message: "A key can't be set from another site." });
             // `setKeys` is a label for the resolver to read: no action answers to it.
-            await host.resolvePrincipal({ source: KEYS_SOURCE, request: req, envelope: { flowKind: ADMIN_FLOW, action: "setKeys", input: {} } });
-            // The engine's rule for every write body: `application/json` only, so a no-preflight `text/plain` post can't write.
-            if (!isJsonMediaType(req.headers.get("content-type"))) return json(415, { error: "unsupported-media-type", message: 'Send the keys as `application/json`: `{ "keys": { "NAME": "<key>" } }`.' });
+            const caller = await guardSecretRoute(host, req, {
+              source: KEYS_SOURCE,
+              envelope: { flowKind: ADMIN_FLOW, action: "setKeys", input: {} },
+              crossSite: "A key can't be set from another site.",
+              jsonBody: 'Send the keys as `application/json`: `{ "keys": { "NAME": "<key>" } }`.',
+            });
+            if (caller instanceof Response) return caller;
             const parsed = keysInput.safeParse(await req.json().catch(() => undefined));
-            if (!parsed.success) return json(400, { error: "invalid-keys", message: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") });
+            if (!parsed.success) return Response.json({ error: "invalid-keys", message: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") }, { status: 400 });
             try {
               await setKeys(appDir, parsed.data.keys);
             } catch (error) {
-              return json(400, { error: "invalid-keys", message: errorText(error) });
+              return Response.json({ error: "invalid-keys", message: errorText(error) }, { status: 400 });
             }
-            return json(200, { ok: true });
+            return Response.json({ ok: true });
           },
         },
       ],
     }),
   };
 }
-
-const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

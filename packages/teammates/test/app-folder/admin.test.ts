@@ -7,11 +7,13 @@
  * built screens.
  */
 import { createClient, type Client } from "@flow-state-dev/client";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { PrincipalResolutionError } from "@flow-state-dev/engine";
 import { scriptedModels } from "../../../../labs/test-support/contract";
+import { adminKeysAdapter } from "../../server/admin.ts";
 import { adminKitsView, adminSettingsView, ADMIN_FLOW, ADMIN_KEYS_PATH, KIT_DOWNLOADS_PATH } from "../../server/admin-ref.ts";
 import { initAppFolder } from "../../server/init.ts";
 import { createKit, packKit } from "../../server/kits/share.ts";
@@ -105,6 +107,19 @@ describe("the teammates-admin flow", () => {
     expect(readFileSync(join(appDir, ".env.local"), "utf8")).not.toMatch(/^OPENAI_API_KEY=/m);
   });
 
+  // On a network bind a signed-out caller is refused as the router refuses one: with the resolver's status.
+  it("refuses a signed-out caller of the keys route with the sign-in's status, writing nothing", async () => {
+    const root = mkdtempSync(join(tmpdir(), "teammates-admin-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const appDir = join(root, "app");
+    await initAppFolder(appDir);
+    const host = { resolvePrincipal: () => Promise.reject(new PrincipalResolutionError("Sign in to set keys.", { status: 401 })) };
+    const [route] = adminKeysAdapter(appDir).createBindings(host as never).routes!;
+    const answer = await route!.handler(new Request(`http://localhost${ADMIN_KEYS_PATH}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: { OPENAI_API_KEY: "sk-signed-out" } }) }), { params: {} });
+    expect(answer.status).toBe(401);
+    expect(readFileSync(join(appDir, ".env.local"), "utf8")).not.toContain("sk-signed-out");
+  });
+
   it("keeps a saved key's value out of the store, where request history would hand it back", async () => {
     const { setKeys, appDir } = await open();
     expect((await setKeys({ OPENAI_API_KEY: "sk-kept-out-of-history" })).status).toBe(200);
@@ -167,6 +182,21 @@ describe("the teammates-admin flow", () => {
     expect((await send("installKit", { sha256: packed.sha256 })).error?.message).toContain("no longer waiting");
     expect((await send("inspectKit", { base64: Buffer.from("not a kit").toString("base64") })).status).toBe("failed");
     expect(readSettings(appDir).disabledKits).toBeUndefined();
+  });
+
+  // The person approved the kit by the sha256 the page showed: a kept file that changed since is not that kit.
+  it("refuses to install a kept kit file that changed after the page showed it", async () => {
+    const { send, appDir, root } = await open();
+    const friend = join(root, "friend");
+    await initAppFolder(friend);
+    await createKit(friend, "standup");
+    await createKit(friend, "other");
+    const shown = await packKit(friend, "standup", join(root, "packed"));
+    const swapped = await packKit(friend, "other", join(root, "packed"));
+    expect((await send("inspectKit", { base64: readFileSync(shown.file).toString("base64") })).status).toBe("completed");
+    copyFileSync(swapped.file, join(appDir, ".teammates", "incoming", `${shown.sha256}.teammates-kit`));
+    expect((await send("installKit", { sha256: shown.sha256 })).error?.message).toContain("changed after it was shown");
+    expect(existsSync(join(appDir, "kits", "other"))).toBe(false);
   });
 
   it("restarts through the supervisor's hook, and refuses when nothing would start it again", async () => {

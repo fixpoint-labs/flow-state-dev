@@ -2061,9 +2061,6 @@ importers:
       '@flow-state-dev/codex':
         specifier: workspace:*
         version: link:../codex
-      '@flow-state-dev/contracts':
-        specifier: workspace:*
-        version: link:../contracts
       '@flow-state-dev/core':
         specifier: workspace:*
         version: link:../core

@@ -227,12 +227,15 @@ export async function stageKitFile(appDir: string, bytes: Uint8Array) {
   }
 }
 
-/** Install the kit file {@link stageKitFile} kept under `sha256`, then forget it. @throws KitError when none is waiting. */
+/**
+ * Install the kit file {@link stageKitFile} kept under `sha256`, the hash the page showed, then forget it.
+ * @throws KitError when none is waiting, or the kept file no longer has that hash.
+ */
 export async function installStagedKit(appDir: string, sha256: string) {
   const file = join(incoming(appDir), `${sha256}.teammates-kit`);
   if (!SHA256.test(sha256) || !existsSync(file)) throw new KitError(["That kit file is no longer waiting. Choose it again."]);
   try {
-    const { file: _, ...info } = await installKitFile(appDir, file);
+    const { file: _, ...info } = await installKitFile(appDir, file, sha256);
     return info;
   } finally {
     rmSync(file, { force: true });
