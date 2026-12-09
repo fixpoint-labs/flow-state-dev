@@ -165,6 +165,19 @@ describe("fsdev dev --app <dir>", () => {
     expect(stderr).toContain("DevTool assets not found");
   });
 
+  // A product served through fsdev's app hook (Teammates) shows its users no DevTool, and with no
+  // DevTool to read it, the anonymous debug surface stays closed on loopback too.
+  it("with devtool: false, serves the app alone, hands the page no address, and leaves the debug surface closed", async () => {
+    const server = await dev({ config: unauthConfig, app: await pagesDir(), devtool: false });
+    expect(server.devtoolUrl).toBeUndefined();
+    const html = await text(server.url);
+    expect(html).toContain("ops console");
+    expect(html).not.toContain("fsdev-devtool-url");
+    expect(stderr).not.toContain("DevTool");
+    const debug = await fetch(`${server.url}api/flows/sessions/s1/debug/resources`);
+    expect(await debug.json()).toMatchObject({ error: "debug_endpoints_disabled" });
+  });
+
   it("refuses a directory with no index.html, exit 3", async () => {
     const err = await refused({ config: appConfig, app: await pagesDir(false) });
     expect(err.exitCode).toBe(EXIT_CONFIG_ERROR);
