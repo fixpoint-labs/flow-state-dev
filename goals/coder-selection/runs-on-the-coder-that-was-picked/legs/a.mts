@@ -231,8 +231,8 @@ export const legA: Leg = async ({ check, tell, dir, evidence }) => {
         .hire({ id: `pat-${randomInt(1e6)}`, name: "Pat", description: "Helps.", instructions: "You help.", settings: { harness: "codex" } })
         .then((done) => ({ id: done.id }), (error: Error) => ({ refused: error.message }));
       const row = "id" in hired ? (await workforce.roster()).find((entry) => entry.id === hired.id) : undefined;
-      check("a3", "refused" in hired || (row !== undefined && !JSON.stringify(row).includes('"harness"')), `a teammate hired with a harness setting has none on its roster row (${"refused" in hired ? `refused: ${hired.refused.slice(0, 160)}` : JSON.stringify(row).slice(0, 300)})`);
-      evidence.push(`a3 claude-code default: ${shown(ran)}; hire ${"refused" in hired ? "refused" : "stored with no harness"}`);
+      check("a3", "refused" in hired ? /sets "harness", which flow "agent" no longer takes/.test(hired.refused) : row !== undefined && !JSON.stringify(row).includes('"harness"'), `a teammate hired with a harness setting is refused naming it, or has none on its roster row (${"refused" in hired ? `refused: ${hired.refused.slice(0, 160)}` : JSON.stringify(row).slice(0, 300)})`);
+      evidence.push(`a3 claude-code default: ${shown(ran)}; hire ${"refused" in hired ? `refused: ${hired.refused.slice(0, 200)}` : "stored with no harness"}`);
     } finally {
       stopProcessGroup(lab.child);
     }
