@@ -40,6 +40,6 @@ describe("a schema from another copy of zod", () => {
 
   it("takes edges on a resource", () => {
     const resource = defineResource({ scope: "session", edges: true, stateSchema: other.object({ title: other.string() }) as never });
-    expect(resource.stateSchema.parse({ title: "a" })).toEqual({ title: "a", edges: [] });
+    expect((resource.stateSchema as { parse(value: unknown): unknown }).parse({ title: "a" })).toEqual({ title: "a", edges: [] });
   });
 });
