@@ -91,8 +91,14 @@ describe("an app folder's kits, running", () => {
 
   it("refuses a kit whose code imports a package a kit can't reach, naming the file", async () => {
     const appDir = appFolder();
-    const kit = writeKit(appDir, "leaky", { "kit.ts": 'import "left-pad";\nimport { defineTeammatesKit } from "@flow-state-dev/teammates";\nexport default defineTeammatesKit({});\n' });
+    const kit = writeKit(appDir, "leaky", { "kit.ts": 'import "left-pad";\nexport default {};\n' });
     await expect(open(appDir)).rejects.toThrow(`${join(kit, "kit.ts")} imports "left-pad", which a kit can't`);
+  });
+
+  it("refuses a kit.ts whose default export isn't an FSD kit, naming the file", async () => {
+    const appDir = appFolder();
+    const kit = writeKit(appDir, "plain", { "kit.ts": "export default { hooks: {} };\n" });
+    await expect(open(appDir)).rejects.toThrow(`${join(kit, "kit.ts")} must default-export defineKit({ ... })`);
   });
 
   it("names the kit's own file when a block in it doesn't load", async () => {

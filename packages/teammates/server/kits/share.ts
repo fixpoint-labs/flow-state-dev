@@ -256,7 +256,7 @@ export function createKit(appDir: string, name: string, options: CreateKitOption
   const manifest: KitManifest = { name, version: "0.1.0", description: options.description ?? `${title}: what this kit adds to your team.`, teammates: `>=${teammatesVersion()}` };
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, KIT_FILE), `${JSON.stringify(manifest, null, 2)}\n`);
-  writeFileSync(join(dir, KIT_CODE), KIT_TS);
+  writeFileSync(join(dir, KIT_CODE), kitTs(name));
   writeFileSync(join(dir, "README.md"), kitReadme(title, name, options.fromStarter === true));
   writeEditorConfig(dir);
   if (options.fromStarter === true) {
@@ -297,19 +297,25 @@ function writeEditorConfig(dir: string): void {
 
 const sha256Of = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
-const KIT_TS = `import { defineTeammatesKit } from "@flow-state-dev/teammates";
+const kitTs = (name: string) => `import { defineKit, workforce } from "@flow-state-dev/teammates";
 
 /**
- * What this kit adds in code, beside its workforce/ folder. Every field is optional:
+ * What this kit adds in code, beside its workforce/ folder: an FSD kit that fills the workforce
+ * kit's slots. Every contribution is optional:
  *
- * - hooks: blocks on every teammate's conversation, at requestStarted, requestFinished and
- *   taskSettled.
- * - uses: capabilities every teammate uses (context, tools, resources).
- * - flows: flows the kit serves, which its screens can call.
+ * - [workforce.slots.hooks.requestStarted], requestFinished, taskSettled: blocks on every
+ *   teammate's conversation.
+ * - [workforce.slots.uses]: capabilities every teammate uses (context, tools, resources).
+ * - install's flows: flows the kit serves, which its screens can call.
  *
  * A block is made with handler, generator, sequencer or router, all from @flow-state-dev/teammates.
  */
-export default defineTeammatesKit({});
+export default defineKit({
+  name: "${name}",
+  requires: [workforce],
+  contributes: () => ({}),
+  install: () => ({ flows: [] }),
+});
 `;
 
 const workerMd = (title: string) => `---

@@ -1,4 +1,4 @@
-import { defineCapability, defineTeammatesKit } from "@flow-state-dev/teammates";
+import { defineCapability, defineKit, workforce } from "@flow-state-dev/teammates";
 
 /** The house style for release notes, in every teammate's context. */
 const houseStyle = defineCapability({
@@ -14,4 +14,10 @@ const houseStyle = defineCapability({
   },
 });
 
-export default defineTeammatesKit({ uses: [houseStyle] });
+/** Every teammate uses the house style: the capability goes in the workforce kit's `uses` slot. */
+export default defineKit({
+  name: "release-notes",
+  requires: [workforce],
+  contributes: () => ({ [workforce.slots.uses]: [houseStyle] }),
+  install: () => ({ flows: [] }),
+});

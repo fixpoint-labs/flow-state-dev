@@ -88,8 +88,9 @@ several workforce roots; then the merge moves into workforce as a slot.
 **Instead of** asking each app folder to `npm install` FSD's packages. **Because** the Mac app's
 folder has no `node_modules`, and a kit that pinned its own FSD would drift from the Teammates it
 runs in. **Locks in** two entries: the package root, `@flow-state-dev/teammates` (blocks, hooks,
-capabilities, `z`, `defineTeammatesKit`), and `@flow-state-dev/teammates/ui` (React, the app client,
-the design-system pieces). The `teammates` command registers a module resolve hook mapping them,
+capabilities, `z`, and FSD's own `defineKit` and `workforce`, re-exported, so a kit's `kit.ts` is a
+plain FSD kit with no second definition beside it), and `@flow-state-dev/teammates/ui` (React, the
+app client, the design-system pieces). The `teammates` command registers a module resolve hook mapping them,
 and `react` and `zod`, to its own copy. `kit pack` refuses any other bare import. **What would
 change my mind:** kits that need npm packages; then `pack` bundles them.
 

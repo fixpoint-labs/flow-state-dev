@@ -1,7 +1,6 @@
 /**
  * The team an app folder runs: every enabled kit's `workforce/` tree merged into one, under
- * `.teammates/team/`, and every kit's `kit.ts` turned into an FSD kit that fills the workforce
- * kit's slots.
+ * `.teammates/team/`, and every kit's `kit.ts`, an FSD kit that fills the workforce kit's slots.
  *
  * The merged tree is made fresh at each start, from copies, so the workforce kit reads one folder
  * as it always does. Its code is not copied in effect: the tree's `workforce.gen.ts` imports each
@@ -12,10 +11,9 @@
 import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { defineKit, type KitInstance } from "@flow-state-dev/core";
+import { defineKit, type KitFactory, type KitInstance } from "@flow-state-dev/core";
 import { discoverWorkforceCode, renderWorkforceCode, WorkforceCodeError } from "@flow-state-dev/workforce/codegen";
 import { workforce, type GeneratedWorkforce } from "@flow-state-dev/workforce/kit";
-import type { TeammatesKit } from "../../sdk/index.ts";
 import { allowKitCode, importKitModule } from "./code.ts";
 import { KitError, versionProblem, type InstalledKit } from "./manifest.ts";
 
@@ -29,7 +27,7 @@ export interface AssembledTeam {
   readonly tree: string;
   /** The tree's code, loaded from `workforce.gen.ts`. */
   readonly generated: GeneratedWorkforce;
-  /** One FSD kit per `kit.ts`, each requiring the workforce kit. */
+  /** Each `kit.ts`'s FSD kit, requiring the workforce kit. */
   readonly kits: readonly KitInstance[];
   /** Rewrite paths in the merged tree, in an error's text, to the kit files they came from. */
   readonly explain: (text: string) => string;
@@ -39,7 +37,7 @@ export interface AssembledTeam {
  * Merge `kits` into `<dataDir>/team`, load their code, and make their FSD kits.
  *
  * @throws KitError naming every conflict, every kit that doesn't run on this Teammates, and a
- *   `kit.ts` that doesn't default-export `defineTeammatesKit(...)`; the code walk's own errors,
+ *   `kit.ts` that doesn't default-export `defineKit(...)`; the code walk's own errors,
  *   with paths rewritten to the kits' files.
  */
 export async function assembleTeam(dataDir: string, kits: readonly InstalledKit[]): Promise<AssembledTeam> {
@@ -80,9 +78,12 @@ export async function assembleTeam(dataDir: string, kits: readonly InstalledKit[
   const fsdKits: KitInstance[] = [];
   for (const kit of kits) {
     if (kit.codeFile === undefined) continue;
-    const module = await importKitModule(kit.codeFile);
-    if (!isTeammatesKit(module.default)) throw new KitError([`${kit.codeFile} must default-export defineTeammatesKit({ ... }) from @flow-state-dev/teammates.`]);
-    fsdKits.push(fsdKitOf(kit.manifest.name, module.default));
+    const made = (await importKitModule(kit.codeFile)).default as KitFactory | undefined;
+    if (typeof made !== "function" || typeof made.kitName !== "string") throw new KitError([`${kit.codeFile} must default-export defineKit({ ... }) from @flow-state-dev/teammates.`]);
+    const { definition } = made();
+    // A kit's hooks and capabilities fill the workforce kit's slots, which only a kit that requires it can.
+    const requires = definition.requires?.some((needed) => needed.kitName === workforce.kitName) ? definition.requires : [...(definition.requires ?? []), workforce];
+    fsdKits.push((defineKit({ ...definition, requires }) as KitFactory)());
   }
   return { tree, generated, kits: fsdKits, explain };
 }
@@ -128,24 +129,4 @@ async function loadTreeCode(tree: string, origin: ReadonlyMap<string, { file: st
     if (error instanceof Error) error.message = explain(error.message);
     throw error;
   }
-}
-
-/** Whether a kit's `kit.ts` default export is what `defineTeammatesKit` returns. */
-const isTeammatesKit = (value: unknown): value is TeammatesKit =>
-  typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "teammates-kit";
-
-/** A kit's `kit.ts` as an FSD kit: its hooks and capabilities in the workforce kit's slots, its flows served. */
-function fsdKitOf(name: string, kit: TeammatesKit): KitInstance {
-  const hooks = workforce.slots.hooks;
-  return defineKit({
-    name: `kit-${name}`,
-    requires: [workforce],
-    contributes: () => ({
-      ...(kit.hooks?.requestStarted === undefined ? {} : { [hooks.requestStarted]: [...kit.hooks.requestStarted] }),
-      ...(kit.hooks?.requestFinished === undefined ? {} : { [hooks.requestFinished]: [...kit.hooks.requestFinished] }),
-      ...(kit.hooks?.taskSettled === undefined ? {} : { [hooks.taskSettled]: [...kit.hooks.taskSettled] }),
-      ...(kit.uses === undefined ? {} : { [workforce.slots.uses]: [...kit.uses] }),
-    }),
-    install: () => ({ flows: [...(kit.flows ?? [])] }),
-  })();
 }
