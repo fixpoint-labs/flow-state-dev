@@ -32,7 +32,8 @@ by `tsc` and `dist-client/` by Vite, and a publish check that refuses a tarball 
 with the DevTool turned off: an earlier draft served with `@flow-state-dev/node` directly to avoid
 the DevTool's second port, but fsdev's app hook already owns page routes, config loading and
 restarts, and a `devtool: false` switch costs one option where a second server path costs a copy
-of all three. The monorepo keeps running it from source. **What would change my mind:** you want Teammates
+of all three. The switch is needed even with no DevTool installed: on loopback fsdev also opens its
+debug routes to anonymous callers, which an installed Teammates must not do. The monorepo keeps running it from source. **What would change my mind:** you want Teammates
 versioned apart from FSD, which is a separate repository, not a different package.
 
 <a id="d2"></a>
