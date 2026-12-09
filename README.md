@@ -48,7 +48,7 @@ Set keys in your shell or in a `.env.local` at the repository root:
 
 | Key | Needed for |
 | --- | --- |
-| One model key: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `AI_GATEWAY_API_KEY` or `OPENROUTER_API_KEY` | The model every worker answers on. Both starters default to OpenAI models (Teammates' helper calls always use one), so `OPENAI_API_KEY` or `AI_GATEWAY_API_KEY` works as is. For another provider, install its package at the repository root, such as `pnpm add -w @ai-sdk/anthropic` (or `@ai-sdk/google`, `@openrouter/ai-sdk-provider`), and change the model setting. See [Setting up models](https://flow-state.dev/docs/getting-started/setting-up-models) and each starter's Run it section ([Teammates](packages/teammates/README.md#run-it), [Claude Code-style](labs/claude-code-style/README.md#run-it)). |
+| One model key: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `AI_GATEWAY_API_KEY` or `OPENROUTER_API_KEY` | The model every worker answers on. Both starters default to OpenAI models (Teammates' helper calls always use one), so `OPENAI_API_KEY` or `AI_GATEWAY_API_KEY` works as is. For another provider, install its package at the repository root, such as `pnpm add -w @ai-sdk/anthropic` (or `@ai-sdk/google`, `@openrouter/ai-sdk-provider`), and change the model setting. See [Setting up models](https://flow-state.dev/docs/getting-started/setting-up-models) and each starter's Run it section ([Teammates](docs/contributing/teammates-from-a-checkout.md#run-it), [Claude Code-style](labs/claude-code-style/README.md#run-it)). |
 | Claude Code signed in (an API key or a Claude subscription), or `ANTHROPIC_API_KEY` | Coding tasks on Claude Code. The Claude Code-style starter's default coder runs on it. |
 | Codex signed in (`codex login`, with an API key or a ChatGPT sign-in), or `CODEX_API_KEY` | Coding tasks on Codex. |
 | Cursor signed in, or `CURSOR_API_KEY` | Coding tasks on Cursor. Teammates' default coder runs on it. |
@@ -56,7 +56,7 @@ Set keys in your shell or in a `.env.local` at the repository root:
 
 You only need the coding-agent sign-ins for the coding workers. At startup each starter logs which coding agents this machine can run and what to run for any that can't.
 
-Both starters keep their data in a SQLite file under `.fsdev/`, so conversations and tasks survive a restart. By default, coding tasks work on the clone the starter runs from, so in your fork they change your fork's code. Each task runs in a git worktree on a branch of its own, and your checked-out branch and files aren't touched. Teammates takes `TEAMMATES_WORKDIR` to point at another checkout. The full list of settings, and a first conversation to try, is in each starter's README: [Teammates](packages/teammates/README.md#run-it), [Claude Code-style](labs/claude-code-style/README.md#run-it).
+Both starters keep their data in a SQLite file under `.fsdev/`, so conversations and tasks survive a restart. By default, coding tasks work on the clone the starter runs from, so in your fork they change your fork's code. Each task runs in a git worktree on a branch of its own, and your checked-out branch and files aren't touched. Teammates takes `TEAMMATES_WORKDIR` to point at another checkout. The full list of settings, and a first conversation to try, is in each starter's README: [Teammates](docs/contributing/teammates-from-a-checkout.md#run-it), [Claude Code-style](labs/claude-code-style/README.md#run-it).
 
 ## Make it yours
 

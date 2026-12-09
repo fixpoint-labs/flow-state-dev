@@ -32,7 +32,7 @@ These are places where the draft's code or claim disagrees with the code. The co
 | ...and picks a run back up where it stopped after a crash | Durable execution is on by default when the resolved stores persist (filesystem, SQLite, Postgres): sequencers checkpoint and a crashed request resumes. It is off by default over in-memory stores. The starters use SQLite. | `packages/engine/src/flowstate/types.ts:319-333` (the `durable` option's doc comment); `README.md:59,111`; `packages/teammates/host.mts:400,403` (`sqliteStores`, `durable: true`) |
 | Evidence the resume is not a restart | A continued interrupted request replays completed work from the durable log instead of rerunning it, under the same request id. | `goals/continue-interrupted-run/continues-not-restarts/goal.md:4-6` |
 | **Limit:** the resume claim holds only on a store that persists | Over in-memory stores durable execution is off unless forced. | `packages/engine/src/flowstate/types.ts:319-333` |
-| The code is in your repo. The data is in your database | Starters keep their data in a SQLite file under `.fsdev/`, so conversations and tasks survive a restart. Teammates' default is `.fsdev/teammates.sqlite` in the lab's folder (`TEAMMATES_STORE` overrides). The framework is code in the repo; "You own the code ... keep the data in systems you run." | `README.md:11,59`; `packages/teammates/README.md:211`; `packages/teammates/host.mts:47,400` |
+| The code is in your repo. The data is in your database | Starters keep their data in a SQLite file under `.fsdev/`, so conversations and tasks survive a restart. Teammates' default is `.fsdev/teammates.sqlite` in the lab's folder (`TEAMMATES_STORE` overrides). The framework is code in the repo; "You own the code ... keep the data in systems you run." | `README.md:11,59`; `docs/contributing/teammates-from-a-checkout.md:211`; `packages/teammates/host.mts:47,400` |
 | Start with where to put an in-app user's workers | A worker a user hires or forks while the app runs is a row in that user's data, not a file. | `apps/docs/docs/workforce/durable-hire.md` ("What is stored": "one row in their user scope at `workforce/workers/<id>`") |
 
 ## "A starter is a whole app"
@@ -41,8 +41,8 @@ These are places where the draft's code or claim disagrees with the code. The co
 | --- | --- | --- |
 | A starter comes with React pages, a team of workers, and the flows they run on | Same sentence as above. | `README.md:21` |
 | Two starters exist: Teammates and Claude Code-style | Both are in `labs/`. A third, Shift Manager, is in progress with placeholder screens. | `README.md:23-26`; `packages/teammates/package.json:2-4`; `labs/claude-code-style/package.json:2-4` |
-| The Teammates starter is a small team you talk to one at a time | "A small team you talk to one at a time. Lead, researcher and writer each keep one long conversation, message each other where you can see it, and hand code changes to a coding agent (Claude Code, Codex or Cursor) that runs in the background." | `README.md:23`; `packages/teammates/README.md:12-31` |
-| Its workers message each other where you can see it | Same. A message line in the conversation opens the other worker's session, live, in a popup. | `README.md:23`; `packages/teammates/README.md:45-49` |
+| The Teammates starter is a small team you talk to one at a time | "A small team you talk to one at a time. Lead, researcher and writer each keep one long conversation, message each other where you can see it, and hand code changes to a coding agent (Claude Code, Codex or Cursor) that runs in the background." | `README.md:23`; `docs/contributing/teammates-from-a-checkout.md:12-31` |
+| Its workers message each other where you can see it | Same. A message line in the conversation opens the other worker's session, live, in a popup. | `README.md:23`; `docs/contributing/teammates-from-a-checkout.md:45-49` |
 | Hands code changes to a coding agent | Coding workers (`claude-code`, `codex`, `cursor`) exist as WORKER.md folders; a coding task runs in the background in a copy (git worktree) of the working folder. | `packages/teammates/workforce/teams/teammates/workers/` (folders `claude-code`, `codex`, `cursor`, `chief-of-staff`, `researcher`, `writer`); `packages/teammates/workforce/teams/teammates/TEAM.md:27-29`; `README.md:59` |
 | Worker path | `workforce/teams/<team>/workers/<name>/WORKER.md` | `README.md:65`; `packages/teammates/workforce/teams/teammates/workers/researcher/WORKER.md`; `apps/docs/docs/workforce/workers-on-disk.md` ("The tree") |
 | The file's shape | Frontmatter between `---` fences, instructions below. `description` is the only required key. `name` is the display name, `tools` the tools it may call, `flow` picks the flow it runs on. A starter's flow can accept more settings (Teammates reads `icon`, `color`; coding workers name `harness:`). | `README.md:82`; `apps/docs/docs/workforce/workers-on-disk.md` ("What a WORKER.md says") |
@@ -67,7 +67,7 @@ The page's own subject stores things. Four questions for each.
 
 Sources: `apps/docs/docs/workforce/durable-hire.md` ("Who can reach a worker", "What is stored");
 `packages/workforce/test/worker-roster.test.ts:1-6,259-296`; `apps/docs/docs/workforce/overview.md:18,38-42`;
-`README.md:59`; `packages/teammates/README.md:12-24,211-214`; `packages/core/src/kit/define-kit.ts:139-147`.
+`README.md:59`; `docs/contributing/teammates-from-a-checkout.md:12-24,211-214`; `packages/core/src/kit/define-kit.ts:139-147`.
 
 ## "A kit is a feature you install"
 
@@ -157,7 +157,7 @@ The link target, "Build with your coding agent" (S-4), is not written yet. Link 
 | Written in TypeScript | Stated by the root README. | `README.md:13` |
 | Runs as a web service you host | "It is open source, written in TypeScript, and runs as a web service." Hosting is by adapter. | `README.md:13`; `apps/docs/docs/server/host-adapters.md:8-12` |
 | Early preview | "It is also an early preview: the starters are research software, and each one's README lists what isn't wired yet." | `README.md:13` |
-| Each starter's README lists what isn't wired yet | Starter READMEs exist: `packages/teammates/README.md` (scope: "core messaging and session management. There are no group chats, no new-chat button and no session list", line 77-79) and `labs/claude-code-style/README.md`. | `README.md:13`; `packages/teammates/README.md:77-79` |
+| Each starter's README lists what isn't wired yet | Starter READMEs exist: `docs/contributing/teammates-from-a-checkout.md` (scope: "core messaging and session management. There are no group chats, no new-chat button and no session list", line 77-79) and `labs/claude-code-style/README.md`. | `README.md:13`; `docs/contributing/teammates-from-a-checkout.md:77-79` |
 | Model providers | Any provider, on a direct key (OpenAI, Anthropic, Google) or a gateway (Vercel AI Gateway, OpenRouter). The model is chosen per block. | `README.md:7,11,111` |
 | Coding agents | Claude Code, Codex and Cursor, on the user's existing sign-ins. | `README.md:8,52-54` |
 | "Today it's for developers" | Stated by the root README. | `README.md:15` |

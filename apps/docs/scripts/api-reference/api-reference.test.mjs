@@ -73,13 +73,13 @@ function generate(root, extra = {}) {
 const pageOf = (root, slug) => readFileSync(join(root, "out", slug, "index.md"), "utf8");
 
 describe("sections", () => {
-  it("are exactly the sitemap's 27 slugs, so the reference's addresses are the ones the sitemap promised", () => {
+  it("are exactly the sitemap's 28 slugs, so the reference's addresses are the ones the sitemap promised", () => {
     // The docs-revamp epic's sitemap, the one spec that holds the reference's slug table.
     const [sitemapFile] = globSync("specs/epics/*/SITEMAP/reference.md", { cwd: REPO_ROOT });
     const sitemap = readFileSync(join(REPO_ROOT, sitemapFile), "utf8");
     const table = sitemap.slice(sitemap.indexOf("## Generated API reference"));
     const promised = [...table.matchAll(/^\| `([a-z0-9-]+)` \| `@flow-state-dev\//gm)].map((m) => m[1]).sort();
-    assert.equal(promised.length, 27);
+    assert.equal(promised.length, 28);
     const { sections } = listSections(REPO_ROOT);
     assert.deepEqual(sections.map((s) => s.slug).sort(), promised);
   });

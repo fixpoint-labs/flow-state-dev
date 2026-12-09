@@ -5,7 +5,7 @@ Every fact the page may state, with file and line. Sources are limited to what a
 Paths are from the repo root. Abbreviations:
 
 - `lab` = `packages/teammates` (the one example this page is about)
-- `readme` = `packages/teammates/README.md`
+- `readme` = `docs/contributing/teammates-from-a-checkout.md`
 - `host` = `packages/teammates/host.mts`
 - `cfg` = `packages/teammates/fsdev.config.mts`
 - `pkg` = `packages/teammates/package.json`

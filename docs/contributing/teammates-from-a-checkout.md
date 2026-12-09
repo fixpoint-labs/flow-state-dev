@@ -1,4 +1,4 @@
-# Teammates
+# Teammates from a checkout
 
 A private lab that copies the core layout and interaction of Grok Bot on the workforce package. It
 is one half of the evidence that the same package pieces make familiar apps: an app adds only
