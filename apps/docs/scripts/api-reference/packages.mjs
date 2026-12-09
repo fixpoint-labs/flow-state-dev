@@ -5,8 +5,9 @@
  * Derived, not listed: every workspace member under `packages/` that is not `private` gets a
  * section, so a new package can't ship without one and a removed one can't leave a section
  * building nothing. `@flow-state-dev/ui` is private (a registry, not an import) and so has
- * none. `@flow-state-dev/contracts` is the one published package without a section: `core`
- * re-exports it and a reader imports it from `core`, so its exports read under `core`.
+ * none. Two published packages have no section, as `NO_SECTION` says: `@flow-state-dev/contracts`,
+ * which `core` re-exports, so its exports read under `core`; and `@flow-state-dev/teammates`, a
+ * command that publishes nothing to import.
  *
  * The workspace is read through the repository's one workspace parser, and a subpath is
  * public by the same rule the root-exports check uses.
@@ -19,6 +20,7 @@ import { workspaceManifests } from "../../../../scripts/workspace-members.mjs";
 /** Published packages that deliberately have no section, and where their reference lives. */
 const NO_SECTION = {
   "@flow-state-dev/contracts": "reads under core, which re-exports it",
+  "@flow-state-dev/teammates": "a command, `teammates`, with nothing to import",
 };
 
 /**
