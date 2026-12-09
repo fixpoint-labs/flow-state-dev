@@ -22,7 +22,7 @@ answer), and stamps the file it commits so a revise round commits too. Everythin
 as it ships: the board, the review stops, the revise in the same request, the follow-up in its
 root's session, and the answer's cut.
 
-**Signal:** `fsdev dev --app @flow-state-dev/teammates` on a fresh store over a scratch git
+**Signal:** `fsdev dev --app @flow-state-dev/teammates/app` on a fresh store over a scratch git
 checkout with one commit, no model credential. The task is filed on Chief of Staff's board,
 revised and accepted through the Inbox client; the follow-up is filed with `followUpOf`, and
 accepted. The surfaces are the lab's components drawn over the live lab in happy-dom by

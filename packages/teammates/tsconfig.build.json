@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist",
+    "noEmit": false,
+    "declaration": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node"],
+    // Packages resolve through their built `dist/` types, not the workspace's source mappings.
+    "paths": {}
+  },
+  "include": ["cli/**/*.ts", "server/**/*.ts", "host.mts", "flows/**/*.mts", "src/lib/coding-harnesses.ts"]
+}

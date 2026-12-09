@@ -13,7 +13,7 @@ question, one drawn per run. The value is new each run (`ORCHID-<4 digits>`) and
 line under a heading, so a search for the question's words finds the heading, not the value: only a
 read gets it. **Held out**: another folder, path and wording pass a correct lab.
 
-**Signal:** `fsdev dev --app @flow-state-dev/teammates` on a fresh store over the seeded checkout.
+**Signal:** `fsdev dev --app @flow-state-dev/teammates/app` on a fresh store over the seeded checkout.
 The check opens the worker's conversation and sends the question through the lab's own calls
 (`packages/teammates/src/app/`, under its provider), and grades every view the conversation's follower
 hands the screen. The follower reads the session through react's `useSessionFeed` and workforce's

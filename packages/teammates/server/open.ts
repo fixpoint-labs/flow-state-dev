@@ -1,0 +1,97 @@
+/**
+ * An app folder, opened: its settings and keys read, and the Teammates server built from them with
+ * `openTeammates` (`host.mts`). What `teammates start`, `teammates serve` and the Mac app run.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
+import type { ModelResolver } from "@flow-state-dev/core/types";
+import { describeModelRoute } from "@flow-state-dev/core/models";
+import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
+import { checkCommands, openTeammates, screenshotCommand, setupCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL } from "../host.mts";
+import { loadEnvFile } from "./env-file.ts";
+import { resolveSettings, type ResolvedSettings } from "./settings.ts";
+
+/** The workspace the app keeps when no working folder is set, inside its data folder. */
+export const OWN_WORKSPACE = "workspace";
+
+/** An opened app folder: the server and what it was built from. */
+export interface OpenedApp {
+  readonly state: Awaited<ReturnType<typeof openTeammates>>;
+  readonly settings: ResolvedSettings;
+  /** The working folder the team works in: the setting's, or the app's own workspace. */
+  readonly workdir: string;
+}
+
+/** What a test or a goal swaps in; a person never sets these. */
+export interface OpenAppOverrides {
+  readonly env?: NodeJS.ProcessEnv;
+  readonly modelResolver?: ModelResolver;
+  /** Every coding agent runs on the scripted harness, its steps this far apart. */
+  readonly scriptedHarnessStepMs?: number;
+}
+
+/**
+ * Open the app folder at `appDir`: read `.env.local` into the environment (a variable already set
+ * wins), read the settings, make the data folder and, with no working folder set, the app's own
+ * workspace, then build the server.
+ *
+ * @throws SettingsError for a bad `teammates.json` or variable; an Error naming the working folder
+ *   when it is missing or not a git checkout, or when git isn't installed.
+ */
+export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrides = {}): Promise<OpenedApp> {
+  const env = overrides.env ?? process.env;
+  loadEnvFile(appDir, env);
+  const settings = resolveSettings(appDir, env);
+  mkdirSync(settings.dataDir, { recursive: true });
+  const workdir = settings.workdir ?? ownWorkspace(settings.dataDir);
+  const state = await openTeammates({
+    store: join(settings.dataDir, "teammates.sqlite"),
+    model: settings.model,
+    models: settings.models,
+    userId: settings.user,
+    workdir,
+    runsRoot: join(settings.dataDir, "runs"),
+    harness: settings.harness,
+    ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),
+    setup: setupCommand(settings.setup),
+    checks: checkCommands(settings.checks.join(";")),
+    screenshots: screenshotCommand(env.TEAMMATES_SCREENSHOTS, env.TEAMMATES_SCREENSHOT_PATHS),
+    github: readOperatorGitHubToken(),
+    agentGitHub: gitHubAccountFrom(env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
+    // Helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
+    utilityModel: reachable(UTILITY_MODEL, env) ? UTILITY_MODEL : settings.model,
+    ...(reachable(REVIEWERS_EDIT_MODEL, env) ? {} : { judgeModel: settings.model }),
+    ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),
+    ...(overrides.scriptedHarnessStepMs === undefined ? {} : { scriptedHarnessStepMs: overrides.scriptedHarnessStepMs }),
+  });
+  return { state, settings, workdir };
+}
+
+/** Whether `env`'s keys reach `model`. */
+const reachable = (model: string, env: NodeJS.ProcessEnv) => describeModelRoute(model, env).available;
+
+/**
+ * The app's own workspace in `dataDir`: a git checkout with one commit, made the first time. The
+ * team reads and writes there, and coding tasks land there, until a working folder is set.
+ *
+ * @throws When git isn't installed, naming what to install.
+ */
+export function ownWorkspace(dataDir: string): string {
+  const dir = join(dataDir, OWN_WORKSPACE);
+  if (existsSync(join(dir, ".git"))) return dir;
+  mkdirSync(dir, { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+  try {
+    git("init", "--quiet", "--initial-branch=main");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error("teammates: git is not installed. Install git (on a Mac: xcode-select --install) and start again.");
+    throw error;
+  }
+  writeFileSync(join(dir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(dir, "README.md"), "# Workspace\n\nThe team's working folder. Set `workdir` in Settings to work in one of your own repositories instead.\n");
+  git("add", "-A");
+  git("-c", "user.name=Teammates", "-c", "user.email=teammates@localhost", "commit", "--quiet", "-m", "Start the workspace");
+  return dir;
+}

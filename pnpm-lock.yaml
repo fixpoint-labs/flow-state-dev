@@ -2040,6 +2040,15 @@ importers:
 
   packages/teammates:
     dependencies:
+      '@ai-sdk/anthropic':
+        specifier: ^4.0.98
+        version: 4.0.98(zod@3.25.76)
+      '@ai-sdk/openai':
+        specifier: ^4.0.75
+        version: 4.0.75(zod@3.25.76)
+      '@anthropic-ai/claude-agent-sdk':
+        specifier: ^0.3.316
+        version: 0.3.316(@anthropic-ai/sdk@0.117.1(zod@3.25.76))(@modelcontextprotocol/sdk@1.30.0(@cfworker/json-schema@4.1.1)(supports-color@8.1.1)(zod@3.25.76))(zod@3.25.76)
       '@cursor/sdk':
         specifier: 1.0.40
         version: 1.0.40(zod@3.25.76)
@@ -2058,27 +2067,18 @@ importers:
       '@flow-state-dev/cursor':
         specifier: workspace:*
         version: link:../cursor
-      '@flow-state-dev/devtool':
-        specifier: workspace:*
-        version: link:../devtool
       '@flow-state-dev/engine':
         specifier: workspace:*
         version: link:../engine
-      '@flow-state-dev/fsdev':
-        specifier: workspace:*
-        version: link:../fsdev
       '@flow-state-dev/harness-manager':
         specifier: workspace:*
         version: link:../harness-manager
       '@flow-state-dev/memory':
         specifier: workspace:*
         version: link:../memory
-      '@flow-state-dev/orchestration':
+      '@flow-state-dev/node':
         specifier: workspace:*
-        version: link:../orchestration
-      '@flow-state-dev/react':
-        specifier: workspace:*
-        version: link:../react
+        version: link:../node
       '@flow-state-dev/store-sqlite':
         specifier: workspace:*
         version: link:../store-sqlite
@@ -2091,6 +2091,9 @@ importers:
       '@flow-state-dev/workspace':
         specifier: workspace:*
         version: link:../workspace
+      '@openai/codex-sdk':
+        specifier: 0.164.0
+        version: 0.164.0
       '@openrouter/ai-sdk-provider':
         specifier: ^3.1.0
         version: 3.1.0(ai@7.0.138(zod@3.25.76))(zod@3.25.76)
@@ -2101,6 +2104,18 @@ importers:
       '@flow-state-dev/design-system':
         specifier: workspace:*
         version: link:../../labs/design-system
+      '@flow-state-dev/devtool':
+        specifier: workspace:*
+        version: link:../devtool
+      '@flow-state-dev/fsdev':
+        specifier: workspace:*
+        version: link:../fsdev
+      '@flow-state-dev/orchestration':
+        specifier: workspace:*
+        version: link:../orchestration
+      '@flow-state-dev/react':
+        specifier: workspace:*
+        version: link:../react
       '@flow-state-dev/ui':
         specifier: workspace:*
         version: link:../ui
@@ -2161,12 +2176,18 @@ importers:
       tailwindcss:
         specifier: ^4.1.12
         version: 4.3.0
+      tsx:
+        specifier: ^4.21.0
+        version: 4.21.0
       vite:
         specifier: ^7.1.3
         version: 7.3.1(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
       vitest:
         specifier: ^3.2.4
         version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@20.14.6)(jiti@2.7.0)(jsdom@27.4.0(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
+      zod-to-json-schema:
+        specifier: ^3.25.1
+        version: 3.25.2(zod@3.25.76)
 
   packages/testing:
     dependencies:
@@ -15900,7 +15921,7 @@ snapshots:
       axios: 1.13.6(debug@4.4.3(supports-color@8.1.1))
       typescript-event-target: 1.1.2
       zod: 3.25.76
-      zod-to-json-schema: 3.25.1(zod@3.25.76)
+      zod-to-json-schema: 3.25.2(zod@3.25.76)
     transitivePeerDependencies:
       - debug
 
@@ -19813,7 +19834,7 @@ snapshots:
       dotenv: 16.4.7
       openai: 5.23.2(ws@8.21.3)(zod@3.25.76)
       zod: 3.25.76
-      zod-to-json-schema: 3.25.1(zod@3.25.76)
+      zod-to-json-schema: 3.25.2(zod@3.25.76)
     transitivePeerDependencies:
       - encoding
       - ws
@@ -19824,7 +19845,7 @@ snapshots:
       dotenv: 16.4.7
       openai: 5.23.2(ws@8.21.3)(zod@3.25.76)
       zod: 3.25.76
-      zod-to-json-schema: 3.25.1(zod@3.25.76)
+      zod-to-json-schema: 3.25.2(zod@3.25.76)
     transitivePeerDependencies:
       - encoding
       - ws

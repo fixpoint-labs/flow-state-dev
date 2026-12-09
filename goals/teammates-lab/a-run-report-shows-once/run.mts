@@ -4,7 +4,7 @@
  * earlier round and earlier task one line away (FIX-3019). What this run
  * proves is `goal.md` beside it.
  *
- * Model-free: `fsdev dev --app @flow-state-dev/teammates` on a fresh store,
+ * Model-free: `fsdev dev --app @flow-state-dev/teammates/app` on a fresh store,
  * every coding run on harness-manager's scripted coder (`GOAL_HARNESS=stub`),
  * no model credential. The scripted coder's last
  * message is the fixture's answer for that round: a scratch patch has it read

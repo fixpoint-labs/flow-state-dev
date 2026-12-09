@@ -1,26 +1,94 @@
 {
   "name": "@flow-state-dev/teammates",
   "version": "0.0.0",
-  "private": true,
+  "description": "A team of AI teammates you talk to, each in one long conversation, that hand each other work and run coding tasks in the background. Install it, set up your team in your own folder, and extend it with kits.",
+  "keywords": [
+    "ai",
+    "agents",
+    "llm",
+    "teammates",
+    "workforce",
+    "coding-agent",
+    "flow-state-dev"
+  ],
+  "homepage": "https://flow-state.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fixpoint-labs/flow-state-dev.git",
+    "directory": "packages/teammates"
+  },
+  "bugs": {
+    "url": "https://github.com/fixpoint-labs/flow-state-dev/issues"
+  },
+  "author": "Fixpoint Labs",
+  "license": "MIT",
   "type": "module",
-  "description": "Private lab: a Grok Bot-style app on the workforce package. A list of workers on the left, each with one long conversation; workers message each other where you can see it. Built from config, React UI and small flows only.",
-  "main": "./cli/index.ts",
   "exports": {
-    ".": "./cli/index.ts"
+    "./app": {
+      "types": "./dist/cli/index.d.ts",
+      "default": "./cli/index.ts"
+    }
+  },
+  "bin": {
+    "teammates": "./bin/teammates.mjs"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "dist-client",
+    "workforce",
+    "teammates.schema.json",
+    "!dist/**/*.map",
+    "!dist/**/*.tsbuildinfo",
+    "!dist-client/build-inputs.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./package.json": "./package.json"
+    }
   },
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "dev": "vite build && tsx ../../packages/fsdev/bin/fsdev.ts dev --app @flow-state-dev/teammates",
-    "build": "vite build",
+    "dev": "vite build && tsx ../../packages/fsdev/bin/fsdev.ts dev --app @flow-state-dev/teammates/app",
+    "build": "vite build && tsc -p tsconfig.build.json && tsx scripts/write-schema.ts",
+    "teammates": "tsx cli/bin.ts",
     "screenshots": "pnpm install --frozen-lockfile --prefer-offline && vite build && tsx screenshots.mts",
     "fsdev": "tsx ../../packages/fsdev/bin/fsdev.ts",
+    "prepublishOnly": "node scripts/check-build.mjs",
     "typecheck": "node ../../scripts/typecheck.mjs",
     "test": "vitest run --root ."
   },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.98",
+    "@ai-sdk/openai": "^4.0.75",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.316",
+    "@cursor/sdk": "1.0.40",
+    "@flow-state-dev/claude-code": "workspace:*",
+    "@flow-state-dev/client": "workspace:*",
+    "@flow-state-dev/codex": "workspace:*",
+    "@flow-state-dev/core": "workspace:*",
+    "@flow-state-dev/cursor": "workspace:*",
+    "@flow-state-dev/engine": "workspace:*",
+    "@flow-state-dev/harness-manager": "workspace:*",
+    "@flow-state-dev/memory": "workspace:*",
+    "@flow-state-dev/node": "workspace:*",
+    "@flow-state-dev/store-sqlite": "workspace:*",
+    "@flow-state-dev/tools": "workspace:*",
+    "@flow-state-dev/workforce": "workspace:*",
+    "@flow-state-dev/workspace": "workspace:*",
+    "@openai/codex-sdk": "0.164.0",
+    "@openrouter/ai-sdk-provider": "^3.1.0",
+    "zod": "^3.24.1"
+  },
   "devDependencies": {
     "@flow-state-dev/design-system": "workspace:*",
+    "@flow-state-dev/devtool": "workspace:*",
+    "@flow-state-dev/fsdev": "workspace:*",
+    "@flow-state-dev/orchestration": "workspace:*",
+    "@flow-state-dev/react": "workspace:*",
     "@flow-state-dev/ui": "workspace:*",
     "@fontsource/ibm-plex-mono": "^5.2.0",
     "@fontsource/space-grotesk": "^5.2.0",
@@ -41,28 +109,9 @@
     "react-dom": "^19.1.1",
     "tailwind-merge": "^3.5.0",
     "tailwindcss": "^4.1.12",
+    "tsx": "^4.21.0",
     "vite": "^7.1.3",
-    "vitest": "^3.2.4"
-  },
-  "dependencies": {
-    "@cursor/sdk": "1.0.40",
-    "@flow-state-dev/claude-code": "workspace:*",
-    "@flow-state-dev/client": "workspace:*",
-    "@flow-state-dev/codex": "workspace:*",
-    "@flow-state-dev/core": "workspace:*",
-    "@flow-state-dev/cursor": "workspace:*",
-    "@flow-state-dev/devtool": "workspace:*",
-    "@flow-state-dev/engine": "workspace:*",
-    "@flow-state-dev/fsdev": "workspace:*",
-    "@flow-state-dev/harness-manager": "workspace:*",
-    "@flow-state-dev/memory": "workspace:*",
-    "@flow-state-dev/orchestration": "workspace:*",
-    "@flow-state-dev/react": "workspace:*",
-    "@flow-state-dev/store-sqlite": "workspace:*",
-    "@flow-state-dev/tools": "workspace:*",
-    "@flow-state-dev/workforce": "workspace:*",
-    "@flow-state-dev/workspace": "workspace:*",
-    "@openrouter/ai-sdk-provider": "^3.1.0",
-    "zod": "^3.24.1"
+    "vitest": "^3.2.4",
+    "zod-to-json-schema": "^3.25.1"
   }
 }

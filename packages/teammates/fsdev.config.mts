@@ -1,5 +1,5 @@
 /**
- * The Teammates lab's server, as `fsdev dev --app @flow-state-dev/teammates` loads it from this folder.
+ * The Teammates lab's server, as `fsdev dev --app @flow-state-dev/teammates/app` loads it from this folder.
  * Everything is read from the environment: the README's "Run it" says what each variable sets, and "The
  * host" what it builds. `GOAL_HARNESS=stub` is for goal checks only: every coding worker runs on a scripted
  * harness whose steps are `GOAL_HARNESS_STEP_MS` apart (default 2000), and `GOAL_STALE_THRESHOLD_MS` sets
