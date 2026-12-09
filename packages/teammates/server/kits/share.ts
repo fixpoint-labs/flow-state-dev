@@ -10,7 +10,7 @@
  */
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { create, extract, list } from "tar";
 import { writeFileAtomic } from "../files.ts";
 import { KIT_IMPORTS, MAPPED } from "./code.ts";
@@ -83,34 +83,46 @@ function writeLock(appDir: string, kits: Record<string, LockedKit>): void {
   writeFileAtomic(join(appDir, KITS_DIR, LOCK_FILE), `${JSON.stringify({ kits: sorted }, null, 2)}\n`);
 }
 
-/** The bare imports in a kit's TypeScript that a kit can't make, as `file: "specifier"`. */
-function forbiddenImports(dir: string, files: readonly string[]): string[] {
-  const out: string[] = [];
+/**
+ * The imports in a kit's TypeScript a friend's copy can't follow: `packages`, bare imports a kit
+ * can't make, as `file: "specifier"`; and `outside`, a path that leaves the kit folder, which pack
+ * doesn't take, or an absolute one, which names this machine.
+ */
+function forbiddenImports(dir: string, files: readonly string[]): { packages: string[]; outside: string[] } {
+  const packages: string[] = [];
+  const outside: string[] = [];
   const IMPORT = /(?:^|[\s;])(?:import|export)\s[^'"`]*?from\s*["']([^"']+)["']|(?:^|[\s;])import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
   for (const rel of files.filter((f) => /\.[cm]?tsx?$/.test(f))) {
     for (const match of readFileSync(join(dir, rel), "utf8").matchAll(IMPORT)) {
       const specifier = match[1] ?? match[2] ?? match[3]!;
-      if (/^[./]/.test(specifier) || specifier.startsWith("node:") || MAPPED.test(specifier)) continue;
-      out.push(`${rel}: "${specifier}"`);
+      if (/^[./]/.test(specifier)) {
+        const up = relative(dir, resolve(dirname(join(dir, rel)), specifier));
+        if (isAbsolute(specifier) || up === ".." || up.startsWith(`..${sep}`)) {
+          outside.push(`kit file ${rel} imports "${specifier}", which is outside the kit, so a friend's copy won't have it. Copy the file into the kit.`);
+        }
+      } else if (!specifier.startsWith("node:") && !MAPPED.test(specifier)) packages.push(`${rel}: "${specifier}"`);
     }
   }
-  return out;
+  return { packages, outside };
 }
 
 /**
  * Pack kit `name` in `appDir` into `<outDir>/<name>-<version>.teammates-kit`.
  *
- * @throws KitError when the kit doesn't read, or its code imports a package a kit can't reach.
+ * @throws KitError when the kit doesn't read, or its code imports a package a kit can't reach or a
+ *   file outside the kit.
  */
 export async function packKit(appDir: string, name: string, outDir: string): Promise<{ file: string; sha256: string; manifest: KitManifest; files: readonly string[] }> {
   const dir = join(appDir, KITS_DIR, name);
   if (!existsSync(dir)) throw new KitError([`There is no kit named "${name}" in ${join(appDir, KITS_DIR)}.`]);
   const kit = kitAt(dir);
   const files = walkKit(dir, NOT_PACKED);
-  const forbidden = forbiddenImports(dir, files);
-  if (forbidden.length > 0) {
-    throw new KitError([`kit "${name}" imports packages a friend's Teammates won't have. A kit imports ${KIT_IMPORTS}.\n${forbidden.map((f) => `      ${f}`).join("\n")}`]);
+  const { packages, outside } = forbiddenImports(dir, files);
+  const problems = [...outside];
+  if (packages.length > 0) {
+    problems.unshift(`kit "${name}" imports packages a friend's Teammates won't have. A kit imports ${KIT_IMPORTS}.\n${packages.map((f) => `      ${f}`).join("\n")}`);
   }
+  if (problems.length > 0) throw new KitError(problems);
   mkdirSync(outDir, { recursive: true });
   const file = join(outDir, `${name}-${kit.manifest.version}${KIT_EXTENSION}`);
   await create({ gzip: true, file, cwd: dir, portable: true, noMtime: true }, files);

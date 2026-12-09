@@ -87,6 +87,24 @@ describe("sharing a kit", () => {
     expect(refused).toContain(`A kit imports ${KIT_IMPORTS}.`);
   });
 
+  // Pack takes only the kit folder, so a file it imports from outside would be missing on a friend's machine.
+  it("refuses to pack a kit whose code imports a file outside the kit, naming the file and the import", async () => {
+    const mine = appFolder();
+    writeFileSync(join(mine, "kits", "helpers.ts"), "export const x = 1;\n");
+    writeKit(mine, "reaching", {
+      "kit.ts": 'import { x } from "../helpers.ts";\nimport { mark } from "./lib/mark";\nexport default x;\n',
+      "lib/mark.ts": 'export { x } from "../../helpers";\nexport const mark = 1;\n',
+      "workforce/blocks/abs.ts": 'import "/etc/hostname";\nimport "../../lib/mark";\nexport default 1;\n',
+    });
+    const refused = await packKit(mine, "reaching", join(mine, "..", "packed")).catch((error: Error) => error.message);
+    expect(refused).toContain('kit.ts imports "../helpers.ts"');
+    expect(refused).toContain('lib/mark.ts imports "../../helpers"');
+    expect(refused).toContain('workforce/blocks/abs.ts imports "/etc/hostname"');
+    expect(refused).not.toContain('"./lib/mark"');
+    expect(refused).not.toContain('"../../lib/mark"');
+    expect(existsSync(join(mine, "..", "packed"))).toBe(false);
+  });
+
   it("refuses a link in a kit folder, when it packs and when the app starts, naming it", async () => {
     const mine = appFolder();
     const kit = writeKit(mine, "linked", GREETER);
