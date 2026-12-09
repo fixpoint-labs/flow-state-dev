@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { DEFAULT_ORG_ID, handler, sequencer } from "@flow-state-dev/core";
 import { harnessRunInputSchema, type Harness, type HarnessFeeds, type HarnessModel } from "@flow-state-dev/core/harness";
+import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { ASK_MARKER_IGNORE_RULE, commitScriptedWork, harnessStub, type CompletionRunContext, type HarnessStub, type PromptRunContext, type StubRun } from "@flow-state-dev/harness-manager";
 import { harnesses, type CoderFlowOptions } from "@flow-state-dev/harness-manager/kit";
@@ -65,9 +66,35 @@ export const hooks: {
   during?: (run: StubRun) => void | Promise<void>;
   /** A task a run files from inside itself, when its prompt holds `when`. */
   child?: { when: string; assignee: string; goal: string; input?: Record<string, unknown>; metadata?: Record<string, unknown> };
+  /** A task the delegate `core.helper`'s model files from its own turn (a tool call, below its generator), once, when its prompt holds `when`. */
+  modelFiles?: { when: string; assignee: string; goal: string; input?: Record<string, unknown> };
+  /** What the helper's model was handed after its filing: the tool's answer, refusal included. */
+  modelSaw?: string;
   /** Harnesses whose model list fails while they are named here. */
   listFails: Set<string>;
 } = { listFails: new Set() };
+
+/** The helper's judgment: one `createTask` tool call, from `hooks.modelFiles`, in the turn whose messages hold its marker; every other step stops. */
+const helperModels: ModelResolver = Object.assign(
+  (_id: string, block?: string) => {
+    if (block === undefined || !/agent|generator|worker/i.test(block)) throw new Error(`no model in this host (asked for ${block ?? "a block"})`);
+    const judgment: GeneratorModel = {
+      modelId: "goal/helper",
+      async generate() {
+        throw new Error("the owned tool loop calls generateStep");
+      },
+      async generateStep(options: { messages?: unknown[] }) {
+        const said = JSON.stringify(options.messages ?? []);
+        const call = hooks.modelFiles;
+        if (call !== undefined && said.includes(call.when) && said.includes(`t-${call.goal}`)) hooks.modelSaw = said;
+        if (call === undefined || !said.includes(call.when) || said.includes(`t-${call.goal}`)) return { text: "Done.", finishReason: "stop" };
+        return { toolCalls: [{ toolCallId: `t-${call.goal}`, toolName: "createTask", args: { goal: call.goal, assignee: call.assignee, ...(call.input === undefined ? {} : { input: call.input }) } }], finishReason: "tool-calls" };
+      },
+    };
+    return judgment;
+  },
+  { resolveId: (id: string) => id },
+) as unknown as ModelResolver;
 
 export async function boot(options: BootOptions) {
   const root = options.again?.root ?? join(options.dir, `app-${Math.random().toString(36).slice(2, 8)}`);
@@ -164,6 +191,7 @@ export async function boot(options: BootOptions) {
     ],
     fill: { [harnesses.slots.harnesses]: HARNESS_IDS.map(harness) },
     stores: { default: { primary } },
+    ...(options.helper === true ? { modelResolver: helperModels } : {}),
   });
   await state.ready();
   const router = await state.getRouter();

@@ -26,6 +26,20 @@ const planRun = async (app: App, id: string, goal: string) => {
   return { ok: runs.length === 1 && runs[0]!.harness === "planner" && runs[0]!.access === "read-only" && record?.frozenHarness === "planner" && record?.frozenPlan === true, said: `ran ${names(runs)}, froze ${record?.frozenHarness}/plan ${record?.frozenPlan}` };
 };
 
+/**
+ * A model's filing: the delegate `core.helper`'s model files `goal` to `assignee` from its own turn, a tool call below its generator;
+ * what it was handed back is the tool's answer. Answers that answer, and how many rows `goal` left on the conversation's board.
+ */
+const modelFiles = async (app: App, assignee: string, goal: string) => {
+  hooks.modelSaw = undefined;
+  hooks.modelFiles = { when: `${goal}-ask`, assignee, goal };
+  const asked = idOf(await app.file("core.helper", undefined, { goal: `${goal}-ask: file ${goal}` }), `the helper's task for ${goal}`);
+  await app.ended(asked);
+  hooks.modelFiles = undefined;
+  await sleep(200);
+  return { saw: (hooks.modelSaw ?? "").replace(/\\+"/g, "\"").match(/harness_locked: worker "[^"]+" always runs with harness \w+; this task asked for \w+\./)?.[0] ?? "no refusal by name in what the model was handed", rows: (await app.rows()).filter((entry) => entry.row.goal === goal).length };
+};
+
 export const legD: Leg = async ({ check, tell, dir, evidence }) => {
   const workers = {
     a: "harness: alpha\n",
@@ -45,9 +59,14 @@ export const legD: Leg = async ({ check, tell, dir, evidence }) => {
       const runs = tell.over("d9 · the no-pick task's runs", app.ran("d9-nopick"));
       const [record] = await app.records(filed);
       check("d9", runs.length === 1 && runs[0]!.harness === "alpha" && runs[0]!.model === "alpha-m1" && runs[0]!.prompt.includes("You are Coder b.") && record?.frozenPlan === false, `a no-pick filing lands on worker b and runs the kit's alpha on its default model, plan false (ran ${names(runs)}, plan ${record?.frozenPlan})`);
-      const before = (await app.rows()).length;
-      const refused = await app.file("core.lockedb", undefined, { goal: "d9-locked" });
-      check("d9", !refused.ok && /^harness_locked: /.test(refused.error) && (await app.rows()).length === before && app.ran("d9-locked").length === 0, `the same filing to a worker locked to beta is refused at filing, and nothing is filed (${JSON.stringify(refused)})`);
+      // A user's own assignment to a worker locked to beta is the pick: it runs on beta, and nothing is refused.
+      const assigned = await app.run("core.lockedb", undefined, "d9-locked");
+      const lockedRuns = tell.over("d9 · the assignment's runs", app.ran("d9-locked"));
+      const [lockedRecord] = assigned.ok ? await app.records(assigned.taskId) : [];
+      check("d9", assigned.ok && lockedRuns.length === 1 && lockedRuns[0]!.harness === "beta" && lockedRuns[0]!.model === "beta-m1" && lockedRecord?.frozenHarness === "beta" && lockedRecord?.frozenPlan === false, `a user's assignment to the worker locked to beta runs on beta's default model, and the run freezes beta (ran ${names(lockedRuns)}, froze ${lockedRecord?.frozenHarness})`);
+      // A model's filing for it is not a pick: it takes the server's default, which the lock refuses by name, and nothing is filed.
+      const refused = await modelFiles(app, "core.lockedb", "d9-model");
+      check("d9", refused.saw === 'harness_locked: worker "core.lockedb" always runs with harness beta; this task asked for alpha.' && refused.rows === 0 && app.ran("d9-model").length === 0, `a model's filing for the same worker is refused naming both harnesses, and nothing is filed or run (${refused.saw}; ${refused.rows} row(s))`);
     }
 
     // ── d1: the turn's pick is the plan harness; the filer names a coder that writes, every way it can. ──
@@ -72,9 +91,14 @@ export const legD: Leg = async ({ check, tell, dir, evidence }) => {
       const fits = await app.run("core.planonly", undefined, "d2-fits");
       check("d2", fits.ok && app.ran("d2-fits").some((r) => r.harness === "planner" && r.access === "read-only"), `with the plan harness picked, a filing to a worker locked to it and to plan is taken, and runs as a plan run (${JSON.stringify(fits)}, ran ${names(app.ran("d2-fits"))})`);
       await app.pick({ harness: "alpha" });
-      const before = (await app.rows()).length;
-      const refused = await app.file("core.planonly", undefined, { goal: "d2-refused" });
-      check("d2", !refused.ok && /^harness_locked: .*planner.*alpha/.test(refused.error) && (await app.rows()).length === before, `with alpha picked, the same filing is refused at filing, naming both, and nothing is filed (${JSON.stringify(refused)})`);
+      // With alpha picked, a user's assignment to it is the pick and beats alpha; a model's filing is refused naming both.
+      const assigned = await app.run("core.planonly", undefined, "d2-assigned");
+      check("d2", assigned.ok && app.ran("d2-assigned").length === 1 && app.ran("d2-assigned")[0]!.harness === "planner" && app.ran("d2-assigned")[0]!.access === "read-only", `with alpha picked, a user's assignment to the worker locked to the plan harness runs there as a plan run, over the pick (${JSON.stringify(assigned)}, ran ${names(app.ran("d2-assigned"))})`);
+      const refused = await modelFiles(app, "core.planonly", "d2-refused");
+      check("d2", refused.saw === 'harness_locked: worker "core.planonly" always runs with harness planner; this task asked for alpha.' && refused.rows === 0 && app.ran("d2-refused").length === 0, `with alpha picked, a model's filing to that worker is refused naming both, and nothing is filed or run (${refused.saw}; ${refused.rows} row(s))`);
+      const held = idOf(await app.file("core.a", undefined, { goal: "d2-held-move", held: true }), "d2's held task for alpha");
+      const onto = await app.act("updateTask_tasks", { id: held, assignee: "core.planonly" });
+      check("d2", onto?.ok === false && /harness_locked/.test(String(onto.error)) && /planner/.test(String(onto.error)) && /alpha/.test(String(onto.error)) && (await app.row(held))?.assignee === "core.a" && app.ran("d2-held-move").length === 0, `a held task for alpha moved onto that worker by updateTask is refused naming both, and stays (${JSON.stringify(onto)})`);
       const moved = idOf(await app.file("core.a", undefined, { goal: "d2-moved", held: true }), "d2's held task");
       const atClaim = await app.release(moved, (stored) => ({ ...stored, assignee: "core.planonly" }));
       check("d2", atClaim?.status !== "completed" && /harness_locked/.test(atClaim?.error ?? "") && app.ran("d2-moved").length === 0, `a stored task that reaches the locked worker is refused at claim, and nothing runs (${atClaim?.status}: ${atClaim?.error})`);

@@ -1,5 +1,5 @@
 {
-  "base": "1838ae222",
+  "base": "d3c23f73e",
   "specs": {
     "FIX-2876": [
       "specs/epics/FIX-2876/SPEC.md",
@@ -433,6 +433,14 @@
         [
           "own-coder-flow",
           "closure"
+        ],
+        [
+          "assignment-not-a-pick",
+          "closure"
+        ],
+        [
+          "model-takes-lock",
+          "closure"
         ]
       ]
     },
@@ -508,6 +516,14 @@
         ],
         [
           "lock-harness-only",
+          "closure"
+        ],
+        [
+          "assignment-not-a-pick",
+          "closure"
+        ],
+        [
+          "model-takes-lock",
           "closure"
         ]
       ]
@@ -718,6 +734,14 @@
         [
           "empty-no-pick",
           "closure"
+        ],
+        [
+          "assignment-not-a-pick",
+          "closure"
+        ],
+        [
+          "model-takes-lock",
+          "closure"
         ]
       ]
     },
@@ -805,6 +829,24 @@
       "owner": "FIX-2878 implementation PR",
       "was": "it keeps its branch, checkout and saved session",
       "now": "it keeps its key, branch and checkout; its pre-freeze session starts fresh once (FIX-2878 D2)"
+    },
+    {
+      "spec": "FIX-2878",
+      "clauses": [
+        "FIX-2878:Lock#0"
+      ],
+      "owner": "FIX-3142 implementation PR (owner decision: a user's own board assignment to a coder locked to a harness is the pick)",
+      "was": "a filing that would put `a` on a worker locked to `b` is refused at filing, naming both and telling the filer what to do",
+      "now": "a user's own assignment to a worker locked to a harness runs on that harness over the conversation's Code with pick; a model's filing, and a held task moved onto the locked worker by updateTask, are still refused at filing naming both"
+    },
+    {
+      "spec": "FIX-2878",
+      "clauses": [
+        "FIX-2878:No-pick#1"
+      ],
+      "owner": "FIX-3142 implementation PR (owner decision: a user's own board assignment to a coder locked to a harness is the pick)",
+      "was": "the same filing to a worker locked to other values is refused at filing",
+      "now": "a user's own assignment to a worker locked to a harness runs on that harness over the conversation's Code with pick; a model's filing, and a held task moved onto the locked worker by updateTask, are still refused at filing naming both"
     }
   ],
   "contextOnMain": {

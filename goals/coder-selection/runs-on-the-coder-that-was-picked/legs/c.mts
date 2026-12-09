@@ -114,6 +114,7 @@ export const legC: Leg = async ({ check, tell, evidence }) => {
   const root = mkdtempSync(join(tmpdir(), "closure-leg-c-"));
   const queue = {
     "[c1-default]": { goal: "c1-default: say which file renders the cart badge", assignee: "eng.coder", input: { project: PROJECT } },
+    "[c1-model]": { goal: "c1-model: add a second line to the README", assignee: "beta-coder", input: { project: PROJECT } },
     "[c3-answer]": { goal: "c3-answer: why does the export skip archived rows?", assignee: "eng.coder", input: { project: PROJECT } },
     "[c3-implement]": { goal: "c3-implement: skip archived rows in the export", assignee: "eng.coder", input: { project: PROJECT, mode: "implement", issue: "ENG-142" } },
   };
@@ -187,9 +188,14 @@ export const legC: Leg = async ({ check, tell, evidence }) => {
       const byHire = await settled("c1-hired");
       const hireRun = await coderRun(byHire);
       const hireRan = tell.over("c1 · the hired coder's runs", ranFor("c1-hired"));
-      check("c1", byHire?.status === "completed" && hireRan.length === 1 && hireRan[0]!.harness === "beta", `a person's task for a coder hired on beta runs on beta only (${byHire?.status}, ran ${hireRan.map((w) => w.harness).join(",") || "nothing"})`);
+      check("c1", byHire?.status === "completed" && hireRan.length === 1 && hireRan[0]!.harness === "beta", `a person's board assignment to a coder hired on beta runs on beta only (${byHire?.status}, ran ${hireRan.map((w) => w.harness).join(",") || "nothing"})`);
       check("c1", hireRun.flow === CODER_FLOW && hireRun.harness === "beta", `through the same ${CODER_FLOW} flow, its harness read answering beta (flow ${hireRun.flow}, read ${hireRun.harness ?? hireRun.error})`);
     }
+    // The same coder, filed for by the coordinator's model: not a person's assignment, so no pick. It takes the default alpha, which the lock refuses.
+    await say("[c1-model]");
+    await new Promise((r) => setTimeout(r, 1500));
+    const byModel = (await tasks()).filter((t) => String(t.goal).startsWith("c1-model"));
+    check("c1", byModel.length === 0 && ranFor("c1-model").length === 0, `the coordinator model's filing for the coder hired on beta is refused by the lock: nothing is filed and nothing runs (${byModel.length} task(s), ran ${ranFor("c1-model").map((w) => w.harness).join(",") || "nothing"})`);
     evidence.push(`c1 default ran ${defaultRan.map((w) => w.harness).join(",")} in ${defaultRun.flow}; hired coder ${hired.id} ran ${ranFor("c1-hired").map((w) => w.harness).join(",")}`);
 
     // ── c2: no Shift Manager screen draws a Code with control. ──
