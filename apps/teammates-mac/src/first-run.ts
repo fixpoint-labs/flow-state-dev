@@ -9,7 +9,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { HARNESSES, harnessName, initAppFolder, KEYS, MODEL_FOR_KEY, saveSettings, setKeys, SETTINGS_FILE, type Check } from "@flow-state-dev/teammates/desktop";
+import { HARNESSES, harnessName, initAppFolder, KEYS, MODEL_FOR_KEY, modelForKeys, saveSettings, setKeys, SETTINGS_FILE, type Check } from "@flow-state-dev/teammates/desktop";
 
 /** What the first run offers: the model keys a team can start on, and the coding agents. */
 export interface SetupChoices {
@@ -47,16 +47,19 @@ export function setupChoices(): SetupChoices {
  * Make the app folder from `answers`, as `init` makes it: the model follows the key. A working
  * folder that isn't a git checkout is refused with nothing written, so the form can be sent again.
  * Sent again once the folder is made (Back from the next step), the answers are saved over it, as
- * the Settings screen saves them.
+ * the Settings screen saves them, and a key sent again replaces the one sent before.
  *
  * @throws InitRefusal or Error, with a message for the form.
  */
 export async function applySetup(appDir: string, answers: SetupAnswers, env: NodeJS.ProcessEnv): Promise<void> {
   const keys = answers.key === undefined || answers.key.value.trim() === "" ? {} : { [answers.key.name]: answers.key.value.trim() };
   if (!needsFirstRun(appDir)) {
-    const model = Object.keys(keys).map((name) => MODEL_FOR_KEY[name]).find((m) => m !== undefined);
+    const model = modelForKeys(keys);
     await saveSettings(appDir, { set: { ...(model === undefined ? {} : { model }), ...(answers.workdir === undefined ? {} : { workdir: answers.workdir }) } }, env);
-    await setKeys(appDir, keys);
+    // The form holds one key, so a key sent again replaces the one sent before.
+    if (Object.keys(keys).length > 0) {
+      await setKeys(appDir, Object.fromEntries(setupChoices().keys.map(({ name }) => [name, keys[name] ?? null])));
+    }
     return;
   }
   await initAppFolder(appDir, { name: "Teammates", keys, ...(answers.workdir === undefined ? {} : { workdir: answers.workdir }) }, env);

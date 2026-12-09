@@ -62,6 +62,9 @@ describe("the first run", () => {
     await applySetup(appDir, { key: { name: "ANTHROPIC_API_KEY", value: "sk-ant-second" }, workdir: work }, {});
     expect(settings(appDir)).toMatchObject({ workdir: work, model: expect.stringMatching(/^anthropic\//) });
     expect(readFileSync(join(appDir, ".env.local"), "utf8")).toMatch(/^ANTHROPIC_API_KEY=sk-ant-second$/m);
+    // The form holds one key: the one sent again replaces the first, which would otherwise stay
+    // in the file and keep answering for a provider the person backed away from.
+    expect(readFileSync(join(appDir, ".env.local"), "utf8")).not.toMatch(/^OPENAI_API_KEY=/m);
   });
 
   it("saves the coding agent picked, and refuses one Teammates doesn't run", async () => {
