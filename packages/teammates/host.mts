@@ -1,4 +1,3 @@
-// fallow-ignore-file duplicate-export -- each starter is its own app, and its host exposes the same checkCommands as the others on purpose.
 /** The lab's server, from package pieces: the README's "The host" says what each piece is for and what each option sets. */
 import type { GitHubAccount, Harness } from "@flow-state-dev/core/harness";
 import { existsSync, statSync } from "node:fs";
@@ -13,7 +12,7 @@ import { fetch, search } from "@flow-state-dev/tools";
 import { githubTrustedReviewers, operatorGitHub, projectSourceTools, type OperatorGitHubTokenRead, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { readWorkforceFolder } from "@flow-state-dev/workforce/loader";
-import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, setupCommandFrom, type WorkspaceSetup } from "@flow-state-dev/workspace";
+import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, type WorkspaceSetup } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { inventoryWriterFlow, openAppInventory } from "./flows/inventory.mts";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
@@ -67,10 +66,6 @@ export function workingFolder(workdir: string | undefined): string {
   return folder;
 }
 
-/** `TEAMMATES_SETUP`: one command, split into words, run with no shell; `undefined` when blank. @throws On a shell operator or a split that fails. */
-export const setupCommand = (value: string | undefined) => setupCommandFrom(value, "TEAMMATES_SETUP");
-/** `TEAMMATES_CHECKS`: `;`-separated commands, each split into words, run with no shell; `undefined` when blank. @throws On a shell operator or a split that fails. */
-export const checkCommands = (value: string | undefined) => checkCommandsFrom(value, "TEAMMATES_CHECKS");
 /**
  * `TEAMMATES_SCREENSHOTS` and `TEAMMATES_SCREENSHOT_PATHS`: the command that photographs the working folder's
  * screens, and the `,`-separated paths (globs) whose change runs it; `undefined` when the command is blank.

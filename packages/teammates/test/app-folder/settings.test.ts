@@ -62,6 +62,23 @@ describe("an app folder's settings", () => {
     expect(error!.problems.join("\n")).toMatch(/^TEAMMATES_HARNESS:/);
   });
 
+  // A coding run starts these with no shell: a line one can't run is refused when it is read, named where it was written.
+  it("refuses a setup or check that isn't one command, naming the file's key or the variable", () => {
+    const problems = (dir: string, env: NodeJS.ProcessEnv) => {
+      try {
+        resolveSettings(dir, env);
+      } catch (e) {
+        return (e as SettingsError).problems.join("\n");
+      }
+      return "";
+    };
+    // Each entry in the file is one command: a ";" in it is refused, not split into two.
+    expect(problems(folder({ checks: ["pnpm test", "pnpm lint; pnpm build"] }), {})).toMatch(/^"checks\.1": .*shell operator/);
+    expect(problems(folder({ setup: "pnpm install && pnpm build" }), {})).toMatch(/^"setup": .*shell operator/);
+    expect(problems(folder({}), { TEAMMATES_SETUP: "pnpm install | tee log" })).toMatch(/^TEAMMATES_SETUP: .*shell operator/);
+    expect(problems(folder({}), { TEAMMATES_CHECKS: "pnpm test; pnpm lint > out" })).toMatch(/^TEAMMATES_CHECKS: .*shell operator/);
+  });
+
   it("refuses a file that isn't JSON, saying so", () => {
     const dir = folder();
     writeFileSync(join(dir, "teammates.json"), "{ model: ");
