@@ -107,7 +107,7 @@ flowchart TD
   K --> UI[FIX-3154 settings + kits screens]
   UI --> SV[FIX-3155 server install]
   UI --> MAC[FIX-3156 macOS app]
-  MAC --> KB[FIX-3161 Kit Builder]
+  UI --> KB[FIX-3161 Kit Builder]
   SV --> C[FIX-3162 closure]
   KB --> C
   X3025[FIX-3025 alpha]:::input -.-> P
@@ -179,6 +179,22 @@ next to this repository, or kits that only work on the machine that made them.
   wants kit screens.
 - **What would change my mind:** another app on the roadmap that needs kit screens soon.
 - **If wrong:** that app builds a second loader, and one of the two is later folded into the other.
+
+### 3. A teammate that changes Teammates by writing kit code ([D10](DECISIONS.md#d10))
+
+- **Plain terms.** Ask for a change to Teammates itself (a new teammate with code, a tool, a hook,
+  a screen) and Kit Builder writes it as a kit in your app folder's `kits/`, checks it the way the
+  next start would, and restarts Teammates once you approve. It never touches the app's own code
+  and opens no pull request.
+- **The trade-off.** You approve a restart, not a diff: the kit's code then runs with your
+  permissions, as a kit you install does. Reviewing every change as a diff first makes each one
+  slower and needs a review screen that doesn't exist yet.
+- **My recommendation:** ship it with the approved restart. The kit is plain files in your folder,
+  the Kits screen shows them, and turning a kit off undoes it.
+- **What would change my mind:** people want to read kit code before it runs; then Kit Builder's
+  changes go through the review a coding task gets.
+- **If wrong:** a change you didn't read runs until you turn its kit off; the app folder and the
+  rest of your kits are untouched.
 
 Decided, no sign-off needed: a Teammates kit installs as an FSD kit and its `workforce/` tree is
 merged with the others into one folder ([D3](DECISIONS.md#d3)); an error in the merged tree names

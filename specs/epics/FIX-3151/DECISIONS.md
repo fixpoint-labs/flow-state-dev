@@ -187,7 +187,10 @@ at start, loads on a restart, and exports like any other. A coding task on the s
 branch the running app never sees until a rebuild. **Locks in** a built-in teammate, Kit Builder,
 whose tools list, read, write and delete files only inside `kits/<name>/` (never `teammates.json`,
 `.env.local`, `.teammates/` or the built-in kit), check a kit with start's own path, and apply by a
-restart the person approves. It works locally: no shell, no git, no coding run, no pull request.
+restart the person approves. The file tools are a thin layer over a host place
+(`createHostPlace` from `@flow-state-dev/workspace`) opened at `kits/<name>/`, which owns
+containment and refusing links; delete is added to that place, not to a Teammates-only guard. A
+kit name is one segment that `kitNameSchema` takes. It works locally: no shell, no git, no coding run, no pull request.
 Chief of Staff sends a change to Teammates itself to Kit Builder, a change to the project to a
 coding task, and a plain new teammate with no code to `hire`. **What would change my mind:** people
 want kit code reviewed as a diff before it runs; then Kit Builder's changes go through the
