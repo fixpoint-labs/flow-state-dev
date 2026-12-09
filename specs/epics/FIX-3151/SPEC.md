@@ -73,7 +73,7 @@ health; the Electron main process booting the server headless in CI).
    files opened from Finder, and a DMG built on a macOS runner ([D9](DECISIONS.md#d9)).
 6. **[FIX-3161](https://linear.app/fixpoint-labs/issue/FIX-3161) · Kit Builder.** A teammate that
    builds and changes kits in the app folder's `kits/` when you ask for a change to Teammates
-   itself, checks them the way start does, and applies them by a restart you approve
+   itself, and once you approve, checks them the way start does and applies them by a restart
    ([D10](DECISIONS.md#d10)).
 7. **[FIX-3162](https://linear.app/fixpoint-labs/issue/FIX-3162) · Closure.** The QA pass over the
    assembled set: the goal above, on a clean machine, by every route.
@@ -183,11 +183,11 @@ next to this repository, or kits that only work on the machine that made them.
 ### 3. A teammate that changes Teammates by writing kit code ([D10](DECISIONS.md#d10))
 
 - **Plain terms.** Ask for a change to Teammates itself (a new teammate with code, a tool, a hook,
-  a screen) and Kit Builder writes it as a kit in your app folder's `kits/`, checks it the way the
-  next start would, and restarts Teammates once you approve. It never touches the app's own code
-  and opens no pull request.
-- **The trade-off.** You approve a restart, not a diff: the kit's code then runs with your
-  permissions, as a kit you install does. Reviewing every change as a diff first makes each one
+  a screen) and Kit Builder writes it as a kit in your app folder's `kits/`. Once you approve, it
+  checks the kit the way the next start would and restarts Teammates. It never touches the app's
+  own code and opens no pull request.
+- **The trade-off.** You approve running the kit (its check, then a restart), not a diff: the kit's
+  code runs with your permissions from that yes, as a kit you install does, and none of it before. Reviewing every change as a diff first makes each one
   slower and needs a review screen that doesn't exist yet.
 - **My recommendation:** ship it with the approved restart. The kit is plain files in your folder,
   the Kits screen shows them, and turning a kit off undoes it.
@@ -212,10 +212,10 @@ next to this repository, or kits that only work on the machine that made them.
 - **If wrong:** a password sent in clear text on a network someone else can read; the fix is a
   refusal at start, not a change to the app folder or to kits.
 
-Decided, no sign-off needed: a coding harness running without containment (its access level is the
-boundary, as today) can write into the app folder's `kits/` like any other folder it can reach;
-Teammates doesn't fence it off, and a kit it writes loads on the next restart like any other. Would
-change: harnesses run outside a container by default; then `kits/` joins the paths they can't write.
+Decided, no sign-off needed: Claude Code and Cursor run uncontained by default and can already write
+anywhere the user can, so `kits/` adds no reach; a kit one writes loads on the next restart like any
+other. Would change: Teammates starts running harnesses contained by default; then `kits/` joins the
+paths they can't write.
 
 Decided, no sign-off needed: a Teammates kit installs as an FSD kit and its `workforce/` tree is
 merged with the others into one folder ([D3](DECISIONS.md#d3)); an error in the merged tree names

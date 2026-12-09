@@ -10,6 +10,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
+import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { loadEnvFile } from "./env-file.ts";
 
 /** The settings file's name, at the root of an app folder. */
@@ -33,7 +34,16 @@ export function workdirProblem(dir: string): string | undefined {
   return undefined;
 }
 
-const commandList = z.array(z.string().trim().min(1));
+/** A line a coding run starts with no shell: one command, refused when it is read, where it was written. */
+const command = z
+  .string()
+  .trim()
+  .min(1)
+  .superRefine((line, ctx) => {
+    const problem = checkoutCommandProblem(line);
+    if (problem !== undefined) ctx.addIssue({ code: "custom", message: problem });
+  });
+const commandList = z.array(command);
 
 /**
  * `teammates.json`. Every key is optional: an empty object is a working app folder.
@@ -46,7 +56,7 @@ export const settingsSchema = z
     models: z.array(z.string().trim().min(1)).optional().describe("The models a teammate may be given in *Edit teammate* and *Hire a teammate*."),
     harness: z.enum(HARNESSES).optional().describe("The coding agent a conversation with no *Code with* pick runs its tasks on."),
     workdir: z.string().trim().min(1).nullable().optional().describe("The git checkout the team works in. Unset: a workspace the app keeps in `.teammates/workspace`."),
-    setup: z.string().trim().min(1).nullable().optional().describe("A command each fresh coding worktree runs first, such as `pnpm install --frozen-lockfile`."),
+    setup: command.nullable().optional().describe("A command each fresh coding worktree runs first, such as `pnpm install --frozen-lockfile`."),
     checks: commandList.optional().describe("The commands a coding run must pass before its task is done."),
     runTimeoutMs: z.number().int().positive().nullable().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
     user: z.string().trim().min(1).optional().describe("Who the page acts as."),
