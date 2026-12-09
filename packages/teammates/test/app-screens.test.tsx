@@ -69,6 +69,25 @@ describe("the Settings screen", () => {
     expect(await screen.findByText(/Restart Teammates where it runs to apply them/, undefined, LOAD)).toBeTruthy();
   });
 
+  it("keeps what a person types the moment the screen appears, before React has run its effects", async () => {
+    // Type in the same task the fields reach the page: a slow machine leaves that gap open, and an
+    // effect that "resets" the group to the values it mounted with would write over the edit.
+    const typed = new Promise<HTMLInputElement>((resolve) => {
+      const watcher = new MutationObserver(() => {
+        const name = document.querySelector<HTMLInputElement>('input[aria-label="Team name"]');
+        if (name === null) return;
+        watcher.disconnect();
+        fireEvent.change(name, { target: { value: "Acme" } });
+        resolve(name);
+      });
+      watcher.observe(document.body, { childList: true, subtree: true });
+    });
+    await drawn(<SettingsScreen />);
+    const name = await typed;
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(name.value).toBe("Acme");
+  });
+
   it("keeps what a person typed while the settings change elsewhere, as another group's save does", async () => {
     const { appDir } = await drawn(<SettingsScreen />);
     const name = (await screen.findByLabelText("Team name", undefined, LOAD)) as HTMLInputElement;
