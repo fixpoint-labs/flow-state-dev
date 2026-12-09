@@ -3,7 +3,7 @@
  * `teammates` — install, run and extend a Teammates app from its folder.
  *
  *     teammates init [folder] [--yes] [--model m] [--workdir path] [--harness id]
- *     teammates start [folder] [--port n] [--host h] [--no-open]
+ *     teammates start [folder] [--port n] [--no-open]
  *     teammates doctor [folder]
  *     teammates kit create|pack|add|remove|enable|disable|list …
  *
@@ -18,9 +18,8 @@ import semver from "semver";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { checkAppFolder } from "../server/doctor.ts";
 import { initAppFolder, InitRefusal, MODEL_FOR_KEY, TEAMMATES_COMMAND, type InitAnswers } from "../server/init.ts";
-import { HARNESSES, SettingsError, resolveSettings, SETTINGS_FILE } from "../server/settings.ts";
+import { appSettings, HARNESSES, SettingsError, SETTINGS_FILE } from "../server/settings.ts";
 import { superviseServer } from "../server/supervise.ts";
-import { loadEnvFile } from "../server/env-file.ts";
 import { packageRoot } from "../server/package-root.ts";
 import { KitError, KIT_EXTENSION } from "../server/kits/manifest.ts";
 import { createKit, inspectKitFile, installKitFile, packKit, removeKit, type KitContents } from "../server/kits/share.ts";
@@ -52,7 +51,6 @@ Options:
           --workdir <path>    The git checkout the team works in
           --harness <id>      The default coding agent: ${HARNESSES.join(", ")}
   start   --port <n>          The port (default: the app's port setting, 4400)
-          --host <host>       The host to bind (default: 127.0.0.1)
           --no-open           Don't open a browser
 
 The folder is the current one when it is left out.
@@ -162,7 +160,6 @@ function appFolder(positional: string | undefined): string {
 async function start(argv: readonly string[]): Promise<number> {
   const { values, positionals } = args(argv, {
     port: { type: "string" },
-    host: { type: "string" },
     "no-open": { type: "boolean" },
   });
   const appDir = appFolder(positionals[0]);
@@ -170,10 +167,8 @@ async function start(argv: readonly string[]): Promise<number> {
   // Read the settings here too, so a bad file stops the command before a server process starts. On a
   // copy of the environment: the server reads .env.local itself, so a key changed in Settings applies
   // on a restart, and a key from the file isn't taken for one set where Teammates was started.
-  const env = { ...process.env };
-  loadEnvFile(appDir, env);
   try {
-    resolveSettings(appDir, env);
+    appSettings(appDir);
   } catch (error) {
     if (error instanceof SettingsError) throw new UsageError(error.message);
     throw error;
@@ -181,7 +176,6 @@ async function start(argv: readonly string[]): Promise<number> {
   process.stdout.write(`Starting Teammates from ${appDir} …\n`);
   return superviseServer({
     appDir,
-    ...(values.host === undefined ? {} : { host: values.host }),
     ...(values.port === undefined ? {} : { port: Number(values.port) }),
     open: values["no-open"] !== true,
     onReady: ({ url, restart }) => {
