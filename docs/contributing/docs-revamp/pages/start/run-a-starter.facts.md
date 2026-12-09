@@ -5,7 +5,7 @@ Every fact the page may state, with file and line. Sources are limited to what a
 Paths are from the repo root. Abbreviations:
 
 - `rd` = `README.md` (root; the existing "Starters" and "Run a starter" sections, the source the page merges and rewrites)
-- `tr` = `packages/teammates/README.md`
+- `tr` = `docs/contributing/teammates-from-a-checkout.md`
 - `th` = `packages/teammates/host.mts`
 - `tc` = `packages/teammates/fsdev.config.mts`
 - `tp` = `packages/teammates/package.json`

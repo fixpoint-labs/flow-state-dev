@@ -10,4 +10,4 @@ Teammates installs from npm as the `teammates` command, and runs from a folder o
 - **Settings**: `name`, `model`, `models`, `harness`, `workdir`, `setup`, `checks`, `runTimeoutMs`, `user` and `port`. A `TEAMMATES_<SETTING>` variable overrides each one (`TEAMMATES_CHECKS` splits on `;`, `TEAMMATES_MODELS` on `,`). An unknown key, or a bad value, is refused at start, naming the key or the variable.
 - The package ships the Claude Code and Codex SDKs and the OpenAI and Anthropic model providers, so every coding agent and both providers work from one install. Node 24 or later.
 
-Docs: packages/teammates/README.md becomes the package's npm page: install, `init`, `start`, `doctor`, the app folder's files, and the settings table with each variable.
+Docs: packages/teammates/README.md is new, the package's npm page: install, `init`, `start`, `doctor`, the app folder's files, and the settings table with each variable.
