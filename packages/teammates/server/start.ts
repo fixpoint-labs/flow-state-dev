@@ -8,6 +8,7 @@ import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { executeDevCommand, type DevServer } from "@flow-state-dev/fsdev";
+import { loadEnvFile } from "./env-file.ts";
 import { resolveSettings } from "./settings.ts";
 
 /** `.ts` in a checkout, `.js` in an install. */
@@ -35,7 +36,10 @@ export interface StartOptions {
  * @throws What opening the folder throws, or a bind failure naming the port.
  */
 export async function startServer(appDir: string, options: StartOptions = {}): Promise<DevServer> {
-  const settings = resolveSettings(appDir);
+  // `teammates start` forks this process without `.env.local` in its environment; read it for the settings.
+  const env = { ...process.env };
+  loadEnvFile(appDir, env);
+  const settings = resolveSettings(appDir, env);
   const port = options.port ?? settings.port;
   process.env.TEAMMATES_APP = settings.appDir;
   try {
