@@ -8,14 +8,14 @@
  * file you edit. Two kits that bring the same file (the same worker, skill, package or block) are
  * refused, naming both.
  */
-import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineKit, type KitFactory, type KitInstance } from "@flow-state-dev/core";
 import { discoverWorkforceCode, renderWorkforceCode, WorkforceCodeError } from "@flow-state-dev/workforce/codegen";
 import { workforce, type GeneratedWorkforce } from "@flow-state-dev/workforce/kit";
 import { allowKitCode, importKitModule } from "./code.ts";
-import { KitError, versionProblem, type InstalledKit } from "./manifest.ts";
+import { KitError, versionProblem, walkKit, type InstalledKit } from "./manifest.ts";
 
 /** The merged tree's folder, inside the data folder. */
 const TEAM_DIR = "team";
@@ -52,7 +52,15 @@ export async function assembleTeam(dataDir: string, kits: readonly InstalledKit[
   const origin = new Map<string, { kit: string; file: string }>();
   for (const kit of kits) {
     if (kit.workforceDir === undefined) continue;
-    for (const rel of filesUnder(kit.workforceDir, problems, kit.manifest.name)) {
+    let files: string[];
+    try {
+      files = walkKit(kit.workforceDir, new Set([GENERATED_FILE]));
+    } catch (error) {
+      if (!(error instanceof KitError)) throw error;
+      problems.push(...error.problems.map((problem) => `kit "${kit.manifest.name}": ${problem}`));
+      continue;
+    }
+    for (const rel of files) {
       const from = join(kit.workforceDir, rel);
       const held = origin.get(rel);
       if (held !== undefined) {
@@ -88,26 +96,6 @@ export async function assembleTeam(dataDir: string, kits: readonly InstalledKit[
   return { tree, generated, kits: fsdKits, explain };
 }
 
-/**
- * The relative path of every file under `root`, skipping hidden entries. A link is refused: a kit
- * that reaches outside its own folder could read anything on the machine into the team.
- */
-function filesUnder(root: string, problems: string[], kit: string): string[] {
-  const out: string[] = [];
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir).sort()) {
-      if (name.startsWith(".") || name === "node_modules" || name === GENERATED_FILE) continue;
-      const path = join(dir, name);
-      const stat = lstatSync(path);
-      if (stat.isSymbolicLink()) problems.push(`kit "${kit}": ${path} is a link. A kit's files are its own; copy the file in.`);
-      else if (stat.isDirectory()) walk(path);
-      else out.push(relative(root, path));
-    }
-  };
-  walk(root);
-  return out;
-}
-
 /** The merged tree's code: discovered there, imported from each kit's own file. */
 async function loadTreeCode(tree: string, origin: ReadonlyMap<string, { file: string }>, explain: (text: string) => string): Promise<GeneratedWorkforce> {
   let found;
@@ -119,7 +107,7 @@ async function loadTreeCode(tree: string, origin: ReadonlyMap<string, { file: st
   }
   const entries = [...found.files, ...found.resourceModules, ...found.workerBlocks, ...found.packageBlocks];
   if (entries.length === 0) return {};
-  for (const entry of entries) entry.importPath = pathToFileURL(origin.get(entry.path.split("/").join(sep))!.file).href;
+  for (const entry of entries) entry.importPath = pathToFileURL(origin.get(entry.path)!.file).href;
   const file = join(tree, GENERATED_FILE);
   writeFileSync(file, renderWorkforceCode(found.files, found.resourceModules, found.workerBlocks, found.packageBlocks));
   try {

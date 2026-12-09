@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { scriptedModels } from "../../../../labs/test-support/contract";
 import { initAppFolder } from "../../server/init.ts";
+import { KIT_IMPORTS } from "../../server/kits/code.ts";
 import { listKits } from "../../server/kits/manifest.ts";
 import { createKit, inspectKitFile, installKitFile, packKit, readLock, removeKit } from "../../server/kits/share.ts";
 import { openTeammatesApp } from "../../server/open.ts";
@@ -72,10 +73,27 @@ describe("sharing a kit", () => {
     expect(JSON.parse(readFileSync(join(friends, ".teammates", "replaced-kits", "greeter", "kit.json"), "utf8")).version).toBe("0.1.0");
   });
 
+  // Pack refuses what the loader refuses, and says what a kit may import in the loader's words.
   it("refuses to pack a kit whose code imports a package a friend won't have", async () => {
     const mine = appFolder();
-    writeKit(mine, "leaky", { "workforce/blocks/pad.ts": 'import pad from "left-pad";\nimport { z } from "zod";\nexport default pad;\n' });
-    await expect(packKit(mine, "leaky", join(mine, "packed"))).rejects.toThrow(/workforce\/blocks\/pad\.ts: "left-pad"/);
+    writeKit(mine, "leaky", {
+      "workforce/blocks/pad.ts": 'import pad from "left-pad";\nimport { z } from "zod";\nimport { join } from "node:path";\nexport default pad;\n',
+      "workforce/blocks/view.ts": 'import { useState } from "react";\nexport default useState;\n',
+    });
+    const refused = await packKit(mine, "leaky", join(mine, "packed")).catch((error: Error) => error.message);
+    expect(refused).toMatch(/workforce\/blocks\/pad\.ts: "left-pad"/);
+    expect(refused).toMatch(/workforce\/blocks\/view\.ts: "react"/);
+    expect(refused).not.toMatch(/"zod"|"node:path"/);
+    expect(refused).toContain(`A kit imports ${KIT_IMPORTS}.`);
+  });
+
+  it("refuses a link in a kit folder, when it packs and when the app starts, naming it", async () => {
+    const mine = appFolder();
+    const kit = writeKit(mine, "linked", GREETER);
+    symlinkSync("/etc/hostname", join(kit, "workforce", "blocks", "hostname.ts"));
+    const link = `${join(kit, "workforce", "blocks", "hostname.ts")} is a link`;
+    await expect(packKit(mine, "linked", join(mine, "..", "packed"))).rejects.toThrow(link);
+    await expect(opens(mine)).rejects.toThrow(`kit "linked": ${link}`);
   });
 
   it("refuses a file that reaches outside the kit, or holds a link, and writes nothing", async () => {

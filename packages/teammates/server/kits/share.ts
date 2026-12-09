@@ -9,22 +9,21 @@
  * `.teammates/replaced-kits/` until the next upgrade of the same kit.
  */
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { create, extract, list } from "tar";
 import { writeFileAtomic } from "../files.ts";
+import { KIT_IMPORTS, MAPPED } from "./code.ts";
 import { DATA_DIR, readSettings, writeSettings } from "../settings.ts";
-import { kitAt, kitManifestSchema, kitNameSchema, KIT_CODE, KIT_EXTENSION, KIT_FILE, KIT_SCREENS, KITS_DIR, KitError, starterKit, STARTER_KIT, teammatesVersion, type KitManifest } from "./manifest.ts";
+import { kitAt, kitManifestSchema, kitNameSchema, KIT_CODE, KIT_EXTENSION, KIT_FILE, KIT_SCREENS, KITS_DIR, KitError, starterKit, STARTER_KIT, teammatesVersion, walkKit, type KitManifest } from "./manifest.ts";
 
 /** The lock file, in `kits/`: what was installed from which file. */
 const LOCK_FILE = "kits.lock.json";
 /** The most a packed kit may hold. */
 const MAX_KIT_BYTES = 20 * 1024 * 1024;
 const MAX_KIT_FILES = 2000;
-/** What `kit pack` leaves out of a kit folder. */
-const NOT_PACKED = new Set(["node_modules", "out", "dist"]);
-/** The bare imports a kit's code may make, as `code.ts` maps them. */
-const ALLOWED_IMPORT = /^(@flow-state-dev\/teammates|zod|node:[\w/]+)(\/.*)?$/;
+/** What `kit pack` leaves out of a kit folder, beside what {@link walkKit} skips. */
+const NOT_PACKED = new Set(["out", "dist"]);
 
 /** One kit in the lock file. */
 export interface LockedKit {
@@ -84,23 +83,6 @@ function writeLock(appDir: string, kits: Record<string, LockedKit>): void {
   writeFileAtomic(join(appDir, KITS_DIR, LOCK_FILE), `${JSON.stringify({ kits: sorted }, null, 2)}\n`);
 }
 
-/** Every file in a kit folder that `pack` includes, by its path there with `/` separators. */
-function kitFiles(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (at: string) => {
-    for (const name of readdirSync(at).sort()) {
-      if (name.startsWith(".") || NOT_PACKED.has(name)) continue;
-      const path = join(at, name);
-      const stat = lstatSync(path);
-      if (stat.isSymbolicLink()) throw new KitError([`${path} is a link. A kit's files are its own; copy the file in.`]);
-      if (stat.isDirectory()) walk(path);
-      else out.push(relative(dir, path).split(sep).join("/"));
-    }
-  };
-  walk(dir);
-  return out;
-}
-
 /** The bare imports in a kit's TypeScript that a kit can't make, as `file: "specifier"`. */
 function forbiddenImports(dir: string, files: readonly string[]): string[] {
   const out: string[] = [];
@@ -108,7 +90,7 @@ function forbiddenImports(dir: string, files: readonly string[]): string[] {
   for (const rel of files.filter((f) => /\.[cm]?tsx?$/.test(f))) {
     for (const match of readFileSync(join(dir, rel), "utf8").matchAll(IMPORT)) {
       const specifier = match[1] ?? match[2] ?? match[3]!;
-      if (/^[./]/.test(specifier) || ALLOWED_IMPORT.test(specifier)) continue;
+      if (/^[./]/.test(specifier) || specifier.startsWith("node:") || MAPPED.test(specifier)) continue;
       out.push(`${rel}: "${specifier}"`);
     }
   }
@@ -124,10 +106,10 @@ export async function packKit(appDir: string, name: string, outDir: string): Pro
   const dir = join(appDir, KITS_DIR, name);
   if (!existsSync(dir)) throw new KitError([`There is no kit named "${name}" in ${join(appDir, KITS_DIR)}.`]);
   const kit = kitAt(dir);
-  const files = kitFiles(dir);
+  const files = walkKit(dir, NOT_PACKED);
   const forbidden = forbiddenImports(dir, files);
   if (forbidden.length > 0) {
-    throw new KitError([`kit "${name}" imports packages a friend's Teammates won't have. A kit imports @flow-state-dev/teammates, zod, react and its own files:\n${forbidden.map((f) => `      ${f}`).join("\n")}`]);
+    throw new KitError([`kit "${name}" imports packages a friend's Teammates won't have. A kit imports ${KIT_IMPORTS}.\n${forbidden.map((f) => `      ${f}`).join("\n")}`]);
   }
   mkdirSync(outDir, { recursive: true });
   const file = join(outDir, `${name}-${kit.manifest.version}${KIT_EXTENSION}`);
