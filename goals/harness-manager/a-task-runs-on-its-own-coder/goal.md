@@ -15,10 +15,10 @@
 - **Order**: an unstamped task with nothing on it, to a worker with no `harness:`, runs on the kit's `defaultHarness`.
 - **Legacy**: an unstamped row with `input.harness: beta` and a model, claimed by worker a, runs on alpha.
 - **Plan**: on the read-only default, a filer's `plan: false` at filing, on `updateTask`, and on the stored row each still run as a plan run (`read-only`, frozen plan true); `plan: true` on alpha fails the claim with `plan_unsupported`, and nothing runs.
-- **Lock**: a filing that would put alpha on a worker locked to beta is refused at filing, naming both and what to do, and nothing is filed; a stored task moved onto it is refused at claim; a lock on `grok-5` at high effort refuses the same id at low, and a lock on the exact selection takes it.
+- **Lock**: a held task for alpha moved onto a worker locked to beta is refused at the move, naming both and what to do, and stays on alpha; a stored task moved onto it is refused at claim; a lock on `grok-5` at high effort refuses the same id at low, and a lock on the exact selection takes it.
 - **Postcheck**: a plan run that writes a file, switches to a branch of its own, or commits on its branch fails, naming the file or the ref; one during which origin moves, the shared repository fetches it, another task makes a branch there and `gc` runs, passes.
 - **Resume**: a finished run whose record lost its frozen settings refuses a door line by name (`ran before its coder was recorded with it`); claimed again, it starts a fresh session.
-- **No-pick**: a no-pick filing to worker b lands on b and runs alpha on its default model, plan false; to the worker locked to beta it is refused at filing.
+- **No-pick**: a no-pick filing to worker b lands on b and runs alpha on its default model, plan false; a user's assignment to the worker locked to beta is the pick and runs beta.
 - **Mode**: modes `review`, `constructor` and `toString` are refused at filing, naming the registered modes; `implement` with no `issue` is refused naming `issue`; a task filed (held) while the default was `answer`, and one claimed in `answer`, both run `answer` after the default became `implement`; with an `implement` default a no-mode filing with no issue is refused; a held `implement` task whose mode then requires `project` is refused at claim naming it; the child above runs `answer`, not its parent's `implement`.
 - **Mode lock**: `implement` to the worker locked to `answer` is refused with `mode_locked`, naming both; a no-mode filing there is accepted while the default is `answer` and refused once it is `implement`; a stored `implement` task moved onto it is refused at claim.
 - **Legacy write**: filings that send `harnessFeature` (with no mode, and with `mode: "answer"` to the locked worker) are refused with `legacy_marker` and nothing is filed; an `updateTask` sending it is refused, and the task still runs `answer`.
@@ -40,7 +40,7 @@
 | `live-review` | each claim reads the worker's `review:` now | Review |
 | `trust-stored` | an unstamped row's run settings are honoured | Legacy |
 | `filer-plan` | the task's `plan` decides, not the harness | Plan |
-| `no-lock` | no lock is read | Lock, No-pick |
+| `no-lock` | no lock is read | Lock |
 | `lock-by-reference` | a locked model compares by reference | Lock |
 | `no-postcheck` | a plan run's writes are never checked | Postcheck |
 | `unscoped-postcheck` | the check reads every ref in the repository | Postcheck |
@@ -60,7 +60,7 @@
 
 **Not built here:**
 
-- `server-assignee` (the spec's No-pick control, a server rewrite of a no-pick filing's worker): the shipped code has no such rewrite and no seam to add one but a new production hook. No-pick's lock half fails under `no-lock`; its landing half (the filer's worker, not rewritten) is graded straight.
+- `server-assignee` (the spec's No-pick control, a server rewrite of a no-pick filing's worker): the shipped code has no such rewrite and no seam to add one but a new production hook. Its landing half (the filer's worker, not rewritten) is graded straight.
 - Freeze's steer and message legs: a message is sent only from a worker's model turn (`sendMessage`, which spends the turn's budget), and a steer turn runs only for a task woken from a pull-request wait; neither has a model-free door. Both read the frozen settings through the same paths a retry (Default, Review, Mode) and a door line already grade.
 - A stored unstamped `harnessFeature` row is refused at claim with `legacy_marker`, so nothing runs. `packages/harness-manager/test/coding-task-input.spec.ts` ("a row stored before this change, at its claim") grades it; this goal grades only the write half (Legacy write).
 - Today's `main` as a baseline: p1–p4 are merged, so the controls are the red state.
