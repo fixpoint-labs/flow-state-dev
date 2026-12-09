@@ -7,7 +7,7 @@
  * The page's runtime gives a kit every name `@flow-state-dev/teammates/ui` exports.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
@@ -61,9 +61,21 @@ describe("the Settings screen", () => {
     const { appDir } = await drawn(<SettingsScreen />);
     const name = await screen.findByLabelText("Team name", undefined, LOAD);
     fireEvent.change(name, { target: { value: "Acme" } });
+    // The view keeps polling while a person types: an answer that hasn't changed leaves the edit alone.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect((name as HTMLInputElement).value).toBe("Acme");
     fireEvent.click(within(screen.getByRole("form", { name: "Team" })).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(readSettings(appDir).name).toBe("Acme"), LOAD);
     expect(await screen.findByText(/Restart Teammates where it runs to apply them/, undefined, LOAD)).toBeTruthy();
+  });
+
+  it("keeps what a person typed while the settings change elsewhere, as another group's save does", async () => {
+    const { appDir } = await drawn(<SettingsScreen />);
+    const name = (await screen.findByLabelText("Team name", undefined, LOAD)) as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "Acme" } });
+    writeFileSync(join(appDir, ".env.local"), "OPENAI_API_KEY=sk-elsewhere\n");
+    await screen.findByRole("button", { name: "Remove OpenAI key" }, LOAD);
+    expect(name.value).toBe("Acme");
   });
 
   it("shows a setting a variable pins without offering it, naming the variable", async () => {
