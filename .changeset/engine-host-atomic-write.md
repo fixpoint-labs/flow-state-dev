@@ -7,4 +7,4 @@
 
 `assertPositiveInt` is no longer exported from `@flow-state-dev/harness-manager`; its last caller outside the package now validates its setting with a schema.
 
-Docs: packages/engine/README.md and the engine host reference list `atomicWriteFile` and its `mode` and `fsync` options.
+Docs: for `/release-docs` to write (this PR edits no README): packages/engine/README.md's `engine/host` section should list `atomicWriteFile` and its `mode` and `fsync` options.
