@@ -4,6 +4,7 @@
  * link, or imports a package a friend won't have, is refused by name.
  */
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -129,6 +130,21 @@ describe("sharing a kit", () => {
     execFileSync("tar", ["-czf", linked, "-C", src, "kit.json", "link"]);
     await expect(installKitFile(friends, linked)).rejects.toThrow(/link is a SymbolicLink, not a file/);
     expect(existsSync(join(friends, "kits", "sneaky"))).toBe(false);
+  });
+
+  // A small file can inflate to a huge kit.json: the limit is checked as entries are read, before
+  // any body is kept, and reading stops there (the link after it is never reached).
+  it("refuses a kit file past the size limit as it reads, before keeping its kit.json", async () => {
+    const friends = appFolder();
+    const src = join(scratch(), "src");
+    mkdirSync(src);
+    writeFileSync(join(src, "kit.json"), `{"name":"huge","version":"0.1.0","description":"${randomBytes(10.5 * 1024 * 1024).toString("hex")}"}`);
+    symlinkSync("/etc/hostname", join(src, "link"));
+    const huge = join(scratch(), "huge.teammates-kit");
+    execFileSync("tar", ["-czf", huge, "-C", src, "kit.json", "link"]);
+    const refused = await inspectKitFile(friends, huge).catch((error: Error) => error.message);
+    expect(refused).toContain("a kit holds at most 20 MB");
+    expect(refused).not.toContain("SymbolicLink");
   });
 
   it("refuses a file that isn't a kit", async () => {

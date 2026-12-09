@@ -9,9 +9,9 @@
  * `.teammates/replaced-kits/` until the next upgrade of the same kit.
  */
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { create, extract, list } from "tar";
+import { create, entries, extract } from "tar";
 import { writeFileAtomic } from "../files.ts";
 import { KIT_IMPORTS, MAPPED } from "./code.ts";
 import { DATA_DIR, readSettings, writeSettings } from "../settings.ts";
@@ -142,27 +142,28 @@ export async function inspectKitFile(appDir: string, file: string): Promise<KitF
   let bytes = 0;
   let manifestText: string | undefined;
   try {
-    await list({
-      file,
-      // A body this doesn't read is skipped when the next entry is read.
-      onEntry: async (entry) => {
-        const path = entry.path.replace(/^\.\//, "").replace(/\/$/, "");
-        if (entry.type === "Directory") return;
-        if (entry.type !== "File" && entry.type !== "OldFile" && entry.type !== "ContiguousFile") problems.push(`${entry.path} is a ${entry.type}, not a file. A kit holds files and folders only.`);
-        else if (path.startsWith("/") || /^[a-zA-Z]:/.test(path) || path.split("/").includes("..")) problems.push(`${entry.path} points outside the kit.`);
-        else {
-          files.push(path);
-          bytes += entry.size;
-          if (path === KIT_FILE) manifestText = await entry.text();
+    // The limit is checked as each entry is read, before its body is kept: a small file can inflate
+    // to far more than the limit. A body this doesn't read is skipped when the next entry is read.
+    for await (const entry of entries(createReadStream(file))) {
+      const path = entry.path.replace(/^\.\//, "").replace(/\/$/, "");
+      if (entry.type === "Directory") continue;
+      if (entry.type !== "File" && entry.type !== "OldFile" && entry.type !== "ContiguousFile") problems.push(`${entry.path} is a ${entry.type}, not a file. A kit holds files and folders only.`);
+      else if (path.startsWith("/") || /^[a-zA-Z]:/.test(path) || path.split("/").includes("..")) problems.push(`${entry.path} points outside the kit.`);
+      else {
+        files.push(path);
+        bytes += entry.size;
+        if (bytes > MAX_KIT_BYTES) {
+          problems.push(`${file} holds more than ${MAX_KIT_BYTES / 1024 / 1024} MB; a kit holds at most ${MAX_KIT_BYTES / 1024 / 1024} MB.`);
+          break;
         }
-      },
-    });
+        if (path === KIT_FILE) manifestText = await entry.text();
+      }
+    }
   } catch (error) {
     throw new KitError([`${file} isn't a ${KIT_EXTENSION} file: ${(error as Error).message}`]);
   }
   if (files.length > MAX_KIT_FILES) problems.push(`${file} holds ${files.length} files; a kit holds at most ${MAX_KIT_FILES}.`);
-  if (bytes > MAX_KIT_BYTES) problems.push(`${file} holds ${(bytes / 1024 / 1024).toFixed(1)} MB; a kit holds at most ${MAX_KIT_BYTES / 1024 / 1024} MB.`);
-  if (manifestText === undefined) problems.push(`${file} has no ${KIT_FILE}, so it isn't a kit.`);
+  if (manifestText === undefined && bytes <= MAX_KIT_BYTES) problems.push(`${file} has no ${KIT_FILE}, so it isn't a kit.`);
   if (problems.length > 0) throw new KitError(problems);
   let manifest: KitManifest;
   try {
