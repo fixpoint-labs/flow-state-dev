@@ -26,7 +26,7 @@ export interface LoadedKitScreen {
 }
 
 /** What the page knows of kits' screens. */
-export interface KitScreensState {
+interface KitScreensState {
   /** Whether the admin flow answers: Teammates is running from an app folder. */
   readonly available: boolean;
   /** Whether the first read has answered or failed, so `available` is known. */

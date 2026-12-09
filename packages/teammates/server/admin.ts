@@ -40,7 +40,7 @@ const manifestSchema = z.object({ name: z.string(), version: z.string(), descrip
 const kitInfoSchema = z.object({ manifest: manifestSchema, sha256: z.string(), files: names, contents: contentsSchema, replaces: z.object({ version: z.string(), author: z.string().optional() }).nullable() });
 
 /** The `settings` view: what the Settings screen reads. */
-export function adminSettingsViewOf(options: AdminOptions) {
+function adminSettingsViewOf(options: AdminOptions) {
   const { appDir, env } = options;
   return defineView({
     scope: "user",
@@ -70,7 +70,7 @@ export function adminSettingsViewOf(options: AdminOptions) {
 }
 
 /** The `kits` view: what the Kits screen reads. */
-export function adminKitsViewOf(options: AdminOptions) {
+function adminKitsViewOf(options: AdminOptions) {
   const { appDir } = options;
   return defineView({
     scope: "user",

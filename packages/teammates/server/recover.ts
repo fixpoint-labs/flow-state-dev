@@ -13,7 +13,7 @@ import { DATA_DIR, SETTINGS_FILE, type Settings } from "./settings.ts";
 import { KITS_DIR } from "./kits/manifest.ts";
 
 /** What the server last started with, in the app folder's data folder. */
-export const LAST_GOOD_FILE = "last-good.json";
+const LAST_GOOD_FILE = "last-good.json";
 
 interface LastGood {
   /** `teammates.json`'s text, or `null` when there was none. */

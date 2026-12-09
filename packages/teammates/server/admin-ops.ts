@@ -32,7 +32,7 @@ export const KEYS = [
 export type KeyName = (typeof KEYS)[number]["name"];
 
 /** The largest kit file the page may send, in bytes; a larger one installs with `teammates kit add`. */
-export const MAX_PAGE_KIT_BYTES = 5 * 1024 * 1024;
+const MAX_PAGE_KIT_BYTES = 5 * 1024 * 1024;
 
 /** Where a start that failed after a change is recorded, for the page to show. */
 export const LAST_FAILURE_FILE = "last-failure.json";
