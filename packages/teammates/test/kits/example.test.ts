@@ -33,7 +33,7 @@ describe("the release-notes example kit", () => {
 
     const friend = join(root, "friend");
     await initAppFolder(friend);
-    await installKitFile(friend, packed.file);
+    await installKitFile(friend, packed.file, packed.sha256);
     expect(existsSync(join(friend, "kits", "release-notes", "workforce", "blocks", "group-changes.ts"))).toBe(true);
   }, 60_000);
 
