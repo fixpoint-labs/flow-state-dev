@@ -62,11 +62,11 @@ describe("sharing a kit", () => {
   it("installs a higher version as an upgrade, keeping the old folder aside", async () => {
     const mine = appFolder("mine");
     const friends = appFolder("friends");
-    writeKit(mine, "greeter", GREETER);
+    writeKit(mine, "greeter", GREETER, { author: "Ada" });
     await installKitFile(friends, (await packKit(mine, "greeter", join(mine, "packed"))).file);
-    writeKit(mine, "greeter", GREETER, { version: "0.2.0" });
+    writeKit(mine, "greeter", GREETER, { version: "0.2.0", author: "Ada" });
     const next = await packKit(mine, "greeter", join(mine, "packed"));
-    expect((await inspectKitFile(friends, next.file)).replaces).toBe("0.1.0");
+    expect((await inspectKitFile(friends, next.file)).replaces).toEqual({ version: "0.1.0", author: "Ada" });
     await installKitFile(friends, next.file);
     expect(JSON.parse(readFileSync(join(friends, "kits", "greeter", "kit.json"), "utf8")).version).toBe("0.2.0");
     expect(JSON.parse(readFileSync(join(friends, ".teammates", "replaced-kits", "greeter", "kit.json"), "utf8")).version).toBe("0.1.0");
@@ -113,6 +113,19 @@ describe("sharing a kit", () => {
     removeKit(mine, "standup");
     expect(existsSync(join(mine, "kits", "standup"))).toBe(false);
     expect(readLock(mine).standup).toBeUndefined();
+  });
+
+  // A kit is known by its name, so a file by someone else can replace an installed kit's code:
+  // `kit add` shows the installed kit's author beside the file's so the person can see it.
+  it("says who the installed kit was by when a file of the same name would replace it", async () => {
+    const mine = appFolder("mine");
+    const friends = appFolder("friends");
+    writeKit(mine, "greeter", GREETER, { author: "Ada" });
+    await installKitFile(friends, (await packKit(mine, "greeter", join(mine, "packed"))).file);
+    writeKit(mine, "greeter", GREETER, { version: "0.2.0", author: "Mallory" });
+    const other = await inspectKitFile(friends, (await packKit(mine, "greeter", join(mine, "packed"))).file);
+    expect(other.replaces).toEqual({ version: "0.1.0", author: "Ada" });
+    expect(other.manifest.author).toBe("Mallory");
   });
 
   it("makes a kit from the starter team, which then replaces the built-in one", async () => {

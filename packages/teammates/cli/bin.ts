@@ -227,8 +227,11 @@ async function kit(argv: readonly string[]): Promise<number> {
       case "add": {
         const info = await inspectKitFile(appDir, resolve(need(`a ${KIT_EXTENSION} file`)));
         const { manifest } = info;
-        const [verb, done] = info.replaces === undefined ? ["Install", "Installed"] : semver.gt(manifest.version, info.replaces) ? ["Upgrade", "Upgraded"] : semver.lt(manifest.version, info.replaces) ? ["Downgrade", "Downgraded"] : ["Reinstall", "Reinstalled"];
-        process.stdout.write(`\n${styleText("bold", `${manifest.name} ${info.replaces === undefined ? manifest.version : `${info.replaces} → ${manifest.version}`}`)}${manifest.author === undefined ? "" : ` by ${manifest.author}`}\n  ${manifest.description}\n${describeContents(info.contents)}`);
+        const was = info.replaces;
+        const [verb, done] = was === undefined ? ["Install", "Installed"] : semver.gt(manifest.version, was.version) ? ["Upgrade", "Upgraded"] : semver.lt(manifest.version, was.version) ? ["Downgrade", "Downgraded"] : ["Reinstall", "Reinstalled"];
+        process.stdout.write(`\n${styleText("bold", `${manifest.name} ${was === undefined ? manifest.version : `${was.version} → ${manifest.version}`}`)}${manifest.author === undefined ? "" : ` by ${manifest.author}`}\n  ${manifest.description}\n${describeContents(info.contents)}`);
+        if (was !== undefined) process.stdout.write(`\n  It replaces the ${manifest.name} installed in kits/${manifest.name}, code included.\n`);
+        if (was !== undefined && was.author !== manifest.author) process.stdout.write(`  ${styleText("yellow", "!")} The installed ${manifest.name} says it is by ${was.author ?? "no one"}; this file says ${manifest.author ?? "no one"}. Install it only if you know why.\n`);
         if (info.contents.code || info.contents.blocks.length > 0) process.stdout.write(`\n  ${styleText("yellow", "!")} This kit runs code on this machine, with your permissions. Install kits only from people you trust.\n`);
         process.stdout.write(`  sha256 ${info.sha256}\n\n`);
         if (values.yes !== true) {

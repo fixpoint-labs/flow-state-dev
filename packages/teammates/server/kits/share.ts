@@ -57,8 +57,11 @@ export interface KitFileInfo {
   readonly sha256: string;
   readonly files: readonly string[];
   readonly contents: KitContents;
-  /** The version of the kit by this name already installed, when there is one: this is an upgrade. */
-  readonly replaces: string | undefined;
+  /**
+   * The kit by this name already installed, when there is one: this replaces it. A kit is known by
+   * its name, and `author` is what its `kit.json` says, which no one checks; `kit add` shows both.
+   */
+  readonly replaces: { readonly version: string; readonly author: string | undefined } | undefined;
 }
 
 /** What a kit folder's file list adds. */
@@ -186,7 +189,8 @@ export async function inspectKitFile(appDir: string, file: string): Promise<KitF
   }
   if (manifest.name === STARTER_KIT) throw new KitError([`${file}: "${STARTER_KIT}" is the built-in team's name, so this kit can't be installed.`]);
   const installed = join(appDir, KITS_DIR, manifest.name);
-  const replaces = existsSync(join(installed, KIT_FILE)) ? kitAt(installed).manifest.version : undefined;
+  const previous = existsSync(join(installed, KIT_FILE)) ? kitAt(installed).manifest : undefined;
+  const replaces = previous === undefined ? undefined : { version: previous.version, author: previous.author };
   return { file, manifest, sha256: sha256Of(file), files: files.sort(), contents: contentsOf(files), replaces };
 }
 
