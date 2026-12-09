@@ -17,6 +17,8 @@ Can anyone install, extend and share Teammates without FSD's repository?
 └─ What is the Mac app? ──────────────── D9 Electron over a bundled Node, running the same command
 ```
 
+<a id="d1"></a>
+
 ## D1 · One package, `@flow-state-dev/teammates`, with a `teammates` command
 
 **Instead of** a `create-teammates` starter that copies the lab's source into the user's folder, or
@@ -28,6 +30,8 @@ imports at run time (so "it comes with every kit it needs" is the install itself
 by `tsc` and `dist-client/` by Vite, and a publish check that refuses a tarball without either.
 The monorepo keeps running it from source. **What would change my mind:** you want Teammates
 versioned apart from FSD, which is a separate repository, not a different package.
+
+<a id="d2"></a>
 
 ## D2 · An app folder is settings, secrets and kits
 
@@ -42,12 +46,15 @@ my-team/
 **Instead of** a `teammates.config.ts` that the user writes code in. **Because** the app has to
 change its own settings from the Settings screen, and a program can't be rewritten safely; code has
 one home, a kit, so there is one thing to learn and one thing to share. **Locks in** JSON settings
-with a schema, the lab's `TEAMMATES_*` variables kept as overrides of the file (a container sets
-them; the file wins nothing over an explicit variable), and the starter team (Lead, researcher,
-writer, coder) as a kit inside the package, on unless `starterTeam: false`. A missing working
-folder is allowed: the team talks and researches, and coding tasks say a working folder is needed.
+with a schema, and one rule for where a setting comes from: its `TEAMMATES_*` variable when that is
+set, else `teammates.json`, else the default (a container sets variables; a person edits the file).
+An error names the variable when the variable holds the bad value. The starter team (Lead,
+researcher, writer, coder) is a kit inside the package, on unless `starterTeam: false`. A missing
+working folder is allowed: the team works in a git workspace the app keeps under `.teammates/`.
 **What would change my mind:** users want to write the server's wiring in code; then a
 `teammates.config.ts` is added beside the file, not instead of it.
+
+<a id="d3"></a>
 
 ## D3 · A Teammates kit installs as an FSD kit; Teammates merges the kits' trees
 
@@ -74,6 +81,8 @@ imports of the kits' own files, so a block's relative imports keep working. Load
 copied path are rewritten to the kit's own path. **What would change my mind:** a second app wants
 several workforce roots; then the merge moves into workforce as a slot.
 
+<a id="d4"></a>
+
 ## D4 · A kit's code imports the Teammates SDK, which resolves to the running copy
 
 **Instead of** asking each app folder to `npm install` FSD's packages. **Because** the Mac app's
@@ -83,6 +92,8 @@ capabilities, `z`, `defineTeammatesKit`) and `@flow-state-dev/teammates/ui` (Rea
 the design-system pieces). The `teammates` command registers a module resolve hook mapping them,
 and `react` and `zod`, to its own copy. `kit pack` refuses any other bare import. **What would
 change my mind:** kits that need npm packages; then `pack` bundles them.
+
+<a id="d5"></a>
 
 ## D5 · A kit can add screens, into named places Teammates owns
 
@@ -95,16 +106,23 @@ its pages. A screen that throws shows an error box in its place, not a blank app
 Teammates' loader; FSD's kits keep no client half (FIX-2626 D1). **What would change my mind:** a
 second app wants kit screens; then the loader moves to `@flow-state-dev/ui`.
 
+<a id="d6"></a>
+
 ## D6 · The file you send is a `.teammates-kit`
 
 **Instead of** a zip, a git URL or a registry. **Because** a friend has only a file, and a registry
 is a non-goal (`docs/objectives.md`). **Locks in** a gzip tar of the kit folder, without `.teammates/`
 or `node_modules`, with a `kit.json` read before anything is written. `kit add` (and *Install kit…*)
-refuses absolute paths, `..`, links, more than 20 MB or 2,000 files, and a name another kit holds
-unless it is the same kit (then it is an upgrade, shown as `0.1.0 → 0.2.0`). It shows what the kit
-adds and says plainly that its code runs with your permissions, then extracts to `kits/<name>/` and
+refuses absolute paths, `..`, links, and more than 20 MB or 2,000 files. A kit is known by its
+name, and nothing proves who made it: `author` in `kit.json` is what the file says. So a file named
+like an installed kit replaces it only after the person sees it does: `kit add` shows `0.1.0 →
+0.2.0`, that it replaces that kit's code, the installed kit's author beside the file's (with a
+warning when they differ), the sha256, and that the code runs with your permissions, and asks. Then
+it extracts to `kits/<name>/`, keeps the replaced folder under `.teammates/replaced-kits/`, and
 records the file's sha256 in `kits/kits.lock.json`. **What would change my mind:** a signed kit
-format, once kits pass between people who don't know each other.
+format, once kits pass between people who don't know each other; then identity is the signing key.
+
+<a id="d7"></a>
 
 ## D7 · The app changes its own folder and restarts its own server
 
@@ -117,6 +135,8 @@ gap. A server that fails to start after a change keeps the previous settings in
 `.teammates/last-good.json` and the page says what failed. **What would change my mind:** restarts
 take long enough to annoy; then the cheap settings (model list, checks) go live.
 
+<a id="d8"></a>
+
 ## D8 · A server is private behind a sign-in
 
 **Instead of** the lab's model, where every caller is the one operator and the bind must be
@@ -126,6 +146,8 @@ for `TEAMMATES_PASSWORD` (compared in constant time), sets a signed, `HttpOnly` 
 pages, API and WebSocket. One operator, as today. FIX-3155 decides whether the gateway is the super
 app's `auth.mjs` moved into a package or its own. **What would change my mind:** teams want several
 users on one server; that is per-user principals, a separate epic.
+
+<a id="d9"></a>
 
 ## D9 · The Mac app is Electron over a bundled Node, running `teammates start`
 
