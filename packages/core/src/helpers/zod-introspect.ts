@@ -5,7 +5,7 @@
  * a Zod-internal change is a single-site fix instead of a multi-file hunt.
  * The grep guard in `zod-introspect.test.ts` enforces this invariant.
  */
-import { z, type ZodTypeAny } from "zod";
+import { z, type AnyZodObject, type ZodTypeAny } from "zod";
 import { deepEqual } from "@flow-state-dev/contracts/helpers/deep-equal";
 
 // ---------------------------------------------------------------------------
@@ -17,8 +17,17 @@ export function getZodTypeName(schema: ZodTypeAny): string | undefined {
   return (schema as any)._def?.typeName;
 }
 
-/** Returns `true` when the schema is a `z.object({...})`. */
-export function isZodObject(schema: ZodTypeAny): boolean {
+/**
+ * Whether `value` is a zod schema, read from its shape rather than `instanceof`. Each package can
+ * get its own copy of zod in an npm install (a dependency's peer can pin another zod at the top of
+ * `node_modules`), and a schema from one copy is not an instance of another copy's `ZodType`.
+ */
+export function isZodSchema(value: unknown): value is ZodTypeAny {
+  return typeof value === "object" && value !== null && typeof (value as any).safeParse === "function" && typeof (value as any)._def === "object" && (value as any)._def !== null;
+}
+
+/** Returns `true` when the schema is a `z.object({...})`, from any copy of zod (see {@link isZodSchema}). */
+export function isZodObject(schema: ZodTypeAny): schema is AnyZodObject {
   return getZodTypeName(schema) === "ZodObject";
 }
 

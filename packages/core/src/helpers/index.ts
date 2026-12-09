@@ -23,6 +23,7 @@ export { resolveClientProjection, hasClientProjection, validateClientProjection,
 export {
   introspectStateKeys,
   getZodTypeName,
+  isZodSchema,
   isZodObject,
   getZodObjectShape,
   getZodArrayElement,
