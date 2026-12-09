@@ -78,7 +78,7 @@ const reachable = (model: string, env: NodeJS.ProcessEnv) => describeModelRoute(
  *
  * @throws When git isn't installed, naming what to install.
  */
-export function ownWorkspace(dataDir: string): string {
+function ownWorkspace(dataDir: string): string {
   const dir = join(dataDir, OWN_WORKSPACE);
   if (existsSync(join(dir, ".git"))) return dir;
   mkdirSync(dir, { recursive: true });

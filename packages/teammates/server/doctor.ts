@@ -24,7 +24,7 @@ export interface Check {
 }
 
 /** The lowest Node major the package runs on, as `engines` says. */
-export const NODE_MAJOR = 24;
+const NODE_MAJOR = 24;
 
 /**
  * Check the app folder at `appDir`, with its `.env.local` read under `env` the way the server reads
