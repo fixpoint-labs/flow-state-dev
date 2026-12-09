@@ -11,10 +11,9 @@ import type { ModelResolver } from "@flow-state-dev/core/types";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { checkCommands, openTeammates, screenshotCommand, setupCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL } from "../host.mts";
-import { loadEnvFile } from "./env-file.ts";
 import { assembleTeam } from "./kits/assemble.ts";
 import { listKits } from "./kits/manifest.ts";
-import { resolveSettings, type ResolvedSettings } from "./settings.ts";
+import { appSettings, type ResolvedSettings } from "./settings.ts";
 
 /** The workspace the app keeps when no working folder is set, inside its data folder. */
 export const OWN_WORKSPACE = "workspace";
@@ -45,8 +44,7 @@ export interface OpenAppOverrides {
  */
 export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrides = {}): Promise<OpenedApp> {
   const env = overrides.env ?? process.env;
-  loadEnvFile(appDir, env);
-  const settings = resolveSettings(appDir, env);
+  const settings = appSettings(appDir, env);
   mkdirSync(settings.dataDir, { recursive: true });
   const workdir = settings.workdir ?? ownWorkspace(settings.dataDir);
   const team = await assembleTeam(settings.dataDir, listKits(settings.appDir, { starterTeam: settings.starterTeam }));

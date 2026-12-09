@@ -8,8 +8,7 @@ import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { executeDevCommand, type DevServer } from "@flow-state-dev/fsdev";
-import { loadEnvFile } from "./env-file.ts";
-import { resolveSettings } from "./settings.ts";
+import { appSettings } from "./settings.ts";
 
 /** `.ts` in a checkout, `.js` in an install. */
 const EXT = extname(fileURLToPath(import.meta.url));
@@ -20,8 +19,6 @@ const APP = fileURLToPath(new URL(`../cli/index${EXT}`, import.meta.url));
 
 /** Where to listen, and what to serve. */
 export interface StartOptions {
-  /** The host to bind. Default `127.0.0.1`; fsdev refuses a network host without authentication. */
-  readonly host?: string;
   /** The port; `0` takes a free one. Default: the app's `port` setting. */
   readonly port?: number;
   /** Open the page in a browser once it listens. */
@@ -31,15 +28,14 @@ export interface StartOptions {
 }
 
 /**
- * Serve the app folder at `appDir`. Sets `TEAMMATES_APP` for the config to read.
+ * Serve the app folder at `appDir` on loopback; `teammates serve` puts a sign-in in front of it for a
+ * network. Loads the folder's `.env.local` into `process.env`, where the coding agents read their
+ * keys, and sets `TEAMMATES_APP` for the config to read.
  *
  * @throws What opening the folder throws, or a bind failure naming the port.
  */
 export async function startServer(appDir: string, options: StartOptions = {}): Promise<DevServer> {
-  // `teammates start` forks this process without `.env.local` in its environment; read it for the settings.
-  const env = { ...process.env };
-  loadEnvFile(appDir, env);
-  const settings = resolveSettings(appDir, env);
+  const settings = appSettings(appDir, process.env);
   const port = options.port ?? settings.port;
   process.env.TEAMMATES_APP = settings.appDir;
   try {
@@ -47,7 +43,6 @@ export async function startServer(appDir: string, options: StartOptions = {}): P
       cwd: settings.appDir,
       config: CONFIG,
       app: options.pages ?? APP,
-      host: options.host,
       port: String(port),
       open: options.open === true,
       devtool: false,

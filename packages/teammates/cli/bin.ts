@@ -3,7 +3,7 @@
  * `teammates` — install, run and extend a Teammates app from its folder.
  *
  *     teammates init [folder] [--yes] [--model m] [--workdir path] [--harness id]
- *     teammates start [folder] [--port n] [--host h] [--no-open]
+ *     teammates start [folder] [--port n] [--no-open]
  *     teammates doctor [folder]
  *     teammates kit create|pack|add|remove|list …
  *
@@ -18,9 +18,8 @@ import semver from "semver";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { checkAppFolder } from "../server/doctor.ts";
 import { initAppFolder, InitRefusal, MODEL_FOR_KEY, TEAMMATES_COMMAND, type InitAnswers } from "../server/init.ts";
-import { HARNESSES, SettingsError, resolveSettings, SETTINGS_FILE } from "../server/settings.ts";
+import { appSettings, HARNESSES, SettingsError, SETTINGS_FILE } from "../server/settings.ts";
 import { superviseServer } from "../server/supervise.ts";
-import { loadEnvFile } from "../server/env-file.ts";
 import { packageRoot } from "../server/package-root.ts";
 import { KitError, listKits, KIT_EXTENSION } from "../server/kits/manifest.ts";
 import { createKit, inspectKitFile, installKitFile, packKit, readLock, removeKit, type KitContents } from "../server/kits/share.ts";
@@ -50,7 +49,6 @@ Options:
           --workdir <path>    The git checkout the team works in
           --harness <id>      The default coding agent: ${HARNESSES.join(", ")}
   start   --port <n>          The port (default: the app's port setting, 4400)
-          --host <host>       The host to bind (default: 127.0.0.1)
           --no-open           Don't open a browser
 
 The folder is the current one when it is left out.
@@ -160,15 +158,14 @@ function appFolder(positional: string | undefined): string {
 async function start(argv: readonly string[]): Promise<number> {
   const { values, positionals } = args(argv, {
     port: { type: "string" },
-    host: { type: "string" },
     "no-open": { type: "boolean" },
   });
   const appDir = appFolder(positionals[0]);
   if (values.port !== undefined && !/^\d+$/.test(values.port)) throw new UsageError(`--port must be a number, not "${values.port}"`);
-  // Read the settings here too, so a bad file stops the command before a server process starts.
-  loadEnvFile(appDir);
+  // Read the settings here too, so a bad file stops the command before a server process starts. Into
+  // a copy: the server reads `.env.local` itself, so a restart sees the file as it is then.
   try {
-    resolveSettings(appDir);
+    appSettings(appDir);
   } catch (error) {
     if (error instanceof SettingsError) throw new UsageError(error.message);
     throw error;
@@ -176,7 +173,6 @@ async function start(argv: readonly string[]): Promise<number> {
   process.stdout.write(`Starting Teammates from ${appDir} …\n`);
   return superviseServer({
     appDir,
-    ...(values.host === undefined ? {} : { host: values.host }),
     ...(values.port === undefined ? {} : { port: Number(values.port) }),
     open: values["no-open"] !== true,
     onReady: ({ url, restart }) => {
@@ -247,9 +243,8 @@ async function kit(argv: readonly string[]): Promise<number> {
         process.stdout.write(`${styleText("green", "✓")} Removed ${target}. Restart Teammates to stop running it.\n`);
         return 0;
       case "list": {
-        loadEnvFile(appDir);
         const lock = readLock(appDir);
-        for (const k of listKits(appDir, { starterTeam: resolveSettings(appDir).starterTeam })) {
+        for (const k of listKits(appDir, { starterTeam: appSettings(appDir).starterTeam })) {
           const from = k.builtIn ? "built in" : lock[k.manifest.name]?.sha256 === undefined ? "made here" : `installed ${lock[k.manifest.name]!.installedAt.slice(0, 10)}`;
           process.stdout.write(`${styleText("bold", k.manifest.name)} ${k.manifest.version}  ${styleText("dim", from)}\n  ${k.manifest.description}\n`);
         }

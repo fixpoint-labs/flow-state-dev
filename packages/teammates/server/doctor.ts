@@ -8,10 +8,9 @@ import { join } from "node:path";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
-import { loadEnvFile } from "./env-file.ts";
 import { TEAMMATES_COMMAND } from "./init.ts";
 import { listKits, versionProblem } from "./kits/manifest.ts";
-import { resolveSettings, SETTINGS_FILE, type ResolvedSettings } from "./settings.ts";
+import { appSettings, SETTINGS_FILE, type ResolvedSettings } from "./settings.ts";
 
 /**
  * One check's outcome. `off` is something not set up that nothing needs yet; `warn` is a problem the
@@ -47,10 +46,9 @@ export async function checkAppFolder(appDir: string, env: NodeJS.ProcessEnv = pr
     checks.push({ name: "App folder", status: "fail", detail: `${appDir} has no ${SETTINGS_FILE}`, fix: `Run: ${TEAMMATES_COMMAND} init <folder>, or run this in an app folder` });
     return checks;
   }
-  loadEnvFile(appDir, env);
   let settings: ResolvedSettings;
   try {
-    settings = resolveSettings(appDir, env);
+    settings = appSettings(appDir, env);
   } catch (error) {
     checks.push({ name: "Settings", status: "fail", detail: errorText(error), fix: `Fix ${SETTINGS_FILE}, or the variable it names` });
     return checks;
