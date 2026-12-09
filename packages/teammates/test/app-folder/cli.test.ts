@@ -26,3 +26,19 @@ describe("teammates init", () => {
     expect(run.stdout).not.toMatch(/npx teammates/);
   }, 60_000);
 });
+
+describe("teammates start", () => {
+  // A network bind needs a sign-in in front of it; `teammates serve` is the command that puts one
+  // there. `start` binds loopback only, so a host flag is refused before any server process starts.
+  it("refuses --host, so it never serves the app on the network without a sign-in", () => {
+    const parent = mkdtempSync(join(tmpdir(), "teammates-cli-"));
+    dirs.push(parent);
+    const appDir = join(parent, "my-team");
+    const env = { PATH: process.env.PATH, NO_COLOR: "1" };
+    expect(spawnSync(process.execPath, [BIN, "init", appDir, "--yes"], { encoding: "utf8", env }).status).toBe(0);
+    const run = spawnSync(process.execPath, [BIN, "start", appDir, "--host", "0.0.0.0", "--no-open"], { encoding: "utf8", env, timeout: 20_000 });
+    expect(run.signal, "it started a server instead of refusing").toBeNull();
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toMatch(/--host/);
+  }, 60_000);
+});

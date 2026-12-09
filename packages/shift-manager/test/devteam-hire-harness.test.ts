@@ -278,6 +278,54 @@ describe("hiring a coder on a harness (FIX-2486)", () => {
     expect(task.output?.answer).toBe(`ran on ${DEFAULT}`);
   }, 120_000);
 
+  /**
+   * A user's own assignment, from the board: the `createTask_tasks` action, no model involved.
+   * is the pick, so a coder hired on a harness runs on it; a model's filing (above)
+   * keeps being refused.
+   */
+  async function assignedByUser(assignee: (workforce: Awaited<ReturnType<typeof open>>["workforce"]) => Promise<string>, codeWith?: string) {
+    const stubs = Object.fromEntries([DEFAULT, ...NAMED].map((n) => [n, answering(n)]));
+    const { lab, workforce } = await open(scripted([], []), stubs);
+    const worker = await assignee(workforce);
+    const id = await conversation(lab);
+    await workforce.addDelegate(id, worker, "Takes the cart work.");
+    if (codeWith !== undefined) await workforce.setSessionFields(id, { codeWith: { harness: codeWith } });
+    const filed = await act(lab, id, "createTask_tasks", { goal: "Which file renders the cart badge?", assignee: worker, input: { project: STOREFRONT } });
+    expect(filed.output, JSON.stringify(filed.output ?? String(filed.error))).toMatchObject({ ok: true });
+    return { task: await settled(lab, id), stubs, worker };
+  }
+
+  it("runs a user's task for a coder hired on cursor on cursor, in a Lab whose default is another", async () => {
+    const { task, stubs, worker } = await assignedByUser(async (workforce) => {
+      await workforce.hire({ id: "cursor-engineer", flow: "coder", description: "An engineer on cursor.", settings: { ...BRIEF, harness: "cursor" } });
+      return "cursor-engineer";
+    });
+    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("completed");
+    expect(task.assignee).toBe(worker);
+    expect(task.output?.answer).toBe("ran on cursor");
+    for (const other of [DEFAULT, "claude-code", "codex"]) expect(stubs[other]!.runs, other).toHaveLength(0);
+  }, 120_000);
+
+  it("runs a user's task for a coder hired on cursor on cursor over the conversation's Code with pick", async () => {
+    const { task, stubs } = await assignedByUser(async (workforce) => {
+      await workforce.hire({ id: "cursor-engineer", flow: "coder", description: "An engineer on cursor.", settings: { ...BRIEF, harness: "cursor" } });
+      return "cursor-engineer";
+    }, "codex");
+    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("completed");
+    expect(task.output?.answer).toBe("ran on cursor");
+    for (const other of [DEFAULT, "claude-code", "codex"]) expect(stubs[other]!.runs, other).toHaveLength(0);
+  }, 120_000);
+
+  it("runs a user's task for a coder that names no harness on the Lab's default", async () => {
+    const { task, stubs } = await assignedByUser(async (workforce) => {
+      await workforce.hire({ id: "plain-engineer", flow: "coder", description: "An engineer.", settings: BRIEF });
+      return "plain-engineer";
+    });
+    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("completed");
+    expect(task.output?.answer).toBe(`ran on ${DEFAULT}`);
+    for (const other of NAMED) expect(stubs[other]!.runs, other).toHaveLength(0);
+  }, 120_000);
+
   it("refuses a harness the Lab doesn't run, naming the ones it does, and writes nothing", async () => {
     const stubs = Object.fromEntries([DEFAULT, ...NAMED].map((n) => [n, answering(n)]));
     const { workforce } = await open(scripted([], []), stubs);
