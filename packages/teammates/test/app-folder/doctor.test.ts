@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkAppFolder } from "../../server/doctor.ts";
 import { initAppFolder } from "../../server/init.ts";
+import { writeKit } from "../kits/fixture.ts";
 
 const dirs: string[] = [];
 const saved = { ...process.env };
@@ -39,5 +40,19 @@ describe("teammates doctor", () => {
     await checkAppFolder(dir, env);
 
     expect(env.GITHUB_TOKEN).toBe("from-the-environment");
+  }, 60_000);
+
+  // `start` refuses an app whose kits bring no team, so doctor saying "ok" there sends the person to
+  // a start that fails. A tools-only kit is a kit, but not a team.
+  it("fails Kits when the starter team is off and no kit brings a team, as start refuses it", async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), "teammates-doctor-")), "app");
+    dirs.push(dir);
+    await initAppFolder(dir, {});
+    writeFileSync(join(dir, "teammates.json"), JSON.stringify({ disabledKits: ["starter"] }));
+    writeKit(dir, "tools-only", { "kit.ts": "export default {};\n" });
+
+    const checks = await checkAppFolder(dir, {});
+
+    expect(checks.find((c) => c.name === "Kits")).toMatchObject({ status: "fail", detail: expect.stringMatching(/no kit in kits\/ has a workforce\/ folder/) });
   }, 60_000);
 });
