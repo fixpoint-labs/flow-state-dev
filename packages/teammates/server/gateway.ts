@@ -63,7 +63,7 @@ export interface GatewayOptions {
 }
 
 /** Who a sign-in attempt counts against: an IPv4 address, or an IPv6 address's /64 network. */
-export function addressKey(ip: string | undefined): string {
+function addressKey(ip: string | undefined): string {
   const address = String(ip ?? "").toLowerCase().replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/, "");
   if (!address.includes(":")) return address;
   const [head = "", tail = ""] = address.split("::");
