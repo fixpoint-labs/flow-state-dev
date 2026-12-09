@@ -87,7 +87,9 @@ skill, package or block (naming both kits), and writing that tree's `workforce.g
 imports of the kits' own files, so a block's relative imports keep working. Load errors that name a
 copied path are rewritten to the kit's own path. Workforce's own codegen
 (`discoverWorkforceCode`, `renderWorkforceCode`, what `fsdev gen` runs) writes that file over the
-merged tree; Teammates owns only the merge, the collision check and the path rewrite. **What would change my mind:** a second app wants
+merged tree; Teammates owns only the merge, the collision check and the path rewrite. The merged
+tree lives in `.teammates/`, where nothing else runs `fsdev gen`, and each start rebuilds it: the
+merge, calling that codegen, is the only writer of its `workforce.gen.ts`. **What would change my mind:** a second app wants
 several workforce roots; then the merge moves into workforce as a slot.
 
 <a id="d4"></a>
