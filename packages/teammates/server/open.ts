@@ -1,6 +1,7 @@
 /**
  * An app folder, opened: its settings and keys read, and the Teammates server built from them with
- * `openTeammates` (`host.mts`). What `teammates start`, `teammates serve` and the Mac app run.
+ * `openTeammates` (`host.mts`). The package's `fsdev.config.mts` is its one caller, so every route
+ * that serves the app (`teammates start`, `fsdev dev` in a checkout) opens a folder the same way.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";

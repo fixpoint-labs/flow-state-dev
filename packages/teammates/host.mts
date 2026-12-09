@@ -5,7 +5,7 @@ import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
-import { ASK_MARKER_IGNORED, assertPositiveInt, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
+import { ASK_MARKER_IGNORED, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
@@ -67,8 +67,6 @@ export function workingFolder(workdir: string | undefined): string {
   return folder;
 }
 
-/** `TEAMMATES_RUN_TIMEOUT_MS`, checked at start; `undefined` when unset. */
-export const runTimeout = (value: string | undefined) => (value === undefined || value.trim() === "" ? undefined : assertPositiveInt("TEAMMATES_RUN_TIMEOUT_MS", Number(value)));
 /** `TEAMMATES_SETUP`: one command, split into words, run with no shell; `undefined` when blank. @throws On a shell operator or a split that fails. */
 export const setupCommand = (value: string | undefined) => setupCommandFrom(value, "TEAMMATES_SETUP");
 /** `TEAMMATES_CHECKS`: `;`-separated commands, each split into words, run with no shell; `undefined` when blank. @throws On a shell operator or a split that fails. */
@@ -85,8 +83,6 @@ export function screenshotCommand(command: string | undefined, paths: string | u
   if (globs.length === 0) throw new Error("TEAMMATES_SCREENSHOT_PATHS: name the paths whose change runs TEAMMATES_SCREENSHOTS, such as packages/teammates/src/**.");
   return { command: named, paths: globs };
 }
-/** Where a lab run keeps its store by default: `.fsdev/` beside this file. */
-export const defaultStore = () => join(packageRoot(import.meta.url), ".fsdev", "teammates.sqlite");
 
 /** The lab's host. @throws When the working folder is unset, missing or not a checkout, or the workers' tree doesn't load. */
 export async function openTeammates(options: TeammatesOptions) {

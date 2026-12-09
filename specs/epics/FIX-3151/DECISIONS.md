@@ -54,6 +54,13 @@ working folder is allowed: the team works in a git workspace the app keeps under
 **What would change my mind:** users want to write the server's wiring in code; then a
 `teammates.config.ts` is added beside the file, not instead of it.
 
+> **Amended while building: the schema is the zod schema.** "With a schema" is met by the settings'
+> zod schema, which `teammates start`, `doctor` and the Settings screen all read; no JSON Schema
+> file ships, and `teammates.json` carries no `$schema`. A `$schema` path into `node_modules` finds
+> nothing in the folders D4 is about (the Mac app, Docker, `npx`), which have no `node_modules`. If
+> editor completion is wanted later, it comes from `inlinedJsonSchema` in
+> `@flow-state-dev/core/internal`, not a converter of Teammates' own.
+
 <a id="d3"></a>
 
 ## D3 · A Teammates kit installs as an FSD kit; Teammates merges the kits' trees
@@ -134,6 +141,18 @@ restart code, the supervisor starts it again, and the page's existing connection
 gap. A server that fails to start after a change keeps the previous settings in
 `.teammates/last-good.json` and the page says what failed. **What would change my mind:** restarts
 take long enough to annoy; then the cheap settings (model list, checks) go live.
+
+> **Amended while building: the server is `fsdev dev`'s app hook.** The supervisor's child serves
+> through `executeDevCommand` (as Shift Manager's command does), with the package's
+> `fsdev.config.mts` as the one wiring: it opens the app folder `TEAMMATES_APP` names with
+> `openTeammatesApp`, so the `TEAMMATES_*` variables map to options in one place, and the checkout's
+> `fsdev dev` opens a folder the same way. Port, host, page meta, the network-bind guard and opening
+> the browser are fsdev's. Teammates passes fsdev's `devtool: false`: an install would find no
+> DevTool anyway, but fsdev also opens the anonymous debug surface and verbose tracing on loopback
+> for the DevTool to read, and a product's server keeps both off. The supervisor stays, and its one
+> job is restarting on exit code 75; `--open` goes to the first start only. The lab's
+> `TEAMMATES_STORE`, `TEAMMATES_RUNS` and `TEAMMATES_TREE` are gone: an app folder's data is its
+> `.teammates/`.
 
 <a id="d8"></a>
 

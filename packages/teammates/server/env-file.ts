@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
-import { writeFileAtomic } from "./files.ts";
+import { atomicWriteFile } from "@flow-state-dev/engine/internal";
 
 /** The keys file's name, at the root of an app folder. */
 export const ENV_FILE = ".env.local";
@@ -31,9 +31,11 @@ export function loadEnvFile(appDir: string, env: NodeJS.ProcessEnv = process.env
 
 /**
  * Set (or, with `undefined`, remove) keys in `appDir`'s `.env.local`, keeping its other lines,
- * comments included, in place.
+ * comments included, in place. Each value is written bare, as `KEY=value`.
+ *
+ * @throws Error naming the key when a value doesn't read back bare, before anything is written.
  */
-export function updateEnvFile(appDir: string, changes: Readonly<Record<string, string | undefined>>): void {
+export async function updateEnvFile(appDir: string, changes: Readonly<Record<string, string | undefined>>): Promise<void> {
   const file = join(appDir, ENV_FILE);
   const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
   if (lines.at(-1) === "") lines.pop();
@@ -47,24 +49,17 @@ export function updateEnvFile(appDir: string, changes: Readonly<Record<string, s
     }
     const value = pending.get(key);
     pending.delete(key);
-    if (value !== undefined) out.push(`${key}=${quote(key, value)}`);
+    if (value !== undefined) out.push(bare(key, value));
   }
-  for (const [key, value] of pending) if (value !== undefined) out.push(`${key}=${quote(key, value)}`);
-  writeFileAtomic(file, `${out.join("\n")}\n`, 0o600);
+  for (const [key, value] of pending) if (value !== undefined) out.push(bare(key, value));
+  await atomicWriteFile(file, `${out.join("\n")}\n`, { mode: 0o600 });
 }
 
-/**
- * A value as `.env` text that `parseEnv` reads back unchanged: bare when it is plain. Single and
- * back quotes are literal there, and double quotes turn only `\n` into a line break, so a value
- * goes in the first quote it holds none of; a line break needs double quotes. A value no quote can
- * hold is refused, naming its key.
- */
-function quote(key: string, value: string): string {
-  if (/^[A-Za-z0-9_./:@+-]*$/.test(value)) return value;
-  if (!value.includes("\n")) {
-    if (!value.includes("'")) return `'${value}'`;
-    if (!value.includes("`")) return `\`${value}\``;
+/** `key=value`, refused by `key` when `parseEnv` would read the value back as something else. */
+function bare(key: string, value: string): string {
+  const line = `${key}=${value}`;
+  if (parseEnv(line)[key] !== value) {
+    throw new Error(`${key}'s value can't be kept in ${ENV_FILE}: it doesn't read back as written (a #, a line break, spaces at either end, or quotes around it change it). Set ${key} in the environment instead.`);
   }
-  if (!value.includes('"') && !value.includes("\\n")) return `"${value.replace(/\n/g, "\\n")}"`;
-  throw new Error(`${key}'s value can't be kept in ${ENV_FILE}: it holds a line break with a double quote or a "\\n", or all three quote marks.`);
+  return line;
 }
