@@ -106,9 +106,6 @@ describe("sharing a kit", () => {
     const mine = appFolder();
     createKit(mine, "standup");
     expect(listKits(mine).map((k) => k.manifest.name)).toEqual(["starter", "standup"]);
-    // Its editor config names this machine's Teammates, so the file a friend gets leaves it out.
-    expect(existsSync(join(mine, "kits", "standup", "tsconfig.json"))).toBe(true);
-    expect((await packKit(mine, "standup", join(mine, "..", "packed"))).files).not.toContain("tsconfig.json");
     await opens(mine);
     removeKit(mine, "standup");
     expect(existsSync(join(mine, "kits", "standup"))).toBe(false);

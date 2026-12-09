@@ -10,11 +10,9 @@
  */
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join, relative, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 import { create, extract, list } from "tar";
 import { writeFileAtomic } from "../files.ts";
-import { packageRoot } from "../package-root.ts";
 import { DATA_DIR, readSettings, writeSettings } from "../settings.ts";
 import { kitAt, kitManifestSchema, kitNameSchema, KIT_CODE, KIT_EXTENSION, KIT_FILE, KIT_SCREENS, KITS_DIR, KitError, starterKit, STARTER_KIT, teammatesVersion, type KitManifest } from "./manifest.ts";
 
@@ -24,9 +22,7 @@ const LOCK_FILE = "kits.lock.json";
 const MAX_KIT_BYTES = 20 * 1024 * 1024;
 const MAX_KIT_FILES = 2000;
 /** What `kit pack` leaves out of a kit folder. */
-const NOT_PACKED = new Set(["node_modules", "out", "dist", "tsconfig.json"]);
-/** The editor config a kit folder gets here; it names this machine's Teammates, so it isn't packed. */
-const EDITOR_CONFIG = "tsconfig.json";
+const NOT_PACKED = new Set(["node_modules", "out", "dist"]);
 /** The bare imports a kit's code may make, as `code.ts` maps them. */
 const ALLOWED_IMPORT = /^(@flow-state-dev\/teammates|zod|node:[\w/]+)(\/.*)?$/;
 
@@ -216,7 +212,6 @@ export async function installKitFile(appDir: string, file: string): Promise<KitF
       renameSync(target, aside);
     }
     renameSync(staging, target);
-    writeEditorConfig(target);
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
@@ -258,7 +253,6 @@ export function createKit(appDir: string, name: string, options: CreateKitOption
   writeFileSync(join(dir, KIT_FILE), `${JSON.stringify(manifest, null, 2)}\n`);
   writeFileSync(join(dir, KIT_CODE), kitTs(name));
   writeFileSync(join(dir, "README.md"), kitReadme(title, name, options.fromStarter === true));
-  writeEditorConfig(dir);
   if (options.fromStarter === true) {
     cpSync(starterKit().workforceDir!, join(dir, "workforce"), { recursive: true });
     writeSettings(appDir, { ...readSettings(appDir), starterTeam: false });
@@ -269,30 +263,6 @@ export function createKit(appDir: string, name: string, options: CreateKitOption
   }
   writeLock(appDir, { ...readLock(appDir), [name]: { version: manifest.version, installedAt: new Date().toISOString() } });
   return dir;
-}
-
-/**
- * Write `tsconfig.json` in a kit folder, so an editor resolves `@flow-state-dev/teammates` and `zod`
- * to the copies this Teammates runs a kit against, the way the loader does.
- */
-function writeEditorConfig(dir: string): void {
-  const root = packageRoot(import.meta.url);
-  const built = join(root, "dist", "sdk", "index.d.ts");
-  const zod = dirname(createRequire(join(root, "package.json")).resolve("zod/package.json"));
-  const config = {
-    compilerOptions: {
-      target: "ES2022",
-      module: "preserve",
-      moduleResolution: "bundler",
-      allowImportingTsExtensions: true,
-      noEmit: true,
-      strict: true,
-      skipLibCheck: true,
-      paths: { "@flow-state-dev/teammates": [existsSync(built) ? built : join(root, "sdk", "index.ts")], zod: [zod] },
-    },
-    include: ["**/*.ts"],
-  };
-  writeFileSync(join(dir, EDITOR_CONFIG), `${JSON.stringify(config, null, 2)}\n`);
 }
 
 const sha256Of = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
