@@ -196,6 +196,27 @@ next to this repository, or kits that only work on the machine that made them.
 - **If wrong:** a change you didn't read runs until you turn its kit off; the app folder and the
   rest of your kits are untouched.
 
+### 4. A server signs people in over plain HTTP unless a proxy adds TLS ([D8](DECISIONS.md#d8))
+
+- **Plain terms.** `teammates serve` puts a password sign-in in front of Teammates and listens on
+  every address (`0.0.0.0`) over plain HTTP. HTTPS comes from a proxy you put in front (Caddy,
+  nginx, a cloud load balancer); the install script and the Docker guide say so.
+- **The trade-off.** Allowing plain HTTP keeps the one-command `docker run` working on a private
+  network or behind a proxy that ends TLS. The cost: without that proxy, the password and the
+  session cookie cross the network in clear text. Refusing plain HTTP off loopback unless a flag
+  says a proxy is in front is safer by default, and adds a step to every first install.
+- **My recommendation:** keep plain HTTP allowed, with the password required and the proxy named in
+  every install path; refuse to start with no password set, as today.
+- **What would change my mind:** people expose `serve` straight to the internet; then it refuses
+  plain HTTP off loopback unless `--behind-proxy` (or a TLS certificate) is given.
+- **If wrong:** a password sent in clear text on a network someone else can read; the fix is a
+  refusal at start, not a change to the app folder or to kits.
+
+Decided, no sign-off needed: a coding harness running without containment (its access level is the
+boundary, as today) can write into the app folder's `kits/` like any other folder it can reach;
+Teammates doesn't fence it off, and a kit it writes loads on the next restart like any other. Would
+change: harnesses run outside a container by default; then `kits/` joins the paths they can't write.
+
 Decided, no sign-off needed: a Teammates kit installs as an FSD kit and its `workforce/` tree is
 merged with the others into one folder ([D3](DECISIONS.md#d3)); an error in the merged tree names
 the kit file it came from.

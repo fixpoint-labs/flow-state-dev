@@ -160,7 +160,9 @@ reached from other machines, and the super app already signs people in and proxi
 Teammates server on loopback, and in front of it the super app's sign-in and proxy moved into one
 shared module that both `apps/super-app` and `teammates serve` import. Its user name is optional, so
 password-only (`TEAMMATES_PASSWORD`, compared in constant time) is the Teammates case; it sets a
-signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. The Docker
+signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. It binds
+`0.0.0.0` over plain HTTP and refuses to start without a password; TLS comes from a proxy in front,
+which every install path names (sign-off item 4). The Docker
 image builds on the Docker deploy guide (`apps/docs/docs/build/deploy/docker.md`), and differs where Teammates does: it runs `teammates
 serve` on Node 24 with the app folder (SQLite inside it) as its volume, not Postgres and Redis. **What would change my mind:** teams want several
 users on one server; that is per-user principals, a separate epic.
