@@ -125,13 +125,14 @@ merging the ones under it.
 | The kit system (`defineKit`, slots, `onStarted`, the claim pass) | **Builds on.** Each Teammates kit installs as a kit that requires workforce |
 | The workforce folder and `fsdev gen`'s `discoverWorkforceCode` / `renderWorkforceCode` | **Builds on.** A kit's `workforce/` is that convention; Teammates merges the kits' trees into one folder the workforce kit reads |
 | Workforce's `hooks` slot (`requestStarted`, `requestFinished`, `taskSettled`) and `uses` slot | **Builds on.** A kit's hooks and capabilities fill them |
-| Shift Manager's packaging (`cli/bin.ts`, `dist` + `dist-client`, `check-pages.mjs`) | **Copies the shape**, not the code: Teammates serves with `@flow-state-dev/node`'s `serve` directly, since it needs its own page routes and no DevTool port |
-| The super app's sign-in (`apps/super-app/auth.mjs`) | **Considered** for FIX-3155; that child decides between reusing it and its own gateway ([D8](DECISIONS.md#d8)) |
+| Shift Manager's packaging (`cli/bin.ts`, `dist` + `dist-client`, `check-pages.mjs`) | **Builds on.** `teammates start` runs fsdev's `executeDevCommand` with the app's pages, as `shift-manager` does, so the server is wired in one place (`fsdev.config.mts`) |
+| The super app's sign-in and proxy (`apps/super-app/auth.mjs`, FIX-2485) | **Builds on.** Moved into one shared module that `teammates serve` and the super app both use ([D8](DECISIONS.md#d8)) |
+| The self-host artifact and Docker guide (FIX-712) | **Builds on.** The Teammates image follows it, differing only where Teammates does: `teammates serve`, Node 24, the app folder as the volume ([D8](DECISIONS.md#d8)) |
 
 | The debt | |
 |---|---|
 | **Removes** | The 20-variable setup as the only way in (the variables stay as overrides for containers) |
-| **Adds** | A published package with a command; the kit format and its merge; a page-side loader for kit screens; a sign-in gateway; an Electron app. The Electron app is the largest new surface and has no precedent in this repository |
+| **Adds** | A published package with a command; the kit format and its merge; a page-side loader for kit screens; the super app's sign-in as a shared module; an Electron app. The Electron app is the largest new surface and has no precedent in this repository |
 | **Leaves** | The lab's goals keep naming the host by file path; the docs site's starter pages keep `labs/teammates` until `/release-docs` |
 
 ## Need your sign-off
