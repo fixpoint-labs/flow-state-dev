@@ -6,10 +6,11 @@
  * whether it has unread lines, what it needs from you, and which coding
  * tasks just ended.
  *
- * Two rules, on purpose (FIX-2397 D1, D3): what *needs* you is `needsOf`'s,
+ * Two rules, on purpose: what *needs* you is `needsOf`'s,
  * and drives the badge, the status line and the notifications; what the
  * title counts is wider, a teammate with an unread line or a need, once.
  */
+// The two rules are FIX-2397 D1 and D3.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { endedAt, type Need } from "./status";

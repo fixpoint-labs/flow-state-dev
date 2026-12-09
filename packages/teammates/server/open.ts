@@ -24,7 +24,7 @@ export interface OpenedApp {
   readonly workdir: string;
 }
 
-/** What a test or a goal swaps in; a person never sets these. */
+/** What a test or a goal swaps in; never set from an app folder. */
 export interface OpenAppOverrides {
   readonly env?: NodeJS.ProcessEnv;
   readonly modelResolver?: ModelResolver;
