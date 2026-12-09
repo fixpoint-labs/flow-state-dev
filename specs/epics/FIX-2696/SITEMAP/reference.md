@@ -199,11 +199,12 @@ the long READMEs are replaced; nothing is carried over by hand.
 | `codex` | `@flow-state-dev/codex` | |
 | `cursor` | `@flow-state-dev/cursor` | |
 | `shift-manager` | `@flow-state-dev/shift-manager` | |
+| `teammates` | `@flow-state-dev/teammates` | |
 | `voice-openai` | `@flow-state-dev/voice-openai` | |
 
-Twenty-seven sections for twenty-nine published packages. `@flow-state-dev/ui` is distributed
-as a registry, not an import, so its reference is R-36. `@flow-state-dev/teammates` is a command
-with nothing to import (FIX-3152). Whether `contracts` gets its own section
+Twenty-eight sections for twenty-nine published packages (Teammates joined with FIX-3152, its
+section with its kit SDK in FIX-3153). `@flow-state-dev/ui` is distributed
+as a registry, not an import, so its reference is R-36. Whether `contracts` gets its own section
 is FIX-2698's call.
 
 ## Pages that leave user docs
