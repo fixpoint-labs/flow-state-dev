@@ -2,6 +2,17 @@
 
 **Spec** · [Decisions](DECISIONS.md)
 
+## The problem
+
+Teammates runs only from a clone of the FSD repository, set up through twenty environment
+variables. To keep a change of your own (a worker, a tool, a screen) you edit FSD's code or fork
+it, and there is no way to hand what you built to a friend who also runs Teammates. You asked for
+Teammates as something anyone installs (with npm, on a server, or as a Mac app), sets up and
+extends from a folder of their own, and shares as a file.
+
+**What's asked of you:** the goal below, and the two decisions under
+[Need your sign-off](#need-your-sign-off).
+
 ## Three people, before and after
 
 | Someone who… | Today | After this epic |
@@ -62,8 +73,9 @@ health; the Electron main process booting the server headless in CI).
    files opened from Finder, and a DMG built on a macOS runner ([D9](DECISIONS.md#d9)).
 
 **Docs:** user docs come at release through `/release-docs`; each PR's changeset says what a user
-needs. The package README is written in FIX-3152 (a new published package has none to keep
-current), and the kit format's reference lives beside the code in `packages/teammates/docs/`.
+needs, the package's new README included. The lab's README, a guide to running it from a checkout,
+moves to `docs/contributing/teammates-from-a-checkout.md`. The kit format is shown by the example
+kit the package ships, `examples/kits/release-notes`.
 
 ## The set · as of 2026-12-09
 
@@ -122,17 +134,39 @@ merging the ones under it.
 | **Adds** | A published package with a command; the kit format and its merge; a page-side loader for kit screens; a sign-in gateway; an Electron app. The Electron app is the largest new surface and has no precedent in this repository |
 | **Leaves** | The lab's goals keep naming the host by file path; the docs site's starter pages keep `labs/teammates` until `/release-docs` |
 
-## Sign off
+## Need your sign-off
 
 **[The goal](#the-goal-and-how-well-know-its-met):** install on a clean machine, extend from your
 own folder, pack, and a second install uses the kit. If wrong: we ship a package that only works
 next to this repository, or kits that only work on the machine that made them.
 
-1. **[D3](DECISIONS.md#d3) · A Teammates kit installs as an FSD kit, and Teammates merges the kits'
-   `workforce/` trees into one.** If wrong: a kit's worker fails to load and its error names a copied
-   path; the card says how errors are mapped back.
-2. **[D5](DECISIONS.md#d5) · A kit can bring screen components, which the kit system itself never
-   has.** It is Teammates' own loader, not the kit system's. If wrong: a second app wants kit screens
-   and builds a second loader.
-3. **[D9](DECISIONS.md#d9) · The Mac app is Electron over a bundled Node.** If wrong: a 250 MB
-   download for a window over a local server.
+### 1. The Mac app: Electron, or a native shell ([D9](DECISIONS.md#d9))
+
+- **Plain terms.** The Mac app is a window over the same local server `npx` runs. Electron draws
+  the window with its own Chromium and runs the server on a Node we bundle; a Swift shell would draw
+  it with the system's WebView.
+- **The trade-off.** Electron carries its own Chromium, so the download is a few hundred megabytes,
+  and anyone here can maintain it in TypeScript. A Swift shell is mostly the bundled Node, a fraction
+  of that, and nobody here maintains Swift.
+- **My recommendation:** Electron, so the app gets built and kept up by the people here.
+- **What would change my mind:** the download size matters more to the people you show it to than
+  the time to build and keep it.
+- **If wrong:** a large download for a window over a local server; the server and the kits don't
+  change, so moving to Swift later replaces only the shell.
+
+### 2. Kits may add screens, through Teammates' own loader ([D5](DECISIONS.md#d5))
+
+- **Plain terms.** You asked to extend Teammates with components. FSD's kits have no screen half,
+  so a kit's `components.tsx` is bundled by Teammates at start and shown in named places: a tab in a
+  teammate's panel, a page in the sidebar.
+- **The trade-off.** Teammates-only means kit screens work in Teammates and nowhere else, and a
+  second app would need a loader of its own. Putting it in the kit system now means designing a
+  client half for every FSD app before anyone but Teammates uses it.
+- **My recommendation:** Teammates' loader now; it moves to `@flow-state-dev/ui` when a second app
+  wants kit screens.
+- **What would change my mind:** another app on the roadmap that needs kit screens soon.
+- **If wrong:** that app builds a second loader, and one of the two is later folded into the other.
+
+Decided, no sign-off needed: a Teammates kit installs as an FSD kit and its `workforce/` tree is
+merged with the others into one folder ([D3](DECISIONS.md#d3)); an error in the merged tree names
+the kit file it came from.
