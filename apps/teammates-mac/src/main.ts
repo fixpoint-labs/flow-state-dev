@@ -405,8 +405,10 @@ app.on("before-quit", (event) => {
 async function until(what: string, test: () => boolean | Promise<boolean>, timeoutMs = 90_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
+    // A test that throws has failed for good; one whose promise rejects just isn't there yet.
+    const ready = test();
     try {
-      if (await test()) return;
+      if (await ready) return;
     } catch {
       // Not there yet: a window loading, a page between reads.
     }
@@ -432,7 +434,11 @@ async function selfCheck(): Promise<void> {
       const settings = JSON.parse(readFileSync(join(paths.appDir, "teammates.json"), "utf8")) as { harness?: string };
       if (settings.harness !== "claude-code") throw new Error(`teammates.json's harness is ${settings.harness}, not the one picked`);
     }
-    await until("the page", () => pageUp && inPage<boolean>(mainWindow, `!!document.querySelector('[aria-label="Workers"]')`));
+    await until("the page", () => {
+      // A server that stopped won't come up: say why now, not at the timeout.
+      if (server?.state.status === "failed") throw new Error(server.state.message);
+      return pageUp && inPage<boolean>(mainWindow, `!!document.querySelector('[aria-label="Workers"]')`);
+    });
     say(`the page is up at ${pageOrigin}`);
     openScreen("settings");
     await until("the Settings screen", () => inPage<boolean>(mainWindow, `new URLSearchParams(location.search).get("screen") === "settings" && !!document.querySelector('main[aria-label="Settings"]')`));
