@@ -565,6 +565,9 @@ importers:
       '@flow-state-dev/devtool':
         specifier: workspace:*
         version: link:../../packages/devtool
+      '@flow-state-dev/node':
+        specifier: workspace:*
+        version: link:../../packages/node
       react:
         specifier: ^19.1.1
         version: 19.2.4
@@ -596,6 +599,12 @@ importers:
       '@flow-state-dev/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@flow-state-dev/teammates':
+        specifier: workspace:*
+        version: link:../../packages/teammates
+      '@flow-state-dev/workspace':
+        specifier: workspace:*
+        version: link:../../packages/workspace
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.13
@@ -2094,6 +2103,9 @@ importers:
       '@flow-state-dev/engine':
         specifier: workspace:*
         version: link:../engine
+      '@flow-state-dev/fsdev':
+        specifier: workspace:*
+        version: link:../fsdev
       '@flow-state-dev/harness-manager':
         specifier: workspace:*
         version: link:../harness-manager
@@ -2134,8 +2146,8 @@ importers:
         specifier: ^4.1.12
         version: 4.3.0
       tar:
-        specifier: ^7.4.3
-        version: 7.5.24
+        specifier: ^8.1.5
+        version: 8.1.5
       tsx:
         specifier: ^4.21.0
         version: 4.21.0
@@ -2149,9 +2161,6 @@ importers:
       '@flow-state-dev/devtool':
         specifier: workspace:*
         version: link:../devtool
-      '@flow-state-dev/fsdev':
-        specifier: workspace:*
-        version: link:../fsdev
       '@flow-state-dev/orchestration':
         specifier: workspace:*
         version: link:../orchestration
@@ -2221,9 +2230,6 @@ importers:
       vitest:
         specifier: ^3.2.4
         version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@20.14.6)(jiti@2.7.0)(jsdom@27.4.0(@noble/hashes@1.8.2)(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
-      zod-to-json-schema:
-        specifier: ^3.25.1
-        version: 3.25.2(zod@3.25.76)
 
   packages/testing:
     dependencies:
@@ -12539,6 +12545,10 @@ packages:
   tar@7.5.24:
     resolution: {integrity: sha512-to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w==}
     engines: {node: '>=18'}
+
+  tar@8.1.5:
+    resolution: {integrity: sha512-59kJNNa8gqGzB/R+qFijxZx6HY0ItDoEutkEG9BY00b4vbJ9F3QdP4jLg9LkP6sG0fPSBL9wVSCrEhFRHEbjaA==}
+    engines: {node: '>=22'}
 
   temp-file@3.4.0:
     resolution: {integrity: sha512-C5tjlC/HCtVUOi3KWVokd4vHVViOmGjtLwIh4MuzPo/nMYTV/p1urt3RnMz2IWXDdKEGJH3k5+KPxtqRsUYGtg==}
@@ -25379,6 +25389,8 @@ snapshots:
       minipass: 7.1.3
       minizlib: 3.1.0
       yallist: 5.0.0
+
+  tar@8.1.5: {}
 
   temp-file@3.4.0:
     dependencies:

@@ -2,18 +2,14 @@
  * The first run: the app folder doesn't exist yet, so the app asks for what `teammates init` asks at
  * a terminal (a model key and a working folder), then shows what each coding agent needs and which
  * one the team codes with. Every write goes through Teammates' own functions (`initAppFolder`,
- * `setKeys`, `saveSettings`), bundled from the same checkout as the Teammates in the app, so the
- * folder is exactly the one `init` and the Settings screen make. The readiness shown is
+ * `saveSettings`, from `@flow-state-dev/teammates/desktop`), bundled from the same checkout as the
+ * Teammates in the app, so the folder is exactly the one `init` and the Settings screen make. The readiness shown is
  * `teammates doctor --json`, run on the folder just made by the bundled command.
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { KEYS, saveSettings, setKeys } from "../../../packages/teammates/server/admin-ops.ts";
-import type { Check } from "../../../packages/teammates/server/doctor.ts";
-import { initAppFolder, MODEL_FOR_KEY } from "../../../packages/teammates/server/init.ts";
-import { HARNESSES, SETTINGS_FILE } from "../../../packages/teammates/server/settings.ts";
-import { harnessName } from "../../../packages/teammates/src/lib/harness.ts";
+import { HARNESSES, harnessName, initAppFolder, KEYS, MODEL_FOR_KEY, saveSettings, SETTINGS_FILE, type Check } from "@flow-state-dev/teammates/desktop";
 
 /** What the first run offers: the model keys a team can start on, and the coding agents. */
 export interface SetupChoices {
@@ -48,28 +44,20 @@ export function setupChoices(): SetupChoices {
 }
 
 /**
- * Make the app folder from `answers`, or, when an earlier try made it, apply them to it. The model
- * follows the key, as `init` picks it. A working folder that isn't a git checkout is refused with
- * the Settings screen's words, and the form can be sent again.
+ * Make the app folder from `answers`, as `init` makes it: the model follows the key. A working
+ * folder that isn't a git checkout is refused with nothing written, so the form can be sent again.
  *
- * @throws SettingsError or Error, with a message for the form.
+ * @throws InitRefusal or Error, with a message for the form.
  */
-export function applySetup(appDir: string, answers: SetupAnswers, env: NodeJS.ProcessEnv): void {
+export async function applySetup(appDir: string, answers: SetupAnswers, env: NodeJS.ProcessEnv): Promise<void> {
   const keys = answers.key === undefined || answers.key.value.trim() === "" ? {} : { [answers.key.name]: answers.key.value.trim() };
-  if (needsFirstRun(appDir)) {
-    initAppFolder(appDir, { name: "Teammates", keys });
-  } else if (answers.key !== undefined && Object.keys(keys).length > 0) {
-    setKeys(appDir, keys);
-    const model = MODEL_FOR_KEY[answers.key.name];
-    if (model !== undefined) saveSettings(appDir, { set: { model } }, env);
-  }
-  if (answers.workdir !== undefined && answers.workdir.trim() !== "") saveSettings(appDir, { set: { workdir: answers.workdir } }, env);
+  await initAppFolder(appDir, { name: "Teammates", keys, ...(answers.workdir === undefined ? {} : { workdir: answers.workdir }) }, env);
 }
 
 /** Make `harness` the coding agent the team codes with. */
-export function chooseHarness(appDir: string, harness: string, env: NodeJS.ProcessEnv): void {
+export async function chooseHarness(appDir: string, harness: string, env: NodeJS.ProcessEnv): Promise<void> {
   if (!(HARNESSES as readonly string[]).includes(harness)) throw new Error(`${harness} is not a coding agent Teammates runs.`);
-  saveSettings(appDir, { set: { harness: harness as (typeof HARNESSES)[number] } }, env);
+  await saveSettings(appDir, { set: { harness: harness as (typeof HARNESSES)[number] } }, env);
 }
 
 /** `teammates doctor <appDir> --json` on the bundled command: the checks, or the reason there are none. */

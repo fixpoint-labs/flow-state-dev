@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { errorText } from "@flow-state-dev/contracts/helpers";
+import { readSettings } from "@flow-state-dev/teammates/desktop";
 import { agentReadiness, applySetup, chooseHarness, needsFirstRun, otherProblems, runDoctor, setupChoices, type SetupAnswers } from "./first-run.ts";
 import { PAGE, SHELL } from "./ipc.ts";
 import { FALLBACK_PATH, joinPaths, loginShellPath } from "./login-path.ts";
@@ -350,9 +351,9 @@ function registerShellHandlers(): void {
     const picked = await dialog.showOpenDialog(setupWindow ?? mainWindow!, { title: "The folder the team works in", buttonLabel: "Choose", properties: ["openDirectory", "createDirectory"] });
     return picked.canceled ? undefined : picked.filePaths[0];
   });
-  handle(SHELL.apply, (answers: SetupAnswers) => {
+  handle(SHELL.apply, async (answers: SetupAnswers) => {
     try {
-      applySetup(paths.appDir, answers, serverEnv);
+      await applySetup(paths.appDir, answers, serverEnv);
       return { ok: true };
     } catch (error) {
       return { ok: false, message: errorText(error) };
@@ -361,15 +362,14 @@ function registerShellHandlers(): void {
   handle(SHELL.check, async () => {
     try {
       const checks = await runDoctor(paths.node, paths.teammates, paths.appDir, serverEnv);
-      const settings = JSON.parse(readFileSync(join(paths.appDir, "teammates.json"), "utf8")) as { harness?: string };
-      return { agents: agentReadiness(checks), problems: otherProblems(checks), harness: settings.harness ?? null };
+      return { agents: agentReadiness(checks), problems: otherProblems(checks), harness: readSettings(paths.appDir).harness ?? null };
     } catch (error) {
       return { error: errorText(error) };
     }
   });
-  handle(SHELL.finish, (harness: string) => {
+  handle(SHELL.finish, async (harness: string) => {
     try {
-      chooseHarness(paths.appDir, harness, serverEnv);
+      await chooseHarness(paths.appDir, harness, serverEnv);
     } catch (error) {
       return { ok: false, message: errorText(error) };
     }
@@ -431,8 +431,8 @@ async function selfCheck(): Promise<void> {
       await inPage(setupWindow, `(() => { document.querySelector("#agents input[value=claude-code]").click(); document.querySelector("#open").click(); return true; })()`);
       const env = readFileSync(join(paths.appDir, ".env.local"), "utf8");
       if (!/^OPENAI_API_KEY=sk-self-check$/m.test(env)) throw new Error(".env.local doesn't hold the key the first run was given");
-      const settings = JSON.parse(readFileSync(join(paths.appDir, "teammates.json"), "utf8")) as { harness?: string };
-      if (settings.harness !== "claude-code") throw new Error(`teammates.json's harness is ${settings.harness}, not the one picked`);
+      const { harness } = readSettings(paths.appDir);
+      if (harness !== "claude-code") throw new Error(`teammates.json's harness is ${harness}, not the one picked`);
     }
     await until("the page", () => {
       // A server that stopped won't come up: say why now, not at the timeout.

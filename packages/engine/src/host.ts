@@ -1,10 +1,12 @@
 /**
  * `@flow-state-dev/engine/host`: what a host, transport or store adapter author
  * needs — the inbound transport contract and host, the stream bridge and flow
- * runner, the store contracts, the lease and concurrency planners, and the
- * types the root's functions take and return. Public and semver-covered.
+ * runner, the store contracts, the lease and concurrency planners, the
+ * crash-safe file write a file-backed store uses, and the types the root's
+ * functions take and return. Public and semver-covered.
  * App code imports from `@flow-state-dev/engine`.
  */
+export { atomicWriteFile, type AtomicWriteFileOptions } from "./utils/atomic-write";
 export {
   ensureSessionRecord,
   ReadonlySessionStateError,
@@ -171,6 +173,7 @@ export {
   type DeferWaitStep,
   type DispatchEnvelope,
   type FlowRunner,
+  guardSecretRoute,
   type HmacAlgorithm,
   type HmacEncoding,
   type HmacSignatureParser,
@@ -198,6 +201,7 @@ export {
   type QueueWaitStep,
   resolveInProcessPrincipal,
   type RunnerHandle,
+  type SecretRouteGuard,
   SessionRequiredError,
   type SlackWebhookVerifierOptions,
   type StreamBridge,

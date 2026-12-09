@@ -1,11 +1,11 @@
 /**
  * The first run writes the app folder with Teammates' own functions, so it is the folder `init` and
  * the Settings screen make: the key in `.env.local` with the model that key answers on, a working
- * folder only when it is a git checkout (and the form can be sent again after one is refused), and
+ * folder only when it is a git checkout (a refused one writes nothing, so the form can be sent again), and
  * the coding agent picked. Doctor's checks become the second step's rows.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -32,33 +32,33 @@ describe("the first run", () => {
     ]);
   });
 
-  it("makes the folder with the key in .env.local and the model that key answers on", () => {
+  it("makes the folder with the key in .env.local and the model that key answers on", async () => {
     const { appDir } = folder();
     expect(needsFirstRun(appDir)).toBe(true);
-    applySetup(appDir, { key: { name: "ANTHROPIC_API_KEY", value: " sk-ant-test " } }, {});
+    await applySetup(appDir, { key: { name: "ANTHROPIC_API_KEY", value: " sk-ant-test " } }, {});
     expect(needsFirstRun(appDir)).toBe(false);
     expect(readFileSync(join(appDir, ".env.local"), "utf8")).toMatch(/^ANTHROPIC_API_KEY=sk-ant-test$/m);
     expect(settings(appDir)).toMatchObject({ name: "Teammates", model: expect.stringMatching(/^anthropic\//) });
   });
 
-  it("refuses a working folder that isn't a git checkout, and takes it once it is, on the folder already made", () => {
+  it("refuses a working folder that isn't a git checkout with nothing written, and takes it on the next try", async () => {
     const { root, appDir } = folder();
     const work = join(root, "work");
     mkdirSync(work);
-    expect(() => applySetup(appDir, { workdir: work }, {})).toThrow(/not a git checkout/);
-    expect(needsFirstRun(appDir)).toBe(false);
+    await expect(applySetup(appDir, { key: { name: "OPENAI_API_KEY", value: "sk-first-try" }, workdir: work }, {})).rejects.toThrow(/not a git checkout/);
+    expect(existsSync(appDir)).toBe(false);
     execFileSync("git", ["init", "-q", work]);
-    applySetup(appDir, { key: { name: "OPENAI_API_KEY", value: "sk-second-try" }, workdir: work }, {});
+    await applySetup(appDir, { key: { name: "OPENAI_API_KEY", value: "sk-second-try" }, workdir: work }, {});
     expect(settings(appDir).workdir).toBe(work);
     expect(readFileSync(join(appDir, ".env.local"), "utf8")).toMatch(/^OPENAI_API_KEY=sk-second-try$/m);
   });
 
-  it("saves the coding agent picked, and refuses one Teammates doesn't run", () => {
+  it("saves the coding agent picked, and refuses one Teammates doesn't run", async () => {
     const { appDir } = folder();
-    applySetup(appDir, {}, {});
-    chooseHarness(appDir, "codex", {});
+    await applySetup(appDir, {}, {});
+    await chooseHarness(appDir, "codex", {});
     expect(settings(appDir).harness).toBe("codex");
-    expect(() => chooseHarness(appDir, "notepad", {})).toThrow(/not a coding agent/);
+    await expect(chooseHarness(appDir, "notepad", {})).rejects.toThrow(/not a coding agent/);
   });
 
   it("turns doctor's checks into a row per coding agent, and keeps only the other problems", () => {

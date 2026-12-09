@@ -30,21 +30,18 @@ function serverExecArgv(): string[] {
 }
 
 /**
- * What `teammates start` tells an app that started it over an IPC channel (the Mac app), one per
- * hook below: the page is up (again, after a restart), it is restarting, or a change stopped it
- * starting and was undone.
+ * What `teammates start` tells an app that started it over an IPC channel (the Mac app): the page
+ * is up (again, after a restart), or it is restarting.
  */
-export type StartMessage =
-  | { readonly type: "ready"; readonly url: string; readonly restart: boolean }
-  | { readonly type: "restarting" }
-  | { readonly type: "recovered"; readonly message: string };
+export type StartMessage = { readonly type: "ready"; readonly url: string; readonly restart: boolean } | { readonly type: "restarting" };
 
 /** How to start the server, and what to do as it comes and goes. */
 export interface SuperviseOptions {
   readonly appDir: string;
   readonly host?: string;
   readonly port?: number;
-  readonly allowUnauthenticated?: boolean;
+  /** Open the page in a browser the first time the server listens. */
+  readonly open?: boolean;
   /** The server sits behind `teammates serve`'s sign-in, so the page offers Sign out. */
   readonly signIn?: boolean;
   /** Each time the server listens: the first start and every restart. */
@@ -67,12 +64,12 @@ export function superviseServer(options: SuperviseOptions): Promise<number> {
     // Why the current start failed, and whether it is the start after an undone change.
     let failed: string | undefined;
     let recovering = false;
-    const args = [options.appDir, ...(options.host === undefined ? [] : ["--host", options.host]), ...(options.port === undefined ? [] : ["--port", String(options.port)]), ...(options.allowUnauthenticated === true ? ["--allow-unauthenticated"] : []), ...(options.signIn === true ? ["--sign-in"] : [])];
+    const args = [options.appDir, ...(options.host === undefined ? [] : ["--host", options.host]), ...(options.port === undefined ? [] : ["--port", String(options.port)]), ...(options.signIn === true ? ["--sign-in"] : [])];
     const start = () => {
       const restart = starts > 0;
       starts += 1;
       failed = undefined;
-      child = fork(SERVER_MAIN, args, { stdio: ["inherit", "inherit", "inherit", "ipc"], execArgv: serverExecArgv() });
+      child = fork(SERVER_MAIN, [...args, ...(options.open === true && !restart ? ["--open"] : [])], { stdio: ["inherit", "inherit", "inherit", "ipc"], execArgv: serverExecArgv() });
       child.on("message", (message: ServerMessage) => {
         if (message.type === "failed") failed = message.message;
         if (message.type !== "ready") return;
@@ -86,13 +83,23 @@ export function superviseServer(options: SuperviseOptions): Promise<number> {
           options.onRestarting?.();
           return start();
         }
+        const exitCode = code ?? (signal === null ? 1 : 128);
         // A restart the app asked for that didn't start: undo the change once, and start again.
-        if (restart && failed !== undefined && !recovering && recoverFromFailedStart(options.appDir, failed)) {
-          recovering = true;
-          options.onRecovered?.(failed);
-          return start();
+        if (restart && failed !== undefined && !recovering) {
+          const message = failed;
+          void recoverFromFailedStart(options.appDir, message).then(
+            (undone) => {
+              if (stopping) return resolveExit(0);
+              if (!undone) return resolveExit(exitCode);
+              recovering = true;
+              options.onRecovered?.(message);
+              start();
+            },
+            () => resolveExit(exitCode),
+          );
+          return;
         }
-        resolveExit(code ?? (signal === null ? 1 : 128));
+        resolveExit(exitCode);
       });
     };
     const stop = () => {

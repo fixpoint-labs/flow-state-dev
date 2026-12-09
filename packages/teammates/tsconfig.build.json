@@ -13,6 +13,5 @@
     // Packages resolve through their built `dist/` types, not the workspace's source mappings.
     "paths": {}
   },
-  "include": [
-    "sdk/**/*.ts", "cli/**/*.ts", "server/**/*.ts", "host.mts", "flows/**/*.mts", "src/lib/coding-harnesses.ts"]
+  "include": ["sdk/**/*.ts", "cli/**/*.ts", "server/**/*.ts", "host.mts", "fsdev.config.mts", "flows/**/*.mts", "src/lib/coding-harnesses.ts", "src/lib/desktop.ts", "src/lib/harness-name.ts"]
 }

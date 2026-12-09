@@ -8,6 +8,8 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
@@ -37,13 +39,13 @@ const LOAD = { timeout: 10_000 };
 vi.setConfig({ testTimeout: 40_000 });
 
 /** An app folder opened in process, and `ui` drawn over its server. */
-async function drawn(ui: React.ReactElement, { env = {}, before }: { env?: Record<string, string>; before?: (appDir: string) => void } = {}) {
+async function drawn(ui: React.ReactElement, { env = {}, before, restart }: { env?: Record<string, string>; before?: (appDir: string) => Promise<unknown> | void; restart?: () => void } = {}) {
   const root = mkdtempSync(join(tmpdir(), "teammates-screens-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const appDir = join(root, "app");
-  initAppFolder(appDir);
-  before?.(appDir);
-  const app = await openTeammatesApp(appDir, { env: { PATH: process.env.PATH, ...env }, modelResolver: scriptedModels({}) as never });
+  await initAppFolder(appDir);
+  await before?.(appDir);
+  const app = await openTeammatesApp(appDir, { env: { PATH: process.env.PATH, ...env }, modelResolver: scriptedModels({}) as never, ...(restart === undefined ? {} : { restart }) });
   cleanups.push(() => app.state.dispose().catch(() => {}));
   const loopback = createInProcessFetch(app.state as never) as unknown as typeof fetch;
   const connection = { basePath: "", fetcher: ((input, init) => loopback(input, init)) as typeof fetch };
@@ -67,6 +69,27 @@ describe("the Settings screen", () => {
     fireEvent.click(within(screen.getByRole("form", { name: "Team" })).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(readSettings(appDir).name).toBe("Acme"), LOAD);
     expect(await screen.findByText(/Restart Teammates where it runs to apply them/, undefined, LOAD)).toBeTruthy();
+  });
+
+  it("follows the server to the port a saved change moves it to, when Restart now starts it there", async () => {
+    // The server the restart starts, on the port the person saves: something that answers there. A
+    // browser takes the page's no-cors probe's opaque answer; happy-dom wants the header to let it through.
+    const next = createServer((_, res) => res.writeHead(200, { "access-control-allow-origin": "*" }).end("ok"));
+    await new Promise<void>((done) => next.listen(0, "127.0.0.1", done));
+    cleanups.push(() => new Promise<void>((done) => next.close(() => done())));
+    const port = (next.address() as AddressInfo).port;
+    const { happyDOM } = window as unknown as { happyDOM: { setURL(url: string): void } };
+    const before = window.location.href;
+    happyDOM.setURL("http://127.0.0.1:4400/?screen=settings");
+    cleanups.push(() => happyDOM.setURL(before));
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    cleanups.push(() => assign.mockRestore());
+    // The old server never comes back: a restart that moved the port leaves nothing at the page's address.
+    await drawn(<SettingsScreen />, { restart: () => {} });
+    fireEvent.change(await screen.findByLabelText("Port", undefined, LOAD), { target: { value: String(port) } });
+    fireEvent.click(within(screen.getByRole("form", { name: "Server" })).getByRole("button", { name: "Save" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restart now" }, LOAD));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(`http://127.0.0.1:${port}/?screen=settings`), { timeout: 10_000 });
   });
 
   it("keeps what a person types the moment the screen appears, before React has run its effects", async () => {
@@ -137,7 +160,7 @@ describe("the Kits screen", () => {
     const { appDir } = await drawn(<KitsScreen onOpenPage={() => {}} />, { before: (dir) => createKit(dir, "standup", { description: "Runs the daily standup." }) });
     const card = await screen.findByRole("article", { name: "standup" }, LOAD);
     expect(within(card).getByText("Runs the daily standup.")).toBeTruthy();
-    expect(within(card).getByRole("link", { name: "Export standup" }).getAttribute("href")).toBe("kits/standup.teammates-kit");
+    expect(within(card).getByRole("link", { name: "Export standup" }).getAttribute("href")).toBe("api/flows/teammates-kits/standup.teammates-kit");
     expect(within(screen.getByRole("article", { name: "starter" })).queryByRole("button", { name: /Remove/ })).toBeNull();
     fireEvent.click(within(card).getByRole("switch", { name: "Run standup" }));
     await waitFor(() => expect(readSettings(appDir).disabledKits).toEqual(["standup"]), LOAD);
@@ -147,8 +170,8 @@ describe("the Kits screen", () => {
   it("reads an offered kit file and shows what it adds before installing it", async () => {
     const { appDir, root } = await drawn(<KitsScreen onOpenPage={() => {}} />);
     const friend = join(root, "friend");
-    initAppFolder(friend);
-    createKit(friend, "standup", { description: "Runs the daily standup." });
+    await initAppFolder(friend);
+    await createKit(friend, "standup", { description: "Runs the daily standup." });
     const packed = await packKit(friend, "standup", join(root, "packed"));
     await screen.findByRole("article", { name: "starter" }, LOAD);
 

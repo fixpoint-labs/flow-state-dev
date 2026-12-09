@@ -8,9 +8,9 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, renameSync, statSync, type WriteStream } from "node:fs";
-import { createServer } from "node:net";
 import { dirname } from "node:path";
-import type { StartMessage } from "../../../packages/teammates/server/supervise.ts";
+import type { StartMessage } from "@flow-state-dev/teammates/desktop";
+import { freePort } from "@flow-state-dev/workspace";
 
 /** What the server is doing, as the window shows it. */
 export type ServerState =
@@ -41,20 +41,6 @@ const TAIL_LINES = 40;
 
 /** A log over this size is moved aside (to `.1.log`) when the server starts. */
 const LOG_LIMIT = 5 * 1024 * 1024;
-
-/** `preferred` when nothing listens on it on loopback, else a free port the system picks. */
-export function freePort(preferred?: number): Promise<number> {
-  const listen = (port: number) =>
-    new Promise<number | undefined>((resolve) => {
-      const probe = createServer();
-      probe.once("error", () => resolve(undefined));
-      probe.listen(port, "127.0.0.1", () => {
-        const address = probe.address();
-        probe.close(() => resolve(typeof address === "object" && address !== null ? address.port : undefined));
-      });
-    });
-  return (async () => (preferred !== undefined ? await listen(preferred) : undefined) ?? (await listen(0)) ?? 0)();
-}
 
 /**
  * How a child process ended: it exited, or it never ran. A spawn failure (a Node that isn't there

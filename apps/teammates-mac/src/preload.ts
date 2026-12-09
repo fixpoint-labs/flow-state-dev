@@ -1,12 +1,12 @@
 /**
  * The preload every window loads. On the Teammates page (served by the local server) it sets the
- * page's desktop bridge (`packages/teammates/src/lib/desktop.ts`): kit files and menu screens, held
+ * page's desktop bridge (`@flow-state-dev/teammates/desktop-bridge`): kit files and menu screens, held
  * until the page listens, since a file opened from Finder can arrive before the page has drawn. On
  * the app's own pages (`file:`) it sets the shell API those pages call main with. Nothing else of
  * Electron reaches either.
  */
 import { contextBridge, ipcRenderer } from "electron";
-import { DESKTOP_GLOBAL, type DesktopBridge } from "../../../packages/teammates/src/lib/desktop.ts";
+import { DESKTOP_GLOBAL, type DesktopBridge } from "@flow-state-dev/teammates/desktop-bridge";
 import { PAGE, SHELL, SHELL_GLOBAL } from "./ipc.ts";
 
 /** A channel's messages, held until a listener comes and then handed to every listener. */

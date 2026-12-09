@@ -19,6 +19,8 @@
   },
   "devDependencies": {
     "@flow-state-dev/contracts": "workspace:*",
+    "@flow-state-dev/teammates": "workspace:*",
+    "@flow-state-dev/workspace": "workspace:*",
     "@types/node": "^22.0.0",
     "electron": "45.6.1",
     "electron-builder": "^26.18.0",

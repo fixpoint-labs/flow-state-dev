@@ -1,12 +1,13 @@
 /**
  * `teammates serve`'s sign-in gateway, in front of a stand-in for the Teammates server: nothing
  * passes without the password, a signed-in browser reaches pages, API and sockets with its session
- * cookie taken off, guessing slows down, and a new password signs everyone out.
+ * cookie taken off, guessing slows down, and a new password signs everyone out. The sign-in itself
+ * is `@flow-state-dev/node/sign-in`, tested there.
  */
 import { createServer, request, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { createGateway, safeNext, type GatewayOptions } from "../../server/gateway.ts";
+import { createGateway, type GatewayOptions } from "../../server/gateway.ts";
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -67,8 +68,8 @@ function call(port: number, path: string, init: { method?: string; headers?: Rec
   });
 }
 
-const signIn = (port: number, password: string, next = "/") =>
-  call(port, "/sign-in", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ password, next }).toString() });
+const signIn = (port: number, password: string, next = "/", headers: Record<string, string> = {}) =>
+  call(port, "/sign-in", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", ...headers }, body: new URLSearchParams({ password, next }).toString() });
 
 /** The session cookie a sign-in set, as a `cookie` header value. */
 const sessionOf = (headers: IncomingHttpHeaders) => String(headers["set-cookie"]?.[0] ?? "").split(";")[0]!;
@@ -97,7 +98,7 @@ describe("the sign-in gateway", () => {
     expect(page.status).toBe(302);
     expect(page.headers.location).toBe(`/sign-in?next=${encodeURIComponent("/?worker=w")}`);
     expect((await call(port, "/api/flows")).status).toBe(401);
-    expect((await call(port, "/kits/release-notes.teammates-kit")).status).toBe(401);
+    expect((await call(port, "/api/flows/teammates-kits/release-notes.teammates-kit")).status).toBe(401);
     expect(await upgrade(port, {})).toBe(401);
     expect(seen).toEqual([]);
 
@@ -174,9 +175,22 @@ describe("the sign-in gateway", () => {
     expect(waiting.status).toBe(503);
     expect(waiting.body).toContain('http-equiv="refresh"');
   });
+});
 
-  it("sends a browser on only to a path on this server", () => {
-    expect(safeNext("/?worker=w#x")).toBe("/?worker=w#x");
-    for (const bad of ["//evil.example", "/\\evil.example", "/\t/evil.example", "https://evil.example/", "/a/..//evil.example", "/sign-in?next=/", 42]) expect(safeNext(bad), String(bad)).toBe("/");
-  });
+// Every request here comes from 127.0.0.1, as it does through Caddy or nginx on the same machine.
+describe("behind a proxy on the same machine", () => {
+  const from = (client: string) => ({ "x-forwarded-for": `198.51.100.1, ${client}` });
+
+  it("trusting it, counts failures against the client the proxy saw, so one guesser doesn't lock out the team", async () => {
+    const { port } = await setup({ trustProxy: true });
+    for (let i = 0; i < 5; i++) expect((await signIn(port, `guess ${i}`, "/", from("203.0.113.7"))).status).toBe(401);
+    expect((await signIn(port, "correct horse battery", "/", from("203.0.113.7"))).status).toBe(429);
+    expect((await signIn(port, "correct horse battery", "/", from("203.0.113.8"))).status).toBe(303);
+  }, 20_000);
+
+  it("without it, reads no forwarded header: a client can't get fresh attempts by naming another address", async () => {
+    const { port } = await setup();
+    for (let i = 0; i < 5; i++) expect((await signIn(port, `guess ${i}`, "/", from(`203.0.113.${i}`))).status).toBe(401);
+    expect((await signIn(port, "correct horse battery", "/", from("203.0.113.99"))).status).toBe(429);
+  }, 20_000);
 });

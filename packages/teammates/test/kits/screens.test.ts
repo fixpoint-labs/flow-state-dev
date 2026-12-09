@@ -55,7 +55,7 @@ describe("buildKitScreens", () => {
     expect(Object.keys(built.urls)).toEqual(["counter"]);
     const entry = built.urls.counter!;
     if (!("url" in entry)) throw new Error(entry.error);
-    expect(entry.url).toMatch(/^\/kit-screens\/counter\.js\?v=[0-9a-f]{12}$/);
+    expect(entry.url).toMatch(/^\/api\/flows\/teammates-kit-screens\/counter\.js\?v=[0-9a-f]{12}$/);
     const js = built.file("counter.js")!;
     expect(js.type).toMatch(/javascript/);
 
@@ -74,7 +74,7 @@ describe("buildKitScreens", () => {
     const built = await buildKitScreens([kit(root, "counter", { "components.tsx": SCREENS, "lib/title.ts": "export const title = (n: number) => `${n}`;" })], join(root, "out"));
     const entry = built.urls.counter!;
     if (!("url" in entry) || entry.css === null) throw new Error("no stylesheet");
-    expect(entry.css).toMatch(/^\/kit-screens\/counter\.css\?v=/);
+    expect(entry.css).toMatch(/^\/api\/flows\/teammates-kit-screens\/counter\.css\?v=/);
     const css = (await import("node:fs")).readFileSync(built.file("counter.css")!.path, "utf8");
     expect(css).toMatch(/\.bg-surface\s*\{\s*background-color: var\(--surface\)/);
     expect(css).toMatch(/\.text-text-2\s*\{/);

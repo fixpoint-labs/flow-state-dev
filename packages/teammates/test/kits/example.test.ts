@@ -1,13 +1,11 @@
 /**
  * The example kit in `examples/kits/release-notes`: it runs in an app folder as shipped, packs with
- * no import a friend's Teammates lacks, type-checks where a friend installs it (the editor config
- * `kit add` writes resolves its imports), and its tool groups changes as its README says.
+ * no import a friend's Teammates lacks, installs where a friend adds it, and its tool groups changes
+ * as its README says. The package's own typecheck checks it against the SDK (`tsconfig.json`).
  */
-import { execFileSync } from "node:child_process";
-import { createRequire } from "node:module";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { scriptedModels } from "../../../../labs/test-support/contract";
 import { notesOf } from "../../examples/kits/release-notes/lib/notes.ts";
@@ -26,7 +24,7 @@ describe("the release-notes example kit", () => {
     const root = mkdtempSync(join(tmpdir(), "teammates-example-"));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const appDir = join(root, "app");
-    initAppFolder(appDir);
+    await initAppFolder(appDir);
     cpSync(EXAMPLE, join(appDir, "kits", "release-notes"), { recursive: true });
     const app = await openTeammatesApp(appDir, { env: { PATH: process.env.PATH }, modelResolver: scriptedModels({}) as never, scriptedHarnessStepMs: 50 });
     cleanups.push(() => app.state.dispose().catch(() => {}));
@@ -34,15 +32,9 @@ describe("the release-notes example kit", () => {
     expect(packed.files).toContain("workforce/blocks/group-changes.ts");
 
     const friend = join(root, "friend");
-    initAppFolder(friend);
-    await installKitFile(friend, packed.file);
-    const installed = join(friend, "kits", "release-notes");
-    expect(existsSync(join(installed, "tsconfig.json"))).toBe(true);
-    // The compiler the repo installs as `typescript`, by its own `bin` (the TypeScript 6 package calls it `tsc6`).
-    const ts = createRequire(import.meta.url).resolve("typescript/package.json");
-    const tsc = join(dirname(ts), Object.values(JSON.parse(readFileSync(ts, "utf8")).bin as Record<string, string>)[0]!);
-    // Throws with tsc's report when an import doesn't resolve or a type is wrong.
-    execFileSync(process.execPath, [tsc, "-p", installed], { encoding: "utf8" });
+    await initAppFolder(friend);
+    await installKitFile(friend, packed.file, packed.sha256);
+    expect(existsSync(join(friend, "kits", "release-notes", "workforce", "blocks", "group-changes.ts"))).toBe(true);
   }, 60_000);
 
   it("groups changes by the word each starts with, Changed when none names a section", () => {

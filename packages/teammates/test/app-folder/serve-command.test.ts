@@ -17,19 +17,19 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-function appFolder(): string {
+async function appFolder(): Promise<string> {
   const root = mkdtempSync(join(tmpdir(), "teammates-serve-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const appDir = join(root, "app");
-  initAppFolder(appDir);
+  await initAppFolder(appDir);
   return appDir;
 }
 
 vi.setConfig({ testTimeout: 120_000 });
 
 describe("teammates serve", () => {
-  it("refuses to start without a password, or with a short one", () => {
-    const appDir = appFolder();
+  it("refuses to start without a password, or with a short one", async () => {
+    const appDir = await appFolder();
     const none = spawnSync(process.execPath, ["--import", "tsx", BIN, "serve", appDir, "--port", "0"], { env: ENV, encoding: "utf8" });
     expect(none.status).toBe(2);
     expect(none.stderr).toContain("TEAMMATES_PASSWORD isn't set");
@@ -40,7 +40,7 @@ describe("teammates serve", () => {
   });
 
   it("serves the app only through the sign-in, with the password from .env.local", async () => {
-    const appDir = appFolder();
+    const appDir = await appFolder();
     writeFileSync(join(appDir, ".env.local"), "TEAMMATES_PASSWORD=a long enough password\n");
     let log = "";
     const child = spawn(process.execPath, ["--import", "tsx", BIN, "serve", appDir, "--port", "0", "--host", "127.0.0.1"], { env: ENV, stdio: ["ignore", "pipe", "pipe"] });

@@ -6,10 +6,10 @@
  * Paths in the file are read against the app folder; the store, the coding runs and the other
  * things the app keeps go under `.teammates/` in it.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
-import { writeFileAtomic } from "./files.ts";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
 
 /** The settings file's name, at the root of an app folder. */
 export const SETTINGS_FILE = "teammates.json";
@@ -22,6 +22,16 @@ export const DEFAULT_PORT = 4400;
 /** The coding agents a task can run on. */
 export const HARNESSES = ["claude-code", "codex", "cursor"] as const;
 
+/**
+ * Why the folder at the absolute path `dir` can't be the working folder, or `undefined` when it can:
+ * it must be a git checkout on this machine. `init` and the Settings screen both ask this.
+ */
+export function workdirProblem(dir: string): string | undefined {
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) return `${dir} is not a folder on this machine.`;
+  if (!existsSync(join(dir, ".git"))) return `${dir} is not a git checkout. Run git init there, or pick another folder.`;
+  return undefined;
+}
+
 const commandList = z.array(z.string().trim().min(1));
 
 /**
@@ -30,7 +40,6 @@ const commandList = z.array(z.string().trim().min(1));
  */
 export const settingsSchema = z
   .object({
-    $schema: z.string().optional(),
     name: z.string().trim().min(1).max(60).optional().describe("The name in the page's title and the sidebar."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
     models: z.array(z.string().trim().min(1)).optional().describe("The models a teammate may be given in *Edit teammate* and *Hire a teammate*."),
@@ -41,8 +50,7 @@ export const settingsSchema = z
     runTimeoutMs: z.number().int().positive().nullable().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
     user: z.string().trim().min(1).optional().describe("Who the page acts as."),
     port: z.number().int().min(1).max(65535).optional().describe("The port `teammates start` listens on."),
-    starterTeam: z.boolean().optional().describe("Whether the team Teammates ships with (its lead, researcher, writer and coder) is installed. Turn it off when a kit brings your team."),
-    disabledKits: z.array(z.string().trim().min(1)).optional().describe("Kits in `kits/` that are kept but don't run, by name."),
+    disabledKits: z.array(z.string().trim().min(1)).optional().describe("Kits that are kept but don't run, by name. `starter` is the team Teammates ships with (its lead, researcher, writer and coder): turn it off when a kit brings your team."),
   })
   .strict();
 
@@ -64,8 +72,7 @@ export interface ResolvedSettings {
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
   readonly port: number;
-  readonly starterTeam: boolean;
-  /** The kits in `kits/` that don't run. */
+  /** The kits that don't run: `starter` for the built-in team, or a kit in `kits/`. */
   readonly disabledKits: readonly string[];
   /** Which settings a variable set, so the Settings screen can say it can't change them. */
   readonly fromEnvironment: readonly (keyof Settings)[];
@@ -98,11 +105,11 @@ export function readSettings(appDir: string): Settings {
 }
 
 /** Write `settings` to `teammates.json` in `appDir`, atomically. @throws SettingsError when they aren't valid. */
-export function writeSettings(appDir: string, settings: Settings): void {
+export async function writeSettings(appDir: string, settings: Settings): Promise<void> {
   const file = join(appDir, SETTINGS_FILE);
   const parsed = settingsSchema.safeParse(settings);
   if (!parsed.success) throw new SettingsError(file, parsed.error.issues.map(issueText));
-  writeFileAtomic(file, `${JSON.stringify(parsed.data, null, 2)}\n`);
+  await atomicWriteFile(file, `${JSON.stringify(parsed.data, null, 2)}\n`);
 }
 
 /** One schema problem as a sentence naming its key. */
@@ -124,7 +131,6 @@ const ENV: Partial<Record<keyof Settings, string>> = {
   runTimeoutMs: "TEAMMATES_RUN_TIMEOUT_MS",
   user: "TEAMMATES_USER",
   port: "TEAMMATES_PORT",
-  starterTeam: "TEAMMATES_STARTER_TEAM",
   disabledKits: "TEAMMATES_DISABLED_KITS",
 };
 
@@ -173,13 +179,12 @@ export function resolveSettings(appDir: string, env: NodeJS.ProcessEnv = process
     runTimeoutMs: s.runTimeoutMs ?? undefined,
     user: s.user ?? "you",
     port: s.port ?? DEFAULT_PORT,
-    starterTeam: s.starterTeam ?? true,
     disabledKits: s.disabledKits ?? [],
     fromEnvironment,
   };
 }
 
-/** A variable's text as the value its setting takes: lists split, numbers and booleans read. */
+/** A variable's text as the value its setting takes: lists split, numbers read. */
 function envValue(key: keyof Settings, value: string): unknown {
   switch (key) {
     case "models":
@@ -190,8 +195,6 @@ function envValue(key: keyof Settings, value: string): unknown {
     case "port":
     case "runTimeoutMs":
       return /^\d+$/.test(value) ? Number(value) : value;
-    case "starterTeam":
-      return value === "true" ? true : value === "false" ? false : value;
     default:
       return value;
   }

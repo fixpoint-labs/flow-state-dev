@@ -13,8 +13,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { packageRoot } from "../package-root.ts";
 import { nativeImport } from "./native-import.ts";
 
-/** The bare imports a kit may use: the SDK and zod. */
+/** The bare imports a kit may use: the SDK and zod. `pack` refuses the same ones the loader does. */
 const MAPPED = /^(@flow-state-dev\/teammates|zod)(\/.*)?$/;
+/** What a kit's code may import, in words, for the loader's and `pack`'s refusals. */
+export const KIT_IMPORTS = "@flow-state-dev/teammates, zod, Node's built-ins (node:) and its own files";
 const TYPESCRIPT = /\.[cm]?tsx?$/;
 
 const roots = new Set<string>();
@@ -23,13 +25,16 @@ let ready: Promise<void> | undefined;
 const under = (url: string | undefined) => url !== undefined && url.startsWith("file:") && [...roots].some((root) => url.startsWith(root));
 const isBare = (specifier: string) => !/^(\.|\/|[a-z][a-z0-9+.-]*:)/i.test(specifier);
 
+/** Whether a kit's code may import `specifier`: its own files, Node's modules, and the SDK and zod. `pack` checks a kit's files against it too. */
+export const kitCodeMayImport = (specifier: string): boolean => !isBare(specifier) || MAPPED.test(specifier);
+
 /** A bare import from a kit that a kit can't make. */
 class KitImportError extends Error {
   constructor(
     readonly file: string,
     readonly specifier: string,
   ) {
-    super(`${file} imports "${specifier}", which a kit can't. A kit imports @flow-state-dev/teammates, zod, and its own files.`);
+    super(`${file} imports "${specifier}", which a kit can't. A kit imports ${KIT_IMPORTS}.`);
     this.name = "KitImportError";
   }
 }
@@ -50,8 +55,8 @@ async function setUp(): Promise<void> {
   const anchor = pathToFileURL(join(packageRoot(import.meta.url), "package.json")).href;
   registerHooks({
     resolve(specifier, context, next) {
-      if (under(context.parentURL) && isBare(specifier) && !specifier.startsWith("node:")) {
-        if (!MAPPED.test(specifier)) throw new KitImportError(fileURLToPath(context.parentURL!), specifier);
+      if (under(context.parentURL) && isBare(specifier)) {
+        if (!kitCodeMayImport(specifier)) throw new KitImportError(fileURLToPath(context.parentURL!), specifier);
         return next(specifier, { ...context, parentURL: anchor });
       }
       // A kit's TypeScript is an ES module wherever it is imported from: no package.json says so.

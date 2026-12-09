@@ -5,7 +5,7 @@
  * (screens), and a `README.md` the Kits screen shows.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import semver from "semver";
 import { z } from "zod";
 import { packageRoot } from "../package-root.ts";
@@ -73,6 +73,29 @@ export class KitError extends Error {
   }
 }
 
+/**
+ * Every file under `dir`, by its path there with `/` separators, skipping hidden entries,
+ * `node_modules` and the names in `skip`. A link is refused: a kit that reaches outside its own
+ * folder could read anything on the machine into the team, or into the file you send.
+ *
+ * @throws KitError naming the first link it meets.
+ */
+export function walkKit(dir: string, skip: ReadonlySet<string> = new Set()): string[] {
+  const out: string[] = [];
+  const walk = (at: string) => {
+    for (const name of readdirSync(at).sort()) {
+      if (name.startsWith(".") || name === "node_modules" || skip.has(name)) continue;
+      const path = join(at, name);
+      const stat = lstatSync(path);
+      if (stat.isSymbolicLink()) throw new KitError([`${path} is a link. A kit's files are its own; copy the file in.`]);
+      if (stat.isDirectory()) walk(path);
+      else out.push(relative(dir, path).split(sep).join("/"));
+    }
+  };
+  walk(dir);
+  return out;
+}
+
 /** The version of this copy of Teammates. */
 export function teammatesVersion(): string {
   return (JSON.parse(readFileSync(join(packageRoot(import.meta.url), "package.json"), "utf8")) as { version: string }).version;
@@ -127,31 +150,52 @@ export function starterKit(): InstalledKit {
   };
 }
 
+/** A folder in `kits/` that isn't a kit Teammates can run, and why: what a lenient {@link listKits} lists in its place. */
+export interface UnreadableKit {
+  readonly name: string;
+  readonly dir: string;
+  readonly problem: string;
+}
+
+/** Which kits {@link listKits} lists. */
+export interface ListKitsOptions {
+  /** Kits not listed, unread: `starter` for the built-in team, or a folder's name. */
+  readonly disabled?: readonly string[];
+  /** List a folder that isn't a kit as an {@link UnreadableKit} in its place, rather than throwing. */
+  readonly lenient?: boolean;
+}
+
 /**
- * The kits in the app folder at `appDir`: the starter team first unless `starterTeam` is off, then
- * each folder under `kits/` by name. Files in `kits/` (its README, the lock file), hidden entries
- * and the `disabled` kits are skipped, so a kit that breaks the start can be turned off unread.
+ * The kits in the app folder at `appDir`: the starter team first, then each folder under `kits/` by
+ * name. Files in `kits/` (its README, the lock file), hidden entries and the `disabled` kits are
+ * skipped, so a kit that breaks the start can be turned off unread.
  *
  * @throws KitError naming every folder that isn't a kit, whose name isn't its folder's, or that
- *   takes the starter's name.
+ *   takes the starter's name; unless `lenient`.
  */
-export function listKits(appDir: string, { starterTeam = true, disabled = [] }: { starterTeam?: boolean; disabled?: readonly string[] } = {}): InstalledKit[] {
-  const kits: InstalledKit[] = starterTeam ? [starterKit()] : [];
+export function listKits(appDir: string, options?: ListKitsOptions & { lenient?: false }): InstalledKit[];
+export function listKits(appDir: string, options: ListKitsOptions & { lenient: true }): (InstalledKit | UnreadableKit)[];
+export function listKits(appDir: string, { disabled = [], lenient = false }: ListKitsOptions = {}): (InstalledKit | UnreadableKit)[] {
+  const kits: (InstalledKit | UnreadableKit)[] = disabled.includes(STARTER_KIT) ? [] : [starterKit()];
   const root = join(appDir, KITS_DIR);
   if (!existsSync(root)) return kits;
   const problems: string[] = [];
   for (const entry of readdirSync(root).sort()) {
     const dir = join(root, entry);
     if (entry.startsWith(".") || !lstatSync(dir).isDirectory() || disabled.includes(entry)) continue;
+    const found: string[] = [];
     try {
       const kit = kitAt(dir);
-      if (kit.manifest.name !== entry) problems.push(`${join(dir, KIT_FILE)}: its name is "${kit.manifest.name}" but its folder is kits/${entry}. A kit's folder takes its name.`);
-      else if (entry === STARTER_KIT) problems.push(`kits/${STARTER_KIT}: "${STARTER_KIT}" is the built-in team's name. Rename the kit.`);
+      if (kit.manifest.name !== entry) found.push(`${join(dir, KIT_FILE)}: its name is "${kit.manifest.name}" but its folder is kits/${entry}. A kit's folder takes its name.`);
+      else if (entry === STARTER_KIT) found.push(`kits/${STARTER_KIT}: "${STARTER_KIT}" is the built-in team's name. Rename the kit.`);
       else kits.push(kit);
     } catch (error) {
-      if (error instanceof KitError) problems.push(...error.problems);
+      if (error instanceof KitError) found.push(...error.problems);
       else throw error;
     }
+    if (found.length === 0) continue;
+    if (lenient) kits.push({ name: entry, dir, problem: found.join("; ") });
+    else problems.push(...found);
   }
   if (problems.length > 0) throw new KitError(problems);
   return kits;

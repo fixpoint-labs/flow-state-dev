@@ -46,7 +46,7 @@ describe("teammates doctor", () => {
   it("prints the checks as JSON with --json, what the Mac app's first run shows", async () => {
     const dir = join(mkdtempSync(join(tmpdir(), "teammates-doctor-")), "app");
     dirs.push(dir);
-    initAppFolder(dir, {});
+    await initAppFolder(dir, {});
     const bin = fileURLToPath(new URL("../../cli/bin.ts", import.meta.url));
     let printed: string;
     try {

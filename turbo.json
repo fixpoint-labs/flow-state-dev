@@ -34,13 +34,6 @@
       "env": ["CI", "REDIS_URL", "FSD_TEST_POSTGRES_URL", "INVENTORY_BASE"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/labs/test-support/**"]
     },
-    "@flow-state-dev/teammates-mac#test": {
-      "dependsOn": ["^build", "@flow-state-dev/teammates#build"],
-      "env": ["CI"]
-    },
-    "@flow-state-dev/teammates-mac#typecheck": {
-      "dependsOn": ["^build", "@flow-state-dev/teammates#build"]
-    },
     "@flow-state-dev/shift-manager#test": {
       "dependsOn": ["^build"],
       "env": ["CI", "REDIS_URL", "FSD_TEST_POSTGRES_URL", "INVENTORY_BASE"],

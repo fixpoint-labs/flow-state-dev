@@ -8,28 +8,25 @@
  * No key's value ever leaves this module: a key is reported as set or not, and where from.
  */
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { ENV_FILE, readEnvFile, updateEnvFile } from "./env-file.ts";
-import { writeFileAtomic } from "./files.ts";
-import { DATA_DIR, HARNESSES, readSettings, resolveSettings, SETTING_VARIABLES, SETTINGS_FILE, SettingsError, writeSettings, type Settings } from "./settings.ts";
-import { kitAt, KIT_FILE, KITS_DIR, KitError, starterKit, STARTER_KIT, versionProblem, type KitManifest } from "./kits/manifest.ts";
-import { contentsOf, inspectKitFile, installKitFile, kitFiles, readLock, type KitContents } from "./kits/share.ts";
+import { DATA_DIR, HARNESSES, readSettings, resolveSettings, SETTING_VARIABLES, SETTINGS_FILE, SettingsError, workdirProblem, writeSettings, type ResolvedSettings, type Settings } from "./settings.ts";
+import { KIT_FILE, KITS_DIR, KitError, listKits, STARTER_KIT, versionProblem, walkKit, type KitManifest } from "./kits/manifest.ts";
+import { contentsOf, inspectKitFile, installKitFile, readLock, type KitContents } from "./kits/share.ts";
 
-/** The keys the Settings screen sets, in the order it lists them: model providers, then coding agents, then GitHub. */
-export const KEYS = [
-  { name: "OPENAI_API_KEY", label: "OpenAI" },
-  { name: "ANTHROPIC_API_KEY", label: "Anthropic (also Claude Code)" },
-  { name: "AI_GATEWAY_API_KEY", label: "Vercel AI Gateway" },
-  { name: "OPENROUTER_API_KEY", label: "OpenRouter" },
-  { name: "GOOGLE_GENERATIVE_AI_API_KEY", label: "Google" },
+/** What the Settings screen calls each model provider and gateway core reads a key for; one it doesn't name goes by its id. */
+const PROVIDER_LABELS: Readonly<Record<string, string>> = { openai: "OpenAI", anthropic: "Anthropic (also Claude Code)", google: "Google", vercel: "Vercel AI Gateway", openrouter: "OpenRouter" };
+
+/** The keys the Settings screen sets, in the order it lists them: model providers and gateways, then coding agents, then GitHub. */
+export const KEYS: readonly { readonly name: string; readonly label: string }[] = [
+  ...Object.entries({ ...PROVIDER_ENV_VARS, ...GATEWAY_ENV_VARS }).map(([id, name]) => ({ name, label: PROVIDER_LABELS[id] ?? id })),
   { name: "CODEX_API_KEY", label: "Codex" },
   { name: "CURSOR_API_KEY", label: "Cursor" },
   { name: "GITHUB_TOKEN", label: "GitHub" },
-] as const;
-
-/** A key the Settings screen sets. */
-export type KeyName = (typeof KEYS)[number]["name"];
+];
 
 /** The largest kit file the page may send, in bytes; a larger one installs with `teammates kit add`. */
 const MAX_PAGE_KIT_BYTES = 5 * 1024 * 1024;
@@ -45,7 +42,7 @@ export interface PinnedSetting {
 
 /** One key, as the screen shows it: never its value. */
 export interface KeyState {
-  readonly name: KeyName;
+  readonly name: string;
   readonly label: string;
   /** `file`: in `.env.local`, which the screen changes. `environment`: set where Teammates was started, which wins. */
   readonly from: "file" | "environment" | null;
@@ -64,18 +61,8 @@ export interface AdminSettings {
   readonly appDir: string;
   /** `teammates.json` as written. */
   readonly file: Settings;
-  /** The settings the folder resolves to now, with the variables and defaults. */
-  readonly resolved: {
-    readonly name: string;
-    readonly model: string;
-    readonly models: readonly string[];
-    readonly harness: string;
-    readonly workdir: string | null;
-    readonly setup: string | null;
-    readonly checks: readonly string[];
-    readonly runTimeoutMs: number | null;
-    readonly port: number;
-  };
+  /** The settings the folder resolves to now, with the variables and defaults; `null` when the file doesn't read. */
+  readonly resolved: ResolvedSettings | null;
   readonly pinned: readonly PinnedSetting[];
   readonly harnesses: readonly string[];
   readonly keys: readonly KeyState[];
@@ -93,28 +80,18 @@ export function adminSettings(appDir: string, env: NodeJS.ProcessEnv, keysFromEn
   const keys = KEYS.map(({ name, label }) => ({ name, label, from: keysFromEnvironment.has(name) ? ("environment" as const) : keysInFile[name] ? ("file" as const) : null }));
   const lastFailure = readLastFailure(appDir);
   let file: Settings;
-  let resolved;
+  let resolved: ResolvedSettings;
   try {
     file = readSettings(appDir);
     resolved = resolveSettings(appDir, env);
   } catch (error) {
     if (!(error instanceof SettingsError)) throw error;
-    return { appDir, file: {}, resolved: { name: "Teammates", model: "", models: [], harness: "", workdir: null, setup: null, checks: [], runTimeoutMs: null, port: 0 }, pinned: [], harnesses: HARNESSES, keys, lastFailure, problem: error.message };
+    return { appDir, file: {}, resolved: null, pinned: [], harnesses: HARNESSES, keys, lastFailure, problem: error.message };
   }
   return {
     appDir,
     file,
-    resolved: {
-      name: resolved.name,
-      model: resolved.model,
-      models: resolved.models,
-      harness: resolved.harness,
-      workdir: resolved.workdir ?? null,
-      setup: resolved.setup ?? null,
-      checks: resolved.checks,
-      runTimeoutMs: resolved.runTimeoutMs ?? null,
-      port: resolved.port,
-    },
+    resolved,
     pinned: resolved.fromEnvironment.map((setting) => ({ setting, variable: SETTING_VARIABLES[setting]! })),
     harnesses: HARNESSES,
     keys,
@@ -135,7 +112,7 @@ export interface SettingsChange {
  *
  * @throws SettingsError naming each problem; nothing is written.
  */
-export function saveSettings(appDir: string, change: SettingsChange, env: NodeJS.ProcessEnv): Settings {
+export async function saveSettings(appDir: string, change: SettingsChange, env: NodeJS.ProcessEnv): Promise<Settings> {
   const file = join(appDir, SETTINGS_FILE);
   const current = readSettings(appDir);
   const touched = [...Object.keys(change.set ?? {}), ...(change.unset ?? [])] as (keyof Settings)[];
@@ -146,14 +123,13 @@ export function saveSettings(appDir: string, change: SettingsChange, env: NodeJS
   }
   const workdir = change.set?.workdir;
   if (typeof workdir === "string") {
-    const dir = isAbsolute(workdir) ? workdir : resolve(appDir, workdir);
-    if (!existsSync(dir) || !statSync(dir).isDirectory()) problems.push(`"workdir": ${dir} is not a folder on this machine.`);
-    else if (!existsSync(join(dir, ".git"))) problems.push(`"workdir": ${dir} is not a git checkout. Run git init there, or pick another folder.`);
+    const problem = workdirProblem(isAbsolute(workdir) ? workdir : resolve(appDir, workdir));
+    if (problem !== undefined) problems.push(`"workdir": ${problem}`);
   }
   if (problems.length > 0) throw new SettingsError(file, problems);
   const next: Record<string, unknown> = { ...current, ...change.set };
   for (const key of change.unset ?? []) delete next[key];
-  writeSettings(appDir, next as Settings);
+  await writeSettings(appDir, next as Settings);
   return next as Settings;
 }
 
@@ -161,11 +137,11 @@ export function saveSettings(appDir: string, change: SettingsChange, env: NodeJS
  * Set or, with `null`, remove keys in `.env.local`. Only the keys in {@link KEYS} are taken.
  * @throws Error naming a key it doesn't take, or a value `.env.local` can't hold.
  */
-export function setKeys(appDir: string, keys: Readonly<Record<string, string | null>>): void {
+export async function setKeys(appDir: string, keys: Readonly<Record<string, string | null>>): Promise<void> {
   const known = new Set<string>(KEYS.map((k) => k.name));
   const unknown = Object.keys(keys).filter((name) => !known.has(name));
   if (unknown.length > 0) throw new Error(`${unknown.join(", ")} ${unknown.length === 1 ? "is not a key" : "are not keys"} the Settings screen sets.`);
-  updateEnvFile(appDir, Object.fromEntries(Object.entries(keys).map(([name, value]) => [name, value === null || value.trim() === "" ? undefined : value.trim()])));
+  await updateEnvFile(appDir, Object.fromEntries(Object.entries(keys).map(([name, value]) => [name, value === null || value.trim() === "" ? undefined : value.trim()])));
 }
 
 /** A kit as the Kits screen shows it. */
@@ -194,43 +170,37 @@ export function adminKits(appDir: string): AdminKit[] {
   }
   const disabled = new Set(settings.disabledKits ?? []);
   const lock = readLock(appDir);
-  const starter = starterKit();
-  const kits: AdminKit[] = [{ name: STARTER_KIT, manifest: starter.manifest, builtIn: true, enabled: settings.starterTeam ?? true, contents: contentsOf(kitFiles(starter.dir)), installed: null, problem: null }];
-  const root = join(appDir, KITS_DIR);
-  if (!existsSync(root)) return kits;
-  for (const entry of readdirSync(root).sort()) {
-    const dir = join(root, entry);
-    if (entry.startsWith(".") || !lstatSync(dir).isDirectory()) continue;
-    const locked = lock[entry];
-    const installed = locked === undefined ? null : { at: locked.installedAt, sha256: locked.sha256 ?? null };
+  const installedOf = (name: string) => {
+    const locked = lock[name];
+    return locked === undefined ? null : { at: locked.installedAt, sha256: locked.sha256 ?? null };
+  };
+  return listKits(appDir, { lenient: true }).map((kit): AdminKit => {
+    if ("problem" in kit) return { name: kit.name, manifest: null, builtIn: false, enabled: !disabled.has(kit.name), contents: null, installed: installedOf(kit.name), problem: kit.problem };
+    const name = kit.manifest.name;
+    let contents: KitContents | null = null;
+    let problem = versionProblem(kit.manifest) ?? null;
     try {
-      const kit = kitAt(dir);
-      const problem = kit.manifest.name !== entry ? `its kit.json names it "${kit.manifest.name}", not "${entry}"` : (versionProblem(kit.manifest) ?? null);
-      kits.push({ name: entry, manifest: kit.manifest, builtIn: false, enabled: !disabled.has(entry), contents: contentsOf(kitFiles(dir)), installed, problem });
+      contents = contentsOf(walkKit(kit.dir));
     } catch (error) {
-      kits.push({ name: entry, manifest: null, builtIn: false, enabled: !disabled.has(entry), contents: null, installed, problem: error instanceof KitError ? error.problems.join("; ") : String(error) });
+      if (!(error instanceof KitError)) throw error;
+      problem = error.problems.join("; ");
     }
-  }
-  return kits;
+    return { name, manifest: kit.manifest, builtIn: kit.builtIn, enabled: !disabled.has(name), contents, installed: kit.builtIn ? null : installedOf(name), problem };
+  });
 }
 
 /**
- * Turn kit `name` on or off in `teammates.json`: the starter team through `starterTeam`, any other
- * through `disabledKits`.
+ * Turn kit `name` on or off in `teammates.json`, through `disabledKits`: `starter` for the built-in
+ * team, or a kit in `kits/`.
  * @throws KitError when the folder holds no such kit.
  */
-export function setKitEnabled(appDir: string, name: string, enabled: boolean): void {
+export async function setKitEnabled(appDir: string, name: string, enabled: boolean): Promise<void> {
   const settings = readSettings(appDir);
-  if (name === STARTER_KIT) {
-    const { starterTeam: _, ...rest } = settings;
-    writeSettings(appDir, enabled ? rest : { ...rest, starterTeam: false });
-    return;
-  }
-  if (!existsSync(join(appDir, KITS_DIR, name, KIT_FILE))) throw new KitError([`There is no kit named "${name}" in ${join(appDir, KITS_DIR)}.`]);
+  if (name !== STARTER_KIT && !existsSync(join(appDir, KITS_DIR, name, KIT_FILE))) throw new KitError([`There is no kit named "${name}" in ${join(appDir, KITS_DIR)}.`]);
   const others = (settings.disabledKits ?? []).filter((kit) => kit !== name);
   const { disabledKits: _, ...rest } = settings;
   const disabledKits = enabled ? others : [...others, name].sort();
-  writeSettings(appDir, disabledKits.length === 0 ? rest : { ...rest, disabledKits });
+  await writeSettings(appDir, disabledKits.length === 0 ? rest : { ...rest, disabledKits });
 }
 
 /** Where a kit file the page sent waits, by its sha256, between being shown and being installed. */
@@ -246,7 +216,7 @@ export async function stageKitFile(appDir: string, bytes: Uint8Array) {
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   mkdirSync(incoming(appDir), { recursive: true });
   const file = join(incoming(appDir), `${sha256}.teammates-kit`);
-  writeFileAtomic(file, bytes);
+  await atomicWriteFile(file, Buffer.from(bytes));
   try {
     const { file: _, ...info } = await inspectKitFile(appDir, file);
     return info;
@@ -256,12 +226,15 @@ export async function stageKitFile(appDir: string, bytes: Uint8Array) {
   }
 }
 
-/** Install the kit file {@link stageKitFile} kept under `sha256`, then forget it. @throws KitError when none is waiting. */
+/**
+ * Install the kit file {@link stageKitFile} kept under `sha256`, the hash the page showed, then forget it.
+ * @throws KitError when none is waiting, or the kept file no longer has that hash.
+ */
 export async function installStagedKit(appDir: string, sha256: string) {
   const file = join(incoming(appDir), `${sha256}.teammates-kit`);
   if (!SHA256.test(sha256) || !existsSync(file)) throw new KitError(["That kit file is no longer waiting. Choose it again."]);
   try {
-    const { file: _, ...info } = await installKitFile(appDir, file);
+    const { file: _, ...info } = await installKitFile(appDir, file, sha256);
     return info;
   } finally {
     rmSync(file, { force: true });
@@ -295,16 +268,18 @@ export function folderFingerprint(appDir: string): string {
     const file = join(appDir, name);
     hash.update(`${name}\0${existsSync(file) ? readFileSync(file) : ""}\0`);
   }
-  const walk = (dir: string, rel: string) => {
-    if (!existsSync(dir)) return;
-    for (const name of readdirSync(dir).sort()) {
-      if (name.startsWith(".") || name === "node_modules") continue;
-      const path = join(dir, name);
-      const stat = lstatSync(path);
-      if (stat.isDirectory()) walk(path, `${rel}${name}/`);
-      else hash.update(`${rel}${name}\0${stat.size}\0${stat.mtimeMs}\0`);
+  const kits = join(appDir, KITS_DIR);
+  if (existsSync(kits)) {
+    try {
+      for (const rel of walkKit(kits)) {
+        const stat = statSync(join(kits, rel));
+        hash.update(`${rel}\0${stat.size}\0${stat.mtimeMs}\0`);
+      }
+    } catch (error) {
+      // A link in a kit: the kit won't run, and the message is what the hash changes on.
+      if (!(error instanceof KitError)) throw error;
+      hash.update(error.message);
     }
-  };
-  walk(join(appDir, KITS_DIR), "");
+  }
   return hash.digest("hex");
 }

@@ -1,13 +1,6 @@
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
-/**
- * A coding harness by the name a *Code with* pick and a run's spend
- * both use (`claude-code`, `codex`, `cursor`), as the screen names it.
- */
-const HARNESS_NAME: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
-
-/** The screen's name for a harness; one the lab doesn't know shows as it is spelled. */
-export const harnessName = (harness: string) => HARNESS_NAME[harness] ?? harness;
+export { harnessName } from "./harness-name";
 
 /** Whether a coding task can run on a harness: ready, not ready, or a check that got no answer. */
 export type HarnessStatus = "ready" | "not-ready" | "unknown";

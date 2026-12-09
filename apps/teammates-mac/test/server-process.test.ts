@@ -3,14 +3,13 @@
  * the page's address over IPC, writes its output to the log, keeps its port across a restart from
  * the menu, stops when asked, and a failure, a Node that won't run included, says why.
  */
-import { createServer } from "node:net";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { initAppFolder } from "../../../packages/teammates/server/init.ts";
-import { freePort, TeammatesServer, type ServerState } from "../src/server-process.ts";
+import { initAppFolder } from "@flow-state-dev/teammates/desktop";
+import { TeammatesServer, type ServerState } from "../src/server-process.ts";
 
 const TEAMMATES = fileURLToPath(new URL("../../../packages/teammates/bin/teammates.mjs", import.meta.url));
 const cleanups: Array<() => unknown> = [];
@@ -34,7 +33,7 @@ describe("the app's Teammates server", () => {
   it("starts, answers on its address, restarts on the same port and stops", async () => {
     const dir = root();
     const appDir = join(dir, "app");
-    initAppFolder(appDir);
+    await initAppFolder(appDir);
     const states: ServerState[] = [];
     const s = server(appDir, join(dir, "logs", "teammates.log"), states);
     const url = await s.start();
@@ -54,7 +53,7 @@ describe("the app's Teammates server", () => {
   it("says why it stopped, with the server's last lines, when it can't start", async () => {
     const dir = root();
     const appDir = join(dir, "app");
-    initAppFolder(appDir);
+    await initAppFolder(appDir);
     writeFileSync(join(appDir, "teammates.json"), '{ "model": 42 }\n');
     const s = server(appDir, join(dir, "teammates.log"));
     await expect(s.start()).rejects.toThrow(/exit code/);
@@ -66,7 +65,7 @@ describe("the app's Teammates server", () => {
   it("fails, and still stops, when the Node it was given can't run", async () => {
     const dir = root();
     const appDir = join(dir, "app");
-    initAppFolder(appDir);
+    await initAppFolder(appDir);
     const s = new TeammatesServer({ node: join(dir, "no-such-node"), teammates: TEAMMATES, appDir, logFile: join(dir, "teammates.log"), env: {} });
     const started = s.start();
     const stopped = s.stop();
@@ -75,14 +74,4 @@ describe("the app's Teammates server", () => {
     expect(s.state.status).toBe("failed");
     await expect(s.stop()).resolves.toBeUndefined();
   }, 5_000);
-
-  it("takes the port it used last when it is free, and another when it isn't", async () => {
-    const taken = createServer();
-    await new Promise<void>((resolve) => taken.listen(0, "127.0.0.1", resolve));
-    cleanups.push(() => new Promise((resolve) => taken.close(resolve)));
-    const port = (taken.address() as { port: number }).port;
-    const other = await freePort(port);
-    expect(other).not.toBe(port);
-    expect(await freePort(other)).toBe(other);
-  });
 });

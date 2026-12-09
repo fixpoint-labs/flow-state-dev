@@ -5,10 +5,10 @@
  * the settings go back to that text, each kit that is new since is turned off, and the failure is
  * kept in `.teammates/last-failure.json` for the Settings screen to say what happened.
  */
-import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { LAST_FAILURE_FILE, type LastFailure } from "./admin-ops.ts";
-import { writeFileAtomic } from "./files.ts";
 import { DATA_DIR, SETTINGS_FILE, type Settings } from "./settings.ts";
 import { KITS_DIR } from "./kits/manifest.ts";
 
@@ -29,9 +29,10 @@ const settingsText = (appDir: string): string | null => {
 };
 
 /** Record that the server started from the folder as it is, running `kits` from `kits/`. */
-export function recordGoodStart(appDir: string, kits: readonly string[]): void {
+export async function recordGoodStart(appDir: string, kits: readonly string[]): Promise<void> {
   const good: LastGood = { settings: settingsText(appDir), kits: [...kits], at: new Date().toISOString() };
-  writeFileAtomic(join(appDir, DATA_DIR, LAST_GOOD_FILE), `${JSON.stringify(good, null, 2)}\n`);
+  mkdirSync(join(appDir, DATA_DIR), { recursive: true });
+  await atomicWriteFile(join(appDir, DATA_DIR, LAST_GOOD_FILE), `${JSON.stringify(good, null, 2)}\n`);
 }
 
 /**
@@ -39,7 +40,7 @@ export function recordGoodStart(appDir: string, kits: readonly string[]): void {
  * every kit in `kits/` that is new since, and record the failure. Returns whether anything changed,
  * so starting again could work; with no good start recorded, or nothing to undo, it changes nothing.
  */
-export function recoverFromFailedStart(appDir: string, message: string): boolean {
+export async function recoverFromFailedStart(appDir: string, message: string): Promise<boolean> {
   const goodFile = join(appDir, DATA_DIR, LAST_GOOD_FILE);
   if (!existsSync(goodFile)) return false;
   let good: LastGood;
@@ -60,8 +61,8 @@ export function recoverFromFailedStart(appDir: string, message: string): boolean
   const added = now.filter((kit) => !good.kits.includes(kit) && !off.has(kit)).sort();
   const text = added.length === 0 ? good.settings : `${JSON.stringify({ ...restored, disabledKits: [...off, ...added].sort() }, null, 2)}\n`;
   const failure: LastFailure = { message, at: new Date().toISOString(), disabledKits: added };
-  writeFileAtomic(join(appDir, DATA_DIR, LAST_FAILURE_FILE), `${JSON.stringify(failure, null, 2)}\n`);
+  await atomicWriteFile(join(appDir, DATA_DIR, LAST_FAILURE_FILE), `${JSON.stringify(failure, null, 2)}\n`);
   if (text === settingsText(appDir)) return false;
-  writeFileAtomic(join(appDir, SETTINGS_FILE), text ?? "{}\n");
+  await atomicWriteFile(join(appDir, SETTINGS_FILE), text ?? "{}\n");
   return true;
 }

@@ -203,12 +203,24 @@ export async function stopHostProcesses(root: string, cwd: string, name?: string
   return stopping;
 }
 
-/** A loopback port nothing listens on now. */
-export function freePort(): Promise<number> {
+/** A loopback port nothing listens on now: `preferred` when it is free, else one the system picks. */
+export async function freePort(preferred?: number): Promise<number> {
+  if (preferred !== undefined) {
+    try {
+      return await listenAndRelease(preferred);
+    } catch {
+      // Something holds it: another port will do.
+    }
+  }
+  return listenAndRelease(0);
+}
+
+/** Listen on `port` on loopback and close at once: the port it got, or the bind error. */
+function listenAndRelease(port: number): Promise<number> {
   return new Promise((done, fail) => {
     const server = createServer();
     server.once("error", fail);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(port, "127.0.0.1", () => {
       const address = server.address();
       server.close(() => done(typeof address === "object" && address !== null ? address.port : 0));
     });

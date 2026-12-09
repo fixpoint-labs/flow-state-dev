@@ -6,7 +6,7 @@
  * refused, naming it. A kit whose screens don't build keeps its error, which the Kits screen shows,
  * and the server starts anyway: screens are never why a team can't run.
  *
- * The server serves the results at `/kit-screens/<kit>.js` and `.css` ({@link KitScreens.file}),
+ * The server serves the results at `<KIT_SCREENS_PATH><kit>.js` and `.css` ({@link KitScreens.file}),
  * each address carrying its content's hash, so a rebuilt kit is never read from a cache.
  */
 import { createHash } from "node:crypto";
@@ -20,7 +20,7 @@ import { kitTheme } from "./kit-theme.ts";
 import type { InstalledKit } from "./manifest.ts";
 
 /** Where the page fetches a kit's built screens from. */
-export const KIT_SCREENS_PATH = "/kit-screens/";
+export const KIT_SCREENS_PATH = "/api/flows/teammates-kit-screens/";
 
 /** A kit's screens as the page loads them: the module and its stylesheet, or why they didn't build. */
 export type KitScreensEntry = { readonly url: string; readonly css: string | null } | { readonly error: string };
@@ -29,7 +29,7 @@ export type KitScreensEntry = { readonly url: string; readonly css: string | nul
 export interface KitScreens {
   /** By kit name: only kits with a `components.tsx`. */
   readonly urls: Readonly<Record<string, KitScreensEntry>>;
-  /** The built file a `/kit-screens/<name>` path names, or `undefined` when there is none. */
+  /** The built file a `<KIT_SCREENS_PATH><name>` path names, or `undefined` when there is none. */
   file(name: string): { readonly path: string; readonly type: string } | undefined;
 }
 
