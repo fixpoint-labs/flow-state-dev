@@ -28,7 +28,12 @@ live in `packages/` (Shift Manager moved the same way). **Locks in** a `git mv` 
 `packages/teammates` with every path that names it, `dependencies` for each package the server
 imports at run time (so "it comes with every kit it needs" is the install itself), `dist/` built
 by `tsc` and `dist-client/` by Vite, and a publish check that refuses a tarball without either.
-The monorepo keeps running it from source. **What would change my mind:** you want Teammates
+`teammates start` runs fsdev's `executeDevCommand` with the app's pages, as `shift-manager` does,
+with the DevTool turned off: an earlier draft served with `@flow-state-dev/node` directly to avoid
+the DevTool's second port, but fsdev's app hook already owns page routes, config loading and
+restarts, and a `devtool: false` switch costs one option where a second server path costs a copy
+of all three. The switch is needed even with no DevTool installed: on loopback fsdev also opens its
+debug routes to anonymous callers, which an installed Teammates must not do. The monorepo keeps running it from source. **What would change my mind:** you want Teammates
 versioned apart from FSD, which is a separate repository, not a different package.
 
 <a id="d2"></a>
@@ -49,7 +54,8 @@ one home, a kit, so there is one thing to learn and one thing to share. **Locks 
 with a schema, and one rule for where a setting comes from: its `TEAMMATES_*` variable when that is
 set, else `teammates.json`, else the default (a container sets variables; a person edits the file).
 An error names the variable when the variable holds the bad value. The starter team (Lead,
-researcher, writer, coder) is a kit inside the package, on unless `starterTeam: false`. A missing
+researcher, writer, coder) is a kit inside the package named `starter`, on unless `disabledKits`
+lists it, the one switch that turns any kit off. A missing
 working folder is allowed: the team works in a git workspace the app keeps under `.teammates/`.
 **What would change my mind:** users want to write the server's wiring in code; then a
 `teammates.config.ts` is added beside the file, not instead of it.
@@ -95,8 +101,9 @@ several workforce roots; then the merge moves into workforce as a slot.
 **Instead of** asking each app folder to `npm install` FSD's packages. **Because** the Mac app's
 folder has no `node_modules`, and two copies of `@flow-state-dev/core` make blocks that the engine
 doesn't recognise. **Locks in** two entries: `@flow-state-dev/teammates/kit` (blocks, hooks,
-capabilities, `z`, `defineTeammatesKit`) and `@flow-state-dev/teammates/ui` (React, the app client,
-the design-system pieces). The `teammates` command registers a module resolve hook mapping them,
+capabilities, `z`, and FSD's own `defineKit` and `workforce`, re-exported, so a kit's `kit.ts` is a
+plain FSD kit with no second definition beside it) and `@flow-state-dev/teammates/ui` (React, the
+app client, the design-system pieces). The `teammates` command registers a module resolve hook mapping them,
 and `react` and `zod`, to its own copy. `kit pack` refuses any other bare import. **What would
 change my mind:** kits that need npm packages; then `pack` bundles them.
 
@@ -159,11 +166,15 @@ take long enough to annoy; then the cheap settings (model list, checks) go live.
 ## D8 · A server is private behind a sign-in
 
 **Instead of** the lab's model, where every caller is the one operator and the bind must be
-loopback. **Because** a server is reached from other machines. **Locks in** `teammates serve`:
-the Teammates server on loopback, and in front of it a sign-in gateway on the public port that asks
-for `TEAMMATES_PASSWORD` (compared in constant time), sets a signed, `HttpOnly` cookie, and proxies
-pages, API and WebSocket. One operator, as today. FIX-3155 decides whether the gateway is the super
-app's `auth.mjs` moved into a package or its own. **What would change my mind:** teams want several
+loopback, and instead of a gateway of Teammates' own beside the super app's. **Because** a server is
+reached from other machines, and the super app already signs people in and proxies Teammates
+(FIX-2485): two cookie-signing sign-ins are two to secure. **Locks in** `teammates serve`: the
+Teammates server on loopback, and in front of it the super app's sign-in and proxy moved into one
+shared module that both `apps/super-app` and `teammates serve` import. Its user name is optional, so
+password-only (`TEAMMATES_PASSWORD`, compared in constant time) is the Teammates case; it sets a
+signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. The Docker
+image builds on FIX-712's self-host guide, and differs where Teammates does: it runs `teammates
+serve` on Node 24 with the app folder (SQLite inside it) as its volume, not Postgres and Redis. **What would change my mind:** teams want several
 users on one server; that is per-user principals, a separate epic.
 
 <a id="d9"></a>
