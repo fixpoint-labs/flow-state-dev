@@ -196,6 +196,17 @@ built on a macOS runner, signed and notarized when the signing secrets are set a
 first-open note when they aren't. **What would change my mind:** the download size matters more
 than the time to build; then a Swift shell.
 
+*Amended while building the Mac app:* the window's own data (Chromium's storage, its size, the
+port it last used) lives beside the app folder at `Application Support/com.fixpointlabs.teammates`,
+not in it, so `init` finds the folder empty and nothing of the window's ends up in a kit or a
+backup. The app runs `teammates start` with an IPC channel, and `start` reports over it (`ready`
+with the URL, `restarting`, `recovered`) and stops when the app goes; `doctor --json` gives the
+first-run window the coding agents' checks as data. The page learns of a kit file opened in Finder
+and of the menu's screens through one preload global (`teammatesDesktop`, `src/lib/desktop.ts`);
+the menu never reaches into the page any other way. Without signing secrets the app is ad-hoc signed,
+not unsigned: Apple silicon refuses to run an unsigned app at all. The DMG is about 550 MB, most of
+it the coding agents' native binaries, which bundling is what "comes with everything" costs.
+
 ## Who owns what
 
 | Rule | Owner |

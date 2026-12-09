@@ -5,7 +5,7 @@
  *     teammates init [folder] [--yes] [--model m] [--workdir path] [--harness id]
  *     teammates start [folder] [--port n] [--host h] [--no-open]
  *     teammates serve [folder] [--port n] [--host h]
- *     teammates doctor [folder]
+ *     teammates doctor [folder] [--json]
  *     teammates kit create|pack|add|remove|enable|disable|list …
  *
  * Every command takes the app folder as its first argument, the current folder when it is left out.
@@ -22,7 +22,7 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import { checkAppFolder } from "../server/doctor.ts";
 import { initAppFolder, InitRefusal, MODEL_FOR_KEY, type InitAnswers } from "../server/init.ts";
 import { HARNESSES, SettingsError, resolveSettings, SETTINGS_FILE } from "../server/settings.ts";
-import { superviseServer } from "../server/supervise.ts";
+import { superviseServer, type StartMessage } from "../server/supervise.ts";
 import { createGateway } from "../server/gateway.ts";
 import { PASSWORD_VARIABLE, readPassword, signInSecret } from "../server/sign-in.ts";
 import { loadEnvFile } from "../server/env-file.ts";
@@ -42,7 +42,7 @@ Usage:
   teammates init [folder]     Make an app folder (asks for a model key and a working folder)
   teammates start [folder]    Open the app in your browser
   teammates serve [folder]    Run it as a server others reach, behind a password (${PASSWORD_VARIABLE})
-  teammates doctor [folder]   Check what the app folder needs
+  teammates doctor [folder]   Check what the app folder needs (--json: the checks as JSON)
 
 Kits (run in an app folder, or pass --app <folder>):
   teammates kit create <name>     Make a kit in kits/<name> (--from-starter: a copy of the starter team to change)
@@ -190,19 +190,34 @@ async function start(argv: readonly string[]): Promise<number> {
     throw error;
   }
   process.stdout.write(`Starting Teammates from ${appDir} …\n`);
-  return superviseServer({
+  // Started by an app over an IPC channel (the Mac app): it hears what the terminal reads, and its
+  // going away stops the server, so nothing is left holding the port.
+  const tell = (message: StartMessage) => process.send?.(message);
+  const parentGone = () => process.kill(process.pid, "SIGTERM");
+  process.once("disconnect", parentGone);
+  const code = await superviseServer({
     appDir,
     ...(values.host === undefined ? {} : { host: values.host }),
     ...(values.port === undefined ? {} : { port: Number(values.port) }),
     ...(values["allow-unauthenticated"] === true ? { allowUnauthenticated: true } : {}),
     onReady: ({ url, restart }) => {
       process.stdout.write(restart ? `${styleText("green", "✓")} Restarted at ${url}\n` : `\n  ${styleText("green", "✓")} Teammates is running at ${styleText("bold", url)}\n  Stop it with Ctrl+C.\n\n`);
+      tell({ type: "ready", url, restart });
       if (!restart && values["no-open"] !== true) openBrowser(url);
     },
-    onRestarting: () => process.stdout.write("Restarting to apply your change …\n"),
-    onRecovered: (message) =>
-      process.stdout.write(`${styleText("yellow", "!")} The change stopped Teammates from starting:\n    ${message.replace(/\n/g, "\n    ")}\n  Put the settings back as they last worked, turned off any kit added since, and starting again …\n`),
+    onRestarting: () => {
+      process.stdout.write("Restarting to apply your change …\n");
+      tell({ type: "restarting" });
+    },
+    onRecovered: (message) => {
+      process.stdout.write(`${styleText("yellow", "!")} The change stopped Teammates from starting:\n    ${message.replace(/\n/g, "\n    ")}\n  Put the settings back as they last worked, turned off any kit added since, and starting again …\n`);
+      tell({ type: "recovered", message });
+    },
   });
+  // An open channel would keep this process alive after the server has stopped.
+  process.off("disconnect", parentGone);
+  if (process.connected) process.disconnect();
+  return code;
 }
 
 /**
@@ -284,15 +299,19 @@ function freePort(): Promise<number> {
 }
 
 async function doctor(argv: readonly string[]): Promise<number> {
-  const { positionals } = args(argv, {});
+  const { values, positionals } = args(argv, { json: { type: "boolean" } });
   const appDir = resolve(positionals[0] ?? process.cwd());
   const checks = await checkAppFolder(appDir);
+  const failed = checks.filter((c) => c.status === "fail").length;
+  if (values.json === true) {
+    process.stdout.write(`${JSON.stringify(checks)}\n`);
+    return failed === 0 ? 0 : 1;
+  }
   const mark = { ok: styleText("green", "✓"), off: styleText("dim", "–"), warn: styleText("yellow", "!"), fail: styleText("red", "✗") };
   for (const check of checks) {
     process.stdout.write(`${mark[check.status]} ${styleText("bold", check.name)}: ${check.detail}\n`);
     if (check.fix !== undefined && check.status !== "ok" && check.status !== "off") process.stdout.write(`    ${check.fix}\n`);
   }
-  const failed = checks.filter((c) => c.status === "fail").length;
   process.stdout.write(failed === 0 ? `\nReady to start: teammates start\n` : `\n${failed} problem${failed === 1 ? "" : "s"} to fix before it starts.\n`);
   return failed === 0 ? 0 : 1;
 }

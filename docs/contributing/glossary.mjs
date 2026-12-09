@@ -1720,7 +1720,7 @@ export const EXCLUDE = [
   { path: /^goals\/vocabulary\/one-word-per-thing\//, over: true, why: "this sweep: it plants retired words on purpose" },
   { path: /^goals\/workforce-coordinators\/a-routed-post-gets-one-answer\//, over: true, why: "epic coordinator check: renamed only by the closure's map (ER-11)" },
   {
-    path: /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|json|jsonl|jq|ya?ml|lock|css|scss|html|txt|toml|sh|py|sql|snap|map|gitignore|npmignore|env|example|d\.ts\.map)$|(^|\/)\.[^/]+$|(^|\/)(LICENSE|Dockerfile)$/,
+    path: /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|json|jsonl|jq|ya?ml|plist|lock|css|scss|html|txt|toml|sh|py|sql|snap|map|gitignore|npmignore|env|example|d\.ts\.map)$|(^|\/)\.[^/]+$|(^|\/)(LICENSE|Dockerfile)$/,
     why: "no prose or symbols in scope (data, assets, config)"
   },
   { path: /^(apps|packages|labs|examples)\/.*\.(md|mdx|svg)$/, why: "markdown outside the published docs and package READMEs (fixtures, worker files, app notes)" },

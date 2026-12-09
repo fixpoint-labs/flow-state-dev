@@ -22,6 +22,7 @@ import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { KitScreen, useKitScreens } from "./kit-ui/screens";
+import { desktopBridge } from "../lib/desktop";
 import { carriesFiles, KIT_FILE_EXTENSION, KIT_OFFERED, offerKitFile } from "../lib/incoming-kit";
 import { KitsScreen } from "./KitsScreen";
 import { ScreenFrame } from "./AppScreen";
@@ -241,10 +242,16 @@ export function App() {
     window.addEventListener("dragover", over);
     window.addEventListener("drop", drop);
     window.addEventListener(KIT_OFFERED, offered);
+    // Inside the Mac app: a kit file from Finder or Install Kit…, and its menu's Settings and Kits.
+    const desktop = desktopBridge();
+    const stopFiles = desktop?.onKitFile((name, bytes) => offerKitFile(new File([bytes as Uint8Array<ArrayBuffer>], name)));
+    const stopScreens = desktop?.onOpenScreen(openScreen);
     return () => {
       window.removeEventListener("dragover", over);
       window.removeEventListener("drop", drop);
       window.removeEventListener(KIT_OFFERED, offered);
+      stopFiles?.();
+      stopScreens?.();
     };
   }, [openScreen]);
   const openPopup = useCallback((next: Popup) => {

@@ -57,6 +57,9 @@ export const teammates: AppInventory = {
         reason: "The divider: which line the worker's word-for-word window starts at, computed by `windowMarkOf` from the items, a turn's `historyStart` and the summary's mark.",
       },
     ],
+    "src/lib/desktop.ts": [
+      { name: "DesktopBridge", reason: "What the macOS app's preload puts on the page: kit files opened in Finder and the menu's screens, handed to the page as they arrive; no server read." },
+    ],
     "src/lib/files.ts": [
       { name: "AppConnection", reason: "The page's own base path and fetch, which `fsdev dev` serves it with, for reading a line's files outside the client; no server read." },
     ],

@@ -1,0 +1,80 @@
+name: Teammates for Mac
+
+# Builds the Mac app's DMG on an Apple silicon runner and an Intel one, from this checkout's packed
+# release, then opens the built Teammates.app the way a person would and runs its --self-check:
+# first run makes the app folder, the page comes up, the menu's Settings opens it, and a kit file
+# opened from Finder installs after asking. Each DMG is kept as an artifact.
+#
+# Signing is optional. With the CSC_LINK and CSC_KEY_PASSWORD secrets (a Developer ID Application
+# certificate, base64) the app is signed; with APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and
+# APPLE_TEAM_ID too, it is notarized. Without them it is ad-hoc signed (apps/teammates-mac/README.md).
+on:
+  pull_request:
+    paths:
+      - "apps/teammates-mac/**"
+      - "packages/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/teammates-mac.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/teammates-mac/**"
+      - "packages/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/teammates-mac.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dmg:
+    name: DMG (${{ matrix.arch }}) opens and passes its self-check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the DMG
+        working-directory: apps/teammates-mac
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: node scripts/dist.mjs
+      # A kit a friend would send: the example kit, packed in an app folder of its own.
+      - name: Pack the example kit
+        run: |
+          node packages/teammates/bin/teammates.mjs init "$RUNNER_TEMP/kit-source" --yes
+          cp -R packages/teammates/examples/kits/release-notes "$RUNNER_TEMP/kit-source/kits/"
+          node packages/teammates/bin/teammates.mjs kit pack release-notes --app "$RUNNER_TEMP/kit-source" --out "$RUNNER_TEMP"
+      - name: Open the built app and run its self-check
+        working-directory: apps/teammates-mac
+        env:
+          TEAMMATES_APP_FOLDER: ${{ runner.temp }}/self-check/app
+          TEAMMATES_SELF_CHECK_KIT: ${{ runner.temp }}/release-notes-0.1.0.teammates-kit
+        run: |
+          app=$(ls -d release/mac*/Teammates.app | head -1)
+          "$app/Contents/MacOS/Teammates" --self-check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Teammates-${{ matrix.arch }}
+          path: apps/teammates-mac/release/*.dmg
+          retention-days: 14
+          if-no-files-found: error

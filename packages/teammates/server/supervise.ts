@@ -30,6 +30,16 @@ function serverExecArgv(): string[] {
 }
 
 /** How to start the server, and what to do as it comes and goes. */
+/**
+ * What `teammates start` tells an app that started it over an IPC channel (the Mac app), one per
+ * hook below: the page is up (again, after a restart), it is restarting, or a change stopped it
+ * starting and was undone.
+ */
+export type StartMessage =
+  | { readonly type: "ready"; readonly url: string; readonly restart: boolean }
+  | { readonly type: "restarting" }
+  | { readonly type: "recovered"; readonly message: string };
+
 export interface SuperviseOptions {
   readonly appDir: string;
   readonly host?: string;

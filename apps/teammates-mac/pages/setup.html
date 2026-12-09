@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:" />
+    <title>Set up Teammates</title>
+    <link rel="stylesheet" href="shell.css" />
+    <script src="setup.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#1c1b19" stroke="#ece6d633"/><g transform="translate(4 4)" fill="none" stroke="#ece6d6" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><path d="M12 8v4M5 12h14M5 12v4M12 12v4M19 12v4"/><g fill="#ece6d6" stroke="none"><circle cx="5" cy="18.5" r="2"/><circle cx="12" cy="18.5" r="2"/><circle cx="19" cy="18.5" r="2"/></g></g></svg>
+        <div>
+          <h1>Set up Teammates</h1>
+          <p class="sub">A team of AI teammates that works on this Mac.</p>
+        </div>
+      </header>
+      <ol class="steps" aria-label="Steps">
+        <li id="step-1-label" aria-current="step">Model and folder</li>
+        <li id="step-2-label">Coding agents</li>
+      </ol>
+
+      <form id="setup-form" aria-labelledby="step-1-label" novalidate>
+        <fieldset>
+          <legend>Model key</legend>
+          <p class="hint">The team answers on a model through one of these providers. The key is saved in the app folder's <code>.env.local</code> and stays on this Mac.</p>
+          <div class="row">
+            <select name="key" aria-label="Provider"></select>
+            <input name="value" type="password" aria-label="Key" placeholder="Paste the key" autocomplete="off" spellcheck="false" />
+          </div>
+          <p class="hint">No key yet? Continue without one and add it later in Settings.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Working folder</legend>
+          <p class="hint">The git checkout the team works in. Leave it empty and Teammates keeps a workspace of its own.</p>
+          <div class="row">
+            <output id="workdir" class="path" aria-label="Working folder">None chosen</output>
+            <button type="button" id="choose">Choose…</button>
+            <button type="button" id="clear" hidden>Clear</button>
+          </div>
+        </fieldset>
+        <p id="problem" role="alert" hidden></p>
+        <div class="actions">
+          <button type="submit" class="primary" id="continue">Continue</button>
+        </div>
+      </form>
+
+      <section id="step-2" class="card" aria-labelledby="step-2-label" hidden>
+        <h2>Which coding agent does the team code with?</h2>
+        <p class="hint">A coding task runs on one of these, signed in on this Mac. Each conversation can pick another; Settings changes this one.</p>
+        <p class="loading" id="checking"><span class="spinner" aria-hidden="true"></span>Checking what each one needs…</p>
+        <ul class="agents" id="agents" role="radiogroup" aria-label="Coding agents"></ul>
+        <ul class="problems" id="problems" aria-label="Before you start"></ul>
+        <p id="problem-2" role="alert" hidden></p>
+        <div class="actions">
+          <button type="button" id="back">Back</button>
+          <button type="button" id="recheck">Check again</button>
+          <button type="button" class="primary" id="open" disabled>Open Teammates</button>
+        </div>
+      </section>
+
+      <footer>Everything is kept in <code id="app-dir">the app folder</code></footer>
+    </main>
+  </body>
+</html>

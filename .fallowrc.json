@@ -67,6 +67,11 @@
     "packages/teammates/examples/kits/*/components.tsx",
     "packages/teammates/examples/kits/*/workforce/blocks/*.ts",
 
+    // The Mac app's preload, which its build bundles by path, and its pages' scripts and
+    // stylesheet, which their HTML loads.
+    "apps/teammates-mac/src/preload.ts",
+    "apps/teammates-mac/pages/*.{js,css}",
+
     // Loaded by `fsdev dev --config`, which no import reaches.
     "labs/claude-code-style/fsdev.config.mts",
     // The layout tests' page: their Vite server loads it from index.html beside it.

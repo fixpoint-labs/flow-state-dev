@@ -1,7 +1,9 @@
-/** `teammates doctor` reads the app folder the way `teammates start` runs it. */
+/** `teammates doctor` reads the app folder the way `teammates start` runs it, and prints its checks as JSON for an app to show. */
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkAppFolder } from "../../server/doctor.ts";
 import { initAppFolder } from "../../server/init.ts";
@@ -39,5 +41,22 @@ describe("teammates doctor", () => {
     await checkAppFolder(dir, env);
 
     expect(env.GITHUB_TOKEN).toBe("from-the-environment");
+  }, 60_000);
+
+  it("prints the checks as JSON with --json, what the Mac app's first run shows", async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), "teammates-doctor-")), "app");
+    dirs.push(dir);
+    initAppFolder(dir, {});
+    const bin = fileURLToPath(new URL("../../cli/bin.ts", import.meta.url));
+    let printed: string;
+    try {
+      printed = execFileSync(process.execPath, ["--import", "tsx", bin, "doctor", dir, "--json"], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+    } catch (error) {
+      // No model key here, so the default model fails and doctor exits 1: the JSON is still all it printed.
+      printed = (error as { stdout: string }).stdout;
+    }
+    const checks = JSON.parse(printed) as Array<{ name: string; status: string }>;
+    expect(checks.map((c) => c.name)).toEqual(expect.arrayContaining(["Node", "Settings", "Coding agent Claude Code"]));
+    expect(checks.every((c) => ["ok", "off", "warn", "fail"].includes(c.status))).toBe(true);
   }, 60_000);
 });

@@ -1,0 +1,29 @@
+{
+  "name": "@flow-state-dev/teammates-mac",
+  "productName": "Teammates",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Teammates for macOS: a window over the same `teammates start` npm users run, on a Node bundled with the app.",
+  "type": "module",
+  "main": "dist/main.js",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dist": "node scripts/dist.mjs",
+    "start": "node scripts/build.mjs && node node_modules/electron/install.js && electron .",
+    "self-check": "node scripts/build.mjs && node node_modules/electron/install.js && electron . --self-check",
+    "test": "vitest run",
+    "typecheck": "node ../../scripts/typecheck.mjs"
+  },
+  "devDependencies": {
+    "@flow-state-dev/contracts": "workspace:*",
+    "@types/node": "^22.0.0",
+    "electron": "45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "~0.27.0",
+    "tsx": "^4.21.0",
+    "vitest": "^3.2.4"
+  }
+}
