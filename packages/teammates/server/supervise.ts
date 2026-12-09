@@ -29,7 +29,6 @@ function serverExecArgv(): string[] {
 /** How to start the server, and what to do as it comes and goes. */
 export interface SuperviseOptions {
   readonly appDir: string;
-  readonly host?: string;
   readonly port?: number;
   /** Open the page in a browser the first time the server listens. */
   readonly open?: boolean;
@@ -48,7 +47,7 @@ export function superviseServer(options: SuperviseOptions): Promise<number> {
     let child: ChildProcess | undefined;
     let stopping = false;
     let starts = 0;
-    const args = [options.appDir, ...(options.host === undefined ? [] : ["--host", options.host]), ...(options.port === undefined ? [] : ["--port", String(options.port)])];
+    const args = [options.appDir, ...(options.port === undefined ? [] : ["--port", String(options.port)])];
     const start = () => {
       const restart = starts > 0;
       starts += 1;
