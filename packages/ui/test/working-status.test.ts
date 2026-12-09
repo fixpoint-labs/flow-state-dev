@@ -32,7 +32,7 @@ describe("toolInFlight", () => {
 
 describe("workingStatus", () => {
   it("names the command in flight over the plan step and the note", () => {
-    expect(workingStatus({ inFlight: { tool: "shell", args: { command: "cd labs/teammates && pnpm test" } }, plan: PLAN, note: "Looking at it" })).toBe(
+    expect(workingStatus({ inFlight: { tool: "shell", args: { command: "cd packages/teammates && pnpm test" } }, plan: PLAN, note: "Looking at it" })).toBe(
       "Running pnpm test",
     );
   });

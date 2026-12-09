@@ -95,7 +95,7 @@ const dropSendFor = (worker: string): ModulePatch => ({
 });
 
 /** A scratch patch to the lab's host, where lead's memory is composed in. */
-const hostPatch = (from: string): ModulePatch => ({ module: "labs/teammates/host.mts", from, to: "" });
+const hostPatch = (from: string): ModulePatch => ({ module: "packages/teammates/host.mts", from, to: "" });
 /**
  * The history summary off for lead: the built-in worker flow folds older turns into one by default,
  * and lead's file, in the goal's copy of the workers' tree, turns that section off.

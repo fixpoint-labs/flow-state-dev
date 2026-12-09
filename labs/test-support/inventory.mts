@@ -58,7 +58,7 @@ export interface ScreenType {
 
 /** One app's settings: where it is, which rules it meets, and what its screen computes itself. */
 export interface AppInventory {
-  /** The app's folder from the repository root, e.g. `labs/teammates`: where the merge-base is read. */
+  /** The app's folder from the repository root, e.g. `packages/teammates`: where the merge-base is read. */
   path: string;
   /** The folder graded; the app's own checkout unless a control grades a copy. */
   root?: string;

@@ -42,7 +42,7 @@ import {
 
 const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
 const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
-const TEAMMATES = join(REPO_ROOT, "labs/teammates");
+const TEAMMATES = join(REPO_ROOT, "packages/teammates");
 const CCS = join(REPO_ROOT, "labs/claude-code-style");
 const KITS = "packages/engine/src/flowstate/kits.ts";
 const TMP = goalTmpDir("kits-workforce-and-harnesses-install-as-kits");

@@ -29,13 +29,13 @@ import { createWorkforceClient } from "../../../packages/workforce/src/workers/c
 /** Who teammates serves: it answers every request as its own user (FIX-2539). */
 const TEAMMATES_USER = "u_closure";
 
-const TEAMMATES = join(REPO_ROOT, "labs/teammates");
+const TEAMMATES = join(REPO_ROOT, "packages/teammates");
 const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
 const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
 /** What a person might leave in the tree: a file no reader of workforce's folder claims. */
 const STRAY = join(TEAMMATES, "workforce/teams/teammates/notes.json");
 /** The apps whose kit folders are graded, and the folder of their own flows. */
-const APPS = ["labs/teammates", "labs/claude-code-style"];
+const APPS = ["packages/teammates", "labs/claude-code-style"];
 
 type Served = { child: ChildProcess; origin: string; log: () => string; exited?: number };
 

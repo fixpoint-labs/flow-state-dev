@@ -20,7 +20,7 @@ import type { Harness } from "@flow-state-dev/core/harness";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
-import { scriptedModels } from "../../test-support/contract";
+import { scriptedModels } from "../../../labs/test-support/contract";
 
 const built = vi.hoisted(() => ({ claudeCode: [] as unknown[] }));
 

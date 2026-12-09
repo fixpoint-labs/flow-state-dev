@@ -58,7 +58,7 @@
     "labs/knowledge-hub/fsdev.config.ts",
     "labs/knowledge-hub/test/**/*.spec.ts",
     "labs/knowledge-hub/scripts/**/*.mts",
-    "labs/teammates/fsdev.config.mts",
+    "packages/teammates/fsdev.config.mts",
 
     // Loaded by `fsdev dev --config`, which no import reaches.
     "labs/claude-code-style/fsdev.config.mts",
@@ -124,7 +124,7 @@
     // The stock shadcn copies the Claude Code-style lab's registry imports are built on.
     "labs/claude-code-style/src/components/ui/**",
     // The stock shadcn copies the Teammates lab and Shift Manager palettes are built on.
-    "labs/teammates/src/components/ui/**",
+    "packages/teammates/src/components/ui/**",
     "packages/shift-manager/src/components/ui/command.tsx",
     "packages/shift-manager/src/components/ui/dialog.tsx",
     // Kitchen Sink's byte copy of the registry's request-recovery: its failed-turn

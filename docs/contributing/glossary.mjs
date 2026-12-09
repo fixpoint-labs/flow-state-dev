@@ -898,7 +898,7 @@ export const ENTRIES = [
       {
         id: "starter-lab-names",
         check: "sweep",
-        files: /^labs\/(claude-code-style|teammates)\/.*\.(ts|tsx|mts)$/,
+        files: /^(?:labs\/claude-code-style|packages\/teammates)\/.*\.(ts|tsx|mts)$/,
         pattern: /\b\w*Lab(?:[A-Z]\w*)?\b|\blab[A-Z]\w*\b/,
       },
     ],
@@ -1096,13 +1096,13 @@ const EXEMPTIONS = [
     why: "FIX-2151: a goal's dated verdict row records a past run under the reasons it ran with: history",
   },
   {
-    path: /^labs\/teammates\/(?:src|test)\/|^labs\/teammates\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
+    path: /^packages\/teammates\/(?:src|test)\/|^packages\/teammates\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
     line: /\bteammates\.chief-of-staff\b|^\(file path\)$/,
     rules: ["shift-coordinator-names"],
     why: "FIX-2354: the Teammates lab's Chief of Staff keeps its stored worker id `teammates.chief-of-staff` (its folder and roster key): stored worker id — renaming strands persisted conversations",
   },
   {
-    path: /^labs\/teammates\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
+    path: /^packages\/teammates\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
     line: /^name: Chief of Staff$/,
     rules: ["shift-coordinator-prose"],
     why: "the Teammates lab's own worker is called Chief of Staff; the Shift Coordinator decision (FIX-2244) retires that name for Shift Manager's coordinator, not for this lab",
@@ -1439,13 +1439,13 @@ const EXEMPTIONS = [
 
   // ---- sweep, in the contributor trees and the labs (FIX-2354) ----
   {
-    path: /^labs\//,
+    path: /^(?:labs|packages\/teammates)\//,
     line: /\.ask\.(kind|prompt)\b|^\s*ask: \{|\bask: \{ kin/,
     rules: ["ask-mark"],
     why: "FIX-2354: a lab reading a task hold's `ask`, what it asks the user, as orchestration's `TaskHold` names it",
   },
   {
-    path: /^labs\//,
+    path: /^(?:labs|packages\/teammates)\//,
     line: /\bASK_MARKER_IGNORED\b/,
     rules: ["ask-symbol"],
     why: "FIX-2354: a lab importing harness-manager's live ASK_MARKER_IGNORED, kept there by the harness question inbox's own exemption",

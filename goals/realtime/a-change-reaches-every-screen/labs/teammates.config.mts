@@ -1,6 +1,6 @@
 /**
  * The Teammates lab as the closure's j2-teammates scene serves it: the lab's
- * own host (`labs/teammates/host.mts`) on its own workers, read from the
+ * own host (`packages/teammates/host.mts`) on its own workers, read from the
  * environment as the lab's own config reads it, with only the model scripted
  * (`scripts.mts`) and every coding worker on harness-manager's scripted coder.
  * The run serves it twice with `fsdev dev --config`, and swaps the host's
@@ -8,7 +8,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { openTeammates } from "../../../../labs/teammates/host.mts";
+import { openTeammates } from "../../../../packages/teammates/host.mts";
 import { labModels } from "./scripts.mts";
 
 const need = (key: string) => {

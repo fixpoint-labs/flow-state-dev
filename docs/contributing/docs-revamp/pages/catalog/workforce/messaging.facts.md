@@ -23,10 +23,10 @@ Abbreviations:
 - `t3` = `packages/workforce/test/worker-reply-wait.test.ts`
 - `g1` = `goals/shift-manager/workers-message-each-other/goal.md`
 - `g2` = `goals/teammates-lab/a-worker-talks-to-another-while-you-talk/goal.md`
-- `lab` = `labs/teammates`
-- `cos` = `labs/teammates/workforce/teams/teammates/workers/chief-of-staff/WORKER.md`
-- `res` = `labs/teammates/workforce/teams/teammates/workers/researcher/WORKER.md`
-- `ad` = `labs/teammates/src/adapter.ts`
+- `lab` = `packages/teammates`
+- `cos` = `packages/teammates/workforce/teams/teammates/workers/chief-of-staff/WORKER.md`
+- `res` = `packages/teammates/workforce/teams/teammates/workers/researcher/WORKER.md`
+- `ad` = `packages/teammates/src/adapter.ts`
 - `tl` = `packages/shift-manager/src/components/ToolLine.tsx`
 - `rm` = `packages/shift-manager/src/components/ReceivedMessage.tsx`
 
@@ -124,7 +124,7 @@ What the user sees in a conversation:
 - The user sees all of it. Both workers' sessions are the user's own, and a message, the turn it started and any answer are in them like any other item. `mw:63`. [page]
 - The user can read a log of every message, on a screen an app writes. In Shift Manager, a Messages screen lists the log; a conversation shows each sent message as *To <worker>: <text>* and one that asked for a reply as *Asked <worker>* (*Asking <worker>…* while the call is running), and a refused one as *Not sent to <worker>*; a waited one shows the answer, or *No answer by the deadline yet. The answer comes as a message.*, under it. `tl:163-199`, `tl:152-160`. [page]
 - A received message in Shift Manager is drawn as a line under its sender's name, with the time it landed, a link to Messages, *answering your message* when it answers one and *asks for a reply · the reply goes back* when the sender asked. `rm:15-45`. [page]
-- In the Teammates lab, a worker's record in the list says *Messaging writer* while it is sending, and the conversation shows a *sent* line and a *received* line. `labs/teammates/README.md:12-17`; `ad:991-993` (sent entry), `ad:1013-1015` (received entry); `labs/teammates/src/components/flow-state/tool-grouping.ts:79` (`sendMessage: { singular: "sent a message", … }`). [page, one clause, as the example; the exact label wording belongs to K-02]
+- In the Teammates lab, a worker's record in the list says *Messaging writer* while it is sending, and the conversation shows a *sent* line and a *received* line. `packages/teammates/README.md:12-17`; `ad:991-993` (sent entry), `ad:1013-1015` (received entry); `packages/teammates/src/components/flow-state/tool-grouping.ts:79` (`sendMessage: { singular: "sent a message", … }`). [page, one clause, as the example; the exact label wording belongs to K-02]
 - The page's example "the message as it appears in the conversation" can be the two items of one exchange, from the test: the sender's `tool_output` and the recipient's `workforce:received` component (`t1:132`, `rx:244-258`), plus how the lab draws the received line. [page]
 
 The log (the other place a user sees it; **stored parts, four questions**):
@@ -158,7 +158,7 @@ Four questions, per stored part:
 - A woken turn is told how many more messages the exchange can send. `rx:126-145`, `rx:237`. [ref]
 - The kit refuses a worker flow an app adds through the `workerFlows` slot that does not carry the message entry (`onMessageReceived`), and one that offers `sendMessage` without the pass that sends a message again; it names the flow. `packages/workforce/src/workers/register.ts:117`; `rx:108-120`; `packages/workforce/src/messages/delivery.ts:133-139`. [page, one sentence under "slots it fills"; the how-to is the Reference's and the workforce-folder page's]
 - A flow of the app's own built with `defineSessionBoard` receives messages by spreading the factory's `entries`, `resources`, `sessionStateShape` and `serverOwned`, and sends them when `board.messages` is in the `uses` of the block that runs the model. `packages/workforce/src/conversation-board/session-board.ts:20-40`; `mw:500-515`. [page, as "change it"; code example from `mw:507-515`, **[verify]** type-check in pass 4]
-- The hired worker's flow: a worker the user hires runs on the built-in `agent` flow and so receives and sends messages. `labs/teammates/src/adapter.ts:523` (see the teammates sheet, flag 7). [page, one clause]
+- The hired worker's flow: a worker the user hires runs on the built-in `agent` flow and so receives and sends messages. `packages/teammates/src/adapter.ts:523` (see the teammates sheet, flag 7). [page, one clause]
 
 ## 7. Change it
 

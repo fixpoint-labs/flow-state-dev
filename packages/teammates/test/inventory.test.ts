@@ -17,7 +17,7 @@
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkInventory, copyOf, type AppInventory } from "../../test-support/inventory.mts";
+import { checkInventory, copyOf, type AppInventory } from "../../../labs/test-support/inventory.mts";
 import { teammates } from "./inventory-settings.ts";
 
 const copies: string[] = [];

@@ -15,7 +15,7 @@ read gets it. **Held out**: another folder, path and wording pass a correct lab.
 
 **Signal:** `fsdev dev --app @flow-state-dev/teammates` on a fresh store over the seeded checkout.
 The check opens the worker's conversation and sends the question through the lab's own calls
-(`labs/teammates/src/app/`, under its provider), and grades every view the conversation's follower
+(`packages/teammates/src/app/`, under its provider), and grades every view the conversation's follower
 hands the screen. The follower reads the session through react's `useSessionFeed` and workforce's
 session turns view, so it is what the conversation draws.
 
@@ -34,13 +34,13 @@ file check reads the step's own words, not the tool's name.
 **Model:** real: `openai/gpt-6-luna` (the lab's default), through the AI Gateway. No coding harness
 runs.
 
-**Run:** `pnpm tsx --tsconfig "$PWD/labs/teammates/tsconfig.json" goals/teammates-lab/shows-a-workers-steps/run.mts` (the lab's tsconfig resolves its `@/` imports, by an absolute path the lab it starts inherits; needs `AI_GATEWAY_API_KEY`,
+**Run:** `pnpm tsx --tsconfig "$PWD/packages/teammates/tsconfig.json" goals/teammates-lab/shows-a-workers-steps/run.mts` (the lab's tsconfig resolves its `@/` imports, by an absolute path the lab it starts inherits; needs `AI_GATEWAY_API_KEY`,
 and the lab's pages built: `pnpm --filter @flow-state-dev/teammates build`).
 
 **Controls:** on the same command:
 
 - `GOAL_CONTROL=popup-only`: the conversation's entries draw no tool steps, as before this change
-  (a scratch patch to `labs/teammates/src/lib/conversation.ts`, applied as this check's own process loads
+  (a scratch patch to `packages/teammates/src/lib/conversation.ts`, applied as this check's own process loads
   it); the popup still does. *steps during the turn* must FAIL in every run.
 
 ## Verdict log

@@ -24,7 +24,7 @@ Each run passes all three. 3 runs of 3 (`GOAL_RUNS`, default 3).
 
 **Controls:** on the same command:
 
-- `GOAL_CONTROL=no-readiness-context`: the readiness capability is patched off the workers' `uses` as the server loads `labs/teammates/host.mts`. *routes* must FAIL, by filing the Codex task, in at least 2 runs of 3. That failure is the incident.
+- `GOAL_CONTROL=no-readiness-context`: the readiness capability is patched off the workers' `uses` as the server loads `packages/teammates/host.mts`. *routes* must FAIL, by filing the Codex task, in at least 2 runs of 3. That failure is the incident.
 - `GOAL_CONTROL=kept-answer`: harness-manager's `read` is patched to answer `refresh` from the kept rows. *re-check* must FAIL.
 
 ## Verdict log

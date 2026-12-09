@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { sqliteScheduleIndex } from "@flow-state-dev/store-sqlite";
-import { scriptedModels } from "../../test-support/contract";
+import { scriptedModels } from "../../../labs/test-support/contract";
 import { appContextView } from "../flows/lab-context-ref.mts";
 import { GITHUB_NO_TOKEN } from "../flows/lab-context.mts";
 import { openTeammates } from "../host.mts";

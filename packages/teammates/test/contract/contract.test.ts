@@ -37,7 +37,7 @@ import { codingBoardViewRef, type CodingBoardTask } from "@flow-state-dev/harnes
 import { createInboxClient } from "@flow-state-dev/orchestration/inbox";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { createInProcessFetch } from "@flow-state-dev/engine";
-import { pluggable, scriptedModels, waitFor } from "../../../test-support/contract";
+import { pluggable, scriptedModels, waitFor } from "../../../../labs/test-support/contract";
 import { openTeammates } from "../../host.mts";
 import { AppProvider, ConversationFollower, useAppClient, useConversationCalls } from "../../src/app";
 import type { ItemLine } from "@flow-state-dev/react";

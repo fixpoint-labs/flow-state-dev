@@ -27,7 +27,7 @@ afterEach(cleanup);
 const task = codingTask({ id: "t1", title: "Fix it", status: "in_progress", harness: "claude-code", run: { sessionId: "run1", requestId: "q1", attempt: 1 }, runFlow: CODER_FLOW });
 
 const FILES = [
-  { path: "labs/teammates/host.mts", added: 100, removed: 7 },
+  { path: "packages/teammates/host.mts", added: 100, removed: 7 },
   { path: "src/wip.ts", added: 17, removed: 2, uncommitted: true },
 ];
 const DIFF = { files: FILES, fileCount: 5, added: 117, removed: 9, verified: true };
@@ -69,14 +69,14 @@ describe("a running task's changes so far", () => {
     expect(toggle.textContent).toContain("+117");
     expect(toggle.textContent).toContain("−9");
     expect(toggle.textContent).toContain("2 commits");
-    expect(screen.queryByText("labs/teammates/host.mts")).toBeNull();
+    expect(screen.queryByText("packages/teammates/host.mts")).toBeNull();
     expect(h.calls[0]).toEqual({ url: `/api/flows/${CODER_FLOW}/run1/views/changes`, input: { taskId: "t1", uncommitted: true } });
   });
 
   it("opens to the files and commits, and a file still opens to its diff", async () => {
     const h = host({ output: { taskId: "t1", diff: DIFF, commits: COMMITS, patch: null } });
     render(<RunningChanges task={task} open onOpenChange={() => {}} />, { wrapper: h.wrapper });
-    expect(await screen.findByText("labs/teammates/host.mts")).toBeTruthy();
+    expect(await screen.findByText("packages/teammates/host.mts")).toBeTruthy();
     expect(screen.getByText("uncommitted")).toBeTruthy();
     expect(screen.getByText("and 3 more files")).toBeTruthy();
     // The commits, as the timeline draws them: the type a chip, the subject after it.

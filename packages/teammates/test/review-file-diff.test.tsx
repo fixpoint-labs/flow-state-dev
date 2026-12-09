@@ -34,7 +34,7 @@ const review = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
   pullRequests: [],
   round: null,
   files: [
-    { path: "labs/teammates/host.mts", added: 3, removed: 2 },
+    { path: "packages/teammates/host.mts", added: 3, removed: 2 },
     { path: "packages/claude-code/src/sdk/harness.ts", added: 27, removed: 5 },
   ],
   fileCount: 2,
@@ -43,7 +43,7 @@ const review = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
   ...over,
 });
 
-const PATCH = ["diff --git a/labs/teammates/host.mts b/labs/teammates/host.mts", "--- a/labs/teammates/host.mts", "+++ b/labs/teammates/host.mts", "@@ -1,2 +1,2 @@", " keep", "-old line", "+new line"].join("\n");
+const PATCH = ["diff --git a/packages/teammates/host.mts b/packages/teammates/host.mts", "--- a/packages/teammates/host.mts", "+++ b/packages/teammates/host.mts", "@@ -1,2 +1,2 @@", " keep", "-old line", "+new line"].join("\n");
 
 describe("a review's Files list", () => {
   it("opens a file to its diff under the row and folds it again, reading it once", async () => {
@@ -66,7 +66,7 @@ describe("a review's Files list", () => {
     fireEvent.click(fileButton);
     expect(await screen.findByText("+new line")).toBeTruthy();
     expect(loadPatch).toHaveBeenCalledTimes(1);
-    expect(loadPatch).toHaveBeenCalledWith("labs/teammates/host.mts");
+    expect(loadPatch).toHaveBeenCalledWith("packages/teammates/host.mts");
 
     // Another file is its own read, and both stay open.
     fireEvent.click(screen.getByRole("button", { name: /harness\.ts/ }));
@@ -117,7 +117,7 @@ describe("runPatchReader", () => {
       if (!new URL(url, "http://x").pathname.endsWith("/views/changes")) return new Response("{}", { status: 404 });
       // The first read never answers, as a request queued behind six held streams.
       if (++reads === 1) return new Promise<Response>(() => {});
-      const output = { taskId: "t1", diff: null, patch: { path: "labs/teammates/host.mts", patch: PATCH, truncated: false, lines: 7, verified: true } };
+      const output = { taskId: "t1", diff: null, patch: { path: "packages/teammates/host.mts", patch: PATCH, truncated: false, lines: 7, verified: true } };
       return new Response(JSON.stringify({ output, topics: [] }), { status: 200, headers: { "content-type": "application/json" } });
     }) as ClientFetch;
     const client = createClient({ userId: "u", baseUrl: "", fetcher });

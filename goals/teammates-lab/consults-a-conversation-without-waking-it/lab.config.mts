@@ -1,13 +1,13 @@
 /**
  * The lab legs 1 and 2 serve: the Teammates lab's own host
- * (`labs/teammates/host.mts`) on the goal's copy of its workers, as its
+ * (`packages/teammates/host.mts`) on the goal's copy of its workers, as its
  * `fsdev.config.mts` builds it, with each request taken as the user it is
  * signed in as (`signedInUser`), so two users can share it. The lab itself
  * takes every request as its own user. `fsdev dev --config` serves it.
  */
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { openTeammates } from "../../../labs/teammates/host.mts";
+import { openTeammates } from "../../../packages/teammates/host.mts";
 import { signedInUser } from "../lab.mts";
 
 const need = (key: string) => {
