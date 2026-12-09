@@ -71,6 +71,12 @@ health; the Electron main process booting the server headless in CI).
 5. **[FIX-3156](https://linear.app/fixpoint-labs/issue/FIX-3156) · Teammates for macOS.** An
    Electron app over a bundled Node that runs the same command, a first-run setup, `.teammates-kit`
    files opened from Finder, and a DMG built on a macOS runner ([D9](DECISIONS.md#d9)).
+6. **[FIX-3161](https://linear.app/fixpoint-labs/issue/FIX-3161) · Kit Builder.** A teammate that
+   builds and changes kits in the app folder's `kits/` when you ask for a change to Teammates
+   itself, checks them the way start does, and applies them by a restart you approve
+   ([D10](DECISIONS.md#d10)).
+7. **[FIX-3162](https://linear.app/fixpoint-labs/issue/FIX-3162) · Closure.** The QA pass over the
+   assembled set: the goal above, on a clean machine, by every route.
 
 **Docs:** user docs come at release through `/release-docs`; each PR's changeset says what a user
 needs, the package's new README included. The lab's README, a guide to running it from a checkout,
@@ -86,9 +92,12 @@ kit the package ships, `examples/kits/release-notes`.
 | FIX-3154 | Settings and Kits screens, screen components, restart | This set (D5, D7) |
 | FIX-3155 | Sign-in, Docker, install script | This set (D8) |
 | FIX-3156 | macOS app | This set (D9) |
+| FIX-3161 | Kit Builder: a teammate that writes kits | This set (D10) |
+| FIX-3162 | Closure: clean-machine install, customize and share a kit · **closure · required** | The goal under "How we'll know" |
 
-The children carry no issue specs of their own: each one's direction is a decision card here, and
-you asked for the set built tonight without a gate in between.
+The children carry no issue specs of their own, an exception to the spec-set route: each one's
+direction is a decision card here, and you asked for the set built tonight without a gate in
+between. The closure issue is blocked by every other child.
 
 ## How the issues flow into each other
 
@@ -98,6 +107,9 @@ flowchart TD
   K --> UI[FIX-3154 settings + kits screens]
   UI --> SV[FIX-3155 server install]
   UI --> MAC[FIX-3156 macOS app]
+  MAC --> KB[FIX-3161 Kit Builder]
+  SV --> C[FIX-3162 closure]
+  KB --> C
   X3025[FIX-3025 alpha]:::input -.-> P
   classDef input stroke-dasharray: 5 5
 ```

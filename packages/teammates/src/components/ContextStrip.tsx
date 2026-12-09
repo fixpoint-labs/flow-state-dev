@@ -1,7 +1,8 @@
 import { FolderIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import type { AppContext } from "../../flows/lab-context.mts";
-import { HARNESS_DOT, harnessName, harnessState } from "../lib/harness";
+import { HARNESS_DOT, harnessState } from "../lib/harness";
+import { harnessName } from "../lib/harness-name";
 import { cn } from "../lib/utils";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { shortModelName as shortModel } from "./TeammateForms";

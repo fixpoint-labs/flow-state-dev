@@ -10,7 +10,7 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import { executeDevCommand, type DevServer } from "@flow-state-dev/fsdev";
 import { setStartExchange, type OpenAppOverrides, type OpenedApp, type StartExchange } from "./open.ts";
 import { SIGN_IN_META } from "./admin-ref.ts";
-import { resolveSettings } from "./settings.ts";
+import { appSettings } from "./settings.ts";
 
 /** `.ts` in a checkout, `.js` in an install. */
 const EXT = extname(fileURLToPath(import.meta.url));
@@ -21,8 +21,6 @@ const APP = fileURLToPath(new URL(`../cli/index${EXT}`, import.meta.url));
 
 /** Where to listen, what to serve, and what the config's open takes from the command. */
 export interface StartOptions extends Omit<OpenAppOverrides, "port"> {
-  /** The host to bind. Default `127.0.0.1`; fsdev refuses a network host without authentication. */
-  readonly host?: string;
   /** The port; `0` takes a free one. Default: the app's `port` setting. A restart keeps it. */
   readonly port?: number;
   /** Open the page in a browser once it listens. */
@@ -39,18 +37,20 @@ export interface StartedServer extends DevServer {
 }
 
 /**
- * Serve the app folder at `appDir`. Sets `TEAMMATES_APP` for the config to read, and hands it the
- * rest of `options` (`startExchange`).
+ * Serve the app folder at `appDir` on loopback; `teammates serve` puts a sign-in in front of it for a
+ * network. Loads the folder's `.env.local` into `process.env`, where the coding agents read their
+ * keys, sets `TEAMMATES_APP` for the config to read, and hands it the rest of `options`
+ * (`startExchange`).
  *
  * @throws What opening the folder throws, or a bind failure naming the port.
  */
 export async function startServer(appDir: string, options: StartOptions = {}): Promise<StartedServer> {
-  const settings = resolveSettings(appDir);
+  const { open, pages, signIn, ...overrides } = options;
+  // The environment as it is before `.env.local` loads: a key from the file stays the file's, which Settings can change.
+  const exchange: StartExchange = { overrides: { ...overrides, env: overrides.env ?? { ...process.env } } };
+  const settings = appSettings(appDir, process.env);
   const port = options.port ?? settings.port;
   process.env.TEAMMATES_APP = settings.appDir;
-  const { host, open, pages, signIn, ...overrides } = options;
-  // The environment as it is before fsdev reads `.env.local` into it: a key from the file stays the file's, which Settings can change.
-  const exchange: StartExchange = { overrides: { ...overrides, env: overrides.env ?? { ...process.env } } };
   setStartExchange(exchange);
   let server: DevServer;
   try {
@@ -58,7 +58,6 @@ export async function startServer(appDir: string, options: StartOptions = {}): P
       cwd: settings.appDir,
       config: CONFIG,
       app: pages ?? APP,
-      host,
       port: String(port),
       open: open === true,
       devtool: false,

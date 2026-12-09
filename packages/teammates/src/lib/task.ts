@@ -11,7 +11,7 @@ import { leaseLapsed } from "@flow-state-dev/orchestration/tasks";
 import type { ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { durationText } from "@flow-state-dev/ui/components/spend.tsx";
 import type { TaskSignalRun, TaskSignalView } from "@flow-state-dev/ui/components/task-signals.tsx";
-import { harnessName } from "./harness";
+import { harnessName } from "./harness-name";
 
 /** A task's status in the screen's words: `cancelled` is its own ending, since a task someone withdrew did not fail. */
 export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "done" | "failed" | "cancelled" {

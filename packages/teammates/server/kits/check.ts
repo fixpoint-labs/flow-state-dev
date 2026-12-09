@@ -15,7 +15,7 @@ import { join, sep } from "node:path";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { openTeammates } from "../../host.mts";
 import { ownWorkspace } from "../open.ts";
-import { DATA_DIR, resolveSettings, SettingsError } from "../settings.ts";
+import { appSettings, DATA_DIR, SettingsError } from "../settings.ts";
 import { loadKits, type KitCheck } from "./load.ts";
 import { KitError, starterKit, STARTER_KIT, type InstalledKit } from "./manifest.ts";
 
@@ -26,7 +26,7 @@ import { KitError, starterKit, STARTER_KIT, type InstalledKit } from "./manifest
 export async function kitProblems(appDir: string, kits: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<KitCheck> {
   let settings;
   try {
-    settings = resolveSettings(appDir, env);
+    settings = appSettings(appDir, { ...env });
   } catch (error) {
     if (error instanceof SettingsError) return { ok: false, problems: [error.message], kits: [] };
     throw error;

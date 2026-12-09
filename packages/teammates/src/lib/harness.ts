@@ -1,7 +1,5 @@
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
-export { harnessName } from "./harness-name";
-
 /** Whether a coding task can run on a harness: ready, not ready, or a check that got no answer. */
 export type HarnessStatus = "ready" | "not-ready" | "unknown";
 

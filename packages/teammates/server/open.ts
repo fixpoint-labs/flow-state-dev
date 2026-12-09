@@ -13,11 +13,10 @@ import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { checkCommands, openTeammates, screenshotCommand, setupCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL } from "../host.mts";
 import { adminKeysAdapter, adminKit } from "./admin.ts";
 import { folderFingerprint, KEYS } from "./admin-ops.ts";
-import { loadEnvFile } from "./env-file.ts";
 import { kitFilesAdapter } from "./kit-files.ts";
 import { loadKits } from "./kits/load.ts";
 import type { KitScreens } from "./kits/screens.ts";
-import { resolveSettings, type ResolvedSettings } from "./settings.ts";
+import { appSettings, type ResolvedSettings } from "./settings.ts";
 
 /** The workspace the app keeps when no working folder is set, inside its data folder. */
 export const OWN_WORKSPACE = "workspace";
@@ -81,8 +80,7 @@ export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrid
   // Read before the file loads: a key already in the environment is one the Settings screen can't change.
   const keysFromEnvironment = new Set(KEYS.map((k) => k.name).filter((name) => env[name]));
   const startedFrom = folderFingerprint(appDir);
-  loadEnvFile(appDir, env);
-  const settings = resolveSettings(appDir, env);
+  const settings = appSettings(appDir, env);
   mkdirSync(settings.dataDir, { recursive: true });
   const workdir = settings.workdir ?? ownWorkspace(settings.dataDir);
   const { installed, team, screens } = await loadKits(settings.appDir, settings.dataDir, settings.disabledKits);
