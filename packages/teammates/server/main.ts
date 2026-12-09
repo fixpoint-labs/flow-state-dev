@@ -1,12 +1,15 @@
 /**
  * The server process `teammates start` supervises: `main.js <appDir> [--host h] [--port n]`.
  * It tells its parent, over the IPC channel, when it is listening (`{ type: "ready", url }`) or why
- * it couldn't start (`{ type: "failed", message }`); `supervise.ts` says how each is read.
+ * it couldn't start (`{ type: "failed", message }`); `supervise.ts` says how each is read. Under a
+ * supervisor, the Settings screen's Restart closes the server and exits with the restart code, and
+ * each start that listens is recorded as the last good one (`recover.ts`).
  */
 import { parseArgs } from "node:util";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { serveApp } from "./serve.ts";
-import type { ServerMessage } from "./supervise.ts";
+import { recordGoodStart } from "./recover.ts";
+import { serveApp, type ServedApp } from "./serve.ts";
+import { RESTART_EXIT_CODE, type ServerMessage } from "./supervise.ts";
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -14,11 +17,18 @@ async function main(): Promise<void> {
     allowPositionals: true,
   });
   const appDir = positionals[0] ?? process.cwd();
-  const served = await serveApp(appDir, {
+  const supervised = process.send !== undefined;
+  let served: ServedApp | undefined;
+  const restart = () => {
+    void (served?.close() ?? Promise.resolve()).finally(() => process.exit(RESTART_EXIT_CODE));
+  };
+  served = await serveApp(appDir, {
     ...(values.host === undefined ? {} : { host: values.host }),
     ...(values.port === undefined ? {} : { port: Number(values.port) }),
     ...(values["allow-unauthenticated"] === true ? { allowUnauthenticated: true } : {}),
+    ...(supervised ? { restart } : {}),
   });
+  recordGoodStart(served.app.settings.appDir, served.app.kits);
   tell({ type: "ready", url: served.url, port: served.port });
 }
 

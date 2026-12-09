@@ -10,7 +10,10 @@ import type { ModelResolver } from "@flow-state-dev/core/types";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { checkCommands, openTeammates, screenshotCommand, setupCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL } from "../host.mts";
+import { adminKit } from "./admin.ts";
+import { folderFingerprint, KEYS } from "./admin-ops.ts";
 import { loadEnvFile } from "./env-file.ts";
+import { buildKitScreens, type KitScreens } from "./kits/screens.ts";
 import { assembleTeam } from "./kits/assemble.ts";
 import { listKits } from "./kits/manifest.ts";
 import { resolveSettings, type ResolvedSettings } from "./settings.ts";
@@ -24,6 +27,10 @@ export interface OpenedApp {
   readonly settings: ResolvedSettings;
   /** The working folder the team works in: the setting's, or the app's own workspace. */
   readonly workdir: string;
+  /** The kits in `kits/` that run. */
+  readonly kits: readonly string[];
+  /** Each kit's screens: built, or why they didn't. */
+  readonly screens: KitScreens;
 }
 
 /** What a test or a goal swaps in; never set from an app folder. */
@@ -32,6 +39,8 @@ export interface OpenAppOverrides {
   readonly modelResolver?: ModelResolver;
   /** Every coding agent runs on the scripted harness, its steps this far apart. */
   readonly scriptedHarnessStepMs?: number;
+  /** How the Settings screen's Restart starts the server again; without it, Restart is refused. */
+  readonly restart?: () => void;
 }
 
 /**
@@ -44,15 +53,21 @@ export interface OpenAppOverrides {
  */
 export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrides = {}): Promise<OpenedApp> {
   const env = overrides.env ?? process.env;
+  // Read before the file loads: a key already in the environment is one the Settings screen can't change.
+  const keysFromEnvironment = new Set(KEYS.map((k) => k.name).filter((name) => env[name]));
+  const startedFrom = folderFingerprint(appDir);
   loadEnvFile(appDir, env);
   const settings = resolveSettings(appDir, env);
   mkdirSync(settings.dataDir, { recursive: true });
   const workdir = settings.workdir ?? ownWorkspace(settings.dataDir);
-  const team = await assembleTeam(settings.dataDir, listKits(settings.appDir, { starterTeam: settings.starterTeam }));
+  const installed = listKits(settings.appDir, { starterTeam: settings.starterTeam, disabled: settings.disabledKits });
+  const team = await assembleTeam(settings.dataDir, installed);
+  const screens = await buildKitScreens(installed, join(settings.dataDir, "screens"));
+  const admin = adminKit({ appDir: settings.appDir, env, keysFromEnvironment, startedFrom, screens: () => screens.urls, ...(overrides.restart === undefined ? {} : { restart: overrides.restart }) });
   const state = await openTeammates({
     tree: team.tree,
     generated: team.generated,
-    kits: team.kits,
+    kits: [...team.kits, admin],
     store: join(settings.dataDir, "teammates.sqlite"),
     model: settings.model,
     models: settings.models,
@@ -76,7 +91,7 @@ export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrid
     if (error instanceof Error) error.message = team.explain(error.message);
     throw error;
   });
-  return { state, settings, workdir };
+  return { state, settings, workdir, kits: installed.filter((kit) => !kit.builtIn).map((kit) => kit.manifest.name), screens };
 }
 
 /** Whether `env`'s keys reach `model`. */

@@ -42,6 +42,7 @@ export const settingsSchema = z
     user: z.string().trim().min(1).optional().describe("Who the page acts as."),
     port: z.number().int().min(1).max(65535).optional().describe("The port `teammates start` listens on."),
     starterTeam: z.boolean().optional().describe("Whether the team Teammates ships with (its lead, researcher, writer and coder) is installed. Turn it off when a kit brings your team."),
+    disabledKits: z.array(z.string().trim().min(1)).optional().describe("Kits in `kits/` that are kept but don't run, by name."),
   })
   .strict();
 
@@ -64,6 +65,8 @@ export interface ResolvedSettings {
   readonly user: string;
   readonly port: number;
   readonly starterTeam: boolean;
+  /** The kits in `kits/` that don't run. */
+  readonly disabledKits: readonly string[];
   /** Which settings a variable set, so the Settings screen can say it can't change them. */
   readonly fromEnvironment: readonly (keyof Settings)[];
 }
@@ -122,10 +125,11 @@ const ENV: Partial<Record<keyof Settings, string>> = {
   user: "TEAMMATES_USER",
   port: "TEAMMATES_PORT",
   starterTeam: "TEAMMATES_STARTER_TEAM",
+  disabledKits: "TEAMMATES_DISABLED_KITS",
 };
 
-/** The variables {@link resolveSettings} reads, by setting: what the docs and `doctor` list. */
-const SETTING_VARIABLES: Readonly<Partial<Record<keyof Settings, string>>> = ENV;
+/** The variables {@link resolveSettings} reads, by setting: what the Settings screen names when one is set. */
+export const SETTING_VARIABLES: Readonly<Partial<Record<keyof Settings, string>>> = ENV;
 
 /**
  * The settings of the app folder at `appDir`: `teammates.json`, each variable that is set over it,
@@ -170,6 +174,7 @@ export function resolveSettings(appDir: string, env: NodeJS.ProcessEnv = process
     user: s.user ?? "you",
     port: s.port ?? DEFAULT_PORT,
     starterTeam: s.starterTeam ?? true,
+    disabledKits: s.disabledKits ?? [],
     fromEnvironment,
   };
 }
@@ -178,6 +183,7 @@ export function resolveSettings(appDir: string, env: NodeJS.ProcessEnv = process
 function envValue(key: keyof Settings, value: string): unknown {
   switch (key) {
     case "models":
+    case "disabledKits":
       return value.split(",").map((m) => m.trim()).filter((m) => m !== "");
     case "checks":
       return value.split(";").map((c) => c.trim()).filter((c) => c !== "");

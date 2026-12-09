@@ -5,7 +5,7 @@
  *     teammates init [folder] [--yes] [--model m] [--workdir path] [--harness id]
  *     teammates start [folder] [--port n] [--host h] [--no-open]
  *     teammates doctor [folder]
- *     teammates kit create|pack|add|remove|list …
+ *     teammates kit create|pack|add|remove|enable|disable|list …
  *
  * Every command takes the app folder as its first argument, the current folder when it is left out.
  * Bad input stops a command with exit code 2 before anything is written or listens.
@@ -23,8 +23,9 @@ import { HARNESSES, SettingsError, resolveSettings, SETTINGS_FILE } from "../ser
 import { superviseServer } from "../server/supervise.ts";
 import { loadEnvFile } from "../server/env-file.ts";
 import { packageRoot } from "../server/package-root.ts";
-import { KitError, listKits, KIT_EXTENSION } from "../server/kits/manifest.ts";
-import { createKit, inspectKitFile, installKitFile, packKit, readLock, removeKit, type KitContents } from "../server/kits/share.ts";
+import { KitError, KIT_EXTENSION } from "../server/kits/manifest.ts";
+import { createKit, inspectKitFile, installKitFile, packKit, removeKit, type KitContents } from "../server/kits/share.ts";
+import { adminKits, setKitEnabled } from "../server/admin-ops.ts";
 
 /** Bad arguments or a folder a command refuses. */
 const EXIT_USAGE = 2;
@@ -43,7 +44,8 @@ Kits (run in an app folder, or pass --app <folder>):
   teammates kit pack <name>       Pack it into a ${KIT_EXTENSION} file to send to a friend
   teammates kit add <file>        Install a ${KIT_EXTENSION} file (asks first; --yes doesn't)
   teammates kit remove <name>     Remove a kit
-  teammates kit list              List the kits the app runs
+  teammates kit disable <name>    Stop running a kit, keeping it (enable runs it again)
+  teammates kit list              List the app's kits, on and off
 
 Options:
   init    --yes               Ask nothing: defaults, and keys from the environment
@@ -167,10 +169,13 @@ async function start(argv: readonly string[]): Promise<number> {
   });
   const appDir = appFolder(positionals[0]);
   if (values.port !== undefined && !/^\d+$/.test(values.port)) throw new UsageError(`--port must be a number, not "${values.port}"`);
-  // Read the settings here too, so a bad file stops the command before a server process starts.
-  loadEnvFile(appDir);
+  // Read the settings here too, so a bad file stops the command before a server process starts. On a
+  // copy of the environment: the server reads .env.local itself, so a key changed in Settings applies
+  // on a restart, and a key from the file isn't taken for one set where Teammates was started.
+  const env = { ...process.env };
+  loadEnvFile(appDir, env);
   try {
-    resolveSettings(appDir);
+    resolveSettings(appDir, env);
   } catch (error) {
     if (error instanceof SettingsError) throw new UsageError(error.message);
     throw error;
@@ -186,6 +191,8 @@ async function start(argv: readonly string[]): Promise<number> {
       if (!restart && values["no-open"] !== true) openBrowser(url);
     },
     onRestarting: () => process.stdout.write("Restarting to apply your change …\n"),
+    onRecovered: (message) =>
+      process.stdout.write(`${styleText("yellow", "!")} The change stopped Teammates from starting:\n    ${message.replace(/\n/g, "\n    ")}\n  Put the settings back as they last worked, turned off any kit added since, and starting again …\n`),
   });
 }
 
@@ -249,17 +256,23 @@ async function kit(argv: readonly string[]): Promise<number> {
         removeKit(appDir, need("the kit's name"));
         process.stdout.write(`${styleText("green", "✓")} Removed ${target}. Restart Teammates to stop running it.\n`);
         return 0;
+      case "enable":
+      case "disable": {
+        const on = sub === "enable";
+        setKitEnabled(appDir, need("the kit's name"), on);
+        process.stdout.write(`${styleText("green", "✓")} ${target} is ${on ? "on" : "off"}. Restart Teammates to ${on ? "run" : "stop running"} it.\n`);
+        return 0;
+      }
       case "list": {
-        loadEnvFile(appDir);
-        const lock = readLock(appDir);
-        for (const k of listKits(appDir, { starterTeam: resolveSettings(appDir).starterTeam })) {
-          const from = k.builtIn ? "built in" : lock[k.manifest.name]?.sha256 === undefined ? "made here" : `installed ${lock[k.manifest.name]!.installedAt.slice(0, 10)}`;
-          process.stdout.write(`${styleText("bold", k.manifest.name)} ${k.manifest.version}  ${styleText("dim", from)}\n  ${k.manifest.description}\n`);
+        for (const k of adminKits(appDir)) {
+          const from = k.builtIn ? "built in" : k.installed?.sha256 ? `installed ${k.installed.at.slice(0, 10)}` : "made here";
+          const state = k.problem !== null ? styleText("red", `can't run: ${k.problem}`) : k.enabled ? "" : styleText("yellow", "off");
+          process.stdout.write(`${styleText("bold", k.name)} ${k.manifest?.version ?? ""}  ${styleText("dim", from)}  ${state}\n${k.manifest === null ? "" : `  ${k.manifest.description}\n`}`);
         }
         return 0;
       }
       default:
-        throw new UsageError(`Unknown kit command "${sub ?? ""}". It is one of create, pack, add, remove, list.`);
+        throw new UsageError(`Unknown kit command "${sub ?? ""}". It is one of create, pack, add, remove, enable, disable, list.`);
     }
   } catch (error) {
     if (error instanceof KitError) throw new UsageError(error.message);

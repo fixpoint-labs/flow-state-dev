@@ -27,8 +27,8 @@ const MAX_KIT_FILES = 2000;
 const NOT_PACKED = new Set(["node_modules", "out", "dist", "tsconfig.json"]);
 /** The editor config a kit folder gets here; it names this machine's Teammates, so it isn't packed. */
 const EDITOR_CONFIG = "tsconfig.json";
-/** The bare imports a kit's code may make, as `code.ts` maps them. */
-const ALLOWED_IMPORT = /^(@flow-state-dev\/teammates|zod|node:[\w/]+)(\/.*)?$/;
+/** The bare imports a kit's files may make: its code's, as `code.ts` maps them, and its screens', as `screens.ts` does. */
+const ALLOWED_IMPORT = /^(@flow-state-dev\/teammates|zod|node:[\w/]+|react|react-dom)(\/.*)?$/;
 
 /** One kit in the lock file. */
 export interface LockedKit {
@@ -65,7 +65,7 @@ export interface KitFileInfo {
 }
 
 /** What a kit folder's file list adds. */
-function contentsOf(files: readonly string[]): KitContents {
+export function contentsOf(files: readonly string[]): KitContents {
   const match = (re: RegExp) => [...new Set(files.flatMap((f) => re.exec(f)?.[1] ?? []))].sort();
   return {
     teams: match(/^workforce\/teams\/([^/]+)\/TEAM\.md$/),
@@ -89,7 +89,7 @@ function writeLock(appDir: string, kits: Record<string, LockedKit>): void {
 }
 
 /** Every file in a kit folder that `pack` includes, by its path there with `/` separators. */
-function kitFiles(dir: string): string[] {
+export function kitFiles(dir: string): string[] {
   const out: string[] = [];
   const walk = (at: string) => {
     for (const name of readdirSync(at).sort()) {
@@ -272,13 +272,16 @@ export function createKit(appDir: string, name: string, options: CreateKitOption
 }
 
 /**
- * Write `tsconfig.json` in a kit folder, so an editor resolves `@flow-state-dev/teammates` and `zod`
- * to the copies this Teammates runs a kit against, the way the loader does.
+ * Write `tsconfig.json` in a kit folder, so an editor resolves `@flow-state-dev/teammates`, its
+ * `/ui`, `zod` and React's types to the copies this Teammates runs a kit against, the way the loader
+ * and the screens' build do.
  */
 function writeEditorConfig(dir: string): void {
   const root = packageRoot(import.meta.url);
-  const built = join(root, "dist", "sdk", "index.d.ts");
-  const zod = dirname(createRequire(join(root, "package.json")).resolve("zod/package.json"));
+  const sdk = (entry: string) => (existsSync(join(root, "dist", "sdk", `${entry}.d.ts`)) ? join(root, "dist", "sdk", `${entry}.d.ts`) : join(root, "sdk", `${entry}.ts`));
+  const from = createRequire(join(root, "package.json"));
+  const zod = dirname(from.resolve("zod/package.json"));
+  const react = dirname(from.resolve("@types/react/package.json"));
   const config = {
     compilerOptions: {
       target: "ES2022",
@@ -288,9 +291,10 @@ function writeEditorConfig(dir: string): void {
       noEmit: true,
       strict: true,
       skipLibCheck: true,
-      paths: { "@flow-state-dev/teammates": [existsSync(built) ? built : join(root, "sdk", "index.ts")], zod: [zod] },
+      jsx: "react-jsx",
+      paths: { "@flow-state-dev/teammates": [sdk("index")], "@flow-state-dev/teammates/ui": [sdk("ui")], zod: [zod], react: [react], "react/*": [`${react}/*`] },
     },
-    include: ["**/*.ts"],
+    include: ["**/*.ts", "**/*.tsx"],
   };
   writeFileSync(join(dir, EDITOR_CONFIG), `${JSON.stringify(config, null, 2)}\n`);
 }

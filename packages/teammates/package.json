@@ -31,6 +31,10 @@
     "./app": {
       "types": "./dist/cli/index.d.ts",
       "default": "./cli/index.ts"
+    },
+    "./ui": {
+      "types": "./dist/sdk/ui.d.ts",
+      "default": "./sdk/ui.ts"
     }
   },
   "bin": {
@@ -53,6 +57,10 @@
       ".": {
         "types": "./dist/sdk/index.d.ts",
         "default": "./dist/sdk/index.js"
+      },
+      "./ui": {
+        "types": "./dist/sdk/ui.d.ts",
+        "default": "./dist/sdk/ui.js"
       },
       "./package.json": "./package.json"
     }
@@ -90,7 +98,10 @@
     "@flow-state-dev/workspace": "workspace:*",
     "@openai/codex-sdk": "0.164.0",
     "@openrouter/ai-sdk-provider": "^3.1.0",
+    "@types/react": "^19.1.12",
+    "esbuild": "~0.27.0",
     "semver": "^7.7.4",
+    "tailwindcss": "^4.1.12",
     "tar": "^7.4.3",
     "tsx": "^4.21.0",
     "zod": "^3.24.1"
@@ -107,7 +118,6 @@
     "@tailwindcss/vite": "^4.2.0",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^22.0.0",
-    "@types/react": "^19.1.12",
     "@types/react-dom": "^19.1.9",
     "@types/semver": "^7.7.0",
     "@vitejs/plugin-react": "^5.0.0",
@@ -121,7 +131,6 @@
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "tailwind-merge": "^3.5.0",
-    "tailwindcss": "^4.1.12",
     "vite": "^7.1.3",
     "vitest": "^3.2.4",
     "zod-to-json-schema": "^3.25.1"

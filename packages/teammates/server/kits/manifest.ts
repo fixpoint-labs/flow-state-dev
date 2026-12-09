@@ -129,20 +129,20 @@ export function starterKit(): InstalledKit {
 
 /**
  * The kits in the app folder at `appDir`: the starter team first unless `starterTeam` is off, then
- * each folder under `kits/` by name. Files in `kits/` (its README, the lock file) and hidden
- * entries are skipped.
+ * each folder under `kits/` by name. Files in `kits/` (its README, the lock file), hidden entries
+ * and the `disabled` kits are skipped, so a kit that breaks the start can be turned off unread.
  *
  * @throws KitError naming every folder that isn't a kit, whose name isn't its folder's, or that
  *   takes the starter's name.
  */
-export function listKits(appDir: string, { starterTeam = true }: { starterTeam?: boolean } = {}): InstalledKit[] {
+export function listKits(appDir: string, { starterTeam = true, disabled = [] }: { starterTeam?: boolean; disabled?: readonly string[] } = {}): InstalledKit[] {
   const kits: InstalledKit[] = starterTeam ? [starterKit()] : [];
   const root = join(appDir, KITS_DIR);
   if (!existsSync(root)) return kits;
   const problems: string[] = [];
   for (const entry of readdirSync(root).sort()) {
     const dir = join(root, entry);
-    if (entry.startsWith(".") || !lstatSync(dir).isDirectory()) continue;
+    if (entry.startsWith(".") || !lstatSync(dir).isDirectory() || disabled.includes(entry)) continue;
     try {
       const kit = kitAt(dir);
       if (kit.manifest.name !== entry) problems.push(`${join(dir, KIT_FILE)}: its name is "${kit.manifest.name}" but its folder is kits/${entry}. A kit's folder takes its name.`);

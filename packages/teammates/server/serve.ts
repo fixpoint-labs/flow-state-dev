@@ -1,10 +1,19 @@
 /**
  * The Teammates server for an app folder, listening: the flow API under `/api/flows` and the pages at
- * the root, on one port, with no DevTool. `teammates start` runs it in a child process
- * (`main.ts`); a test can run it in its own.
+ * the root, on one port, with no DevTool. Beside the pages it serves each kit's built screens
+ * (`/kit-screens/<kit>.js` and `.css`) and each kit in `kits/` packed to download
+ * (`/kits/<kit>.teammates-kit`), which the Kits screen's Export links to. `teammates start` runs it
+ * in a child process (`main.ts`); a test can run it in its own.
  */
-import { serve } from "@flow-state-dev/node";
+import { createReadStream, mkdtempSync, rmSync } from "node:fs";
+import type { ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { serve, type PageHandler } from "@flow-state-dev/node";
 import { getAssetPath } from "../cli/index.ts";
+import { KIT_EXTENSION, kitNameSchema } from "./kits/manifest.ts";
+import { KIT_SCREENS_PATH } from "./kits/screens.ts";
+import { packKit } from "./kits/share.ts";
 import { openTeammatesApp, type OpenAppOverrides, type OpenedApp } from "./open.ts";
 
 /** Where to listen, and what to serve. */
@@ -43,6 +52,7 @@ export async function serveApp(appDir: string, options: ServeAppOptions = {}): P
       staticDir: options.pages ?? getAssetPath(),
       ...(app.state.meta.devtool === undefined ? {} : { devtoolConfig: app.state.meta.devtool }),
       pageMeta: { "teammates-name": app.settings.name },
+      pageHandler: kitFiles(app),
       handleSignals: options.handleSignals ?? true,
       ...(options.allowUnauthenticated === true ? { allowUnauthenticated: true } : {}),
     });
@@ -55,4 +65,42 @@ export async function serveApp(appDir: string, options: ServeAppOptions = {}): P
   }
   const shown = host === "0.0.0.0" || host === "::" ? "localhost" : host.includes(":") ? `[${host}]` : host;
   return { app, url: `http://${shown}:${handle.port}/`, port: handle.port, close: () => handle.close() };
+}
+
+const KIT_DOWNLOAD = new RegExp(`^/kits/([^/]+)${KIT_EXTENSION.replace(".", "\\.")}$`);
+
+/** The kit files the server answers beside the pages: built screens, and kits packed to download. */
+function kitFiles(app: OpenedApp): PageHandler {
+  return (req, res, next) => {
+    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (path.startsWith(KIT_SCREENS_PATH)) {
+      const file = app.screens.file(path.slice(KIT_SCREENS_PATH.length));
+      if (file === undefined) return answer(res, 404, "No such kit screens.");
+      res.writeHead(200, { "content-type": file.type, "cache-control": "public, max-age=31536000, immutable" });
+      createReadStream(file.path).pipe(res);
+      return;
+    }
+    const download = KIT_DOWNLOAD.exec(path);
+    if (download === null) return next();
+    void sendPacked(app, decodeURIComponent(download[1]!), res).catch(next);
+  };
+}
+
+/** Pack kit `name` from the app folder and send it as a download. */
+async function sendPacked(app: OpenedApp, name: string, res: ServerResponse): Promise<void> {
+  if (!kitNameSchema.safeParse(name).success) return answer(res, 404, "No such kit.");
+  const dir = mkdtempSync(join(tmpdir(), "teammates-export-"));
+  try {
+    const packed = await packKit(app.settings.appDir, name, dir).catch((error: Error) => error);
+    if (packed instanceof Error) return answer(res, 422, packed.message);
+    res.writeHead(200, { "content-type": "application/gzip", "content-disposition": `attachment; filename="${basename(packed.file)}"`, "cache-control": "no-store" });
+    await new Promise<void>((done, fail) => createReadStream(packed.file).on("error", fail).on("end", done).pipe(res));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function answer(res: ServerResponse, status: number, text: string): void {
+  res.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
+  res.end(text);
 }
