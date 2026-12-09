@@ -28,7 +28,7 @@ const commandList = z.array(z.string().trim().min(1));
  * `teammates.json`. Every key is optional: an empty object is a working app folder.
  * Unknown keys are refused by name, so a misspelled setting never reads as unset.
  */
-export const settingsSchema = z
+const settingsSchema = z
   .object({
     name: z.string().trim().min(1).max(60).optional().describe("The name in the page's title and the sidebar."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
