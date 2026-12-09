@@ -28,7 +28,11 @@ live in `packages/` (Shift Manager moved the same way). **Locks in** a `git mv` 
 `packages/teammates` with every path that names it, `dependencies` for each package the server
 imports at run time (so "it comes with every kit it needs" is the install itself), `dist/` built
 by `tsc` and `dist-client/` by Vite, and a publish check that refuses a tarball without either.
-The monorepo keeps running it from source. **What would change my mind:** you want Teammates
+`teammates start` runs fsdev's `executeDevCommand` with the app's pages, as `shift-manager` does,
+with the DevTool turned off: an earlier draft served with `@flow-state-dev/node` directly to avoid
+the DevTool's second port, but fsdev's app hook already owns page routes, config loading and
+restarts, and a `devtool: false` switch costs one option where a second server path costs a copy
+of all three. The monorepo keeps running it from source. **What would change my mind:** you want Teammates
 versioned apart from FSD, which is a separate repository, not a different package.
 
 <a id="d2"></a>
