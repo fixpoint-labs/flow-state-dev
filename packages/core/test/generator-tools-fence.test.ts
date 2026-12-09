@@ -24,7 +24,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineCapability, generator, handler } from "../src";
+import { defineCapability, defineFlow, generator, handler } from "../src";
 import type { CapabilityRef } from "../src";
 import { createMockContext, runForTest } from "./helpers";
 
@@ -234,5 +234,28 @@ describe("declared `tools:` fences capability tools", () => {
     const seen = { names: [] as string[] };
     await runForTest(block, {}, recordingCtx(seen));
     expect(seen.names).toEqual(["capTool"]);
+  });
+});
+
+describe("a flow's tool defaults keep the authored tools slot", () => {
+  it("a tools function still runs after the flow rebuilds the generator for its defaults", async () => {
+    // The rebuild for flow-level tool defaults must hand back the authored
+    // slot; the walked list (authored array plus capability tools given as
+    // arrays) replacing a tools function would drop what the function returns.
+    const block = generator({
+      name: "authored-resolver",
+      ...genDefaults,
+      tools: async () => [declaredTool],
+      uses: [controlBearingCap],
+    });
+    const flow = defineFlow({
+      kind: "tools-defaults-keep-authored",
+      actions: { run: { inputSchema: z.object({}), block } },
+      tools: { defaults: { timeoutMs: 1000 } },
+    } as never);
+
+    const seen = { names: [] as string[] };
+    await runForTest(flow().actions.run.block as typeof block, {}, recordingCtx(seen));
+    expect(seen.names.sort()).toEqual(["controlTool", "declaredTool"]);
   });
 });

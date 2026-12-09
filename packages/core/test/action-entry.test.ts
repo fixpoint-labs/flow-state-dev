@@ -40,12 +40,6 @@ describe("bare-block entries", () => {
     expect(flow().internal?.actions.wake).toEqual({ block: plain });
   });
 
-  it("accepts a bare block as an instance's action override", () => {
-    const flow = defineFlow({ kind: "bare-override", actions: { chat } });
-    const actions: Record<string, ActionConfig> = flow({ actions: { extra: plain } }).actions;
-    expect(actions.extra).toEqual({ block: plain });
-  });
-
   it("still mints a definition that carries no actions map", () => {
     const flow = defineFlow({ kind: "no-actions-map" } as never);
     expect(Object.keys((flow as unknown as () => { actions: object })().actions)).toEqual([]);
@@ -75,17 +69,6 @@ describe("action description falls back to the block's", () => {
       actions: { chat: { block: chat, description: "Talk to the support desk." } }
     });
     expect(flow().actions.chat.description).toBe("Talk to the support desk.");
-  });
-
-  it("takes the description of the block an instance override swaps in", () => {
-    const flow = defineFlow({ kind: "desc-swap", actions: { run: plain } });
-    expect(flow().actions.run.description).toBeUndefined();
-    expect(flow({ actions: { run: { block: chat } } }).actions.run.description).toBe("Answer a message.");
-  });
-
-  it("keeps a written description when an override swaps the block", () => {
-    const flow = defineFlow({ kind: "desc-kept", actions: { run: { block: plain, description: "Run it." } } });
-    expect(flow({ actions: { run: { block: chat } } as never }).actions.run.description).toBe("Run it.");
   });
 
   it("lets an MCP-exposed action rely on its block's description", () => {

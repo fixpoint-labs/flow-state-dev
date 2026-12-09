@@ -49,12 +49,12 @@ const scratch = defineFlow({
   // The documented cleanup wiring: release the sandbox when the request ends.
   // The directory goes after the request's last drain, not here.
   request: {
-    onFinished: handler({
+    hooks: { requestFinished: [handler({
       name: "scratch-release",
       execute: async (_input, ctx) => {
         await releaseBashSandbox(provider, ctx);
       }
-    })
+    })] }
   },
   actions: {
     run: {

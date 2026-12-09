@@ -2,28 +2,13 @@
  * The work recorder: turns the translation layer's observation events into rows
  * in the two resource collections.
  *
- * It contains NO tool names. Everything it consumes is already framework
- * vocabulary ("a file op happened", "a plan item moved"), which is what keeps
- * the vendor mapping to one site and makes this module testable with scripted
- * events and a fake collection.
+ * It contains NO tool names: everything it consumes is framework vocabulary,
+ * which keeps the vendor mapping to one site.
  *
- * **Watching the work must never break the work.** There is no fatal path here.
- * Every failure — an unkeyable path, a collection write that throws, a shape
- * nobody has seen — degrades to a missing entry plus a DURABLE gap row.
- *
- * The gap row is the half that is easy to get wrong. A skip that leaves nothing
- * behind is indistinguishable afterwards from a mutation that never happened,
- * which is the same blindness this feature exists to remove — so every skip the
- * recorder recognises writes a row a reader can find over the same route. A
- * status note goes out too, but it cannot BE the record: `ctx.emit.status`
- * dedupes on the message string and renders into a latest-wins slot, so two
- * identical skips collapse, and reading a gap back out of prose is grading by
- * substring.
- *
- * A run that records NOTHING still has to be graded as a failure somewhere
- * else: a recorder whose every write fails would leave gap rows, but one that
- * is never fed at all leaves nothing, and only a check outside it can tell that
- * from a run that did nothing.
+ * **Watching the work must never break the work.** Every failure (an
+ * unkeyable path, a write that throws, an unknown shape) degrades to a missing
+ * entry plus a DURABLE gap entry. A status note goes out too, but cannot be the
+ * record: `ctx.emit.status` dedupes on the message into a latest-wins slot.
  */
 import { realpathSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
@@ -34,10 +19,8 @@ import type { ClaudeCodeFileOpKind, ObservedGapKind } from "./work-collections";
 import type { TranslatedEvent } from "./types";
 
 /**
- * The slice of a collection ref this module uses. Structural on purpose: it is
- * the whole surface the recorder is allowed to touch, and `list`/`count` are
- * deliberately absent — those trigger a full-prefix load on a lazy collection,
- * which is the cost the lazy declaration exists to avoid.
+ * The slice of a collection ref the recorder may touch. `list`/`count` are
+ * absent on purpose: they trigger a full-prefix load on a lazy collection.
  */
 export interface UpsertableCollection {
   upsert(
@@ -50,67 +33,34 @@ export interface UpsertableCollection {
 /** Options for {@link createClaudeCodeWorkRecorder}. */
 export interface ClaudeCodeWorkRecorderOptions {
   /**
-   * The run's own namespace, prefixed onto every key. May be more than one
-   * path segment — see {@link ClaudeCodeWorkRecorderOptions} callers.
-   *
-   * A child session is REUSED across runs, so without this a second run
-   * would merge its file entries by path into the first run's rows and mix its
-   * plan items in, and a reader would get "what has this child session ever done"
-   * in answer to "what did this run do".
-   *
-   * It must identify **one invocation of the agent**, not one request. Those
-   * are not the same thing: a generator holding the agent as a tool can call it
-   * several times in a single request, and every one of those is a separate
-   * coding run with its own files, its own to-do ids, and its own gap ordinals.
-   * A request-wide namespace merges all of them — and the gap ordinals, which
-   * restart at 1 per recorder, would overwrite each other outright.
+   * The run's own namespace, prefixed onto every key (may span segments), so a
+   * reused child session keeps its runs apart. It must identify **one
+   * invocation of the agent**, not one request: a generator can call the agent
+   * several times in a request, and gap ordinals restart per recorder.
    */
   runId: string;
-  /**
-   * The request this run belongs to, stamped on every plan row it writes so a
-   * reader can say which turn last changed the plan. Optional: a direct caller
-   * that omits it writes rows with no request, as before.
-   */
+  /** The request this run belongs to, stamped on every plan entry it writes. */
   requestId?: string;
   files: UpsertableCollection;
   plan: UpsertableCollection;
   /**
-   * The run's plan list marker (core's `observed-plan-list`), keyed by
-   * `runId`. When a plan row fails to write, the recorder marks this run's
-   * plan `incomplete` there, with the reason, so a reader shows the rows that
-   * did land as possibly incomplete rather than as the plan. Nothing else is
-   * written to it: Claude Code's plan arrives item by item, not as a list, so
-   * there is no `writing` or `complete` moment to mark. Optional: without it, a
-   * failed plan row still leaves its gap row.
+   * The run's plan list marker (core's `observed-plan-list`). When a plan entry
+   * fails to write, the run's plan is marked `incomplete` there with the
+   * reason. Nothing else is written: Claude Code's plan arrives item by item.
    */
   planList?: UpsertableCollection;
-  /**
-   * Where skips land. Optional so a caller that only wants the two records can
-   * omit it — a missing gaps collection degrades to the status note alone,
-   * which is worse but never fatal.
-   */
+  /** Where skips land. Without it, skips degrade to the status note alone. */
   gaps?: UpsertableCollection;
   /**
-   * How long writes coalesce before a flush. Neither per-event nor once at the
-   * end: a per-result upsert stacks a read-modify-write on top of the per-message
-   * emission awaits on a run shape whose item persistence is already quadratic,
-   * while flushing only at the end loses everything if the process is killed
-   * after a file was written — and an unfinished run is precisely the one whose
-   * file record matters most. Both constraints are real; either one alone
-   * produces the wrong design.
+   * How long writes coalesce before a flush. Per-event writes stack on an
+   * already-quadratic persistence path; flushing only at the end loses a
+   * killed run's record, which matters most.
    */
   flushIntervalMs?: number;
   /**
-   * The directory the run was given, when the block forwarded one to the SDK.
-   *
-   * Relative paths the run addressed are keyed inside it. Omit it and keys
-   * resolve against this process's directory, which is what every caller that
-   * configures no working directory gets — byte for byte the previous
-   * behaviour.
-   *
-   * See {@link canonicalFilePathKey}: forwarding the directory to the SDK and
-   * threading it here are two halves of one change, and doing only the first
-   * indexes the run's files under a checkout it never touched.
+   * The directory the run was given; relative paths are keyed inside it.
+   * Omitted, keys resolve against this process's directory. Must match what
+   * the SDK was handed (see {@link canonicalFilePathKey}).
    */
   cwd?: string;
   /** Called with a human-readable note when an entry could not be recorded. */
@@ -124,13 +74,10 @@ export interface ClaudeCodeWorkRecorder {
   /** Buffer one translated event. Ignores events it does not consume. Never throws. */
   observe(event: TranslatedEvent): void;
   /**
-   * The conversation the harness confirmed this run is in. From here on, plan
-   * rows (and the plan's marker) are keyed under that conversation's namespace
-   * rather than the run's, so a later run of the same conversation updates the
-   * same plan; and the run's own marker gets a pointer to it, so a reader that
-   * knows only the run finds the plan. File and gap rows stay the run's.
-   * Before it is called, plan rows go under the run, as they always did.
-   * Never throws.
+   * The conversation the harness confirmed this run is in. From here on plan
+   * entries and the plan's marker are keyed under it, so a later run of the
+   * conversation updates the same plan, and the run's marker points there.
+   * File and gap entries stay the run's. Never throws.
    */
   bindConversation(conversationId: string): void;
   /** Write everything buffered. Never throws. */
@@ -144,27 +91,14 @@ const DEFAULT_FLUSH_INTERVAL_MS = 1_000;
 /**
  * Canonicalize a path the run addressed into a collection key segment.
  *
- * The mechanics, and why each is what it is:
+ * - **`resolve`, never a manual prefix**: the key normalizer rejects `..`
+ *   segments, and a rejected key would drop entries silently.
+ * - **An absolute path wins over `cwd`**, so a run reaching outside its
+ *   checkout is recorded. This is a log, not a fence.
+ * - **The leading separator is dropped**, so one path has one key.
  *
- * - **`resolve`, never a manual prefix.** The key must never contain a `..`
- *   segment, because the collection key normalizer rejects those and the
- *   recorder swallows the rejection — so a prefix-joined key would drop entries
- *   silently on every successful write. `resolve` collapses them.
- * - **An absolute path wins over `cwd`**, which is what keeps a run reaching
- *   outside its checkout recorded rather than dropped. This is a log, not a
- *   fence.
- * - **The leading separator is dropped**, because the normalizer strips it
- *   anyway and keeping it would make one path two spellings of one key.
- *
- * `cwd` is expected already normalized — non-empty and symlink-resolved, which
- * both public doors now guarantee by construction:
- * {@link normalizeWorkingDirectory} runs at {@link createClaudeCodeWorkRecorder} and at
- * {@link ClaudeCodeAgentOptions.cwd}. The empty-string branch below stays as
- * defence-in-depth for a direct call to this exported helper, which is a third
- * door and the only one that cannot normalize — it is called per file event,
- * so a `realpathSync` here would be filesystem IO on the hot path.
- * {@link ClaudeCodeAgentOptions.cwd} remains canonical for why the SDK forward
- * and this key must be one value.
+ * `cwd` is expected already normalized ({@link normalizeWorkingDirectory});
+ * this runs per file event, so it does no filesystem IO.
  */
 export function canonicalFilePathKey(rawPath: string, cwd?: string): string {
   const absolute =
@@ -197,42 +131,17 @@ interface PendingPlanEntry {
 }
 
 /**
- * Create a recorder for one run.
- *
- * Writes are buffered per key and flushed on an interval, so a path touched
- * repeatedly costs one write per window rather than one per event.
- */
-/**
  * Reduce a working directory to the ONE value every consumer uses, or
- * `undefined`. Two normalizations, each closing a way two consumers could
- * disagree while both looked correct.
+ * `undefined`.
  *
- * **Empty string means unset.** `""` is not nullish, so it survives the SDK's
- * own `cwd ?? default` and reaches the child-process spawner — where Node
- * silently falls back to the process directory rather than failing. The key
- * helper already read `""` as unset, so the two agreed by a coincidence of two
- * different fallbacks rather than by construction, and anything consuming `cwd`
- * without spawning (a session key, a project root) has no such coincidence to
- * lean on.
+ * - **Empty string means unset**: `""` survives the SDK's `cwd ?? default`, and
+ *   Node's spawner silently falls back to the process directory.
+ * - **Symlinks resolve to the physical path**: the spawned process reports
+ *   physical paths, so a lexical key would diverge and leave ordinary writes
+ *   `pending`.
  *
- * **Symlinks resolve to the physical path.** `path.resolve` is purely lexical,
- * so the recorder would key `/link/src/a.ts` while the spawned SDK process —
- * whose `process.cwd()` is the physical directory — reports `/real/src/a.ts`.
- * The divergence check compares the two, sees a mismatch, and writes a gap
- * instead of settling the row, leaving an ordinary write permanently `pending`.
- * Measured against a real symlinked directory, not assumed.
- *
- * A path that cannot be resolved is handed back as written: the invariant still
- * holds (every consumer sees one value), and an unusable directory is left to
- * fail where it should, in the SDK.
- *
- * **It lives here, beside the recorder, because this is the lower of the two
- * public doors.** {@link ClaudeCodeAgentOptions.cwd} normalizes what a resolver
- * returns, but {@link createClaudeCodeWorkRecorder} is exported too — so a caller
- * building a recorder directly reached the symlink bug without ever passing
- * through the agent. Normalizing at both entry points makes the precondition
- * {@link canonicalFilePathKey} documents true by construction rather than by
- * the caller having read the docs.
+ * An unresolvable path is handed back as written, to fail in the SDK. Applied
+ * at both public doors, the agent's `cwd` and {@link createClaudeCodeWorkRecorder}.
  */
 export function normalizeWorkingDirectory(
   cwd: string | undefined,
@@ -245,6 +154,10 @@ export function normalizeWorkingDirectory(
   }
 }
 
+/**
+ * Create a recorder for one run. Writes are buffered per key and flushed on an
+ * interval, so a path touched repeatedly costs one write per window.
+ */
 export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOptions): ClaudeCodeWorkRecorder {
   const {
     runId,
@@ -259,12 +172,7 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
     now = Date.now,
   } = options;
 
-  // Normalized here as well as at the agent's resolver, because this function
-  // is exported: a direct caller passing a symlinked checkout would otherwise
-  // key every row against the link spelling while the spawned process reports
-  // the physical path, and every ordinary write would sit permanently
-  // `pending` behind a false divergence. Idempotent on an already-normalized
-  // value, so the agent path pays one extra `realpathSync` per run.
+  // Normalized here too, because this function is exported. Idempotent.
   const cwd = normalizeWorkingDirectory(rawCwd);
 
   const pendingFiles = new Map<string, PendingFileEntry>();
@@ -280,65 +188,34 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
   /** Ordinal for the next gap row. Zero-padded so key order is time order. */
   let gapOrdinal = 0;
   /**
-   * The status this recorder has last recorded as CONFIRMED for an item, so an
-   * update can move it into `previousStatus`. Held here rather than read back
-   * from the collection: a read per event is the cost the coalesced flush
-   * exists to avoid, and the recorder is the only writer of these rows.
+   * The status last recorded as CONFIRMED per item, for `previousStatus`. Held
+   * in memory: the recorder is the only writer, and a read per event is the
+   * cost the coalesced flush avoids.
    */
   const confirmedStatus = new Map<string, string>();
   /**
-   * Applied operations per file row key.
-   *
-   * Held in memory for the same reason `confirmedStatus` above is: this run's
-   * rows are namespaced by `runId` and this recorder is their only writer, so
-   * the total is knowable without a read, and a read-back per event is the cost
-   * the coalesced flush exists to avoid. It cannot live on the buffered entry
-   * either — that is snapshotted and CLEARED on every flush, so a per-window
-   * tally would restart at zero and each write would overwrite the last.
+   * Applied operations per file key. In memory for the same reason, and not on
+   * the buffered entry, which is cleared on every flush.
    */
   const appliedCounts = new Map<string, number>();
   /**
-   * Unsettled call ids per row key.
-   *
-   * A row is keyed by its SUBJECT — a path, a task id — while mutations are per
-   * CALL, and two calls can be in flight on one subject at once. Without this,
-   * the first result to arrive settles the row that the second call is still
-   * using, so an interrupted second call leaves an `applied` row and its
-   * unresolved mutation disappears from the readback entirely.
-   *
-   * A row therefore only leaves `pending` when nothing is still outstanding on
-   * it. That is the same can't-tell rule as everywhere else: while a mutation
-   * on this subject is unresolved, the honest outcome is "unresolved".
+   * Unsettled call ids per key. Entries are keyed by SUBJECT while mutations
+   * are per CALL, so an entry leaves `pending` only when no call on it is
+   * outstanding.
    */
   const outstandingCalls = new Map<string, Map<string, ClaudeCodeFileOpKind | undefined>>();
   /**
-   * Rows that have had two calls open at once.
-   *
-   * Deriving a previous status assumes the statuses this recorder saw arrived
-   * in the order they happened. One overlap breaks that for the REST of the
-   * row's life, not just while the overlap lasts: the last call to settle reads
-   * `confirmedStatus` written by an out-of-order sibling, so suppressing the
-   * derivation only during the overlap still lets the final settlement assert a
-   * move backwards. Once the ordering is unknowable it stays unknowable, and
-   * the harness's own `from` is the only thing that can speak to a transition
-   * afterwards.
+   * Keys that have had two calls open at once. Deriving a previous status
+   * assumes arrival order is real; one overlap breaks that for the rest of the
+   * entry's life, leaving only the harness's own `from`.
    */
   const orderingUnknowable = new Set<string>();
 
   /**
-   * Fold this event's outcome together with any other calls still in flight on
-   * the same row, and return the outcome TOGETHER WITH the metadata of the call
-   * that outcome describes.
-   *
-   * **Returning both is the point, not a convenience.** `lastKind` and `outcome`
-   * are a pair describing one touch, and this function is the only thing that
-   * knows which call the outcome ended up being about. When it returned an
-   * outcome alone, the caller had to guess the matching metadata — and guessed
-   * wrong in both directions, in two separate review rounds: first by letting a
-   * settling call overwrite an unfinished call's kind, then, after that was
-   * "fixed" by keeping whatever was already there, by retaining the *settled*
-   * call's kind when it was the earlier call left unresolved. Pairing them here
-   * makes the whole axis unreachable rather than patched twice.
+   * Fold this event's outcome with any other calls in flight on the same key,
+   * and return the outcome TOGETHER WITH the metadata of the call it describes:
+   * `lastKind` and `outcome` are one pair, and only this function knows which
+   * call the outcome is about.
    */
   const settleAgainstOpenCalls = (
     scope: "file" | "plan",
@@ -347,11 +224,7 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
     outcome: ObservedOutcome,
     meta?: ClaudeCodeFileOpKind,
   ): { outcome: ObservedOutcome; meta: ClaudeCodeFileOpKind | undefined } => {
-    // Files and plan items are keyed the same way (`<runId>/<segment>`) into two
-    // DIFFERENT collections, so the two keyspaces are only distinct by accident
-    // of what a segment usually looks like. Scoping the bookkeeping key means a
-    // plan item whose id collides with a root-level file path cannot hold that
-    // file's row at `pending`, or mark its ordering unknowable.
+    // Scoped: a plan item id can collide with a root-level file path.
     const key = `${scope}:${subjectKey}`;
     if (outcome === "pending") {
       const open = outstandingCalls.get(key) ?? new Map<string, ClaudeCodeFileOpKind | undefined>();
@@ -363,10 +236,8 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
     const open = outstandingCalls.get(key);
     open?.delete(callId);
     if (open !== undefined && open.size > 0) {
-      // Someone else is still mid-flight on this subject, so the row is not
-      // settled however THIS call ended — and the `pending` now describes that
-      // other call, so its metadata is what belongs beside it. Insertion order
-      // makes the last entry the most recently attempted.
+      // Another call is still open, so `pending` now describes it; the last
+      // inserted is the most recently attempted.
       const stillOpen = [...open.values()].at(-1);
       return { outcome: "pending", meta: stillOpen };
     }
@@ -379,23 +250,8 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
   let writing: Promise<void> = Promise.resolve();
 
   /**
-   * Record a gap: a durable row a reader can find, plus a live note.
-   *
-   * The row is what survives the run; the note is only for someone watching it
-   * happen. `rawPath` is stored as STATE precisely because the failing case is
-   * a path that cannot be a key — as a value, a control character is just a
-   * character.
-   */
-  /**
-   * Call the caller's reporting hook, swallowing anything it throws.
-   *
-   * **A reporting hook that throws must not become the failure it reports.**
-   * Every call to `onSkipped` goes through here, and that is the point rather
-   * than tidiness: the reporting path is the one place nobody defends, because
-   * it is the thing that reports failures — and an unguarded call inside the
-   * serialized flush chain rejects `flush()`/`stop()`, turning a successful
-   * coding run into a bookkeeping failure. That is exactly the outcome this
-   * whole module exists to make impossible.
+   * Call `onSkipped`, swallowing anything it throws: an unguarded call inside
+   * the flush chain would reject `flush()`/`stop()` and fail a good run.
    */
   const report = (reason: string): void => {
     try {
@@ -405,6 +261,10 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
     }
   };
 
+  /**
+   * Record a gap: a durable entry plus a live note. `rawPath` is stored as
+   * STATE because the failing case is a path that cannot be a key.
+   */
   const gap = (kind: ObservedGapKind, reason: string, rawPath?: string): void => {
     report(reason);
     gapOrdinal += 1;
@@ -427,11 +287,7 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
     (timer as { unref?: () => void }).unref?.();
   };
 
-  /**
-   * Compose and validate a key up front. Failing here — rather than letting the
-   * write reject a window later — is what lets the gap row carry the raw value
-   * that could not be keyed, which is the whole point of the gap record.
-   */
+  /** Compose and validate a key up front, so the gap can carry the raw value. */
   const keyFor = (
     subject: ObservedGapKind,
     label: string,
@@ -449,23 +305,13 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
 
   const observeFileOp = (event: Extract<TranslatedEvent, { kind: "file_op_observed" }>): void => {
     const canonical = canonicalFilePathKey(event.path, cwd);
-    // The harness named a different path, and canonicalization did not
-    // reconcile them — so the row about to be written is keyed under a path the
-    // harness says it did not touch. Recording the operation is still right (it
-    // happened), but a reader must be able to see that the key is contested,
-    // or a later comparison against the run's tool activity reads this as the
-    // record having lost a write.
+    // The harness wrote a different path even after canonicalization.
     if (
       event.resolvedPath !== undefined &&
       canonicalFilePathKey(event.resolvedPath, cwd) !== canonical
     ) {
-      // THE GAP IS THE WHOLE RECORD, the same as a plan update the harness
-      // applied to a different item. The settling event's other fields — the
-      // kind the harness reported, its outcome — describe the write it actually
-      // performed at ITS path, so stamping them onto a row keyed by the path the
-      // run named would assert that something happened to a file that may never
-      // have been touched. The attempt keeps the `pending` row it already has,
-      // which is the honest state: asked for, not confirmed.
+      // THE GAP IS THE WHOLE RECORD: the settlement describes the harness's
+      // path, not this key. The attempt stays `pending`.
       gap(
         "file",
         `a file mutation was attempted on the path the run named and the harness reported ` +
@@ -476,13 +322,7 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
     }
     const key = keyFor("file", "file operation", canonical, event.path);
     if (key === null) return;
-    // `outcome` and `meta` arrive paired because they describe ONE call, which
-    // is not always this one: a settlement held at `pending` by another open
-    // call describes that call, and carries its kind. Taking the kind from
-    // `event.op` here instead is what put an unfinished Edit's `pending` beside
-    // a finished Write's `created` — and then, once that was patched by keeping
-    // whatever the row already had, put the settled call's kind beside the
-    // earlier call's unresolved outcome. Neither is reachable from a pair.
+    // Paired: a held settlement describes another open call and carries its kind.
     const { outcome, meta } = settleAgainstOpenCalls(
       "file",
       key,
@@ -490,11 +330,8 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
       event.outcome,
       event.op,
     );
-    // Counted from the EVENT's own outcome, never from the folded `outcome`
-    // above. A call that applied while a sibling call is still open on the path
-    // is held at `pending` for the ROW — correctly, since the path has an
-    // unresolved mutation — but the operation itself landed, and counting off
-    // the row would drop precisely the concurrent writes worth counting.
+    // Counted from the EVENT's outcome, not the folded one: a write that
+    // landed while a sibling is open still counts.
     if (event.outcome === "applied") appliedCounts.set(key, (appliedCounts.get(key) ?? 0) + 1);
     pendingFiles.set(key, {
       ...pendingFiles.get(key),
@@ -511,10 +348,7 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
   ): void => {
     const key = keyFor("plan", "plan item", event.itemId);
     if (key === null) return;
-    // No metadata pairing here: a plan row's `status` is the item's own state as
-    // the harness confirmed it, not a field that only makes sense beside this
-    // call's outcome — so unlike a file row's kind, it does not travel with
-    // whichever call the outcome ended up describing.
+    // No pairing: `status` is the item's confirmed state, not per-call metadata.
     const { outcome: settled } = settleAgainstOpenCalls("plan", key, event.callId, event.outcome);
     const merged: PendingPlanEntry = {
       ...pendingPlan.get(key),
@@ -524,42 +358,23 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
     };
     if (event.title !== undefined) merged.title = event.title;
     if (event.status !== undefined && event.outcome === "applied") {
-      // The harness's own account of the move wins over anything derived here.
-      // Deriving is a fallback, not the design: on an item's FIRST move there
-      // is nothing to derive from — the create carried no status — so a derived
-      // `previousStatus` is null for a transition the harness described in full.
-      //
-      // And the fallback is ABANDONED while other calls are open on this item.
-      // Deriving assumes the statuses this recorder saw arrived in the order
-      // they happened, which concurrent updates do not guarantee: settle two
-      // out of order and the row asserts a transition backwards — a move the
-      // harness never described, in a record whose whole job is to assert only
-      // what it did. The harness's own `from` stays authoritative here, because
-      // it describes the transition rather than the arrival order.
+      // The harness's own `from` wins; deriving is the fallback, abandoned once
+      // ordering is unknowable (out-of-order settlements would assert a move
+      // backwards).
       const prior =
         event.previousStatus ??
         (orderingUnknowable.has(`plan:${key}`) ? undefined : confirmedStatus.get(event.itemId));
-      // The CURRENT status is recorded unconditionally, because the harness
-      // confirmed it whether or not it changed. Gating this on a change left a
-      // no-op update (`pending` → `pending`) with `status: null`, since a create
-      // records no status — the row denying a state the harness had just
-      // confirmed.
+      // The CURRENT status is recorded unconditionally: the harness confirmed it.
       confirmedStatus.set(event.itemId, event.status);
       merged.status = event.status;
-      // Only a real change moves the POINTER, though. Re-confirming the status
-      // an item already holds is not a transition, and recording it as one
-      // would leave `previousStatus === status` on a row that never moved.
+      // Only a real change moves `previousStatus`.
       if (prior !== undefined && prior !== event.status) merged.previousStatus = prior;
     }
     pendingPlan.set(key, merged);
     armTimer();
   };
 
-  /**
-   * Write one buffered map out. A row that fails becomes a gap of its own, so
-   * the reason survives the run — except for a gap row's own failure, which has
-   * nowhere left to go and would loop if it tried.
-   */
+  /** Write one buffered map out. A failed entry becomes a gap of its own. */
   const drain = async (
     collection: UpsertableCollection,
     buffer: Map<string, Record<string, unknown>>,
@@ -606,8 +421,7 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
   };
 
   const flush = async (): Promise<void> => {
-    // Snapshot and clear before awaiting: an event arriving mid-flush belongs to
-    // the next window, and re-writing it here would be a lost update either way.
+    // Snapshot and clear before awaiting: a mid-flush event is the next window's.
     const fileBatch = new Map<string, Record<string, unknown>>(
       [...pendingFiles].map(([key, entry]) => [key, { ...entry }]),
     );
@@ -624,9 +438,8 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
       await drain(files, fileBatch, "file", "file operation");
       await drain(plan, planBatch, "plan", "plan item");
       if (pointer !== null) await writePointer(pointer);
-      // Gaps LAST, so a gap raised by the two drains above is in this batch
-      // rather than waiting for the next window — and, at the final flush,
-      // rather than never being written at all.
+      // Gaps LAST, so a gap raised by the drains above is in this batch (and,
+      // at the final flush, written at all).
       const gapBatch = new Map(pendingGaps);
       pendingGaps.clear();
       if (gaps !== undefined) await drain(gaps, gapBatch, null, "gap");
@@ -663,19 +476,10 @@ export function createClaudeCodeWorkRecorder(options: ClaudeCodeWorkRecorderOpti
     },
     flush,
     /**
-     * Flush once, then await whatever was already in flight.
-     *
-     * A gap raised by a write that fails DURING this settle is not lost, and it
-     * is worth saying why, because the reasoning is not local to this function:
-     * a flush drains gaps LAST, inside the same chained body as the file and
-     * plan writes, so a failure in either of those lands in that same flush's
-     * gap batch. Nothing can add to `pendingGaps` after its snapshot except a
-     * later flush, which snapshots again. Measured, not assumed — see the
-     * "persists a gap raised by a write that failed mid-flush" test.
-     *
-     * That invariant is what makes a single flush sufficient here. If the drain
-     * order in `flush` ever changes, this stops being true and `stop()` needs
-     * to drain to quiescence instead.
+     * Flush once, then await whatever was in flight. One flush suffices only
+     * because `flush` drains gaps LAST in the same chained body, so a write
+     * failing during it lands in its gap batch. If that order changes, `stop()`
+     * must drain to quiescence.
      */
     async stop(): Promise<void> {
       if (timer !== null) {

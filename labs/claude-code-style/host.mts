@@ -75,8 +75,8 @@ export async function openClaudeCodeStyle(options: ClaudeCodeStyleOptions): Prom
       workforce({
         // Read off this file's own path: a bundler rewrites `new URL(…, import.meta.url)` as a page asset.
         directory: join(dirname(fileURLToPath(import.meta.url)), "workforce"),
-        agent: { model, ...(options.answerAgain === false ? {} : { answerAgain: true as const }), afterAnswer: titler(), uses: [projectSourceCapability({ workspace })] },
-        coordinator: { routeModel: model, agent: { model, afterAnswer: titler() } },
+        agent: { model, ...(options.answerAgain === false ? {} : { answerAgain: true as const }), hooks: { answerCompleted: [titler()] }, uses: [projectSourceCapability({ workspace })] },
+        coordinator: { routeModel: model, agent: { model, hooks: { answerCompleted: [titler()] } } },
         routines: { index: sqliteScheduleIndex({ filename: join(data, "clock.db") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: join(data, "poll.db") }) } },
         github: { provider: github, poll: true },
       }),

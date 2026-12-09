@@ -48,6 +48,8 @@ Written by `docs-writer` (sonnet), 856 words. Scenario: A support desk: flow `su
 
 - Post-review edit (Codex on #5226): `client.expose` narrowed to client data, since `state_change` deltas carry raw unexposed keys. Re-ran check-docs-page.mjs: ok.
 
+- After the release docs pass for 2026-12-07, page sha256 490cd896364c: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 44948789313d, and the 5 Reference row(s) pass 6 moved.
@@ -57,6 +59,8 @@ No untrue claim found.
 - Post-loop edit (escalation): no new claims; the edit removes one (block and sequencer state) rather than settle it.
 
 - Post-review edit (Codex on #5226), checked against the code: `client.expose` narrowed to client data, since `state_change` deltas carry raw unexposed keys (`react/src/internal/mergeStateChangeIntoSnapshot.ts:8-14`); same correction as C-10.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 490cd896364c): every line the pass added or changed was checked against packages/ by a read-only code reader, about 4 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

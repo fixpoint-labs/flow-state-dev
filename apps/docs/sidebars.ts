@@ -313,7 +313,7 @@ const sidebars: SidebarsConfig = {
     {
       type: "category",
       label: "The site's own pages",
-      items: ["reference/glossary", "reference/upgrading/2026-11-24"],
+      items: ["reference/glossary", "reference/upgrading/2026-12-07"],
     },
     {
       type: "category",

@@ -116,7 +116,9 @@ not into a second issue.
   (FIX-3098), still open on 2026-12-07; FIX-3132, in Backlog, migrates the older goals. A goal
   written before #6149 merges stacks on it.
 - **`mechanisms.yaml` gains a `hook` row** (anchor `defineHook`, doc `docs/architecture/hooks.md`),
-  and the middleware refusal's paragraph moves into that doc.
+  and the middleware section's replacement table moves into that doc.
+- **`middleware` is not refused by name** (amended in PR 3, #6249). No code ever refused it,
+  and it was retracted early in Phase 1 with no consumer, so no one holds the key a refusal would catch.
 
 ## Considered and dropped
 

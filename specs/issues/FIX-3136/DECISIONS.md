@@ -86,5 +86,8 @@ Skipped in this spec-set: `epic-agent` runs `analysis` and `reuse-review` over t
   narrowed to two, the mark a `requestStarted` fill, and leg c's take settled.
 - **Review round 1 (Dec 7)** — leg a made a re-run of FIX-3134's goal; the kit journey and the
   ER-6 baseline dropped; the fill-removed controls made load-time patches.
+- **Closure run (Dec 8)** — the sweep found that its item "a worker over budget still fails its
+  request" didn't match the code: Workforce's spend hook records spend and fails a request only
+  when its collection is missing, on the base and on `main`. The item now says that.
 
 **Open: none.**

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildToolExecutor,
-  runToolObserver,
   type ToolExecutorConfig,
 } from "../../src/blocks/internal/tool-executor";
 import { mergeRetryPolicy, runWithRetryPolicy } from "../../src/helpers/retry-policy";
@@ -76,46 +75,6 @@ describe("buildToolExecutor", () => {
     expect(statusGuard.active).toBe(0);
   });
 
-  it("fires onToolStarted and onToolCompleted observers", async () => {
-    const events: string[] = [];
-    const flowTools = {
-      onToolStarted: async (event: any) => { events.push(`started:${event.toolName}`); },
-      onToolCompleted: async (event: any) => { events.push(`completed:${event.toolName}`); },
-    } as any;
-    const tool = makeTool({ name: "obs-tool" });
-    const ctx = createMockContext();
-    const execute = buildToolExecutor(
-      tool,
-      makeConfig({ flowTools }),
-      ctx,
-    );
-
-    await execute({ val: 1 });
-    expect(events).toEqual(["started:obs-tool", "completed:obs-tool"]);
-  });
-
-  it("fires onToolErrored before the error propagates", async () => {
-    const events: string[] = [];
-    const flowTools = {
-      onToolStarted: async () => { events.push("started"); },
-      onToolErrored: async (event: any) => { events.push(`errored:${event.error.message}`); },
-    } as any;
-    const tool = makeTool({
-      name: "err-tool",
-      run: async () => { throw new Error("fail"); },
-    });
-    const ctx = createMockContext();
-    const execute = buildToolExecutor(
-      tool,
-      makeConfig({ flowTools }),
-      ctx,
-    );
-
-    await expect(execute({})).rejects.toThrow("fail");
-    expect(events).toContain("errored:fail");
-    expect(events.indexOf("errored:fail")).toBeGreaterThan(events.indexOf("started"));
-  });
-
   it("runs without toolCallId (no envelope path)", async () => {
     const tool = makeTool({ run: async () => "direct" });
     const ctx = createMockContext();
@@ -169,27 +128,5 @@ describe("runWithRetryPolicy", () => {
       ),
     ).rejects.toThrow("not retryable");
     expect(attempt).toBe(1);
-  });
-});
-
-describe("runToolObserver", () => {
-  it("does nothing when observer is undefined", async () => {
-    await runToolObserver(undefined, { toolName: "x", input: {} }, createMockContext());
-  });
-
-  it("calls function observers", async () => {
-    const spy = vi.fn();
-    await runToolObserver(spy, { toolName: "x", input: {} }, createMockContext());
-    expect(spy).toHaveBeenCalledTimes(1);
-  });
-
-  it("dispatches block observers through asRuntime.run", async () => {
-    const runSpy = vi.fn();
-    const blockObserver = {
-      run: runSpy,
-      _substrate: { run: runSpy },
-    } as any;
-    await runToolObserver(blockObserver, { toolName: "x", input: {} }, createMockContext());
-    expect(runSpy).toHaveBeenCalledTimes(1);
   });
 });

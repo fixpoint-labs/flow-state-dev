@@ -15,14 +15,15 @@ export const billing = defineFlow({
   authentication: {
     resolvePrincipal: createBearerSecretPrincipalResolver({
       secret: process.env.FSDEV_SCHEDULER_SECRET!,
-      principal: { userId: "system" },
+      principal: { userId: "system", orgId: "org_billing" },
     }),
     requireUser: true,
   },
+  actions: { /* ... */ },
   schedules: { static: { "monthly-invoices": { cron: "0 0 1 * *", block: generateMonthlyInvoices } } },
 });
 
-// The schedule routes are the router's own: no adapter to pass.
+// The router serves the schedule routes.
 const router = createFlowApiRouter({ registry, stores });
 ```
 

@@ -47,6 +47,8 @@ Written by `docs-writer` (sonnet), 1050 words. Scenario: The reader's own reposi
 
 - After the loop (R-15 depth pass): one sentence now says the app reads its variables in its `fsdev.config.mts` and that the Environment reference lists the model and search keys, since that page no longer lists this app's own variables. `node scripts/check-docs-page.mjs` on the page: exit 0, 1080 words. Page sha256 993366f583a5.
 
+- After the release docs pass for 2026-12-07, page sha256 c76022ddd41d: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 753c97766cba, and the 12 Reference row(s) pass 6 moved.
@@ -56,6 +58,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 753
 - Reference row 3: Row 3: the variable each provider and coder needs, as written (ANTHROPIC_API_KEY listed as what the Claude Code coder needs). Untrue: The model runs through the AI Gateway and reads AI_GATEWAY_API_KEY (core's model resolver). The Claude Code coder needs a credential, which is either a `claude` sign-in, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN. The Codex coder needs `codex login` or CODEX_API_KEY. The Cursor coder needs CURSOR_API_KEY or a stored Cursor sign-in. A coding run is passed only its own harness's variables. (/home/user/flow-state-dev/packages/core/src/models/providerDetection.ts:16; /home/user/flow-state-dev/packages/claude-code/src/sdk/env-pass.ts:24; /home/user/flow-state-dev/packages/codex/src/account-probe.ts:65,118; /home/user/flow-state-dev/packages/cursor/src/sign-in.ts:24,36) The row is recorded corrected.
 
 - Re-run after the review edit: the app reads its variables in labs/claude-code-style/fsdev.config.mts; the Environment reference (reference/environment.md) lists the provider and search keys. True.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 c76022ddd41d): every line the pass added or changed was checked against packages/ by a read-only code reader, about 24 claims. 6 untrue, corrected on the page before commit: The page still showed the removed `claudeCode()` kit, three kits, `project: true` and `projectWorkspace()`; the starter lists two kits, fills the `harnesses` slot with harness values and finds its repository through a session field (labs/claude-code-style/host.mts:61-94). Fixed. No untrue claim remains open.
 
 ## 6 · Depth pass
 

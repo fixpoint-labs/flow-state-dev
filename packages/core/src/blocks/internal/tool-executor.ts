@@ -1,18 +1,17 @@
 /**
  * Per-tool execute-closure factory for the generator block. Owns the
  * decorator stack that wraps every tool invocation: cache lookup, retry,
- * status-guard, lifecycle observers, execution-scope, and the
+ * status-guard, execution-scope, and the
  * `tool_output` envelope. Extracted from `compileToolsWithExecute` so
  * each concern is testable without a live AI SDK model.
  */
 import type {
   BlockCacheableConfig,
   BlockContext,
-  BlockDefinition,
 } from "../../types/block";
 import { asRuntime } from "../../types/block";
 import type { ItemVisibility } from "../../items/types";
-import type { ToolLifecycleEvent, ToolsConfig } from "../../types/flow";
+import type { ToolsConfig } from "../../types/flow";
 import type { GeneratorTool } from "../generator";
 import { toError } from "./utils";
 import { withTimeout } from "../../helpers/with-timeout";
@@ -35,7 +34,6 @@ import {
   extendBlockPath,
   ROOT_BLOCK_PATH,
 } from "./block-instance-id";
-import type { MaybePromise } from "../../schema/common";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 export interface ToolExecutorConfig {
@@ -61,7 +59,7 @@ export interface ToolExecutorConfig {
 
 /**
  * Build an execute closure for a single tool. The closure handles
- * cache, retry, status-guard, observers, execution-scope, and the
+ * cache, retry, status-guard, execution-scope, and the
  * `tool_output` envelope — the full decorator stack that
  * `compileToolsWithExecute` used to own inline.
  */
@@ -82,7 +80,6 @@ export function buildToolExecutor(
         tool,
         args,
         ctx,
-        flowTools,
         generatorBlockName,
         itemVisibility,
         agentName,
@@ -107,19 +104,21 @@ export function buildToolExecutor(
     }
 
     const callTool = async (scopedCtx: BlockContext): Promise<unknown> => {
-      if (statusGuard.active === 0) {
-        statusGuard.saved = scopedCtx._peekStatus?.() ?? "";
-      }
-      statusGuard.active++;
-      scopedCtx.emit.status(`Using ${tool.name}…`);
       const debugTools = typeof process !== "undefined" && process.env?.FSDEV_DEBUG_TOOLS === "1";
       const toolStartedAt = debugTools ? Date.now() : 0;
-      if (debugTools) {
-        // eslint-disable-next-line no-console
-        console.error(`[fsd-tool] start ${tool.name} callId=${options?.toolCallId ?? "-"}`);
-      }
+      // Counted only once the guard is taken, so a throw before that leaves it alone.
+      let counted = false;
       try {
-        await runToolObserver(flowTools?.onToolStarted, { toolName: tool.name, input: args }, scopedCtx);
+        if (statusGuard.active === 0) {
+          statusGuard.saved = scopedCtx._peekStatus?.() ?? "";
+        }
+        statusGuard.active++;
+        counted = true;
+        scopedCtx.emit.status(`Using ${tool.name}…`);
+        if (debugTools) {
+          // eslint-disable-next-line no-console
+          console.error(`[fsd-tool] start ${tool.name} callId=${options?.toolCallId ?? "-"}`);
+        }
         // An evaluator tool reports its usage and model identity onto its
         // own trace row. Only inside an execution scope: without one,
         // `scopedCtx` is the generator's own ctx and there is no row.
@@ -134,7 +133,6 @@ export function buildToolExecutor(
           retryPolicy,
           { signal: scopedCtx.signal },
         );
-        await runToolObserver(flowTools?.onToolCompleted, { toolName: tool.name, input: args, output }, scopedCtx);
         if (debugTools) {
           // eslint-disable-next-line no-console
           console.error(`[fsd-tool] done  ${tool.name} callId=${options?.toolCallId ?? "-"} dur=${Date.now() - toolStartedAt}ms`);
@@ -146,11 +144,13 @@ export function buildToolExecutor(
           // eslint-disable-next-line no-console
           console.error(`[fsd-tool] fail  ${tool.name} callId=${options?.toolCallId ?? "-"} dur=${Date.now() - toolStartedAt}ms err=${msg}`);
         }
-        throw err;
+        throw toError(err);
       } finally {
-        statusGuard.active--;
-        if (statusGuard.active === 0) {
-          scopedCtx.emit.status(statusGuard.saved);
+        if (counted) {
+          statusGuard.active--;
+          if (statusGuard.active === 0) {
+            scopedCtx.emit.status(statusGuard.saved);
+          }
         }
       }
     };
@@ -177,16 +177,6 @@ export function buildToolExecutor(
         { name: tool.name, kind: tool.kind, instanceId, path: toolPath, input: args, stateSchema: tool.config.stateSchema },
         run,
       );
-    };
-
-    const callToolWithErrorObserver = async (scopedCtx: BlockContext): Promise<unknown> => {
-      try {
-        return await callTool(scopedCtx);
-      } catch (error) {
-        const err = toError(error);
-        await runToolObserver(flowTools?.onToolErrored, { toolName: tool.name, input: args, error: err }, scopedCtx);
-        throw err;
-      }
     };
 
     const runAndRecord = async (runOnce: () => Promise<unknown>): Promise<unknown> => {
@@ -223,7 +213,7 @@ export function buildToolExecutor(
     };
 
     if (options?.toolCallId === undefined) {
-      return await runAndRecord(() => withScope(callToolWithErrorObserver));
+      return await runAndRecord(() => withScope(callTool));
     }
     const attribution = {
       callId: options.toolCallId,
@@ -245,7 +235,7 @@ export function buildToolExecutor(
         withScope((scopedCtx) => {
           (scopedCtx as { _blockOutputHint?: { kind: "ref"; sourceItemId: string } })
             ._blockOutputHint = { kind: "ref", sourceItemId: toolOutputId };
-          return callToolWithErrorObserver(scopedCtx);
+          return callTool(scopedCtx);
         }),
       ),
     );
@@ -260,7 +250,6 @@ async function tryServeFromCache(
   tool: GeneratorTool,
   args: unknown,
   ctx: BlockContext,
-  flowTools: ToolsConfig | undefined,
   generatorBlockName: string,
   itemVisibility: ItemVisibility | undefined,
   agentName: string | undefined,
@@ -294,16 +283,6 @@ async function tryServeFromCache(
   const entry = store.get(key);
   if (entry !== undefined && isFresh(entry, cfg, store)) {
     const ageMs = Date.now() - entry.storedAt;
-    await runToolObserver(
-      flowTools?.onToolStarted,
-      { toolName: tool.name, input: args, cached: true },
-      ctx,
-    );
-    await runToolObserver(
-      flowTools?.onToolCompleted,
-      { toolName: tool.name, input: args, output: entry.output, cached: true },
-      ctx,
-    );
 
     if (toolCallId !== undefined) {
       const attribution = {
@@ -359,36 +338,4 @@ function maybeWriteCache(
     toolName: tool.name,
     ...(sourceTask !== undefined ? { sourceTask } : {}),
   });
-}
-
-// ---------------------------------------------------------------------------
-// Observer helpers
-// ---------------------------------------------------------------------------
-
-function isBlockObserver(
-  observer: ToolsConfig["onToolStarted"],
-): observer is BlockDefinition<any, any> {
-  return (
-    typeof observer === "object" &&
-    observer !== null &&
-    "run" in observer &&
-    typeof (observer as { run?: unknown }).run === "function"
-  );
-}
-
-export async function runToolObserver(
-  observer: ToolsConfig["onToolStarted"] | ToolsConfig["onToolCompleted"] | ToolsConfig["onToolErrored"] | undefined,
-  event: ToolLifecycleEvent,
-  ctx: BlockContext,
-): Promise<void> {
-  if (observer === undefined) {
-    return;
-  }
-
-  if (isBlockObserver(observer as ToolsConfig["onToolStarted"])) {
-    await asRuntime(observer as BlockDefinition<any, any>).run(event, ctx);
-    return;
-  }
-
-  await (observer as (input: ToolLifecycleEvent, ctx: BlockContext) => MaybePromise<void>)(event, ctx);
 }

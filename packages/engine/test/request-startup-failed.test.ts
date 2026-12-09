@@ -27,7 +27,7 @@ describe("a request whose start fails", () => {
     });
     const flow = defineFlow({
       kind: "startup-refused",
-      request: { onStarted: refuse },
+      request: { hooks: { requestStarted: [refuse] } },
       actions: { run: { inputSchema: z.object({}), block: handler({ name: "noop", inputSchema: z.any(), execute: async () => ({}) }) } }
     })({ id: "startup-refused" });
     const stores = createInMemoryStores();
@@ -58,7 +58,7 @@ describe("a request whose start fails", () => {
     });
     const flow = defineFlow({
       kind: "startup-stopped",
-      request: { onStarted: stopThenThrow },
+      request: { hooks: { requestStarted: [stopThenThrow] } },
       actions: { run: { inputSchema: z.object({}), block: handler({ name: "noop", inputSchema: z.any(), execute: async () => ({}) }) } }
     })({ id: "startup-stopped" });
 
@@ -67,8 +67,8 @@ describe("a request whose start fails", () => {
     expect((await stores.request.list()).map((record) => record.status)).toEqual(["aborted"]);
   });
 
-  it("flushes its traces and runs onErrored and onFinished with its ending, as every finished request does", async () => {
-    // Why: `onFinished` is promised for every finished request, and a host
+  it("flushes its traces and runs actionErrored and requestFinished with its ending, as every finished request does", async () => {
+    // Why: `requestFinished` is promised for every finished request, and a host
     // that drains its runs closes the stores once a run ends, so a write the
     // run left queued then is cut off.
     for (const stop of [false, true]) {
@@ -89,7 +89,7 @@ describe("a request whose start fails", () => {
           throw new Error("this turn can't run");
         }
       });
-      const onFinished = handler({
+      const finishedFill = handler({
         name: "finished",
         inputSchema: z.object({ status: z.string() }).passthrough(),
         execute: async (input) => {
@@ -100,18 +100,26 @@ describe("a request whose start fails", () => {
       const flow = defineFlow({
         kind: "startup-finished",
         request: {
-          onStarted: start,
-          onFinished,
-          onErrored: handler({
-            name: "errored",
-            inputSchema: z.object({ error: z.object({ message: z.string() }).passthrough() }).passthrough(),
-            execute: async (input) => {
-              errored.push(input.error.message);
-              return {};
-            }
-          })
+          hooks: { requestStarted: [start], requestFinished: [finishedFill] }
         },
-        actions: { run: { inputSchema: z.object({}), block: handler({ name: "noop", inputSchema: z.any(), execute: async () => ({}) }) } }
+        actions: {
+          run: {
+            inputSchema: z.object({}),
+            block: handler({ name: "noop", inputSchema: z.any(), execute: async () => ({}) }),
+            hooks: {
+              actionErrored: [
+                handler({
+                  name: "errored",
+                  inputSchema: z.object({ error: z.object({ message: z.string() }).passthrough() }).passthrough(),
+                  execute: async (input) => {
+                    errored.push(input.error.message);
+                    return {};
+                  }
+                })
+              ]
+            }
+          }
+        }
       })({ id: "startup-finished" });
 
       await runAction({ orgId: DEFAULT_ORG_ID, flow, actionName: "run", input: {}, userId: "u1", sessionId: "s1", stores, runtimeConfig: {} }).catch(() => undefined);
@@ -153,7 +161,7 @@ describe("a resumed request whose start fails", () => {
     });
     const flow = defineFlow({
       kind: "startup-refused-replay",
-      request: { onStarted: start },
+      request: { hooks: { requestStarted: [start] } },
       actions: { run: { inputSchema: z.object({}), block: sequencer({ name: "seq", durable: true }).step(gate) } }
     })({ id: "startup-refused-replay" });
     const stores = createInMemoryStores();

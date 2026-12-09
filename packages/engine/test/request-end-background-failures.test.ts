@@ -77,7 +77,7 @@ describe("request-end seam · background failures", () => {
             .step(answer)
         }
       },
-      request: { onFinished: sequencer({ name: "finished" }).sideChain(throwingStep("notify", "notify failed")) }
+      request: { hooks: { requestFinished: [sequencer({ name: "finished" }).sideChain(throwingStep("notify", "notify failed"))] } }
     })();
 
     const { result, record } = await run(flow);
@@ -199,9 +199,9 @@ describe("request-end seam · background failures", () => {
     const flow = defineFlow({
       kind: "bg-failures-cancel-read-throws",
       actions: {
-        run: { inputSchema: z.any(), block: sequencer({ name: "run" }).tap(registering(endings)).step(answer), onCompleted: startBlinking }
+        run: { inputSchema: z.any(), block: sequencer({ name: "run" }).tap(registering(endings)).step(answer) }
       },
-      request: { onFinished: sequencer({ name: "finished" }).sideChain(throwingStep("notify", "notify failed")) }
+      request: { hooks: { requestFinished: [startBlinking, sequencer({ name: "finished" }).sideChain(throwingStep("notify", "notify failed"))] } }
     })();
 
     const { result, record } = await run(flow, {}, stores);
@@ -255,8 +255,8 @@ describe("request-end seam · background failures", () => {
   });
 
   it("hands on nothing for a cancel that arrived too late to end the request as aborted", async () => {
-    // Past the success path's abort check the request stays completed, as
-    // `onCompleted` already ran; a step that throws after the cancel still
+    // Past the success path's abort check the request stays completed; a
+    // step that throws after the cancel still
     // must not fail the task the person cancelled.
     const endings: RequestEnding[] = [];
     const stores = createInMemoryStores();
@@ -271,9 +271,9 @@ describe("request-end seam · background failures", () => {
     const flow = defineFlow({
       kind: "bg-failures-late-cancel",
       actions: {
-        run: { inputSchema: z.any(), block: sequencer({ name: "run" }).tap(registering(endings)).step(answer), onCompleted: lateCancel }
+        run: { inputSchema: z.any(), block: sequencer({ name: "run" }).tap(registering(endings)).step(answer) }
       },
-      request: { onFinished: sequencer({ name: "finished" }).sideChain(throwingStep("notify", "threw after the cancel")) }
+      request: { hooks: { requestFinished: [lateCancel, sequencer({ name: "finished" }).sideChain(throwingStep("notify", "threw after the cancel"))] } }
     })();
 
     const { record } = await run(flow, {}, stores);
@@ -283,23 +283,24 @@ describe("request-end seam · background failures", () => {
   });
 
   it("hands on nothing for a late cancel recorded only as the durable intent, as another instance's abort route records it", async () => {
-    // The abort poll closes before `onFinished`, so this run's controller never
-    // fires; the intent on the record is the only sign of the cancel.
+    // Recorded as the durable intent only, with no poll before the run ends, so
+    // this run's controller never fires; the intent on the record is the only
+    // sign of the cancel.
     const endings: RequestEnding[] = [];
     const stores = createInMemoryStores();
     const durableCancel = handler({
       name: "durable-cancel",
       inputSchema: z.any(),
-      execute: async (input: { requestId: string }) => {
-        await stores.request.setFieldsIfStatus(input.requestId, { abortRequested: true }, ["in_progress"], Date.now());
+      execute: async (_input, ctx) => {
+        await stores.request.setFieldsIfStatus(ctx.request.identity.id, { abortRequested: true }, ["in_progress"], Date.now());
       }
     });
     const flow = defineFlow({
       kind: "bg-failures-durable-cancel",
       actions: {
-        run: { inputSchema: z.any(), block: sequencer({ name: "run" }).tap(registering(endings)).step(answer), onCompleted: durableCancel }
+        run: { inputSchema: z.any(), block: sequencer({ name: "run" }).tap(registering(endings)).step(answer).tap(durableCancel) }
       },
-      request: { onFinished: sequencer({ name: "finished" }).sideChain(throwingStep("notify", "threw after the cancel")) }
+      request: { hooks: { requestFinished: [sequencer({ name: "finished" }).sideChain(throwingStep("notify", "threw after the cancel"))] } }
     })();
 
     const { record } = await run(flow, {}, stores);

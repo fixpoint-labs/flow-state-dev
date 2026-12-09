@@ -39,6 +39,8 @@ Skipped: S-1 is piloted in the sitemap, and the page was already at `what-flow-s
 
 - After PR review: the config example passes `process.cwd()` to `localRepositories` and `source` instead of `"."`, which `localWorkspaceHost` refuses as `invalid-remote` because it matches listed repositories by absolute path. No other line changed. 799 words. Page sha256 d8345c0a8b9f.
 
+- After the release docs pass for 2026-12-07, page sha256 97e9cd86ca31: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 ee2f3b6a1bc7, and the 2 Reference row(s) pass 6 moved.
@@ -47,6 +49,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Behind both is a backend that ... picks a run back up where it stopped after a crash (stated as something the starter backend does) Untrue: Resuming after a crash depends on the host having durable execution, where the durability sweep re-drives interrupted or suspended requests. Without it, a crash loses the run outright. The page states it unconditionally. (docs/architecture/execution-and-errors.md:193 (sweep and re-drive, "when the host has durable execution"); docs/architecture/dispatched-work.md:421 (a crash or redeploy loses the run outright in the non-durable mode))
 
 - Re-run after the review edit: checked against `packages/workspace/src/local-host.ts:681,1427-1431`. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 97e9cd86ca31): every line the pass added or changed was checked against packages/ by a read-only code reader, about 6 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

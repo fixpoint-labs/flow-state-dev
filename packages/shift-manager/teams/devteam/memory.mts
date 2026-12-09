@@ -44,7 +44,8 @@ export function coordinatorMemory<T extends AgentTurn>(turn: T, options: { model
     catalog: { ...turn.catalog, [RECALL_TOOL]: mem.tool.recall() as GeneratorTool },
     uses: [
       ...turn.uses,
-      mem.capability,
+      // Listed once: capture rides the capability, off unless asked for.
+      options.capture ? mem.capability : mem.capability.with({ capture: false }),
       defineCapability({
         name: "memory-capture",
         presets: {
@@ -54,6 +55,5 @@ export function coordinatorMemory<T extends AgentTurn>(turn: T, options: { model
       }),
     ],
     isolateUserState: true as const,
-    ...(options.capture ? { afterAnswer: mem.captureFromItems } : {}),
   };
 }

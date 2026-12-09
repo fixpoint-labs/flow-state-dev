@@ -204,6 +204,10 @@ export {
 // FIX-742.
 /** Block-level rescue, for the engine's top-level `executeBlock` on a bare action-root block. */
 export { runRescue } from "../blocks/sequencer";
+/** Hooks: the engine's list runner dispatches a raised point's fills as children, and reads a flow's resolved fills. */
+export { executeBlock as executeChildBlock, joinSideChainPool, sideChainTaskCtx } from "../blocks/sequencer";
+export { hookIdentityOf, type HookFills } from "../hooks/resolve";
+export type { HookDeclaration } from "../hooks/define-hook";
 export { normalizeReactiveBinding } from "../types/resource-change";
 export type { ReactiveBindingKind } from "../types/resource-change";
 export { SLASH_COMMAND_PATTERN } from "../helpers/slash-command";
@@ -233,3 +237,31 @@ export type { ChangeKind, PushCapability, PushMintAnswer, PushServerFrame, Topic
  * more than one source before `defineFlow` sees them.
  */
 export { mergeDeclaredResources } from "../blocks/internal/build-block";
+/** A kit's hook fills: the session-config slot they ride into a flow, and a hooks slot's key codec. */
+export { SESSION_HOOK_FILLS } from "../hooks/kit-fills";
+export type { SessionHookFills } from "../hooks/kit-fills";
+export { parseHookSlotKey } from "../kit/define-kit";
+export {
+  REQUEST_STARTED,
+  REQUEST_FINISHED,
+  ACTION_ERRORED,
+  BLOCK_COMPLETED,
+  BLOCK_ERRORED
+} from "../hooks/lifecycle";
+
+/**
+ * Split a `uses` list so each preset of a fill-carrying capability lands on
+ * one block: its hooks presets on the block that declares the point, its
+ * generator surface on the generator.
+ */
+export { splitHookCapabilities } from "../capability/split";
+/**
+ * The two answer points, for the packages that declare or fill them (Workforce
+ * declares them on `agent-run`, memory's `capture` preset fills
+ * `answerCompleted`). An app's own sequencer declares one from
+ * `@flow-state-dev/core/hooks`.
+ */
+export { answerStarted, answerCompleted } from "../hooks/points";
+/** Whether a capability preset carries fills: `hooks` set, with at least one point. */
+export { presetFills } from "../capability/merge";
+export type { SplitHookCapabilities } from "../capability/split";

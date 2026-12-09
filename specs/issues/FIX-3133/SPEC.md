@@ -101,7 +101,7 @@ Fills resolve in a walk `defineFlow` already runs; `runObserver` becomes the one
 
 - **The request-end list** and `SESSION_REQUEST_END_HOOK`; `requestFinished` runs outside them, where `onFinished` runs today (epic D3).
 - **Background work a fill queues.** A side chain a fill starts still drains with the request and still fails a task's attempt ([FIX-2088 D1](../FIX-2088/DECISIONS.md#d1)).
-- **A kit's `onStarted`**, `.tap()`, `.sideChain()`, `.rescue()`, and refusing `middleware` by name.
+- **A kit's `onStarted`**, `.tap()`, `.sideChain()` and `.rescue()`.
 
 ## What's already here, and the debt
 

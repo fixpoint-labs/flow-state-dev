@@ -15,7 +15,6 @@ import { readStandingRules } from "../standing-rules/rules-record";
 import { renderRules } from "../standing-rules/rules-list";
 import { STANDING_RULES_ACTION, standingRulesAction } from "../standing-rules/rules-action";
 import { defineSetWorkProjectBlock, setWorkProjectInputSchema } from "../projects/work-project";
-import { markUserTurnStep } from "../standing-rules/user-turn";
 import { turnConfigOf } from "../workers/verified-worker";
 import type { WorkerInstallation } from "../workers/installation";
 import { workerMessagesResources } from "../messages/message-log";
@@ -782,7 +781,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
     { kind: flowKind, answerName: "error-reporter-answer", extraTools: [reportProblem as never] }
   );
 
-  const door = sequencer({ name: "error-reporter-user-turn", inputSchema: turn.inputSchema }).tap(markUserTurnStep).step(turn.run);
+  const door = sequencer({ name: "error-reporter-user-turn", inputSchema: turn.inputSchema }).step(turn.run);
 
   /**
    * A line in this conversation: what the reporter filed or commented, or a
@@ -817,7 +816,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
       [RESPOND_ACTION]: { ...doorTask(turn.inputSchema.strict()), block: door, userMessage: (input: { message: string }) => input.message },
       // Public so its preview is answerable from Inbox (a dispatched run is never reopened from outside).
       // It takes no input, runs only in a report's own session, and only for the operator.
-      [REPORT_ENTRY]: { inputSchema: reportInputSchema, block: report, onErrored: releaseClaim },
+      [REPORT_ENTRY]: { inputSchema: reportInputSchema, block: report, hooks: { actionErrored: [releaseClaim] } },
       [STANDING_RULES_ACTION]: standingRulesAction,
       // Never on a report's session, which the reporter opens for its own work (FIX-2161).
       [SET_WORK_PROJECT_ACTION]: {

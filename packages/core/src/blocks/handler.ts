@@ -22,6 +22,7 @@ import type {
 } from "../capability/types";
 
 import { buildBlock, extractDeclaredResources } from "./internal/build-block";
+import { toHookDeclaration, type HookDeclarationInput } from "../hooks/define-hook";
 import { resolveCapabilities } from "./internal/resolve-capabilities";
 
 export interface HandlerConfig<
@@ -107,6 +108,11 @@ export interface HandlerConfig<
   /** Capabilities to install. Merges resources, state schemas, targets,
    *  and any active preset surfaces into this block's config. */
   uses?: TUses;
+  /**
+   * The points this handler raises with `ctx.hook()`: a hook, or a hook with
+   * how it runs (`alongside`, `rescue`). Its `hooks` config fills them.
+   */
+  declares?: readonly HookDeclarationInput[];
   execute: (
     input: TInput,
     ctx: BlockContext<
@@ -171,6 +177,7 @@ export function handler<
     // (own `resources` + capability-injected resources, no descendants).
     ownDeclaredResources: declaredResources,
     resolvedCapabilities,
+    declaredHooks: (config.declares ?? []).map((input) => toHookDeclaration(config.name, input)),
   });
 }
 

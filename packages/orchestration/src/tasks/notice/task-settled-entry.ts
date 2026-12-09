@@ -35,7 +35,7 @@
  * names this entry as its pass (the default): it pays what this session's
  * boards still owe ({@link payBoardDebts}) and settles the wake.
  */
-import { handler, sequencer } from "@flow-state-dev/core";
+import { defineHook, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition, ConcurrencyConfig } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { Task } from "../schema/task";
@@ -66,10 +66,64 @@ export const taskSettledInputSchema = z
 /** A notice, as a flow's block takes it. */
 export type TaskSettledInput = z.infer<typeof taskSettledInputSchema>;
 
+/** What `orchestration.taskSettled` is raised with. Built by {@link taskSettledValue}. */
+const taskSettledValueSchema = z.object({
+  /** The notice being settled. */
+  notice: taskSettledInputSchema,
+  /** The task, as the settling request read it, as plain data. */
+  task: z.custom<Task>((value) => typeof value === "object" && value !== null && typeof (value as { id?: unknown }).id === "string"),
+  /** The board the task is on: its id, and the session whose board it is. */
+  board: z.object({ boardId: z.string(), session: z.string() })
+});
+
+/** What a `taskSettled` fill takes: the notice as every settle site holds it. */
+export type TaskSettledValue = Omit<z.infer<typeof taskSettledValueSchema>, "notice"> & { readonly notice: TaskNotice };
+
+/**
+ * The value every site that settles a notice raises `taskSettled` with, or
+ * reports with: the one builder, so the sites can't drift. The task is copied
+ * as plain data, since a stored task can't be recorded as it is read, and the
+ * notice's list of cancelled dependents is copied as a list the schema takes.
+ *
+ * @internal On `@flow-state-dev/orchestration/internal`, for Workforce's settle sites.
+ */
+export function taskSettledValue(input: {
+  readonly notice: TaskNotice | TaskSettledInput;
+  readonly task: Task;
+  readonly boardId: string;
+  readonly session: string;
+}): z.input<typeof taskSettledValueSchema> {
+  const { cancelled, ...notice } = input.notice;
+  return {
+    notice: { ...notice, ...(cancelled !== undefined ? { cancelled: [...cancelled] } : {}) },
+    task: JSON.parse(JSON.stringify(input.task)) as Task,
+    board: { boardId: input.boardId, session: input.session }
+  };
+}
+
+/**
+ * `orchestration.taskSettled`: a filer is hearing a task's ending, and its
+ * notice is being settled, before it is acknowledged. Raised on this entry
+ * after the notice is taken and before the flow's block, and by any site that
+ * hears a notice in the filer's name (a running turn that takes one itself).
+ * Its fills wait, and a failure fails the step, so the notice stays owed and
+ * is sent again: a fill that must happen once per ending (a failure report)
+ * throws until it has.
+ *
+ * Not raised for an ending the filer never hears (a refused turn, the pass's
+ * age-out, a write whose filer is gone).
+ */
+export const taskSettledHook = defineHook({ name: "orchestration.taskSettled", inputSchema: taskSettledValueSchema });
+
 /** What `onTaskSettled` takes: a notice, or nothing (a wake: pay what is owed). */
 const entryInputSchema = z.union([taskSettledInputSchema, z.object({}).strict()]);
 
-const admittedSchema = z.object({ owed: z.boolean(), notice: taskSettledInputSchema.optional() });
+const admittedSchema = z.object({
+  owed: z.boolean(),
+  notice: taskSettledInputSchema.optional(),
+  /** Set with an owed notice: the value `taskSettled` is raised with. */
+  settled: taskSettledValueSchema.optional()
+});
 
 /** What {@link taskSettledEntry} is built from. */
 export interface TaskSettledEntryOptions {
@@ -244,7 +298,11 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
       // away, so the notice doesn't age out while it is delivered.
       if (taken === "busy") return notNow();
       if (taken === "gone") return { owed: false };
-      return { owed: true, notice: taken };
+      return {
+        owed: true,
+        notice: taken,
+        settled: taskSettledValue({ notice: taken, task: row, boardId: notice.boardId, session: ctx.session.identity.id })
+      };
     }
   });
 
@@ -261,8 +319,20 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
     }
   });
 
+  /**
+   * The `taskSettled` point, after the notice is taken and before the flow's
+   * block: the block acknowledges inside itself on some flows, and a fill must
+   * run before that, so a failed fill leaves the notice owed.
+   */
+  const settledPoint = sequencer({ name: "task-settled", inputSchema: taskSettledValueSchema }).hook(taskSettledHook);
+
   const block = sequencer({ name: "on-task-settled", inputSchema: entryInputSchema })
     .step(admit)
+    .tapIf(
+      (admitted: z.infer<typeof admittedSchema>) => admitted.owed,
+      (admitted: z.infer<typeof admittedSchema>) => admitted.settled as TaskSettledValue,
+      settledPoint
+    )
     .tapIf(
       (admitted: z.infer<typeof admittedSchema>) => admitted.owed,
       (admitted: z.infer<typeof admittedSchema>) => admitted.notice as TaskSettledInput,

@@ -103,7 +103,7 @@ function scriptedRoute() {
 
 /**
  * An app's own delegate flow, as the coordinators page shows it: the worker is
- * loaded in `request.onStarted`, and the door is a generator that answers
+ * loaded in `request.hooks.requestStarted`, and the door is a generator that answers
  * with the worker's own instructions (`workerConfigOf`) over its session's
  * history, taking routed tasks on `work`. Each worker's body names it, so a
  * turn that missed its instructions is graded as `unknown`.
@@ -133,7 +133,7 @@ function researchFlow(installation: ReturnType<typeof createWorkerInstallation>)
     session: installation.session(),
     resources: { ...installation.resources, ...workerMessagesResources },
     internal: { actions: hearsMessages(installation, "research") },
-    request: { onStarted: loadWorker },
+    request: { hooks: { requestStarted: [loadWorker] } },
     actions: { respond: { block: door, userMessage: (turn: { message: string }) => turn.message } },
     task: { actions: { [WORKER_TASK_ENTRY]: workerTaskEntry({ name: "research-task", turn: door }) } }
   });

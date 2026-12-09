@@ -214,11 +214,14 @@ describe("createClaudeCodeAgentCapability — recordWork", () => {
 
   it("registers every collection on a flow built through it", () => {
     const flow = flowUsing(createClaudeCodeAgentCapability({ recordWork: true }));
+    // The capability's tool is walked like a static tool, so the agent
+    // block's own pull-request collection (on by default) registers too.
     expect(Object.keys(flow.resources ?? {}).sort()).toEqual([
       "observed-file-ops",
       "observed-gaps",
       "observed-plan",
       "observed-plan-list",
+      "observed-pull-requests",
     ]);
   });
 

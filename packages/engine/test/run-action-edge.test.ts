@@ -65,7 +65,7 @@ describe("runAction edge behavior", () => {
     expect((await stores.request.get("req_invalid_input"))?.status).toBe("failed");
   });
 
-  it("propagates onStarted observer failures", async () => {
+  it("propagates a requestStarted fill's failure", async () => {
     const flow = defineFlow({
       kind: "started-observer-fail",
       actions: {
@@ -77,14 +77,14 @@ describe("runAction edge behavior", () => {
           })
       },
       request: {
-        onStarted: handler({
+        hooks: { requestStarted: [handler({
           name: "request-started-observer",
           inputSchema: z.any(),
           outputSchema: z.any(),
           execute: () => {
             throw new Error("observer start failure");
           }
-        })
+        })] }
       }
     })();
 
@@ -102,7 +102,7 @@ describe("runAction edge behavior", () => {
     ).rejects.toThrow("observer start failure");
   });
 
-  it("suppresses onErrored/onFinished observer failures and still returns failed result", async () => {
+  it("reports actionErrored and requestFinished fill failures and still returns the failed result", async () => {
     const flow = defineFlow({
       kind: "errored-observer-fail",
       actions: {
@@ -115,33 +115,25 @@ describe("runAction edge behavior", () => {
               throw new Error("primary failure");
             }
           }),
-          onErrored: handler({
+          hooks: { actionErrored: [handler({
             name: "action-errored-observer",
             inputSchema: z.any(),
             outputSchema: z.any(),
             execute: () => {
               throw new Error("action observer failed");
             }
-          })
+          })] }
         }
       },
       request: {
-        onErrored: handler({
-          name: "request-errored-observer",
-          inputSchema: z.any(),
-          outputSchema: z.any(),
-          execute: () => {
-            throw new Error("request errored observer failed");
-          }
-        }),
-        onFinished: handler({
+        hooks: { requestFinished: [handler({
           name: "request-finished-observer",
           inputSchema: z.any(),
           outputSchema: z.any(),
           execute: () => {
             throw new Error("request finished observer failed");
           }
-        })
+        })] }
       }
     })();
 
@@ -160,12 +152,11 @@ describe("runAction edge behavior", () => {
     expect(result.error?.message).toBe("primary failure");
   });
 
-  it("generates request ids when omitted and emits internal action seam lifecycle stages", async () => {
+  it("generates request ids when omitted", async () => {
     const stores = createInMemoryStores();
-    const lifecycleStages: string[] = [];
 
     const successFlow = defineFlow({
-      kind: "internal-seam-success",
+      kind: "generated-request-id",
       actions: {
         run: handler({
             name: "run",
@@ -184,83 +175,41 @@ describe("runAction edge behavior", () => {
       userId: "user_generated_request",
       sessionId: "sess_generated_request",
       stores,
-      runtimeConfig: {},
-      internalSeams: {
-        onActionLifecycle: (stage) => {
-          lifecycleStages.push(stage);
-        }
-      }
+      runtimeConfig: {}
     });
 
     expect(success.error).toBeUndefined();
-    expect(lifecycleStages).toEqual(["started", "completed", "finished"]);
 
     const requests = await stores.request.list({});
     expect(requests).toHaveLength(1);
     expect(requests[0]?.id.startsWith("req_")).toBe(true);
-
-    lifecycleStages.length = 0;
-
-    const failureFlow = defineFlow({
-      kind: "internal-seam-failure",
-      actions: {
-        run: handler({
-            name: "run",
-            inputSchema: z.object({ value: z.number() }),
-            outputSchema: z.string(),
-            execute: () => {
-              throw new Error("failure");
-            }
-          })
-      }
-    })();
-
-    const failed = await runActionInternal({
-    orgId: DEFAULT_ORG_ID,
-      flow: failureFlow,
-      actionName: "run",
-      input: { value: 1 },
-      userId: "user_generated_request_2",
-      sessionId: "sess_generated_request_2",
-      stores: createInMemoryStores(),
-      runtimeConfig: {},
-      internalSeams: {
-        onActionLifecycle: (stage) => {
-          lifecycleStages.push(stage);
-        }
-      }
-    });
-
-    expect(failed.error?.message).toBe("failure");
-    expect(lifecycleStages).toEqual(["started", "errored", "finished"]);
   });
 
-  it("uses default internal seams when runActionInternal does not receive one", async () => {
+  // The seams are removed. A caller still passing them must fail, not run
+  // with its interceptors silently dropped, as executeBlock already refuses.
+  it("refuses the removed seams option by name", async () => {
     const flow = defineFlow({
-      kind: "default-internal-seams",
+      kind: "seams-refused",
       actions: {
-        run: handler({
-            name: "run",
-            inputSchema: z.object({ value: z.number() }),
-            outputSchema: z.string(),
-            execute: () => "ok"
-          })
+        run: handler({ name: "run", inputSchema: z.object({}), outputSchema: z.string(), execute: () => "ok" })
       }
     })();
-
-    const result = await runActionInternal({
-    orgId: DEFAULT_ORG_ID,
-      flow,
-      actionName: "run",
-      input: { value: 1 },
-      userId: "user_default_seams",
-      sessionId: "sess_default_seams",
-      stores: createInMemoryStores(),
-      runtimeConfig: {}
-    });
-
-    expect(result.error).toBeUndefined();
-    expect(result.output).toBe("ok");
+    const stores = createInMemoryStores();
+    await expect(
+      runActionInternal({
+        orgId: DEFAULT_ORG_ID,
+        flow,
+        actionName: "run",
+        input: {},
+        userId: "user_seams_refused",
+        sessionId: "sess_seams_refused",
+        stores,
+        runtimeConfig: {},
+        internalSeams: {} // retired-name-refusal: refusal test
+      } as Parameters<typeof runActionInternal>[0])
+    ).rejects.toThrow(/runAction options set "internalSeams", which was removed\..*hook point/); // retired-name-refusal: refusal test
+    // Refused before anything ran: no request record was written.
+    expect(await stores.request.list({})).toHaveLength(0);
   });
 
   it("skips request patch updates when request store returns undefined", async () => {
@@ -494,13 +443,7 @@ describe("runAction edge behavior", () => {
           tokenBudget: {
             maxTotalTokens: 5,
             onExceeded: "stop"
-          },
-          onCompleted: handler({
-            name: "should-not-run",
-            execute: () => {
-              throw new Error("onCompleted should not execute for stop");
-            }
-          })
+          }
         }
       }
     })();

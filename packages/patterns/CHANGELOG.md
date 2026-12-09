@@ -1,5 +1,77 @@
 # @flow-state-dev/patterns
 
+## 0.4.0
+
+### Minor Changes
+
+- 86d888b: `createSynthesize` is no longer exported from the package root. Import it from `@flow-state-dev/patterns/plan-and-execute` (FIX-2918).
+- a79076d: `PlanSchema`, `PlanTaskSchema` and their types `Plan` and `PlanTask` are removed from `@flow-state-dev/patterns/plan-and-execute` (FIX-3099). Nothing has read them since plan-and-execute moved onto the task board. Read a plan's tasks as the substrate's `Task` from `@flow-state-dev/orchestration`; the pattern's own output is unchanged.
+
+  Docs: the published upgrade note `reference/upgrading/2026-11-24` names `PlanSchema` as an example of a schema to import from the pattern's subpath; it needs a release docs-fix.
+
+- cce407a: - **`planAndExecute`'s `plannerVisibility` is removed.** The default planner never read it. Pass your own `planner` block to set its item visibility (FIX-3099).
+
+### Patch Changes
+
+- Updated dependencies [ffaee03]
+- Updated dependencies [837c908]
+- Updated dependencies [8bc3845]
+- Updated dependencies [bc19c3d]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [c30a1d9]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [e799484]
+- Updated dependencies [2a694b8]
+- Updated dependencies [4019a0d]
+- Updated dependencies [687faa6]
+- Updated dependencies [bad8114]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [3a21218]
+- Updated dependencies [73b98c3]
+- Updated dependencies [9b9ca55]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [572d549]
+- Updated dependencies [5c9acb4]
+- Updated dependencies [8828dd9]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [896bb14]
+- Updated dependencies [ee2d624]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [4d46510]
+- Updated dependencies [933b24c]
+- Updated dependencies [99ab64d]
+- Updated dependencies [498c0bb]
+- Updated dependencies [f3caacb]
+- Updated dependencies [591c4b2]
+- Updated dependencies [a29aa99]
+- Updated dependencies [136e348]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [d714b9f]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [45650b1]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [93781d9]
+- Updated dependencies [60ea736]
+- Updated dependencies [bf6962d]
+  - @flow-state-dev/core@0.7.0
+  - @flow-state-dev/orchestration@0.8.0
+  - @flow-state-dev/testing@0.4.1
+
 ## 0.3.0
 
 ### Minor Changes

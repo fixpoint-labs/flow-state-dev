@@ -481,8 +481,8 @@ describe('memory/capabilities', () => {
       expect(mem.capability.__presetDefs!.semantic).toBeDefined()
       expect(mem.capability.__presetDefs!.episodic).toBeDefined()
       expect(mem.capability.__presetDefs!.recall).toBeDefined()
-      // Default-on: digest + working + recall. semantic + episodic are opt-in.
-      expect(mem.capability.__presetDefs!.default).toEqual(['digest', 'working', 'recall'])
+      // Default-on: digest + working + recall, and system()'s capture. semantic + episodic are opt-in.
+      expect(mem.capability.__presetDefs!.default).toEqual(['digest', 'working', 'recall', 'capture'])
     })
 
     it('digest + working presets register their own context entries; recall installs the recall tool', () => {

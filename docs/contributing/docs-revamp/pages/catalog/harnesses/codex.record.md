@@ -41,6 +41,8 @@ Written by `docs-writer` (sonnet), 822 words. Scenario: The acme-shop repository
 - After the loop (review): the two cold-read gaps are answered on the page. A harness run starts with only Codex's environment pass-list and the `workspace-write` sandbox unless `thread` sets another (`packages/codex/src/harness.ts:7,38`, `env-pass.ts:1`). With no sign-in the app starts, readiness reads not ready with `CODEX_SIGN_IN_REMEDY`, and the task fails at once without moving to another harness (`packages/codex/src/account-probe.ts:118,155`).
 - After the loop (PR review): the PR review was taken: the input is the prompt plus optional `attachments`; the Continuing a conversation example keys the saved id by the flow session (`ctx.session.identity.id`), so two sessions never resume one conversation. Page sha256 c64ecbb5316f: the page check exits 0, the brand lint has 0 findings, and the edited examples type-check.
 
+- After the release docs pass for 2026-12-07, page sha256 c62afac2fa7d: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 1389b962eab7, and the 11 Reference row(s) pass 6 moved.
@@ -50,6 +52,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 138
 - Page (As a harness): when Codex cannot run, the task "fails at once with the reason and a remedy, such as running `codex login`". Untrue: A remedy is given only when Codex has no credential ("Run `codex login`, or set CODEX_API_KEY") or when the SDK is missing ("Install @openai/codex-sdk"). When Codex does not answer (timeout, stopped, could not start), the result carries a reason and `unanswered: true` and no remedy. A mismatched SDK version is also reported through the same check. (/home/user/flow-state-dev/packages/codex/src/account-probe.ts:138-155)
 - Reference row 4: Row 4: the failure result has "reason and remedy" in every case. Untrue: The failure result always has a reason. A remedy is present only for no-credential ("Run `codex login`, or set CODEX_API_KEY") and SDK-missing ("Install @openai/codex-sdk"). When Codex gives no answer (timeout, abort, could not start) the result is `{ ready: false, reason, unanswered: true }` with no remedy. The check first tests the installed SDK version, then a credential source (a non-empty `CODEX_API_KEY`, else `codex login status` exiting 0), and an API-key result still requires the SDK to load. (/home/user/flow-state-dev/packages/codex/src/account-probe.ts:138-155) The row is recorded corrected.
 - Re-run after the review edit: the review edit checked against the code, all true. The block reads `input.attachments` (`packages/codex/src/agent.ts:304`). `resume` is a per-call resolver given the block's context (`agent.ts:112`, called at `:320`) and `onSession` receives `(id, ctx)` (`packages/core/src/types/harness.ts:335-338`, `agent.ts:413`); the session id is `ctx.session.identity.id` (`packages/core/src/types/scope.ts:295-298`).
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 c62afac2fa7d): every line the pass added or changed was checked against packages/ by a read-only code reader, about 24 claims. 1 untrue, corrected on the page before commit: `probeCodexAccount` was said to report `credential` as readiness does; it reports `source`, and `credential` only for a saved login (packages/codex/src/account-probe.ts:37-171). Fixed. No untrue claim remains open.
 
 ## 6 · Depth pass
 

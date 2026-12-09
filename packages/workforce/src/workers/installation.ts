@@ -19,7 +19,9 @@
  * Every refusal names why and changes nothing: a refused create writes no
  * session, and a refused turn leaves the row and the session for a fix.
  */
-import { SESSION_REQUEST_END_HOOK } from "@flow-state-dev/core/internal";
+import { SESSION_HOOK_FILLS, SESSION_REQUEST_END_HOOK, type SessionHookFills } from "@flow-state-dev/core/internal";
+import type { HookSlotFill } from "@flow-state-dev/core";
+import { workforceOwnFills } from "./own-fills";
 import type {
   BlockContext,
   FlowInstance,
@@ -51,6 +53,7 @@ import type { PackageManifest, WorkerManifest } from "../manifest";
 import { taskChainSchema } from "../conversation-board/chain";
 import { serverFieldsStamp } from "../conversation-board/held-task";
 import { settleRefusedSession } from "../conversation-board/refused-session";
+import { reportRefusedFailures } from "../error-reporter/refused-failures";
 import { payMessageDebts } from "../messages/delivery";
 import { payReplyDebts } from "../messages/owed-replies";
 import { recheckRecipient } from "../messages/send-message";
@@ -93,12 +96,10 @@ import { grantedAccessOf, markVerifiedWorker, type GrantedAccess } from "./verif
 import { ALL_DELEGATES } from "../delegates/delegate-keys";
 import { WORKER_USAGE_RESOURCE, workerSpendHook, workerUsageCollection } from "./worker-usage";
 import { routineResourcesOf, type RoutineResources } from "../routines/routine-resources";
-import { routineSeedOf } from "../routines/routines-options";
 import { withSessionFields, type SessionFields } from "./session-fields";
 import { noteTaskInputSource, registerTaskDoor, registerTaskInputSource, type TaskInputSource } from "../task-input/checked-ledger";
 import { conversationTaskDoorOf, taskEntryNameOf } from "../worker-task-entry";
 import { declarationOfFlow } from "../task-input/declaration";
-import { errorText } from "@flow-state-dev/core/helpers";
 
 export { verifiedWorkerOf } from "./verified-worker";
 
@@ -145,6 +146,12 @@ export interface WorkerInstallationOptions {
    * written by the server only: at open, by each turn for a turn field, and at each hand-over for an open one. Omitted, none.
    */
   sessionFields?: SessionFields;
+  /**
+   * What other kits and the app put in the workforce kit's `hooks` slot, as
+   * the slot merged them. {@link WorkerInstallation.session} carries them into
+   * every worker flow after Workforce's own fills (`./own-fills`). Omitted, none.
+   */
+  hookFills?: readonly HookSlotFill[];
 }
 
 /**
@@ -315,8 +322,10 @@ export interface WorkerInstallation extends WorkerGrants {
    * session read too, so a screen shows the project a conversation works in. The app's
    * {@link sessionFields} join the schema, `serverOwned` and the session read. Its `label` names a
    * session by its worker, and its task when it has one. It also carries,
-   * under a framework-only symbol, the request-end hook that adds every
-   * request's spend to the worker's usage record (`worker-usage`).
+   * under framework-only symbols, the request-end hook that adds every
+   * request's spend to the worker's usage record (`worker-usage`), and the
+   * workforce kit's hook fills (Workforce's own, then its `hooks` slot's),
+   * which `defineFlow` resolves with the flow's own.
    */
   session<TShape extends z.ZodRawShape = Record<never, never>>(
     extraShape?: TShape
@@ -327,12 +336,13 @@ export interface WorkerInstallation extends WorkerGrants {
     client: { expose: readonly string[] };
     label: SessionLabel;
     [SESSION_REQUEST_END_HOOK]: SessionRequestEndHook;
+    [SESSION_HOOK_FILLS]: SessionHookFills;
   };
   /**
    * The worker this turn runs as, loaded now: the session's worker read from
    * the user's roster or the standard workers, with its configuration
    * resolved. Call it on every turn of a worker flow: in the flow's
-   * `request.onStarted`, which runs again when a request resumes, or in the
+   * `request.hooks.requestStarted`, which runs again when a request resumes, or in the
    * block that reads the worker. Not in an earlier step of the turn: a
    * resumed request reuses a finished step's recorded output without running
    * it, so the worker it loaded is gone on the resumed run.
@@ -940,7 +950,15 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         const due = [sends, replies].filter((at): at is number => at !== undefined);
         return due.length === 0 ? undefined : Math.min(...due);
       };
-      const unsettled = await settleRefusedSession(ctx, detail, payMessages);
+      // Its final failures first, as a notice entry reports one before acknowledging it:
+      // a report the intake didn't take settles nothing, so it goes again with the next turn.
+      let unsettled: string | undefined;
+      try {
+        await reportRefusedFailures(ctx);
+      } catch (reportError) {
+        unsettled = (reportError as Error).message;
+      }
+      unsettled ??= await settleRefusedSession(ctx, detail, payMessages);
       if (unsettled !== undefined) {
         throw new Error(`${error.message} What this session is owed couldn't all be settled yet, so the next turn tries again: ${unsettled.replace(/\.+$/, "")}.`);
       }
@@ -1072,28 +1090,14 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     return [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   };
 
-  // FIX-2624.
   /**
-   * What every worker request does as it ends: record its spend, then seed the
-   * app's declared routines for its user, so a user who only talks to a worker
-   * gets them. The seed writes a routine only when it is missing or changed,
-   * so a later request writes nothing. A seed that fails never fails the request.
+   * The hook fills every worker flow receives on its session config:
+   * Workforce's own, then what other kits and the app put in the kit's
+   * `hooks` slot. Built once, on the first `session()`, since Workforce's own
+   * close over this installation.
    */
-  const workerRequestEnd: SessionRequestEndHook = (ctx) => {
-    const spend = workerSpendHook(ctx);
-    return async (ending) => {
-      const verdict = await spend?.(ending);
-      const seed = routineSeedOf(installation);
-      if (seed !== undefined) {
-        try {
-          await seed(ctx);
-        } catch (error) {
-          console.warn(`[workforce] could not seed the app's routines: ${errorText(error)}`);
-        }
-      }
-      return verdict;
-    };
-  };
+  let hookFills: readonly HookSlotFill[] | undefined;
+  const hookFillsOf = (): readonly HookSlotFill[] => (hookFills ??= [...workforceOwnFills(installation), ...(options.hookFills ?? [])]);
 
   /**
    * What a reader calls a worker session: its worker's name, and the title of
@@ -1133,7 +1137,9 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         },
         sessionFields
       );
-      return { ...session, [SESSION_REQUEST_END_HOOK]: workerRequestEnd } as never;
+      // Spend is the one request-end verdict (epic D3); the routine seed is a
+      // `requestFinished` fill among the kit's fills.
+      return { ...session, [SESSION_REQUEST_END_HOOK]: workerSpendHook, [SESSION_HOOK_FILLS]: hookFillsOf() } as never;
     },
     resolveWorker: resolveWorkerSettlingRefusals,
     standardWorker: (id) => standard.get(id),

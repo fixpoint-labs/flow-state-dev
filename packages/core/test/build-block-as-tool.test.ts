@@ -297,26 +297,21 @@ describe("BlockDefinition.asTool", () => {
     });
   });
 
-  it("fires the inner block's onCompleted hook exactly once (not on the wrapper)", async () => {
-    let onCompletedCalls = 0;
+  // The inner block's lifecycle fills run when the inner block runs; the
+  // wrapper must not carry them too, or each would run twice per call.
+  it("keeps the inner block's hook fills on the inner block, not the wrapper", () => {
+    const fill = handler({ name: "fill", inputSchema: z.any(), execute: () => null });
     const inner = handler({
       name: "with-hook",
       inputSchema: z.object({ q: z.string() }),
       outputSchema: z.object({ ok: z.boolean() }),
       execute: () => ({ ok: true }),
-      onCompleted: () => {
-        onCompletedCalls += 1;
-      },
+      hooks: { blockCompleted: [fill] },
     });
 
-    const seq = sequencer({
-      name: "hook-seq",
-      inputSchema: z.object({ q: z.string() }),
-    }).step(inner.asTool());
-
-    const { ctx } = ctxWithRecorder();
-    await runForTest(seq, { q: "x" }, ctx);
-    expect(onCompletedCalls).toBe(1);
+    const wrapper = inner.asTool();
+    expect(wrapper.config.hooks).toBeUndefined();
+    expect(inner.config.hooks?.blockCompleted).toEqual([fill]);
   });
 
   it("exists on every block kind and emits one tool_output when invoked", async () => {

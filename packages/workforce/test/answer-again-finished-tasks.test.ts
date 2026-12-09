@@ -19,8 +19,8 @@ import { describe, expect, it, vi } from "vitest";
 /** Toggles for the two seams a leg breaks: the Error Reporter's intake, and the take's acknowledgement. */
 const seams = vi.hoisted(() => ({ refuseReportInUserTurn: false, failAckInUserTurn: false, reports: [] as string[] }));
 
-vi.mock("../src/conversation-board/report-owed", async (original) => {
-  const actual = await original<typeof import("../src/conversation-board/report-owed")>();
+vi.mock("../src/error-reporter/report-owed", async (original) => {
+  const actual = await original<typeof import("../src/error-reporter/report-owed")>();
   const { isUserTurn } = await import("../src/standing-rules/user-turn-read");
   return {
     ...actual,
@@ -72,7 +72,7 @@ import { conversationLedgerAt } from "../src/conversation-board/ledger";
 import { takesNotice } from "../src/conversation-board/take-finished";
 import { TASK_RESULT_DATA_TYPE } from "../src/messages/keys";
 import { REPLY_CONCURRENCY } from "../src/conversation-board/task-settled";
-import { markUserTurnStep } from "../src/standing-rules/user-turn";
+import { SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { boardWorkers, bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
 
@@ -128,7 +128,9 @@ function deskFlow(installation: WorkerInstallation, controls: Controls, source: 
     }
   });
   const planned = board.planned(turn, source);
-  const door = marksUserTurn ? sequencer({ name: "desk-user-turn", inputSchema: doorInput }).tap(markUserTurnStep).step(planned) : planned;
+  // Workforce's own fill marks the `respond` door; the control drops it from the session, as the goal's control does.
+  const session = installation.session(board.sessionStateShape);
+  const fills = marksUserTurn ? session[SESSION_HOOK_FILLS] : session[SESSION_HOOK_FILLS].filter((fill) => fill.block.name !== "workforce-mark-user-turn");
   const resolveWorker = handler({
     name: "desk-resolve-worker",
     inputSchema: z.unknown(),
@@ -139,13 +141,13 @@ function deskFlow(installation: WorkerInstallation, controls: Controls, source: 
   return defineFlow({
     kind: "desk",
     configSchema: workerConfigSchema(),
-    session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
+    session: { ...session, [SESSION_HOOK_FILLS]: fills, serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
-    request: { onStarted: resolveWorker },
+    request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
       respond: {
         inputSchema: doorInput.strict(),
-        block: door,
+        block: planned,
         userMessage: (input: { message: string }) => input.message,
         // The user's door holds the reply line, as the agent flow's does, so a queued notice waits for the reply.
         concurrency: REPLY_CONCURRENCY

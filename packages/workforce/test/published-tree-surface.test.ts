@@ -422,7 +422,7 @@ const PROSE_PUBLISHED: ReadonlyArray<{ shape: string; why: string }> = [
   },
   {
     shape: "flows/workers/<kind>.mts",
-    why: "published by 'The kit accepts `.mts` and `.cts` in the same places.' — no page spells either in a path",
+    why: "published by 'The kit and `fsdev gen` take `.mts` in the same places.' — no page spells it in a path",
   },
   {
     shape: "teams/<team>/resources/<name>.cts",
@@ -477,6 +477,9 @@ const NOT_AN_EXTENSION: ReadonlyArray<{ token: string; why: string }> = [
   { token: ".tap", why: "the `.tap()` step method, written in backticks beside `.md` and `.ts`" },
   { token: ".lock", why: "git's reserved ref suffix, named where the board-name rule reserves `lock` — no file the walk reads" },
   { token: ".git", why: "a folder name, given in the skills reference as one that breaks the skill naming rule — no file the walk reads" },
+  { token: ".mjs", why: "the compiled file `workforce.gen.ts` imports a `.mts` module as — written by a build, never read from the folder" },
+  { token: ".catch", why: "a promise's `.catch()` method, written in backticks on a page — no file the walk reads" },
+  { token: ".pipe", why: "a `.pipe()` method call, written in backticks on a page — no file the walk reads" },
 ];
 
 /** The page that publishes the package convention. */
@@ -957,7 +960,7 @@ const PUBLISHED_SHAPES: readonly PublishedShape[] = [
     shape: "flows/workers/<kind>.mts",
     publishedIn: {
       file: "apps/docs/docs/reference/workforce-folder.md",
-      quote: "The kit accepts `.mts` and `.cts` in the same places.",
+      quote: "The kit and `fsdev gen` take `.mts` in the same places.",
     },
     write: (root) => writeFile(root, "flows/workers/digest.mts", "export default {};\n"),
     accountedFor: (out) =>
@@ -967,7 +970,7 @@ const PUBLISHED_SHAPES: readonly PublishedShape[] = [
     shape: "teams/<team>/resources/<name>.cts",
     publishedIn: {
       file: "apps/docs/docs/reference/workforce-folder.md",
-      quote: "The kit accepts `.mts` and `.cts` in the same places.",
+      quote: "A `.cts` code file is refused at startup, naming its path: rename it to `.ts` or `.mts`.",
     },
     write: (root) => writeFile(root, "teams/alpha/resources/ledger.cts", "module.exports = {};\n"),
     accountedFor: (out) =>

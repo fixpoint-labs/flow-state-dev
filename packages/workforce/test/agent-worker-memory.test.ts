@@ -64,7 +64,7 @@ function memory(semantic: { flowIsolation?: boolean } | true = true) {
  * The recipe the README teaches: tool-bearing presets off so a worker's
  * `tools:` stays the only door, the two durable read presets on (they are off
  * by default, and without them the stores are written and never read back),
- * and the capture pipeline in the post-answer door.
+ * and capture on by default, so listing memory once records each answer.
  */
 /**
  * The same worker flow with memory's tool-bearing presets left ON, so the capability
@@ -82,8 +82,7 @@ function toolBearingFlow(mem: ReturnType<typeof memory>) {
         episodic: true
       })
     ],
-    isolateUserState: false,
-    afterAnswer: mem.captureFromItems
+    isolateUserState: false
   });
 }
 
@@ -97,8 +96,7 @@ function rememberingFlow(mem: ReturnType<typeof memory>, isolateUserState: boole
         episodic: true
       })
     ],
-    isolateUserState,
-    afterAnswer: mem.captureFromItems
+    isolateUserState
   });
 }
 
@@ -220,6 +218,41 @@ describe("memory attaches to the built-in agent worker flow by composition", () 
     expect(second).toContain(FACT);
   });
 
+  // Memory listed once carries its own write half: the capability's capture
+  // fills `answerCompleted` on `agent-run`, and the generator's copy has it
+  // off. Run twice per answer would double every memory; `capture: false`
+  // must record nothing.
+  it("records each answer exactly once with memory listed once, and not at all with capture off", async () => {
+    const observerCalls = async (capture: boolean) => {
+      const mem = memory();
+      const flow = defineAgentWorkerFlow({
+        uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true, capture } as never)]
+      });
+      const [worker] = hire([record({ id: "engineering.lead", body: "Lead." })], { [AGENT_FLOW]: flow });
+      const stores = createInMemoryStores();
+      await seedOwnedSession(stores, "once", worker!);
+      const observer = mockGenerator({ name: "memory/observe", script: [observed(FACT)] });
+      const result = await testFlow({
+        sessionId: "once",
+        flow: worker!,
+        action: "respond",
+        userId: USER_ID,
+        input: { message: FACT },
+        stores,
+        seed: { org: { state: {} } },
+        generators: {
+          "agent-answer": mockGenerator({ name: "agent-answer", script: [{ text: "noted" }] }),
+          "memory/observe": observer
+        },
+        unmockedGeneratorPolicy: "allow"
+      });
+      if (result.error) throw result.error;
+      return observer.calls.length;
+    };
+    expect(await observerCalls(true)).toBe(1);
+    expect(await observerCalls(false)).toBe(0);
+  });
+
   /** Every step under the `run` door, at any depth: the user's turn wraps the agent's run (FIX-1945). */
   const stepNames = (block: { name: string; childBlocks?: ReadonlyArray<unknown> }): string[] =>
     (block.childBlocks ?? []).flatMap((child) => {
@@ -287,7 +320,7 @@ describe("memory attaches to the built-in agent worker flow by composition", () 
       }
     });
     const [worker] = hire([record({ id: "engineering.lead", body: "Lead." })], {
-      [AGENT_FLOW]: defineAgentWorkerFlow({ afterAnswer: exploding })
+      [AGENT_FLOW]: defineAgentWorkerFlow({ hooks: { answerCompleted: [exploding] } })
     });
 
     const answer = mockGenerator({ name: "agent-answer", script: [{ text: "answered anyway" }] });
@@ -454,8 +487,7 @@ describe("memory attaches to the built-in agent worker flow by composition", () 
           skillMd: "---\ndescription: How we ship.\n---\n\nShip on Fridays."
         }
       ],
-      uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true })],
-      afterAnswer: mem.captureFromItems
+      uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true })]
     });
     const [worker] = hire([record({ id: "engineering.lead", body: "Lead." })], {
       [AGENT_FLOW]: flow

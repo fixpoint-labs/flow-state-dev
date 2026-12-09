@@ -51,6 +51,8 @@ export function createMockContext(overrides?: MockContextOverrides): BlockContex
   const baseContext: BlockContext = {
     // Built on whatever `suspend` the context ends up with, as the runtime's is.
     suspendForUser: ((options: Parameters<SuspendForUser>[0]) => suspendForUserOn(merged, options)) as SuspendForUser,
+    // A running block replaces it with one that raises as that block.
+    hook: async () => undefined,
     request: {
       identity: { type: "request", id: "req_1" },
       incarnation: "inc_1",

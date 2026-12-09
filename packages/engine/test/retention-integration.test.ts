@@ -250,7 +250,7 @@ describe("retention against a run still in onFinished in another process", () =>
           }),
       },
       request: {
-        onFinished: handler({
+        hooks: { requestFinished: [handler({
           name: "slow-finish",
           inputSchema: z.any(),
           outputSchema: z.any(),
@@ -261,7 +261,7 @@ describe("retention against a run still in onFinished in another process", () =>
             }
             return null;
           },
-        }),
+        })] },
       },
       session: {
         retention: { maxItems: 1 },

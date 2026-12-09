@@ -68,8 +68,7 @@ Actions are the **entry points** to a flow. Every request executes through a nam
 actions: {
   sendMessage: {
     block: chatSequencer,
-    onCompleted: updateJournalBlock,
-    onErrored: logErrorBlock,
+    hooks: { actionErrored: [logErrorBlock] },
     userMessage: (input) => input.message,
   },
 }
@@ -80,8 +79,7 @@ actions: {
 | `block` | Root block to execute for this action |
 | `inputSchema` | Optional override for action-level validation. Defaults to `block.inputSchema`. |
 | `userMessage` | Optional function returning the display text, or `{ text, metadata }`, → emits a `MessageItem` (role: "user") as the first stream item; `metadata` lands on the item so a renderer can tell a machine-written echo (such as a task brief) from typed words |
-| `onCompleted` | Block executed on terminal success |
-| `onErrored` | Block executed on terminal failure |
+| `hooks` | `{ actionErrored }`: blocks run, in order, when the request fails. See [Hooks](./hooks.md) |
 
 **Key rules:**
 - Actions are flow-level — not nested in session or scope configs
@@ -90,7 +88,7 @@ actions: {
 
 ### Bare-block entries
 
-An entry that sets nothing beyond its block is the block itself: `actions: { chat, summarize }`. The same holds for `internal.actions`, `task.actions` and an instance's `actions` override. `defineFlow` turns each bare block into `{ block }` once, in `normalizeFlowConfig`, so every reader past it (the runtime, HTTP, MCP, the devtool) sees only the object form, and `NormalizedActions` gives the client the same input typing as `{ block }`. Webhook bindings and schedules have no bare form: each always carries `input` or `cron`.
+An entry that sets nothing beyond its block is the block itself: `actions: { chat, summarize }`. The same holds for `internal.actions` and `task.actions`. `defineFlow` turns each bare block into `{ block }` once, in `normalizeFlowConfig`, so every reader past it (the runtime, HTTP, MCP, the devtool) sees only the object form, and `NormalizedActions` gives the client the same input typing as `{ block }`. Webhook bindings and schedules have no bare form: each always carries `input` or `cron`.
 
 The same normalize step resolves an action's (and a read's) `description` to `action.description ?? block.description`, so MCP's tool text and its definition-time check read one value. An action's own description still wins; set one when a public MCP tool needs wording the block's doesn't have.
 
@@ -118,10 +116,10 @@ defineFlow({
 
   request: {
     stateSchema: z.object({ /* per-request state */ }),
-    onStarted: requestStartedBlock,
-    onCompleted: requestCompletedBlock,
-    onErrored: requestErroredBlock,
-    onFinished: requestFinishedBlock,
+    hooks: {
+      requestStarted: [loadWorkerBlock],
+      requestFinished: [cleanupBlock, flushLogsBlock],
+    },
   },
 
   session: {
@@ -143,20 +141,19 @@ defineFlow({
 
 ## Lifecycle Hooks
 
-Observational hooks fire at specific points in the request lifecycle:
+The request and the action raise lifecycle points, each filled with an ordered list of blocks through the one hook mechanism ([Hooks](./hooks.md)):
 
-| Hook | Fires When |
-|------|------------|
-| `onStarted` | Request begins (after session/context resolution) |
-| `onCompleted` | Terminal success only |
-| `onErrored` | Terminal failure only |
-| `onFinished` | Always (success or failure) |
+| Point | Filled through | Runs when | A fill's failure |
+|------|------|------------|------|
+| `requestStarted` | `request.hooks` | Request begins (after session/context resolution), before the action's block | Fails the request |
+| `actionErrored` | an entry's `hooks` | Terminal failure only | Reported on the request's logger; the next fill runs |
+| `requestFinished` | `request.hooks` | Every finished request, with its `status` | Reported on the request's logger; the next fill runs |
 
-Hooks use **past tense** naming — this is canonical. Present-tense names are reserved for future pre-execution hooks (not Phase 1).
+Once the action's block has returned, no fill fails the request (FIX-3133 D1). A team that must veto a finished request writes a request-end verdict instead. There are no completion points: `request.onCompleted` and an entry's `onCompleted` are refused by name, pointing at `requestFinished`, which runs with `status: "completed"`. Every old field (`request.onStarted`, `onCompleted`, `onErrored`, `onFinished`, an entry's `onCompleted` / `onErrored`) is refused by name.
 
-Hooks can be plain callbacks or blocks. If you pass a block, its `inputSchema` must accept the lifecycle event shape.
+Point names use **past tense** — this is canonical.
 
-A block hook runs as its own block, on a top-level path beside the action's `root`: `observer[request.onStarted]`, `observer[action.onCompleted]`, and so on (`blockPathObserver`). It never shares the action block's instance id, so its trace is never read as a re-run of the action's block, which would drop the items the action's block emitted from the session's history.
+Each fill runs as its own block, on a top-level path beside the action's `root`: `observer[requestStarted]`, then `observer[requestStarted.1]` for the second fill, and so on (`blockPathObserver`). It never shares the action block's instance id, so its trace is never read as a re-run of the action's block, which would drop the items the action's block emitted from the session's history.
 
 ## Request Execution Pipeline
 
@@ -169,13 +166,13 @@ When an action is invoked, the framework executes this sequence:
 5. Require user context (Phase 1 policy)
 6. Create request scope and state
 7. Emit user message item (if `userMessage` defined)
-8. Fire `request.onStarted`
+8. Run the `requestStarted` fills
 9. Execute action root block via `block.run(input, ctx)`
-10. On success, fire action + request `onCompleted`, then persist the terminal record and emit the terminal stream status. On failure, persist and emit first, then fire action + request `onErrored`
-11. Fire `request.onFinished`
+10. Persist the terminal record and emit the terminal stream status. On failure, then run the entry's `actionErrored` fills
+11. Run the `requestFinished` fills
 12. Wait for `.sideChain()` work the hooks queued, then stamp the record's `finalizedAtMs` as its last write (see [Streaming](./streaming.md))
 
-Steps 10–12 apply to a request that finishes. A run that calls `ctx.suspend()` ends as `suspended` instead: it fires no `onCompleted`, `onErrored` or `onFinished`, drains no terminal-hook work and writes no `finalizedAtMs`, because the id stays resumable. Session retention evicts only completed and interrupted requests, and never one parked on a gate that drives it again (pending, or resolved and owed a re-drive), so it keeps a suspended one.
+Steps 10–12 apply to a request that finishes. A run that calls `ctx.suspend()` ends as `suspended` instead: it runs no `actionErrored` or `requestFinished` fill, drains no terminal-hook work and writes no `finalizedAtMs`, because the id stays resumable. Session retention evicts only completed and interrupted requests, and never one parked on a gate that drives it again (pending, or resolved and owed a re-drive), so it keeps a suspended one.
 
 Retry, continue and resume re-enter the instance recorded as the request's owner, and interrupted-request recovery groups entries by owner; the `:flowKind` path segment on those routes must equal it.
 
@@ -301,7 +298,7 @@ Typically mounted via a Next.js catch-all: `app/api/flows/[...path]/route.ts`
 
 ## Tools Configuration
 
-Flow-level tool defaults and lifecycle observers:
+Flow-level tool defaults:
 
 ```ts
 defineFlow({
@@ -311,14 +308,11 @@ defineFlow({
       timeoutMs: 30000,
       retry: { maxAttempts: 2 },
     },
-    onToolStarted: (event, ctx) => { /* ... */ },
-    onToolCompleted: (event, ctx) => { /* ... */ },
-    onToolErrored: (event, ctx) => { /* ... */ },
   },
 });
 ```
 
-Generators still explicitly choose which tools are exposed per call — flow-level `tools` provides defaults and observability.
+Generators still explicitly choose which tools are exposed per call; flow-level `tools` provides their defaults. There are no tool observers: `tools.onToolStarted`, `tools.onToolCompleted` and `tools.onToolErrored` are refused by name. Work that belongs to a tool call runs in the tool block, or in a point the tool block declares and fills through its own `hooks` ([Hooks](./hooks.md)).
 
 ## Canonical Authority
 

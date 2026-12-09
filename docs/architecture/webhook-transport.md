@@ -60,7 +60,7 @@ interface WebhookServiceRoute {
 
 // A webhook binding is an action in webhook form: it extends the shared
 // ActionCore (the handler `block` plus execution policy — `durable`,
-// `tokenBudget`, `onCompleted`/`onErrored`, `inputSchema`) with the event
+// `tokenBudget`, `hooks` (`actionErrored`), `inputSchema`) with the event
 // mapping. It lives on `flow.webhooks`, never `flow.actions`, so it is
 // event-addressed and has no caller-addressed (HTTP/MCP) surface.
 interface WebhookEventBinding extends ActionCore {

@@ -138,10 +138,8 @@ const CONTROLS: Record<
   // Neither memory nor the summary: nothing holds what left the window, so lead can't answer it.
   "no-memory": {
     leadFile: NO_SUMMARY_FILE,
-    patches: [
-      hostPatch(String.raw`mem\.capability\.with\(\{[^)]*\}\)`),
-      hostPatch(String.raw`afterAnswer: mem\.captureFromItems,`),
-    ],
+    // Memory listed once carries its capture, so dropping the listing drops both halves.
+    patches: [hostPatch(String.raw`mem\.capability\.with\(\{[^)]*\}\)`)],
     steps: ["4"],
     mayAlso: ["3"],
   },

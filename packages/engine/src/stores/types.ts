@@ -212,7 +212,7 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
   completedAtMs?: number;
   /**
    * When the request's run finished writing under this id: set as the run's
-   * last write, after `onFinished`, which follows the terminal status.
+   * last write, after `requestFinished`, which follows the terminal status.
    *
    * `null` (or absent) while the run has not finished: it is still running,
    * or died before stamping (the stale-request sweep stamps a dead one).
@@ -227,7 +227,7 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * the run died in its tail, so only then may the stale-request sweep stamp
    * the record for it. `false` when heartbeats are off
    * (`request.heartbeatIntervalMs: 0`) or on a failure path, which stops
-   * beating before `onFinished`; such a record is stamped only by its own run.
+   * beating before `requestFinished`; such a record is stamped only by its own run.
    * Absent on records from before the field: never stamped by the sweep.
    */
   heartbeatsUntilFinalized?: boolean;
@@ -912,7 +912,7 @@ export interface RequestStore extends DeltaStoreOps<RequestRecord> {
    *
    * The runtime calls it once the last live attempt of the request in this
    * process has ended, after everything that attempt writes past its
-   * terminal status (`request.onFinished`, side-chain drains, request-end
+   * terminal status (`request.hooks.requestFinished`, side-chain drains, request-end
    * hooks). A write under the id after this still lands, in full.
    *
    * Optional: a store that keeps no per-request item state omits it.

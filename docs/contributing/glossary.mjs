@@ -803,6 +803,31 @@ export const ENTRIES = [
     ],
   },
   {
+    term: "Hook",
+    means: "A named point a block declares (`defineHook`; `.hook()` in a sequencer, `declares` and `ctx.hook()` in a handler), filled with an ordered list of blocks from the block's `hooks` config. The declaration fixes how the point runs (wait, or `alongside`) and what a fill's failure does (`rescue`); a fill never chooses. A block on a hook is a *fill*. A hook is not a React hook, a view, a kit's `onStarted`, or the request-end list's type.",
+    decision: "Owner, 2026-12-07 (epic FIX-3130 D4, ER-1 to ER-3); FIX-3133 D1, D2",
+    // The observers it replaces retire in the PRs that delete them.
+    retires: [
+      {
+        // The request lifecycle observers and the generator's completion meta, removed (FIX-3133): the
+        // lifecycle points are hooks. Identifiers only, never the English words, so a kit's `onStarted`
+        // and a component's `onFinished` prop pass.
+        id: "lifecycle-observers",
+        check: "sweep",
+        files: CODE,
+        pattern: /\bGeneratorCompletedMeta\b|\brunObserverSafely\b|\brequest\??\.on(Started|Completed|Errored|Finished)\b|\brequest\??\s*:\s*\{\s*on(Started|Completed|Errored|Finished)\s*:/,
+      },
+      {
+        id: "tool-observers",
+        check: "sweep",
+        files: CODE,
+        // FIX-3133: tool observers and the engine's internal execution seams are deleted, not aliased. Only
+        // code is swept: published pages change at release. A refusal names them with the marker.
+        pattern: /\b(onToolStarted|onToolCompleted|onToolErrored|ToolLifecycleEvent|HookHandler|InternalExecutionSeams|internalSeams|NOOP_INTERNAL_EXECUTION_SEAMS)\b/,
+      },
+    ],
+  },
+  {
     term: "Kit",
     means: "FSD's own installable unit above a flow: a config, the kits it requires, slots other kits fill, an optional folder it owns in the app, and an install that returns flows (which carry the resources, views and capabilities). Screens use a kit through its package's ordinary exports; a kit has no client half.",
     decision: "Owner, 2026-11-10 (epic FIX-2618 O1, O5); FIX-2619; FIX-2626 D1 (no kit client runtime)",
@@ -1111,8 +1136,8 @@ const EXEMPTIONS = [
   },
   {
     path: /^apps\/docs\/docs\/reference\/upgrading\/\d{4}-\d{2}-\d{2}\.md$/,
-    rules: ["buildItemRenderStream", "ItemRenderSegment", "BuildItemRenderStreamOptions", "human-reasons"],
-    why: "a release's Upgrading page: it names each removed export and retired reason beside what replaces it (docs/contributing/release-docs.md, The Upgrading page)",
+    rules: ["board-partition-names"],
+    why: "a release's Upgrading page: it names each removed export beside what replaces it (docs/contributing/release-docs.md, The Upgrading page)",
   },
   {
     path: /^\.changeset\/one-conversation-model\.md$/,

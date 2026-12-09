@@ -11,17 +11,21 @@ import type {
   DeclaredResources,
   RescueHandlerSpec
 } from "../../types/block";
-import type { GeneratorCompletedMeta } from "../generator";
 import { asRuntime } from "../../types/block";
 import type { DefinedResource } from "../../types/resource";
 import type { DefinedResourceCollection } from "../../types/resource-collection";
 import type { JsonObject } from "../../schema/common";
 import type { CapabilityRef } from "../../capability/types";
 import type { DispatchAddress } from "../../types/dispatch";
-import { getBaseCapability } from "../../capability/merge";
+import { capabilityHookFills, getBaseCapability } from "../../capability/merge";
 import { matchesRescueHandler, toError } from "./utils";
 import { emitToolOutputAround } from "./emit-tool-output";
 import { SuspensionError } from "../../errors/suspension-error";
+import { fillBlocksOf, rescueBlocksOf, type HookDeclaration } from "../../hooks/define-hook";
+import { blockPathHook, boundHook } from "../../hooks/raise";
+import { BLOCK_COMPLETED, BLOCK_ERRORED, refuseRetiredBlockFields } from "../../hooks/lifecycle";
+import { filledPointsOf } from "../../hooks/resolve";
+import { extendBlockPath, ROOT_BLOCK_PATH } from "./block-instance-id";
 
 // FIX-435.
 /**
@@ -129,6 +133,21 @@ export type BuildBlockOptions<
    * time — `defineFlow` walks it to find every dispatcher the flow can reach.
    */
   childBlocks?: readonly BlockDefinition<any, any>[];
+  /** The points this block declares. See `BlockDefinition.declaredHooks`. */
+  declaredHooks?: readonly HookDeclaration[];
+  /** The block whose fills this one raises with. See `BlockDefinition.hookOwner`. */
+  hookOwner?: BlockDefinition<any, any>;
+  /**
+   * `execute` raises `blockCompleted` itself, on the authored output, so the
+   * run does not raise it again on the mapped one (`.connectOutput()`).
+   */
+  completedRaisedByExecute?: boolean;
+  /**
+   * A transparent wrapper (`.asTool()`): it forwards its inner block's
+   * capabilities and resources, but installs none of their fills. The inner
+   * block raises its own points with them.
+   */
+  transparent?: boolean;
   /**
    * A generator's authored static `tools` array. See
    * `BlockDefinition.staticTools`.
@@ -185,6 +204,28 @@ export function stampInformationalOutputSchema(block: BlockDefinition<any, any>,
   (block as { config: BlockConfig }).config = { ...block.config, outputSchema: schema };
 }
 
+/**
+ * Raise one of a block's own lifecycle points, as `definition`, with its fills
+ * as children at `<block path>/hook[<point>][0]`. Raised only when a source the
+ * fill resolver reads fills the point (the block's own config, or a capability
+ * its `uses` lists): a block with none raises nothing, so a block no build walk
+ * saw (a tool a function returns at run time) runs as it did, and one with
+ * fills the walk never reached is refused by the runner. A context with no
+ * runner (a unit harness) resolved no fills, so nothing runs.
+ */
+async function raiseBlockPoint(
+  ctx: BlockContext,
+  definition: BlockDefinition<any, any>,
+  declaration: HookDeclaration,
+  value: unknown
+): Promise<void> {
+  if (ctx._runHook === undefined) return;
+  if (!definition.filledPoints?.has(declaration.hook.name)) return;
+  const base = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
+  const path = extendBlockPath(base, blockPathHook(declaration.hook.name, 0));
+  await ctx._runHook(definition, declaration, value, path);
+}
+
 export function buildBlock<
   TInputSchema extends ZodTypeAny = ZodTypeAny,
   TOutputSchema extends ZodTypeAny = ZodTypeAny,
@@ -206,6 +247,9 @@ export function buildBlock<
   if (internalExecute === undefined) {
     throw new Error(`Cannot build "${config.name}" (${kind}) without an execute function`);
   }
+  // The old lifecycle callbacks, refused by name: a block's lifecycle points
+  // are hooks now, filled from `hooks` with blocks.
+  refuseRetiredBlockFields(config.name, config);
 
   const resolvedInputSchema = (config.inputSchema ?? z.any()) as TInputSchema;
   const resolvedOutputSchema = (config.outputSchema ?? z.any()) as TOutputSchema;
@@ -230,9 +274,22 @@ export function buildBlock<
   // `.rescue([a]).rescue([b])` correct: the rebuild hands over the same
   // non-rescue children and the new config, and `a` simply is not among the
   // handlers any more, so nothing has to remember to remove it.
+  //
+  // Hook fills are folded in the same way, from `config.hooks`: a fill runs as
+  // a real block in the request, so the flow walks it like any child and its
+  // resources install.
+  // A capability's preset fills are children too, read once here from the
+  // block's resolved capabilities; the fill resolver reads the same list.
+  const capabilityHooks = options.transparent === true ? [] : capabilityHookFills(options.resolvedCapabilities ?? []);
+  // The points a source fills, read on every block completion and error.
+  const filledPoints = filledPointsOf(config.hooks, capabilityHooks);
   const childBlocks: readonly BlockDefinition<any, any>[] = [
     ...(options.childBlocks ?? []),
-    ...(config.rescue ?? []).map((handler) => handler.block)
+    ...(config.rescue ?? []).map((handler) => handler.block),
+    ...fillBlocksOf(config.hooks),
+    ...capabilityHooks.flatMap((entry) => fillBlocksOf(entry.hooks)),
+    // A declaration's own rescue handlers run as real blocks too.
+    ...rescueBlocksOf(options.declaredHooks)
   ];
 
   /**
@@ -257,6 +314,11 @@ export function buildBlock<
       ownDeclaredResources: definition.ownDeclaredResources,
       resolvedCapabilities: options.resolvedCapabilities,
       childBlocks: options.childBlocks,
+      declaredHooks: options.declaredHooks,
+      // An adapted copy raises with its original's fills.
+      hookOwner: definition.hookOwner ?? definition,
+      completedRaisedByExecute: options.completedRaisedByExecute,
+      transparent: options.transparent,
       staticTools: options.staticTools,
       dispatch: definition.dispatch,
       modelOutputMapper: options.modelOutputMapper,
@@ -274,10 +336,22 @@ export function buildBlock<
     declaredResources: options.declaredResources,
     ownDeclaredResources: options.ownDeclaredResources,
     childBlocks,
+    ...(options.declaredHooks !== undefined && options.declaredHooks.length > 0
+      ? { declaredHooks: options.declaredHooks }
+      : {}),
+    ...(capabilityHooks.length > 0 ? { capabilityHooks } : {}),
+    ...(filledPoints.size > 0 ? { filledPoints } : {}),
+    ...(options.hookOwner !== undefined ? { hookOwner: options.hookOwner } : {}),
     ...(options.staticTools !== undefined ? { staticTools: options.staticTools } : {}),
     ...(options.dispatch !== undefined ? { dispatch: options.dispatch } : {}),
     _modelOutputMapper: options.modelOutputMapper,
     async run(rawInput: TInput, ctx: BlockContext): Promise<TOutput> {
+      // A handler's `ctx.hook` raises as THIS handler. Put back on the way
+      // out, because a hand-built context is shared by every block that runs
+      // in it. Any other kind keeps the engine's refusal: only a handler
+      // raises with ctx.hook(); a sequencer uses .hook().
+      const outerHook = ctx.hook;
+      if (kind === "handler") ctx.hook = boundHook(ctx, definition);
       try {
         // FIX-688 Wave 3: load this block's OWN declared resources into the
         // per-scope cache before it runs, so single resources (eager or lazy)
@@ -365,25 +439,20 @@ export function buildBlock<
           runtimeConfig.name
         );
 
-        if (runtimeConfig.onCompleted !== undefined) {
-          const meta: GeneratorCompletedMeta | undefined =
-            ctx._currentModelIdentity !== undefined ? { model: ctx._currentModelIdentity } : undefined;
-          await (runtimeConfig.onCompleted as (
-            output: TOutput,
-            ctx: BlockContext,
-            meta?: GeneratorCompletedMeta
-          ) => Promise<void> | void)(validatedOutput, ctx, meta);
+        // `blockCompleted`: a fill that throws fails this block, and
+        // `blockErrored` then runs, as for any other throw from it.
+        if (options.completedRaisedByExecute !== true) {
+          await raiseBlockPoint(ctx, definition, BLOCK_COMPLETED, validatedOutput);
         }
 
         return validatedOutput;
       } catch (error) {
         const normalizedError = toError(error);
-        if (runtimeConfig.onErrored !== undefined) {
-          try {
-            await runtimeConfig.onErrored(normalizedError, ctx);
-          } catch {
-            // Preserve the original block failure and do not mask it with hook errors.
-          }
+        // `blockErrored`, never for a suspension (as `.rescue()` skips one).
+        // Its declaration reports a fill that throws, so the block's own
+        // error stands.
+        if (!(normalizedError instanceof SuspensionError)) {
+          await raiseBlockPoint(ctx, definition, BLOCK_ERRORED, normalizedError);
         }
 
         // FIX-742: block-level rescue for the scope-less path — a block run
@@ -411,6 +480,8 @@ export function buildBlock<
         }
 
         throw normalizedError;
+      } finally {
+        if (kind === "handler") ctx.hook = outerHook;
       }
     },
     connectInput<TFrom>(mapper: ConnectorFn<TFrom, TInput>): BlockDefinition<ZodTypeAny, TOutputSchema> {
@@ -452,7 +523,9 @@ export function buildBlock<
           ...runtimeConfig,
           name: asOptions.name ?? runtimeConfig.name,
           description: asOptions.description ?? runtimeConfig.description
-        }
+        },
+        // A copy under a new name is a block of its own: the walk sees it.
+        hookOwner: undefined
       });
       // A sequencer stamps its tracked output schema on the built block after
       // `buildBlock`, outside `runtimeConfig`; carry that stamp to the copy.
@@ -529,6 +602,8 @@ export function buildBlock<
         declaredResources: definition.declaredResources,
         ownDeclaredResources: definition.ownDeclaredResources,
         resolvedCapabilities: options.resolvedCapabilities,
+        // The inner block raises its own points with its capabilities' fills.
+        transparent: true,
         childBlocks: [definition],
       });
     },
@@ -537,6 +612,10 @@ export function buildBlock<
     ): BlockDefinition<TInputSchema, ZodTypeAny> {
       const mappedExecute: ExecuteFn<TInputSchema, ZodTypeAny, TInput, TTo> = async (input, ctx, self) => {
         const output = await internalExecute(input, ctx, self);
+        // `blockCompleted` fills take the authored output, so they run here,
+        // before the mapper, raised as the running copy (whose fills are its
+        // original's); the copy's run does not raise them again.
+        await raiseBlockPoint(ctx, self, BLOCK_COMPLETED, output);
         return mapper(output as TOutput, ctx);
       };
 
@@ -546,8 +625,9 @@ export function buildBlock<
       // Re-install via `.mapModelOutput(...)` after `.connectOutput(...)` if
       // a model-visible representation is still wanted on the rebuilt block.
       return rebuild({
-        config: { ...runtimeConfig, outputSchema: z.any() as ZodTypeAny, onCompleted: undefined },
+        config: { ...runtimeConfig, outputSchema: z.any() as ZodTypeAny },
         execute: mappedExecute,
+        completedRaisedByExecute: true,
         modelOutputMapper: undefined
       }) as BlockDefinition<TInputSchema, ZodTypeAny>;
     }
