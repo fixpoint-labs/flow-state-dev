@@ -11,7 +11,7 @@
  *
  *   1. pack every publishable package under `packages/` with pnpm (the same
  *      packer `changeset publish` uses), after `pnpm release:build`;
- *   2. `npm install` all the tarballs, in one call, into an empty ESM project,
+ *   2. `npm install` all the library tarballs, in one call, into an empty ESM project,
  *      so each package's workspace dependencies resolve to the tarball beside
  *      it and not to the last version on the registry;
  *   3. run each check in {@link CHECKS} against that project: the installed
@@ -20,6 +20,8 @@
  *      Manager's installed command serves its pages beside a Lab;
  *   4. run the shared two-users-one-tenant HTTP suite against those installed
  *      copies, with a real Redis for its queue case (`suite.mjs` owns how).
+ *   5. install each application ({@link APPS}) into a project of its own, as
+ *      a person installs it, and run {@link APP_CHECKS} there.
  *
  * `--control` runs the same install and import path against the published
  * `@flow-state-dev/core@0.1.1` tarball, pinned by its integrity hash, and
@@ -128,6 +130,18 @@ export const CONTROL = {
 
 /** The package `--control=workspace-link` swaps for a link into the repository. */
 export const LINK_CONTROL = "@flow-state-dev/core";
+
+/**
+ * Applications, installed into a project of their own instead of the shared
+ * consumer project, and checked there by {@link APP_CHECKS}. A person installs
+ * Teammates by itself, as a command, never beside a library consumer's code;
+ * and it depends on the Claude Agent SDK, whose `zod ^4` peer puts zod 4 at a
+ * project's root, which the suite's zod 3 pin cannot install beside (ERESOLVE).
+ */
+export const APPS = new Set(["@flow-state-dev/teammates"]);
+
+/** The packed libraries: every package but the {@link APPS}. */
+const librariesOf = (packed) => packed.filter((p) => !APPS.has(p.name));
 
 const log = (msg) => console.log(msg);
 
@@ -365,6 +379,20 @@ export const CHECKS = [
     // against the installed copies rather than the repository's `src`.
     name: "the two-users-one-tenant suite passes against the installed copies",
     run: (project) => runSuite(project).failures,
+  },
+];
+
+/**
+ * The checks for an {@link APPS} project: every tarball installed, the app's
+ * among them, with no pin of the suite's. `project.packages` is the apps.
+ */
+export const APP_CHECKS = [
+  ...CHECKS.filter((c) => ["installed copies are the packed tarballs", "no published package ships a test file", "every package imports"].includes(c.name)),
+  {
+    // What someone who installs Teammates runs: `init`, `doctor` and `start`,
+    // from the installed command, with no model key.
+    name: "Teammates' installed command makes an app folder and serves it",
+    run: (project) => runFixture(project, "teammates.mjs", "teammates"),
   },
 ];
 
@@ -948,14 +976,28 @@ function main() {
     log("packing publishable packages…");
     const packed = packAll(work);
     log(`  ${packed.length} tarball(s)`);
+    const libraries = librariesOf(packed);
     log("installing into an empty ESM project…");
-    npmInstall(dir, packed.map((p) => p.tarball));
-    const failed = runChecks({ dir, packages: packed }, CHECKS);
+    npmInstall(dir, libraries.map((p) => p.tarball));
+    let failed = runChecks({ dir, packages: libraries }, CHECKS);
+    const apps = packed.filter((p) => APPS.has(p.name));
+    for (const app of apps) {
+      const appDir = emptyProject();
+      try {
+        log(`\ninstalling ${app.name} into a project of its own…`);
+        npmInstall(appDir, packed.map((p) => p.tarball));
+        failed += runChecks({ dir: appDir, packages: [app] }, APP_CHECKS);
+      } finally {
+        if (keep) log(`\n${app.name}'s project kept at ${appDir}`);
+        else rmSync(appDir, { recursive: true, force: true });
+      }
+    }
+    const total = CHECKS.length + apps.length * APP_CHECKS.length;
     if (failed > 0) {
-      log(`\n✗ packed install: ${failed} of ${CHECKS.length} check(s) failed`);
+      log(`\n✗ packed install: ${failed} of ${total} check(s) failed`);
       return 1;
     }
-    log(`\n✓ packed install: ${CHECKS.length} check(s) passed on ${packed.length} package(s)`);
+    log(`\n✓ packed install: ${total} check(s) passed on ${packed.length} package(s)`);
     return 0;
   } finally {
     if (keep) log(`\nproject kept at ${dir}`);
@@ -1012,7 +1054,7 @@ function runControl(work, dir) {
  */
 function runLinkControl(work, dir) {
   log("packing publishable packages…");
-  const packed = packAll(work);
+  const packed = librariesOf(packAll(work));
   log("installing into an empty ESM project…");
   npmInstall(dir, packed.map((p) => p.tarball));
   const pkg = packed.find((p) => p.name === LINK_CONTROL);
@@ -1074,7 +1116,7 @@ function report(lines) {
 function runGoal(work, dir) {
   const manifest = readManifest();
   log("packing publishable packages…");
-  const packed = packAll(work);
+  const packed = librariesOf(packAll(work));
   log(`  ${packed.length} tarball(s)`);
   log("installing into an empty ESM project…");
   npmInstall(dir, packed.map((p) => p.tarball));
@@ -1180,7 +1222,7 @@ function runGoalControl(work, dir) {
 function runMovedNameControl(work, dir) {
   const manifest = readManifest();
   log("packing publishable packages…");
-  const packed = packAll(work);
+  const packed = librariesOf(packAll(work));
   log("installing into an empty ESM project…");
   npmInstall(dir, packed.map((p) => p.tarball));
   const tarballs = packed.map((p) => ({ name: p.name, tarball: p.tarball, version: p.manifest.version }));
