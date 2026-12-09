@@ -12,7 +12,7 @@ pnpm dev                         # http://localhost:8080, Kitchen Sink on `next 
 | Route                 | App               | Behind it        |
 | --------------------- | ----------------- | ---------------- |
 | `/`                   | Landing page      | the proxy        |
-| `/login`              | Sign-in           | the proxy        |
+| `/sign-in`            | Sign-in           | the proxy        |
 | `/kitchen-sink`       | Kitchen Sink      | `127.0.0.1:3110` |
 | `/shift-manager/`     | Shift Manager     | `127.0.0.1:3120` |
 | `/teammates/`         | Teammates         | `127.0.0.1:3130` |
@@ -155,8 +155,9 @@ see its README. They load `.env.local` the way they do standalone.
 
 ## How it works
 
-- **Sign-in.** Until a request carries the session cookie `POST /login` sets,
-  a page load is sent to `/login` and everything else (API calls, assets,
+- **Sign-in** (`@flow-state-dev/node/sign-in`, shared with `teammates serve`).
+  Until a request carries the session cookie `POST /sign-in` sets,
+  a page load is sent to `/sign-in` and everything else (API calls, assets,
   streams, WebSocket upgrades) gets `401`. The cookie is `HttpOnly`,
   `SameSite=Lax`, lasts seven days, and is signed with HMAC-SHA256, so nothing
   is stored server-side. It is stripped before a request reaches an app.

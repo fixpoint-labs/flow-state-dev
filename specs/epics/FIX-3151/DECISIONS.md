@@ -171,16 +171,19 @@ pages, API and WebSocket. One operator, as today. FIX-3155 decides whether the g
 app's `auth.mjs` moved into a package or its own. **What would change my mind:** teams want several
 users on one server; that is per-user principals, a separate epic.
 
-*Amended while building the server install:* the gateway is Teammates' own (`server/gateway.ts`),
-built to the super app's design: constant-time compare, a stateless HMAC cookie, a per-address
-wait that doubles after five failures, bounded forms, and the cookie taken off before the server
-sees a request. It is not `auth.mjs` moved, because the super app runs as plain scripts on no
-package, so sharing would mean moving that app onto built packages first; the two are flagged to
-converge when it does. Password only, no user name, since a server has one operator. The cookie's
-MAC covers a digest of the password, so a new password signs everyone out, and the gateway reads
-it again at each server restart. The signing key is kept in the data folder, so a restart doesn't.
-`GET /healthz` passes through for a container's health check. The page learns it sits behind the
-sign-in from a meta tag and offers Sign out on the Settings screen.
+*Amended while building the server install:* the sign-in is the super app's `auth.mjs` moved into
+`@flow-state-dev/node/sign-in` (`createSignIn`), which `apps/super-app` and `teammates serve` both
+import; the super app runs it from source, as Node 24 strips its types. Teammates leaves the user
+name out. One design for both, at `/sign-in` and `/sign-out`: constant-time compare, a stateless
+HMAC cookie whose MAC covers a digest of the password (a new password signs everyone out, and the
+gateway reads it again at each server restart), a per-address wait that doubles after five failures
+under a per-minute limit across addresses, bounded forms, and the cookie taken off before the server
+behind sees a request. `TEAMMATES_TRUST_PROXY=1` counts a loopback request against its last
+`X-Forwarded-For` hop, for a proxy on the same machine. Each keeps its own pass-through: the super
+app routes several apps by prefix, `server/gateway.ts` passes everything to one loopback server and
+lets `GET /healthz` through for a container's health check. The signing key is kept in the data
+folder, so a restart doesn't sign anyone out. The page learns it sits behind the sign-in from a
+meta tag and offers Sign out on the Settings screen.
 
 <a id="d9"></a>
 

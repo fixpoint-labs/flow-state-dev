@@ -12,13 +12,14 @@
  * Bad input stops a command with exit code 2 before anything is written or listens.
  */
 import { spawn } from "node:child_process";
-import { createServer, type AddressInfo } from "node:net";
+import type { AddressInfo } from "node:net";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs, styleText, type ParseArgsOptionsConfig } from "node:util";
 import { createInterface } from "node:readline/promises";
 import semver from "semver";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { freePort } from "@flow-state-dev/workspace";
 import { checkAppFolder } from "../server/doctor.ts";
 import { initAppFolder, InitRefusal, MODEL_FOR_KEY, type InitAnswers } from "../server/init.ts";
 import { HARNESSES, SettingsError, resolveSettings, SETTINGS_FILE } from "../server/settings.ts";
@@ -234,6 +235,7 @@ async function serve(argv: readonly string[]): Promise<number> {
     target: () => target,
     name: settings.name,
     secureCookie: env.TEAMMATES_SECURE_COOKIE === "1",
+    trustProxy: env.TEAMMATES_TRUST_PROXY === "1",
   });
   const host = values.host ?? "0.0.0.0";
   const publicPort = port === undefined ? settings.port : Number(port);
@@ -269,18 +271,6 @@ async function serve(argv: readonly string[]): Promise<number> {
   gateway.closeAllConnections();
   await new Promise((resolveClose) => gateway.close(resolveClose));
   return code;
-}
-
-/** A port free on loopback now, for the server behind the gateway. */
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as AddressInfo;
-      probe.close(() => resolvePort(port));
-    });
-  });
 }
 
 async function doctor(argv: readonly string[]): Promise<number> {

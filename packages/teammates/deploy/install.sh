@@ -121,4 +121,5 @@ if [ -n "$PASSWORD" ]; then
   say "  (kept in $APP_DIR/.env.local as TEAMMATES_PASSWORD; change it there and restart the service)"
 fi
 say "  Add a model key on the Settings screen, or in $APP_DIR/.env.local."
-say "  Reached over the internet? Put HTTPS in front (Caddy, nginx), and add TEAMMATES_SECURE_COOKIE=1 to .env.local."
+say "  Reached over the internet? Put HTTPS in front (Caddy, nginx), and add TEAMMATES_SECURE_COOKIE=1 to .env.local,"
+say "  with TEAMMATES_TRUST_PROXY=1 when that proxy runs on this machine, so one person's wrong passwords don't lock out everyone."
