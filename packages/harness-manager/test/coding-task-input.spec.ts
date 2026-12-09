@@ -49,11 +49,12 @@ function team(): string {
   const dir = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-"));
   dirs.push(dir);
   const files: Record<string, string> = {
-    "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n  - core.explainer\n  - core.planner\n  - core.reasoner\n  - core.drafter\n  - core.sketcher\n"),
+    "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n  - core.explainer\n  - core.planner\n  - core.locked-to-codex\n  - core.reasoner\n  - core.drafter\n  - core.sketcher\n"),
     "teams/core/workers/solo/WORKER.md": worker("Solo", "delegates:\n  - core.coder\n"),
     "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: cursor\n"),
     "teams/core/workers/explainer/WORKER.md": worker("Explainer", "flow: coder\nlock:\n  mode: answer\n"),
     "teams/core/workers/planner/WORKER.md": worker("Planner", "flow: coder\nharness: cursor\nlock:\n  harness: cursor\n"),
+    "teams/core/workers/locked-to-codex/WORKER.md": worker("Locked to codex", "flow: coder\nlock:\n  harness: codex\n"),
     "teams/core/workers/reasoner/WORKER.md": worker("Reasoner", "flow: coder\nlock:\n  model:\n    id: grok-5\n    params:\n      effort: high\n"),
     "teams/core/workers/drafter/WORKER.md": worker("Drafter", "flow: coder\nlock:\n  plan: true\n"),
     "teams/core/workers/sketcher/WORKER.md": worker("Sketcher", "flow: coder\nlock:\n  harness: cursor\n  plan: true\n"),
@@ -225,12 +226,23 @@ describe("the run settings a coding task carries", () => {
     expect(filed.input).not.toHaveProperty("model");
   });
 
-  it("refuses a filing a worker's harness lock doesn't take, naming both, and never swaps it to fit", async () => {
+  it("fills a user's filing for a worker locked to a harness with that harness, over the server's default", async () => {
     const app = await boot();
-    expect(refusal(await app.file("core.planner"))).toBe(
-      'harness_locked: worker "core.planner" always runs with harness cursor; this task asked for codex. ' +
-        "File it to a worker that isn't locked, or ask the user. Nothing was filed.",
-    );
+    // core.planner is locked to cursor: the user's assignment names it, so the lock is the pick and nothing is refused.
+    const filed = await app.stored(filedId(await app.file("core.planner")));
+    expect(filed.input).toMatchObject({ harness: "cursor", plan: false });
+    expect(filed.input).not.toHaveProperty("model");
+  });
+
+  it("keeps a user's filing for an unlocked worker on the server's default, whatever harness the worker names", async () => {
+    const app = await boot();
+    // core.coder names cursor but is not locked to it: only a lock makes the assignment a pick.
+    expect((await app.stored(filedId(await app.file("core.coder")))).input).toMatchObject({ harness: "codex" });
+  });
+
+  it("takes the default model when the worker is locked to the default harness itself", async () => {
+    const app = await boot("answer", workspace, "core.lead", { defaultModel: "codex-m1" });
+    expect((await app.stored(filedId(await app.file("core.locked-to-codex")))).input).toMatchObject({ harness: "codex", model: "codex-m1" });
   });
 });
 
