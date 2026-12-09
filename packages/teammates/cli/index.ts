@@ -4,14 +4,14 @@
  * The package's module is the app contract `fsdev dev --app` reads, the same
  * one `@flow-state-dev/devtool` exports: where the built pages are, and, in a
  * checkout, where their source is. The lab is launched with
- * `fsdev dev --app @flow-state-dev/teammates`.
+ * `fsdev dev --app @flow-state-dev/teammates/app`.
  */
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+import { packageRoot } from "../server/package-root.ts";
 
-/** The package's root: one up from `cli/` in a checkout and from `dist/` in an install. */
-const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+/** The package's root: one up from `cli/` in a checkout, two up from `dist/cli/` in an install. */
+const PACKAGE_ROOT = packageRoot(import.meta.url);
 
 /**
  * The directory of the lab's built pages (`index.html` and its assets).

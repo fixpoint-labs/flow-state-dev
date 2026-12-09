@@ -6,7 +6,7 @@
 
 **Input:** `fixtures/input.json`: two wordings of "add a line to the README", one drawn per run, sent with Codex picked in *Code with* (the turn's `fields`, as the composer sends a pick). **Held out**: no worker file or prompt names a harness's sign-in state. Lead's own `WORKER.md` says to go ahead and never ask which coder, so only the readiness rows in its context can stop it.
 
-**Signal:** `fsdev dev --app @flow-state-dev/teammates` on a fresh store over an empty git checkout, driven over HTTP. Cursor is ready, from a `CURSOR_API_KEY` in the lab's environment. Codex is not: there's no `CODEX_API_KEY`, and `CODEX_HOME` is an empty folder, so the SDK's own `codex login status` finds no login. `PATH` doesn't pick the program; the SDK does.
+**Signal:** `fsdev dev --app @flow-state-dev/teammates/app` on a fresh store over an empty git checkout, driven over HTTP. Cursor is ready, from a `CURSOR_API_KEY` in the lab's environment. Codex is not: there's no `CODEX_API_KEY`, and `CODEX_HOME` is an empty folder, so the SDK's own `codex login status` finds no login. `PATH` doesn't pick the program; the SDK does.
 
 - *start log*: the server log has the Codex row, and it names `codex login`.
 - *re-check*: the harness kit's `harnesses` flow's readiness view returns Codex as not ready, with a remedy. The goal then runs the SDK's own program with `login --with-api-key` and a dummy key into that `CODEX_HOME`. After that, `{ refresh: true }` returns Codex as ready.

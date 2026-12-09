@@ -1158,6 +1158,8 @@ type LabShown = { at: number; answers: string[]; running: boolean; working: bool
 type Lab = {
   name: "teammates" | "claude-code-style";
   pkg: string;
+  /** What `fsdev dev --app` serves: the package, or its `/app` entry where the root isn't one. */
+  app: string;
   config: string;
   host: string;
   storeLine: string;
@@ -1195,6 +1197,7 @@ const LABS: Record<string, Lab> = {
   "j2-teammates": {
     name: "teammates",
     pkg: "@flow-state-dev/teammates",
+    app: "@flow-state-dev/teammates/app",
     config: join(HERE, "labs", "teammates.config.mts"),
     host: "packages/teammates/host.mts",
     storeLine: String.raw`sqliteStores\(\{ filename: options\.store \}\)`,
@@ -1218,6 +1221,7 @@ const LABS: Record<string, Lab> = {
   "j2-claude-code-style": {
     name: "claude-code-style",
     pkg: "@flow-state-dev/claude-code-style",
+    app: "@flow-state-dev/claude-code-style",
     config: join(HERE, "labs", "claude-code-style.config.mts"),
     host: "labs/claude-code-style/host.mts",
     storeLine: String.raw`sqliteStores\(\{ filename: join\(data, "lab\.db"\) \}\)`,
@@ -1275,7 +1279,7 @@ async function serveLab(lab: Lab, name: string, db: RunningPostgres, dir: string
   const mark = control?.mark ?? join(SCRATCH, `swap-mark-${RUN_STAMP}`);
   const patches = [...(PATCHES[CONTROL] ?? []), swap];
   let log = "";
-  const child = spawn(join(REPO_ROOT, "node_modules", ".bin", "tsx"), ["packages/fsdev/src/bin.ts", "dev", "--config", lab.config, "--app", lab.pkg, "--port", String(port), "--no-open"], {
+  const child = spawn(join(REPO_ROOT, "node_modules", ".bin", "tsx"), ["packages/fsdev/src/bin.ts", "dev", "--config", lab.config, "--app", lab.app, "--port", String(port), "--no-open"], {
     cwd: REPO_ROOT,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],

@@ -3,7 +3,6 @@
 import type { GitHubAccount, Harness } from "@flow-state-dev/core/harness";
 import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import { ASK_MARKER_IGNORED, assertPositiveInt, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
@@ -20,9 +19,12 @@ import { inventoryWriterFlow, openAppInventory } from "./flows/inventory.mts";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { packageRoot } from "./server/package-root.ts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
-const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
+export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
+/** The model helper calls run on unless the host names another. */
+export const UTILITY_MODEL = "openai/gpt-6-luna";
 /** The one organization every request of the lab is taken under, and its worker inventory is written in. */
 const LAB_ORG = "teammates-lab";
 /** Who the inventory is written as: never the user, whose own sessions stay the ones they opened. */
@@ -48,6 +50,10 @@ export interface TeammatesOptions {
   staleThresholdMs?: number;
   modelResolver?: ModelResolver;
   github?: OperatorGitHubTokenRead;
+  /** The model helper calls run on (a consult, a title). Default `openai/gpt-6-luna`. */
+  utilityModel?: string;
+  /** The evaluation model the trusted reviewers' edit check runs on. Default the gateway's `typesafe-ai/jev`. */
+  judgeModel?: string;
   githubApiUrl?: string;
   agentGitHub?: GitHubAccount;
 }
@@ -80,12 +86,12 @@ export function screenshotCommand(command: string | undefined, paths: string | u
   return { command: named, paths: globs };
 }
 /** Where a lab run keeps its store by default: `.fsdev/` beside this file. */
-export const defaultStore = () => fileURLToPath(new URL("./.fsdev/teammates.sqlite", import.meta.url));
+export const defaultStore = () => join(packageRoot(import.meta.url), ".fsdev", "teammates.sqlite");
 
 /** The lab's host. @throws When the working folder is unset, missing or not a checkout, or the workers' tree doesn't load. */
 export async function openTeammates(options: TeammatesOptions) {
   const workdir = workingFolder(options.workdir);
-  const tree = options.tree ?? fileURLToPath(new URL("./workforce", import.meta.url));
+  const tree = options.tree ?? join(packageRoot(import.meta.url), "workforce");
   // Who each worker hands work to, and who picks the reviewers' tool: a read of the tree the kit installs, claiming nothing.
   const declared = (await readWorkforceFolder({ path: tree, claim: () => undefined })).workers.map((w) => [w.id, w.declared.delegates, w.declared.capabilities] as const);
   const delegates = Object.fromEntries(declared.filter(([, d]) => d === "all" || Array.isArray(d)).map(([id, d]) => [id, d])) as Record<string, "all" | string[]>;
@@ -106,7 +112,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const stubModels = (id: string) => [1, 2].map((n) => ({ id: `${id}-m${n}`, label: `${id} m${n}`, isDefault: n === 1 }));
   const stub = (id: string, label: string): Harness => ({ id, label, agent: scriptedHarness({ stepEveryMs: scripted!, reportsAs: id }).slot, readiness: async () => ({ ready: true }), pass: [], models: async () => ({ status: "models", models: stubModels(id) }) });
   const beside = (index: string) => options.store.replace(/(\.[^./\\]+)?$/, `-${index}$1`);
-  const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: REVIEWERS_EDIT_MODEL, holders: declared.filter(([, , c]) => Object.hasOwn((c ?? {}) as object, "githubReviewers")).map(([id]) => id) });
+  const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: options.judgeModel ?? REVIEWERS_EDIT_MODEL, holders: declared.filter(([, , c]) => Object.hasOwn((c ?? {}) as object, "githubReviewers")).map(([id]) => id) });
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
   const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, ...agents.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
   let installation: WorkerInstallation | undefined;
@@ -152,7 +158,7 @@ export async function openTeammates(options: TeammatesOptions) {
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
     resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: LAB_ORG }),
     devtool: { userId: options.userId },
-    models: { default: options.model, intents: { utility: ["openai/gpt-6-luna"] } },
+    models: { default: options.model, intents: { utility: [options.utilityModel ?? UTILITY_MODEL] } },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
   });
   // Each worker's door, where the page reads it: a message that carries a *Code with* pick is sent only to a door listed as taking one.

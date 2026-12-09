@@ -50,7 +50,7 @@ describe("a review's Files list", () => {
     const loadPatch = vi.fn(async () => ({ patch: PATCH, truncated: false, lines: 7 }));
     render(<ReviewBody review={review()} loadPatch={loadPatch} />);
     fireEvent.click(screen.getByRole("button", { name: /2 files changed/ }));
-    const fileButton = screen.getByRole("button", { name: /labs\/teammates\/host\.mts/ });
+    const fileButton = screen.getByRole("button", { name: /packages\/teammates\/host\.mts/ });
     expect(fileButton.getAttribute("aria-expanded")).toBe("false");
     expect(loadPatch).not.toHaveBeenCalled();
 
@@ -77,14 +77,14 @@ describe("a review's Files list", () => {
   it("says a diff was too large to show whole, with its length", async () => {
     render(<ReviewBody review={review()} loadPatch={async () => ({ patch: "@@ -0,0 +1,9000 @@\n+x", truncated: true, lines: 9_006 })} />);
     fireEvent.click(screen.getByRole("button", { name: /2 files changed/ }));
-    fireEvent.click(screen.getByRole("button", { name: /labs\/teammates\/host\.mts/ }));
+    fireEvent.click(screen.getByRole("button", { name: /packages\/teammates\/host\.mts/ }));
     expect(await screen.findByText("Diff too large, 9,006 lines: showing the start.")).toBeTruthy();
   });
 
   it("lists files that don't open when the review has no reader", () => {
     render(<ReviewBody review={review()} />);
     fireEvent.click(screen.getByRole("button", { name: /2 files changed/ }));
-    expect((screen.getByRole("button", { name: /labs\/teammates\/host\.mts/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /packages\/teammates\/host\.mts/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -124,7 +124,7 @@ describe("runPatchReader", () => {
     const task = codingTask({ id: "t1", title: "Fix it", status: "in_progress", harness: "claude-code", run: { sessionId: "run1", requestId: "q1", attempt: 1 }, runFlow: CODER_FLOW });
     render(<ReviewBody review={review()} loadPatch={runPatchReader(client, task, { timeoutMs: 50 })} />);
     fireEvent.click(screen.getByRole("button", { name: /2 files changed/ }));
-    fireEvent.click(screen.getByRole("button", { name: /labs\/teammates\/host\.mts/ }));
+    fireEvent.click(screen.getByRole("button", { name: /packages\/teammates\/host\.mts/ }));
     expect(screen.getByText("Reading the patch…")).toBeTruthy();
     expect(await screen.findByText(/couldn't be read: .*didn't answer/)).toBeTruthy();
     expect(screen.queryByText("Reading the patch…")).toBeNull();

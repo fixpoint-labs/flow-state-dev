@@ -1,7 +1,7 @@
 /**
  * Goal check: a coding task in the Teammates lab waits for your review, and
  * your answer decides what happens next (FIX-2380). Against
- * `fsdev dev --app @flow-state-dev/teammates`, over HTTP, on a real Cursor
+ * `fsdev dev --app @flow-state-dev/teammates/app`, over HTTP, on a real Cursor
  * run. See goal.md for the contract.
  *
  * - *review*: a run that committed holds its task on a review, open (not

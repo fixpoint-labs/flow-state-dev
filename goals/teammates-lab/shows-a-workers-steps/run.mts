@@ -1,7 +1,7 @@
 /**
  * Goal check: in the Teammates lab, a worker's tool steps show in its
  * conversation during its turn, and fold once the turn is done (FIX-2393).
- * On a real model, against `fsdev dev --app @flow-state-dev/teammates`, graded
+ * On a real model, against `fsdev dev --app @flow-state-dev/teammates/app`, graded
  * on the lab's own conversation lines: what its conversation's follower
  * reads (react's `useSessionFeed` and workforce's session turns view, under
  * the lab's provider), the surface the conversation draws.

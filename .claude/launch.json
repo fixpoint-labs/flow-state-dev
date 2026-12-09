@@ -69,7 +69,7 @@
       "runtimeExecutable": "/bin/bash",
       "runtimeArgs": [
         "-c",
-        "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; nvm use 24 > /dev/null 2>&1; R=$(git rev-parse --show-toplevel) && cd \"$R\" && cd packages/teammates && pnpm exec vite build && pnpm exec tsx ../../packages/fsdev/bin/fsdev.ts dev --app @flow-state-dev/teammates --port 3250 --no-open"
+        "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; nvm use 24 > /dev/null 2>&1; R=$(git rev-parse --show-toplevel) && cd \"$R\" && cd packages/teammates && pnpm exec vite build && pnpm exec tsx ../../packages/fsdev/bin/fsdev.ts dev --app @flow-state-dev/teammates/app --port 3250 --no-open"
       ],
       "port": 3250
     },
