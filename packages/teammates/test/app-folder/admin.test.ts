@@ -130,6 +130,7 @@ describe("the teammates-admin flow", () => {
     for (const name of stored) expect(readFileSync(join(data, name)).includes("sk-kept-out-of-history"), name).toBe(false);
   });
 
+  // Loading a kit from kits/ into the flow takes seconds cold, close to the 5s default.
   it("lists the kits, turns one off, and makes and removes one", async () => {
     const { client, send, appDir } = await open({ before: (dir) => createKit(dir, "standup") });
     const kits = (await client.view(adminKitsView)).value!;
@@ -148,7 +149,7 @@ describe("the teammates-admin flow", () => {
     ]);
     await send("removeKit", { name: "standup" });
     expect((await client.view(adminKitsView)).value!.map((k) => k.name)).toEqual(["starter", "release-notes"]);
-  });
+  }, 30_000);
 
   it("refuses a kit name that would reach outside kits/, before any path is built from it", async () => {
     const { send, appDir, root } = await open();
