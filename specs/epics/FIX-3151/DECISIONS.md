@@ -103,15 +103,11 @@ folder has no `node_modules`, and a kit that pinned its own FSD would drift from
 runs in. **Locks in** two entries: the package root, `@flow-state-dev/teammates` (blocks, hooks,
 capabilities, `z`, and FSD's own `defineKit` and `workforce`, re-exported, so a kit's `kit.ts` is a
 plain FSD kit with no second definition beside it), and `@flow-state-dev/teammates/ui` (React, the
-app client, the design-system pieces). The `teammates` command registers a module resolve hook mapping them,
-and `react` and `zod`, to its own copy. `kit pack` refuses any other bare import. **What would
-change my mind:** kits that need npm packages; then `pack` bundles them.
-
-*Amended while building kits:* the kit entry is the package root, not a `/kit` subpath. The
-root was free once the `fsdev` app contract moved to `/app`, and it is the shortest import for a kit
-author. The earlier reason that a second copy of core breaks blocks was wrong: core finds blocks by
-shape and `Symbol.for` keys. `react` joins the mapping with `/ui`, since only screens import it; until
-then the loader and `pack` refuse it alike.
+app client, the design-system pieces). The root is free because the `fsdev` app contract lives on
+`/app`. The `teammates` command registers a module resolve hook mapping them, and `zod`, to its own
+copy; `react` joins the mapping with `/ui`, since only screens import it, and until then the loader
+and `kit pack` refuse it alike. `kit pack` refuses any other bare import. **What would change my
+mind:** kits that need npm packages; then `pack` bundles them.
 
 <a id="d5"></a>
 
