@@ -99,6 +99,12 @@ export interface DevCommandOptions {
    * on any host, so never a secret.
    */
   pageMeta?: Record<string, string>;
+  /**
+   * `false`: serve no DevTool, and leave the debug surface and verbose tracing
+   * it reads off on loopback too. Programmatic only, for a command that serves
+   * a product's pages through this one and shows its users no DevTool.
+   */
+  devtool?: boolean;
   /** `--store`: the local store without an app config (default SQLite). */
   store?: LocalStoreKind;
 }
@@ -189,7 +195,7 @@ export async function executeDevCommand(options: DevCommandOptions): Promise<Dev
     }
     // The child loads the config.
     let devtool = false;
-    if (app !== undefined) devtool = await resolveDevToolAssets().then(() => true, () => false);
+    if (app !== undefined && options.devtool !== false) devtool = await resolveDevToolAssets().then(() => true, () => false);
     const supervisor = await superviseDev({
       host,
       port,
@@ -227,6 +233,7 @@ export async function executeDevCommand(options: DevCommandOptions): Promise<Dev
     allowUnauthenticated: options.allowUnauthenticated,
     host,
     port: watchChild?.port ?? port,
+    devtool: options.devtool !== false,
     devtoolPort: watchChild?.devtoolPort ?? 0,
     appPages: app?.pages,
     pageMeta: options.pageMeta,
@@ -281,7 +288,7 @@ async function resolveDevRuntime(options: DevCommandOptions, host: string, loopb
         // earlier loopback run in this process may have turned them on.
         process.env.FSDEV_DEBUG_ENDPOINTS = "0";
         process.env.FSDEV_DEBUG_ALLOW_ANONYMOUS_LOCAL = "0";
-      } else if (options.config !== false) {
+      } else if (options.config !== false && options.devtool !== false) {
         process.env.FSDEV_DEBUG_ENDPOINTS ??= "1";
         // The DevTool's same-origin GETs carry no Origin header; the engine
         // closes the debug surface to those unless opted in. Safe here: this
@@ -444,6 +451,8 @@ interface ListenerOptions extends DevRuntime {
   allowUnauthenticated?: boolean;
   host: string;
   port: number;
+  /** Whether to serve the DevTool ({@link DevCommandOptions.devtool}). */
+  devtool: boolean;
   /** The DevTool's port beside an app: fixed by a `--watch` parent, else `0`. */
   devtoolPort: number;
   appPages: AppPages | undefined;
@@ -485,7 +494,7 @@ async function startListeners(o: ListenerOptions): Promise<DevServer> {
   // starts, and its pages get no address.
   let devtoolAssets: string | undefined;
   try {
-    devtoolAssets = await resolveDevToolAssets();
+    if (o.devtool) devtoolAssets = await resolveDevToolAssets();
   } catch (err) {
     if (appPages === undefined) throw err;
     process.stderr.write(
@@ -594,7 +603,7 @@ async function startListeners(o: ListenerOptions): Promise<DevServer> {
   } else {
     const from = appPages.kind === "built" ? appPages.dir : `${appPages.root}, through Vite`;
     process.stderr.write(`  App:     ${shown(url)}  (${from})\n`);
-    process.stderr.write(`  DevTool: ${devtoolUrl === undefined ? "not served" : shown(devtoolUrl)}\n`);
+    if (o.devtool) process.stderr.write(`  DevTool: ${devtoolUrl === undefined ? "not served" : shown(devtoolUrl)}\n`);
   }
   process.stderr.write("\n");
   process.stderr.write(`  Flows:  ${o.flowNames.join(", ")}\n`);

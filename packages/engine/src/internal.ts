@@ -13,6 +13,7 @@ export {
   ensureCronSecret
 } from "./transports/auth/createSchedulerPrincipalResolver";
 export { constantTimeStringEqual } from "./transports/auth/constant-time";
+export { atomicWriteFile, type AtomicWriteFileOptions } from "./utils/atomic-write";
 export {
   createHttpTransportAdapter,
   type CreateHttpTransportAdapterOptions,
