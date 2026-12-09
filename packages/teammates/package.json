@@ -46,6 +46,8 @@
     "dist-client",
     "workforce",
     "examples",
+    "deploy",
+    "!deploy/tarballs/*.tgz",
     "teammates.schema.json",
     "!dist/**/*.map",
     "!dist/**/*.tsbuildinfo",

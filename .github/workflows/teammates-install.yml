@@ -1,0 +1,98 @@
+name: Teammates installs
+
+# The ways a person installs Teammates, each built from this checkout's packed release and run the
+# way a person runs it: the Docker image, and install.sh on a plain Linux machine. Each ends with
+# scripts/check-server.mjs against the running server: signed out it lets nothing through, the
+# password signs in, and the page and the flow API answer.
+on:
+  pull_request:
+    paths:
+      - "packages/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/teammates-install.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/teammates-install.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pack:
+    name: Pack Teammates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Builds Teammates and the packages it depends on, packs each as npm would publish it.
+      - name: Pack the release
+        run: node packages/teammates/scripts/pack-install.mjs "$RUNNER_TEMP/teammates"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teammates-tarballs
+          path: ${{ runner.temp }}/teammates/tarballs/*.tgz
+          retention-days: 3
+
+  docker:
+    name: Docker image signs in and serves
+    needs: [pack]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: teammates-tarballs
+          path: packages/teammates/deploy/tarballs
+      - name: Build the image
+        run: docker build -t teammates:ci packages/teammates/deploy
+      - name: Run it
+        run: docker run -d --name teammates -p 8080:8080 -e TEAMMATES_PASSWORD=ci-password-for-the-check teammates:ci
+      - name: Check it from outside
+        run: node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ ci-password-for-the-check
+      - name: The image made the app folder in its volume
+        run: docker exec teammates test -f /data/teammates.json
+      - name: Logs
+        if: always()
+        run: docker logs teammates 2>&1 | tail -100
+
+  install-script:
+    name: install.sh installs, then serves
+    needs: [pack]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: teammates-tarballs
+          path: ${{ runner.temp }}/tarballs
+      # The runner has systemd, so this is the whole path: package, user, app folder, password, service.
+      - name: install.sh
+        run: sudo env "PATH=$PATH" bash packages/teammates/deploy/install.sh --port 8080 --from "$RUNNER_TEMP/tarballs" | tee "$RUNNER_TEMP/install.log"
+      - name: Check it from outside
+        run: |
+          password="$(sudo sed -n 's/^TEAMMATES_PASSWORD=//p' /var/lib/teammates/app/.env.local)"
+          node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ "$password"
+      - name: Run again, as an upgrade, keeps the folder and the password
+        run: |
+          before="$(sudo sha256sum /var/lib/teammates/app/.env.local)"
+          sudo env "PATH=$PATH" bash packages/teammates/deploy/install.sh --port 8080 --from "$RUNNER_TEMP/tarballs"
+          test "$before" = "$(sudo sha256sum /var/lib/teammates/app/.env.local)"
+          node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ "$(sudo sed -n 's/^TEAMMATES_PASSWORD=//p' /var/lib/teammates/app/.env.local)"
+      - name: Logs
+        if: always()
+        run: sudo journalctl -u teammates --no-pager | tail -100

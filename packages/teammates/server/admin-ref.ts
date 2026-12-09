@@ -14,3 +14,6 @@ export const adminSettingsView = viewRef<AdminSettingsView>(ADMIN_FLOW, "setting
 
 /** Every kit the app folder holds, on or off. */
 export const adminKitsView = viewRef<AdminKitsView>(ADMIN_FLOW, "kits");
+
+/** The page meta tag that says the page sits behind `teammates serve`'s sign-in, where `POST /sign-out` signs out. */
+export const SIGN_IN_META = "teammates-sign-in";

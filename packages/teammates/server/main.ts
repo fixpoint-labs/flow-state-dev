@@ -13,7 +13,7 @@ import { RESTART_EXIT_CODE, type ServerMessage } from "./supervise.ts";
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
-    options: { host: { type: "string" }, port: { type: "string" }, "allow-unauthenticated": { type: "boolean" } },
+    options: { host: { type: "string" }, port: { type: "string" }, "allow-unauthenticated": { type: "boolean" }, "sign-in": { type: "boolean" } },
     allowPositionals: true,
   });
   const appDir = positionals[0] ?? process.cwd();
@@ -26,6 +26,7 @@ async function main(): Promise<void> {
     ...(values.host === undefined ? {} : { host: values.host }),
     ...(values.port === undefined ? {} : { port: Number(values.port) }),
     ...(values["allow-unauthenticated"] === true ? { allowUnauthenticated: true } : {}),
+    ...(values["sign-in"] === true ? { signIn: true } : {}),
     ...(supervised ? { restart } : {}),
   });
   // The Kits screen names a kit whose screens didn't build; so does the terminal, for whoever started it.

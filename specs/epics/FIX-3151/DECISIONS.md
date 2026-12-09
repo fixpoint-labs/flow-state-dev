@@ -171,6 +171,17 @@ pages, API and WebSocket. One operator, as today. FIX-3155 decides whether the g
 app's `auth.mjs` moved into a package or its own. **What would change my mind:** teams want several
 users on one server; that is per-user principals, a separate epic.
 
+*Amended while building the server install:* the gateway is Teammates' own (`server/gateway.ts`),
+built to the super app's design: constant-time compare, a stateless HMAC cookie, a per-address
+wait that doubles after five failures, bounded forms, and the cookie taken off before the server
+sees a request. It is not `auth.mjs` moved, because the super app runs as plain scripts on no
+package, so sharing would mean moving that app onto built packages first; the two are flagged to
+converge when it does. Password only, no user name, since a server has one operator. The cookie's
+MAC covers a digest of the password, so a new password signs everyone out, and the gateway reads
+it again at each server restart. The signing key is kept in the data folder, so a restart doesn't.
+`GET /healthz` passes through for a container's health check. The page learns it sits behind the
+sign-in from a meta tag and offers Sign out on the Settings screen.
+
 <a id="d9"></a>
 
 ## D9 · The Mac app is Electron over a bundled Node, running `teammates start`

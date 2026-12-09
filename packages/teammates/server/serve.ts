@@ -13,6 +13,7 @@ import { serve, type PageHandler } from "@flow-state-dev/node";
 import { getAssetPath } from "../cli/index.ts";
 import { KIT_EXTENSION, kitNameSchema } from "./kits/manifest.ts";
 import { KIT_SCREENS_PATH } from "./kits/screens.ts";
+import { SIGN_IN_META } from "./admin-ref.ts";
 import { packKit } from "./kits/share.ts";
 import { openTeammatesApp, type OpenAppOverrides, type OpenedApp } from "./open.ts";
 
@@ -26,6 +27,8 @@ export interface ServeAppOptions extends OpenAppOverrides {
   readonly pages?: string;
   /** Bind a network host though the server takes every caller as the app's one user. */
   readonly allowUnauthenticated?: boolean;
+  /** The server sits behind `teammates serve`'s sign-in: the page says so, and offers Sign out. */
+  readonly signIn?: boolean;
   /** Whether the server closes itself on SIGINT and SIGTERM. Default `true`. */
   readonly handleSignals?: boolean;
 }
@@ -52,7 +55,7 @@ export async function serveApp(appDir: string, options: ServeAppOptions = {}): P
       basePath: "/api/flows",
       staticDir: options.pages ?? getAssetPath(),
       ...(app.state.meta.devtool === undefined ? {} : { devtoolConfig: app.state.meta.devtool }),
-      pageMeta: { "teammates-name": app.settings.name },
+      pageMeta: { "teammates-name": app.settings.name, ...(options.signIn === true ? { [SIGN_IN_META]: "1" } : {}) },
       pageHandler: kitFiles(app),
       handleSignals: options.handleSignals ?? true,
       ...(options.allowUnauthenticated === true ? { allowUnauthenticated: true } : {}),

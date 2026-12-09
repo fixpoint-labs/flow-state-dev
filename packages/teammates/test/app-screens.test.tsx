@@ -83,6 +83,22 @@ describe("the Settings screen", () => {
     await screen.findByRole("button", { name: "Remove OpenAI key" }, LOAD);
     expect(document.body.textContent).not.toContain("sk-from-the-screen");
   });
+
+  it("offers Sign out only behind teammates serve's sign-in, posting to its route", async () => {
+    await drawn(<SettingsScreen />);
+    await screen.findByLabelText("Team name", undefined, LOAD);
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+    cleanup();
+    const meta = document.head.appendChild(Object.assign(document.createElement("meta"), { name: "teammates-sign-in", content: "1" }));
+    try {
+      await drawn(<SettingsScreen />);
+      const out = await screen.findByRole("button", { name: "Sign out" }, LOAD);
+      expect(out.closest("form")!.getAttribute("action")).toBe("sign-out");
+      expect(out.closest("form")!.getAttribute("method")).toBe("post");
+    } finally {
+      meta.remove();
+    }
+  });
 });
 
 describe("the Kits screen", () => {

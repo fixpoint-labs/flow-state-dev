@@ -28,11 +28,12 @@ export const teammates: AppInventory = {
    * The `teammates` command's install shell: the command and its bin
    * (`cli/bin.ts`, `bin/`), reading and writing an app folder, `init`,
    * `doctor`, the server process and its supervisor (`server/`), the build
-   * and install scripts (`scripts/`), and the settings schema they write.
+   * and install scripts (`scripts/`), the server install's Docker image and
+   * install script (`deploy/`), and the settings schema they write.
    * It runs before the server exists and holds no flow behaviour; the
    * server it builds is still `host.mts`, under the configuration's cap.
    */
-  outside: [/^sdk\//, /^examples\//, /^cli\/bin\.ts$/, /^bin\//, /^server\//, /^scripts\//, /^teammates\.schema\.json$/, /^tsconfig\.build\.json$/],
+  outside: [/^sdk\//, /^examples\//, /^cli\/bin\.ts$/, /^bin\//, /^server\//, /^scripts\//, /^deploy\//, /^teammates\.schema\.json$/, /^tsconfig\.build\.json$/],
   /** `src/app/` is the read model the screen still reaches the server through: no file there may grow, and a new one fails. */
   readModel: ["src/app/"],
   /**
