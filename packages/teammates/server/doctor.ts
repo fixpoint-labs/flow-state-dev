@@ -9,6 +9,7 @@ import { describeModelRoute } from "@flow-state-dev/core/models";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
 import { loadEnvFile } from "./env-file.ts";
+import { TEAMMATES_COMMAND } from "./init.ts";
 import { resolveSettings, SETTINGS_FILE, type ResolvedSettings } from "./settings.ts";
 
 /**
@@ -42,7 +43,7 @@ export async function checkAppFolder(appDir: string, env: NodeJS.ProcessEnv = pr
   );
   checks.push(gitCheck());
   if (!existsSync(join(appDir, SETTINGS_FILE))) {
-    checks.push({ name: "App folder", status: "fail", detail: `${appDir} has no ${SETTINGS_FILE}`, fix: "Run: teammates init <folder>, or run this in an app folder" });
+    checks.push({ name: "App folder", status: "fail", detail: `${appDir} has no ${SETTINGS_FILE}`, fix: `Run: ${TEAMMATES_COMMAND} init <folder>, or run this in an app folder` });
     return checks;
   }
   loadEnvFile(appDir, env);

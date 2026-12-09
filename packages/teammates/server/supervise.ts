@@ -31,7 +31,8 @@ export interface SuperviseOptions {
   readonly appDir: string;
   readonly host?: string;
   readonly port?: number;
-  readonly allowUnauthenticated?: boolean;
+  /** Open the page in a browser the first time the server listens. */
+  readonly open?: boolean;
   /** Each time the server listens: the first start and every restart. */
   readonly onReady?: (ready: { url: string; port: number; restart: boolean }) => void;
   /** Each time the server is started again. */
@@ -47,11 +48,11 @@ export function superviseServer(options: SuperviseOptions): Promise<number> {
     let child: ChildProcess | undefined;
     let stopping = false;
     let starts = 0;
-    const args = [options.appDir, ...(options.host === undefined ? [] : ["--host", options.host]), ...(options.port === undefined ? [] : ["--port", String(options.port)]), ...(options.allowUnauthenticated === true ? ["--allow-unauthenticated"] : [])];
+    const args = [options.appDir, ...(options.host === undefined ? [] : ["--host", options.host]), ...(options.port === undefined ? [] : ["--port", String(options.port)])];
     const start = () => {
       const restart = starts > 0;
       starts += 1;
-      child = fork(SERVER_MAIN, args, { stdio: ["inherit", "inherit", "inherit", "ipc"], execArgv: serverExecArgv() });
+      child = fork(SERVER_MAIN, [...args, ...(options.open === true && !restart ? ["--open"] : [])], { stdio: ["inherit", "inherit", "inherit", "ipc"], execArgv: serverExecArgv() });
       child.on("message", (message: ServerMessage) => {
         if (message.type === "ready") options.onReady?.({ url: message.url, port: message.port, restart });
       });
