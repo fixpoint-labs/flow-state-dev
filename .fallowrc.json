@@ -59,6 +59,9 @@
     "labs/knowledge-hub/test/**/*.spec.ts",
     "labs/knowledge-hub/scripts/**/*.mts",
     "packages/teammates/fsdev.config.mts",
+    // `teammates start` spawns the server process by path; the packing script runs by path.
+    "packages/teammates/server/main.ts",
+    "packages/teammates/scripts/*.mjs",
 
     // Loaded by `fsdev dev --config`, which no import reaches.
     "labs/claude-code-style/fsdev.config.mts",
@@ -125,8 +128,7 @@
     "labs/claude-code-style/src/components/ui/**",
     // The stock shadcn copies the Teammates lab and Shift Manager palettes are built on.
     "packages/teammates/src/components/ui/**",
-    "packages/shift-manager/src/components/ui/command.tsx",
-    "packages/shift-manager/src/components/ui/dialog.tsx",
+    "packages/shift-manager/src/components/ui/**",
     // Kitchen Sink's byte copy of the registry's request-recovery: its failed-turn
     // line draws `RequestRecovery`; `INTERRUPTED_REASON` is for apps that word their own.
     "apps/kitchen-sink/components/flow-state/request-recovery.tsx",
@@ -206,6 +208,10 @@
     // Core's model resolver loads the gateway packages by name at runtime
     // (GATEWAY_PACKAGES in packages/core/src/models/createModelResolver.ts).
     "@ai-sdk/gateway",
-    "@openrouter/ai-sdk-provider"
+    "@openrouter/ai-sdk-provider",
+    // The same resolver loads a provider by name (PROVIDER_PACKAGES there); Teammates ships the
+    // two its models use, so an install reaches both without one of its own.
+    "@ai-sdk/anthropic",
+    "@ai-sdk/openai"
   ]
 }

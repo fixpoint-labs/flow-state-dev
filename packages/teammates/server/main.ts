@@ -1,8 +1,7 @@
 /**
  * The server process `teammates start` supervises: `main.js <appDir> [--host h] [--port n]`.
  * It tells its parent, over the IPC channel, when it is listening (`{ type: "ready", url }`) or why
- * it couldn't start (`{ type: "failed", message }`), and exits with {@link RESTART_EXIT_CODE} when
- * the app asks to be started again (`supervise.ts` says how each is read).
+ * it couldn't start (`{ type: "failed", message }`); `supervise.ts` says how each is read.
  */
 import { parseArgs } from "node:util";
 import { errorText } from "@flow-state-dev/core/helpers";

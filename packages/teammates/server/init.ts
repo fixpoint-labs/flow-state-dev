@@ -10,7 +10,7 @@ import { writeFileAtomic } from "./files.ts";
 import { DATA_DIR, DEFAULT_MODEL, SETTINGS_FILE, writeSettings, type Settings } from "./settings.ts";
 
 /** The folder kits live in, inside an app folder. */
-export const KITS_DIR = "kits";
+const KITS_DIR = "kits";
 
 /** What `init` asks, or takes from its flags. Every field is optional. */
 export interface InitAnswers {

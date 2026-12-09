@@ -1,15 +1,15 @@
 /**
  * What `teammates start` runs: the server in a child process (`main.ts`), started again when it exits
- * with {@link RESTART_EXIT_CODE}, as the Settings and Kits screens ask after they change the app
- * folder. SIGINT and SIGTERM reach the child, which drains and closes its stores before the
- * supervisor exits with it.
+ * with {@link RESTART_EXIT_CODE}, the server's way to start over after its app folder changes.
+ * SIGINT and SIGTERM reach the child, which drains and closes its stores before the supervisor
+ * exits with it.
  */
 import { fork, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { extname } from "node:path";
 
 /** The exit code that asks the supervisor to start the server again: `EX_TEMPFAIL`. */
-export const RESTART_EXIT_CODE = 75;
+const RESTART_EXIT_CODE = 75;
 
 /** What the server process tells its supervisor. */
 export type ServerMessage = { type: "ready"; url: string; port: number } | { type: "failed"; message: string };

@@ -78,7 +78,7 @@ export class SettingsError extends Error {
 }
 
 /** Read `teammates.json` in `appDir`; `{}` when there is none. @throws SettingsError when it isn't valid. */
-export function readSettings(appDir: string): Settings {
+function readSettings(appDir: string): Settings {
   const file = join(appDir, SETTINGS_FILE);
   if (!existsSync(file)) return {};
   let raw: unknown;
@@ -122,7 +122,7 @@ const ENV: Partial<Record<keyof Settings, string>> = {
 };
 
 /** The variables {@link resolveSettings} reads, by setting: what the docs and `doctor` list. */
-export const SETTING_VARIABLES: Readonly<Partial<Record<keyof Settings, string>>> = ENV;
+const SETTING_VARIABLES: Readonly<Partial<Record<keyof Settings, string>>> = ENV;
 
 /**
  * The settings of the app folder at `appDir`: `teammates.json`, each variable that is set over it,
