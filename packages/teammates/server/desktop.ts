@@ -7,7 +7,7 @@
  */
 export { KEYS, saveSettings, setKeys } from "./admin-ops.ts";
 export type { Check } from "./doctor.ts";
-export { initAppFolder, MODEL_FOR_KEY } from "./init.ts";
+export { initAppFolder, MODEL_FOR_KEY, modelForKeys } from "./init.ts";
 export { HARNESSES, readSettings, SETTINGS_FILE } from "./settings.ts";
 export type { StartMessage } from "./supervise.ts";
 export { harnessName } from "../src/lib/harness-name.ts";

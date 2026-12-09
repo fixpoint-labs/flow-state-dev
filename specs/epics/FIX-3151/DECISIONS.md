@@ -98,7 +98,9 @@ skill, package or block (naming both kits), and writing that tree's `workforce.g
 imports of the kits' own files, so a block's relative imports keep working. Load errors that name a
 copied path are rewritten to the kit's own path. Workforce's own codegen
 (`discoverWorkforceCode`, `renderWorkforceCode`, what `fsdev gen` runs) writes that file over the
-merged tree; Teammates owns only the merge, the collision check and the path rewrite. **What would change my mind:** a second app wants
+merged tree; Teammates owns only the merge, the collision check and the path rewrite. The merged
+tree lives in `.teammates/`, where nothing else runs `fsdev gen`, and each start rebuilds it: the
+merge, calling that codegen, is the only writer of its `workforce.gen.ts`. **What would change my mind:** a second app wants
 several workforce roots; then the merge moves into workforce as a slot.
 
 <a id="d4"></a>
@@ -207,7 +209,9 @@ reached from other machines, and the super app already signs people in and proxi
 Teammates server on loopback, and in front of it the super app's sign-in and proxy moved into one
 shared module that both `apps/super-app` and `teammates serve` import. Its user name is optional, so
 password-only (`TEAMMATES_PASSWORD`, compared in constant time) is the Teammates case; it sets a
-signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. The Docker
+signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. It binds
+`0.0.0.0` over plain HTTP and refuses to start without a password; TLS comes from a proxy in front,
+which every install path names (sign-off item 4). The Docker
 image builds on the Docker deploy guide (`apps/docs/docs/build/deploy/docker.md`), and differs where Teammates does: it runs `teammates
 serve` on Node 24 with the app folder (SQLite inside it) as its volume, not Postgres and Redis. **What would change my mind:** teams want several
 users on one server; that is per-user principals, a separate epic.
@@ -261,7 +265,10 @@ at start, loads on a restart, and exports like any other. A coding task on the s
 branch the running app never sees until a rebuild. **Locks in** a built-in teammate, Kit Builder,
 whose tools list, read, write and delete files only inside `kits/<name>/` (never `teammates.json`,
 `.env.local`, `.teammates/` or the built-in kit), check a kit with start's own path, and apply by a
-restart the person approves. It works locally: no shell, no git, no coding run, no pull request.
+restart the person approves. The file tools are a thin layer over a host place
+(`createHostPlace` from `@flow-state-dev/workspace`) opened at `kits/<name>/`, which owns
+containment and refusing links; delete is added to that place, not to a Teammates-only guard. A
+kit name is one segment that `kitNameSchema` takes. It works locally: no shell, no git, no coding run, no pull request.
 Chief of Staff sends a change to Teammates itself to Kit Builder, a change to the project to a
 coding task, and a plain new teammate with no code to `hire`. **What would change my mind:** people
 want kit code reviewed as a diff before it runs; then Kit Builder's changes go through the

@@ -59,8 +59,7 @@ export async function initAppFolder(dir: string, answers: InitAnswers = {}, env:
   // Every key is checked before anything is written: a refused one leaves no folder behind.
   const keyLines = Object.entries(answers.keys ?? {}).map(([key, value]) => `${envLine(key, value)}\n`);
   mkdirSync(join(appDir, KITS_DIR), { recursive: true });
-  const keys = [...Object.keys(answers.keys ?? {}), ...Object.keys(MODEL_FOR_KEY).filter((key) => env[key])];
-  const keyModel = keys.map((key) => MODEL_FOR_KEY[key]).find((model) => model !== undefined);
+  const keyModel = modelForKeys(answers.keys ?? {}, env);
   const settings: Settings = {
     name: answers.name ?? titleOf(basename(appDir)),
     model: answers.model ?? keyModel ?? DEFAULT_MODEL,
@@ -73,6 +72,12 @@ export async function initAppFolder(dir: string, answers: InitAnswers = {}, env:
   writeFileSync(join(appDir, KITS_DIR, "README.md"), KITS_README);
   writeFileSync(join(appDir, "README.md"), appReadme(settings.name ?? "Teammates"));
   return { dir: appDir, settings };
+}
+
+/** The model the first key reaches: a given key before one already in `env`. `undefined` when none reaches one. */
+export function modelForKeys(keys: Readonly<Record<string, string>>, env: NodeJS.ProcessEnv = {}): string | undefined {
+  const names = [...Object.keys(keys), ...Object.keys(MODEL_FOR_KEY).filter((key) => env[key])];
+  return names.map((key) => MODEL_FOR_KEY[key]).find((model) => model !== undefined);
 }
 
 /** `my-team` as `My Team`: the name a folder gives an app that wasn't named. */

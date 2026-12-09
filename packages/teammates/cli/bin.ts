@@ -218,7 +218,8 @@ async function start(argv: readonly string[]): Promise<number> {
 async function serve(argv: readonly string[]): Promise<number> {
   const { values, positionals } = args(argv, { port: { type: "string" }, host: { type: "string" } });
   const appDir = appFolder(positionals[0]);
-  const port = values.port ?? process.env.PORT;
+  // An empty PORT, as a host or compose file can set it, means no port was given.
+  const port = values.port ?? (process.env.PORT || undefined);
   if (port !== undefined && !/^\d+$/.test(port)) throw new UsageError(`--port must be a number, not "${port}"`);
   const env = { ...process.env };
   let settings;
