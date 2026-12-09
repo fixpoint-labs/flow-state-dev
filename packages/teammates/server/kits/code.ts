@@ -24,7 +24,7 @@ const under = (url: string | undefined) => url !== undefined && url.startsWith("
 const isBare = (specifier: string) => !/^(\.|\/|[a-z][a-z0-9+.-]*:)/i.test(specifier);
 
 /** A bare import from a kit that a kit can't make. */
-export class KitImportError extends Error {
+class KitImportError extends Error {
   constructor(
     readonly file: string,
     readonly specifier: string,

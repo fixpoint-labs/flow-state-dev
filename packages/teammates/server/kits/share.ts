@@ -19,10 +19,10 @@ import { DATA_DIR, readSettings, writeSettings } from "../settings.ts";
 import { kitAt, kitManifestSchema, kitNameSchema, KIT_CODE, KIT_EXTENSION, KIT_FILE, KIT_SCREENS, KITS_DIR, KitError, starterKit, STARTER_KIT, teammatesVersion, type KitManifest } from "./manifest.ts";
 
 /** The lock file, in `kits/`: what was installed from which file. */
-export const LOCK_FILE = "kits.lock.json";
+const LOCK_FILE = "kits.lock.json";
 /** The most a packed kit may hold. */
-export const MAX_KIT_BYTES = 20 * 1024 * 1024;
-export const MAX_KIT_FILES = 2000;
+const MAX_KIT_BYTES = 20 * 1024 * 1024;
+const MAX_KIT_FILES = 2000;
 /** What `kit pack` leaves out of a kit folder. */
 const NOT_PACKED = new Set(["node_modules", "out", "dist", "tsconfig.json"]);
 /** The editor config a kit folder gets here; it names this machine's Teammates, so it isn't packed. */
@@ -65,7 +65,7 @@ export interface KitFileInfo {
 }
 
 /** What a kit folder's file list adds. */
-export function contentsOf(files: readonly string[]): KitContents {
+function contentsOf(files: readonly string[]): KitContents {
   const match = (re: RegExp) => [...new Set(files.flatMap((f) => re.exec(f)?.[1] ?? []))].sort();
   return {
     teams: match(/^workforce\/teams\/([^/]+)\/TEAM\.md$/),
@@ -89,7 +89,7 @@ function writeLock(appDir: string, kits: Record<string, LockedKit>): void {
 }
 
 /** Every file in a kit folder that `pack` includes, by its path there with `/` separators. */
-export function kitFiles(dir: string): string[] {
+function kitFiles(dir: string): string[] {
   const out: string[] = [];
   const walk = (at: string) => {
     for (const name of readdirSync(at).sort()) {
@@ -106,7 +106,7 @@ export function kitFiles(dir: string): string[] {
 }
 
 /** The bare imports in a kit's TypeScript that a kit can't make, as `file: "specifier"`. */
-export function forbiddenImports(dir: string, files: readonly string[]): string[] {
+function forbiddenImports(dir: string, files: readonly string[]): string[] {
   const out: string[] = [];
   const IMPORT = /(?:^|[\s;])(?:import|export)\s[^'"`]*?from\s*["']([^"']+)["']|(?:^|[\s;])import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
   for (const rel of files.filter((f) => /\.[cm]?tsx?$/.test(f))) {
@@ -275,7 +275,7 @@ export function createKit(appDir: string, name: string, options: CreateKitOption
  * Write `tsconfig.json` in a kit folder, so an editor resolves `@flow-state-dev/teammates` and `zod`
  * to the copies this Teammates runs a kit against, the way the loader does.
  */
-export function writeEditorConfig(dir: string): void {
+function writeEditorConfig(dir: string): void {
   const root = packageRoot(import.meta.url);
   const built = join(root, "dist", "sdk", "index.d.ts");
   const zod = dirname(createRequire(join(root, "package.json")).resolve("zod/package.json"));

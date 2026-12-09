@@ -79,7 +79,7 @@ export function teammatesVersion(): string {
 }
 
 /** Read and check the `kit.json` in `dir`. @throws KitError naming the file and every problem. */
-export function readKitManifest(dir: string): KitManifest {
+function readKitManifest(dir: string): KitManifest {
   const file = join(dir, KIT_FILE);
   if (!existsSync(file)) throw new KitError([`${dir} has no ${KIT_FILE}, so it isn't a kit. Add one (teammates kit create makes a kit with it), or remove the folder.`]);
   let raw: unknown;

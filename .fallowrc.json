@@ -62,6 +62,9 @@
     // `teammates start` spawns the server process by path; the packing script runs by path.
     "packages/teammates/server/main.ts",
     "packages/teammates/scripts/*.mjs",
+    // A kit's kit.ts and blocks load by path from its folder; the example kit is one.
+    "packages/teammates/examples/kits/*/kit.ts",
+    "packages/teammates/examples/kits/*/workforce/blocks/*.ts",
 
     // Loaded by `fsdev dev --config`, which no import reaches.
     "labs/claude-code-style/fsdev.config.mts",

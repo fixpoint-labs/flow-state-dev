@@ -20,7 +20,7 @@ import { allowKitCode, importKitModule } from "./code.ts";
 import { KitError, versionProblem, type InstalledKit } from "./manifest.ts";
 
 /** The merged tree's folder, inside the data folder. */
-export const TEAM_DIR = "team";
+const TEAM_DIR = "team";
 const GENERATED_FILE = "workforce.gen.ts";
 
 /** What {@link assembleTeam} made: the tree the workforce kit reads, its code, and the kits' own FSD kits. */
