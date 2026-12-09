@@ -100,7 +100,8 @@ function kitsCheck(settings: ResolvedSettings): Check {
     const kits = listKits(settings.appDir, { starterTeam: settings.starterTeam });
     const problems = kits.flatMap((kit) => versionProblem(kit.manifest) ?? []);
     if (problems.length > 0) return { name: "Kits", status: "fail", detail: problems.join("; "), fix: "Update Teammates, or remove the kit with: teammates kit remove <name>" };
-    if (kits.length === 0) return { name: "Kits", status: "fail", detail: "no team: the starter team is off and kits/ has no kit", fix: "Turn starterTeam on in teammates.json, or add a kit with a team" };
+    // The same rule `assembleTeam` refuses a start on: some kit has to bring a workforce/ tree.
+    if (!kits.some((kit) => kit.workforceDir !== undefined)) return { name: "Kits", status: "fail", detail: "no team: the starter team is off and no kit in kits/ has a workforce/ folder", fix: "Turn starterTeam on in teammates.json, or add a kit with a team" };
     return { name: "Kits", status: "ok", detail: kits.map((kit) => `${kit.manifest.name} ${kit.manifest.version}`).join(", ") };
   } catch (error) {
     return { name: "Kits", status: "fail", detail: errorText(error), fix: "Fix the kit it names, or remove it with: teammates kit remove <name>" };
