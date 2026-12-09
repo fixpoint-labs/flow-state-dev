@@ -144,22 +144,17 @@ export async function inspectKitFile(appDir: string, file: string): Promise<KitF
   try {
     await list({
       file,
-      onReadEntry: (entry) => {
+      // A body this doesn't read is skipped when the next entry is read.
+      onEntry: async (entry) => {
         const path = entry.path.replace(/^\.\//, "").replace(/\/$/, "");
-        if (entry.type === "Directory") return entry.resume();
+        if (entry.type === "Directory") return;
         if (entry.type !== "File" && entry.type !== "OldFile" && entry.type !== "ContiguousFile") problems.push(`${entry.path} is a ${entry.type}, not a file. A kit holds files and folders only.`);
         else if (path.startsWith("/") || /^[a-zA-Z]:/.test(path) || path.split("/").includes("..")) problems.push(`${entry.path} points outside the kit.`);
         else {
           files.push(path);
           bytes += entry.size;
-          if (path === KIT_FILE) {
-            const chunks: Buffer[] = [];
-            entry.on("data", (chunk: Buffer) => chunks.push(chunk));
-            entry.on("end", () => (manifestText = Buffer.concat(chunks).toString("utf8")));
-            return;
-          }
+          if (path === KIT_FILE) manifestText = await entry.text();
         }
-        entry.resume();
       },
     });
   } catch (error) {
