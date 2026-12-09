@@ -1,7 +1,7 @@
 /**
  * Teammates for macOS: the main process. It runs the same `teammates start` npm users run, on the
  * Node bundled with the app, against the app folder in `~/Library/Application Support/Teammates`, and
- * shows its page in a window (D9).
+ * shows its page in a window.
  *
  * - **First run.** With no app folder yet, a window asks for a model key and a working folder, makes
  *   the folder, then shows each coding agent's readiness and which one the team codes with
@@ -14,6 +14,7 @@
  * - **`--self-check`** runs all of it with no person: the first run filled in, the page drawn, a kit
  *   file opened, then quits with `self-check: ok`. CI runs it on the built app.
  */
+// Spec: FIX-3151 DECISIONS.md D9.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";

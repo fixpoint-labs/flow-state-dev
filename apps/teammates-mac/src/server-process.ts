@@ -56,7 +56,6 @@ export function freePort(preferred?: number): Promise<number> {
   return (async () => (preferred !== undefined ? await listen(preferred) : undefined) ?? (await listen(0)) ?? 0)();
 }
 
-/** The Teammates server, started and stopped by the app. */
 /**
  * How a child process ended: it exited, or it never ran. A spawn failure (a Node that isn't there
  * or can't execute) emits `error` and no `exit`, so waiting on `exit` alone would wait forever.
@@ -70,6 +69,7 @@ function ended(child: ChildProcess): Promise<{ code: number | null; signal: Node
   });
 }
 
+/** The Teammates server, started and stopped by the app. */
 export class TeammatesServer {
   #state: ServerState = { status: "stopped" };
   #child: ChildProcess | undefined;

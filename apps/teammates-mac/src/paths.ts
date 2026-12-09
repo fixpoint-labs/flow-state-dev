@@ -1,6 +1,6 @@
 /**
- * Where the Mac app keeps and finds things. The app folder is `~/Library/Application Support/Teammates`
- * (D9), a plain Teammates app folder: the window's own data (Chromium's storage, the window's size,
+ * Where the Mac app keeps and finds things. The app folder is `~/Library/Application Support/Teammates`,
+ * a plain Teammates app folder: the window's own data (Chromium's storage, the window's size,
  * the port it last used) lives beside it under the app's id, so `teammates init` finds the folder
  * empty and nothing of the window's ends up in a kit or a backup of the folder. The command it runs is
  * the Teammates bundled in the app on the Node bundled with it; from a checkout (`pnpm start` here)
