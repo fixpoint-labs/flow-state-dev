@@ -10,6 +10,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
+import { loadEnvFile } from "./env-file.ts";
 
 /** The settings file's name, at the root of an app folder. */
 export const SETTINGS_FILE = "teammates.json";
@@ -136,6 +137,18 @@ const ENV: Partial<Record<keyof Settings, string>> = {
 
 /** The variables {@link resolveSettings} reads, by setting: what the Settings screen names when one is set. */
 export const SETTING_VARIABLES: Readonly<Partial<Record<keyof Settings, string>>> = ENV;
+
+/**
+ * The app folder's settings with its `.env.local` read into `env` first (a variable already set
+ * wins). The default `env` is a copy of `process.env`, which this leaves alone; pass `process.env`
+ * to load the folder's keys into the process itself.
+ *
+ * @throws SettingsError naming every bad value, in the file or a variable.
+ */
+export function appSettings(appDir: string, env: NodeJS.ProcessEnv = { ...process.env }): ResolvedSettings {
+  loadEnvFile(appDir, env);
+  return resolveSettings(appDir, env);
+}
 
 /**
  * The settings of the app folder at `appDir`: `teammates.json`, each variable that is set over it,
