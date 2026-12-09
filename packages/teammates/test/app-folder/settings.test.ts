@@ -6,7 +6,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { settingsJsonSchema } from "../../server/settings-json-schema.ts";
 import { DEFAULT_MODEL, DEFAULT_PORT, resolveSettings, SettingsError, writeSettings } from "../../server/settings.ts";
 
 const dirs: string[] = [];
@@ -50,6 +49,11 @@ describe("an app folder's settings", () => {
     expect(() => resolveSettings(dir, {})).toThrow(/"modle" is not a setting/);
   });
 
+  it("turns the built-in team off as one more kit in disabledKits, and refuses the old starterTeam switch by name", () => {
+    expect(resolveSettings(folder({ disabledKits: ["starter"] }), {}).disabledKits).toEqual(["starter"]);
+    expect(() => resolveSettings(folder({ starterTeam: false }), {})).toThrow(/"starterTeam" is not a setting/);
+  });
+
   it("names the variable, not the file, when a variable holds the bad value", () => {
     const dir = folder({});
     const error = (() => {
@@ -69,16 +73,11 @@ describe("an app folder's settings", () => {
     expect(() => resolveSettings(dir, {})).toThrow(/it is not JSON/);
   });
 
-  it("writes only valid settings, and what it writes reads back", () => {
+  it("writes only valid settings, and what it writes reads back", async () => {
     const dir = folder();
-    writeSettings(dir, { model: "openai/x", checks: ["pnpm test"] });
+    await writeSettings(dir, { model: "openai/x", checks: ["pnpm test"] });
     expect(resolveSettings(dir, {}).model).toBe("openai/x");
-    expect(() => writeSettings(dir, { port: 0 })).toThrow(SettingsError);
+    await expect(writeSettings(dir, { port: 0 })).rejects.toThrow(SettingsError);
     expect(JSON.parse(readFileSync(join(dir, "teammates.json"), "utf8"))).toEqual({ model: "openai/x", checks: ["pnpm test"] });
-  });
-
-  it("ships a JSON Schema that matches the settings, so an editor checks the file the way the app does", () => {
-    const committed = JSON.parse(readFileSync(new URL("../../teammates.schema.json", import.meta.url), "utf8"));
-    expect(committed, "teammates.schema.json is stale: run pnpm --filter @flow-state-dev/teammates exec tsx scripts/write-schema.ts").toEqual(JSON.parse(JSON.stringify(settingsJsonSchema())));
   });
 });

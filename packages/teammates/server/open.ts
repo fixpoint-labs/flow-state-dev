@@ -1,6 +1,7 @@
 /**
  * An app folder, opened: its settings and keys read, and the Teammates server built from them with
- * `openTeammates` (`host.mts`). What `teammates start`, `teammates serve` and the Mac app run.
+ * `openTeammates` (`host.mts`). The package's `fsdev.config.mts` is its one caller, so every route
+ * that serves the app (`teammates start`, `fsdev dev` in a checkout) opens a folder the same way.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -9,10 +10,11 @@ import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
-import { checkCommands, openTeammates, screenshotCommand, setupCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL, type TeammatesOptions } from "../host.mts";
-import { adminKit } from "./admin.ts";
+import { checkCommands, openTeammates, screenshotCommand, setupCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL } from "../host.mts";
+import { adminKeysAdapter, adminKit } from "./admin.ts";
 import { folderFingerprint, KEYS } from "./admin-ops.ts";
 import { loadEnvFile } from "./env-file.ts";
+import { kitFilesAdapter } from "./kit-files.ts";
 import { buildKitScreens, type KitScreens } from "./kits/screens.ts";
 import { assembleTeam } from "./kits/assemble.ts";
 import { listKits } from "./kits/manifest.ts";
@@ -41,8 +43,30 @@ export interface OpenAppOverrides {
   readonly scriptedHarnessStepMs?: number;
   /** How the Settings screen's Restart starts the server again; without it, Restart is refused. */
   readonly restart?: () => void;
-  /** Where the runtime's logs go; the console by default. */
-  readonly logger?: TeammatesOptions["logger"];
+  /** The port; `0` takes a free one. Default: the app's `port` setting. A restart keeps it. */
+  readonly port?: number;
+}
+
+/**
+ * What `startServer` (`start.ts`) hands the config fsdev loads for it: overrides for the config's
+ * {@link openTeammatesApp}, and a slot the config puts the opened app in. Process-wide, as
+ * `TEAMMATES_APP` is, since fsdev imports the config itself and can load its own copy of this module.
+ */
+export interface StartExchange {
+  readonly overrides: OpenAppOverrides;
+  opened?: OpenedApp;
+}
+
+const EXCHANGE = Symbol.for("@flow-state-dev/teammates:start-exchange");
+const slot = globalThis as { [EXCHANGE]?: StartExchange };
+
+/** The exchange `startServer` set in this process, or `undefined` when fsdev was run on the config directly. */
+export const startExchange = (): StartExchange | undefined => slot[EXCHANGE];
+
+/** Set the exchange for the config fsdev is about to load, or clear it with `undefined`. */
+export function setStartExchange(exchange: StartExchange | undefined): void {
+  if (exchange === undefined) delete slot[EXCHANGE];
+  else slot[EXCHANGE] = exchange;
 }
 
 /**
@@ -62,14 +86,15 @@ export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrid
   const settings = resolveSettings(appDir, env);
   mkdirSync(settings.dataDir, { recursive: true });
   const workdir = settings.workdir ?? ownWorkspace(settings.dataDir);
-  const installed = listKits(settings.appDir, { starterTeam: settings.starterTeam, disabled: settings.disabledKits });
+  const installed = listKits(settings.appDir, { disabled: settings.disabledKits });
   const team = await assembleTeam(settings.dataDir, installed);
   const screens = await buildKitScreens(installed, join(settings.dataDir, "screens"));
-  const admin = adminKit({ appDir: settings.appDir, env, keysFromEnvironment, startedFrom, screens: () => screens.urls, ...(overrides.restart === undefined ? {} : { restart: overrides.restart }) });
+  const admin = adminKit({ appDir: settings.appDir, env, keysFromEnvironment, startedFrom, screens: () => screens.urls, ...(overrides.restart === undefined ? {} : { restart: overrides.restart }), ...(overrides.port === undefined ? {} : { port: overrides.port }) });
   const state = await openTeammates({
     tree: team.tree,
     generated: team.generated,
     kits: [...team.kits, admin],
+    adapters: [adminKeysAdapter(settings.appDir), kitFilesAdapter(settings.appDir, screens)],
     store: join(settings.dataDir, "teammates.sqlite"),
     model: settings.model,
     models: settings.models,
@@ -88,7 +113,6 @@ export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrid
     ...(reachable(REVIEWERS_EDIT_MODEL, env) ? {} : { judgeModel: settings.model }),
     ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),
     ...(overrides.scriptedHarnessStepMs === undefined ? {} : { scriptedHarnessStepMs: overrides.scriptedHarnessStepMs }),
-    ...(overrides.logger === undefined ? {} : { logger: overrides.logger }),
   }).catch((error: unknown) => {
     // An error about the merged tree names the kit file it came from.
     if (error instanceof Error) error.message = team.explain(error.message);

@@ -28,7 +28,12 @@ live in `packages/` (Shift Manager moved the same way). **Locks in** a `git mv` 
 `packages/teammates` with every path that names it, `dependencies` for each package the server
 imports at run time (so "it comes with every kit it needs" is the install itself), `dist/` built
 by `tsc` and `dist-client/` by Vite, and a publish check that refuses a tarball without either.
-The monorepo keeps running it from source. **What would change my mind:** you want Teammates
+`teammates start` runs fsdev's `executeDevCommand` with the app's pages, as `shift-manager` does,
+with the DevTool turned off: an earlier draft served with `@flow-state-dev/node` directly to avoid
+the DevTool's second port, but fsdev's app hook already owns page routes, config loading and
+restarts, and a `devtool: false` switch costs one option where a second server path costs a copy
+of all three. The switch is needed even with no DevTool installed: on loopback fsdev also opens its
+debug routes to anonymous callers, which an installed Teammates must not do. The monorepo keeps running it from source. **What would change my mind:** you want Teammates
 versioned apart from FSD, which is a separate repository, not a different package.
 
 <a id="d2"></a>
@@ -49,10 +54,22 @@ one home, a kit, so there is one thing to learn and one thing to share. **Locks 
 with a schema, and one rule for where a setting comes from: its `TEAMMATES_*` variable when that is
 set, else `teammates.json`, else the default (a container sets variables; a person edits the file).
 An error names the variable when the variable holds the bad value. The starter team (Lead,
-researcher, writer, coder) is a kit inside the package, on unless `starterTeam: false`. A missing
+researcher, writer, coder) is a kit inside the package named `starter`, on unless `disabledKits`
+lists it, the one switch that turns any kit off. A missing
 working folder is allowed: the team works in a git workspace the app keeps under `.teammates/`.
 **What would change my mind:** users want to write the server's wiring in code; then a
 `teammates.config.ts` is added beside the file, not instead of it.
+
+> **Amended while building: the schema is the zod schema.** "With a schema" is met by the settings'
+> zod schema, which `teammates start`, `doctor` and the Settings screen all read; no JSON Schema
+> file ships, and `teammates.json` carries no `$schema`. A `$schema` path into `node_modules` finds
+> nothing in the folders D4 is about (the Mac app, Docker, `npx`), which have no `node_modules`. If
+> editor completion is wanted later, it comes from `inlinedJsonSchema` in
+> `@flow-state-dev/core/internal`, not a converter of Teammates' own.
+
+> **Amended while building screens: one switch turns any kit off**, the starter team included:
+> `disabledKits`, where the built-in team is the name `starter`. `starterTeam` is gone, and a
+> `teammates.json` that still has it is refused, naming it.
 
 <a id="d3"></a>
 
@@ -88,20 +105,19 @@ several workforce roots; then the merge moves into workforce as a slot.
 **Instead of** asking each app folder to `npm install` FSD's packages. **Because** the Mac app's
 folder has no `node_modules`, and a kit that pinned its own FSD would drift from the Teammates it
 runs in. **Locks in** two entries: the package root, `@flow-state-dev/teammates` (blocks, hooks,
-capabilities, `z`, `defineTeammatesKit`), and `@flow-state-dev/teammates/ui` (React, the app client,
-the design-system pieces). The `teammates` command registers a module resolve hook mapping them,
-and `react` and `zod`, to its own copy. `kit pack` refuses any other bare import. **What would
-change my mind:** kits that need npm packages; then `pack` bundles them.
+capabilities, `z`, and FSD's own `defineKit` and `workforce`, re-exported, so a kit's `kit.ts` is a
+plain FSD kit with no second definition beside it), and `@flow-state-dev/teammates/ui` (React, the
+app client, the design-system pieces). The root is free because the `fsdev` app contract lives on
+`/app`. The `teammates` command registers a module resolve hook mapping them, and `zod`, to its own
+copy; `react` joins the mapping with `/ui`, since only screens import it, and until then the loader
+and `kit pack` refuse it alike. `kit pack` refuses any other bare import. **What would change my
+mind:** kits that need npm packages; then `pack` bundles them.
 
-*Amended while building kits:* the kit entry is the package root, not a `/kit` subpath. The
-root was free once the `fsdev` app contract moved to `/app`, and it is the shortest import for a kit
-author. The earlier reason that a second copy of core breaks blocks was wrong: core finds blocks by
-shape and `Symbol.for` keys. `react` joins the mapping with `/ui`, since only screens import it; until
-then the loader and `pack` refuse it alike.
-
-*Amended while building screens:* `pack` and the screens build accept `react` and `react-dom`;
-the server's loader still refuses them, naming the file, since nothing `kit.ts` reaches draws. So a
-`kit.ts` that imports React packs and then fails at start with that message, not silently.
+> **Amended while building screens: one import rule per file kind.** The screens build accepts
+> `react`, `react-dom` and `/ui`; the server's loader still refuses them, naming the file, since
+> nothing `kit.ts` reaches draws. `pack` holds each file to one of the two rules: `components.tsx` to
+> the screens build's, every other file to the loader's. So `pack` refuses what would fail at start,
+> rather than packing it.
 
 <a id="d5"></a>
 
@@ -152,23 +168,45 @@ gap. A server that fails to start after a change keeps the previous settings in
 `.teammates/last-good.json` and the page says what failed. **What would change my mind:** restarts
 take long enough to annoy; then the cheap settings (model list, checks) go live.
 
-*Amended while building the screens:* the page reads and writes only through `teammates-admin`
-(views for settings and kits, actions for each change), so the page keeps one client. Two things
-are plain GETs beside the pages, because a browser fetches them itself: a kit's built screens
-(`/kit-screens/<file>`, immutable by hash) and *Export* (`/kits/<name>.teammates-kit`, packed on
-request, 422 with the reason when a kit can't be packed). A failed start is undone once: the
-supervisor restores `last-good.json`, starts again, and the page shows what failed until dismissed.
+> **Amended while building: the server is `fsdev dev`'s app hook.** The supervisor's child serves
+> through `executeDevCommand` (as Shift Manager's command does), with the package's
+> `fsdev.config.mts` as the one wiring: it opens the app folder `TEAMMATES_APP` names with
+> `openTeammatesApp`, so the `TEAMMATES_*` variables map to options in one place, and the checkout's
+> `fsdev dev` opens a folder the same way. Port, host, page meta, the network-bind guard and opening
+> the browser are fsdev's. Teammates passes fsdev's `devtool: false`: an install would find no
+> DevTool anyway, but fsdev also opens the anonymous debug surface and verbose tracing on loopback
+> for the DevTool to read, and a product's server keeps both off. The supervisor stays, and its one
+> job is restarting on exit code 75; `--open` goes to the first start only. The lab's
+> `TEAMMATES_STORE`, `TEAMMATES_RUNS` and `TEAMMATES_TREE` are gone: an app folder's data is its
+> `.teammates/`.
+
+> **Amended while building the screens: the page's reads and writes.** The page reads and writes
+> through `teammates-admin` (views for settings and kits, actions for each change), so the page
+> keeps one client. Keys are the exception: an action's input is kept in the store, so a key is set
+> through a route of its own (`POST /api/flows/teammates-keys`, an inbound transport adapter as
+> workforce's connector keys are), and its value goes only to `.env.local`. Two more adapter routes
+> are plain GETs, because a browser fetches them itself: a kit's built screens
+> (`/api/flows/teammates-kit-screens/<file>`, immutable by hash) and *Export*
+> (`/api/flows/teammates-kits/<name>.teammates-kit`, packed on request, 422 with the reason when a
+> kit can't be packed). What only the command knows (how Restart starts the server again, the port
+> it pins, the environment from before fsdev read `.env.local`) reaches the config through a
+> process-wide exchange beside `TEAMMATES_APP`. A failed restart is undone once: the supervisor
+> restores `last-good.json`, starts again, and the page shows what failed until dismissed.
 
 <a id="d8"></a>
 
 ## D8 · A server is private behind a sign-in
 
 **Instead of** the lab's model, where every caller is the one operator and the bind must be
-loopback. **Because** a server is reached from other machines. **Locks in** `teammates serve`:
-the Teammates server on loopback, and in front of it a sign-in gateway on the public port that asks
-for `TEAMMATES_PASSWORD` (compared in constant time), sets a signed, `HttpOnly` cookie, and proxies
-pages, API and WebSocket. One operator, as today. FIX-3155 decides whether the gateway is the super
-app's `auth.mjs` moved into a package or its own. **What would change my mind:** teams want several
+loopback, and instead of a gateway of Teammates' own beside the super app's. **Because** a server is
+reached from other machines, and the super app already signs people in and proxies Teammates
+(FIX-2485): two cookie-signing sign-ins are two to secure. **Locks in** `teammates serve`: the
+Teammates server on loopback, and in front of it the super app's sign-in and proxy moved into one
+shared module that both `apps/super-app` and `teammates serve` import. Its user name is optional, so
+password-only (`TEAMMATES_PASSWORD`, compared in constant time) is the Teammates case; it sets a
+signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. The Docker
+image builds on FIX-712's self-host guide, and differs where Teammates does: it runs `teammates
+serve` on Node 24 with the app folder (SQLite inside it) as its volume, not Postgres and Redis. **What would change my mind:** teams want several
 users on one server; that is per-user principals, a separate epic.
 
 *Amended while building the server install:* the sign-in is the super app's `auth.mjs` moved into

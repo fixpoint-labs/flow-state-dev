@@ -8,8 +8,8 @@
     "jsx": "react-jsx",
     "allowImportingTsExtensions": true,
     "types": ["node", "vite/client"],
-    "paths": { "@/*": ["./src/*"] }
+    "paths": { "@/*": ["./src/*"], "@flow-state-dev/teammates": ["./sdk/index.ts"] }
   },
-  "include": ["src/**/*", "test/**/*", "flows/**/*.mts", "cli/**/*.ts", "server/**/*.ts", "sdk/**/*.ts", "scripts/**/*.ts", "host.mts", "screenshots.mts", "fsdev.config.mts", "vite.config.ts", "vitest.config.ts"],
+  "include": ["src/**/*", "test/**/*", "flows/**/*.mts", "cli/**/*.ts", "server/**/*.ts", "sdk/**/*.ts", "examples/**/*.ts", "scripts/**/*.ts", "host.mts", "screenshots.mts", "fsdev.config.mts", "vite.config.ts", "vitest.config.ts"],
   "exclude": ["node_modules", "dist-client"]
 }

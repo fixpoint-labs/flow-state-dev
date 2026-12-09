@@ -3,10 +3,10 @@
  * is signed with. The gateway itself is `gateway.ts`.
  */
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { loadEnvFile } from "./env-file.ts";
-import { writeFileAtomic } from "./files.ts";
 import { MIN_PASSWORD_LENGTH } from "./gateway.ts";
 
 /** The variable that holds the sign-in password. */
@@ -33,13 +33,14 @@ export function readPassword(appDir: string, startedWith: NodeJS.ProcessEnv = pr
  * The key the session cookie is signed with, kept in the data folder (`0600`) so a restart, of the
  * server or the machine, doesn't sign anyone out. Made on first use.
  */
-export function signInSecret(dataDir: string): string {
+export async function signInSecret(dataDir: string): Promise<string> {
   const file = join(dataDir, SECRET_FILE);
   if (existsSync(file)) {
     const kept = readFileSync(file, "utf8").trim();
     if (kept.length >= 32) return kept;
   }
   const secret = randomBytes(32).toString("hex");
-  writeFileAtomic(file, `${secret}\n`, 0o600);
+  mkdirSync(dataDir, { recursive: true });
+  await atomicWriteFile(file, `${secret}\n`, { mode: 0o600, fsync: true });
   return secret;
 }

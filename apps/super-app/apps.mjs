@@ -144,7 +144,7 @@ export const APPS = [
       id: "teammates",
       command: [TSX, FSDEV, "dev", "--app", "@flow-state-dev/teammates/app", "--port", "{port}", "--no-open"],
       cwd: "packages/teammates",
-      env: { TEAMMATES_STORE: "{scratch}/teammates.sqlite" },
+      env: { TEAMMATES_APP: "{scratch}" },
       loaded: "/",
     },
   },

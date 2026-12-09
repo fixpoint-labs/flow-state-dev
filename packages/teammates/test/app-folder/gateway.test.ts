@@ -98,7 +98,7 @@ describe("the sign-in gateway", () => {
     expect(page.status).toBe(302);
     expect(page.headers.location).toBe(`/sign-in?next=${encodeURIComponent("/?worker=w")}`);
     expect((await call(port, "/api/flows")).status).toBe(401);
-    expect((await call(port, "/kits/release-notes.teammates-kit")).status).toBe(401);
+    expect((await call(port, "/api/flows/teammates-kits/release-notes.teammates-kit")).status).toBe(401);
     expect(await upgrade(port, {})).toBe(401);
     expect(seen).toEqual([]);
 

@@ -11,7 +11,6 @@
  * Every command takes the app folder as its first argument, the current folder when it is left out.
  * Bad input stops a command with exit code 2 before anything is written or listens.
  */
-import { spawn } from "node:child_process";
 import type { AddressInfo } from "node:net";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -21,7 +20,7 @@ import semver from "semver";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { freePort } from "@flow-state-dev/workspace";
 import { checkAppFolder } from "../server/doctor.ts";
-import { initAppFolder, InitRefusal, MODEL_FOR_KEY, type InitAnswers } from "../server/init.ts";
+import { initAppFolder, InitRefusal, MODEL_FOR_KEY, TEAMMATES_COMMAND, type InitAnswers } from "../server/init.ts";
 import { HARNESSES, SettingsError, resolveSettings, SETTINGS_FILE } from "../server/settings.ts";
 import { superviseServer } from "../server/supervise.ts";
 import { createGateway } from "../server/gateway.ts";
@@ -126,13 +125,13 @@ async function init(argv: readonly string[]): Promise<number> {
   const asked = values.yes === true || !process.stdin.isTTY ? answers : await ask(answers);
   let made;
   try {
-    made = initAppFolder(dir, asked);
+    made = await initAppFolder(dir, asked);
   } catch (error) {
     if (error instanceof InitRefusal) throw new UsageError(error.message);
     throw error;
   }
   const where = positionals[0] === undefined ? "" : ` ${positionals[0]}`;
-  process.stdout.write(`\n${styleText("green", "✓")} Made ${made.dir}\n\nNext:\n${where === "" ? "" : `  cd${where}\n`}  npx teammates start\n\n`);
+  process.stdout.write(`\n${styleText("green", "✓")} Made ${made.dir}\n\nNext:\n${where === "" ? "" : `  cd${where}\n`}  ${TEAMMATES_COMMAND} start\n\n`);
   return 0;
 }
 
@@ -166,7 +165,7 @@ async function ask(given: InitAnswers): Promise<InitAnswers> {
 /** The app folder a command runs on, refused when it has no settings file. */
 function appFolder(positional: string | undefined): string {
   const dir = resolve(positional ?? process.cwd());
-  if (!existsSync(join(dir, SETTINGS_FILE))) throw new UsageError(`${dir} is not a Teammates app folder (no ${SETTINGS_FILE}). Make one with: teammates init my-team`);
+  if (!existsSync(join(dir, SETTINGS_FILE))) throw new UsageError(`${dir} is not a Teammates app folder (no ${SETTINGS_FILE}). Make one with: ${TEAMMATES_COMMAND} init my-team`);
   return dir;
 }
 
@@ -175,7 +174,6 @@ async function start(argv: readonly string[]): Promise<number> {
     port: { type: "string" },
     host: { type: "string" },
     "no-open": { type: "boolean" },
-    "allow-unauthenticated": { type: "boolean" },
   });
   const appDir = appFolder(positionals[0]);
   if (values.port !== undefined && !/^\d+$/.test(values.port)) throw new UsageError(`--port must be a number, not "${values.port}"`);
@@ -195,10 +193,9 @@ async function start(argv: readonly string[]): Promise<number> {
     appDir,
     ...(values.host === undefined ? {} : { host: values.host }),
     ...(values.port === undefined ? {} : { port: Number(values.port) }),
-    ...(values["allow-unauthenticated"] === true ? { allowUnauthenticated: true } : {}),
+    open: values["no-open"] !== true,
     onReady: ({ url, restart }) => {
       process.stdout.write(restart ? `${styleText("green", "✓")} Restarted at ${url}\n` : `\n  ${styleText("green", "✓")} Teammates is running at ${styleText("bold", url)}\n  Stop it with Ctrl+C.\n\n`);
-      if (!restart && values["no-open"] !== true) openBrowser(url);
     },
     onRestarting: () => process.stdout.write("Restarting to apply your change …\n"),
     onRecovered: (message) =>
@@ -231,7 +228,7 @@ async function serve(argv: readonly string[]): Promise<number> {
   let target: number | undefined;
   const gateway = createGateway({
     password: () => password,
-    secret: signInSecret(settings.dataDir),
+    secret: await signInSecret(settings.dataDir),
     target: () => target,
     name: settings.name,
     secureCookie: env.TEAMMATES_SECURE_COOKIE === "1",
@@ -283,7 +280,7 @@ async function doctor(argv: readonly string[]): Promise<number> {
     if (check.fix !== undefined && check.status !== "ok" && check.status !== "off") process.stdout.write(`    ${check.fix}\n`);
   }
   const failed = checks.filter((c) => c.status === "fail").length;
-  process.stdout.write(failed === 0 ? `\nReady to start: teammates start\n` : `\n${failed} problem${failed === 1 ? "" : "s"} to fix before it starts.\n`);
+  process.stdout.write(failed === 0 ? `\nReady to start: ${TEAMMATES_COMMAND} start\n` : `\n${failed} problem${failed === 1 ? "" : "s"} to fix before it starts.\n`);
   return failed === 0 ? 0 : 1;
 }
 
@@ -299,8 +296,8 @@ async function kit(argv: readonly string[]): Promise<number> {
   try {
     switch (sub) {
       case "create": {
-        const dir = createKit(appDir, need("a name, such as daily-standup"), { fromStarter: values["from-starter"] === true });
-        process.stdout.write(`${styleText("green", "✓")} Made ${dir}\n${values["from-starter"] === true ? "  The starter team is now this kit's: change it there. starterTeam is off in teammates.json.\n" : ""}  Restart Teammates to run it. Share it with: teammates kit pack ${target}\n`);
+        const dir = await createKit(appDir, need("a name, such as daily-standup"), { fromStarter: values["from-starter"] === true });
+        process.stdout.write(`${styleText("green", "✓")} Made ${dir}\n${values["from-starter"] === true ? "  The starter team is now this kit's: change it there. starter is in disabledKits in teammates.json.\n" : ""}  Restart Teammates to run it. Share it with: teammates kit pack ${target}\n`);
         return 0;
       }
       case "pack": {
@@ -325,18 +322,18 @@ async function kit(argv: readonly string[]): Promise<number> {
           rl.close();
           if (answer !== "y" && answer !== "yes") return 1;
         }
-        await installKitFile(appDir, info.file);
+        await installKitFile(appDir, info.file, info.sha256);
         process.stdout.write(`${styleText("green", "✓")} ${done} ${manifest.name} in kits/${manifest.name}. Restart Teammates to run it.\n`);
         return 0;
       }
       case "remove":
-        removeKit(appDir, need("the kit's name"));
+        await removeKit(appDir, need("the kit's name"));
         process.stdout.write(`${styleText("green", "✓")} Removed ${target}. Restart Teammates to stop running it.\n`);
         return 0;
       case "enable":
       case "disable": {
         const on = sub === "enable";
-        setKitEnabled(appDir, need("the kit's name"), on);
+        await setKitEnabled(appDir, need("the kit's name"), on);
         process.stdout.write(`${styleText("green", "✓")} ${target} is ${on ? "on" : "off"}. Restart Teammates to ${on ? "run" : "stop running"} it.\n`);
         return 0;
       }
@@ -368,16 +365,6 @@ function describeContents(c: KitContents): string {
     c.code ? "  Code: kit.ts (hooks, capabilities, flows)\n" : "",
     c.screens ? "  Screens: components.tsx\n" : "",
   ].join("");
-}
-
-/** Open `url` in the person's browser, quietly doing nothing where there is none. */
-function openBrowser(url: string): void {
-  const [command, ...rest] = process.platform === "darwin" ? ["open"] : process.platform === "win32" ? ["cmd", "/c", "start", ""] : ["xdg-open"];
-  try {
-    spawn(command!, [...rest, url], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
-  } catch {
-    // No browser to open: the banner says the address.
-  }
 }
 
 main(process.argv.slice(2)).then(

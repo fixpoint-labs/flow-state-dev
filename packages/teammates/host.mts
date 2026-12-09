@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import type { KitInstance } from "@flow-state-dev/core";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
-import { ASK_MARKER_IGNORED, assertPositiveInt, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
+import { ASK_MARKER_IGNORED, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
@@ -50,8 +50,8 @@ export interface TeammatesOptions {
   moreHarnesses?: readonly Harness[];
   staleThresholdMs?: number;
   modelResolver?: ModelResolver;
-  /** Where the runtime's logs go; the console by default. */
-  logger?: Parameters<typeof createFlowState>[0]["logger"];
+  /** Routes served beside the flows, as transport adapters: the app folder's keys route and its kit files. */
+  adapters?: Parameters<typeof createFlowState>[0]["adapters"];
   github?: OperatorGitHubTokenRead;
   /** The model helper calls run on (a consult, a title). Default `openai/gpt-6-luna`. */
   utilityModel?: string;
@@ -74,8 +74,6 @@ export function workingFolder(workdir: string | undefined): string {
   return folder;
 }
 
-/** `TEAMMATES_RUN_TIMEOUT_MS`, checked at start; `undefined` when unset. */
-export const runTimeout = (value: string | undefined) => (value === undefined || value.trim() === "" ? undefined : assertPositiveInt("TEAMMATES_RUN_TIMEOUT_MS", Number(value)));
 /** `TEAMMATES_SETUP`: one command, split into words, run with no shell; `undefined` when blank. @throws On a shell operator or a split that fails. */
 export const setupCommand = (value: string | undefined) => setupCommandFrom(value, "TEAMMATES_SETUP");
 /** `TEAMMATES_CHECKS`: `;`-separated commands, each split into words, run with no shell; `undefined` when blank. @throws On a shell operator or a split that fails. */
@@ -91,15 +89,6 @@ export function screenshotCommand(command: string | undefined, paths: string | u
   const globs = (paths ?? "").split(",").map((path) => path.trim()).filter((path) => path !== "");
   if (globs.length === 0) throw new Error("TEAMMATES_SCREENSHOT_PATHS: name the paths whose change runs TEAMMATES_SCREENSHOTS, such as packages/teammates/src/**.");
   return { command: named, paths: globs };
-}
-/** Where a lab run keeps its store by default: `.fsdev/` beside this file. */
-export const defaultStore = () => join(packageRoot(import.meta.url), ".fsdev", "teammates.sqlite");
-
-/** `catalog` with the tree's `blocks` added. @throws When a block takes a built-in tool's name. */
-function withBlocks<T extends object>(catalog: T, blocks: Readonly<Record<string, unknown>> | undefined): T {
-  const taken = Object.keys(blocks ?? {}).filter((name) => Object.hasOwn(catalog, name));
-  if (taken.length > 0) throw new Error(`blocks/${taken[0]}: "${taken[0]}" is a built-in tool's name. Rename the block's file.`);
-  return { ...blocks, ...catalog };
 }
 
 /** The lab's host. @throws When the working folder is unset, missing or not a checkout, or the workers' tree doesn't load. */
@@ -139,7 +128,7 @@ export async function openTeammates(options: TeammatesOptions) {
           showSettings: ["icon", "color", "model"],
           retiredSettings: ["harness"],
           model: options.model,
-          catalog: withBlocks({ ...projectSourceTools(workspace), search: search(), fetch: fetch() }, options.generated?.blocks),
+          catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
           uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.capability],
           maxSteps: 100,
         },
@@ -176,7 +165,7 @@ export async function openTeammates(options: TeammatesOptions) {
     devtool: { userId: options.userId },
     models: { default: options.model, intents: { utility: [options.utilityModel ?? UTILITY_MODEL] } },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
-    ...(options.logger === undefined ? {} : { logger: options.logger }),
+    ...(options.adapters === undefined ? {} : { adapters: options.adapters }),
   });
   // Each worker's door, where the page reads it: a message that carries a *Code with* pick is sent only to a door listed as taking one.
   await openAppInventory(state, () => installation, { userId: INVENTORY_WRITER, orgId: LAB_ORG });
