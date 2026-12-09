@@ -1,5 +1,5 @@
 /**
- * What an empty conversation says and offers (FIX-2403), from what the page
+ * What an empty conversation says and offers, from what the page
  * read: the roster and the lab's context. No worker, file or project is named
  * here that wasn't read.
  */
@@ -18,7 +18,7 @@ export function delegatesOf(worker: RosterEntry, workers: readonly RosterEntry[]
 /**
  * The open sidebar's split: workers with no delegates of their own under
  * Contributors, and the ones with some in the team list. The rule is "declares
- * none", not "a lead names it" (`delegatesOf`): FIX-3044 moves every worker
+ * none", not "a lead names it" (`delegatesOf`): it moves every worker
  * that hands nothing on, a new hire included, whatever a lead's list says.
  * Nobody moves until some worker declares delegates, or nobody is read yet.
  */
