@@ -14,7 +14,7 @@ import { packageRoot } from "../package-root.ts";
 import { nativeImport } from "./native-import.ts";
 
 /** The bare imports a kit may use: the SDK and zod. `pack` refuses the same ones the loader does. */
-export const MAPPED = /^(@flow-state-dev\/teammates|zod)(\/.*)?$/;
+const MAPPED = /^(@flow-state-dev\/teammates|zod)(\/.*)?$/;
 /** What a kit's code may import, in words, for the loader's and `pack`'s refusals. */
 export const KIT_IMPORTS = "@flow-state-dev/teammates, zod, Node's built-ins (node:) and its own files";
 const TYPESCRIPT = /\.[cm]?tsx?$/;
