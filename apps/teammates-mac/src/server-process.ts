@@ -64,6 +64,8 @@ export class TeammatesServer {
   #port: number | undefined;
   /** Set while a stop or a restart is what ended the process, so its exit isn't a failure. */
   #stopping = false;
+  /** The start in flight, which a second start joins and a stop cancels. */
+  #starting: Promise<string> | undefined;
 
   constructor(private readonly options: ServerOptions) {}
 
@@ -76,14 +78,32 @@ export class TeammatesServer {
     return this.#port;
   }
 
-  /** Start the server; resolves with the page's address once it is up, rejects if it exits first. */
-  async start(): Promise<string> {
-    if (this.#child !== undefined) throw new Error("Teammates is already running.");
-    this.#port ??= await freePort(this.options.preferredPort);
-    this.#openLog();
-    this.#tail = [];
+  /**
+   * Start the server; resolves with the page's address once it is up, rejects if it exits first. A
+   * start while one is in flight joins it, so there is only ever one server.
+   */
+  start(): Promise<string> {
+    if (this.#starting !== undefined) return this.#starting;
+    if (this.#child !== undefined) return Promise.reject(new Error("Teammates is already running."));
+    const starting = this.#launch();
+    const done = () => {
+      if (this.#starting === starting) this.#starting = undefined;
+    };
+    this.#starting = starting;
+    starting.then(done, done);
+    return starting;
+  }
+
+  async #launch(): Promise<string> {
     this.#stopping = false;
     this.#set({ status: "starting" });
+    this.#port ??= await freePort(this.options.preferredPort);
+    if (this.#stopping) {
+      this.#set({ status: "stopped" });
+      throw new Error("Teammates was stopped before it started.");
+    }
+    this.#openLog();
+    this.#tail = [];
     const child = spawn(this.options.node, [this.options.teammates, "start", this.options.appDir, "--port", String(this.#port), "--no-open"], {
       env: { ...this.options.env, NO_COLOR: "1" },
       stdio: ["ignore", "pipe", "pipe", "ipc"],
@@ -124,10 +144,20 @@ export class TeammatesServer {
     return this.start();
   }
 
-  /** Stop the server: SIGTERM, so it closes its stores, then SIGKILL past the grace period. */
+  /**
+   * Stop the server: SIGTERM, so it closes its stores, then SIGKILL past the grace period. A start
+   * still finding its port is cancelled before it spawns anything.
+   */
   stop(): Promise<void> {
     const child = this.#child;
-    if (child === undefined) return Promise.resolve();
+    if (child === undefined) {
+      if (this.#starting === undefined) return Promise.resolve();
+      this.#stopping = true;
+      return this.#starting.then(
+        () => this.stop(),
+        () => undefined,
+      );
+    }
     this.#stopping = true;
     const kill = setTimeout(() => child.kill("SIGKILL"), this.options.stopGraceMs ?? 8000);
     child.kill("SIGTERM");

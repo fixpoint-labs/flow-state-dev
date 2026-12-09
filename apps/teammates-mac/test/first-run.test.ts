@@ -53,6 +53,17 @@ describe("the first run", () => {
     expect(readFileSync(join(appDir, ".env.local"), "utf8")).toMatch(/^OPENAI_API_KEY=sk-second-try$/m);
   });
 
+  // Back from the coding-agent step and sent again: the folder exists by then, and the second answers win.
+  it("takes the form sent again after the folder is made", async () => {
+    const { root, appDir } = folder();
+    await applySetup(appDir, { key: { name: "OPENAI_API_KEY", value: "sk-first" } }, {});
+    const work = join(root, "work");
+    execFileSync("git", ["init", "-q", work]);
+    await applySetup(appDir, { key: { name: "ANTHROPIC_API_KEY", value: "sk-ant-second" }, workdir: work }, {});
+    expect(settings(appDir)).toMatchObject({ workdir: work, model: expect.stringMatching(/^anthropic\//) });
+    expect(readFileSync(join(appDir, ".env.local"), "utf8")).toMatch(/^ANTHROPIC_API_KEY=sk-ant-second$/m);
+  });
+
   it("saves the coding agent picked, and refuses one Teammates doesn't run", async () => {
     const { appDir } = folder();
     await applySetup(appDir, {}, {});

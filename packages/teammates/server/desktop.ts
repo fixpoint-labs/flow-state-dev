@@ -5,7 +5,7 @@
  * `teammates start` sends a parent over IPC. A checkout export, not published: the Mac app bundles
  * it from this source. The page's side of the app is `@flow-state-dev/teammates/desktop-bridge`.
  */
-export { KEYS, saveSettings } from "./admin-ops.ts";
+export { KEYS, saveSettings, setKeys } from "./admin-ops.ts";
 export type { Check } from "./doctor.ts";
 export { initAppFolder, MODEL_FOR_KEY } from "./init.ts";
 export { HARNESSES, readSettings, SETTINGS_FILE } from "./settings.ts";

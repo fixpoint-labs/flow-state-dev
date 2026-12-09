@@ -62,16 +62,42 @@ describe("the app's Teammates server", () => {
     expect(state.status === "failed" ? state.log : "").toMatch(/teammates\.json/);
   });
 
-  it("fails, and still stops, when the Node it was given can't run", async () => {
+  it("fails, and a stop after it has nothing to wait for, when the Node it was given can't run", async () => {
     const dir = root();
     const appDir = join(dir, "app");
     await initAppFolder(appDir);
     const s = new TeammatesServer({ node: join(dir, "no-such-node"), teammates: TEAMMATES, appDir, logFile: join(dir, "teammates.log"), env: {} });
-    const started = s.start();
-    const stopped = s.stop();
-    await expect(started).rejects.toThrow(/ENOENT/);
-    await stopped;
+    await expect(s.start()).rejects.toThrow(/ENOENT/);
     expect(s.state.status).toBe("failed");
     await expect(s.stop()).resolves.toBeUndefined();
   }, 5_000);
+
+  // Try Again pressed twice, or a menu Restart racing it: a second server would fail on the port, and
+  // its exit would hide the first, which then outlives the app.
+  it("runs one server when it is started twice at once", async () => {
+    const dir = root();
+    const appDir = join(dir, "app");
+    await initAppFolder(appDir);
+    const states: ServerState[] = [];
+    const s = server(appDir, join(dir, "teammates.log"), states);
+    const [first, second] = await Promise.allSettled([s.start(), s.start()]);
+    expect(first).toEqual({ status: "fulfilled", value: `http://127.0.0.1:${s.port}/` });
+    expect(second).toEqual(first);
+    expect(s.state.status).toBe("ready");
+    await s.stop();
+    await expect(fetch(`http://127.0.0.1:${s.port}/`)).rejects.toThrow();
+  });
+
+  // Quitting while the window still says "Starting": the server must not come up after the app is gone.
+  it("leaves no server running when it is stopped while it starts", async () => {
+    const dir = root();
+    const appDir = join(dir, "app");
+    await initAppFolder(appDir);
+    const s = server(appDir, join(dir, "teammates.log"));
+    const started = s.start();
+    await s.stop();
+    await expect(started).rejects.toThrow(/stopped before it started/);
+    expect(s.state.status).toBe("stopped");
+    if (s.port !== undefined) await expect(fetch(`http://127.0.0.1:${s.port}/`)).rejects.toThrow();
+  });
 });
