@@ -4,10 +4,10 @@
  * types its screen computes itself. `inventory.test.ts` runs them against
  * `inventory-allowlist.json`, which only shrinks.
  */
-import type { AppInventory } from "../../test-support/inventory.mts";
+import type { AppInventory } from "../../../labs/test-support/inventory.mts";
 
 export const teammates: AppInventory = {
-  path: "labs/teammates",
+  path: "packages/teammates",
   entry: "src/main.tsx",
   rules: ["L1", "L2", "L3", "L4", "H", "own sessions"],
   gone: ["src/adapter.ts", "test/fake-app.ts"],

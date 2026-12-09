@@ -76,7 +76,7 @@ export function screenshotCommand(command: string | undefined, paths: string | u
   const [named] = checkCommandsFrom(command, "TEAMMATES_SCREENSHOTS") ?? [];
   if (named === undefined) return undefined;
   const globs = (paths ?? "").split(",").map((path) => path.trim()).filter((path) => path !== "");
-  if (globs.length === 0) throw new Error("TEAMMATES_SCREENSHOT_PATHS: name the paths whose change runs TEAMMATES_SCREENSHOTS, such as labs/teammates/src/**.");
+  if (globs.length === 0) throw new Error("TEAMMATES_SCREENSHOT_PATHS: name the paths whose change runs TEAMMATES_SCREENSHOTS, such as packages/teammates/src/**.");
   return { command: named, paths: globs };
 }
 /** Where a lab run keeps its store by default: `.fsdev/` beside this file. */

@@ -24,7 +24,7 @@ import { createFlowApiRouter, createFlowRegistry, createInProcessFetch, disposeF
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { workerMessagesViewRef, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
-import { scriptedModels } from "../../test-support/contract";
+import { scriptedModels } from "../../../labs/test-support/contract";
 import { appContextView } from "../flows/lab-context-ref.mts";
 import { appContextViewOf } from "../flows/lab-context.mts";
 import { openTeammates } from "../host.mts";

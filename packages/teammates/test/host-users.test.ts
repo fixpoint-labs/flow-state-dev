@@ -14,7 +14,7 @@ import { createClient } from "@flow-state-dev/client";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { scriptedModels } from "../../test-support/contract";
+import { scriptedModels } from "../../../labs/test-support/contract";
 import { openTeammates } from "../host.mts";
 
 const cleanups: Array<() => Promise<void> | void> = [];

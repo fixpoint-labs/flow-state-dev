@@ -18,7 +18,7 @@
  *   GOAL_CONTROL=split-by-request    rounds split at the request, not the review stop; must FAIL shown-once
  *   GOAL_CONTROL=head-cut            a long answer keeps its head, not its report; must FAIL one-way
  *
- * Run: pnpm tsx --tsconfig "$PWD/labs/teammates/tsconfig.json" goals/teammates-lab/a-run-report-shows-once/run.mts
+ * Run: pnpm tsx --tsconfig "$PWD/packages/teammates/tsconfig.json" goals/teammates-lab/a-run-report-shows-once/run.mts
  *      (the lab's tsconfig resolves its `@/` imports, by an absolute path the lab it starts inherits)
  */
 import { execFileSync } from "node:child_process";
@@ -33,10 +33,10 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { LineContext } from "../../../packages/ui/registry/components/conversation-lines.tsx";
 import { ReviewSuspension } from "../../../packages/ui/registry/components/review-hold.tsx";
 import { SessionOverlayArea, SessionOverlayProvider } from "../../../packages/ui/registry/components/session-overlay.tsx";
-import { Line, teammatesRenderers } from "../../../labs/teammates/src/components/lines.tsx";
-import { PopupView } from "../../../labs/teammates/src/components/Popups.tsx";
-import { WaitingCard } from "../../../labs/teammates/src/components/WaitingCard.tsx";
-import { lookOf } from "../../../labs/teammates/src/lib/looks.ts";
+import { Line, teammatesRenderers } from "../../../packages/teammates/src/components/lines.tsx";
+import { PopupView } from "../../../packages/teammates/src/components/Popups.tsx";
+import { WaitingCard } from "../../../packages/teammates/src/components/WaitingCard.tsx";
+import { lookOf } from "../../../packages/teammates/src/lib/looks.ts";
 import { goalTmpDir, loadFixture, runGoal, runPatchedGoal, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
 import { itemsOf, sleep, startTeammates } from "../lab.mts";
 import { drawInLab } from "../screen.mts";
@@ -78,11 +78,11 @@ const FIXTURE_PATCHES: ModulePatch[] = [
 const CONTROLS: Record<string, ModulePatch[]> = {
   "": [],
   "whole-session-feed": [
-    { module: "labs/teammates/src/lib/task-rounds.ts", from: String.raw`return items\.filter\(\(item\) => own\.has\(item\.requestId\)\);`, to: "return [...items];" },
+    { module: "packages/teammates/src/lib/task-rounds.ts", from: String.raw`return items\.filter\(\(item\) => own\.has\(item\.requestId\)\);`, to: "return [...items];" },
   ],
   "split-by-request": [
     {
-      module: "labs/teammates/src/lib/task-rounds.ts",
+      module: "packages/teammates/src/lib/task-rounds.ts",
       from: String.raw`const endsRound = \(item(?:: OutputItem)?, _next(?:: OutputItem \| undefined)?\) => isStop\(item\);`,
       to: "const endsRound = (item, _next) => _next !== undefined && _next.requestId !== item.requestId;",
     },

@@ -1196,7 +1196,7 @@ const LABS: Record<string, Lab> = {
     name: "teammates",
     pkg: "@flow-state-dev/teammates",
     config: join(HERE, "labs", "teammates.config.mts"),
-    host: "labs/teammates/host.mts",
+    host: "packages/teammates/host.mts",
     storeLine: String.raw`sqliteStores\(\{ filename: options\.store \}\)`,
     env: (dir, repo) => ({ TEAMMATES_STORE: join(dir, "teammates.sqlite"), TEAMMATES_USER: LAB_USER, TEAMMATES_WORKDIR: repo, TEAMMATES_RUNS: join(dir, "runs") }),
     open: async (fsd) => (await createWorkforceClient(fsd).ensureWorkerSession({ worker: TEAMMATES_LEAD.id })).id,

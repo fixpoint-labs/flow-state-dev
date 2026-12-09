@@ -56,7 +56,7 @@ coder writes the fixture's.
 
 **Model:** none.
 
-**Run:** `pnpm tsx --tsconfig "$PWD/labs/teammates/tsconfig.json" goals/teammates-lab/a-run-report-shows-once/run.mts`
+**Run:** `pnpm tsx --tsconfig "$PWD/packages/teammates/tsconfig.json" goals/teammates-lab/a-run-report-shows-once/run.mts`
 (the lab's tsconfig resolves its `@/` imports). Needs the lab's pages built
 (`pnpm --filter @flow-state-dev/teammates build`). About 70 seconds.
 

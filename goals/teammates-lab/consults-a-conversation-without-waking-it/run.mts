@@ -1,7 +1,7 @@
 /**
  * Goal check: a worker answers from another of the user's conversations
  * without waking it. On a real model, over the labs' HTTP API, against
- * `fsdev dev` on `labs/teammates` (legs 1 and 2) and on
+ * `fsdev dev` on `packages/teammates` (legs 1 and 2) and on
  * `labs/claude-code-style` (leg 3). See goal.md for the contract.
  *
  * Legs, each graded from the reply, the sessions' requests and items, and the

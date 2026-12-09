@@ -27,7 +27,7 @@ const STARTED = Date.UTC(2026, 10, 4, 9, 0, 0);
 /** The run's items so far: it has done things, and a command is still running. */
 const item = (id: string, status: string, body: Record<string, unknown>) => ({ id, requestId: "req-1", status, provenance: { blockName: "claude-code-agent" }, ...body });
 const said = item("s1", "completed", { type: "message", role: "assistant", content: [{ type: "output_text", text: "Looking at the log." }] });
-const test = (status: string) => item("t1", status, { type: "tool_output", toolCall: { name: "Bash", arguments: JSON.stringify({ command: "cd labs/teammates && pnpm test" }) } });
+const test = (status: string) => item("t1", status, { type: "tool_output", toolCall: { name: "Bash", arguments: JSON.stringify({ command: "cd packages/teammates && pnpm test" }) } });
 
 const RUNNING: CodingBoardTask = codingTask({
   id: "t-1",

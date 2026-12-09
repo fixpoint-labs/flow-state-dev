@@ -10,7 +10,7 @@ Paths are from the repo root. Abbreviations:
 - `le` = `packages/fsdev/src/load-env.ts`, `rr` = `packages/fsdev/src/resolve-runtime.ts`, `dev` = `packages/fsdev/src/commands/dev.ts`, `fserve` = `packages/fsdev/src/commands/serve.ts`
 - `nserve` = `packages/node/src/serve.ts`, `pg` = `packages/store-postgres/src/registry.ts`, `vst` = `packages/vercel/src/store.ts`, `vsch` = `packages/vercel/src/scheduler.ts`
 - `ed` = `apps/docs/docs/configuration/environment.md` (the page today), `cf` = `apps/docs/docs/cli/configuration.md`, `mdoc` = `apps/docs/docs/fundamentals/models.md`
-- `ks` = `apps/kitchen-sink`, `tm` = `labs/teammates`, `ccs` = `labs/claude-code-style`
+- `ks` = `apps/kitchen-sink`, `tm` = `packages/teammates`, `ccs` = `labs/claude-code-style`
 
 ## What the page is
 
@@ -60,7 +60,7 @@ The table, from `pd:8-18` and `cmr:126-133`:
 - Evaluation models are routed through the AI Gateway only: a `typesafe-ai/...` string always resolves through a gateway, so it needs `AI_GATEWAY_API_KEY` (`cmr:1215-1221`, `mdoc:485`). Out of scope for this page beyond one row, if the page wants it.
 - Voice. `OpenAIVoiceProvider` reads `OPENAI_API_KEY` when `apiKey` is omitted, through the OpenAI SDK's default (`packages/voice-openai/src/openai-voice-provider.ts:26-31`). No default. `[doc]` `apps/docs/docs/advanced/voice.md` passes `apiKey: process.env.OPENAI_API_KEY` explicitly and `ELEVENLABS_API_KEY` for ElevenLabs, which that page's own example reads (not a framework read).
 - Search keys. The `search` tool in `@flow-state-dev/tools` reads one key per provider (`packages/tools/src/search/resolver.ts:20-26`, read through `detectApiKey`, `packages/tools/src/_internal/env.ts`): `TAVILY_API_KEY`, `EXA_API_KEY`, `PERPLEXITY_API_KEY` (used for both `perplexity` and `perplexity-sonar`), `SERPER_API_KEY`, `BRAVE_SEARCH_API_KEY`, `PARALLEL_API_KEY`. With no `provider` named, it picks the first keyed provider in the order parallel, tavily, exa, perplexity, serper, brave, perplexity-sonar that supports the requested tier (`resolver.ts:9-17,46-60`). A named `provider` with no key throws `Search provider "<name>" requested but no API key found. Set <VAR> or pass it via config.keys.<name>` (`resolver.ts:31-38`). With no key set the tool throws when it runs. **[test]** `[doc]` `apps/docs/docs/tools/search.md:25-45`. No default.
-- The `tm` README names `BRAVE_API_KEY` for Brave (`labs/teammates/README.md:223`). The code reads `BRAVE_SEARCH_API_KEY`. The code wins. See "Contradictions found".
+- The `tm` README names `BRAVE_API_KEY` for Brave (`packages/teammates/README.md:223`). The code reads `BRAVE_SEARCH_API_KEY`. The code wins. See "Contradictions found".
 
 ## 3. Model intent overrides
 
@@ -193,7 +193,7 @@ A coding harness (Claude Code, Codex, Cursor) starts its agent as a child proces
 - Claude Code sign-in: `CLAUDE_CODE_SIGN_IN_REMEDY` is "Sign in with `claude`, or set ANTHROPIC_API_KEY" (`account-probe.ts:111`); the probe reports an account when it finds an API-key source, a token source (which covers `CLAUDE_CODE_OAUTH_TOKEN`), an email or a subscription (`account-probe.ts:97-108`). **[source]** Both variables are on the pass-list.
 - Codex: a non-empty `CODEX_API_KEY` is an account without asking the CLI (`account-probe.ts:65`); otherwise it asks `codex login status`. `CODEX_HOME` is where its sign-in and threads live, so a thread resumes only under the same home (`env-pass.ts` doc).
 - Cursor: a non-empty `CURSOR_API_KEY` counts as a key; otherwise a stored login counts. Neither gives `no CURSOR_API_KEY in the run's environment and no stored login` (`sign-in.ts:20-32`). The remedy reads "Set CURSOR_API_KEY, or sign in to Cursor" (`sign-in.ts:36`). `HOME` is where Cursor keeps its agents and its stored login (`env-pass.ts` doc).
-- The model the workers talk with is a separate credential: a provider or gateway key from section 2. `ccs` runs its model through the AI Gateway (`labs/claude-code-style/README.md:86`), and `tm` says its model needs `AI_GATEWAY_API_KEY` (`labs/teammates/README.md:220`). Whether a lab uses the gateway is the lab's choice; it is not framework behavior.
+- The model the workers talk with is a separate credential: a provider or gateway key from section 2. `ccs` runs its model through the AI Gateway (`labs/claude-code-style/README.md:86`), and `tm` says its model needs `AI_GATEWAY_API_KEY` (`packages/teammates/README.md:220`). Whether a lab uses the gateway is the lab's choice; it is not framework behavior.
 - Other names the harness packages read: `MOAT_RUNTIME` is read and set for sandbox commands by the bash tool's Moat adapter (`packages/tools/src/bash/adapters/moat.ts:625-642`); `GITHUB_TOKEN` is read by `operatorGitHubToken(env = process.env)` in `@flow-state-dev/workforce`: trimmed, ignored if empty, then the output of `gh auth token` (10 s timeout); `undefined` only if neither yields a token, so the default is the signed-in `gh` token (`packages/workforce/src/service-flows/github/operator.ts:20-33`). **[source]** `GITHUB_TOKEN` is also in the `tm` and `ccs` tables below.
 
 ## 7. Other framework variables
@@ -204,7 +204,7 @@ A coding harness (Claude Code, Codex, Cursor) starts its agent as a child proces
 
 Carried because other pages' rows asked for them. Each is read by an app's own config file, not by a package, and each default is the app's. The page should keep them in a table of its own with the app's name on each row.
 
-**Teammates (`labs/teammates`)**, read by `tm/fsdev.config.mts:19-35`, defaults from the same lines and `labs/teammates/README.md:205-216`:
+**Teammates (`packages/teammates`)**, read by `tm/fsdev.config.mts:19-35`, defaults from the same lines and `packages/teammates/README.md:205-216`:
 
 | Variable | What it sets | Default | Cite |
 |---|---|---|---|
@@ -298,7 +298,7 @@ Rows dropped from the other sources considered while searching, with the reason:
 - The existing page says `FSDEV_TRACE_OBSERVABILITY` takes `true` / `false`. The code also accepts `1` / `0` (`to:7-12`). Code wins.
 - The existing page says `FSD_DB_URL` is the default for `vercelPostgresStores()`. `postgresStores()` reads it and `DATABASE_URL` the same way (`pg:127-131`). Code wins.
 - The existing page says `FSD_QUIET_WARNINGS` suppresses the intent-override logs. It suppresses the `warnOnce` and `warnOnceDev` warnings, including `warnOnce` ones `NODE_ENV=production` does not (`dep:19-40`); boot diagnostics ignore it. Code wins.
-- `labs/teammates/README.md:223` names `BRAVE_API_KEY`. The tools package reads `BRAVE_SEARCH_API_KEY` (`packages/tools/src/search/resolver.ts:24`; `packages/tools/README.md:37`; `apps/docs/docs/tools/search.md:38`). Code wins.
+- `packages/teammates/README.md:223` names `BRAVE_API_KEY`. The tools package reads `BRAVE_SEARCH_API_KEY` (`packages/tools/src/search/resolver.ts:24`; `packages/tools/README.md:37`; `apps/docs/docs/tools/search.md:38`). Code wins.
 - The railway record says `PORT` is not read by the framework. It is read by `fsdev serve` and `serve()` (sections 4 and 9). Code wins.
 - The claude-code-style record says five `CLAUDE_CODE_STYLE_*` variables. The code reads eleven.
 - `packages/core/src/blocks/internal/tool-executor.ts:121` and `runAction.ts:1225` read `FSDEV_DEBUG_TOOLS` and `FSDEV_DEBUG_EVENTS_RATE_MS`, which the existing page omits. Added in section 5.

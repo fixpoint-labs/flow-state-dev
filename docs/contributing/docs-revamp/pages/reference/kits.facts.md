@@ -24,7 +24,7 @@ Paths are from the repo root. Abbreviations:
 - `wd` = `packages/workforce/src/worker-door.ts`
 - `g1` = `goals/kits/install-in-any-order/goal.md`
 - `g2` = `goals/kits/workforce-and-harnesses-install-as-kits/goal.md`
-- `ex` = `labs/teammates/host.mts`
+- `ex` = `packages/teammates/host.mts`
 
 Legend: **[table]** goes in a table row. **[lookup]** answers one of the page's two lookups. **[run]** the message text was captured by running the code (a throwaway test in `packages/harness-manager`, deleted afterwards), not read off a test.
 

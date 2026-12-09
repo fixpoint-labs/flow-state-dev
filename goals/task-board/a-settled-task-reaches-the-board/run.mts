@@ -71,7 +71,7 @@ import {
   type ModulePatch,
   workforceTree
 } from "../../lib/index.mts";
-import { AppProvider as TeammatesProvider, useTaskDetail, useTasks } from "../../../labs/teammates/src/app/index.ts";
+import { AppProvider as TeammatesProvider, useTaskDetail, useTasks } from "../../../packages/teammates/src/app/index.ts";
 import { watchMergedBoard } from "./merged-view.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";

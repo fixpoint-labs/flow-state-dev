@@ -4,15 +4,15 @@ Every fact the page may state, with file and line. Sources are limited to what a
 
 Paths are from the repo root. Abbreviations:
 
-- `lab` = `labs/teammates` (the one example this page is about)
-- `readme` = `labs/teammates/README.md`
-- `host` = `labs/teammates/host.mts`
-- `cfg` = `labs/teammates/fsdev.config.mts`
-- `pkg` = `labs/teammates/package.json`
-- `tree` = `labs/teammates/workforce/teams/teammates`
-- `ad` = `labs/teammates/src/adapter.ts`
-- `panel` = `labs/teammates/src/components/TeammatePanel.tsx`
-- `fl` = `labs/teammates/src/components/WorkersList.tsx`
+- `lab` = `packages/teammates` (the one example this page is about)
+- `readme` = `packages/teammates/README.md`
+- `host` = `packages/teammates/host.mts`
+- `cfg` = `packages/teammates/fsdev.config.mts`
+- `pkg` = `packages/teammates/package.json`
+- `tree` = `packages/teammates/workforce/teams/teammates`
+- `ad` = `packages/teammates/src/adapter.ts`
+- `panel` = `packages/teammates/src/components/TeammatePanel.tsx`
+- `fl` = `packages/teammates/src/components/WorkersList.tsx`
 - `wd` = `apps/docs/docs/workforce/workers-on-disk.md`
 - `mw` = `apps/docs/docs/workforce/messaging-workers.md`
 - `dw` = `apps/docs/docs/workforce/delegating-work.md`
@@ -30,7 +30,7 @@ Legend: **[page]** the page states it. **[ref]** it belongs on a Reference page;
 1. **There is nothing to install.** The plan calls this a "starter template". The lab is a private package (`"private": true`, version `0.0.0`) at `lab/` in the repository: `pkg:2-4`. The only installable starter is the UI registry item `workforce-starter`: one team, one worker (`assistant`), no flow, `packages/ui/registry.json:766-785`, graded by `packages/workforce/test/starter-files.test.ts:1-60`. Nothing copies the Teammates tree, host or screen into an app. The page's "install it" step can only be "run it from a checkout of this repository", or the page must say the starter is the folder you copy. Decision for the owner; the sheet states only what exists. [page]
 2. **There is no `fsdev.config.ts`.** The plan's example is "its `fsdev.config.ts`". The file is `fsdev.config.mts` (`cfg`), 66 lines, and it holds no kit list: it reads environment variables and calls `openTeammates({...})` from `host.mts`, whose return (the `FlowState`) is the default export: `cfg:42-66`. The kits are in `host.mts:362-413`. An example for the page is `createFlowState({ kits: [...] })` excerpted from `host.mts:362-413`, not `cfg`. [page]
 3. **The roster's lead is "Chief of Staff", the README and tests say "Lead".** The file is `workers/chief-of-staff/WORKER.md`, `name: Chief of Staff`, id `teammates.chief-of-staff`: `tree/workers/chief-of-staff/WORKER.md:2`, `g2:5`, `lab/test/address.test.tsx:95`. The README (`readme:12`, many lines), the host comments (`host:8`), the test double (`lab/test/fake-lab.ts:126`, `name: "Lead"`) and `g1` all say "Lead". The goal `g2` renames "Chief of Staff" and checks "Lead" as the file's name (`goals/teammates-lab/a-standard-teammate-takes-your-edits/run.mts:67`, `FILE_NAME = "Lead"`). The files on disk are the truth for what a reader gets: **Chief of Staff**. The page must not call it Lead. The README and goal are stale on the name; flagged for the owner. [page]
-4. **The README says the file's three teammates can't be edited or fired; the code lets you edit any teammate.** `readme:176-178` ("*Edit instructions* ... The three teammates from the files can't be edited or fired") and `readme:289-292` ("Not wired yet: Editing a worker from the files ... read-only"). The code: every teammate's panel has an **Edit** button; an **edited** file teammate also gets **Reset to default**; **Fire** is shown only for a teammate the user hired: `panel:190-200` (Edit always; Reset when `worker.edited`), `labs/teammates/src/components/Conversation.tsx:166` (`worker.own ? ... Fire`), `ad:1163` (`own: true` only when the row is not `standard`). The adapter says so: "`editTeammate` ... on any teammate"; "the first edit of a file's teammate makes the user's own copy of it, under the same id": `ad:30`, `ad:526-533`. The goal `g2:3-11` checks it end to end. The page follows the code: the button reads **Edit**, not *Edit instructions*. [page]
+4. **The README says the file's three teammates can't be edited or fired; the code lets you edit any teammate.** `readme:176-178` ("*Edit instructions* ... The three teammates from the files can't be edited or fired") and `readme:289-292` ("Not wired yet: Editing a worker from the files ... read-only"). The code: every teammate's panel has an **Edit** button; an **edited** file teammate also gets **Reset to default**; **Fire** is shown only for a teammate the user hired: `panel:190-200` (Edit always; Reset when `worker.edited`), `packages/teammates/src/components/Conversation.tsx:166` (`worker.own ? ... Fire`), `ad:1163` (`own: true` only when the row is not `standard`). The adapter says so: "`editTeammate` ... on any teammate"; "the first edit of a file's teammate makes the user's own copy of it, under the same id": `ad:30`, `ad:526-533`. The goal `g2:3-11` checks it end to end. The page follows the code: the button reads **Edit**, not *Edit instructions*. [page]
 5. **The README's "Routines section ... empty for now" matches the code.** `panel:276-281` renders "Routines" with "None yet." and nothing else, although the workers hold routine tools and the lab runs the schedule (see section 8). So the panel's list is not wired to the routines the workers save. [page, as a not-wired item]
 6. **README "Not wired yet" item 2, "Saving writer's drafts"**: writer's `tools:` line (`tree/workers/writer/WORKER.md:6`) has no tool that writes a file; the README says "No package tool writes files from a worker's turn yet". Consistent with the file. [page]
 7. **The README's "Hire a teammate" wording**: the form asks for a name, one line on what it does, and instructions: `lab/src/components/TeammateForms.tsx:35-52`. The name is lowercased and becomes the id (`onHire({ name: name.trim().toLowerCase(), ... })`, `TeammateForms.tsx:38`; `ad:1522-1523`, `workforce.hire({ id: name, description: role, instructions })`). A hired teammate runs on the built-in `agent` flow: `ad:523`. [page]
@@ -115,11 +115,11 @@ The five worker files, as read from `tree/workers/*/WORKER.md`:
 
 - Command: `pnpm --filter @flow-state-dev/teammates dev`, which runs `vite build && tsx ../../packages/fsdev/bin/fsdev.ts dev --app @flow-state-dev/teammates`. `readme:198-202`; `pkg:78`. [page]
 - It builds the pages, then serves them with the lab's server. It "reads" the variables below. `readme:204`. [page]
-- The package is `@flow-state-dev/teammates`, private, from the repository's `labs/teammates/`. `pkg:2-4`. [page]
+- The package is `@flow-state-dev/teammates`, private, from the repository's `packages/teammates/`. `pkg:2-4`. [page]
 - The model needs a credential the gateway takes, `AI_GATEWAY_API_KEY`. `readme:220`. [page]
 - researcher's web search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_API_KEY`, or another `@flow-state-dev/tools` takes); fetching a page needs none. `readme:222-224`. [page, one sentence]
 - Default model `openai/gpt-6-luna` (`TEAMMATES_MODEL`). `readme:208`, `cfg:52`, `host:81`. [page]
-- Working folder `TEAMMATES_WORKDIR`: an absolute path to a git checkout on this machine; default is the root of the repository the lab lives in (`PROJECT_ROOT = ../..` from `labs/teammates`). `cfg:44-45`, `cfg:54`, `readme:209`, `readme:226-228`. [page]
+- Working folder `TEAMMATES_WORKDIR`: an absolute path to a git checkout on this machine; default is the root of the repository the lab lives in (`PROJECT_ROOT = ../..` from `packages/teammates`). `cfg:44-45`, `cfg:54`, `readme:209`, `readme:226-228`. [page]
 - A working folder that doesn't exist or isn't a git checkout stops the lab at start with an error naming the setting and the path; it never falls back to the current directory. `host:184-202` (`workingFolder` throws `teammates: TEAMMATES_WORKDIR names <folder>, which is not a folder on this machine.` / `... is not a git checkout.`), `readme:226-228`. [page, one sentence]
 - There is one working folder for the whole team; "nothing on the page picks a folder, and no worker can name another one". `readme:168-170`, `host:27-33`, `tree/TEAM.md:10-12`. [page]
 - Each coding run works in a worktree of the folder, under `.fsdev/teammates-runs/` (or `TEAMMATES_RUNS`); the checkout's `.gitignore` must ignore `**/.fsdev/`, and a run refuses a checkout that doesn't; the checkout's own branch and working tree are never changed. `readme:228-231`; `cfg:55`; `host:330-335` (the check is read at start, a warning, never fatal). [page, two sentences]
@@ -156,7 +156,7 @@ The app with its kits and the `workforce/` folder, from `host.mts` and the tree.
 - Clock routines and GitHub polls tick from two SQLite files beside the store (`<store>-clock.sqlite`, `<store>-poll.sqlite`). `host:281-286`, `host:345-347`, `host:383-385`; `readme:193-194`. [ref]
 - The workspace: `localWorkspaceHost({ root: runsRoot, remotes: { allow: [] }, localRepositories: [workdir], source: () => ({ kind: "repo", repo: workdir }) })`: one host for the coder's runs and the workers' source reads, on one constant source. `host:319-326`. [ref]
 - Memory is composed into `agent` through `uses` and `afterAnswer`: `system({ model, working: { capacity: 7 }, episodic: true, semantic: true })`. `host:305`, `host:376-378`. [ref]
-- Folder layout: `labs/teammates/` holds `fsdev.config.mts`, `host.mts`, `workforce/teams/teammates/{TEAM.md, workers/<name>/WORKER.md}`, `src/` (the screen), `cli/index.ts` (the app contract `fsdev dev --app` reads), `test/`. `labs/teammates` listing; `pkg:73-75`. [page, one figure]
+- Folder layout: `packages/teammates/` holds `fsdev.config.mts`, `host.mts`, `workforce/teams/teammates/{TEAM.md, workers/<name>/WORKER.md}`, `src/` (the screen), `cli/index.ts` (the app contract `fsdev dev --app` reads), `test/`. `packages/teammates` listing; `pkg:73-75`. [page, one figure]
 - The workforce folder is the standard tree: `workforce/teams/<team>/TEAM.md` and `workers/<name>/WORKER.md`. `wd:19-39`; `tree`. [page]
 - Every file in the folder is used or refused: a file workforce doesn't read stops the app starting, and the error names it. `docs/contributing/docs-revamp/pages/concepts/workers.facts.md` section 3 (cited there to `wf/loader/read-workforce-folder.ts:1-12`). [ref]
 
@@ -265,7 +265,7 @@ From the README's "Not wired yet" list, checked against the code:
 4. **No group chats, no new-chat button, no session list.** "Scope is core messaging and session management." `readme:77-79`. [page]
 5. **The panel's Routines list shows "None yet."** `panel:276-281`. Routines can be created by asking a worker, but the panel does not list them. [page]
 6. **One user.** The lab takes every request as the one user `TEAMMATES_USER`, whatever user the request names, and the GitHub token serves nobody else. `readme:189-192`, `host:407-408`, `host:268-279`. The framework keeps conversations per user (section 8), but this app does not sign anyone in. [page]
-7. **The screen needs a checkout of this repository**: it is a private package built by `vite build` from `labs/teammates/`, and the lab's default working folder is the repository root. `pkg:2-4`, `pkg:78`, `cfg:44-45`. [page, ties to flag 1]
+7. **The screen needs a checkout of this repository**: it is a private package built by `vite build` from `packages/teammates/`, and the lab's default working folder is the repository root. `pkg:2-4`, `pkg:78`, `cfg:44-45`. [page, ties to flag 1]
 8. **Coding runs in an app that isn't a git checkout.** "The working folder: an absolute path to a git checkout"; missing or not a checkout fails at start. `host:184-202`. [page]
 
 ## 10. The figures
