@@ -50,6 +50,8 @@ It comes down to a `git pull` on a running install: it must not restart coding r
 - **`init` asks to trust** on a terminal ("Trust this folder? Its settings, keys and commands
   will be used"), calls FIX-3176's `grantTrust` only on yes, and needs `--trust` without a
   terminal. Without either, the folder stays untrusted and `init` prints how to trust it later.
+  On a trusted folder whose `trustedOnly` values no longer match the recorded hash, `init`
+  prompts again, showing the changed values, or accepts them with `--trust` (epic A1 (b), #PRNUM).
   Nothing else in the CLI grants trust (A1).
 - **`start`'s order:** snapshot `launchEnv` before any env file is read; resolve the folder (D1);
   refuse a `.fsdev/` by name (FIX-3177); `resolveTrust`; `readKeys`; apply keys per `principals`
