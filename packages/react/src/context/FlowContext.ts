@@ -63,7 +63,11 @@ export type FlowProviderProps = {
 
 const FlowCtx = createContext<FlowContextValue>({});
 
-function mergeRenderers(
+/**
+ * `child` over `parent`, as a nested provider merges its renderers: a set
+ * entry of `child` wins, `false` included; the keyed maps merge by key.
+ */
+export function mergeRenderers(
   parent: RendererRegistry | undefined,
   child: RendererRegistry | undefined
 ): RendererRegistry {

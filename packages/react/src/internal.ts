@@ -14,3 +14,5 @@ export { useClient } from "./internal/useClient";
 export { useFencedRead, type ReadDriver } from "./internal/useFencedRead";
 // FIX-2775: the one rule for a failed read's words, so a write's refusal reads as `useView`'s and `useResource`'s `failure` does.
 export { failureOf, type ViewReadFailure } from "./internal/readFailure";
+// FIX-3178: the app kit's `UiRenderers` puts an app's own renderers over the renderers slot's, as a nested provider would.
+export { mergeRenderers } from "./context/FlowContext";

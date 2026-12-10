@@ -155,6 +155,19 @@ mechanisms:
     status: canonical
     doc: specs/issues/FIX-3176/SPEC.md
 
+  # The app kit's UI slots (@flow-state-dev/app, FIX-3178).
+  - id: app-ui-slots
+    job: A place on an app's screen other kits fill with components. A UI slot is an ordinary keyed kit slot of uiSlotValue (an entry module and a title). The host builds every fill when it starts (bundleEntry, HOST_LIBRARIES left for the page to supply) and lists them through a view; UiSlot imports them all at once and draws each in its own error boundary. Item renderers are one, folded into the registry FlowProvider takes.
+    package: "@flow-state-dev/app"
+    anchor: buildUiFills
+    file: packages/app/src/host/ui-fills.ts
+    builtOn: [kit, react]
+    overlaps:
+      - { id: kit, relation: distinct-jobs, note: "No new slot kind: a UI slot is slot.keyed(uiSlotValue), merged by the kit's own policy (buildUiFills calls the engine's planKits)." }
+      - { id: generative-ui, relation: distinct-jobs, note: "generative-ui ships renderers in the page's own build. A UI slot's fills are built by the host at start and loaded at run time, so a plugin needs no page rebuild; a renderer fill lands in the same RendererRegistry." }
+    status: canonical
+    doc: specs/issues/FIX-3178/SPEC.md
+
   - id: view
     job: Compute an answer a screen watches, at the scope its data lives in (no session at user or org), typed by its block's output schema and optionally keyed. It writes nothing and calls no model; each run records what it read, and the answer names the change topics a watcher listens to and, under each, which notices may change it (`hears`); a task board read through its task collection is recorded there as its board's notices (`recordBoardRead`). A session or user view also reads the caller's own sessions through the request host (`sessions.list`, `sessions.turns`, `sessions.read`), admitted as the HTTP session list admits them and heard on the notices that change each, never `items`. It replaced flow reads and a scope's client.derived.
     package: "@flow-state-dev/core"

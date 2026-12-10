@@ -1003,6 +1003,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.2.3
         version: 19.2.3(@types/react@19.2.14)
+      clsx:
+        specifier: 2.1.1
+        version: 2.1.1
       esbuild:
         specifier: 0.27.3
         version: 0.27.3
@@ -1231,6 +1234,9 @@ importers:
 
   packages/app:
     dependencies:
+      '@flow-state-dev/client':
+        specifier: workspace:*
+        version: link:../client
       '@flow-state-dev/core':
         specifier: workspace:*
         version: link:../core
@@ -1240,13 +1246,37 @@ importers:
       '@flow-state-dev/workspace':
         specifier: workspace:*
         version: link:../workspace
+      esbuild:
+        specifier: 0.27.3
+        version: 0.27.3
       zod:
         specifier: ^3.25.76
         version: 3.25.76
     devDependencies:
+      '@flow-state-dev/react':
+        specifier: workspace:*
+        version: link:../react
+      '@testing-library/react':
+        specifier: ^16.3.2
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.13
+      '@types/react':
+        specifier: ^19.2.14
+        version: 19.2.14
+      '@types/react-dom':
+        specifier: ^19.2.3
+        version: 19.2.3(@types/react@19.2.14)
+      happy-dom:
+        specifier: ^20.12.0
+        version: 20.14.6
+      react:
+        specifier: ^19.2.4
+        version: 19.2.4
+      react-dom:
+        specifier: ^19.2.4
+        version: 19.2.4(react@19.2.4)
       vitest:
         specifier: ^3.0.0
         version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@20.14.6)(jiti@2.7.0)(jsdom@27.4.0(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
