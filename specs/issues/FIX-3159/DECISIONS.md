@@ -34,7 +34,9 @@ Solid edges are what this spec does; dashed ones lost, and the label says why.
   the lead fit check is composed into `openWorkstream`), not from `payPlace`. `payPlace` is a
   function shared with `publish`; a handler must not call a block (BP-011). The other payer,
   `publish`, only honours a recorded pause. Exempt sends never count.
-- **One check per window, recorded.** The verdict goes on the chain row under the window's
+- **One check per window, recorded.** The check is due on a tool send whenever the latest full
+  window (the chain's count rounded down to a multiple of 6) has no verdict, so a window a publish
+  completed is checked by the next tool send. The verdict goes on the chain row under the window's
   number. Two sends racing at a window edge may both ask; the first written verdict wins. Cost:
   one extra call, rarely.
 - **A generator, not the evaluator block.** The evaluator answers P(true) with no reason, and the
@@ -45,11 +47,11 @@ Solid edges are what this spec does; dashed ones lost, and the label says why.
   error as the reason, and the send goes. A cancel rethrows. The backstop still applies.
 - **What the check reads.** The window's six rows from the message log, by the ids on the chain
   row, each as `from → to: text`, every `<` and `>` removed, cut to 1,000 characters, inside one
-  fence, with fixed text saying the fence is data. A publish's id has no log row and is skipped.
+  fence, with fixed text saying the fence is data. A publish's id has no log row; the window reads the earlier rows to make up six.
 - **The prompt's bar** (the issue's words): progress is new information, a decision, a question
   or a result; no progress is repeating earlier content, acknowledgments only, or circling the
   same point.
-- **Where the verdict is logged.** On the chain row (`checks: [{ window, progress | failed, reason, at }]`)
+- **Where the verdict is logged.** On the chain row (`checks: [{ window, verdict: progress | no_progress | failed, reason, at }]`; `no_progress` is the verdict that also sets `paused`)
   and one `console.info("[workforce] loop check", …)` line. The generator's call is in the trace.
   No score reaches the screen.
 - **The refusal text tells the model not to restate it.** `paused` and `budget` both end with

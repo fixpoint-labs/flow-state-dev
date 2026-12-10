@@ -24,7 +24,7 @@ the agent doesn't repeat.**
 
 ```mermaid
 flowchart LR
-  S["send n+1 · n = 6, 12, 18…"] --> J{"window n unchecked?"}
+  S["tool send · chain holds n ≥ 6"] --> J{"latest full window unchecked?"}
   J -->|yes| C["loop check · last 6 messages · intent/utility"]
   C -->|progress| G["send goes"]
   C -->|failed · timed out| G
@@ -41,7 +41,7 @@ stops the chain whatever the check said.
 | How we verify | |
 |---|---|
 | **Goal check** | `packages/workforce` tests over the real send tool, with the check's model scripted by block name (`message-loop-check`), as the interest screen's tests script `subscription-interest` |
-| **Signal** | (a) *progress*: 13 sends in one chain, each with new text, the check scripted "progress": all 13 rows land, the check ran twice (before sends 7 and 13). (b) *circling*: check scripted "no progress": send 7 is refused `paused`, its sent line carries `paused: "no_progress"`, send 8 is refused without a second check. (c) *failed*: the check throws: send 7 goes. (d) *backstop*: `budget: 8`, check "progress": send 9 refused `budget`, line `paused: "limit"`. (e) a user's line after (b): the next send goes. (f) the check's prompt holds the six texts inside a fence with `<`/`>` stripped. (g) the renderer: a paused line shows one muted row, the text only once the fold opens, no reason text |
+| **Signal** | (a) *progress*: 13 sends in one chain, each with new text, the check scripted "progress": all 13 rows land, the check ran twice (before sends 7 and 13). (b) *circling*: check scripted "no progress": send 7 is refused `paused`, its sent line carries `paused: "no_progress"`, send 8 is refused without a second check. (b2) a publish takes place 6, then a tool send runs the check before it goes. (c) *failed*: the check throws: send 7 goes. (d) *backstop*: `budget: 8`, check "progress": send 9 refused `budget`, line `paused: "limit"`. (e) a user's line after (b): the next send goes. (f) the check's prompt holds the six texts inside a fence with `<`/`>` stripped. (g) the renderer: a paused line shows one muted row, the text only once the fold opens, no reason text |
 | **Anti-game** | Reads the message log rows and the chain row, never the tool's return alone |
 | **Control that must fail** | Signal (a) on `main` (`b317637e4`): send 7 is refused `budget`. Signal (g) against today's `SentLine`: the red label and the `data-part="reason"` footer are present |
 
@@ -50,8 +50,8 @@ Screenshots: before and after of a paused line, from `pnpm --filter @flow-state-
 ## What changes
 
 - **The window check, in the send tool.** `sendMessage` becomes a sequencer: a step reads the
-  chain row; when the send would open a new window (its place is 7, 13, 19…) and that window has
-  no verdict, a generator on the check model reads the window's six messages and answers
+  chain row; when the chain holds at least one full window (6, 12, 18… messages) and the latest
+  full window has no verdict, a generator on the check model reads the window's six messages and answers
   `{ progress, reason }`; then the send pays its place as today. The verdict is written on the
   chain row (`checks`), and a "no progress" writes `paused` there, so every later send in the
   chain is refused `paused` without asking again. A failed call writes `checks` with
@@ -101,7 +101,7 @@ written at release from this change's changeset; package README of `@flow-state-
 |---|---|
 | **Removes** | The stop at 6, and the red refusal box for a paused send |
 | **Adds** | One model call per 6 agent messages. The send tool becomes a sequencer |
-| **Leaves** | `budget` names both the cap and what's left on a received message (FIX-2353, unchanged). A publish at a window edge never triggers the check; the next tool send does |
+| **Leaves** | `budget` names both the cap and what's left on a received message (FIX-2353, unchanged). A window a publish completes is checked at the next tool send, not at the publish |
 
 **Net: flat.** One check replaces a count; the count stays as the backstop.
 
