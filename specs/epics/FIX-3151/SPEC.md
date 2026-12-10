@@ -8,8 +8,10 @@
 > and may carry a kit. Kit screens become UI slots in a new app kit; the app folder becomes
 > `.flow-state/` (settings namespaced per app, data under `.flow-state/data/<app>/`), replacing
 > `teammates.json`, `.teammates/` and `kits/`; Kit Builder becomes Plugin Builder. Those parts
-> move to their own epics, and this epic is re-scoped onto them in Linear. The text below is kept
-> as the design history it was reviewed as.
+> move to [FIX-3165](https://linear.app/fixpoint-labs/issue/FIX-3165) (app kit), [FIX-3166](https://linear.app/fixpoint-labs/issue/FIX-3166) (plugins)
+> and [FIX-3167](https://linear.app/fixpoint-labs/issue/FIX-3167) (Plugin Builder). In Linear, this epic is re-scoped to Teammates 1.0 on
+> top of FIX-3165 and FIX-3166, and [DECISIONS.md](DECISIONS.md) says where each in-flight PR goes.
+> The text below is kept as the design history it was reviewed as.
 
 ## The problem
 

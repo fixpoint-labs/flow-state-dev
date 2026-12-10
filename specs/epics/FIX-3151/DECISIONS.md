@@ -4,12 +4,18 @@
 > and the app kit; see the note at the top of [SPEC.md](SPEC.md). What that means for the work in
 > flight:
 >
-> - **ER-2, ER-3 and ER-4** below are superseded with D2–D6; the tree's D2 line is history.
-> - **FIX-3152** (#6282, D1) is held, not merged, until the `.flow-state/` layout is written down:
->   it must not ship `teammates.json`, `.teammates/` or `kits/`.
-> - **FIX-3153, FIX-3154, FIX-3161** (#6284, #6285, #6297) build the superseded model. They stay
->   open as drafts, marked superseded, for the new epics to borrow from, and close when those land.
-> - **FIX-3155, FIX-3156** (#6287 server, #6288 Mac app) build on FIX-3152's folder and wait with it.
+> - **ER-2 and ER-3** below are superseded with D2–D6; the tree's D2 line is history. **ER-4** is
+>   kept, reworded for plugins, and moves to FIX-3166.
+> - **FIX-3152** (#6282, D1) merges now, by the product owner's call on 2026-12-10: it ships
+>   `teammates.json` and `.teammates/` but no `kits/`. [FIX-3165](https://linear.app/fixpoint-labs/issue/FIX-3165)
+>   (app kit) moves them into `.flow-state/` and refuses the old layout by name, with no dual-read
+>   (BP-034). Nothing has been released, so the cost is one layout change for early users.
+> - **FIX-3153** (#6284) moves to [FIX-3166](https://linear.app/fixpoint-labs/issue/FIX-3166) (plugins),
+>   and **FIX-3161** (#6297) to [FIX-3167](https://linear.app/fixpoint-labs/issue/FIX-3167) (Plugin Builder).
+>   **FIX-3154** (#6285) splits: its Settings screen and restart stay in this epic, and its kit screens
+>   go to FIX-3165's UI slots. The drafts stay open for the new epics to borrow from.
+> - **FIX-3155** (#6287, server) rebases onto #6282 and stays in this epic. **FIX-3156** (#6288, Mac
+>   app) waits until after 1.0.
 
 [Spec](SPEC.md) · **Decisions**
 
@@ -239,7 +245,7 @@ review a coding task gets.
 | **ER-1** Every route in (npx, server, Mac app) runs the `teammates` command; none forks the server's wiring | FIX-3152 |
 | ~~**ER-2** Settings have one home, `teammates.json`, with keys in `.env.local`; variables only override~~ (superseded) | FIX-3152 |
 | ~~**ER-3** A kit adds through the kit system's slots and the workforce convention; a framework change it needs is its own commit, with a test, named in its PR~~ (superseded) | FIX-3153 |
-| ~~**ER-4** Kit code is shown as code before it is installed, every time~~ (superseded) | FIX-3153, FIX-3154 |
+| **ER-4** A plugin's code is shown as code before it is installed, and again on any upgrade that changes its code | [FIX-3166](https://linear.app/fixpoint-labs/issue/FIX-3166) |
 | **ER-5** Nothing the app writes leaves the app folder, except coding runs in the working folder's worktrees | FIX-3152 |
 
 ## Coordination seams
