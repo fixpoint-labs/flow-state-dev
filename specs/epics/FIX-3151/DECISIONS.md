@@ -204,12 +204,17 @@ reached from other machines, and the super app already signs people in and proxi
 (FIX-2485): two cookie-signing sign-ins are two to secure. **Locks in** `teammates serve`: the
 Teammates server on loopback, and in front of it the super app's sign-in and proxy moved into one
 shared module that both `apps/super-app` and `teammates serve` import. Its user name is optional, so
-password-only (`TEAMMATES_PASSWORD`, compared in constant time) is the Teammates case; it sets a
-signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. It binds
+password-only is the Teammates case. <a id="d8-hash"></a>The server stores only a scrypt hash of the
+password (`TEAMMATES_PASSWORD_HASH`), read only from the start-up environment and verified in
+constant time; plaintext `TEAMMATES_PASSWORD` is refused by name, and the cookie is signed with a key
+random per process, so a stolen hash forges nothing and sessions end on restart (amended 2026-12-10,
+the product owner's decision: a coding run on the server can read the app folder and the server's
+environment, Cursor's security review on #6322; sandboxing Claude Code runs is a follow-up that
+doesn't block 1.0, FIX-3183). It sets a signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. It binds
 `0.0.0.0` over plain HTTP and refuses to start without a password; TLS comes from a proxy in front,
 which every install path names (sign-off item 4). The Docker
 image builds on the Docker deploy guide (`apps/docs/docs/build/deploy/docker.md`), and differs where Teammates does: it runs `teammates
-serve` on Node 24 with the app folder (SQLite inside it) as its volume, not Postgres and Redis. **What would change my mind:** teams want several
+serve` on Node 24 with the app folder (SQLite inside it) in its volume, not Postgres and Redis. **What would change my mind:** teams want several
 users on one server; that is per-user principals, a separate epic.
 
 <a id="d9"></a>
