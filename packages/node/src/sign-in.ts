@@ -4,19 +4,50 @@
  *
  * - Open without signing in: `GET` and `POST /sign-in`, `POST /sign-out`. Anything else needs the
  *   session cookie: a page load is sent to the sign-in page, any other request gets 401.
- * - The cookie is `<expiry>.<HMAC-SHA256(secret, user name + password digest + expiry)>`: nothing
- *   is stored, it can't be forged or extended without the secret, and a new password signs everyone
- *   out. `HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS (`x-forwarded-proto`) or with
- *   `secureCookie`. {@link SignIn.strip} takes it off before the server behind sees a request.
+ * - The server holds only a scrypt hash of the password ({@link hashPassword}), never the password.
+ * - The cookie is `<expiry>.<HMAC-SHA256(secret, user name + hash digest + expiry)>`: nothing is
+ *   stored, it can't be forged or extended without the secret, and a new password signs everyone
+ *   out. The secret is random per process unless given, and never comes from the hash, so the hash
+ *   forges nothing. `HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS (`x-forwarded-proto`) or
+ *   with `secureCookie`. {@link SignIn.strip} takes it off before the server behind sees a request.
  * - Failed sign-ins count against the connecting address (an IPv6 address as its /64): the
  *   socket's, or with `trustProxy` and a loopback socket, the last `X-Forwarded-For` hop.
  * - {@link plainHttpRefusal}: the start a server behind it refuses, off loopback over plain HTTP.
  *
  * Plain Node with erasable types only: the super app imports this file as it is, with no build.
  */
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
 import { isIP } from "node:net";
+
+/** scrypt's cost (N, r, p) for a new hash; a stored hash carries its own. */
+const SCRYPT = { N: 16384, r: 8, p: 1 } as const;
+const HASH_BYTES = 32;
+/** `scrypt:<N>:<r>:<p>:<salt>:<hash>`, salt and hash base64url: no `$`, so env files and compose take it as written. */
+const HASH_FORMAT = /^scrypt:(\d+):(\d+):(\d+):([\w-]{16,}):([\w-]{40,})$/;
+
+/** A password hash a sign-in can store: `scrypt:<N>:<r>:<p>:<salt>:<hash>`, with a new random salt each time. */
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password, salt, HASH_BYTES, SCRYPT);
+  return `scrypt:${SCRYPT.N}:${SCRYPT.r}:${SCRYPT.p}:${salt.toString("base64url")}:${hash.toString("base64url")}`;
+}
+
+/** Whether `value` reads as a hash {@link hashPassword} makes. */
+export function isPasswordHash(value: string): boolean {
+  return HASH_FORMAT.test(value);
+}
+
+/** Whether `password` matches `stored`, compared in constant time; `false` for a hash that doesn't read. */
+function verifyPassword(stored: string, password: string, done: (ok: boolean) => void): void {
+  const match = HASH_FORMAT.exec(stored);
+  if (match === null) return done(false);
+  const [, N, r, p, salt, hash] = match;
+  const expected = Buffer.from(hash!, "base64url");
+  scrypt(password, Buffer.from(salt!, "base64url"), expected.length, { N: Number(N), r: Number(r), p: Number(p), maxmem: 256 * Number(N) * Number(r) }, (error, derived) => {
+    done(error === null && timingSafeEqual(derived, expected));
+  });
+}
 
 /**
  * Whether `host` is a loopback interface (127.0.0.0/8, ::1, localhost), reachable
@@ -92,9 +123,12 @@ export interface SignInOptions {
   readonly name: string;
   /** The user name asked for. Left out, the page asks for the password alone. */
   readonly username?: string;
-  /** The password, read at each check. */
-  readonly password: () => string;
-  /** Signs the session cookie. Unset, a random one per process: a restart signs everyone out. */
+  /** The password's hash from {@link hashPassword}, read at each check. The password itself is never given. */
+  readonly passwordHash: () => string;
+  /**
+   * Signs the session cookie. Unset, a random one per process: a restart signs everyone out. Never
+   * derive it from the password hash, or whoever reads the hash can make a cookie.
+   */
   readonly secret?: string;
   /** Mark the cookie `Secure` whatever the request says: TLS ends in front of this server. */
   readonly secureCookie?: boolean;
@@ -169,7 +203,7 @@ const loopback = (ip: string | undefined) => ip !== undefined && (/^(::ffff:)?12
 
 /** A password sign-in: the routes, the cookie check, and the guessing limit. */
 export function createSignIn(options: SignInOptions): SignIn {
-  const { cookie: cookieName, name, username, password } = options;
+  const { cookie: cookieName, name, username, passwordHash } = options;
   const secret = options.secret ?? randomBytes(32).toString("hex");
   const clock = options.now ?? Date.now;
   const globalFailuresPerMinute = options.globalFailuresPerMinute ?? GLOBAL_FAILURES_PER_MINUTE;
@@ -225,8 +259,9 @@ export function createSignIn(options: SignInOptions): SignIn {
   };
 
   const sign = (expiry: string) => {
-    const passwordDigest = createHash("sha256").update(password()).digest("base64url");
-    return createHmac("sha256", secret).update(`${username ?? ""}\n${passwordDigest}\n${expiry}`).digest("base64url");
+    // The hash only names which password the cookie was made for; the key is `secret`, never the hash.
+    const hashDigest = createHash("sha256").update(passwordHash()).digest("base64url");
+    return createHmac("sha256", secret).update(`${username ?? ""}\n${hashDigest}\n${expiry}`).digest("base64url");
   };
 
   const signedIn = (req: IncomingMessage): boolean => {
@@ -270,19 +305,20 @@ export function createSignIn(options: SignInOptions): SignIn {
         const next = safeNext(form.get("next"));
         // Both compared every time, so a wrong user name answers no faster than a wrong password.
         const userOk = username === undefined || equal(form.get("username") ?? "", username);
-        const passOk = equal(form.get("password") ?? "", password());
-        if (userOk && passOk) {
-          release(key);
-          failures.delete(key);
-          const expiry = String(Math.floor(clock() / 1000) + MAX_AGE_SECONDS);
-          res.setHeader("set-cookie", cookie(req, `${expiry}.${sign(expiry)}`, MAX_AGE_SECONDS));
-          return redirect(res, next, 303);
-        }
-        recordFailure(key);
-        setTimeout(() => {
-          release(key);
-          page(res, 401, { name, username, next, error: username === undefined ? "Wrong password. Try again." : "That user name and password don't match." });
-        }, FAILURE_DELAY_MS);
+        verifyPassword(passwordHash(), form.get("password") ?? "", (passOk) => {
+          if (userOk && passOk) {
+            release(key);
+            failures.delete(key);
+            const expiry = String(Math.floor(clock() / 1000) + MAX_AGE_SECONDS);
+            res.setHeader("set-cookie", cookie(req, `${expiry}.${sign(expiry)}`, MAX_AGE_SECONDS));
+            return redirect(res, next, 303);
+          }
+          recordFailure(key);
+          setTimeout(() => {
+            release(key);
+            page(res, 401, { name, username, next, error: username === undefined ? "Wrong password. Try again." : "That user name and password don't match." });
+          }, FAILURE_DELAY_MS);
+        });
       });
       return true;
     }

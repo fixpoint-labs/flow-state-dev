@@ -55,9 +55,9 @@ describe("the keys file", () => {
 
   it("takes an empty variable for an unset one, as compose passes a key nobody filled in", async () => {
     const dir = folder();
-    await updateEnvFile(dir, { TEAMMATES_PASSWORD: "from-file" });
-    const env: NodeJS.ProcessEnv = { TEAMMATES_PASSWORD: "" };
-    expect(loadEnvFile(dir, env)).toEqual(["TEAMMATES_PASSWORD"]);
-    expect(env.TEAMMATES_PASSWORD).toBe("from-file");
+    await updateEnvFile(dir, { OPENAI_API_KEY: "from-file" });
+    const env: NodeJS.ProcessEnv = { OPENAI_API_KEY: "" };
+    expect(loadEnvFile(dir, env)).toEqual(["OPENAI_API_KEY"]);
+    expect(env.OPENAI_API_KEY).toBe("from-file");
   });
 });

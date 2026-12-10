@@ -7,7 +7,11 @@
 import { createServer, request, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
+import { hashPassword } from "@flow-state-dev/node/sign-in";
 import { createGateway, type GatewayOptions } from "../../server/gateway.ts";
+
+/** The gateway is given only the password's hash, as `teammates serve` gives it. */
+const HASH = hashPassword("correct horse battery");
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -49,14 +53,14 @@ async function setup(overrides: Partial<GatewayOptions> = {}) {
     socket.end("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: test\r\n\r\n");
   });
   const upstreamPort = await listen(upstream);
-  let password = "correct horse battery";
+  let passwordHash = HASH;
   let target: number | undefined = upstreamPort;
-  const gateway = createGateway({ password: () => password, secret: "s".repeat(64), target: () => target, name: "Acme team", appDir: "/srv/teammates/app", ...overrides });
+  const gateway = createGateway({ passwordHash: () => passwordHash, target: () => target, name: "Acme team", appDir: "/srv/teammates/app", ...overrides });
   const port = await listen(gateway);
   return {
     seen,
     port,
-    setPassword: (next: string) => (password = next),
+    setPassword: (next: string) => (passwordHash = hashPassword(next)),
     stop: () => (target = undefined),
     setHealth: (next: { status: number; body: string }) => (health = next),
   };
@@ -154,6 +158,15 @@ describe("the sign-in gateway", () => {
     expect((await call(gateway.port, "/api/flows", { headers: { cookie: session } })).status).toBe(401);
   });
 
+  // The cookie key is random per process, never taken from the stored hash: a restart is a new key.
+  it("ends every session when it restarts, with the same password hash", async () => {
+    const before = await setup();
+    const session = sessionOf((await signIn(before.port, "correct horse battery")).headers);
+    expect((await call(before.port, "/api/flows", { headers: { cookie: session } })).status).toBe(200);
+    const after = await setup();
+    expect((await call(after.port, "/api/flows", { headers: { cookie: session } })).status).toBe(401);
+  });
+
   it("refuses a cookie it didn't sign, or one past its expiry", async () => {
     let now = Date.now();
     const { port } = await setup({ now: () => now });
@@ -176,8 +189,8 @@ describe("the sign-in gateway", () => {
 
   // A browser doesn't scope cookies by port: two app folders served on one host share its cookie jar.
   it("keeps two app folders' sessions apart in one browser, so signing in to one doesn't sign out the other", async () => {
-    const first = await setup({ appDir: "/srv/teammates/first", secret: "a".repeat(64) });
-    const second = await setup({ appDir: "/srv/teammates/second", secret: "b".repeat(64) });
+    const first = await setup({ appDir: "/srv/teammates/first" });
+    const second = await setup({ appDir: "/srv/teammates/second" });
     const jar = new Map<string, string>();
     const keep = (headers: IncomingHttpHeaders) => {
       const [name, value] = sessionOf(headers).split("=");

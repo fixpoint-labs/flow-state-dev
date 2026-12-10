@@ -4,12 +4,14 @@
  * through the two servers that put it in front: `apps/super-app/proxy.test.mjs` (with a user name)
  * and Teammates' `gateway.test.ts` (password only, and behind a proxy on the same machine).
  */
+import { createHash, createHmac } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { createSignIn, plainHttpRefusal, type SignInOptions } from "../src/sign-in";
+import { createSignIn, hashPassword, isPasswordHash, plainHttpRefusal, type SignInOptions } from "../src/sign-in";
 
 const PASSWORD = "the right password";
+const HASH = hashPassword(PASSWORD);
 const servers: Server[] = [];
 afterEach(async () => {
   for (const server of servers.splice(0)) await new Promise((resolve) => server.close(resolve));
@@ -17,7 +19,7 @@ afterEach(async () => {
 
 /** A server that answers 204 once signed in, behind `createSignIn` with `options`. */
 async function behindSignIn(options: Partial<SignInOptions> = {}): Promise<string> {
-  const signIn = createSignIn({ cookie: "test_session", name: "Test", password: () => PASSWORD, ...options });
+  const signIn = createSignIn({ cookie: "test_session", name: "Test", passwordHash: () => HASH, ...options });
   const server = createServer((req, res) => {
     if (signIn.handle(req, res)) return;
     res.writeHead(204).end();
@@ -46,6 +48,41 @@ describe("where sign-in sends you", () => {
     expect(await where("/shift-manager/tasks/b%2F1/T-1/diff")).toBe("/shift-manager/tasks/b%2F1/T-1/diff");
     const bad = ["https://evil.example", "//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "/a/..//evil.example", "/./%2e%2e//evil.example", "/sign-in?next=/x", undefined];
     for (const value of bad) expect(await where(value), JSON.stringify(value)).toBe("/");
+  });
+});
+
+// A server keeps only the hash, and a run that can read the server's files may read the hash: it must open nothing.
+describe("the password hash", () => {
+  it("says how it was made, holds no password, and is new each time", () => {
+    expect(HASH).toMatch(/^scrypt:\d+:\d+:\d+:[\w-]+:[\w-]+$/);
+    expect(HASH).not.toContain(PASSWORD);
+    expect(isPasswordHash(HASH)).toBe(true);
+    expect(isPasswordHash(PASSWORD)).toBe(false);
+    expect(hashPassword(PASSWORD)).not.toBe(HASH);
+  });
+
+  it("signs in with the password, and not with the hash itself", async () => {
+    const base = await behindSignIn();
+    expect((await post(base, { password: PASSWORD })).status).toBe(303);
+    expect((await post(base, { password: HASH })).status).toBe(401);
+  });
+
+  it("can't make a cookie: the cookie's key is random, not taken from the hash", async () => {
+    const base = await behindSignIn();
+    const expiry = String(Math.floor(Date.now() / 1000) + 3600);
+    const forged = (key: string | Buffer, digest: string) => `test_session=${expiry}.${createHmac("sha256", key).update(`\n${digest}\n${expiry}`).digest("base64url")}`;
+    const digest = createHash("sha256").update(HASH).digest("base64url");
+    for (const key of [HASH, createHash("sha256").update(HASH).digest(), digest]) {
+      expect((await fetch(`${base}/x`, { headers: { cookie: forged(key, digest) } })).status).toBe(401);
+    }
+  });
+
+  it("ends every session when the server restarts: a new sign-in doesn't take the last one's cookie", async () => {
+    const before = await behindSignIn();
+    const session = (await post(before, { password: PASSWORD })).headers.get("set-cookie")!.split(";")[0]!;
+    expect((await fetch(`${before}/x`, { headers: { cookie: session } })).status).toBe(204);
+    const after = await behindSignIn();
+    expect((await fetch(`${after}/x`, { headers: { cookie: session } })).status).toBe(401);
   });
 });
 

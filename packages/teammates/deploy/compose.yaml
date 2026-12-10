@@ -3,11 +3,17 @@
 #   docker compose up -d
 #   docker compose logs teammates     # the sign-in password, on the first start
 #
-# Put model keys and TEAMMATES_PASSWORD in a .env file beside this one (or set them in the app's
-# Settings once signed in).
+# Put model keys in a .env file beside this one (or set them in the app's Settings once signed in).
 #
-# It won't start until that .env (the container's environment, not /data/.env.local, which it ignores
-# for these) says how the password reaches it, and the log says so:
+# The sign-in password: the server keeps only its hash. Leave TEAMMATES_PASSWORD_HASH out and the
+# first start makes a password, prints it once to the log, and keeps its hash in the volume
+# (/data/sign-in.hash, beside the app folder at /data/app). To choose your own, make its hash and
+# put it in that .env as TEAMMATES_PASSWORD_HASH (at least 10 characters):
+#   docker compose run --rm -T teammates teammates hash-password <<< 'your password'
+# A restart signs everyone out.
+#
+# It won't start until that .env (the container's environment, not /data/app/.env.local, which it
+# ignores for these) says how the password reaches it, and the log says so:
 #   TEAMMATES_SECURE_COOKIE=1   HTTPS is in front of it (Caddy, nginx, a load balancer)
 #   TEAMMATES_ALLOW_HTTP=1      plain HTTP, on a network you trust: the password crosses it unencrypted
 services:
@@ -18,7 +24,7 @@ services:
     ports:
       - "8080:8080"
     environment:
-      TEAMMATES_PASSWORD: ${TEAMMATES_PASSWORD:-}
+      TEAMMATES_PASSWORD_HASH: ${TEAMMATES_PASSWORD_HASH:-}
       TEAMMATES_SECURE_COOKIE: ${TEAMMATES_SECURE_COOKIE:-}
       TEAMMATES_ALLOW_HTTP: ${TEAMMATES_ALLOW_HTTP:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

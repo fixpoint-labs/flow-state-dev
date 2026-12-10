@@ -11,12 +11,13 @@ import { gzipSync } from "node:zlib";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSignIn } from "@flow-state-dev/node/sign-in";
+import { createSignIn, hashPassword } from "@flow-state-dev/node/sign-in";
 import { buttonScript } from "./button.mjs";
 import { createProxy, loopbackHost, publicLocation } from "./proxy.mjs";
 
 /** The super app's sign-in as `run.mjs` makes it, for the user `ops`. */
-const createAuth = (options = {}) => createSignIn({ cookie: "fsd_super_app", name: "flow-state-dev", username: "ops", password: () => "s3cret", ...options });
+const S3CRET_HASH = hashPassword("s3cret");
+const createAuth = (options = {}) => createSignIn({ cookie: "fsd_super_app", name: "flow-state-dev", username: "ops", passwordHash: () => S3CRET_HASH, ...options });
 
 const seen = [];
 const upstream = createServer((req, res) => {

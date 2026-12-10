@@ -58,11 +58,18 @@ jobs:
         run: docker build -t teammates:ci packages/teammates/deploy
       - name: Run it
         # Plain HTTP on the runner's own loopback: the check opts in, as an operator on a trusted network would.
-        run: docker run -d --name teammates -p 8080:8080 -e TEAMMATES_PASSWORD=ci-password-for-the-check -e TEAMMATES_ALLOW_HTTP=1 teammates:ci
-      - name: Check it from outside
-        run: node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ ci-password-for-the-check
-      - name: The image made the app folder in its volume
-        run: docker exec teammates test -f /data/teammates.json
+        # No password hash given: the first start makes a password, prints it once, and keeps only its hash.
+        run: docker run -d --name teammates -p 8080:8080 -e TEAMMATES_ALLOW_HTTP=1 teammates:ci
+      - name: Check it from outside, with the password the log printed
+        run: |
+          for _ in $(seq 60); do docker logs teammates 2>&1 | grep -q "made a sign-in password" && break; sleep 1; done
+          password="$(docker logs teammates 2>&1 | grep -A1 "made a sign-in password" | tail -1 | tr -d ' ')"
+          node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ "$password"
+      - name: The volume holds the app folder and the hash, and no password
+        run: |
+          docker exec teammates test -f /data/app/teammates.json
+          docker exec teammates grep -q '^scrypt:' /data/sign-in.hash
+          ! docker exec teammates sh -c 'grep -q TEAMMATES_PASSWORD /data/app/.env.local 2>/dev/null'
       - name: Logs
         if: always()
         run: docker logs teammates 2>&1 | tail -100
@@ -92,16 +99,20 @@ jobs:
           test "$(sudo stat -c '%U %a' /etc/teammates/serve.env)" = "root 600"
           echo TEAMMATES_ALLOW_HTTP=1 | sudo tee -a /etc/teammates/serve.env >/dev/null
           sudo systemctl restart teammates
-      - name: Check it from outside
+      # The password is printed once; only its hash is written down, in serve.env, never in the app folder.
+      - name: Check it from outside, with the password install.sh printed
         run: |
-          password="$(sudo sed -n 's/^TEAMMATES_PASSWORD=//p' /var/lib/teammates/app/.env.local)"
+          password="$(sed -n 's/^  Sign-in password: //p' "$RUNNER_TEMP/install.log")"
+          test -n "$password"
+          sudo grep -q '^TEAMMATES_PASSWORD_HASH=scrypt:' /etc/teammates/serve.env
+          ! sudo grep -rq "$password" /etc/teammates/serve.env /var/lib/teammates/app
           node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ "$password"
       - name: Run again, as an upgrade, keeps the folder and the password
         run: |
-          before="$(sudo sha256sum /var/lib/teammates/app/.env.local)"
+          before="$(sudo sha256sum /etc/teammates/serve.env)"
           sudo env "PATH=$PATH" bash packages/teammates/deploy/install.sh --port 8080 --from "$RUNNER_TEMP/tarballs"
-          test "$before" = "$(sudo sha256sum /var/lib/teammates/app/.env.local)"
-          node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ "$(sudo sed -n 's/^TEAMMATES_PASSWORD=//p' /var/lib/teammates/app/.env.local)"
+          test "$before" = "$(sudo sha256sum /etc/teammates/serve.env)"
+          node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ "$(sed -n 's/^  Sign-in password: //p' "$RUNNER_TEMP/install.log")"
       - name: Logs
         if: always()
         run: sudo journalctl -u teammates --no-pager | tail -100

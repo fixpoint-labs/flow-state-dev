@@ -5,6 +5,7 @@
  *     teammates init [folder] [--yes] [--model m] [--workdir path] [--harness id]
  *     teammates start [folder] [--port n] [--no-open]
  *     teammates serve [folder] [--port n] [--host h]
+ *     teammates hash-password < password
  *     teammates doctor [folder]
  *
  * Every command takes the app folder as its first argument, the current folder when it is left out.
@@ -23,7 +24,7 @@ import { appSettings, HARNESSES, SettingsError, SETTINGS_FILE } from "../server/
 import { superviseServer } from "../server/supervise.ts";
 import { createGateway } from "../server/gateway.ts";
 import { plainHttpRefusal } from "@flow-state-dev/node/sign-in";
-import { PASSWORD_VARIABLE, readPassword, signInSecret } from "../server/sign-in.ts";
+import { HASH_VARIABLE, makePasswordHash, readPasswordHash, removeOldSignInSecret } from "../server/sign-in.ts";
 import { packageRoot } from "../server/package-root.ts";
 
 /** Bad arguments or a folder a command refuses. */
@@ -36,7 +37,8 @@ const HELP = `teammates — a team of AI teammates you talk to, in your own app 
 Usage:
   teammates init [folder]     Make an app folder (asks for a model key and a working folder)
   teammates start [folder]    Open the app in your browser
-  teammates serve [folder]    Run it as a server others reach, behind a password (${PASSWORD_VARIABLE})
+  teammates serve [folder]    Run it as a server others reach, behind a password (its hash in ${HASH_VARIABLE})
+  teammates hash-password     Read a password on stdin and print the hash serve takes
   teammates doctor [folder]   Check what the app folder needs
 
 Options:
@@ -77,6 +79,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return start(rest);
     case "serve":
       return serve(rest);
+    case "hash-password":
+      return hashPasswordCommand(rest);
     case "doctor":
       return doctor(rest);
     default:
@@ -194,10 +198,13 @@ async function serve(argv: readonly string[]): Promise<number> {
   // An empty PORT, as a host or compose file can set it, means no port was given.
   const port = values.port ?? (process.env.PORT || undefined);
   if (port !== undefined && !/^\d+$/.test(port)) throw new UsageError(`--port must be a number, not "${port}"`);
-  // How the sign-in meets the network is the operator's call: TEAMMATES_SECURE_COOKIE,
-  // TEAMMATES_ALLOW_HTTP and TEAMMATES_TRUST_PROXY are read only from where Teammates was started,
-  // never from `.env.local`, which anything that writes the app folder can change.
+  // The password's hash and how the sign-in meets the network are the operator's call:
+  // TEAMMATES_PASSWORD_HASH, TEAMMATES_SECURE_COOKIE, TEAMMATES_ALLOW_HTTP and TEAMMATES_TRUST_PROXY
+  // are read only from where Teammates was started, never from `.env.local`, which anything that
+  // writes the app folder can change.
   const startedWith = { ...process.env };
+  // The inner server, and every coding run it starts, never sees the hash.
+  delete process.env[HASH_VARIABLE];
   const env = { ...startedWith };
   let settings;
   try {
@@ -206,8 +213,8 @@ async function serve(argv: readonly string[]): Promise<number> {
     if (error instanceof SettingsError) throw new UsageError(error.message);
     throw error;
   }
-  const first = readPassword(appDir);
-  if ("problem" in first) throw new UsageError(first.problem);
+  const credential = readPasswordHash(startedWith);
+  if ("problem" in credential) throw new UsageError(credential.problem);
   const host = values.host ?? "0.0.0.0";
   const refusal = plainHttpRefusal(host, {
     secureCookie: startedWith.TEAMMATES_SECURE_COOKIE === "1",
@@ -215,11 +222,11 @@ async function serve(argv: readonly string[]): Promise<number> {
     names: { secureCookie: "TEAMMATES_SECURE_COOKIE", allowHttp: "TEAMMATES_ALLOW_HTTP" },
   });
   if (refusal !== undefined) throw new UsageError(refusal);
-  let password = first.password;
+  removeOldSignInSecret(settings.dataDir);
   let target: number | undefined;
+  // The cookie key is random per process (`createSignIn`'s default): a restart ends every session.
   const gateway = createGateway({
-    password: () => password,
-    secret: await signInSecret(settings.dataDir),
+    passwordHash: () => credential.hash,
     target: () => target,
     appDir,
     name: settings.name,
@@ -240,12 +247,12 @@ async function serve(argv: readonly string[]): Promise<number> {
     port: await freePort(),
     signIn: true,
     onReady: ({ port: ready, restart }) => {
-      // A new password in .env.local applies with the restart; one that can't be used keeps the last.
-      const again = readPassword(appDir);
-      if ("password" in again) password = again.password;
-      else process.stdout.write(`${styleText("yellow", "!")} ${again.problem} The sign-in keeps the password it had.\n`);
       target = ready;
-      process.stdout.write(restart ? `${styleText("green", "✓")} Restarted\n` : `\n  ${styleText("green", "✓")} Teammates is serving at ${styleText("bold", shown)}, behind a sign-in\n  Stop it with Ctrl+C.\n\n`);
+      process.stdout.write(
+        restart
+          ? `${styleText("green", "✓")} Restarted\n`
+          : `\n  ${styleText("green", "✓")} Teammates is serving at ${styleText("bold", shown)}, behind a sign-in\n  Sessions end when this command restarts. Stop it with Ctrl+C.\n\n`,
+      );
     },
     onRestarting: () => {
       target = undefined;
@@ -258,6 +265,25 @@ async function serve(argv: readonly string[]): Promise<number> {
   gateway.closeAllConnections();
   await new Promise((resolveClose) => gateway.close(resolveClose));
   return code;
+}
+
+/**
+ * `teammates hash-password`: read a password on stdin (its first line) and print the hash `serve`
+ * takes as TEAMMATES_PASSWORD_HASH. On stdin, not as an argument, so it stays out of shell history
+ * and the process list. A password under 10 characters is refused here, the one place it is seen.
+ */
+async function hashPasswordCommand(argv: readonly string[]): Promise<number> {
+  args(argv, {});
+  if (process.stdin.isTTY) process.stderr.write("Password (at least 10 characters), then Enter: ");
+  let input = "";
+  for await (const chunk of process.stdin) {
+    input += String(chunk);
+    if (input.includes("\n")) break;
+  }
+  const made = makePasswordHash(input.split(/\r?\n/)[0] ?? "");
+  if ("problem" in made) throw new UsageError(made.problem);
+  process.stdout.write(`${made.hash}\n`);
+  return 0;
 }
 
 async function doctor(argv: readonly string[]): Promise<number> {

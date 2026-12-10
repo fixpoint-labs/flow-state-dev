@@ -299,7 +299,7 @@ const behindSignIn = () => document.querySelector(`meta[name="${SIGN_IN_META}"]`
 /** Sign out of this server: the sign-in's own route, which clears its cookie and shows the sign-in page. */
 function SignOut() {
   return (
-    <ScreenSection title="Sign-in" description="This server asks for TEAMMATES_PASSWORD, from .env.local or where it was started. A new password applies when Teammates restarts, and signs everyone out.">
+    <ScreenSection title="Sign-in" description="This server keeps only a hash of its password, TEAMMATES_PASSWORD_HASH, set where teammates serve was started (never in .env.local). Make one with teammates hash-password. A new password, and every restart of teammates serve, signs everyone out.">
       <form method="post" action="sign-out" className="flex justify-end">
         <button type="submit" className={plain}>
           Sign out

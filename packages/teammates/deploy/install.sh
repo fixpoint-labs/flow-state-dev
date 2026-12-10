@@ -5,9 +5,9 @@
 #   sudo bash install.sh [--port 8080] [--from <dir of .tgz files>]
 #
 # It installs @flow-state-dev/teammates with npm in /opt/teammates, makes a `teammates` system user and an app folder
-# at /var/lib/teammates/app, gives the sign-in a password (printed once, kept in the app folder's
-# .env.local), and runs `teammates serve` as the `teammates` service. Run it again to upgrade: the
-# app folder and its keys are kept.
+# at /var/lib/teammates/app, gives the sign-in a password (printed once; only its hash is kept, in
+# root's /etc/teammates/serve.env), and runs `teammates serve` as the `teammates` service. Run it
+# again to upgrade: the app folder, its keys and the password are kept.
 #
 # The service starts once /etc/teammates/serve.env (root's, outside the app folder) says how the
 # password reaches it: TEAMMATES_SECURE_COOKIE=1 (HTTPS in front) or TEAMMATES_ALLOW_HTTP=1 (plain
@@ -75,17 +75,16 @@ if [ ! -f "$APP_DIR/teammates.json" ]; then
   say "  Made the app folder $APP_DIR"
 fi
 
-PASSWORD=""
-if ! grep -q '^TEAMMATES_PASSWORD=' "$APP_DIR/.env.local" 2>/dev/null; then
-  PASSWORD="$(node -e "process.stdout.write(require('node:crypto').randomBytes(18).toString('base64url'))")"
-  as_service sh -c "umask 077 && printf 'TEAMMATES_PASSWORD=%s\n' '$PASSWORD' >> '$APP_DIR/.env.local'"
-fi
-
 if [ ! -f "$SERVE_ENV" ]; then
   mkdir -p "$(dirname "$SERVE_ENV")"
   (umask 077 && cat > "$SERVE_ENV" <<'ENV'
-# How the sign-in's password reaches the teammates service. Uncomment one, then: systemctl restart teammates
-# Teammates reads these three only from its start-up environment (this file), never from the app folder's .env.local.
+# The teammates service's start-up environment. Teammates reads these only from here, never from the
+# app folder's .env.local. After a change: systemctl restart teammates (it signs everyone out).
+#
+# The sign-in password's hash; the server never holds the password. A new one, from a password of at
+# least 10 characters: teammates hash-password, then replace the TEAMMATES_PASSWORD_HASH line below.
+#
+# How the password reaches the service. Uncomment one:
 # TEAMMATES_SECURE_COOKIE=1   # HTTPS is in front of it (Caddy, nginx)
 # TEAMMATES_ALLOW_HTTP=1      # plain HTTP, on a network you trust: the password crosses it unencrypted
 # TEAMMATES_TRUST_PROXY=1     # with a proxy on this machine: wrong passwords count against each client's address
@@ -94,6 +93,14 @@ ENV
 fi
 chown root:root "$SERVE_ENV"
 chmod 600 "$SERVE_ENV"
+
+# A password of 24 characters, shown once here; only its hash is written down.
+PASSWORD=""
+if ! grep -q '^TEAMMATES_PASSWORD_HASH=' "$SERVE_ENV"; then
+  PASSWORD="$(node -e "process.stdout.write(require('node:crypto').randomBytes(18).toString('base64url'))")"
+  HASH="$(printf '%s\n' "$PASSWORD" | "$BIN" hash-password)" || fail "couldn't hash the sign-in password"
+  printf 'TEAMMATES_PASSWORD_HASH=%s\n' "$HASH" >> "$SERVE_ENV"
+fi
 
 cat > "$UNIT" <<UNIT
 [Unit]
@@ -131,8 +138,6 @@ UNIT
 # HTTPS is in front (TEAMMATES_SECURE_COOKIE=1) or plain HTTP is allowed (TEAMMATES_ALLOW_HTTP=1).
 # It reads neither, nor TEAMMATES_TRUST_PROXY, from .env.local.
 CHOSEN="$(grep -E '^TEAMMATES_(SECURE_COOKIE|ALLOW_HTTP)=1$' "$SERVE_ENV" | tr '\n' ' ' || true)"
-# Every setting the operator uncommented, for a start by hand that sees what the unit would.
-SET_IN_ENV="$(grep -E '^TEAMMATES_[A-Z_]+=1$' "$SERVE_ENV" | tr '\n' ' ' || true)"
 CHOOSE="  It won't take the password over plain HTTP until you choose. Uncomment one line in $SERVE_ENV:
     TEAMMATES_SECURE_COOKIE=1   HTTPS is in front of it (Caddy, nginx)
     TEAMMATES_ALLOW_HTTP=1      plain HTTP, on a network you trust: the password crosses it unencrypted"
@@ -150,7 +155,7 @@ $CHOOSE
   fi
 elif [ -n "$CHOSEN" ]; then
   STARTED="! systemd isn't running here, so the service isn't started. Start it yourself, with what $SERVE_ENV sets:
-    runuser -u $SERVICE_USER -- env $SET_IN_ENV$BIN serve $APP_DIR --port $PORT"
+    sh -c 'set -a; . $SERVE_ENV; exec runuser -u $SERVICE_USER -- $BIN serve $APP_DIR --port $PORT'"
 else
   STARTED="! systemd isn't running here, so the service isn't started.
 $CHOOSE
@@ -162,8 +167,10 @@ say "$STARTED"
 say "  Open http://$(hostname -f 2>/dev/null || hostname):$PORT/ and sign in."
 if [ -n "$PASSWORD" ]; then
   say "  Sign-in password: $PASSWORD"
-  say "  (kept in $APP_DIR/.env.local as TEAMMATES_PASSWORD; change it there and restart the service)"
+  say "  It is shown only now: the server keeps only its hash, in $SERVE_ENV. To change it, run"
+  say "  teammates hash-password, replace that file's TEAMMATES_PASSWORD_HASH line, and restart the service."
 fi
+say "  Each restart of the service signs everyone out."
 say "  Add a model key on the Settings screen, or in $APP_DIR/.env.local."
 say "  Reached over the internet? Put HTTPS in front (Caddy, nginx) and set TEAMMATES_SECURE_COOKIE=1 in $SERVE_ENV, with"
 say "  TEAMMATES_TRUST_PROXY=1 when that proxy runs on this machine, so one person's wrong passwords don't lock out everyone."

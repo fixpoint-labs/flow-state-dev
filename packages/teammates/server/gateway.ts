@@ -13,7 +13,7 @@ import type { Duplex } from "node:stream";
 import { createSignIn, type SignInOptions } from "@flow-state-dev/node/sign-in";
 
 /** What the gateway signs in to, and where it passes requests. */
-export interface GatewayOptions extends Omit<SignInOptions, "cookie" | "username"> {
+export interface GatewayOptions extends Omit<SignInOptions, "cookie" | "username" | "secret"> {
   /** The app folder served. Its session cookie is named after it, the same on every start. */
   readonly appDir: string;
   /** The Teammates server's loopback port, or `undefined` while it is starting. Read per request. */

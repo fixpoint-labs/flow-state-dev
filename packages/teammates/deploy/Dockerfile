@@ -1,4 +1,5 @@
-# Teammates as a server: `teammates serve` behind its sign-in, the app folder in the /data volume.
+# Teammates as a server: `teammates serve` behind its sign-in, the app folder at /data/app in the
+# /data volume, and the sign-in password's hash beside it at /data/sign-in.hash.
 #
 #   docker compose up -d          # with compose.yaml beside this file
 #
@@ -38,7 +39,7 @@ RUN ln -s /opt/teammates/node_modules/.bin/teammates /usr/local/bin/teammates \
  && chmod +x /usr/local/bin/teammates-entrypoint \
  && mkdir -p /data && chown node:node /data
 ENV NODE_ENV=production \
-    TEAMMATES_APP=/data \
+    TEAMMATES_APP=/data/app \
     PORT=8080
 USER node
 VOLUME /data
