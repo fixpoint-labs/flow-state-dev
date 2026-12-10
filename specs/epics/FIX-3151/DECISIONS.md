@@ -15,8 +15,11 @@
 >   **FIX-3154** (#6285) splits: its Settings screen and restart stay in this epic, and its kit screens
 >   go to FIX-3165's UI slots. The drafts stay open for the new epics to borrow from.
 > - **D8 is tightened** (SPEC sign-off item 4, decided): off loopback, `serve` refuses plain HTTP
->   unless `--behind-proxy` (or a TLS certificate) is given, and
->   refuses to start with no credential. Where D8 below says it binds `0.0.0.0` over plain HTTP, this
+>   unless `TEAMMATES_ALLOW_HTTP=1` is set (or `TEAMMATES_SECURE_COOKIE=1` when TLS ends in front),
+>   worded and ruled as in `apps/super-app/settings.mjs`, exiting with code 2; and
+>   refuses to start with no credential. Environment variables, not a `--behind-proxy` flag, because
+>   super-app already does it this way and Docker and systemd pass settings as environment variables
+>   (EM, 2026-12-10; built in #6322). Where D8 below says it binds `0.0.0.0` over plain HTTP, this
 >   line wins; #6287 builds it.
 > - **FIX-3155** (#6287, server) rebases onto #6282 and stays in this epic. **FIX-3156** (#6288, Mac
 >   app) waits until after 1.0.
