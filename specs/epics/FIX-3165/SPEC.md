@@ -26,7 +26,7 @@ keys, data, UI fills and plugin settings pages all come from that folder, nothin
 | **The real need** | The next app doesn't rebuild the host; plugins get one way to add a screen or setting |
 | **Smaller, and rejected** | "Teammates moves to `.flow-state/`": FIX-3169 alone meets it, and the next app still copies |
 | **Bigger, and not this epic's** | Slots filled from files, plugin folders, sharing (FIX-3166); config shared across apps, which waits for a second app |
-| **Not done if** | Leg a's app imports `@flow-state-dev/teammates` · anything writes `.fsdev/` · Teammates keeps its own init, doctor, supervise, open, settings or `.env` code · two principals' data, settings or keys share a directory · a folder `.env` outranks the user's key or sets a proxy or base URL · settings are declared any way but a kit's `config` · a closure finding is open |
+| **Not done if** | Leg a's app imports `@flow-state-dev/teammates` · anything writes `.fsdev/` · Teammates keeps its own init, doctor, supervise, open, settings or `.env` code · two principals' data, settings or keys share a directory · a folder `.env` outranks the user's key or sets a proxy or base URL · a command-valued setting applies from an untrusted folder · settings are declared any way but a kit's `config` · a closure finding is open |
 
 ```mermaid
 flowchart LR
@@ -61,7 +61,7 @@ A dated snapshot; live state is Linear.
 
 | Issue | What it delivers | Status |
 |---|---|---|
-| [FIX-3176](https://linear.app/fixpoint-labs/issue/FIX-3176) · folder | `@flow-state-dev/app`: scopes, `dataDir`, `kitSettings`, keys ([D7](DECISIONS.md#d7)), the per-principal user scope ([D8](DECISIONS.md#d8)), the trust input, the names module | Backlog |
+| [FIX-3176](https://linear.app/fixpoint-labs/issue/FIX-3176) · folder | `@flow-state-dev/app`: scopes, `dataDir`, `kitSettings`, keys ([D7](DECISIONS.md#d7)), the per-principal user scope ([D8](DECISIONS.md#d8)), the trust record and `hostCommand` ([A1](DECISIONS.md#decided-trust)), the names module | Backlog |
 | [FIX-3177](https://linear.app/fixpoint-labs/issue/FIX-3177) · `.fsdev/` replaced | Every writer under `data/`, segments kept ([ER-9](DECISIONS.md#who-owns-what)); run files and their guard ([D3](DECISIONS.md#d3), [D6](DECISIONS.md#d6)); `.fsdev/` refused | Backlog · blocked by 3176 |
 | [FIX-3178](https://linear.app/fixpoint-labs/issue/FIX-3178) · UI slots | The UI slot value, `bundleEntry`, `HOST_LIBRARIES`, renderers as a slot | Backlog · blocked by 3176 |
 | [FIX-3179](https://linear.app/fixpoint-labs/issue/FIX-3179) · Teammates' first slots | Sidebar tabs, their items and sheets, on Teammates' kit ([D5](DECISIONS.md#d5)) | Backlog · blocked by 3178; after #6282 |
@@ -148,7 +148,8 @@ decisions of Dec 10; D6 to D8 fold round 2's security review.
 
 **Analysis:** right approach, with changes ([analysis](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596279032), [reuse-review](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596266789)); round 1 folded it ([Decided in review](DECISIONS.md#decided-in-review)).
 
-**Open:** [folder trust](DECISIONS.md#open), held for you. Working assumption: an untrusted folder
-contributes no settings and no keys, and trust is by content hash.
+**Decided:** [folder trust](DECISIONS.md#decided-trust) is your A1: trusted once, by path, and only by
+your confirmation. Under it, a command-valued setting is never applied from an untrusted folder.
+**Open for you:** [whether to reopen A1](DECISIONS.md#open).
 
 Epic · 6 children and a closure · Teammates and plugins · Goal 1, validate through real usage

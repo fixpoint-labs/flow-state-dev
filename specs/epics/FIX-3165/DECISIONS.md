@@ -25,7 +25,7 @@ flowchart TD
   D7 -.->|"rejected"| X7["the folder .env above the user file"]
   E --> D8["D8 · user scope per principal on a shared host"]
   D8 -.->|"rejected"| X8["one ~/.flow-state for the process"]
-  E --> O["Open · folder trust · pending the owner"]
+  E --> A1["Decided · A1 · a folder is trusted once, by path"]
 ```
 
 <a name="d1"></a>
@@ -126,7 +126,7 @@ It comes down to whether the run can remove the rule: it can delete a `.gitignor
 |---|---|
 | **Instead of** | The folder `.env` above `~/.flow-state/.env` (round 1), so a repository could replace the person's key |
 | **Because** | `applyEnvFile` (`fsdev/src/load-env.ts`) writes `process.env` and never overwrites a set name, so the first file read wins. A cloned `.env` read first sets `OPENAI_API_KEY`, which `createModelResolver` hands to the provider as its only option (`factory({ apiKey })`), and `https_proxy`, which `HARNESS_BASE_PASS` (`core/src/helpers/harness-env.ts`) passes to every child, git remotes included |
-| **Locks in** | `readKeys`, highest first: the process environment, fsdev's `--env-file`, the user `.env`, then the folder `.env`, then (under fsdev only) the `.env.local` walk-up. The folder file is not read until the folder is trusted ([Open](#open)), fills only names still unset, and never sets a `FOLDER_ENV_REFUSED` name ([contract](#the-contract-fix-3169-and-fix-3166-build-against)); a refused name is skipped and reported with its file. FIX-3176's |
+| **Locks in** | `readKeys`, highest first: the process environment, fsdev's `--env-file`, the user `.env`, then the folder `.env`, then (under fsdev only) the `.env.local` walk-up. The folder file is not read until the folder is trusted ([A1](#decided-trust)), fills only names still unset, and never sets a `FOLDER_ENV_REFUSED` name ([contract](#the-contract-fix-3169-and-fix-3166-build-against)); a refused name is skipped and reported with its file. FIX-3176's |
 
 **What would change my mind:** teams routinely needing a per-repository key that differs from their own; then a trusted folder may outrank the user file for names off the deny-list.
 
@@ -184,16 +184,16 @@ Every export names its subpath; a child's spec may refine a type, not a name or 
 exports, which a plugin build imports and a running host doesn't. `./react` is unchanged.
 
 From `@flow-state-dev/app/host`, built by FIX-3176: `resolveScopes`, `dataDir`, `kitSettings`,
-`readKeys`, `writeKey`, `FOLDER_ENV_REFUSED`, and the trust-record API that produces a
-`FolderTrust` ([Open](#open), pending the owner).
+`readKeys`, `writeKey`, `FOLDER_ENV_REFUSED`, and the trust record's reader and its one
+writer, the person's confirmation ([A1](#decided-trust)).
 
 ```ts
 type SettingsScope = "user" | "folder";
 
 /** Who a read is for, from the verified identity (BP-031). Omitted only on a single-user install (D8). */
 interface SettingsPrincipal { tenantId?: string; orgId?: string; userId: string }
-/** This folder's trust record: a content hash over `settings.json`, the folder `.env` and plugin code. */
-type FolderTrust = { trusted: false } | { trusted: true; hash: string };
+/** Whether this folder is in the trust record. Bound to the folder's path, not its content (A1). */
+type FolderTrust = { trusted: boolean };
 interface Where { workingRoot: string; principal?: SettingsPrincipal }
 interface ReadFrom extends Where { trust: FolderTrust }
 
@@ -209,12 +209,14 @@ function kitSettings<C extends z.ZodTypeAny>(
   options?: { key?: string },
 ): KitSettings<C>;
 interface KitSettings<C extends z.ZodTypeAny> {
-  /** The user file's value, then a trusted folder's over it, validated. Untrusted: the user file only. */
+  /** The user file's value, then the folder's over it, validated. On an untrusted folder, every
+   *  `hostCommand` field keeps the user file's value or the default, never the folder's. */
   read(from: ReadFrom): Promise<z.output<C>>;
   /** One scope's own value, unmerged, for a screen that edits it. */
   readScope(from: ReadFrom, scope: SettingsScope): Promise<z.input<C> | undefined>;
-  /** Validate, then replace that key in that scope's file atomically; other keys kept. */
-  write(where: Where, scope: SettingsScope, value: z.input<C>): Promise<void>;
+  /** Validate, then replace that key in that scope's file atomically; other keys kept. A
+   *  `"folder"` write to an untrusted folder throws, naming it. A write never records trust. */
+  write(from: ReadFrom, scope: SettingsScope, value: z.input<C>): Promise<void>;
 }
 
 /** Keys, from the one `.env` loader. Highest first: the process environment, fsdev's `--env-file`
@@ -222,8 +224,8 @@ interface KitSettings<C extends z.ZodTypeAny> {
  *  walk-up. A set variable is never overwritten. The folder file is read only when `trust` is
  *  trusted, fills only names still unset, and never sets a `FOLDER_ENV_REFUSED` name (D7). */
 function readKeys(from: ReadFrom): Promise<Readonly<Record<string, string>>>;
-/** Set or remove (`null`) one key in that scope's `.env`, mode 0600. */
-function writeKey(where: Where, scope: SettingsScope, name: string, value: string | null): Promise<void>;
+/** Set or remove (`null`) one key in that scope's `.env`, mode 0600. Untrusted `"folder"`: throws, as `write`. */
+function writeKey(from: ReadFrom, scope: SettingsScope, name: string, value: string | null): Promise<void>;
 
 /** Never set from a folder `.env`, compared case-insensitively: proxies and provider base URLs. */
 const FOLDER_ENV_REFUSED: {
@@ -233,9 +235,12 @@ const FOLDER_ENV_REFUSED: {
 };
 ```
 
-From `@flow-state-dev/app/kit`, built by FIX-3178, for FIX-3173: `HOST_LIBRARIES`, `bundleEntry`.
+From `@flow-state-dev/app/kit`, built by FIX-3178, for FIX-3173: `HOST_LIBRARIES`, `bundleEntry`;
+`hostCommand` is FIX-3176's.
 
 ```ts
+/** Marks a config field the host spawns (`setup`, `checks`). Never read from an untrusted folder. */
+function hostCommand<S extends z.ZodTypeAny>(schema: S): S;
 /** React, React DOM, zod, `@flow-state-dev/*`: supplied by the host, never bundled. */
 const HOST_LIBRARIES: readonly string[];
 /** esbuild one entry, `HOST_LIBRARIES` external. Never throws for the entry's own code. */
@@ -244,9 +249,9 @@ function bundleEntry(options: { entry: string; platform: "browser" | "node"; out
 ```
 
 An app's own environment overrides (`TEAMMATES_*`) stay the app's, over `read`. A file that
-doesn't validate throws naming its path and every problem. A value the host spawns (`setup` or
-`checks` commands) is never applied from an untrusted folder; under the working assumption an
-untrusted folder contributes no settings at all.
+doesn't validate throws naming its path and every problem. A command-valued setting is never
+applied from an untrusted folder: every field the host spawns is declared with `hostCommand`, and a
+repository check finds no spawn of a config value that isn't.
 
 <a name="decided-in-review"></a>
 ## Decided in review, recorded so no child reopens them
@@ -265,35 +270,31 @@ untrusted folder contributes no settings at all.
 - **The `.fsdev` list:** 22 non-test files under `packages/` on d3c23f73; 131 in all. FIX-3177's.
 - **Round 2, on fa25198a:** [Cursor's security review](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#pullrequestreview-6286373947),
   four findings, each verified against the code. Folded as [D6](#d6) (the run-file guard),
-  [D7](#d7) (key precedence and the deny-list), [D8](#d8) (per-principal user scope) and the
-  [Open](#open) working assumption (no settings or keys before trust). Corrected: round 1 said
+  [D7](#d7) (key precedence and the deny-list), [D8](#d8) (per-principal user scope) and, under
+  [A1](#decided-trust), the commands rule (`hostCommand`). Corrected: round 1 said
   `IgnoredDirectory` reads the last commit's `.gitignore`; that is `checkRepository`'s pre-check,
   and `ignoredProblem` itself is `git ls-files` plus `git check-ignore`.
+
+<a name="decided-trust"></a><a name="a1"></a>
+## Decided: folder trust (A1, owner 2026-12-10)
+
+The owner's answer, recorded in [#6319's A1](https://github.com/fixpoint-labs/flow-state-dev/blob/epic/FIX-3166-plugins/specs/epics/FIX-3166/DECISIONS.md#decided-trust); an input here, not a card.
+
+- **Trust binds the folder, not its content.** A folder is trusted once, with no hash re-prompt;
+  a later `git pull` loads without asking. Only installed `plugins/*` are hash-bound, and that is
+  FIX-3166's. The record lives in the user scope; FIX-3176 owns its reader, FIX-3171's walk
+  enforces it, and a server install trusts its own folder at `init`.
+- **Trust is granted only by the person's explicit confirmation.** Nothing records it as a side
+  effect: a folder-scope `write` or `writeKey` never does, and on an untrusted folder it throws
+  rather than writing.
+- **An untrusted folder has one reader: `kitSettings` reads its `settings.json`.** Conventions,
+  `plugins/*`, `kit/`, the folder `.env` ([D7](#d7)) and anything the host spawns are skipped until
+  trust. A command-valued setting (`setup`, `checks`) is never applied untrusted: it is declared
+  with `hostCommand`, and `read` takes it from the user file or the default. That is what closes
+  round 2's critical finding under A1.
 
 <a name="open"></a>
 ## Open
 
-### Need your sign-off: when does a folder's `.flow-state/` get to change what an app does?
-
-- **Plain terms.** Opening a folder reads its committed `.flow-state/`: settings, and through
-  FIX-3166, plugins with code. A cloned repository could set a model, a command or a plugin the
-  person never chose.
-- **The trade-off.** Trust every folder: no friction, and any clone steers the app. Ask on every
-  open: safe, and nags. Trust once: one question per folder.
-- **My recommendation (the working assumption until you answer; pending Jake):** a folder is
-  trusted once, by content hash, and **until then it contributes no settings and no keys**, and
-  no plugin code. The hash covers the folder's executable inputs (`settings.json`, the folder
-  `.env`, plugin code), so a later commit that changes any of them is untrusted again, as FIX-3166
-  asks too. `kitSettings.read` and `readKeys` take the trust record ([contract](#the-contract-fix-3169-and-fix-3166-build-against));
-  a value the host spawns (`setup`, `checks`) is never applied untrusted. The record lives in the
-  user scope (FIX-3176 owns its API), FIX-3166's walk enforces it for plugins, a write through
-  the app re-records the hash, and a server install trusts its own folder at `init`. Round 1's
-  "settings only" is withdrawn: `setup` and `checks` are commands the host runs outside any
-  sandbox, so settings were never a safe pre-trust subset.
-- **What would change my mind:** an app that can't draw its trust question without a folder
-  setting; then a named, non-executable subset could load first.
-- **What being wrong costs:** too loose, a cloned repository runs a command or a plugin on
-  someone's machine, or swaps their key; too strict, every new folder, and every change to one,
-  opens to a question before it is useful.
-
-![Open: folder trust, pending the owner. Options: trust every folder, ask on every open, or trust once by content hash. Recommended: trust once by content hash; until trusted, a folder contributes no settings, no keys and no plugin code, and a change to its settings, .env or plugin code is untrusted again. Working assumption: read and readKeys take the trust record, which lives in the user scope. Flips if an app can't draw its trust question without a folder setting](figures/open-folder-trust.svg)
+- **For Jake, a question, not a decision:** Reopen A1? Path-bound trust means a later commit's
+  commands run without a prompt.
