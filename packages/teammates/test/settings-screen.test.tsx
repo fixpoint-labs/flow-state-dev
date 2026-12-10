@@ -18,7 +18,7 @@ import { AppProvider } from "../src/app";
 import { SettingsScreen } from "../src/components/SettingsScreen";
 import { initAppFolder } from "../server/init";
 import { openTeammatesApp } from "../server/open";
-import { readStoredSettings } from "../server/settings-store";
+import { readSettings } from "../server/settings";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -58,7 +58,7 @@ describe("the Settings screen", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
     expect((name as HTMLInputElement).value).toBe("Acme");
     fireEvent.click(within(screen.getByRole("form", { name: "Team" })).getByRole("button", { name: "Save" }));
-    await waitFor(async () => expect((await readStoredSettings(appDir)).name).toBe("Acme"), LOAD);
+    await waitFor(() => expect(readSettings(appDir).name).toBe("Acme"), LOAD);
     expect(await screen.findByText(/Restart Teammates where it runs to apply them/, undefined, LOAD)).toBeTruthy();
   });
 

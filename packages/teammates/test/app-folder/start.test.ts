@@ -23,7 +23,7 @@ import { adminSettingsView, ADMIN_FLOW } from "../../server/admin-ref.ts";
 import { initAppFolder } from "../../server/init.ts";
 import { OWN_WORKSPACE } from "../../server/open.ts";
 import { DATA_DIR } from "../../server/settings.ts";
-import { readStoredSettings } from "../../server/settings-store.ts";
+import { readSettings } from "../../server/settings.ts";
 import { startServer } from "../../server/start.ts";
 
 const BIN = fileURLToPath(new URL("../../cli/bin.ts", import.meta.url));
@@ -165,7 +165,7 @@ describe("teammates start", () => {
     writeFileSync(join(appDir, ".env.local"), "OPENAI_API_KEY=sk-from-file\n");
     const run = startCommand(appDir);
     const url = (await run.until(/running at (http:\S+)/))[1]!;
-    const user = (await readStoredSettings(appDir)).user ?? "you";
+    const user = readSettings(appDir).user ?? "you";
 
     const first = await adminAt(url, user);
     const settings = (await first.client.view(adminSettingsView)).value!;
@@ -173,7 +173,7 @@ describe("teammates start", () => {
     expect(settings.canRestart).toBe(true);
 
     expect((await first.send("saveSettings", { set: { name: "Acme" } })).status).toBe("completed");
-    expect((await readStoredSettings(appDir)).name).toBe("Acme");
+    expect(readSettings(appDir).name).toBe("Acme");
     expect((await first.send("restart", {})).status).toBe("completed");
 
     // Only exit code 75 makes the supervisor start the server again; any other ends the command.
@@ -194,7 +194,7 @@ describe("teammates start", () => {
     const marker = join(root, "fail-record");
     const run = startCommand(appDir, { NODE_OPTIONS: `--import ${FAIL_RECORD}`, TEAMMATES_TEST_FAIL_RECORD: marker });
     const url = (await run.until(/running at (http:\S+)/))[1]!;
-    const user = (await readStoredSettings(appDir)).user ?? "you";
+    const user = readSettings(appDir).user ?? "you";
 
     const admin = await adminAt(url, user);
     expect((await admin.send("saveSettings", { set: { name: "Acme" } })).status).toBe("completed");
@@ -204,7 +204,7 @@ describe("teammates start", () => {
     const again = (await run.until(/Restarted at (http:\S+)/))[1]!;
     expect(run.output()).toMatch(/couldn't record this start as the last good one: ENOSPC/);
     expect(run.output()).not.toMatch(/The change stopped Teammates from starting/);
-    expect((await readStoredSettings(appDir)).name).toBe("Acme");
+    expect(readSettings(appDir).name).toBe("Acme");
     const after = (await (await adminAt(again, user)).client.view(adminSettingsView)).value!;
     expect(after.resolved?.name).toBe("Acme");
     expect(after.lastFailure).toBeNull();
@@ -217,7 +217,7 @@ describe("teammates start", () => {
     await initAppFolder(appDir);
     const run = startCommand(appDir);
     const url = (await run.until(/running at (http:\S+)/))[1]!;
-    const user = (await readStoredSettings(appDir)).user ?? "you";
+    const user = readSettings(appDir).user ?? "you";
 
     // A working folder that is a checkout when saved, and gone by the time the server starts again.
     const checkout = join(root, "code");
@@ -229,7 +229,7 @@ describe("teammates start", () => {
 
     await run.until(/The change stopped Teammates from starting/);
     const again = (await run.until(/Restarted at (http:\S+)/))[1]!;
-    expect((await readStoredSettings(appDir)).workdir).toBeUndefined();
+    expect(readSettings(appDir).workdir).toBeUndefined();
 
     const after = (await (await adminAt(again, user)).client.view(adminSettingsView)).value!;
     expect(after.lastFailure?.message).toContain(checkout);

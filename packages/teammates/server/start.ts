@@ -8,7 +8,7 @@ import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { executeDevCommand, type DevServer } from "@flow-state-dev/fsdev";
-import { setStartExchange, type OpenAppOverrides, type OpenedApp, type StartExchange } from "./open.ts";
+import { setStartExchange, type OpenAppOverrides, type StartExchange } from "./open.ts";
 import { appSettings } from "./settings.ts";
 
 /** `.ts` in a checkout, `.js` in an install. */
@@ -28,11 +28,6 @@ export interface StartOptions extends Omit<OpenAppOverrides, "port"> {
   readonly pages?: string;
 }
 
-/** The listening server, and the app folder it opened. */
-export interface StartedServer extends DevServer {
-  readonly app: OpenedApp;
-}
-
 /**
  * Serve the app folder at `appDir` on loopback; `teammates serve` puts a sign-in in front of it for a
  * network. Loads the folder's `.env.local` into `process.env`, where the coding agents read their
@@ -41,7 +36,7 @@ export interface StartedServer extends DevServer {
  *
  * @throws What opening the folder throws, or a bind failure naming the port.
  */
-export async function startServer(appDir: string, options: StartOptions = {}): Promise<StartedServer> {
+export async function startServer(appDir: string, options: StartOptions = {}): Promise<DevServer> {
   const { open, pages, ...overrides } = options;
   // The environment as it is before `.env.local` loads: a key from the file stays the file's, which Settings can change.
   const exchange: StartExchange = { overrides: { ...overrides, env: overrides.env ?? { ...process.env } } };
@@ -49,9 +44,8 @@ export async function startServer(appDir: string, options: StartOptions = {}): P
   const port = options.port ?? settings.port;
   process.env.TEAMMATES_APP = settings.appDir;
   setStartExchange(exchange);
-  let server: DevServer;
   try {
-    server = await executeDevCommand({
+    return await executeDevCommand({
       cwd: settings.appDir,
       config: CONFIG,
       app: pages ?? APP,
@@ -68,10 +62,4 @@ export async function startServer(appDir: string, options: StartOptions = {}): P
   } finally {
     setStartExchange(undefined);
   }
-  const app = exchange.opened;
-  if (app === undefined) {
-    await server.close();
-    throw new Error(`${CONFIG} didn't open the app through startExchange().`);
-  }
-  return { url: server.url, devtoolUrl: server.devtoolUrl, close: () => server.close(), app };
 }

@@ -14,8 +14,8 @@ import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL } from "../host.mts";
 import { adminFlow, adminKeysAdapter } from "./admin.ts";
 import { KEYS } from "./admin-ops.ts";
+import { folderFingerprint } from "./recover.ts";
 import { appSettings, type ResolvedSettings } from "./settings.ts";
-import { storedFingerprint } from "./settings-store.ts";
 
 /** The workspace the app keeps when no working folder is set, inside its data folder. */
 export const OWN_WORKSPACE = "workspace";
@@ -44,12 +44,11 @@ export interface OpenAppOverrides {
 
 /**
  * What `startServer` (`start.ts`) hands the config fsdev loads for it: overrides for the config's
- * {@link openTeammatesApp}, and a slot the config puts the opened app in. Process-wide, as
+ * {@link openTeammatesApp}. Process-wide, as
  * `TEAMMATES_APP` is, since fsdev imports the config itself and can load its own copy of this module.
  */
 export interface StartExchange {
   readonly overrides: OpenAppOverrides;
-  opened?: OpenedApp;
 }
 
 const EXCHANGE = Symbol.for("@flow-state-dev/teammates:start-exchange");
@@ -76,7 +75,7 @@ export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrid
   const env = overrides.env ?? process.env;
   // Read before the file loads: a key already in the environment is one the Settings screen can't change.
   const keysFromEnvironment = new Set(KEYS.map((k) => k.name).filter((name) => env[name]));
-  const startedFrom = await storedFingerprint(appDir);
+  const startedFrom = folderFingerprint(appDir);
   const settings = appSettings(appDir, env);
   mkdirSync(settings.dataDir, { recursive: true });
   const workdir = settings.workdir ?? ownWorkspace(settings.dataDir);

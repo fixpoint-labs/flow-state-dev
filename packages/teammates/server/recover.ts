@@ -3,11 +3,14 @@
  * records the settings it started with (`.teammates/last-good.json`, the settings file's text). When
  * a restart after a change fails, the supervisor calls {@link recoverFromFailedStart}: the settings
  * go back to that text, and the failure is kept in `.teammates/last-failure.json` for the Settings
- * screen to say what happened.
+ * screen to say what happened. {@link folderFingerprint} is how the page knows a change waits for a
+ * restart.
  */
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
+import { ENV_FILE } from "./env-file.ts";
 import { DATA_DIR, SETTINGS_FILE } from "./settings.ts";
 
 /** What the server last started with, in the app folder's data folder. */
@@ -71,6 +74,19 @@ export function readLastFailure(appDir: string): LastFailure | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * What the server is built from, as one hash: `teammates.json` and `.env.local`. The server keeps the
+ * one it started with; a different one now means a change waits for a restart.
+ */
+export function folderFingerprint(appDir: string): string {
+  const hash = createHash("sha256");
+  for (const name of [SETTINGS_FILE, ENV_FILE]) {
+    const file = join(appDir, name);
+    hash.update(`${name}\0${existsSync(file) ? readFileSync(file) : ""}\0`);
+  }
+  return hash.digest("hex");
 }
 
 /** Forget the recorded start failure: the person has read it. */

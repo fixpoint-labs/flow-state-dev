@@ -15,8 +15,9 @@ import { adminKeysAdapter } from "../../server/admin.ts";
 import { adminSettingsView, ADMIN_FLOW, ADMIN_KEYS_PATH } from "../../server/admin-ref.ts";
 import { initAppFolder } from "../../server/init.ts";
 import { openTeammatesApp } from "../../server/open.ts";
-import { readStoredSettings } from "../../server/settings-store.ts";
-import { startServer, type StartedServer } from "../../server/start.ts";
+import { readSettings } from "../../server/settings.ts";
+import type { DevServer } from "@flow-state-dev/fsdev";
+import { startServer } from "../../server/start.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -24,7 +25,7 @@ afterEach(async () => {
 });
 
 interface Opened {
-  readonly served: StartedServer;
+  readonly served: DevServer;
   readonly appDir: string;
   readonly root: string;
   readonly client: Client;
@@ -43,7 +44,7 @@ async function open({ env = {}, restart }: { env?: Record<string, string>; resta
   writeFileSync(join(pages, "index.html"), "<!doctype html><html><head></head><body></body></html>");
   const served = await startServer(appDir, { port: 0, pages, env: { PATH: process.env.PATH, ...env }, modelResolver: scriptedModels({}) as never, ...(restart === undefined ? {} : { restart }) });
   cleanups.push(() => served.close());
-  const client = createClient({ userId: served.app.settings.user, baseUrl: served.url.replace(/\/$/, "") });
+  const client = createClient({ userId: readSettings(appDir).user ?? "you", baseUrl: served.url.replace(/\/$/, "") });
   const flow = client.flow(ADMIN_FLOW);
   const { id: sessionId } = await flow.createSession();
   const send = async (action: string, input: unknown) => (await (await flow.send(action as never, input as never, { sessionId })).result()) as never;
@@ -61,9 +62,9 @@ describe("the teammates-admin flow", () => {
     expect(before.canRestart).toBe(false);
 
     expect((await send("saveSettings", { set: { name: "Acme", checks: ["pnpm test"] } })).status).toBe("completed");
-    expect(await readStoredSettings(appDir)).toMatchObject({ name: "Acme", checks: ["pnpm test"] });
+    expect(readSettings(appDir)).toMatchObject({ name: "Acme", checks: ["pnpm test"] });
     expect((await send("saveSettings", { unset: ["checks"] })).status).toBe("completed");
-    expect((await readStoredSettings(appDir)).checks).toBeUndefined();
+    expect(readSettings(appDir).checks).toBeUndefined();
 
     const after = (await client.view(adminSettingsView)).value!;
     expect(after.file.name).toBe("Acme");

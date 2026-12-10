@@ -1,9 +1,8 @@
 /**
  * The `teammates-admin` flow: what the Settings screen reads and changes, served only when Teammates
  * runs from an app folder. A `settings` view the page reads with no session, and the actions that
- * change the folder, which run in a session the page keeps for them. Every change is to the stored
- * settings (`admin-ops.ts`, through `settings-store.ts`) and takes effect on a restart, which
- * `restart` asks the supervisor for.
+ * change the folder, which run in a session the page keeps for them. Every change is to the folder's
+ * files (`admin-ops.ts`) and takes effect on a restart, which `restart` asks the supervisor for.
  *
  * Keys are set through their own route ({@link adminKeysAdapter}), not an action: an action's input
  * is kept in the store, on its request record and its block's trace, where request history hands it
@@ -17,9 +16,8 @@ import { guardSecretRoute, type InboundTransportAdapter } from "@flow-state-dev/
 import { z } from "zod";
 import { ADMIN_FLOW, ADMIN_KEYS_PATH } from "./admin-ref.ts";
 import { adminSettings, KEYS, saveSettings, setKeys } from "./admin-ops.ts";
-import { clearLastFailure } from "./recover.ts";
+import { clearLastFailure, folderFingerprint } from "./recover.ts";
 import { resolveSettings, settingsSchema, SettingsError } from "./settings.ts";
-import { storedFingerprint } from "./settings-store.ts";
 
 /** What the flow needs from the server that serves it. */
 export interface AdminOptions {
@@ -29,7 +27,7 @@ export interface AdminOptions {
   readonly operator: string;
   /** The keys the environment held before `.env.local` was read: those the file can't change. */
   readonly keysFromEnvironment: ReadonlySet<string>;
-  /** The stored settings' fingerprint when the server was built from them. */
+  /** The folder's fingerprint when the server was built from it. */
   readonly startedFrom: string;
   /** Ask the supervisor to start the server again; absent when nothing would. */
   readonly restart?: () => void;
@@ -78,8 +76,8 @@ function adminSettingsViewOf(options: AdminOptions) {
       execute: async (_input, ctx) => {
         asOperator(options.operator, ctx);
         return {
-          ...(await adminSettings(appDir, env, options.keysFromEnvironment)),
-          changed: (await storedFingerprint(appDir)) !== options.startedFrom,
+          ...adminSettings(appDir, env, options.keysFromEnvironment),
+          changed: folderFingerprint(appDir) !== options.startedFrom,
           canRestart: options.restart !== undefined,
         };
       },
@@ -152,8 +150,7 @@ const KEYS_SOURCE = "teammates-keys";
 /**
  * The route the Settings screen sets keys through, as a transport adapter for `createFlowState({ adapters })`:
  * `POST ADMIN_KEYS_PATH` with `{ keys: { NAME: value | null } }` sets each key, or removes it. No
- * request is dispatched, so nothing is recorded: the value goes to one place, the secrets store
- * (`settings-store.ts`). The caller is resolved as the admin flow's is, and must be `operator`; no
+ * request is dispatched, so nothing is recorded: the value goes to one place, the file. The caller is resolved as the admin flow's is, and must be `operator`; no
  * answer carries a value.
  */
 export function adminKeysAdapter(appDir: string, operator: string): InboundTransportAdapter {

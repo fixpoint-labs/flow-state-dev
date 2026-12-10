@@ -16,6 +16,5 @@ const app = await openTeammatesApp(process.env.TEAMMATES_APP ?? process.cwd(), {
   ...(process.env.GOAL_HARNESS === "stub" ? { scriptedHarnessStepMs: Number(process.env.GOAL_HARNESS_STEP_MS ?? 2_000) } : {}),
   ...exchange?.overrides,
 });
-if (exchange !== undefined) exchange.opened = app;
 
 export default app.state;

@@ -6,10 +6,12 @@
  * each start that listens is recorded as the last good one (`recover.ts`). Only a start that never
  * listened reports `failed`.
  */
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { recordGoodStart } from "./recover.ts";
-import { startServer, type StartedServer } from "./start.ts";
+import type { DevServer } from "@flow-state-dev/fsdev";
+import { startServer } from "./start.ts";
 import { RESTART_EXIT_CODE, type ServerMessage } from "./supervise.ts";
 
 async function main(): Promise<void> {
@@ -19,7 +21,7 @@ async function main(): Promise<void> {
   });
   const appDir = positionals[0] ?? process.cwd();
   const supervised = process.send !== undefined;
-  let server: StartedServer | undefined;
+  let server: DevServer | undefined;
   const restart = () => {
     void (server?.close() ?? Promise.resolve()).finally(() => process.exit(RESTART_EXIT_CODE));
   };
@@ -30,7 +32,7 @@ async function main(): Promise<void> {
   });
   // The server listens: this start is good whether or not it can be recorded. A failure here is
   // logged, never reported as a failed start, which would have the supervisor undo a working change.
-  await recordGoodStart(server.app.settings.appDir).catch((error: unknown) => {
+  await recordGoodStart(resolve(appDir)).catch((error: unknown) => {
     process.stderr.write(`teammates: couldn't record this start as the last good one: ${errorText(error)}\n`);
   });
   tell({ type: "ready", url: server.url, port: Number(new URL(server.url).port) });
