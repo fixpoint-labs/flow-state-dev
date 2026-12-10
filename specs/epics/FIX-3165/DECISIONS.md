@@ -126,7 +126,12 @@ It comes down to the count: a separate declarer makes a third way to declare con
 
 ## The contract FIX-3169 and FIX-3166 build against
 
-From `@flow-state-dev/app/host`, built by FIX-3176. A child's spec may refine a type, not a name.
+Every export names its subpath; a child's spec may refine a type, not a name or a subpath.
+`./host` holds the runtime readers of the folder; `./kit` holds the build-time and declaration
+exports, which a plugin build imports and a running host doesn't. `./react` is unchanged.
+
+From `@flow-state-dev/app/host`, built by FIX-3176: `resolveScopes`, `dataDir`, `kitSettings`,
+`readKeys`, `writeKey`, and the trust-record API once [Open](#open) resolves.
 
 ```ts
 type SettingsScope = "user" | "folder";
@@ -158,7 +163,7 @@ function readKeys(workingRoot: string): Promise<Readonly<Record<string, string>>
 function writeKey(workingRoot: string, scope: SettingsScope, name: string, value: string | null): Promise<void>;
 ```
 
-Built by FIX-3178, for FIX-3173:
+From `@flow-state-dev/app/kit`, built by FIX-3178, for FIX-3173: `HOST_LIBRARIES`, `bundleEntry`.
 
 ```ts
 /** React, React DOM, zod, `@flow-state-dev/*`: supplied by the host, never bundled. */
