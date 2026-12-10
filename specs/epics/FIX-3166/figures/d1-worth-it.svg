@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D1, are plugins and slots filled from files their own epic now. Chosen: four children and a closure. Instead of: plugins built inside Teammates 1.0. It comes down to the second app: one mechanism every app gets, where an app-local one is copied by the next app and the loaders stay. The price: Teammates 1.0 waits for two children. Foundation code is measured and must go down, where the app-local route grows a copy-and-merge. Locks in a measured line count re-run at the closure. Flips if the count does not go down after the workforce move."
+<svg viewBox="0 0 940 418" role="img" aria-label="D1, are plugins and slots filled from files their own epic now. Chosen: four children and a closure. Instead of: plugins built inside Teammates 1.0. It comes down to the second app: one mechanism every app gets, where an app-local one is copied by the next app and the loaders stay. The price: Teammates 1.0 waits for two children. Foundation code is measured and must go down, where the app-local route grows a copy-and-merge. Locks in a measured line count re-run at the closure. Flips if the count does not go down after the workforce move, and then it goes back to the owner without holding FIX-3173."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -100,6 +100,6 @@
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
     <text class="t-b" x="494" y="369">The count does not go down after FIX-3172</text>
-    <text class="t-s" x="494" y="387">then stop after FIX-3171; the mechanism adds code</text>
+    <text class="t-s" x="494" y="387">then it goes back to the owner; FIX-3173 is not held</text>
   </g>
 </svg>

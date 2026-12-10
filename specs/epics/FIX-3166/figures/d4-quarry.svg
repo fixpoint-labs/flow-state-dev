@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D4, what happens to PR 6284, Teammates kits. Chosen: a quarry, so FIX-3173 takes its parts. Instead of: merging it and building on it. It comes down to its core, assemble.ts: as a quarry the copy-and-merge never reaches main, where a merge lands it and needs a second change to remove it. The price: working code moves by hand. Its manifest: plugin.json only, instead of kit.json and then plugin.json. Locks in that FIX-3153 has no work left, proposed for closure. Flips if the copy-and-merge were a small part of it."
+<svg viewBox="0 0 940 418" role="img" aria-label="D4, what happens to PR 6284, Teammates kits. Chosen: a quarry, so FIX-3173 takes its parts. Instead of: merging it and building on it. It comes down to its core, assemble.ts: as a quarry the copy-and-merge never reaches main, where a merge lands it and needs a second change to remove it. The price: working code moves by hand. Its manifest: plugin.json only, instead of kit.json and then plugin.json. Locks in that FIX-3153 has no work left, closed as superseded when FIX-3173's spec merges. Flips if the copy-and-merge were a small part of it."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -94,7 +94,7 @@
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
     <text class="t-b" x="32" y="369">FIX-3153 has no work left</text>
-    <text class="t-s" x="32" y="387">proposed: close it as superseded once FIX-3173 is specced</text>
+    <text class="t-s" x="32" y="387">decided: closed as superseded when FIX-3173's spec merges</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
