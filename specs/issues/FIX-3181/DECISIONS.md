@@ -16,12 +16,12 @@ flowchart TD
 ```
 
 <a name="d1"></a>
-## D1 · `start` with no folder opens the current directory if it holds `.flow-state/`, else the app's default folder
+## D1 · `start` with no folder opens the current directory if it holds `.flow-state/settings.json`, else the app's default folder
 
 | | |
 |---|---|
 | **Instead of** | Always the current directory |
-| **Because** | An installed app (`npx @flow-state-dev/teammates start`) is run from any shell; opening wherever that is would create a stray folder or ask to trust one nobody meant. A repository with `.flow-state/` is opened in place |
+| **Because** | An installed app (`npx @flow-state-dev/teammates start`) is run from any shell; opening wherever that is would create a stray folder or ask to trust one nobody meant. A repository with a `.flow-state/settings.json` is opened in place. The test is the settings file, not the folder: FIX-3177 creates `.flow-state/data/` wherever fsdev or an app has run, coding checkouts included |
 | **Locks in** | `createAppCli({ defaultFolder })`; `start` and `open` read it, and the banner names the folder it opened. `init` with no folder writes the default folder |
 
 ![D1, which folder start opens when none is named: here if it has .flow-state, else the app's own, chosen, beside always the current directory. Decides it: start from a random shell opens your app. Price: two places to look, so the banner names the folder](figures/d1-default-folder.svg)
@@ -51,17 +51,42 @@ It comes down to a `git pull` on a running install: it must not restart coding r
   will be used"), calls FIX-3176's `grantTrust` only on yes, and needs `--trust` without a
   terminal. Without either, the folder stays untrusted and `init` prints how to trust it later.
   Nothing else in the CLI grants trust (A1).
-- **`start`'s order:** resolve the folder (D1), `resolveTrust`, `readKeys` with every installed
-  kit's `processEnvOnly` and apply the result to `process.env` once, build the host with
-  `dataRoot: dataDir(workingRoot, app)` (FIX-3177's `RuntimeConfig.dataRoot`), then listen under
-  the parent. A `hostCommand` value comes from `kitSettings.read`, so an untrusted folder's never
-  runs.
-- **`doctor`** reads `harnessReadiness`, the folder's trust, any refused env name with its file,
+- **`start`'s order:** snapshot `launchEnv` before any env file is read; resolve the folder (D1);
+  refuse a `.fsdev/` by name (FIX-3177); `resolveTrust`; `readKeys`; apply keys per `principals`
+  (below); `kitSettings.read`; `buildUiFills` (FIX-3178); build the host with
+  `createFlowState({ dataRoot: dataDir(workingRoot, app) })`; call the app's `start` hook with
+  `launchEnv` and the settings; listen under the parent. A `trustedOnly` value comes from
+  `kitSettings.read`, so an untrusted folder's never applies. FIX-3181 merges first; FIX-3178
+  adds its `buildUiFills` call to the moved host.
+- **`createAppCli({ principals: "single" | "multi" })`, default `"single"`, is this issue's.**
+  Single: `start` applies `readKeys`'s result to `process.env` once, as today. Multi: `start`
+  applies only the launch environment, `--dotenv` and the trusted folder's `.env`. Each model call
+  gets its principal's keys through a resolver built from `readKeys({ workingRoot, principal,
+  trust })`, plugged into `createModelResolver` as a per-call key source, never written to
+  `process.env`. A request with no principal throws (ER-11). `readKeys` takes its process
+  environment from `launchEnv`, so the folder values in `process.env` never outrank a user file.
+- **The admin flow is mounted here** (FIX-3180 owns it), and this issue owns its restart (exit 75),
+  the last failed start and the `changed` flag (FIX-3151's condition (c)).
+- **`init` writes the folder's `.gitignore` of `.env`** (ER-2, review N4), and is the only writer
+  of a new `.flow-state/settings.json`. A `dataDir` call before `init` creates `data/` only.
+- **`createAppCli` takes no `config` and no `pages`**: settings are the kit's `config` (ER-8), and
+  the app's pages are its `kit`'s and fsdev's `--app` resolution, as today.
+- **`doctor`** reads `harnessReadiness`, the folder's trust, `readKeys`'s `refused`,
   and a settings file that doesn't validate; it exits non-zero on a problem, never on "untrusted"
   alone.
 - **fsdev re-exports none of the host** and keeps its `--dotenv` flag; `dev --app` resolves the
   app as `dev-app.ts` does today.
-- **`supervise.ts` is not extracted** (ER-5); FIX-3169 deletes it.
+- **`supervise.ts` is not extracted as a file** (ER-5); FIX-3169 deletes it. Its loop is what the
+  one parent gains (review N2): `start` can't restart through `node --watch`, which only `--watch`
+  uses, so the parent forks, restarts on exit 75, waits for `ready`, opens the browser once, and
+  drains on SIGTERM.
+
+## Implementer notes
+
+- **Check FIX-2689** (workspace children don't inherit host secrets) against single-principal
+  start-up, which applies keys to `process.env`; `harnessEnv`'s pass list is the guard to confirm.
+- **Cold start stacks `readKeys` and a `bundleEntry` per fill on every exit-75 restart** (cursor's
+  review); cache fills by content hash across restarts if it shows.
 
 ## Considered and dropped
 
@@ -80,3 +105,6 @@ Manager is a third caller, so the closure's leg a must not be satisfied by fsdev
 
 - **Draft** — framed as one host and CLI moved into the kit; `start` resolves the folder,
   trust, keys and data root in that order; `init` is trust's one confirmation.
+- **Round 1** — `principals: "single" | "multi"` with a per-call key resolver (Codex P1, review
+  A1); `launchEnv` on the start hook (A5); the admin flow mounted (A4); the full start order (F2);
+  D1 tests `settings.json` (F3); `config` and `pages` dropped (F7); `supervise`'s loop named (N2).

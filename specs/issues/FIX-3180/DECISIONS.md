@@ -21,8 +21,8 @@ flowchart TD
 | | |
 |---|---|
 | **Instead of** | A JSON Schema form library (react-jsonschema-form or similar) |
-| **Because** | ER-10 names `analyzeResumeSchema`; one field renderer for both forms means a plugin's settings and a suspension's question look and behave the same. A library is a second renderer kept in step |
-| **Locks in** | `analyzeResumeSchema` classifies per field and gains `object` (a fieldset of its own fields) and `array` of scalars; a field it can't classify (a union, an array of objects) is shown read-only with its `settings.json` key. The suspension form gets nested fields too, and both change together |
+| **Because** | ER-10 names `analyzeResumeSchema`; one field renderer means a plugin's settings and a suspension's question look and behave the same. A library is a second renderer kept in step |
+| **Locks in** | A per-field classifier beside `analyzeResumeSchema` gains `object` (a fieldset) and `array` of scalars; a field it can't classify (a union, an array of objects) is shown read-only with its `settings.json` key. The suspension form is unchanged: it keeps its whole-form rule and gains no nested fields |
 
 ![D1, what draws a plugin's settings fields: the suspension form's fields extended, chosen, beside a JSON Schema form library. Decides it: no second form renderer. Price: a field type it can't draw is read-only](figures/d1-fields.svg)
 
@@ -37,9 +37,9 @@ It comes down to a second form renderer: a library is one more to keep in step.
 |---|---|
 | **Instead of** | Always the user's own file, `~/.flow-state/settings.json` |
 | **Because** | A plugin in the folder's `plugins/` is the team's, so its settings belong in the folder's committed `settings.json`. A user plugin's values stay the user's. The merge is user then folder (epic D5), so a value set in the user file for a folder plugin is still read |
-| **Locks in** | The page edits one scope at a time. On an untrusted folder, a folder plugin's page is read-only and says why, since a folder-scope write throws there (A1). A personal override of a folder plugin waits for a scope switch, which this issue doesn't add |
+| **Locks in** | The page edits one scope at a time. A personal override of a folder plugin waits for a scope switch, which this issue doesn't add. A folder plugin is listed only once its folder is trusted (FIX-3166 ER-3); before that it shows as untrusted, with no fields |
 
-![D2, where a value changed on a plugin's page goes: the plugin's install scope, chosen, beside always the user file. Decides it: a team plugin's setting is shared through git. Price: on an untrusted folder the page is read-only](figures/d2-write-scope.svg)
+![D2, where a value changed on a plugin's page goes: the plugin's install scope, chosen, beside always the user file. Decides it: a team plugin's setting is shared through git. Price: on an untrusted folder the plugin is listed with no fields](figures/d2-write-scope.svg)
 
 It comes down to a team plugin's setting: in the folder file, the whole team gets it.
 
@@ -47,16 +47,29 @@ It comes down to a team plugin's setting: in the folder file, the whole team get
 
 ## Decided, not asked
 
+- **The read and save path is the app kit's admin flow**, extended from FIX-3151 D7's
+  `teammates-admin`. FIX-3180 owns it; FIX-3181's host mounts it; FIX-3154 reuses it; FIX-3169
+  later deletes `teammates-admin` (the epic seam, accepted by FIX-3151). Its view lists each
+  enabled plugin's `plugin.json` → `config`, from FIX-3166's walk; its action calls
+  `kitSettings(...).write`. The page runs in the browser and never touches a file.
+- **FIX-3151's conditions, each a requirement and in the goal check:**
+  - (a) The view and every action are refused unless the principal is the folder's operator
+    (`ctx.user.identity.userId === operator`). A verified identity alone is not enough. A test
+    shows a second principal refused, with nothing written.
+  - (b) Key writes keep `guardSecretRoute` (cross-site and JSON checks, the principal from
+    `resolvePrincipal`; #6321), the key allowlist, values of at most 4096 characters that
+    `parseEnv` reads back as written, and the file at 0600. A view shows only whether a key is set
+    and where it comes from, never its value.
+  - (c) The restart (exit 75), the last failed start and the `changed` (restart needed) flag are
+    the flow's, and FIX-3181 owns them, since its parent owns restart.
+  - (d) Saves are serialized per folder with `createKeyedAsyncGate`, as #6321 does, around
+    FIX-3176's file lock.
 - **Validation is the engine's `@cfworker/json-schema` `Validator`**, wrapped as a zod schema
-  (`z.unknown().superRefine(...)`) so the page writes through `kitSettings(...).write` with
-  `key: "plugins.<name>"` and the contract's atomic write. No zod is generated from JSON Schema.
-- **The page never imports the plugin's code** (ER-10): it reads `plugin.json` through the install
-  report FIX-3166 serves, over a view.
-- **Hidden fields:** a `hostCommand` field is drawn with a "runs on this machine" note when the
-  JSON Schema marks it; FIX-3173 decides whether its generator emits that mark (a seam note, not
-  a dependency).
-- **The suspension form's out-of-bounds rule changes shape, not result**: a schema it routed to a
-  custom renderer still routes there; only the plugin page uses the per-field read-only path.
+  (`z.unknown().superRefine(...)`) so the action writes through `kitSettings(...).write` with
+  `key: "plugins.<name>"`. No zod is generated from JSON Schema.
+- **A field marked `"x-fsd-trustedOnly": true`** in `plugin.json` → `config` (FIX-3173's
+  generator marks it, FIX-3166 confirmed) is drawn with a "runs on this machine" note.
+- **The page never imports the plugin's code** (ER-10).
 
 ## Considered and dropped
 
@@ -64,14 +77,18 @@ It comes down to a team plugin's setting: in the folder file, the whole team get
 |---|---|
 | Draw from the plugin's zod `config` | Needs the plugin's code (ER-10) |
 | A generic settings frame | Not built (epic) |
+| A new route for saves beside `teammates-admin` | A second admin flow; the review's A4 |
 
 ## Analysis
 
-2026-12-10 · watermark 2026-12-10 · run over the spec set. **Right approach.** Reuse: every row
-extends `analyzeResumeSchema`, `SchemaFormRenderer` or the engine's validator. Recorded: the
-devtool's `SchemaForm` stays a third renderer (the epic's *Leaves*).
+2026-12-10 · watermark 2026-12-10 · the set's independent review on #6328. **Right approach, with
+changes:** the page had no read or save path (folded as the admin flow), its untrusted case
+couldn't occur (folded), and the suspension form's change contradicted itself (kept unchanged).
+Prior art: Backstage builds a plugin's config UI from its manifest schema without loading its code.
 
 ## How it got here
 
 - **Draft** — framed as one page per plugin on the suspension form's widened field renderer,
   saving to the plugin's install scope.
+- **Round 1** — reads and saves go through the app kit's admin flow, with FIX-3151's four
+  conditions; untrusted plugins are listed with no fields; the suspension form is left unchanged.

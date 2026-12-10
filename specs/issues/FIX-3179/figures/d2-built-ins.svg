@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 364" role="img" aria-label="D2, whether Teammates&#x27; own tabs are fills of the same slots. Chosen: yes, Teammates fills its own slots. Instead of: built-in tabs drawn by hand, with fills appended. It comes down to an app hiding a built-in tab: the kit&#x27;s ordinary withhold against forking the sidebar. The price: every built-in tab moves into a fill in this issue. Locks in: the built-in tab keys are public names. Flips if no app ever withholds a built-in."
+<svg viewBox="0 0 940 364" role="img" aria-label="D2, whether Teammates&#x27; built-in tabs are fills of the same slots. Chosen: yes, as fills of a second kit, teammatesSidebar, which requires teammates and is built through bundleEntry like any fill. Instead of: built-in tabs drawn by hand, with fills appended. It comes down to an app hiding a built-in tab: teammatesSidebar&#x27;s ordinary without, against forking the sidebar. The price: every built-in tab moves into a bundled fill. Locks in: the built-in tab keys are public names, and there is one draw path. Flips if no app ever withholds a built-in."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -40,7 +40,7 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Yes, Teammates fills its own slots</text>
+    <text class="t-h c-code" x="228" y="112">Yes, fills of a teammatesSidebar kit</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">No, built-ins drawn, fills appended</text>
@@ -52,7 +52,7 @@
     <text class="t-lbl" x="32" y="169">BUILT-IN TAB</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">without(slot, key)</text>
+    <text class="t-b" x="248" y="161">teammatesSidebar().without(...)</text>
     <text class="t-s" x="248" y="179">the kit&#x27;s ordinary withhold</text>
     <text class="mark minus" x="592" y="162">−</text>
     <text class="t-b" x="612" y="161">It can&#x27;t</text>
@@ -62,7 +62,7 @@
     <text class="t-lbl" x="32" y="222">TODAY&#x27;S TABS</text>
     <text class="mark minus" x="228" y="228">−</text>
     <text class="t-b" x="248" y="227">Every built-in tab moves</text>
-    <text class="t-s" x="248" y="245">into a fill, in this issue</text>
+    <text class="t-s" x="248" y="245">into a fill built by bundleEntry</text>
     <text class="mark plus" x="592" y="228">+</text>
     <text class="t-b" x="612" y="227">Nothing moves</text>
     <text class="t-s" x="612" y="245">only new tabs are fills</text>
@@ -71,8 +71,8 @@
   <g id="locks">
     <rect class="foot" x="16" y="274" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="295">LOCKS IN</text>
-    <text class="t-b" x="32" y="315">Built-in tab keys are public names</text>
-    <text class="t-s" x="32" y="333">an app or plugin can name them</text>
+    <text class="t-b" x="32" y="315">Built-in tab keys are public; one draw path</text>
+    <text class="t-s" x="32" y="333">teammatesSidebar requires teammates, as a filler must</text>
   </g>
   <g id="flips">
     <rect class="foot" x="478" y="274" width="446" height="74" rx="5"/>

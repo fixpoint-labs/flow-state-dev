@@ -3,26 +3,29 @@
 [Spec](SPEC.md) · **Decisions**
 
 The epic's D5, D7, D8, A1 and its contract are inputs here, not cards. Two calls are this
-issue's own.
+issue's own, and one is open for the owner.
 
 ## The tree
 
 ```mermaid
 flowchart TD
-  I["FIX-3176"] --> D1["D1 · trust keyed by the folder's real path"]
+  I["FIX-3176"] --> D1["D1 · one trust.json, keyed by real path · trust and plugin enables"]
   D1 -.->|"rejected · any clone of a trusted remote is trusted"| X1["key by repository remote"]
-  I --> D2["D2 · a kit names process-env-only keys"]
-  D2 -.->|"rejected · a trusted folder's .env could flip them"| X2["only the epic's refused list"]
+  I --> D2["D2 · launchEnv passed to the app"]
+  D2 -.->|"rejected · a core field for two Teammates names"| X2["processEnvOnly on defineKit"]
+  I --> O["Open · fsdev and an untrusted .env.local"]
+  O -.->|"recommended"| O1["skip it, print the fix"]
+  O -.->|"or"| O2["exempt fsdev's walk-up"]
 ```
 
 <a name="d1"></a>
-## D1 · A folder's trust is keyed by its resolved real path; each entry is an object
+## D1 · One `trust.json`, keyed by real path, holds folder trust and plugin enables
 
 | | |
 |---|---|
-| **Instead of** | Keying trust by the repository's identity (its remote URL or first commit) |
-| **Because** | A1 binds trust to "the folder, not its content". A remote names every clone, a hostile fork included, so trusting one would trust them all. A real path (after `realpath`) names this folder on this machine, and a symlink to it reads as the same folder |
-| **Locks in** | `~/.flow-state/trust.json` of the host's OS user: `{ folders: { "<real path>": { grantedAt } } }`. Moving or renaming a folder asks again. Each entry is an object, so the epic's open (b), a hash over `hostCommand` values, adds a field rather than a new file |
+| **Instead of** | Keying trust by the repository's identity (its remote URL or first commit), and a second file for FIX-3166's enables |
+| **Because** | A1 binds trust to "the folder, not its content". A remote names every clone, a hostile fork included. A real path (after `realpath`) names this folder on this machine. Trust and a plugin enable are both "allowed by the host's OS user, for a path", so one file holds both, and no enable lives inside the folder it vouches for |
+| **Locks in** | `~/.flow-state/trust.json` of the host's OS user: `{ "<real path>": { trusted?, grantedAt?, plugins: { "<name>": { hash, enabledAt } } } }`. `trusted` is optional: the entry for the real path of `~/.flow-state` itself needs no grant. `./host` exports `resolveTrust` and `grantTrust` (trust), `enablePlugin(scopePath, name, hash)` (FIX-3173's `add` calls it) and `readEnables(scopePath)` (FIX-3171's walk reads it). Moving a folder asks again. Each entry is an object, so the epic's open (b), a hash over `trustedOnly` values, adds a field |
 
 ![D1, what a folder's trust attaches to: the folder's real path, chosen, beside the repository's remote URL. Decides it: a new clone of a trusted repository asks again by path and is trusted silently by remote. Price: a moved folder asks again](figures/d1-trust-key.svg)
 
@@ -31,47 +34,100 @@ It comes down to a new clone: keyed by remote, a fork of a trusted repository is
 **What would change my mind:** repositories routinely moving on disk, so the prompt teaches people to click through.
 
 <a name="d2"></a>
-## D2 · A kit declares the keys only the operator may set: `processEnvOnly`, beside `configSchema`
+## D2 · The host passes `launchEnv` to the app; an operator-only setting is read from it
 
 | | |
 |---|---|
-| **Instead of** | Only the epic's `FOLDER_ENV_REFUSED` (proxies, base URLs), which gates found files and only until trust |
-| **Because** | FIX-3151's #6322 reads Teammates' plain-HTTP opt-ins (`TEAMMATES_ALLOW_HTTP`, `TEAMMATES_SECURE_COOKIE`) only from the process environment. Anything that writes the folder, an agent included, writes a trusted folder's `.env`, and trust can't tell who wrote it. FIX-3169 moves Teammates onto this loader and must keep that guard |
-| **Locks in** | `defineKit({ processEnvOnly: [...] })`, exposed on the factory beside `configSchema`. `readKeys(from, { processEnvOnly })` never takes those names from the user `.env`, the folder `.env` or the `.env.local` walk-up, trusted or not; a skipped name is reported with its file. The process environment and `--dotenv` stay the operator's (epic ER-3). Every app on the loader honours it; FIX-3169 is the first consumer |
+| **Instead of** | A `processEnvOnly` field on core's `defineKit` that the loader refuses (this spec's first draft) |
+| **Because** | #6322 keeps Teammates' plain-HTTP opt-ins safe with a launch snapshot taken before any loader runs. `readKeys` returns rather than writing `process.env`, so the host holds that snapshot anyway. A field on the framework-wide kit would serve two Teammates names and carry the app kit's `.env` rules into core |
+| **Locks in** | `launchEnv`, the process environment snapshotted first, before any env file is read in the process, plus `--dotenv` (ER-3's operator channels), passed on `createAppCli`'s start hook (FIX-3181). It is the only process environment `readKeys` honours, and the moved loader never assigns `process.env`. No `.env` file the app finds reaches it. FIX-3169 reads `TEAMMATES_ALLOW_HTTP` and `TEAMMATES_SECURE_COOKIE` from it and deletes #6322's snapshot (FIX-3151 accepted, 2026-12-10). `readKeys` also takes its "process environment" from `launchEnv`, so values the host later writes into `process.env` never outrank a user file (D7) |
 
-![D2, which names only the operator may set: names a kit declares process-env only, chosen, beside only the proxy and base-URL list. Decides it: an agent writing a trusted folder's .env can't turn plain HTTP on. Price: such a name is set only in the shell, a unit file or a --dotenv file](figures/d2-process-env-only.svg)
+![D2, where an app reads a setting only the operator may set: launchEnv on the start hook, chosen, beside a processEnvOnly field on defineKit. Decides it: what the core kit carries. Tie: an agent writing the folder .env can't set the opt-in either way. Price: the app reads launchEnv, not process.env](figures/d2-launch-env.svg)
 
-It comes down to an agent writing the folder's `.env`: trust can't stop it, so the name must.
+It comes down to what core's kit carries: nothing new, against a field for two names.
 
-**What would change my mind:** the host proving who wrote a file; then trust, not a name list, would decide.
+**What would change my mind:** many kits needing operator-only names; then a declared list on the host earns its place.
+
+<a name="open"></a>
+## Need your sign-off
+
+### Does `fsdev run` read a `.env.local` in a repository nobody has trusted?
+
+**Plain terms.** Today `fsdev run`, `serve`, `dev` and `benchmark` read every `.env.local` from the
+working folder up to the root, in any repository. D7 says no found env file is read until the
+folder is trusted. Once this issue moves the loader, `fsdev run` in a repository where nobody ran
+`init --trust` stops reading its `.env.local`. That includes this repository, where `fsdev run` is
+how contributors check a flow change.
+
+**The trade-off.**
+- **(a) Skip it, and say how to fix it.** fsdev prints one line naming the file and the fix:
+  `fsdev init --trust` at the git root. Keys in `~/.flow-state/.env` keep working everywhere.
+- **(b) Exempt fsdev's walk-up from the trust gate.** Nothing changes for anyone. A cloned
+  repository's `.env.local` sets the key and the proxy fsdev runs with again.
+
+**My recommendation: (a).** (b) reopens the hole the epic's round 2 and Codex's round-3 P1 closed: a
+cloned file steers the key and every child's proxy. The fix is one command, once per repository.
+
+**What would change my mind:** the break costing more than the hole, for example CI jobs that
+can't run `init --trust`. Then (b), written as an exception.
+
+**What being wrong costs:** with (a) wrongly, each fsdev user runs one command after the upgrade,
+or moves keys to `~/.flow-state/.env`. With (b) wrongly, a cloned repository chooses fsdev's key and proxy.
+
+![Open, for the owner: does fsdev read a .env.local in an untrusted folder? Recommended: skip it and print the fix. Or: exempt fsdev's walk-up. Decides it: a cloned repository's .env.local. Price: one init --trust per repository on upgrade](figures/open-fsdev-trust.svg)
+
+It comes down to a cloned repository's `.env.local`: read, it chooses fsdev's key and proxy.
+
+Also pending, the epic's: **[reopened A1](../../epics/FIX-3165/DECISIONS.md#open)**, hash the
+`trustedOnly` values into the trust record. This spec builds A1 as merged; D1's entry is an object,
+so answer (b) adds a `commandsHash` field and a check in `resolveTrust`.
 
 ## Decided, not asked
 
 - **Trust has one writer, `grantTrust`, and `init` (FIX-3181) is its only caller**, after a
-  terminal confirmation or `--trust`. `kitSettings.write`, `writeKey` and `dataDir` never record
-  it, and a folder-scope write on an untrusted folder throws naming the folder (A1). The record
-  is the host OS user's even on a multi-principal host (A1, D8).
-- **The trust gate's convergence point is `ReadFrom.trust`.** Every reader of a folder file
-  takes it: `kitSettings.read`/`readScope`, `readKeys`, and FIX-3171's walk. On an untrusted
-  folder `kitSettings` reads `settings.json` but every `hostCommand` field keeps the user file's
-  value or the default. `hostCommand` marks the schema (a zod brand read by `read`); the
-  repository check (ER-3's, extended) fails a spawn of a config value whose field is not marked.
-  Teammates' `setup` and `checks` are the two today.
-- **Settings writes are atomic and serialized.** `write` takes `acquireLock` on a lock file
-  beside the target `settings.json`, reads it, replaces the one key, and writes through
-  `atomicWriteFile` (temp file, rename). Two writers never lose each other's keys.
-- **The merge is `deepMerge`, user then folder**, then the kit's schema validates the result.
-  Arrays replace, as `deepMerge` does. `write` replaces the key's value in one scope, as the
-  contract says; it does not deep-merge a partial value into it.
-- **`readKeys` returns; it does not write `process.env`.** The host applies the result once at
-  start (FIX-3181). The precedence is the contract's, and fsdev's `--dotenv` stays the flag name.
-- **Absence is tagged in the per-principal path**, through `scopeFolder`'s segment encoder, so a
-  missing org and an org named like a placeholder never share a directory (D8).
-- **The names module is `@flow-state-dev/core/flow-state-dir`** with `FLOW_STATE_DIR`,
-  `SETTINGS_FILE`, `ENV_FILE`, `DATA_DIR`, `TRUST_FILE`. ER-1's check is FIX-3177's.
-- **The glossary entries for this set's terms already exist** (`published: false`). This PR adds
-  one, *Folder trust* (the record, its one grant, and that it is the host OS user's, not a
-  settings scope), and edits *Settings scope* only if its wording drifts (ER-7).
+  terminal confirmation or `--trust`. `kitSettings.write`, `writeKey`, `dataDir` and
+  `enablePlugin` never record it, and a folder-scope write on an untrusted folder throws naming
+  the folder (A1). The file is the host OS user's even on a multi-principal host (A1, D8).
+- **`trust.json` writes are atomic:** temp file, then rename, under `acquireLock` beside it.
+  Trust and enables share the file and the lock.
+- **FIX-3176 owns every `loadEnvFiles` caller**: `resolve-runtime.ts` (`run`, `serve`, `dev`) and
+  `commands/benchmark.ts`. Each calls `readKeys` with `walkUp: true` and fsdev's `--dotenv` paths.
+- **`readKeys` returns `{ keys, refused: { name, file }[] }`** and takes `{ dotenv?, walkUp? }`,
+  refining the contract's type. `doctor` (FIX-3181) prints `refused`.
+- **The trust gate's convergence point is `ReadFrom.trust`.** Every reader of a folder file takes
+  it: `kitSettings.read`/`readScope`, `readKeys`, and FIX-3171's walk. On an untrusted folder
+  `read` returns the user file plus defaults for every `trustedOnly` field; `readScope` still shows
+  the folder's value, read-only.
+- **`trustedOnly` (was `hostCommand`) marks every field the host acts on with authority**: a
+  command it spawns, an identity, a path it edits, the harness it runs. Teammates' `setup`,
+  `checks`, `user`, `workdir` and `harness` are `trustedOnly`. This is stricter than A1's wording
+  ("a command-valued setting"), not a change of its direction. The JSON Schema mark is
+  `"x-fsd-trustedOnly": true`. It is exported from `./kit` because it is a declaration a plugin
+  build imports; only `./host` reads it.
+- **fsdev's prelude goes through `readKeys`.** `resolveRuntimeSource`'s prelude, `applyEnvFile`'s
+  callers and `benchmark` take `launchEnv` first, call `readKeys`, and in single-principal mode
+  apply the result to `process.env` once, at one site, after the snapshot.
+- **Single- and multi-principal start-up are FIX-3181's** (`createAppCli({ principals })`). This
+  issue gives it `readKeys({ workingRoot, principal, trust })`; it never writes `process.env` itself.
+- **Settings writes are atomic and serialized**: `acquireLock` on a lock file beside the target
+  `settings.json`, read, replace the one key, `atomicWriteFile`. The read merge is `deepMerge`,
+  user then folder, then the kit's schema validates. `write` replaces the key's value in one scope;
+  it does not deep-merge a partial value into it (the contract).
+- **The proxy names live once**, a constant in `core/src/helpers/harness-env.ts` that
+  `HARNESS_BASE_PASS` and `FOLDER_ENV_REFUSED.names` both spread.
+- **The names module, `@flow-state-dev/core/flow-state-dir`**, holds `FLOW_STATE_DIR`,
+  `SETTINGS_FILE`, `ENV_FILE`, `DATA_DIR`, `TRUST_FILE` and `flowStateDataPath(root, app)`, the pure
+  half of `dataDir` (no write). `dataDir` adds the `data/.gitignore` write. ER-1's check is FIX-3177's.
+- **Glossary:** this PR adds *Folder trust* (`published: false`) to `docs/contributing/glossary.mjs`.
+  API identifiers (`kitSettings`, `trustedOnly`, `launchEnv`, `createAppCli`, `uiSlotValue`) are not
+  glossary terms; their names are the contract's and the READMEs'.
+
+## Implementer notes
+
+- **Detect `trustedOnly` by shape, not by zod identity** (review N1). An npm install can hold
+  several copies of zod (FIX-3157), so `instanceof` and a zod brand fail across packages.
+- **Check FIX-2689** (workspace children don't inherit host secrets) against single-principal
+  start-up, which applies keys to `process.env`.
 
 ## Considered and dropped
 
@@ -80,25 +136,23 @@ It comes down to an agent writing the folder's `.env`: trust can't stop it, so t
 | Keep Teammates' `settings.ts` as is and wrap it | A second declarer beside a kit's `config` (epic D5) |
 | A `dotenv` dependency | `node:util`'s `parseEnv` already parses, and Teammates uses it |
 | Trust recorded by a folder-scope write | A1: trust is granted only by confirmation |
-| `processEnvOnly` as a host option, not a kit field | The kit owns the names its config reads; a host option would be repeated by every app that installs the kit |
-
-<a name="open"></a>
-## Open
-
-- **The epic's [reopened A1](../../epics/FIX-3165/DECISIONS.md#open)** (pending the owner):
-  hash the `hostCommand` values into the trust record so a change re-prompts. This spec builds
-  A1 as merged. D1's entry is an object, so answer (b) adds a `commandsHash` field and a check
-  in `resolveTrust`; nothing here precludes it.
+| `processEnvOnly` on `defineKit` | D2 |
+| A second file for plugin enables | D1 |
 
 ## Analysis
 
-2026-12-10 · watermark 2026-12-10 (epic merged) · run over the spec set, not per member ([the PR](#how-it-got-here)).
-**Right approach.** Reuse: every *Adds* row extends `load-env.ts`, `env-file.ts`, kit `config` or
-`scopeFolder`, except the trust record, which is new by A1. Prior art: VS Code's workspace trust
-and Claude Code's folder trust key by path, as D1. Other shapes: a trust file in the folder
-(rejected by A1: the folder can't vouch for itself). Concerns: the A1 reopen, recorded above.
+2026-12-10 · watermark 2026-12-10 (epic merged) · the set's independent review on #6328 (PR comment 7598492484).
+**Right approach, with changes.** Reuse: D2 reuses #6322's snapshot rather than a core field; D1
+shares one allow file with FIX-3166; the proxy names reuse `HARNESS_BASE_PASS`. Prior art: direnv
+keys `allow` by path and content hash, which is evidence for the epic's reopened A1 (b). Concerns:
+the `fsdev` upgrade break, now the open ask.
 
 ## How it got here
 
 - **Draft** — framed as the folder's readers in one package; built the epic's contract on
-  fsdev's loader and Teammates' settings; added `processEnvOnly` on the coordinator's EM call.
+  fsdev's loader and Teammates' settings; added `processEnvOnly` on the EM's call.
+- **Round 1** — `processEnvOnly` replaced by `launchEnv` (D2); trust and plugin enables share
+  `trust.json` (D1, confirmed with FIX-3166); FIX-3176 took every `loadEnvFiles` caller, and the
+  `fsdev` break became an owner ask; `readKeys` returns `refused`; per-principal keys moved to
+  FIX-3181's resolver. On Cursor's security review: `hostCommand` became `trustedOnly` and covers
+  identity, edited paths and the harness; `launchEnv` is taken before any env file is read.

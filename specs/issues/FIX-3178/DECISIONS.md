@@ -41,11 +41,24 @@ It comes down to adding a plugin: an installed app can restart, but it can't reb
 - **`bundleEntry` never throws for the entry's own code** (the contract); a failed build is a
   `{ ok: false, error }` the view lists, and `UiSlot` draws that error in the fill's place. An
   error boundary around each fill catches a throw at render.
-- **The renderers slot is keyed by registry path** (`message`, `data:<dataType>`,
-  `container:<component>`, `component:<name>`); its resolved value is a `RendererRegistry`.
-  An app's own `renderers` prop merges over the slot's value, so an app keeps the last word.
+- **The renderers slot is declared by `itemRenderers`, a kit `@flow-state-dev/app/kit` exports**,
+  which an app installs to take renderer fills. It is keyed by registry path (`message`,
+  `data:<dataType>`, `container:<component>`, `component:<name>`); its resolved value is a
+  `RendererRegistry`. An app's own `renderers` prop merges over it, so the app keeps the last word.
+  Until a renderer fill has loaded, `resolveRenderer`'s built-in fallback draws the item, and the
+  fill takes over when its import resolves.
+- **The host calls one build function**: `./host` exports `buildUiFills(kits, outDir)`, which runs
+  `bundleEntry` for every UI slot fill and returns the rows the view lists. FIX-3181 moves the host
+  out of fsdev and merges first; this issue adds the `buildUiFills` call to the moved host's start
+  order (FIX-3181 names the step).
 - **Fills register in code** (`contributes`) until FIX-3166's `files` lands; then a plugin's
   `ui/` files are fills with no code.
+
+## Implementer notes
+
+- **Slot keys for the page** (review N8): `<UiSlot kit="my-app" slot="panels">` takes strings,
+  since the page can't import server-side kit code. Export each kit's slot-key strings from a
+  module the page can import, so a typo fails at build time.
 
 ## Considered and dropped
 
@@ -66,3 +79,5 @@ Recorded: #6285 never merged, so its code is read from its branch, not `main`.
 
 - **Draft** — framed as #6285's kit screens generalised to an ordinary slot; fills load in
   parallel after the view (the coordinator's EM note); renderers fold in as a slot.
+- **Round 1** — the renderers slot got a declaring kit (`itemRenderers`) and a draw-before-load
+  rule; the host's one build call (`buildUiFills`) and the merge order with FIX-3181 were named.

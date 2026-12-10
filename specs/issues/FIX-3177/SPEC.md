@@ -9,7 +9,7 @@
 | **lets a coding run work in their repository** | Must add `**/.fsdev/` to its `.gitignore`, or the run is refused | Adds nothing: the host writes one line into the repository's `info/exclude` before the first run |
 | **runs `fsdev dev` or an app in a repository** | Finds its store, blobs and bash workspaces under `.fsdev/` | Finds them under `.flow-state/data/<app>/`, one folder per app |
 | **has a `.fsdev/` folder left from before** | n/a | Is refused at start, by name, with the folder to delete. Nothing is migrated (BP-034) |
-| **runs a coding run that deletes `data/.gitignore` and commits everything** | n/a | Still commits none of the run's question or reply files: the guard is `info/exclude`, which the run can't write (epic D6) |
+| **runs a coding run that deletes `data/.gitignore`, or rewrites `info/exclude`, and commits everything** | n/a | The branch is refused at settlement: no coding run's branch may change `.flow-state/`, whatever the ignore state (epic D6, amended) |
 
 ## The goal, and how we'll know it's met
 
@@ -31,6 +31,7 @@ flowchart LR
   D -->|"git status --porcelain empty"| P["PASS"]
   Q --> P
   G["repository check · no writer of .fsdev"] --> P
+  X["the run rewrites info/exclude with a negation · commits an ask file"] -->|"settlement refuses the branch"| P
   C["control · rule written to data/.gitignore only"] -.->|"must FAIL · files staged"| D
 ```
 
@@ -39,7 +40,7 @@ The check reads git and the disk after the run, not the provisioner's return.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/app-kit/run-files-stay-out-of-git/` · scripted harness · run by the implementer at completion · verdict in the implementation PR. It is the closure's leg c in small |
-| **Signal** | The question is read; after the run deletes `data/.gitignore` and runs `git add -A`, `git status --porcelain` is empty. `git grep -nE '\.fsdev'` over `packages/` non-test source finds only the refusal's own name. A root holding `.fsdev/` fails to start, naming it |
+| **Signal** | The question is read; after the run deletes `data/.gitignore` and runs `git add -A`, `git status --porcelain` is empty. `git grep -nE '\.fsdev'` over `packages/` non-test source finds only the refusal's own name. A root holding `.fsdev/` fails to start, naming it. A run that rewrites `info/exclude` with a negation (`!/.flow-state/data/harness-manager/`) and commits an ask file is refused at settlement, on a worktree checkout and on a clone |
 | **Input** | A fresh repository with no ignore file. A clone checkout (not a worktree) must pass too, with the rule in its own `.git/info/exclude` |
 | **Anti-game** | Don't assert on `ignoredProblem`'s return; assert on `git status` |
 | **Control that must fail** | `GOAL_CONTROL=gitignore-guard` (the rule only in `data/.gitignore`) must FAIL on "`git status --porcelain` is empty" |
@@ -96,15 +97,15 @@ changeset says `.fsdev/` is gone and is refused by name, and that no `.gitignore
 
 | Adds | Existing piece considered | Why it doesn't fit, or how composed |
 |---|---|---|
-| `dataRoot` on `RuntimeConfig` | Each writer's own `process.cwd()` join | Composed: the one root `dataDir` returns, handed down (BP-026); [D1](DECISIONS.md#d1) |
-| The host's `info/exclude` writer | `.gitignore` refusal | Epic D6; one line, written once per repository |
+| One data root, handed to each writer through its own channel | Each writer's own `process.cwd()` join; `RuntimeConfig` (pass-through on `runAction` only, so it reaches none of these) | Composed: the root `dataDir` returns, per writer as [D1](DECISIONS.md#d1) lists |
+| The host's `info/exclude` writer, and the settlement refusal | `.gitignore` refusal; settlement's existing checks | Epic D6 as amended: the line rewritten before each host git command; a branch whose diff against its base touches `.flow-state/` is refused |
 | The `.fsdev/` refusal | none | ER-4: refused by name, no dual-read |
 
 | The debt | |
 |---|---|
-| **Removes** | `.fsdev/` and every spelling of it; the `.gitignore` line target repositories need; `ASK_MARKER_IGNORE_RULE` as a refusal remedy |
+| **Removes** | `.fsdev/` and every spelling of it; the `.gitignore` line target repositories need; `ASK_MARKER_IGNORE_RULE` as a refusal remedy; the tools package's `KEEP_MARKER` name `.fsdev-keep`, renamed `.flow-state-keep` |
 | **Adds** | A line in each operator repository's `info/exclude`, written by the host and never removed: permanent by design (D6) |
-| **Leaves** | The goals' own layout (FIX-3170). The tools package's `KEEP_MARKER` (`.fsdev-keep`) is a file name, not the folder; renamed here to `.flow-state-keep` |
+| **Leaves** | The goals' own layout (FIX-3170) |
 
 **Net: down.** One folder name and one guard where there were two of each.
 

@@ -72,7 +72,7 @@
   <g id="locks">
     <rect class="foot" x="16" y="274" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="295">LOCKS IN</text>
-    <text class="t-b" x="32" y="315">Trust is per path, on this machine</text>
+    <text class="t-b" x="32" y="315">Trust and plugin enables, per path, one file</text>
     <text class="t-s" x="32" y="333">each entry is an object, so a content hash can join it</text>
   </g>
   <g id="flips">

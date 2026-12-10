@@ -1,4 +1,4 @@
-# FIX-3181 · App kit: one app host and one CLI — init, start, doctor, supervise, open — and `fsdev dev --app` runs on it
+# FIX-3181 · App kit: one app host and one CLI — init, start, doctor, open — and `fsdev dev --app` runs on it
 
 **Spec** · [Decisions](DECISIONS.md)
 
@@ -6,10 +6,11 @@
 
 | Someone who… | Today | After |
 |---|---|---|
-| **builds a new app on FSD** | Copies Teammates' `server/` (`init`, `doctor`, `supervise`, `open`) | Calls `createAppCli({ app, kit, defaultFolder })` and gets `init`, `start`, `doctor` and `open` |
+| **builds a new app on FSD** | Copies Teammates' `server/` (`init`, `doctor`, `supervise`, `open`) | Calls `createAppCli({ app, kit, defaultFolder })` and gets `init`, `start`, `doctor` and `open`, plus the admin flow its Settings screen uses |
 | **runs `init` in a cloned repository** | n/a | Is asked once whether to trust the folder; without a terminal, trust needs `--trust`, else the folder stays untrusted and `init` says so |
-| **types `teammates start` in some other directory** | Starts in `~/Teammates` only if it was the folder | Gets the folder with `.flow-state/` here, else the app's own (`~/Teammates`); the banner names which |
+| **types `teammates start` in some other directory** | Starts in `~/Teammates` only if it was the folder | Gets this folder if it holds `.flow-state/settings.json`, else the app's own (`~/Teammates`); the banner names which |
 | **saves a setting that needs a restart** | Teammates' own `supervise.ts` restarts on exit 75 | The kit's one restart parent does, for every app |
+| **serves several users from one host** | n/a | Sets `principals: "multi"`: each model call uses its own principal's key, and no principal's key is written into the shared process |
 | **maintains fsdev** | Apps import the host from the dev terminal; Shift Manager wraps `executeDevCommand` | fsdev's `dev --app` calls the kit's host; fsdev re-exports none of it |
 
 ## The goal, and how we'll know it's met
@@ -22,7 +23,7 @@ restart parent, and fsdev, Teammates and Shift Manager all run on that host.**
 | **The real need** | "Maintains fsdev: one of each, in the kit; fsdev calls it" and "builds the next app on FSD: starts from `@flow-state-dev/app`" ([epic people table](../../epics/FIX-3165/SPEC.md#five-teams-before-and-after)) |
 | **Smaller, and rejected** | "Move Teammates' CLI into a package." Leaves fsdev's host and Teammates' `supervise.ts` as two restart parents |
 | **Bigger, and not this issue's** | Teammates swapping onto it and deleting its copy (FIX-3169); the folder APIs (FIX-3176) |
-| **Not done if** | A test app passes only because it imports `@flow-state-dev/teammates` · `fsdev dev --app` still runs fsdev's own host · `init` writes trust with no confirmation · Shift Manager still calls `executeDevCommand` from fsdev |
+| **Not done if** | A test app passes only because it imports `@flow-state-dev/teammates` · on a multi-principal host one principal's key reaches another's model call · `fsdev dev --app` still runs fsdev's own host · `init` writes trust with no confirmation · Shift Manager still calls `executeDevCommand` from fsdev |
 
 ```mermaid
 flowchart LR
@@ -71,7 +72,10 @@ Three copies of the host layer become one, and fsdev, Teammates and Shift Manage
 ```diff
 - // packages/my-app/cli/bin.ts: a copy of Teammates' server/
 + import { createAppCli } from "@flow-state-dev/app/host";
-+ createAppCli({ app: "my-app", kit: myAppKit, defaultFolder: "~/MyApp", config, pages }).run(process.argv);
++ createAppCli({
++   app: "my-app", kit: myAppKit, defaultFolder: "~/MyApp", principals: "single",
++   start: ({ launchEnv, settings }) => myAppHost({ allowHttp: launchEnv.MY_APP_ALLOW_HTTP === "1", settings }),
++ }).run(process.argv);
 ```
 
 **Docs:** the epic's story page (FIX-3176's changeset) covers `init` and `start`; this issue adds
@@ -88,9 +92,10 @@ Three copies of the host layer become one, and fsdev, Teammates and Shift Manage
 | Already here | What this does with it |
 |---|---|
 | `executeDevCommand` and the host in `fsdev/src/commands/dev.ts`, `dev-app.ts`, `dev-vite.ts` | **Moved** into `./host`; fsdev's `dev` command calls it (fsdev depends on app, epic D2) |
-| `dev-watch.ts`'s parent (fixed ports, `node --watch`, boot-id reload) | **Moved and extended**: also restarts on child exit 75 ([D2](DECISIONS.md#d2)) |
+| `dev-watch.ts`'s parent (fixed ports, `node --watch`, boot-id reload) | **Moved and extended** with `supervise.ts`'s loop: fork, restart on exit 75, the `ready` message, open the browser once, drain on SIGTERM ([D2](DECISIONS.md#d2)) |
 | Teammates `server/init.ts`, `doctor.ts`, `open.ts` | **Extracted** into `createAppCli`; Teammates deletes its copies in FIX-3169 |
-| Teammates `server/supervise.ts` | **Not extracted**; deleted in FIX-3169 (ER-5) |
+| Teammates `server/supervise.ts` | **Its loop moves into `dev-watch`'s parent**, not a second parent; the file is deleted in FIX-3169 (ER-5) |
+| FIX-3151 D7's `teammates-admin` flow | **Mounted** as the app kit's admin flow (FIX-3180 owns it); this issue owns its restart, last failed start and `changed` flag |
 | `harnessReadiness` (`harness-manager/src/readiness.ts`) | **Reused** by `doctor` |
 | Shift Manager `cli/bin.ts` | **Moves** onto `./host` |
 | Epic ER-5, [A1](../../epics/FIX-3165/DECISIONS.md#decided-trust) | **Kept**: `init` is trust's one confirmation |
@@ -98,7 +103,8 @@ Three copies of the host layer become one, and fsdev, Teammates and Shift Manage
 
 | Adds | Existing piece considered | Why it doesn't fit, or how composed |
 |---|---|---|
-| `createAppCli` | Teammates `cli/index.ts` | Extracted from it, app-neutral |
+| `createAppCli`, with `principals` and a `start` hook that receives `launchEnv` | Teammates `cli/index.ts`; #6322's launch snapshot | Extracted from it, app-neutral; `launchEnv` is FIX-3176 D2's |
+| A per-request key source for `createModelResolver` (multi-principal) | `createModelResolver`'s `env` option, which covers intent overrides only; gateway keys read `process.env` (`core/src/models/createModelResolver.ts`) | Extended: one key source, read per call |
 | The trust prompt in `init` | `grantTrust` (FIX-3176) | Calls it, after confirmation |
 | `defaultFolder` | Teammates' `~/Teammates` constant | [D1](DECISIONS.md#d1) |
 

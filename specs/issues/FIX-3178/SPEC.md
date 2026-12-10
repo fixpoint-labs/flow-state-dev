@@ -104,9 +104,9 @@ fill); extend the item-renderers reference page with the renderers slot. Written
 | Adds | Existing piece considered | Why it doesn't fit, or how composed |
 |---|---|---|
 | `uiSlotValue` (a zod schema: `entry`, optional `title`) | `slot.keyed` | Composed: a value schema for an ordinary slot |
-| `bundleEntry`, `HOST_LIBRARIES` | `buildKitScreens`, `KIT_RUNTIME_MODULES` | Extended and moved (epic contract) |
+| `bundleEntry`, `HOST_LIBRARIES`; `buildUiFills` for the host | `buildKitScreens`, `KIT_RUNTIME_MODULES` | Extended and moved (epic contract) |
 | `UiSlot` (`./react`) | #6285's `kit-ui/screens.tsx` | Extended out of Teammates |
-| The renderers slot | `RendererRegistry` | Its value is the registry |
+| The renderers slot, on an `itemRenderers` kit | `RendererRegistry` | Its value is the registry |
 
 | The debt | |
 |---|---|

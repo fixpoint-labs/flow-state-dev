@@ -10,6 +10,7 @@ flowchart TD
   D1 -.->|"rejected · each plugin draws its own frame"| X1["one screens slot"]
   I --> D2["D2 · built-in tabs are fills"]
   D2 -.->|"rejected · an app can't drop a built-in"| X2["built-ins hand-drawn, fills appended"]
+  D2 -.->|"rejected · the engine refuses a kit filling its own slot"| X3["the teammates kit fills its own slots"]
 ```
 
 <a name="d1"></a>
@@ -28,30 +29,29 @@ It comes down to a plugin's tab beside the built-ins: Teammates draws the frame,
 **What would change my mind:** plugins repeatedly asking for places that are none of the three.
 
 <a name="d2"></a>
-## D2 · Teammates' own tabs are fills of the same slots
+## D2 · Teammates' own tabs are fills of the same slots, from a second kit, `teammatesSidebar`
 
 | | |
 |---|---|
 | **Instead of** | Built-in tabs drawn by hand, with plugin fills appended after them |
-| **Because** | An app built on Teammates withholds a tab it doesn't want with the kit's ordinary `without`, and orders tabs by `order` alone. One path draws every tab, so a plugin's tab can't drift from a built-in's |
-| **Locks in** | The built-in keys are public names (`workers`, `pull-requests`, `running`, …, fixed by the implementer from today's sections). Every built-in section moves into a fill in this issue |
+| **Because** | An app built on Teammates withholds a tab it doesn't want with the kit's ordinary `without`, and orders tabs by `order` alone. One path draws every tab, so a plugin's tab can't drift from a built-in's. Only a kit that requires the owner can fill its slots (`engine/src/flowstate/kits.ts`), so the built-ins come from `teammatesSidebar`, which requires `teammates`, not from `teammates` itself |
+| **Locks in** | The built-in keys are public names (`workers`, `pull-requests`, `running`, …, fixed by the implementer from today's sections). Every built-in section moves into a fill built through `bundleEntry`, listed by the view and drawn by `UiSlot`, like any plugin's. Withholding is `teammatesSidebar().without(...)` |
 
-![D2, whether Teammates' own tabs are fills: yes, chosen, beside built-ins hand-drawn. Decides it: an app hides a built-in with without. Price: every built-in tab moves into a fill](figures/d2-built-ins.svg)
+![D2, whether Teammates' own tabs are fills: yes, as a teammatesSidebar kit's fills, chosen, beside built-ins hand-drawn. Decides it: an app hides a built-in with teammatesSidebar's without. Price: every built-in tab moves into a bundled fill](figures/d2-built-ins.svg)
 
-It comes down to an app hiding a built-in tab: with fills, it's one `without`.
+It comes down to an app hiding a built-in tab: with a second kit's fills, it's one `without`.
 
 **What would change my mind:** no app ever withholding a built-in; then the move is ceremony.
 
 ## Decided, not asked
 
-- **The `teammates` kit is declared by whichever of FIX-3169 and FIX-3179 merges first.**
-  FIX-3169 owns its `config`, this issue its slots and their built-in fills. Amends the epic's
+- **The `teammates` kit is declared by whichever of FIX-3169 and FIX-3179 merges first; the
+  second PR should expect a rebase on that declaration.** FIX-3169 owns its `config`; this issue
+  owns its slots and the `teammatesSidebar` kit. Amends the epic's
   seam row ([Epic amendments](../../epics/FIX-3165/DECISIONS.md#coordination-seams)): the epic
   said FIX-3169 declares it, which would block this issue on another epic's child.
-- **Built-in fills ship in Teammates' page bundle**, not through `bundleEntry`: they are the
-  app's own code. `UiSlot` draws a built-in and a plugin fill the same way.
 - **A tab with no items and no body is not drawn.** A `tabItems` fill whose tab is withheld is
-  dropped, named in the install report, never drawn elsewhere.
+  dropped and logged until FIX-3171's install report lands (review N6), never drawn elsewhere.
 - **#6285's teammate-panel tabs** become `tabItems` fills of the `workers` tab.
 
 ## Considered and dropped
@@ -71,3 +71,5 @@ FIX-3178's value; the built-ins reuse today's sections.
 
 - **Draft** — framed as the sidebar drawn from three slots that Teammates fills first.
 - **Set review** — the kit declaration became "whoever merges first", with an epic amendment.
+- **Round 1** — the built-ins moved to a `teammatesSidebar` kit built through `bundleEntry`: the
+  engine refuses a kit filling its own slots, and one draw path is D2's point (review A3).

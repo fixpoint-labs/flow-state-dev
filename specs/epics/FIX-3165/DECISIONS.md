@@ -111,14 +111,14 @@ It comes down to the count: a separate declarer makes a third way to declare con
 | | |
 |---|---|
 | **Instead of** | `data/.gitignore` as the guard, with `IgnoredDirectory` extended to accept a host-written rule (round 1) |
-| **Because** | The run can delete an untracked `data/.gitignore`, then `git add -A` stages its question and drafts with no `.gitignore` diff. `checkoutGitDirs` (`workspace/src/checkout-git-dirs.ts`) grants the run its worktree admin dir, `objects` and its branch's ref folders, never the common dir, so it can't write the common dir's `info/exclude` |
-| **Locks in** | Before provisioning, the host writes `/.flow-state/data/harness-manager/` into the common git dir's `info/exclude`. `ignoredProblem` (`workspace/src/worktree.ts`) runs unchanged on `ask/` and on `replies/`: tracked paths refused through `git ls-files`, then `git check-ignore -q --no-index` required. The tracked-`\d+-\d+.md` refusal (`isAskMarkerPath`) carries over to the new `ask/`; reply drafts get the same refusal for any tracked file under `replies/`. `data/.gitignore` stays as a convenience, never the guard. `checkRepository` counts the rule the host will write; a clone checkout gets it in its own `.git/info/exclude`, read-only to a Codex run (`codex/src/access.ts`). FIX-3177 owns the guard: it writes the `info/exclude` rule before provisioning, and keeps `ignoredProblem` and the tracked-file refusal on `ask/` and `replies/` |
+| **Because** | The run can delete an untracked `data/.gitignore`, then `git add -A` stages its question and drafts with no `.gitignore` diff. `checkoutGitDirs` (`workspace/src/checkout-git-dirs.ts`) grants the run its worktree admin dir, `objects` and its branch's ref folders, never the common dir, so a Codex run can't write the common dir's `info/exclude`. Cursor, and Claude Code where `.git` sits inside the checkout, can; the settlement refusal holds whatever the harness |
+| **Locks in** | Before provisioning, the host writes `/.flow-state/data/harness-manager/` into the common git dir's `info/exclude`. `ignoredProblem` (`workspace/src/worktree.ts`) runs unchanged on `ask/` and on `replies/`: tracked paths refused through `git ls-files`, then `git check-ignore -q --no-index` required. The tracked-`\d+-\d+.md` refusal (`isAskMarkerPath`) carries over to the new `ask/`; reply drafts get the same refusal for any tracked file under `replies/`. `data/.gitignore` stays as a convenience, never the guard. `checkRepository` counts the rule the host will write; a clone checkout gets it in its own `.git/info/exclude`, read-only to a Codex run (`codex/src/access.ts`). FIX-3177 owns the guard: it writes the `info/exclude` rule before provisioning and again before each git command the host runs, keeps `ignoredProblem` and the tracked-file refusal on `ask/` and `replies/`, and refuses at settlement any branch whose diff against its base touches `.flow-state/`, whatever the ignore state. Added by the spec set: Cursor and Claude Code can write `info/exclude` when the git dir is reachable, so the settlement check holds whatever the harness |
 
-**What would change my mind:** a harness that lets a run write the common git dir; then neither file is a guard, and the git dir is the one place left.
+**What would change my mind:** the host making the git dir unwritable to every harness; then `info/exclude` alone is the guard. (Round 1 of the spec set found Cursor and Claude Code can write it, which fired this card's first flip; the settlement refusal is the answer.)
 
-![D6, what keeps a coding run's question and replies out of a commit. Chosen: the host writes the ignore rule into the common git dir's info/exclude, and both halves of ignoredProblem stay. Instead of: data/.gitignore as the guard. Decides it: whether the run can remove the rule. It cannot write info/exclude, which is outside checkoutGitDirs, but it can delete an untracked data/.gitignore and stage both channels. Second row: a tracked 1-1.md the repository ships is refused, where the gitignore would let it be read and posted. Price: the host writes a line into the operator's repository's info/exclude. Locks in: ignoredProblem unchanged on ask and replies. Flips if a harness can write the common git dir](figures/d6-run-file-guard.svg)
+![D6, what keeps a coding run's question and replies out of a commit. Chosen: the host writes the ignore rule into the common git dir's info/exclude before each git command, both halves of ignoredProblem stay, and settlement refuses a branch whose diff touches .flow-state. Instead of: data/.gitignore as the guard. Decides it: whether the run can get them committed. Settlement refuses it whatever the ignore state, but a run can delete an untracked data/.gitignore and stage both channels. Second row: a tracked 1-1.md the repository ships is refused, where the gitignore would let it be read and posted. Price: the host writes a line into the operator's repository's info/exclude. Locks in: ignoredProblem unchanged on ask and replies. Flips if a harness can write the common git dir](figures/d6-run-file-guard.svg)
 
-It comes down to whether the run can remove the rule: it can delete a `.gitignore`, not `info/exclude`.
+It comes down to whether the run can get them committed: settlement refuses the branch, whatever it did to the ignore rules.
 
 <a name="d7"></a>
 ## D7 · Keys: the user file outranks the folder, and a discovered env file only fills
@@ -158,7 +158,7 @@ It comes down to a second principal: with one directory, it reads and replaces t
 |---|---|---|---|
 | ER-1 | `.flow-state` is spelled only in `@flow-state-dev/core/flow-state-dir`, `resolveScopes` and `dataDir` | FIX-3176 · 3177, 3178, 3181 use | FIX-3177's repository check |
 | ER-2 | Only `data/` and `.env` stay out of git: `dataDir` writes `data/.gitignore` = `*`, `init` a folder `.gitignore` of `.env`. A convenience: what guards run files is [D6](#d6) | FIX-3176 · 3177, 3181 use | Closure legs a, c |
-| ER-3 | Keys never go in `settings.json`; one loader reads every `.env`, in the contract's precedence. A discovered env file (the folder `.env`, the `.env.local` walk-up) is read only once the folder is trusted, only fills, and never sets a `FOLDER_ENV_REFUSED` name; `--dotenv` and the process environment stay unrestricted ([D7](#d7)). A name a kit declares `processEnvOnly` is never taken from the user `.env` or a discovered file, trusted or not (FIX-3176 D2) | FIX-3176 · 3180, 3181 use | A repository check for a second parser; a unit test per refused name; the closure: an `https_proxy` in a checkout's `.env.local` is refused |
+| ER-3 | Keys never go in `settings.json`; one loader reads every `.env`, in the contract's precedence. A discovered env file (the folder `.env`, the `.env.local` walk-up) is read only once the folder is trusted, only fills, and never sets a `FOLDER_ENV_REFUSED` name; `--dotenv` and the process environment stay unrestricted ([D7](#d7)); the process environment is `launchEnv`, snapshotted before any env file is read, and the loader never assigns `process.env` (FIX-3176 D2) | FIX-3176 · 3180, 3181 use | A repository check for a second parser; a unit test per refused name; the closure: an `https_proxy` in a checkout's `.env.local` is refused |
 | ER-4 | `.fsdev/` is refused by name and nothing writes it (BP-034) | FIX-3177 · FIX-3169 applies it | The closure's controls |
 | ER-5 | One app host and one restart parent (`dev-watch`'s), restarting on a file change and on exit 75 (FIX-3151 D7) | FIX-3181 · 3179 uses | The closure |
 | ER-6 | A UI slot is a keyed kit slot ([D4](#d4)); one bundler, leaving out `HOST_LIBRARIES` | FIX-3178 · 3179 uses | FIX-3179's, FIX-3166's spec reviews |
@@ -173,9 +173,11 @@ It comes down to a second principal: with one directory, it reads and replaces t
 | Seam | Between | Rule |
 |---|---|---|
 | Scopes, plugin settings, UI slot, bundler | This epic and FIX-3166 (FIX-3171, FIX-3173) | **Confirmed by both, 2026-12-10.** FIX-3166 expands each scope's `plugins/` through `kit-folder`'s `openRoot`; `data/` is ours. `plugin.json` → `config` is generated from the carried kit's zod `config`, whose values `kitSettings(kit, { key: "plugins.<name>" })` reads. Plugin `ui/` fills use FIX-3166's `files`. The install report is FIX-3166's. FIX-3173 calls `bundleEntry` with `node` |
-| Teammates on `.flow-state/` | This epic and FIX-3169 (FIX-3151) | Whichever of FIX-3169 and FIX-3179 merges first declares the `teammates` kit ([D5](#d5)); FIX-3169 owns its `config` and `processEnvOnly` (`TEAMMATES_ALLOW_HTTP`, `TEAMMATES_SECURE_COOKIE`, which #6322 reads only from the process environment), FIX-3179 its slots. FIX-3169 swaps onto the kit's APIs and CLI, deletes its copy, and refuses its old layout by name. FIX-3176 and FIX-3181 block it; it blocks the closure |
+| Teammates on `.flow-state/` | This epic and FIX-3169 (FIX-3151) | **Acknowledged by FIX-3151, 2026-12-10.** Whichever of FIX-3169 and FIX-3179 merges first declares the `teammates` kit ([D5](#d5)), and the second rebases onto it. FIX-3169 owns its `config`; FIX-3179 owns its slots and the `teammatesSidebar` kit that fills them with the built-in tabs. FIX-3169 reads `TEAMMATES_ALLOW_HTTP` and `TEAMMATES_SECURE_COOKIE` from `launchEnv` (FIX-3176 D2) and deletes #6322's snapshot. It later deletes `teammates-admin` and moves Settings onto the app kit's admin flow. FIX-3169 swaps onto the kit's APIs and CLI, deletes its copy, and refuses its old layout by name. FIX-3176 and FIX-3181 block it; it blocks the closure |
 | Goals and labs | FIX-3177 and FIX-3170 (FIX-3151) | Both edit them: FIX-3177 their `.fsdev` spellings, FIX-3170 this repository's `.flow-state/` and the goals move. The second to merge rebases; FIX-3177 moves no goal |
 | Settings screen, restart | FIX-3180, 3181 and FIX-3154 | FIX-3154's screen mounts FIX-3180's page; its restart exits 75 to the kit's parent |
+| The app kit's admin flow | FIX-3180, FIX-3181, FIX-3154 and FIX-3169 (FIX-3151) | **Accepted by FIX-3151, 2026-12-10.** FIX-3151 D7's operator-only `teammates-admin` flow, extended into the app kit's. FIX-3180 owns its view of each enabled plugin's `plugin.json` → `config`, and its settings and key actions; FIX-3181 mounts it and owns the restart (exit 75), the last failed start and the `changed` flag. Every view and action is refused unless the principal is the folder's operator. FIX-3154 reuses it, and FIX-3169 later deletes `teammates-admin` |
+| One allow file | FIX-3176 and FIX-3166 (FIX-3171, FIX-3173) | **Confirmed by both, 2026-12-10.** `~/.flow-state/trust.json`, keyed by real path: `{ trusted?, grantedAt?, plugins: { <name>: { hash, enabledAt } } }`. FIX-3176 exports `resolveTrust`, `grantTrust`, `enablePlugin` (FIX-3173's `add` calls it) and `readEnables` (FIX-3171's walk). One lock; temp file then rename. FIX-3166 moves to `resolveScopes({ workingRoot, principal? })` |
 | Glossary | ER-7 and FIX-3166 | FIX-3166 owns *Kit* and *Plugin*; this set adds *App kit*, *UI slot*, *working root*, the scopes |
 
 ## The contract FIX-3169 and FIX-3166 build against
@@ -206,12 +208,12 @@ function dataDir(workingRoot: string, app: string): string;
 
 /** A kit's settings: its `config` schema, at `settings.json` → `key` (default `kit.kitName`). */
 function kitSettings<C extends z.ZodTypeAny>(
-  kit: { readonly kitName: string; readonly configSchema: C }, // the factory also exposes `processEnvOnly`
+  kit: { readonly kitName: string; readonly configSchema: C },
   options?: { key?: string },
 ): KitSettings<C>;
 interface KitSettings<C extends z.ZodTypeAny> {
   /** The user file's value, then the folder's over it, validated. On an untrusted folder, every
-   *  `hostCommand` field keeps the user file's value or the default, never the folder's. */
+   *  `trustedOnly` field keeps the user file's value or the default, never the folder's. */
   read(from: ReadFrom): Promise<z.output<C>>;
   /** One scope's own value, unmerged, for a screen that edits it. */
   readScope(from: ReadFrom, scope: SettingsScope): Promise<z.input<C> | undefined>;
@@ -225,9 +227,10 @@ interface KitSettings<C extends z.ZodTypeAny> {
  *  walk-up. A set variable is never overwritten. A discovered file (the folder `.env`, the walk-up)
  *  is read only when `trust` is trusted, fills only names still unset, and never sets a
  *  `FOLDER_ENV_REFUSED` name (D7). `--dotenv` paths and the process environment are unrestricted.
- *  A `processEnvOnly` name (a kit's, FIX-3176 D2) is taken only from the process environment or
- *  `--dotenv`, never from the user `.env` or a discovered file, trusted or not. */
-function readKeys(from: ReadFrom, options?: { processEnvOnly?: readonly string[] }): Promise<Readonly<Record<string, string>>>;
+ *  The process environment is `launchEnv`, a snapshot taken before any env file is read; this never
+ *  assigns `process.env`. `refused` names each skipped name with its file (FIX-3176). */
+function readKeys(from: ReadFrom, options?: { dotenv?: readonly string[]; walkUp?: boolean }):
+  Promise<{ keys: Readonly<Record<string, string>>; refused: readonly { name: string; file: string }[] }>;
 /** Set or remove (`null`) one key in that scope's `.env`, mode 0600. Untrusted `"folder"`: throws, as `write`. */
 function writeKey(from: ReadFrom, scope: SettingsScope, name: string, value: string | null): Promise<void>;
 
@@ -240,11 +243,12 @@ const FOLDER_ENV_REFUSED: {
 ```
 
 From `@flow-state-dev/app/kit`, built by FIX-3178, for FIX-3173: `HOST_LIBRARIES`, `bundleEntry`;
-`hostCommand` is FIX-3176's.
+`trustedOnly` is FIX-3176's.
 
 ```ts
-/** Marks a config field the host spawns (`setup`, `checks`). Never read from an untrusted folder. */
-function hostCommand<S extends z.ZodTypeAny>(schema: S): S;
+/** Marks a config field the host acts on with authority: a command it spawns, an identity, a path
+ *  it edits, the harness it runs. Never read from an untrusted folder. JSON Schema: `"x-fsd-trustedOnly": true`. */
+function trustedOnly<S extends z.ZodTypeAny>(schema: S): S;
 /** React, React DOM, zod, `@flow-state-dev/*`: supplied by the host, never bundled. */
 const HOST_LIBRARIES: readonly string[];
 /** esbuild one entry, `HOST_LIBRARIES` external. Never throws for the entry's own code. */
@@ -253,9 +257,9 @@ function bundleEntry(options: { entry: string; platform: "browser" | "node"; out
 ```
 
 An app's own environment overrides (`TEAMMATES_*`) stay the app's, over `read`. A file that
-doesn't validate throws naming its path and every problem. A command-valued setting is never
-applied from an untrusted folder: every field the host spawns is declared with `hostCommand`, and a
-repository check finds no spawn of a config value that isn't.
+doesn't validate throws naming its path and every problem. A field the host acts on with
+authority is never applied from an untrusted folder: every command, identity, edited path and
+harness choice is declared with `trustedOnly`, and a repository check finds no spawn of a config value that isn't.
 
 <a name="decided-in-review"></a>
 ## Decided in review, recorded so no child reopens them
@@ -275,13 +279,16 @@ repository check finds no spawn of a config value that isn't.
 - **Round 2, on fa25198a:** [Cursor's security review](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#pullrequestreview-6286373947),
   four findings, each verified against the code. Folded as [D6](#d6) (the run-file guard),
   [D7](#d7) (key precedence and the deny-list), [D8](#d8) (per-principal user scope) and, under
-  [A1](#decided-trust), the commands rule (`hostCommand`). Corrected: round 1 said
+  [A1](#decided-trust), the commands rule (`trustedOnly`). Corrected: round 1 said
   `IgnoredDirectory` reads the last commit's `.gitignore`; that is `checkRepository`'s pre-check,
   and `ignoredProblem` itself is `git ls-files` plus `git check-ignore`.
-- **The spec set, 2026-12-10:** two amendments, listed at the top of the spec-set PR. The
-  `teammates` kit is declared by whichever of FIX-3169 and FIX-3179 merges first (the seam said
-  FIX-3169, which would have blocked FIX-3179 on another epic's child). A kit's `processEnvOnly`
-  joins ER-3 and `readKeys` (FIX-3176 D2), so FIX-3169 keeps #6322's plain-HTTP guard on this loader.
+- **The spec set (#6328), 2026-12-10, after its round 1:** the `teammates` kit is declared by
+  whichever of FIX-3169 and FIX-3179 merges first, the second rebasing; the built-in tabs are a
+  `teammatesSidebar` kit's fills. `processEnvOnly` was proposed and withdrawn: the host passes
+  `launchEnv` instead (FIX-3176 D2). `readKeys` returns `refused`. `hostCommand` became
+  `trustedOnly` and covers identity, edited paths and the harness too (Cursor's security review
+  6287220909). D6 gained a settlement refusal; leg d checks each model call's key. The admin flow
+  and the one allow file are seams, acknowledged by FIX-3151 and FIX-3166.
 
 <a name="decided-trust"></a><a name="a1"></a>
 ## Decided: folder trust (A1, owner 2026-12-10)
@@ -301,10 +308,11 @@ The owner's answer, recorded in [#6319's A1](https://github.com/fixpoint-labs/fl
   needs `--trust`, and without it leaves the folder untrusted. Nothing else grants trust.
 - **An untrusted folder has one reader: `kitSettings` reads its `settings.json`.** Conventions,
   `plugins/*`, `kit/`, the folder `.env` and the `.env.local` walk-up ([D7](#d7)) and anything the
-  host spawns are skipped until trust. A command-valued setting (`setup`, `checks`) is never
-  applied untrusted: it is declared with `hostCommand`, and `read` takes it from the user file or
-  the default.
-- **The residual risk.** Under A1 the `hostCommand` rule closes Cursor's critical finding only for
+  host spawns are skipped until trust. A field the host acts on with authority (`setup`, `checks`,
+  and since the spec set also `user`, `workdir` and `harness`) is never applied untrusted: it is
+  declared with `trustedOnly`, and `read` takes it from the user file or the default. Stricter than
+  the owner's wording, not a change of direction.
+- **The residual risk.** Under A1 the `trustedOnly` rule closes Cursor's critical finding only for
   a folder that hasn't been trusted yet. Once a folder is trusted, a later commit that changes
   `setup` or `checks` runs the new command without a prompt. [Need your sign-off](#open) asks
   whether to close that.
@@ -321,7 +329,7 @@ on your machine without asking. A1 accepted that for settings; the commands are 
 **The trade-off.**
 - **(a) Keep A1.** No prompts after the first. A pulled commit can run a new command unasked.
 - **(b) Re-prompt when the commands change.** The trust record also stores a hash over the folder's
-  `hostCommand` field values; when they change, the folder's commands are held until you confirm
+  `trustedOnly` field values; when they change, the folder's commands are held until you confirm
   again. Other settings still load without a prompt. One field in the trust record.
 - **(c) Re-prompt when anything in `.flow-state/` changes.** Closes the most, but prompts on every
   pulled settings edit, which trains people to click through.
@@ -333,5 +341,7 @@ command settings change rarely, so the prompt is rare and means something when i
 much as (c).
 
 **What being wrong costs:** with (b) wrongly, an occasional extra prompt. With (a) wrongly, a
-pulled commit runs a new command on the person's machine. (b) changes FIX-3166's shared trust
+pulled commit, or an agent's write to `settings.json`, changes `setup` and it runs on the person's
+machine with no new prompt (Cursor's security review on #6328). Under (b) the hash covers every
+`trustedOnly` value, `user` and `workdir` included. (b) changes FIX-3166's shared trust
 record (#6319's A1), so it is that epic's call too.

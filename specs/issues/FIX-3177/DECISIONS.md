@@ -21,8 +21,8 @@ flowchart TD
 | | |
 |---|---|
 | **Instead of** | Each package naming its own folder, `data/engine/`, `data/tools/`, `data/orchestration/` |
-| **Because** | The epic's leg a looks for "its store in `.flow-state/data/<app>/`": one app, one folder, so deleting it removes all of that app's data. The engine, tools and orchestration don't know the app; the host does. The root reaches them as `RuntimeConfig.dataRoot` (BP-026), and `scopeFolder` and the bash ledger root under it |
-| **Locks in** | No package spells `.flow-state` (ER-1). An engine used without the app kit falls back to `dataDir(cwd, "app")`. harness-manager's in-checkout files are the exception by design: the checkout is not the app's folder, so they sit at `data/harness-manager/` (epic D3) |
+| **Because** | The epic's leg a looks for "its store in `.flow-state/data/<app>/`": one app, one folder, so deleting it removes all of that app's data. The engine, tools and orchestration don't know the app; the host does, and hands the root down |
+| **Locks in** | No package spells `.flow-state` (ER-1). An engine used without a root falls back to `flowStateDataPath(cwd, "app")` from `core/flow-state-dir` (the engine can't import `@flow-state-dev/app`). harness-manager's in-checkout files are the exception by design: the checkout is not the app's folder, so they sit at `data/harness-manager/` (epic D3) |
 
 ![D1, who names the folder an app's data goes in: the host through dataDir, chosen, beside each package under its own name. Decides it: removing one app's data is one folder. Price: every writer is handed the root](figures/d1-data-root.svg)
 
@@ -32,12 +32,26 @@ It comes down to removing one app's data: one folder, not one per package.
 
 ## Decided, not asked
 
+- **Each writer's channel for the root:** the engine's blob store and stores take
+  `createFlowState({ dataRoot })`; fsdev's `local-store.ts` takes it from fsdev's host; the bash
+  tools and the workspace host take it as the `root` they already pass to `workspacesRoot` and
+  `scopeFolder`; orchestration's skill mounts take their in-sandbox path from the names module;
+  harness-manager keeps its checkout path (D3). `RuntimeConfig` is not a channel: it rides only
+  the `runAction` chain.
+- **Who hits the fallback:** only an embedder that calls `createFlowState` with no `dataRoot` (its
+  own Next.js or Node host). `createAppCli` always passes `dataDir(workingRoot, app)`; fsdev passes
+  `"fsdev"` for `run` and `serve`, and the app's name for `dev --app`. Two kit apps in one working
+  root therefore never share `data/app/`.
+
 - **`.fsdev/` is refused by name** (ER-4, BP-034): a working root or checkout holding it fails
   at start, naming the folder and saying to delete it. Nothing reads it, nothing migrates it.
-- **The guard's convergence point is the provisioner** (`provisionWorktree`'s `ignored`, and
-  `checkRepository`): before provisioning, the host writes `/.flow-state/data/harness-manager/`
-  into the common git dir's `info/exclude` (once; an existing line is left alone), then
-  `ignoredProblem` runs on `ask/` and on `replies/`. Every checkout kind passes through it: a
+- **The guard has two convergence points.** The provisioner (`provisionWorktree`'s `ignored`, and
+  `checkRepository`): the host writes `/.flow-state/data/harness-manager/` into the common git dir's
+  `info/exclude`, and rewrites it before each git command the host runs, then `ignoredProblem`
+  runs on `ask/` and on `replies/`. And settlement: a branch whose `git diff --name-only
+  <base>..HEAD` touches `.flow-state/`, data included, is refused whatever the ignore state, since
+  Cursor, and Claude Code where `.git` sits inside the checkout, can write `info/exclude`. A coding
+  run therefore can't change a repository's own `.flow-state/` either. Every checkout kind passes through it: a
   worktree's rule goes in the common dir, a clone's in its own `.git/info/exclude`.
 - **The tracked-file refusal** keeps `isAskMarkerPath` for `ask/` (direct `\d+-\d+.md` children)
   and refuses any tracked file under `replies/`.
@@ -47,6 +61,15 @@ It comes down to removing one app's data: one folder, not one per package.
   violation run once to see it fail.
 - **The goals and labs**: this issue changes their `.fsdev` spellings only; FIX-3170 moves them.
   The second to merge rebases (the epic's seam).
+
+## Implementer notes
+
+- **Build the `info/exclude` line from the names module** (review N3), so ER-1's check covers it.
+- **Out of scope: denying the git dir at the harness level**, as Codex's sandbox does. It is defence
+  in depth; the settlement refusal holds without it.
+- **Three of the 25 files are FIX-3169's too** (review N7): `teammates/.gitignore`,
+  `teammates/server/open.ts` and `teammates/screenshots.mts`. This issue changes only their
+  `.fsdev` spellings; FIX-3169 deletes or moves them. The second to merge rebases.
 
 ## Considered and dropped
 
@@ -67,3 +90,6 @@ epic's watermark, so the implementer re-derives it with the repository check, no
 
 - **Draft** — framed as one root for every writer and the epic's D6 guard; the host hands down
   `dataRoot`; harness-manager stays at `data/harness-manager/` in the checkout.
+- **Round 1** — settlement refuses a branch touching `.flow-state/`, and `info/exclude` is
+  rewritten before each host git command (Cursor's security review; amends epic D6); each writer's channel named (not `RuntimeConfig`); the engine's fallback moved onto
+  `core/flow-state-dir`'s pure path function; the fallback's callers named.

@@ -9,19 +9,19 @@
 | **writes a plugin that adds a view to Teammates** | Can't; #6285's `defineScreens` never merged | Fills `teammates.slots.tabs` with a tab: a title and a body component, drawn in Teammates' sidebar frame |
 | **adds an item to an existing tab** (a row under *Workers*, say) | Can't | Fills `teammates.slots.tabItems`, keyed by tab and item |
 | **wants an item to open a detail view** | Can't | Fills `teammates.slots.sheets`; an item names the sheet it opens, and it opens as a task does today |
-| **builds an app on Teammates and doesn't want a built-in tab** | Forks the sidebar | Withholds it: `teammates().without(teammates.slots.tabs, "pull-requests")` |
+| **builds an app on Teammates and doesn't want a built-in tab** | Forks the sidebar | Withholds it: `teammatesSidebar().without(teammates.slots.tabs, "pull-requests")` |
 
 ## The goal, and how we'll know it's met
 
 **A plugin adds a tab, an item and a sheet to Teammates' sidebar without touching Teammates' code,
-and they look and behave like the built-in ones, which are fills of the same slots.**
+and they look and behave like the built-in ones, which are fills of the same slots, drawn the same way.**
 
 | Is it the right goal? | |
 |---|---|
 | **The real need** | "The first real consumer of the UI slot kind, and what a plugin's `ui/` fills" (the Linear issue); the epic's people table: a plugin "fills a UI slot" |
 | **Smaller, and rejected** | "Teammates draws one plugin area." Proves the mechanism and leaves the sidebar hard-coded, so no app can drop or reorder a built-in tab |
 | **Bigger, and not this issue's** | A left nav and a command palette (named, not built); plugins found in `plugins/*/ui/` (FIX-3166) |
-| **Not done if** | A plugin's tab draws but its item can't open a sheet · built-in tabs stay hand-drawn beside the slots · the test plugin is imported by Teammates' own page code |
+| **Not done if** | A plugin's tab draws but its item can't open a sheet · built-in tabs stay hand-drawn beside the slots, or are drawn by a second path · the test plugin is imported by Teammates' own page code |
 
 ```mermaid
 flowchart LR
@@ -54,14 +54,14 @@ flowchart LR
     T["slots.tabs · a tab's title and body"]
     I["slots.tabItems · tab and item"]
     H["slots.sheets · what an item opens"]
-    B["built-in tabs · fills of the same slots"]
+    B["teammatesSidebar kit · built-in tabs as fills"]
   end
   S --> B
   D --> T
   B --> T
 ```
 
-The sidebar is drawn from three slots, and Teammates fills them first.
+The sidebar is drawn from three slots; a second kit, `teammatesSidebar`, fills them with the built-ins.
 
 **What a plugin writes:**
 
@@ -92,7 +92,7 @@ keys, withholding one). Written at release.
 | Already here | What this does with it |
 |---|---|
 | `uiSlotValue`, `UiSlot` (FIX-3178) | **Builds on**: each slot's value extends it with `title`, `order` or `opens` |
-| Teammates' sidebar sections (`SidebarSection.tsx`, `lib/sidebar-sections.ts`) and task sheet (`App.tsx`) | **Become fills**; the open-state memory and the sheet's blur stay as they are |
+| Teammates' sidebar sections (`SidebarSection.tsx`, `lib/sidebar-sections.ts`) and task sheet (`App.tsx`) | **Become fills** of the `teammatesSidebar` kit, built through `bundleEntry`; the open-state memory and the sheet's blur stay as they are |
 | #6285 `panelTabs`, `pages` (unmerged) | **Superseded**: a tab replaces a page, and a teammate's panel tab is a `tabItems` fill |
 | The `teammates` kit ([epic D5](../../epics/FIX-3165/DECISIONS.md#d5)) | **Extends**: adds its slots. FIX-3169 owns its `config` (the seam, amended here) |
 | Whatever else lets a kit add to an app's screen | **None on `main`.** Searched `panelTabs`, `defineScreens`, `slots.*ui` across `packages/` |
@@ -100,12 +100,12 @@ keys, withholding one). Written at release.
 | Adds | Existing piece considered | Why it doesn't fit, or how composed |
 |---|---|---|
 | Three slots on the `teammates` kit | One `screens` slot | [D1](DECISIONS.md#d1) |
-| Built-in tab keys as public names | Hard-coded sections | [D2](DECISIONS.md#d2) |
+| A `teammatesSidebar` kit; built-in tab keys as public names | Hard-coded sections; the `teammates` kit filling its own slots, which the engine refuses (only a kit that requires the owner fills a slot) | [D2](DECISIONS.md#d2) |
 
 | The debt | |
 |---|---|
 | **Removes** | The hand-drawn sidebar list; `defineScreens` before it merges |
-| **Adds** | Three slot names and the built-in keys, public: permanent by design |
+| **Adds** | Three slot names, the `teammatesSidebar` kit and the built-in keys, public: permanent by design |
 | **Leaves** | Teammates' teammate panel stays hand-drawn apart from its items |
 
 **Net: flat.** Hand-drawn sections become fills; three names are added.
