@@ -61,18 +61,21 @@ describe("a message the worker sent", () => {
 
   it("says one it couldn't send wasn't sent, and why, and opens nothing", () => {
     drawLines(linesOf([sent("s", "q1", { to: WRITER, text: "Hi.", refused: "no_worker: Nothing was sent." })]), { nameOf: () => "writer", openMessage: () => undefined });
-    expect(screen.queryByRole("button")).toBeNull();
+    // Its only button unfolds it in place, to why.
+    const fold = screen.getByRole("button", { name: "Not sent to writer: Hi." });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
     const line = document.querySelector("[data-line=sent]")!;
     expect(line.getAttribute("data-state")).toBe("refused");
-    expect(line.textContent).toContain("Not sent to writer: Hi.");
-    expect(line.textContent).toContain("no_worker: Nothing was sent.");
+    fireEvent.click(fold);
+    expect(line.querySelector("[data-part=reason]")!.textContent).toBe("no_worker: Nothing was sent.");
   });
 
   it("names a task or a conversation it went to, as workforce words it, not another worker", () => {
     drawLines(linesOf([sent("s1", "q1", { to: { task: "task_42" }, text: "Done yet?", messageId: "msg_1" }), sent("s2", "q2", { to: { session: "s_other" }, text: "FYI", messageId: "msg_2" })]), { nameOf: (id) => id, openMessage: () => undefined });
-    // Neither went to a worker, so neither has an exchange to open.
-    expect(screen.queryAllByRole("button")).toEqual([]);
-    expect([...document.querySelectorAll("[data-line=sent]")].map((line) => line.getAttribute("aria-label"))).toEqual(["Messaged task task_42: Done yet?", "Messaged conversation s_other: FYI"]);
+    // Neither went to a worker, so neither has an exchange to open: each only unfolds in place.
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.every((button) => button.hasAttribute("aria-expanded"))).toBe(true);
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Messaged task task_42: Done yet?", "Messaged conversation s_other: FYI"]);
   });
 });
 
