@@ -15,7 +15,7 @@ Abbreviations:
 - `wt` = `packages/workforce/test/worker-roster.test.ts` · `at` = `packages/workforce/test/agent-worker-flow.test.ts` · `ct` = `packages/workforce/test/worker-chosen-tools.test.ts` · `mt` = `packages/workforce/test/agent-worker-memory.test.ts` · `ht` = `packages/workforce/test/agent-worker-history.test.ts` · `st` = `packages/workforce/test/worker-history-summary.test.ts` · `dt` = `packages/workforce/test/worker-default-layer.test.ts`
 - `mf` = `packages/workforce/src/manifest-sources.ts` · `wc` = `packages/workforce/src/workforce-capability.ts` · `wdt` = `packages/workforce/test/worker-discovery.test.ts` · `core-d` = `packages/core/src/manifest/discovery-tools.ts`
 - `bw` = `apps/docs/docs/workforce/built-in-worker.md` · `dh` = `apps/docs/docs/workforce/durable-hire.md` · `ov` = `apps/docs/docs/workforce/overview.md` · `di` = `apps/docs/docs/orchestration/discovery.md` · `inv` = `apps/docs/docs/workforce/inventory.md` · `ui` = `apps/docs/docs/workforce/ui.md`
-- `tm` = `labs/teammates/host.mts` · `ks` = `apps/kitchen-sink/lib/workforce-kit.ts` · `ksw` = `apps/kitchen-sink/workforce/teams/support/workers/fsd`
+- `tm` = `packages/teammates/host.mts` · `ks` = `apps/kitchen-sink/lib/workforce-kit.ts` · `ksw` = `apps/kitchen-sink/workforce/teams/support/workers/fsd`
 - `g1` = the `goals/workforce-workers/` goal that the built-in worker flow answers from a file alone · `g2` = `goals/workers-as-resources/keeps-each-users-workers-their-own/goal.md` · `g3` = `goals/kits/workforce-and-harnesses-install-as-kits/goal.md` · `g4` = `goals/agent-discovery/an-orchestrator-routes-a-task-by-asking/run.mts`
 
 ## Flags against the page plan (read first)
@@ -50,7 +50,7 @@ Abbreviations:
 ### The folder the kit reads (the figure's folder column)
 
 - A standard worker on a team: `teams/<team>/workers/<name>/WORKER.md`, id `<team>.<name>`. An org worker: `org/workers/<name>/WORKER.md`, id `<name>`. `ov:49`. **[page]**
-- A team's own file is `TEAM.md`. `labs/teammates/workforce/teams/teammates/TEAM.md`; `ov` and `bw:130-150`. **[page]** (a clause, or leave to `reference/worker-md`)
+- A team's own file is `TEAM.md`. `packages/teammates/workforce/teams/teammates/TEAM.md`; `ov` and `bw:130-150`. **[page]** (a clause, or leave to `reference/worker-md`)
 - Skills folders: `org/skills/<skill>/SKILL.md`, `teams/<team>/skills/<skill>/SKILL.md`, `teams/<team>/workers/<name>/skills/<skill>/SKILL.md`. `bw:130-150`. **[page]**
 - Code the folder may hold: `flows/workers/<name>.ts` (a worker flow), `blocks/<name>.ts` (an agent-wide tool), a worker's or team's `blocks/` folder, `resources/` folders, package `blocks/`. `packages/workforce/src/codegen/index.ts:1-12`; `discover.ts:85-88`; `kt:83-91`. Rendered into `workforce/workforce.gen.ts` by `fsdev gen`, which the app imports and hands to the kit as `generated`. `wk:60-76`, `packages/workforce/src/codegen/fsdev-gen.ts:1-9`; example `ks:38`, `ks:56`. **[page]**, a clause; **[ref]** for the maps.
 - The generated module accepts only its five maps (`workerFlows`, `blocks`, `resourceModules`, `workerBlocks`, `packageBlocks`); a misspelled key is refused at the kit's call, not dropped. `wk:120-131`; `kt:197-202`. **[ref]**

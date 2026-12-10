@@ -1,5 +1,5 @@
 /**
- * The Lab both legs serve: the Teammates lab's own host (`labs/teammates/host.mts`)
+ * The Lab both legs serve: the Teammates lab's own host (`packages/teammates/host.mts`)
  * on its own workers, with only the model scripted. Teammates serves it with `fsdev dev --config`, Shift
  * Manager with its command's `--config`, each on its own store.
  *
@@ -17,7 +17,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import * as contractModule from "../../../labs/test-support/contract.ts";
-import { openTeammates } from "../../../labs/teammates/host.mts";
+import { openTeammates } from "../../../packages/teammates/host.mts";
 import { ANSWER, ASK, CHIEF, RESEARCHER, TASK_GOAL } from "./ids.mts";
 
 // fsdev loads its config with a cache-busting query, under which `contract.ts` (no package type

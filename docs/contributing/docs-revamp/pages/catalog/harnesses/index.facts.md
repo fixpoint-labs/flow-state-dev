@@ -12,7 +12,7 @@ Abbreviations:
 - `hm` = `apps/docs/docs/orchestration/harness-manager.md` · `pj` = `apps/docs/docs/workforce/projects.md` · `rm` = `packages/harness-manager/README.md`
 - `cck` = `packages/claude-code/src/sdk/kit.ts` · `cx` = `packages/codex/src/harness.ts` · `cu` = `packages/cursor/src/harness.ts`
 - `dk` = `packages/core/src/kit/define-kit.ts` · `wk` = `packages/workforce/src/kit/workforce-kit.ts` · `wsp` = `packages/workspace/src/local-host.ts`
-- `lc` = `labs/claude-code-style/host.mts` · `lt` = `labs/teammates/host.mts` · `g3` = `goals/kits/workforce-and-harnesses-install-as-kits/goal.md` · `g4` = `goals/harness-manager/a-runs-changes-wait-for-review/goal.md`
+- `lc` = `labs/claude-code-style/host.mts` · `lt` = `packages/teammates/host.mts` · `g3` = `goals/kits/workforce-and-harnesses-install-as-kits/goal.md` · `g4` = `goals/harness-manager/a-runs-changes-wait-for-review/goal.md`
 - `cc` = `docs/contributing/docs-revamp/pages/concepts/coding-harnesses.md` (C-23, the model the page links to and does not explain)
 
 ## Revision 1 (pass 8)
@@ -119,7 +119,7 @@ Config is the kit's own object. It is strict: an unknown key is refused. `hk:46-
   ---
   ```
 
-  `labs/teammates/workforce/teams/teammates/workers/codex/WORKER.md:1-6`. **[page]**
+  `packages/teammates/workforce/teams/teammates/workers/codex/WORKER.md:1-6`. **[page]**
 - The file's body becomes the worker's instructions in the run's brief. `cf:116-128` (`instructions: workerConfigOf(run.ctx).instructions`); `cp:1-6`. **[page]**
 - `harness:` is validated against the filled harness ids: an id nobody filled is rejected. `cf:256-258` (`z.enum(ids)`). **[page]**
 - `review:` on the worker overrides the kit's `review`: `review: true` waits for a review, `review: false` does not, absent follows the kit. `cf:231`; `cf:256-259`; `lc:17-19` (only one of two coders waits for review). **[page]**

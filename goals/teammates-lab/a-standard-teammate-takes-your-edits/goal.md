@@ -4,9 +4,9 @@
 
 **Outcome:** In the Teammates lab, a user renames Chief of Staff and gives it new instructions. Its next turn is told the new name and follows the new text. Its id, conversation and history stay as they were. Another user in the same organization still gets the file's Chief of Staff. Reset puts the file's version back from the next turn. A teammate the user hired can be renamed the same way.
 
-**Input:** the lab's own workers (`labs/teammates/workforce/`), a fresh store, two users (`alice`, `bob`). The new instructions carry a random marker, so a prompt can only hold them if the edit reached it.
+**Input:** the lab's own workers (`packages/teammates/workforce/`), a fresh store, two users (`alice`, `bob`). The new instructions carry a random marker, so a prompt can only hold them if the edit reached it.
 
-**Signal:** the lab's host (`labs/teammates/host.mts`) in a child process (`host.mts` here), driven over HTTP through the public client and the workforce client. Only the model is scripted: it logs the prompt each turn's first step was handed. The lab takes every request as its own user, so this host is built with `openTeammates`'s `user` option, which takes each request as the user its client signed in as (`signedInClient` in `../lab.mts`); Alice and Bob are two users of the lab's one organization.
+**Signal:** the lab's host (`packages/teammates/host.mts`) in a child process (`host.mts` here), driven over HTTP through the public client and the workforce client. Only the model is scripted: it logs the prompt each turn's first step was handed. The lab takes every request as its own user, so this host is built with `openTeammates`'s `user` option, which takes each request as the user its client signed in as (`signedInClient` in `../lab.mts`); Alice and Bob are two users of the lab's one organization.
 
 - **a:** after Alice's edit, Chief of Staff's next turn says *"You are Head of Operations"*, holds the new instructions and not the file's; researcher's next turn lists `teammates.chief-of-staff` as Head of Operations.
 - **b:** a fresh roster read lists it once, under the same id, with the new name, `standard` and `edited`; the conversation is the same session, and the turn after the edit still reads the line said before it.

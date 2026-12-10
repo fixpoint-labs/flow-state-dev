@@ -58,7 +58,7 @@ export interface ScreenType {
 
 /** One app's settings: where it is, which rules it meets, and what its screen computes itself. */
 export interface AppInventory {
-  /** The app's folder from the repository root, e.g. `labs/teammates`: where the merge-base is read. */
+  /** The app's folder from the repository root, e.g. `packages/teammates`: where the merge-base is read. */
   path: string;
   /** The folder graded; the app's own checkout unless a control grades a copy. */
   root?: string;
@@ -87,6 +87,14 @@ export interface AppInventory {
    * outside the count.
    */
   instructions?: "configuration" | "content";
+  /**
+   * The app's own paths counted outside, beyond the shared list: code that
+   * runs before the server exists (an install shell) and holds no flow
+   * behaviour. Its settings say why.
+   */
+  outside?: readonly RegExp[];
+  /** The app's earlier folders, read at the merge-base when it has nothing at `path`: a change that moves the app still ratchets against what it moved. */
+  formerPaths?: readonly string[];
   /** The allowlist, from the app's folder. Default `test/inventory-allowlist.json`. */
   allowlist?: string;
 }
@@ -146,7 +154,7 @@ const OUTSIDE = [/^README\.md$/, /^package\.json$/, /^tsconfig\.json$/, /^vite\.
   /^screenshots\.mts$/];
 
 function kindOf(rel: string, app: AppInventory): Kind {
-  if (OUTSIDE.some((r) => r.test(rel))) return "outside";
+  if ([...OUTSIDE, ...(app.outside ?? [])].some((r) => r.test(rel))) return "outside";
   if (/^workforce\/.*\.md$/.test(rel)) return app.instructions === "content" ? "outside" : "config";
   if (rel === "fsdev.config.mts" || rel === "host.mts") return "config";
   if (/^flows\/[^/]+\.mts$/.test(rel)) return "flow";
@@ -433,6 +441,12 @@ function resolveBase(explicit: string | undefined): { sha: string } | { problem:
   }
 }
 
+/** Where `app` was at `sha`: its path, or the first of its former paths the commit has. */
+function folderAtBase(app: AppInventory, sha: string): string {
+  const has = (path: string) => git(["ls-tree", "--name-only", sha, "--", `${path}/`]).trim() !== "";
+  return has(app.path) ? app.path : (app.formerPaths?.find(has) ?? app.path);
+}
+
 /**
  * The ratchet: what fails `app` against its allowlist and the merge-base,
  * each naming its file; an empty list is a pass. It fails on a finding not on
@@ -447,9 +461,10 @@ export function checkInventory(app: AppInventory, options: { base?: string } = {
   const root = rootOf(app);
   const base = resolveBase(options.base);
   if ("problem" in base) return [`${app.path}: ${base.problem}`];
+  const at = folderAtBase(app, base.sha);
   const listPath = allowlistOf(app);
   const allowlist = existsSync(join(root, listPath)) ? parseAllowlist(readFileSync(join(root, listPath), "utf8"), listPath) : [];
-  const baseText = atBase(base.sha, `${app.path}/${listPath}`);
+  const baseText = atBase(base.sha, `${at}/${listPath}`);
   // An allowlist absent at the base (the PR that seeds it) is a subset trivially.
   const baseList = baseText === undefined ? [] : parseAllowlist(baseText, `${listPath} at ${base.sha.slice(0, 10)}`);
   const found = findings(app);
@@ -465,7 +480,7 @@ export function checkInventory(app: AppInventory, options: { base?: string } = {
   // run, so it is read as the ratchet left it: the base's file exports the type and its allowlist
   // doesn't name it, which the base's own run passed only with the type on that list.
   const screenAtBase = (rel: string, name: string) =>
-    !baseList.some((k) => k.kind === "type" && k.file === rel && k.symbol === name) && exportedTypes(atBase(base.sha, `${app.path}/${rel}`) ?? "").includes(name);
+    !baseList.some((k) => k.kind === "type" && k.file === rel && k.symbol === name) && exportedTypes(atBase(base.sha, `${at}/${rel}`) ?? "").includes(name);
   for (const [rel, entries] of Object.entries(app.screenTypes)) {
     for (const entry of entries) {
       const name = typeof entry === "string" ? entry : entry.name;
@@ -478,7 +493,7 @@ export function checkInventory(app: AppInventory, options: { base?: string } = {
   const headFiles = filesUnder("", root);
   for (const spec of app.readModel ?? []) {
     for (const rel of headFiles.filter((r) => (spec.endsWith("/") ? r.startsWith(spec) : r === spec))) {
-      const before = atBase(base.sha, `${app.path}/${rel}`);
+      const before = atBase(base.sha, `${at}/${rel}`);
       const now = linesIn(readFileSync(join(root, rel), "utf8"));
       if (before === undefined) failures.push(`${rel}: a new file in the read model (${spec}), ${now} lines`);
       else if (now > linesIn(before)) failures.push(`${rel}: ${now} lines, past its merge-base length of ${linesIn(before)}`);
@@ -490,11 +505,11 @@ export function checkInventory(app: AppInventory, options: { base?: string } = {
     if (now > cap) {
       let baseFiles: string[] = [];
       try {
-        baseFiles = git(["ls-tree", "-r", "-z", "--name-only", base.sha, "--", `${app.path}/`]).split("\0").filter(Boolean).map((p) => p.slice(app.path.length + 1));
+        baseFiles = git(["ls-tree", "-r", "-z", "--name-only", base.sha, "--", `${at}/`]).split("\0").filter(Boolean).map((p) => p.slice(at.length + 1));
       } catch {
         // No folder at the base: nothing to compare with but the cap, which the allowlist already holds.
       }
-      const before = configuration(app, baseFiles, (rel) => atBase(base.sha, `${app.path}/${rel}`) ?? "").total;
+      const before = configuration(app, baseFiles, (rel) => atBase(base.sha, `${at}/${rel}`) ?? "").total;
       if (baseFiles.length > 0 && now > before) failures.push(`configuration: ${now} lines, past its merge-base total of ${before}, while over its cap of ${cap}`);
     }
   }

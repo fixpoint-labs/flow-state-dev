@@ -201,8 +201,9 @@ the long READMEs are replaced; nothing is carried over by hand.
 | `shift-manager` | `@flow-state-dev/shift-manager` | |
 | `voice-openai` | `@flow-state-dev/voice-openai` | |
 
-Twenty-seven sections for twenty-eight published packages. `@flow-state-dev/ui` is distributed
-as a registry, not an import, so its reference is R-36. Whether `contracts` gets its own section
+Twenty-seven sections for twenty-nine published packages. `@flow-state-dev/ui` is distributed
+as a registry, not an import, so its reference is R-36. `@flow-state-dev/teammates` is a command
+with nothing to import (FIX-3152). Whether `contracts` gets its own section
 is FIX-2698's call.
 
 ## Pages that leave user docs

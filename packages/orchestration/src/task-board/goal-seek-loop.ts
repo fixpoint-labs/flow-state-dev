@@ -27,6 +27,7 @@ import type {
   SequencerDefinition,
   DefinedCapability,
 } from "@flow-state-dev/core";
+import { isZodObject } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z, type ZodTypeAny } from "zod";
 import type { TaskCollectionRef, TaskInit } from "../tasks";
@@ -214,7 +215,7 @@ function mergeStateSchema(extra: ZodTypeAny | undefined, name: string): ZodTypeA
   if (extra === undefined) return goalSeekLoopStateSchema;
   // Only a ZodObject merges field-wise; dropping a caller's non-object schema silently would lose its
   // fields, so fail fast.
-  if (extra instanceof z.ZodObject) {
+  if (isZodObject(extra)) {
     return goalSeekLoopStateSchema.merge(extra);
   }
   throw new Error(

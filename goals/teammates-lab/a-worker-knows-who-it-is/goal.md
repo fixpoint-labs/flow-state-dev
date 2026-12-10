@@ -6,7 +6,7 @@
 
 **Input:** `fixtures/input.json`: the three workers and the names they go by, and two wordings of each question. A wording is drawn per ask. **Held out**: another wording of either question passes a correct lab.
 
-**Signal:** `fsdev dev --app @flow-state-dev/teammates` on the lab's own workers and a fresh store, driven over HTTP.
+**Signal:** `fsdev dev --app @flow-state-dev/teammates/app` on the lab's own workers and a fresh store, driven over HTTP.
 
 - **Leg 1:** each of `teammates.chief-of-staff`, `teammates.researcher` and `teammates.writer` is asked who it is, in its own conversation.
   - *named*: the reply holds the worker's name (`Lead`, `researcher`, `writer`).

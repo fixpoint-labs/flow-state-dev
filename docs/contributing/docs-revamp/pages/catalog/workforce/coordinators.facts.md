@@ -38,7 +38,7 @@ Legend: **[page]** the page states it. **[ref]** it belongs on `reference/workfo
    - `co:97-107`: `userId`, `baseUrl`, `fetcher` are free variables.
    These break the "no phantom names" and "no free variables" rules in `docs/contributing/user-docs.md`. **[checked]** by reading the blocks.
 9. **Most of the existing page is Reference.** At 1,100 words the page keeps routing choice, answers going back out, handing out tasks and making a flow a delegate in a paragraph or example each. The following are Reference rows and stay off the page: the full key and option tables (`co:43-50`, `co:84-89`), the refusal table (`co:287-294`), the recent-lines rules (`co:213-220`), cost arithmetic (`co:320`), the route record's fields (`co:355-365`), task retries, questions, steering and follow-ups (`co:476-555`). **[ref]**
-10. **Starters are early preview.** Labs that show a coordinator (`lab`, `labs/teammates`) are research software, and `labs/README.md:3-7` says so. The page may point at the kitchen-sink support desk (`ks`) as a running example and must not call a lab a supported starter. **[checked]**
+10. **Starters are early preview.** Labs that show a coordinator (`lab`, `packages/teammates`) are research software, and `labs/README.md:3-7` says so. The page may point at the kitchen-sink support desk (`ks`) as a running example and must not call a lab a supported starter. **[checked]**
 
 ## 1. What a coordinator is (opening and "what you get")
 

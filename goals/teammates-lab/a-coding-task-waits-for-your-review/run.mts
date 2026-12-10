@@ -1,7 +1,7 @@
 /**
  * Goal check: a coding task in the Teammates lab waits for your review, and
  * your answer decides what happens next (FIX-2380). Against
- * `fsdev dev --app @flow-state-dev/teammates`, over HTTP, on a real Cursor
+ * `fsdev dev --app @flow-state-dev/teammates/app`, over HTTP, on a real Cursor
  * run. See goal.md for the contract.
  *
  * - *review*: a run that committed holds its task on a review, open (not
@@ -47,7 +47,7 @@ const UPDATE_TASK = "updateTask_tasks";
 const CONTROLS: Record<string, ModulePatch[]> = {
   "": [],
   // The coding flow as it was before: a run that committed completes its task unreviewed.
-  "no-review": [{ module: "labs/teammates/host.mts", from: String.raw`review: true,`, to: "review: false," }],
+  "no-review": [{ module: "packages/teammates/host.mts", from: String.raw`review: true,`, to: "review: false," }],
 };
 if (!(CONTROL in CONTROLS)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
 const PATCHES = CONTROLS[CONTROL]!;

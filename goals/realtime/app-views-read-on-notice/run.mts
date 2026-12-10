@@ -60,9 +60,9 @@ import { runPatchedGoal, goalTmpDir, kitFlows, runGoal, type ModulePatch } from 
 import { appPins } from "../../../labs/claude-code-style/flows/user-marks.mts";
 import { PROJECTS_FLOW } from "@flow-state-dev/workforce/browser";
 import { AppProvider as CcAppProvider, usePins as useCcPins, useThread as useCcThread, type ThreadView } from "../../../labs/claude-code-style/src/app/index.ts";
-import { AppProvider as TmAppProvider, ConversationFollower as TmConversationFollower, useConversation as useTmConversation } from "../../../labs/teammates/src/app/index.ts";
-import type { ConversationView } from "../../../labs/teammates/src/lib/conversation.ts";
-import { useTalk } from "../../../labs/teammates/src/lib/talk.ts";
+import { AppProvider as TmAppProvider, ConversationFollower as TmConversationFollower, useConversation as useTmConversation } from "../../../packages/teammates/src/app/index.ts";
+import type { ConversationView } from "../../../packages/teammates/src/lib/conversation.ts";
+import { useTalk } from "../../../packages/teammates/src/lib/talk.ts";
 import { kitchenSinkWorkforce } from "../../../apps/kitchen-sink/lib/workforce-kit.ts";
 import { LabProvider } from "../../../packages/shift-manager/src/lib/lab-data.tsx";
 import { useGate } from "../../../packages/shift-manager/src/lib/gate.ts";

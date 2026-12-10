@@ -3,7 +3,7 @@
  * on the same store, shows the conversation, the cut turn and the coding
  * task's next state, with no action from the person. See goal.md.
  *
- * `fsdev dev --app @flow-state-dev/teammates` on a scratch store
+ * `fsdev dev --app @flow-state-dev/teammates/app` on a scratch store
  * (`TEAMMATES_STORE`), its coding workers on the lab's scripted harness
  * (`GOAL_HARNESS=stub`) paced slow enough that the run is still going when
  * the host is killed. The person's turn before it is on the lab's own model.
