@@ -26,7 +26,7 @@ keys, data, UI fills and plugin settings pages all come from that folder, nothin
 | **The real need** | The next app doesn't rebuild the host; plugins get one way to add a screen or setting |
 | **Smaller, and rejected** | "Teammates moves to `.flow-state/`": FIX-3169 alone meets it, and the next app still copies |
 | **Bigger, and not this epic's** | Slots filled from files, plugin folders, sharing (FIX-3166); config shared across apps, which waits for a second app |
-| **Not done if** | Leg a's app imports `@flow-state-dev/teammates` · anything writes `.fsdev/` · Teammates keeps its own init, doctor, supervise, open, settings or `.env` code · two principals' data share a directory · settings are declared any way but a kit's `config` · a closure finding is open |
+| **Not done if** | Leg a's app imports `@flow-state-dev/teammates` · anything writes `.fsdev/` · Teammates keeps its own init, doctor, supervise, open, settings or `.env` code · two principals' data, settings or keys share a directory · a folder `.env` outranks the user's key or sets a proxy or base URL · settings are declared any way but a kit's `config` · a closure finding is open |
 
 ```mermaid
 flowchart LR
@@ -36,15 +36,15 @@ flowchart LR
   A --> L4["leg d · two users, orgs, tenants"]
   L1 -->|"settings, data, a UI fill, a plugin page"| P["PASS · the goal is met"]
   L2 -->|"boots from .flow-state · its own copy deleted"| P
-  L3 -->|"question read · git status clean"| P
-  L4 -->|"second reads nothing of the first"| P
+  L3 -->|"question read · git status clean, the gitignore deleted too"| P
+  L4 -->|"second reads nothing of the first, keys included"| P
   C["controls · teammates.json or .fsdev present · today's main"] -.->|"must FAIL"| A
 ```
 
 | How we verify | |
 |---|---|
 | **Goal check** | The closure, FIX-3182, on one `main` commit after every other child merges. Leg a is a new goal under `goals/app-kit/` |
-| **Signal** | a: the app's settings come from `.flow-state/settings.json` → its kit's name, its store sits in `.flow-state/data/<app>/`, a UI fill draws, a plugin's page saves a value. b: Teammates' goal set passes on `.flow-state/`, and `git ls-files packages/teammates/{cli,server,src} \| grep -E '/(init\|doctor\|supervise\|open\|settings\|env-file)\.ts$'` and `git grep -nE 'parseEnv\|superviseServer\|"@flow-state-dev/fsdev"' -- packages/teammates/{cli,server,src}` are both empty. c: the question is read; `git status --porcelain` is empty. d: two users, two orgs and two tenants on one server land in different directories, and the second reads nothing under the first's path. A repository check finds no writer of `.fsdev` |
+| **Signal** | a: the app's settings come from `.flow-state/settings.json` → its kit's name, its store sits in `.flow-state/data/<app>/`, a UI fill draws, a plugin's page saves a value. b: Teammates' goal set passes on `.flow-state/`, and `git ls-files packages/teammates/{cli,server,src} \| grep -E '/(init\|doctor\|supervise\|open\|settings\|env-file)\.ts$'` and `git grep -nE 'parseEnv\|superviseServer\|"@flow-state-dev/fsdev"' -- packages/teammates/{cli,server,src}` are both empty. c: the question is read; `git status --porcelain` is empty, and stays empty after the run deletes `data/.gitignore` and runs `git add -A` ([D6](DECISIONS.md#d6)). d: two users, two orgs and two tenants on one server land in different directories, and the second reads none of the first's data, settings or keys, including after a `writeKey` ([D8](DECISIONS.md#d8)). A repository check finds no writer of `.fsdev` |
 | **Anti-game** | Assert on the page, disk and git, never a child's return value |
 | **Control that must fail** | A folder holding `teammates.json` or `.fsdev/` is refused by name. Today's `main`: every leg fails |
 
@@ -61,8 +61,8 @@ A dated snapshot; live state is Linear.
 
 | Issue | What it delivers | Status |
 |---|---|---|
-| [FIX-3176](https://linear.app/fixpoint-labs/issue/FIX-3176) · folder | `@flow-state-dev/app`: scopes, `dataDir`, `kitSettings`, keys, the names module | Backlog |
-| [FIX-3177](https://linear.app/fixpoint-labs/issue/FIX-3177) · `.fsdev/` replaced | Every writer under `data/`, segments kept ([ER-9](DECISIONS.md#who-owns-what)); run files ([D3](DECISIONS.md#d3)); `.fsdev/` refused | Backlog · blocked by 3176 |
+| [FIX-3176](https://linear.app/fixpoint-labs/issue/FIX-3176) · folder | `@flow-state-dev/app`: scopes, `dataDir`, `kitSettings`, keys ([D7](DECISIONS.md#d7)), the per-principal user scope ([D8](DECISIONS.md#d8)), the trust input, the names module | Backlog |
+| [FIX-3177](https://linear.app/fixpoint-labs/issue/FIX-3177) · `.fsdev/` replaced | Every writer under `data/`, segments kept ([ER-9](DECISIONS.md#who-owns-what)); run files and their guard ([D3](DECISIONS.md#d3), [D6](DECISIONS.md#d6)); `.fsdev/` refused | Backlog · blocked by 3176 |
 | [FIX-3178](https://linear.app/fixpoint-labs/issue/FIX-3178) · UI slots | The UI slot value, `bundleEntry`, `HOST_LIBRARIES`, renderers as a slot | Backlog · blocked by 3176 |
 | [FIX-3179](https://linear.app/fixpoint-labs/issue/FIX-3179) · Teammates' first slots | Sidebar tabs, their items and sheets, on Teammates' kit ([D5](DECISIONS.md#d5)) | Backlog · blocked by 3178; after #6282 |
 | [FIX-3180](https://linear.app/fixpoint-labs/issue/FIX-3180) · plugin settings | A page per plugin from `plugin.json` → `config` | Backlog · blocked by 3176 |
@@ -110,7 +110,7 @@ FIX-3169 is FIX-3151's child, and the closure waits for it.
 | Teammates' `server/` (#6282): `start.ts` already calls fsdev's `executeDevCommand`; `init`, `settings`, `env-file`, `doctor`, `supervise`, `open` are copies | **Extracted** (FIX-3176, FIX-3181); Teammates' copy **deleted** (FIX-3169), checked by leg b |
 | fsdev's host (`commands/dev.ts`, `dev-app.ts`, `dev-watch.ts`) | **Moved** into the kit (FIX-3181) |
 | `.fsdev/`: 22 non-test files under `packages/` on `main` at d3c23f73 | **Replaced**, refused by name (FIX-3177) |
-| `scopeFolder` (`workspace/src/segments.ts`), `checkoutPathFor` (`harness-manager/src/workspace.ts`) | **Kept** under the new root ([ER-9](DECISIONS.md#who-owns-what)) |
+| `scopeFolder` (`workspace/src/segments.ts`), `checkoutPathFor` (`harness-manager/src/workspace.ts`) | **Kept** under the new root ([ER-9](DECISIONS.md#who-owns-what)); `scopeFolder`'s encoder also names the per-principal user scope ([D8](DECISIONS.md#d8)) |
 | [FIX-2626 D1](../../issues/FIX-2626/DECISIONS.md), [FIX-2618](../FIX-2618/DECISIONS.md) ER-5: a kit has no client runtime | **Kept** ([D4](DECISIONS.md#d4)) |
 | FIX-3151 D2, ER-2 (`teammates.json`), D5 · ER-1, ER-5, D7 | **Superseded** by FIX-3151's Dec 10 amendment · **Kept** |
 
@@ -119,13 +119,14 @@ FIX-3169 is FIX-3151's child, and the closure waits for it.
 | `@flow-state-dev/app` | `fsdev`, `workforce`, `ui` | **New** ([D2](DECISIONS.md#d2)) |
 | `resolveScopes`, `dataDir`, names module | Kit `directory`; scattered `.fsdev` joins | **New** |
 | `kitSettings` | Kit `config` (`core/src/kit/define-kit.ts:234`); Teammates' `settings.ts` | **Extend** ([D5](DECISIONS.md#d5)) |
-| `readKeys`, `writeKey` | fsdev `load-env.ts`; Teammates' `env-file.ts` | **Extend** `load-env.ts`, moved in |
+| `readKeys`, `writeKey` | fsdev `load-env.ts` (`applyEnvFile`); Teammates' `env-file.ts` | **Extend** `load-env.ts`, moved in; folder file fill-only, deny-list ([D7](DECISIONS.md#d7)) |
+| Per-principal user scope | `scopeFolder`'s segment encoder | **Extend** ([D8](DECISIONS.md#d8)) |
 | UI slot value; fill loading | `slot.keyed`; `defineView` | **Reuse** |
 | `bundleEntry`, `HOST_LIBRARIES` | #6285 `buildKitScreens`, `KIT_RUNTIME_MODULES` | **Extend**; `defineScreens` goes |
 | Item renderers as a slot | `RendererRegistry` | **Extend** |
 | Plugin settings page | `analyzeResumeSchema`, `SchemaFormRenderer` | **Extend**: the page is new, its fields are not |
 | Restart parent; `doctor` | `dev-watch.ts` (exit 75 added; `supervise.ts` goes); `harnessReadiness` | **Extend** |
-| Run-file ignore check | `IgnoredDirectory` (`workspace/src/worktree.ts`) | **Extend** ([D3](DECISIONS.md#d3)) |
+| Run-file ignore check | `ignoredProblem`, `isAskMarkerPath`; `checkoutGitDirs` keeps `info/exclude` out of the run's reach | **Reuse**, unchanged on the new dirs ([D6](DECISIONS.md#d6)) |
 
 | The debt | |
 |---|---|
@@ -142,11 +143,12 @@ boots from the folder, and Teammates keeps no copy. If wrong: a kit only one app
 
 **[The debt](#whats-already-here-and-the-debt), net down.** If wrong: the kit sits beside a copy.
 
-**Not put to you:** [D1](DECISIONS.md#d1) to [D5](DECISIONS.md#d5), engineering calls inside your
-decisions of Dec 10.
+**Not put to you:** [D1](DECISIONS.md#d1) to [D8](DECISIONS.md#d8), engineering calls inside your
+decisions of Dec 10; D6 to D8 fold round 2's security review.
 
 **Analysis:** right approach, with changes ([analysis](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596279032), [reuse-review](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596266789)); round 1 folded it ([Decided in review](DECISIONS.md#decided-in-review)).
 
-**Open:** [folder trust](DECISIONS.md#open), held for you; no enforcement is built until answered.
+**Open:** [folder trust](DECISIONS.md#open), held for you. Working assumption: an untrusted folder
+contributes no settings and no keys, and trust is by content hash.
 
 Epic · 6 children and a closure · Teammates and plugins · Goal 1, validate through real usage

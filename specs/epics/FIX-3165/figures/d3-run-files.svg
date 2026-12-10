@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 426" role="img" aria-label="D3, where a coding run&#x27;s question and reply files live. Chosen: in the checkout under .flow-state/data/harness-manager, with a .gitignore of their own holding a star. Instead of: the checkout&#x27;s git dir. It comes down to the first row, whether the run can write there: checkouts are git worktrees, so the git dir is outside the checkout, the harness denies the write, and the run still reports success, so the question is lost. The price is the second row: a run that deletes the .gitignore can stage its files, where the git dir can never be staged. The third row: a target repository needs no gitignore line either way. Locks in: ASK_MARKER_IGNORE_RULE goes. Flips if every harness can write outside its cwd without extra configuration."
+<svg viewBox="0 0 940 426" role="img" aria-label="D3, where a coding run&#x27;s question and reply files live. Chosen: in the checkout under .flow-state/data/harness-manager. Instead of: the checkout&#x27;s git dir. It comes down to the first row, whether the run can write there: checkouts are git worktrees, so the git dir is outside the checkout, the harness denies the write, and the run still reports success, so the question is lost. The price is the second row: the files stay out of a commit only through a rule the host writes into info/exclude (D6), where the git dir can never be staged. The third row: a target repository needs no gitignore line either way. Locks in: no .gitignore line in target repositories; D6 guards the files. Flips if every harness can write outside its cwd without extra configuration."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -42,7 +42,7 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">The checkout, under its own .gitignore</text>
+    <text class="t-h c-code" x="228" y="112">The checkout, under .flow-state/data/</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">The checkout&#x27;s git dir</text>
@@ -66,8 +66,8 @@
     <text class="t-lbl" x="32" y="222">COMMITTED BY</text>
     <text class="t-lbl" x="32" y="235">CONSTRUCTION</text>
     <text class="mark minus" x="228" y="224">−</text>
-    <text class="t-b" x="248" y="223">Only while the .gitignore stays</text>
-    <text class="t-s" x="248" y="241">a run that deletes it can stage files</text>
+    <text class="t-b" x="248" y="223">Only through a rule the host writes</text>
+    <text class="t-s" x="248" y="241">info/exclude, out of the run&#x27;s reach (D6)</text>
     <text class="mark plus" x="592" y="224">+</text>
     <text class="t-b" x="612" y="223">Never</text>
     <text class="t-s" x="612" y="241">git does not track its own folder</text>
@@ -79,7 +79,7 @@
     <text class="t-lbl" x="32" y="295">.GITIGNORE</text>
     <text class="mark tie" x="228" y="284">=</text>
     <text class="t-b" x="248" y="283">Needs no line</text>
-    <text class="t-s" x="248" y="301">the folder ignores itself</text>
+    <text class="t-s" x="248" y="301">the host&#x27;s rule is local</text>
     <text class="mark tie" x="592" y="284">=</text>
     <text class="t-b" x="612" y="283">Needs no line</text>
     <text class="t-s" x="612" y="301">the same</text>
@@ -90,7 +90,7 @@
     <rect class="foot" x="16" y="336" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="357">LOCKS IN</text>
     <text class="t-b" x="32" y="377">No .gitignore line in target repositories</text>
-    <text class="t-s" x="32" y="395">ASK_MARKER_IGNORE_RULE and its refusal go</text>
+    <text class="t-s" x="32" y="395">D6 guards the files, not a .gitignore</text>
   </g>
 
   <g id="flips-if">

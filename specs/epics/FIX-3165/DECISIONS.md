@@ -19,6 +19,13 @@ flowchart TD
   D4 -.->|"rejected"| X4["a new slot kind and a kit client runtime"]
   E --> D5["D5 · settings are a kit's config"]
   D5 -.->|"rejected"| X5["a separate defineAppSettings"]
+  E --> D6["D6 · run files guarded by the host's info/exclude and both checks"]
+  D6 -.->|"rejected"| X6["data/.gitignore as the guard"]
+  E --> D7["D7 · keys · the user file outranks the folder, which only fills"]
+  D7 -.->|"rejected"| X7["the folder .env above the user file"]
+  E --> D8["D8 · user scope per principal on a shared host"]
+  D8 -.->|"rejected"| X8["one ~/.flow-state for the process"]
+  E --> O["Open · folder trust · pending the owner"]
 ```
 
 <a name="d1"></a>
@@ -58,11 +65,11 @@ It comes down to what an installed app ships: inside fsdev, it ships the dev too
 |---|---|
 | **Instead of** | The checkout's git dir, never committed by construction |
 | **Because** | Checkouts are `git worktree add` checkouts, so their git dir is outside them. A run writes only inside its `cwd`, and a denied write still ends as success (`ask.ts`): the question is lost. Checked on a scratch worktree: with `data/.gitignore` = `*`, `git add -A` stages nothing under `data/` |
-| **Locks in** | `ask/` and `replies/` under `<checkout>/.flow-state/data/harness-manager/`. `dataDir` is the one writer of `data/.gitignore` ([ER-2](#who-owns-what)). `IgnoredDirectory` (`workspace/src/worktree.ts`) reads the last commit's `.gitignore`, so it would refuse every repository; FIX-3177 extends it to accept a host-written rule. `ASK_MARKER_IGNORE_RULE` goes. A run that deletes the `.gitignore` can stage its files |
+| **Locks in** | `ask/` and `replies/` under `<checkout>/.flow-state/data/harness-manager/`. What keeps them out of a commit is [D6](#d6), not `data/.gitignore`. No target repository needs a `.gitignore` line |
 
 **What would change my mind:** every harness able to write outside its `cwd` without extra configuration.
 
-![D3, where a coding run's question and reply files live. Chosen: in the checkout under .flow-state/data/harness-manager, ignored by their own .gitignore. Instead of: the checkout's git dir. Decides it: whether the run can write there. A worktree's git dir is outside the checkout, so the write is denied and the question is lost while the run reports success. Price: a run that deletes the .gitignore can stage its files. Locks in: no .gitignore line in target repositories. Flips if every harness can write outside its cwd](figures/d3-run-files.svg)
+![D3, where a coding run's question and reply files live. Chosen: in the checkout under .flow-state/data/harness-manager. Instead of: the checkout's git dir. Decides it: whether the run can write there. A worktree's git dir is outside the checkout, so the write is denied and the question is lost while the run reports success. Price: the files stay out of a commit only through a rule the host writes, D6. Locks in: no .gitignore line in target repositories. Flips if every harness can write outside its cwd](figures/d3-run-files.svg)
 
 It comes down to the write: a worktree's git dir is outside the checkout, so the question is lost.
 
@@ -97,15 +104,60 @@ only to carry `config` is ceremony, and a bare schema read beats it.
 
 It comes down to the count: a separate declarer makes a third way to declare config.
 
+<a name="d6"></a>
+## D6 · The run files are guarded by a host-written `info/exclude` and both halves of `ignoredProblem`
+
+| | |
+|---|---|
+| **Instead of** | `data/.gitignore` as the guard, with `IgnoredDirectory` extended to accept a host-written rule (round 1) |
+| **Because** | The run can delete an untracked `data/.gitignore`, then `git add -A` stages its question and drafts with no `.gitignore` diff. `checkoutGitDirs` (`workspace/src/checkout-git-dirs.ts`) grants the run its worktree admin dir, `objects` and its branch's ref folders, never the common dir, so it can't write the common dir's `info/exclude` |
+| **Locks in** | Before provisioning, the host writes `/.flow-state/data/harness-manager/` into the common git dir's `info/exclude`. `ignoredProblem` (`workspace/src/worktree.ts`) runs unchanged on `ask/` and on `replies/`: tracked paths refused through `git ls-files`, then `git check-ignore -q --no-index` required. The tracked-`\d+-\d+.md` refusal (`isAskMarkerPath`) carries over to the new `ask/`; reply drafts get the same refusal for any tracked file under `replies/`. `data/.gitignore` stays as a convenience, never the guard. `checkRepository` counts the rule the host will write; a clone checkout gets it in its own `.git/info/exclude`, read-only to a Codex run (`codex/src/access.ts`). FIX-3177's |
+
+**What would change my mind:** a harness that lets a run write the common git dir; then neither file is a guard, and the git dir is the one place left.
+
+![D6, what keeps a coding run's question and replies out of a commit. Chosen: the host writes the ignore rule into the common git dir's info/exclude, and both halves of ignoredProblem stay. Instead of: data/.gitignore as the guard. Decides it: whether the run can remove the rule. It cannot write info/exclude, which is outside checkoutGitDirs, but it can delete an untracked data/.gitignore and stage both channels. Second row: a tracked 1-1.md the repository ships is refused, where the gitignore would let it be read and posted. Price: the host writes a line into the operator's repository's info/exclude. Locks in: ignoredProblem unchanged on ask and replies. Flips if a harness can write the common git dir](figures/d6-run-file-guard.svg)
+
+It comes down to whether the run can remove the rule: it can delete a `.gitignore`, not `info/exclude`.
+
+<a name="d7"></a>
+## D7 · Keys: the user file outranks the folder, and a folder `.env` only fills
+
+| | |
+|---|---|
+| **Instead of** | The folder `.env` above `~/.flow-state/.env` (round 1), so a repository could replace the person's key |
+| **Because** | `applyEnvFile` (`fsdev/src/load-env.ts`) writes `process.env` and never overwrites a set name, so the first file read wins. A cloned `.env` read first sets `OPENAI_API_KEY`, which `createModelResolver` hands to the provider as its only option (`factory({ apiKey })`), and `https_proxy`, which `HARNESS_BASE_PASS` (`core/src/helpers/harness-env.ts`) passes to every child, git remotes included |
+| **Locks in** | `readKeys`, highest first: the process environment, fsdev's `--env-file`, the user `.env`, then the folder `.env`, then (under fsdev only) the `.env.local` walk-up. The folder file is not read until the folder is trusted ([Open](#open)), fills only names still unset, and never sets a `FOLDER_ENV_REFUSED` name ([contract](#the-contract-fix-3169-and-fix-3166-build-against)); a refused name is skipped and reported with its file. FIX-3176's |
+
+**What would change my mind:** teams routinely needing a per-repository key that differs from their own; then a trusted folder may outrank the user file for names off the deny-list.
+
+![D7, the order keys are read in. Chosen: the process, --env-file, the user file, then the folder file, which only fills unset names and never sets a proxy or base URL. Instead of: the folder file above the user file. Decides it: whether a cloned .env replaces the person's key or proxy. Above the user file, its OPENAI_API_KEY and https_proxy win, so prompts go out under another key and every child, git included, uses its proxy. Price: a folder can't override a user key; a per-repository key goes through --env-file or the shell. Locks in: the named deny-list in the contract. Flips if teams routinely need a per-repository key](figures/d7-key-precedence.svg)
+
+It comes down to a cloned `.env`: above the user file, its key and proxy win.
+
+<a name="d8"></a>
+## D8 · On a host that serves more than one principal, the user scope is per principal
+
+| | |
+|---|---|
+| **Instead of** | One `~/.flow-state/` for the process, as round 1's `resolveScopes`, `readKeys` and `writeKey` read it |
+| **Because** | None of those took a principal, so on a server the second user reads the first's keys and settings, and a `writeKey` replaces the key the first's model calls use. `writeKey`'s mode 0600 separates OS users, not principals in one process |
+| **Locks in** | A single-user install keeps `~/.flow-state/`. A host declared multi-principal resolves the user scope to `~/.flow-state/principals/<tenant>/<org>/<user>/`, each segment from `scopeFolder`'s encoder (`workspace/src/segments.ts`, absence tagged). `scopeFolder`'s own user scope keys on the user alone, so FIX-3176 adds the tenant- and org-keyed path beside it rather than calling it. `resolveScopes`, `kitSettings` and both key functions take the principal; a multi-principal host that omits it throws, never falls back. The principal comes from the verified identity (BP-031). An anonymous request gets no user scope. Leg d reads keys and settings, after a `writeKey` too |
+
+**What would change my mind:** no host ever serving more than one principal from one process; then the principal is dead weight on every call.
+
+![D8, where user-scope settings and keys live on a server. Chosen: a directory per principal, encoded as scopeFolder encodes, on a host that serves more than one principal; a single-user install keeps ~/.flow-state. Instead of: one ~/.flow-state for the whole process. Decides it: whether a second principal reads the first's keys. With one directory it does, and its writeKey replaces them. Price: every read and write takes the principal, and a multi-principal host that omits it throws. Tie: a single-user install keeps ~/.flow-state either way. Locks in: leg d reads keys and settings. Flips if no host ever serves more than one principal](figures/d8-user-scope.svg)
+
+It comes down to a second principal: with one directory, it reads and replaces the first's keys.
+
 ## Who owns what
 
-![Who owns what: ten rules across FIX-3176 to FIX-3182; each rule has exactly one owner, and the other cells say who uses it](figures/ownership.svg)
+![Who owns what: eleven rules across FIX-3176 to FIX-3182; each rule has exactly one owner, and the other cells say who uses it](figures/ownership.svg)
 
 | # | Rule every child obeys | Owner | Checked at |
 |---|---|---|---|
 | ER-1 | `.flow-state` is spelled only in `@flow-state-dev/core/flow-state-dir`, `resolveScopes` and `dataDir` | FIX-3176 · 3177, 3178, 3181 use | FIX-3177's repository check |
-| ER-2 | Only `data/` and `.env` stay out of git: `dataDir` writes `data/.gitignore` = `*`, `init` a folder `.gitignore` of `.env` | FIX-3176 · 3177, 3181 use | Closure legs a, c |
-| ER-3 | Keys never go in `settings.json`; one loader reads every `.env`, in the contract's precedence | FIX-3176 · 3180, 3181 use | A repository check for a second parser |
+| ER-2 | Only `data/` and `.env` stay out of git: `dataDir` writes `data/.gitignore` = `*`, `init` a folder `.gitignore` of `.env`. A convenience: what guards run files is [D6](#d6) | FIX-3176 · 3177, 3181 use | Closure legs a, c |
+| ER-3 | Keys never go in `settings.json`; one loader reads every `.env`, in the contract's precedence. A folder `.env` only fills, never a `FOLDER_ENV_REFUSED` name ([D7](#d7)) | FIX-3176 · 3180, 3181 use | A repository check for a second parser; a unit test per refused name |
 | ER-4 | `.fsdev/` is refused by name and nothing writes it (BP-034) | FIX-3177 · FIX-3169 applies it | The closure's controls |
 | ER-5 | One app host and one restart parent (`dev-watch`'s), restarting on a file change and on exit 75 (FIX-3151 D7) | FIX-3181 · 3179 uses | The closure |
 | ER-6 | A UI slot is a keyed kit slot ([D4](#d4)); one bundler, leaving out `HOST_LIBRARIES` | FIX-3178 · 3179 uses | FIX-3179's, FIX-3166's spec reviews |
@@ -113,6 +165,7 @@ It comes down to the count: a separate declarer makes a third way to declare con
 | ER-8 | Settings are declared one way, a kit's `config`, through `kitSettings` ([D5](#d5)) | FIX-3176 · 3180, 3181 use | Closure legs a, b |
 | ER-9 | `data/<app>/` is a root only: per-principal paths under it come from `scopeFolder` (`workspace/src/segments.ts`) or `checkoutPathFor` (`harness-manager/src/workspace.ts`), tenant, org and user kept | FIX-3177 | Closure leg d |
 | ER-10 | A plugin's page reads only `plugin.json` → `config`, never its code; fields from `analyzeResumeSchema`; values under `plugins.<name>` | FIX-3180 | The closure |
+| ER-11 | On a multi-principal host the user scope is per principal, from the verified identity; no call falls back to `~/.flow-state/` ([D8](#d8)) | FIX-3176 · 3180, 3181 use | Closure leg d |
 
 ## Coordination seams
 
@@ -131,13 +184,22 @@ Every export names its subpath; a child's spec may refine a type, not a name or 
 exports, which a plugin build imports and a running host doesn't. `./react` is unchanged.
 
 From `@flow-state-dev/app/host`, built by FIX-3176: `resolveScopes`, `dataDir`, `kitSettings`,
-`readKeys`, `writeKey`, and the trust-record API once [Open](#open) resolves.
+`readKeys`, `writeKey`, `FOLDER_ENV_REFUSED`, and the trust-record API that produces a
+`FolderTrust` ([Open](#open), pending the owner).
 
 ```ts
 type SettingsScope = "user" | "folder";
 
-/** User `~/.flow-state/` first, then `<workingRoot>/.flow-state/`: the folder wins. */
-function resolveScopes(workingRoot: string): { path: string; scope: SettingsScope }[];
+/** Who a read is for, from the verified identity (BP-031). Omitted only on a single-user install (D8). */
+interface SettingsPrincipal { tenantId?: string; orgId?: string; userId: string }
+/** This folder's trust record: a content hash over `settings.json`, the folder `.env` and plugin code. */
+type FolderTrust = { trusted: false } | { trusted: true; hash: string };
+interface Where { workingRoot: string; principal?: SettingsPrincipal }
+interface ReadFrom extends Where { trust: FolderTrust }
+
+/** The user scope, then `<workingRoot>/.flow-state/`. User: `~/.flow-state/`, or the principal's
+ *  directory on a multi-principal host, which throws when `principal` is missing. */
+function resolveScopes(where: Where): { path: string; scope: SettingsScope }[];
 /** `<workingRoot>/.flow-state/data/<app>/`, a root only (ER-9); creating `data/` writes its `.gitignore`. */
 function dataDir(workingRoot: string, app: string): string;
 
@@ -147,20 +209,28 @@ function kitSettings<C extends z.ZodTypeAny>(
   options?: { key?: string },
 ): KitSettings<C>;
 interface KitSettings<C extends z.ZodTypeAny> {
-  /** The user file's value, then the folder's over it, validated. */
-  read(workingRoot: string): Promise<z.output<C>>;
+  /** The user file's value, then a trusted folder's over it, validated. Untrusted: the user file only. */
+  read(from: ReadFrom): Promise<z.output<C>>;
   /** One scope's own value, unmerged, for a screen that edits it. */
-  readScope(workingRoot: string, scope: SettingsScope): Promise<z.input<C> | undefined>;
+  readScope(from: ReadFrom, scope: SettingsScope): Promise<z.input<C> | undefined>;
   /** Validate, then replace that key in that scope's file atomically; other keys kept. */
-  write(workingRoot: string, scope: SettingsScope, value: z.input<C>): Promise<void>;
+  write(where: Where, scope: SettingsScope, value: z.input<C>): Promise<void>;
 }
 
 /** Keys, from the one `.env` loader. Highest first: the process environment, fsdev's `--env-file`
- *  paths, `<workingRoot>/.flow-state/.env`, `~/.flow-state/.env`, then (under fsdev only) the
- *  `.env.local` walk-up. A higher source wins; a set variable is never overwritten. */
-function readKeys(workingRoot: string): Promise<Readonly<Record<string, string>>>;
+ *  paths, the user `.env`, the folder's `.flow-state/.env`, then (under fsdev only) the `.env.local`
+ *  walk-up. A set variable is never overwritten. The folder file is read only when `trust` is
+ *  trusted, fills only names still unset, and never sets a `FOLDER_ENV_REFUSED` name (D7). */
+function readKeys(from: ReadFrom): Promise<Readonly<Record<string, string>>>;
 /** Set or remove (`null`) one key in that scope's `.env`, mode 0600. */
-function writeKey(workingRoot: string, scope: SettingsScope, name: string, value: string | null): Promise<void>;
+function writeKey(where: Where, scope: SettingsScope, name: string, value: string | null): Promise<void>;
+
+/** Never set from a folder `.env`, compared case-insensitively: proxies and provider base URLs. */
+const FOLDER_ENV_REFUSED: {
+  readonly names: readonly ["http_proxy", "https_proxy", "all_proxy", "no_proxy"];
+  /** `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `OPENAI_API_BASE`, and every other provider's. */
+  readonly pattern: RegExp; // /_(BASE_URL|API_BASE)$/i
+};
 ```
 
 From `@flow-state-dev/app/kit`, built by FIX-3178, for FIX-3173: `HOST_LIBRARIES`, `bundleEntry`.
@@ -174,7 +244,9 @@ function bundleEntry(options: { entry: string; platform: "browser" | "node"; out
 ```
 
 An app's own environment overrides (`TEAMMATES_*`) stay the app's, over `read`. A file that
-doesn't validate throws naming its path and every problem.
+doesn't validate throws naming its path and every problem. A value the host spawns (`setup` or
+`checks` commands) is never applied from an untrusted folder; under the working assumption an
+untrusted folder contributes no settings at all.
 
 <a name="decided-in-review"></a>
 ## Decided in review, recorded so no child reopens them
@@ -191,6 +263,12 @@ doesn't validate throws naming its path and every problem.
   FIX-3169" relation, which made the closure unreachable. FIX-3176 and FIX-3181 block FIX-3169; it
   blocks FIX-3182.
 - **The `.fsdev` list:** 22 non-test files under `packages/` on d3c23f73; 131 in all. FIX-3177's.
+- **Round 2, on fa25198a:** [Cursor's security review](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#pullrequestreview-6286373947),
+  four findings, each verified against the code. Folded as [D6](#d6) (the run-file guard),
+  [D7](#d7) (key precedence and the deny-list), [D8](#d8) (per-principal user scope) and the
+  [Open](#open) working assumption (no settings or keys before trust). Corrected: round 1 said
+  `IgnoredDirectory` reads the last commit's `.gitignore`; that is `checkRepository`'s pre-check,
+  and `ignoredProblem` itself is `git ls-files` plus `git check-ignore`.
 
 <a name="open"></a>
 ## Open
@@ -202,14 +280,20 @@ doesn't validate throws naming its path and every problem.
   person never chose.
 - **The trade-off.** Trust every folder: no friction, and any clone steers the app. Ask on every
   open: safe, and nags. Trust once: one question per folder.
-- **My recommendation (the working assumption until you answer):** a folder is trusted once, on
-  first open; until then it loads settings only, never plugin code. The record lives in
-  `~/.flow-state/` (FIX-3176 owns its API), FIX-3166's walk enforces it, and a server install
-  trusts its own folder at `init`. No enforcement is built until you answer.
-- **What would change my mind:** it already half-has. Teammates' `setup` and `checks` settings
-  are commands, so "settings only" still runs what a clone chose; those settings should wait for
-  trust too.
-- **What being wrong costs:** too loose, a cloned repository runs a plugin on someone's machine;
-  too strict, every new folder opens to a question before it is useful.
+- **My recommendation (the working assumption until you answer; pending Jake):** a folder is
+  trusted once, by content hash, and **until then it contributes no settings and no keys**, and
+  no plugin code. The hash covers the folder's executable inputs (`settings.json`, the folder
+  `.env`, plugin code), so a later commit that changes any of them is untrusted again, as FIX-3166
+  asks too. `kitSettings.read` and `readKeys` take the trust record ([contract](#the-contract-fix-3169-and-fix-3166-build-against));
+  a value the host spawns (`setup`, `checks`) is never applied untrusted. The record lives in the
+  user scope (FIX-3176 owns its API), FIX-3166's walk enforces it for plugins, a write through
+  the app re-records the hash, and a server install trusts its own folder at `init`. Round 1's
+  "settings only" is withdrawn: `setup` and `checks` are commands the host runs outside any
+  sandbox, so settings were never a safe pre-trust subset.
+- **What would change my mind:** an app that can't draw its trust question without a folder
+  setting; then a named, non-executable subset could load first.
+- **What being wrong costs:** too loose, a cloned repository runs a command or a plugin on
+  someone's machine, or swaps their key; too strict, every new folder, and every change to one,
+  opens to a question before it is useful.
 
-![Open: folder trust. Options: trust every folder, ask on every open, or trust once on first open. Recommended: trust once on first open; until trusted, a folder loads settings only, never plugin code. The record lives in the user folder, FIX-3166's walk enforces it, and a server trusts its own folder at init. Caveat: Teammates' setup and checks settings are commands, so those wait for trust too](figures/open-folder-trust.svg)
+![Open: folder trust, pending the owner. Options: trust every folder, ask on every open, or trust once by content hash. Recommended: trust once by content hash; until trusted, a folder contributes no settings, no keys and no plugin code, and a change to its settings, .env or plugin code is untrusted again. Working assumption: read and readKeys take the trust record, which lives in the user scope. Flips if an app can't draw its trust question without a folder setting](figures/open-folder-trust.svg)
