@@ -110,8 +110,8 @@ async function prefixed(h: BoardHost, prefix: string) {
   }));
 }
 
-const logRows = async (h: BoardHost) => (await prefixed(h, WORKER_MESSAGES_PATTERN.replace("*", ""))).map((entry) => entry.state);
-const chainRows = async (h: BoardHost) => (await prefixed(h, CHAINS)).map((entry) => entry.state);
+const loggedMessages = async (h: BoardHost) => (await prefixed(h, WORKER_MESSAGES_PATTERN.replace("*", ""))).map((entry) => entry.state);
+const chainRecords = async (h: BoardHost) => (await prefixed(h, CHAINS)).map((entry) => entry.state);
 
 /** The sent lines a session holds. */
 async function sentLines(h: BoardHost, sessionId: string): Promise<Record<string, any>[]> {
@@ -134,9 +134,9 @@ describe("the loop check", () => {
     const h = boot(ringScript({ stopAt: 13 }), check);
     try {
       await startRing(h);
-      expect((await logRows(h)).map((entry) => entry.hop).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+      expect((await loggedMessages(h)).map((entry) => entry.hop).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
       expect(check.calls, "asked before send 7 and before send 13").toHaveLength(2);
-      const [chain] = await chainRows(h);
+      const [chain] = await chainRecords(h);
       expect(chain!.checks.map((c: { window: number; verdict: string }) => [c.window, c.verdict])).toEqual([
         [1, "progress"],
         [2, "progress"]
@@ -152,9 +152,9 @@ describe("the loop check", () => {
     const h = boot(ringScript({ retryPaused: true }), check);
     try {
       const otto = await startRing(h);
-      expect(await logRows(h)).toHaveLength(6);
+      expect(await loggedMessages(h)).toHaveLength(6);
       expect(check.calls, "asked once: the pause stands for the rest of the chain").toHaveLength(1);
-      const [chain] = await chainRows(h);
+      const [chain] = await chainRecords(h);
       expect(chain).toMatchObject({ paused: true, checks: [{ window: 1, verdict: "no_progress", reason: "Both only say thanks." }] });
 
       // Send 7, and the retry after it: two quiet lines, the text kept, the reason for the model only.
@@ -169,8 +169,8 @@ describe("the loop check", () => {
       // A user's line starts a new chain: the workers go on, and its own check pauses it again.
       await h.post("alice", otto, "respond", { message: "Please start the ring again" }, "agent");
       await h.settled();
-      expect(await logRows(h)).toHaveLength(12);
-      expect(await chainRows(h)).toHaveLength(2);
+      expect(await loggedMessages(h)).toHaveLength(12);
+      expect(await chainRecords(h)).toHaveLength(2);
     } finally {
       await h.dispose();
     }
@@ -181,7 +181,7 @@ describe("the loop check", () => {
     const h = boot(ringScript({ waitAt: 7 }), check, { durable: true });
     try {
       const otto = await startRing(h);
-      expect(await logRows(h)).toHaveLength(6);
+      expect(await loggedMessages(h)).toHaveLength(6);
       expect(check.calls).toHaveLength(1);
       const [line] = (await sentLines(h, otto)).filter((value) => value.paused !== undefined);
       expect(line).toMatchObject({ paused: "no_progress", text: "Step 7: here is something <b>new</b>." });
@@ -195,8 +195,8 @@ describe("the loop check", () => {
     const h = boot(ringScript({ stopAt: 7 }), undefined);
     try {
       await startRing(h);
-      expect(await logRows(h)).toHaveLength(7);
-      const [chain] = await chainRows(h);
+      expect(await loggedMessages(h)).toHaveLength(7);
+      const [chain] = await chainRecords(h);
       expect(chain!.checks).toHaveLength(1);
       expect(chain!.checks[0]).toMatchObject({ window: 1, verdict: "failed" });
       expect(chain!.paused).toBeUndefined();
@@ -210,7 +210,7 @@ describe("the loop check", () => {
     const h = boot(ringScript(), check, { hire: { messages: { budget: 8 } } });
     try {
       await startRing(h);
-      expect(await logRows(h)).toHaveLength(8);
+      expect(await loggedMessages(h)).toHaveLength(8);
       expect(check.calls).toHaveLength(1);
       // Send 9 is helper-b's.
       const helperB = await h.client("alice").findWorkerSession({ worker: "helper-b" });
@@ -241,7 +241,7 @@ describe("the loop check", () => {
       await startRing(h);
       expect(injected).toBe(true);
       expect(check.calls, "the 6th tool send found window 1 full").toHaveLength(1);
-      const [chain] = await chainRows(h);
+      const [chain] = await chainRecords(h);
       expect(chain!.checks[0]).toMatchObject({ window: 1, verdict: "progress" });
 
       // The messages reach the check as data: inside the fence, with no < or >.
