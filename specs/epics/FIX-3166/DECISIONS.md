@@ -1,0 +1,187 @@
+# FIX-3166 · Decisions
+
+[Spec](SPEC.md) · **Decisions**
+
+These are the calls above any single child. Each card says what was chosen, what lost, and what
+it locks in for the children. The owner fixed the model on 2026-12-10 (kit and plugin as two
+nouns, `files` on `slot.*`, skipped fills reported, required fills fail, bundled plugin code, and
+optional `agents` / `claude` plugins). The cards record that model where it crosses children.
+They do not open it again.
+
+## The tree
+
+```mermaid
+flowchart TD
+  E["FIX-3166"] --> D1["D1 · four children and a closure, now"]
+  D1 -.->|"rejected"| X1["plugins inside Teammates 1.0"]
+  E --> D2["D2 · one walk, one reader per convention"]
+  D2 -.->|"rejected"| X2["one loader that parses every convention"]
+  E --> D3["D3 · no slot means reported, not refused"]
+  D3 -.->|"rejected"| X3["every unclaimed file stops the app"]
+  E --> D4["D4 · PR #6284 is a quarry"]
+  D4 -.->|"rejected"| X4["merge #6284 and build on it"]
+```
+
+<a name="d1"></a>
+## D1 · Plugins and slots filled from files are worth four children and a closure, now
+
+| | |
+|---|---|
+| **Instead of** | Building plugins inside Teammates 1.0 (FIX-3151), as PR #6284 started to |
+| **Because** | Plugin Builder and every later app need the same mechanism. If it is built inside one app, the next app copies it, and the loaders stay as they are |
+| **Locks in** | Teammates 1.0 waits for FIX-3171 and FIX-3173. A line-count measure that the closure re-runs |
+
+**What would change my mind:** the count does not go down after FIX-3172. Then the mechanism
+adds code, and the epic should stop after FIX-3171.
+
+![D1: is this its own epic now? Four children and a closure, chosen, beside plugins built inside Teammates 1.0. Decides it: the second app, which would copy an app-local mechanism. Price: Teammates 1.0 waits for two children. Locks in a measured line count. Flips if the count does not go down after the workforce move](figures/d1-worth-it.svg)
+
+It comes down to the second app: a mechanism inside Teammates is copied by the next app.
+
+<a name="d2"></a>
+## D2 · One shared walk; each convention keeps its own reader and schema
+
+| | |
+|---|---|
+| **Instead of** | One loader that knows every convention · or each convention keeping its own walk |
+| **Because** | `resource-convention.ts` already warns against the mega-loader. The walks are what repeat. With one walk, a new convention costs a pattern and a reader |
+| **Locks in** | The walk knows only paths, patterns and scope order. A reader never lists a folder |
+
+**What would change my mind:** a convention that its reader cannot parse without seeing its
+neighbours, for example two files that must be read together.
+
+![D2: what is shared? One walk with a reader per convention, chosen, beside one loader for every convention. Decides it: the cost of the next convention, a pattern and a reader against a new case in the loader. Price: readers that need a neighbouring file must ask for it by path. Flips if a convention cannot be read one file at a time](figures/d2-one-walk.svg)
+
+It comes down to the next convention: one pattern and one reader, not a new case in a loader.
+
+<a name="d3"></a>
+## D3 · A file with no slot in this app is reported, not refused; `required` is how a plugin asks for strict
+
+| | |
+|---|---|
+| **Instead of** | [FIX-2626 D2](../../issues/FIX-2626/DECISIONS.md#d2): every unclaimed file in a kit's folder stops the app |
+| **Because** | The owner's rule. One plugin installs into apps that offer different slots. A plugin with a `ui/` fill must still work in an app with no UI. A reader that rejects a file still stops the install, so a broken `WORKER.md` is never quiet |
+| **Locks in** | One install report for every slot, the UI slots of FIX-3165 included. A typo in a file name becomes a report line, not a stop |
+
+![D3: what happens to a file no slot reads? Reported, chosen, beside refused. Decides it: one plugin in apps with different slots. Price: a misnamed file is a report line, not a stop. Locks in one install report for every slot. Flips if apps never differ in the slots they offer](figures/d3-reported.svg)
+
+It comes down to a plugin in apps with different slots: refusal would make each plugin per-app.
+
+<a name="d4"></a>
+## D4 · PR #6284 is a source of code, not a base to merge
+
+| | |
+|---|---|
+| **Instead of** | Merging #6284 (FIX-3153) and building on it |
+| **Because** | Its core is `assemble.ts`, the copy-and-merge this epic exists to remove, and `kit.json`, which `plugin.json` replaces. Its manifest code, `share.ts` (pack, add) and the starter team are good, and FIX-3173 takes them |
+| **Locks in** | FIX-3153 has no work left. Proposed: close it as superseded once FIX-3173 is specced ([Open](#open)) |
+
+![D4: what to do with PR 6284? Use it as a quarry, chosen, beside merging it. Decides it: its core is the copy-and-merge this epic removes. Price: the code FIX-3173 takes moves by hand. Flips if the copy-and-merge were a small part of it](figures/d4-quarry.svg)
+
+It comes down to `assemble.ts`: merging #6284 lands the copy-and-merge this epic deletes.
+
+## Who owns what
+
+![Who owns what: nine rules by five issues, each rule with exactly one owner and consumes cells elsewhere](figures/ownership.svg)
+
+Each rule has one owner. Read a row to see where a rule is built and where it is only used. A
+child must not decide again in a *uses* cell.
+
+| # | Rule every child obeys | Owner | Checked at |
+|---|---|---|---|
+| ER-1 | "Slot" means only a `defineKit` extension point. The loader's `RESOURCES_SLOT`, `REFERENCES_SLOT`, `DOCUMENT_SLOTS` and their wording are renamed | FIX-3172 | FIX-3172's PR; the spec-set review |
+| ER-2 | One walk. No child adds its own directory walk. A convention adds a `files` pattern and a reader. Each reader and schema stays separate, with the kit that owns the convention | FIX-3171 builds · all use | The spec-set review; the closure gap sweep |
+| ER-3 | The walk takes only the `{ path, scope }[]` from FIX-3165's `resolveScopes` (`path` is the `.flow-state/` folder). It treats each as a plugin folder and expands its `plugins/*`. No child finds `.flow-state/` or orders scopes. Tests use hand-built arrays until FIX-3165 lands | FIX-3171 | FIX-3171's spec review |
+| ER-4 | The lead measure ([SPEC.md](SPEC.md#the-goal-and-how-well-know-its-met)). A PR that moves a walk or reader adds the file it lands in to the measured list and prints the count. Pack / add / share and the optional plugins are not measured | FIX-3172 · FIX-3171 uses | Each PR; the closure |
+| ER-5 | No slot: skip and report. A reader rejects: the install fails. A required fill with no slot, or a required slot with no fill: the install fails. One report shape for every slot | FIX-3171 | The closure, leg b |
+| ER-6 | `plugin.json` is the only plugin manifest. Its `config` is JSON Schema, generated from the kit's zod `config` at bundle time, or written by hand. Values live in `settings.json` under a key per plugin. Nothing loads plugin code to show settings | FIX-3173 | FIX-3165's settings page; the closure |
+| ER-7 | Plugin code runs only bundled, `kit/` and code beside a convention alike, without the libraries the host supplies (FIX-3165's list), and only after the user allows code from that source. A package is needed only for native code | FIX-3173 | FIX-3173's spec review |
+| ER-8 | *Kit* and *plugin* are two nouns. FIX-3173 adds *Plugin* to `docs/contributing/glossary.mjs` and keeps *Kit* a separate entry. FIX-3171 removes `directory`, so by the glossary's own rule it fixes *Kit*'s "an optional folder it owns" wording in its PR | FIX-3173 · FIX-3171 uses | Each PR's vocabulary check |
+| ER-9 | The `agents` and `claude` plugins declare no slot. They fill existing slots only. No registry, discovery or versions anywhere in the set | FIX-3174 · FIX-3173 uses | The spec-set review |
+
+## Coordination seams
+
+| Seam | Between | Rule |
+|---|---|---|
+| **The scope resolver.** Agreed by both epics | FIX-3165 and FIX-3171 | 3165 exports `resolveScopes(workingRoot) → { path, scope: "user" \| "folder" }[]`, user first, folder last (the folder wins). `path` is the `.flow-state/` folder. Name and shape are fixed; 3165's gate settles the package. 3165 also owns `data/<app>/` |
+| **UI fills.** Agreed | FIX-3165 and FIX-3171 | 3165's UI slot kind takes `files`, so `ui/` fills on the same walk. Until `files` lands, UI fills register in code. `required` and the install report cover UI slots like any slot |
+| **Settings pages.** Agreed | FIX-3165 and FIX-3173 | The app kit shows each plugin's `plugin.json` `config` as a settings page (ER-6) |
+| **Shared libraries and bundling.** Agreed | FIX-3165 and FIX-3173 | 3165 owns and exports the list (React, zod, `@flow-state-dev/*`). FIX-3173's `kit/` bundling imports it, and uses the bundler step of 3165's UI build |
+| **The CLI.** Agreed | FIX-3165 and FIX-3173 | 3173 exports pack, add and share as functions. 3165's CLI calls them |
+| The `slot.*` API | FIX-3171 and FIX-3172 | 3171 owns the options. 3172 uses them and adds none |
+| Code beside a convention (`workforce/blocks/*.ts`) | FIX-3172 and FIX-3173 | In a plugin it is bundled with the plugin (ER-7). `fsdev gen` reads only an app's own folder |
+| The skills slot | FIX-3172 and FIX-3174 | 3172 declares it with its `SKILL.md` reader. 3174 fills it |
+| The glossary | FIX-3171 and FIX-3173 | Each edits only its own entry (ER-8) |
+| Teammates' layout | FIX-3173 and FIX-3151 | FIX-3169 moves Teammates onto the plugin layout. This epic changes no Teammates file |
+
+## Decided in review, recorded so no child reopens them
+
+- **No schedule file convention.** The brief lists schedules among the conventions. On `main`
+  routines come from config (`routines.declared`), not from files. FIX-3172 moves the file
+  conventions that exist. A schedules folder would be a new Adds item with its own case.
+
+## What the end-state POC showed
+
+None built. The division follows the owner's model and the agreed seam with FIX-3165.
+
+## Analysis
+
+### Analysis — FIX-3166 epic spec · 2026-12-10 · watermark 2026-12-10
+
+The author ran it inline. This dispatch had no tool to start a sub-agent, so the reuse verdicts
+are from the author's own search. Spec-set review and Codex can check them again.
+
+**Verdict:** right approach, with one change: code in a plugin has one path, the bundle.
+
+1. **Reuse.** The walk **extends** `engine/folder` (`walk.ts`, `claim.ts`). The install report
+   **extends** `unclaimed()`. Pack, add, share and the manifest **reuse** #6284's `share.ts` and
+   `manifest.ts`. The agents plugin **reuses** `orchestration/skills/read-directory.ts` as a
+   reader. `hooks/` fills **reuse** `slot.hooks`. Bundling has no piece on `main`. It shares
+   FIX-3165's UI build step, so it is not a second bundler.
+2. **Prior art.** [VS Code](https://code.visualstudio.com/api/references/contribution-points):
+   the host declares contribution points, an extension fills them, and VS Code ignores and
+   reports points it does not know. That is D3. Extensions are bundled, and the host supplies
+   `vscode`. [Obsidian](https://docs.obsidian.md/Plugins/Getting+started/Build+a+plugin): a
+   folder with `manifest.json` and one bundled `main.js`, and the host supplies `obsidian`. That
+   is ER-7. [Claude Code plugins](https://docs.anthropic.com/en/docs/claude-code/plugins): a
+   fixed layout (`plugin.json`, `skills/`, `agents/`, `hooks/`) and no new extension points. Our
+   `kit/` adds what Claude Code lacks.
+3. **Other shapes.** Three children: fold FIX-3174 into FIX-3173. It loses because FIX-3174
+   needs FIX-3172's skills slot and FIX-3173 does not. Or split FIX-3173 into layout and
+   sharing. It is the largest child. The split trigger: its spec names more than one new
+   public format besides `plugin.json`.
+4. **New factors.** The seam with FIX-3165 was agreed today. FIX-3169 (Teammates on the
+   `.flow-state/` layout) is filed under FIX-3151. #6282 is still open.
+5. **Necessity.** At this size. The leaner version drops FIX-3174.
+6. **Ergonomics.** A kit author writes `slot.keyed(schema, { files, read })`. A plugin author
+   writes a folder and `plugin.json`. One surprise: a misnamed file is a report line (D3). The
+   report prints at start, so it is seen.
+7. **Concerns.** Code beside a convention (`workforce/blocks/*.ts`) had two possible paths:
+   `fsdev gen` or the plugin bundle. **Folded:** plugin code has one path, the bundle (ER-7 and
+   a seam below). `fsdev gen` stays for an app's own folder.
+
+| Finding | Objective | Changes the approach? | Disposition |
+|---|---|---|---|
+| Plugin code had two paths | 7 | Yes | Folded: ER-7 and the seam row |
+| FIX-3173 may be two issues | 3 | No | Recorded: split trigger above |
+| Bundler must be FIX-3165's | 1 | No | Already a seam |
+
+<a name="open"></a>
+## Open
+
+**Close FIX-3153 as superseded?** FIX-3153 is the Teammates kits issue, with draft PR #6284.
+- **In plain terms:** its useful code moves into FIX-3173, and the rest is what this epic removes.
+- **The trade-off:** closing it now ends a second plan for the same thing. Keeping it open keeps
+  a record of the first attempt in two places.
+- **My recommendation:** close it as superseded once FIX-3173 is specced, and link #6284 from
+  FIX-3173. Close #6284 unmerged at the same time.
+- **What would change my mind:** you want #6284's kits in a Teammates release before this epic lands.
+- **If wrong:** small. The PR and the issue can be reopened.
+
+Its trade-off is [D4](#d4)'s figure.
+
+## How it got here
+
+- **Drafted (2026-12-10)** — from the owner's model, the EM's direction, and the seam with
+  FIX-3165, which both epics agreed before the draft.
+- **Analysis (2026-12-10)** — plugin code has one path, the bundle. Added to ER-7 and the seams.

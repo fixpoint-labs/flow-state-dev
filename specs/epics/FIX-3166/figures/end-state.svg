@@ -1,0 +1,107 @@
+<svg viewBox="0 0 940 470" role="img" aria-label="What is in the box. In the box, the foundation: the files option on slot.keyed and slot.list, one shared walk over every plugin folder, required fills and the install report, the plugin layout with plugin.json, a bundled kit folder, and pack, add and share. Composed in from the App kit epic, FIX-3165: the scope resolver, the list of libraries the host supplies, the UI slot kind, settings pages and the CLI. Optional plugins outside the foundation: agents and claude. Below a fence, not built: a registry, discovery or versions; Plugin Builder; npm installs for plugins; and a separate defineSlot."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .from   { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.4; }
+    .opt    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .fence  { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:6 4; }
+    .cell   { fill:var(--surface); stroke:var(--rule); stroke-width:1; }
+    .own    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .use    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1; }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-pro  { fill:var(--prose); }
+    .c-gone { fill:var(--gone); }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="470"/>
+  <g id="in-the-box">
+    <rect class="inbox" x="16" y="16" width="596" height="300" rx="7"/>
+    <text class="t-tag c-code" x="32" y="38">IN THE BOX · THIS EPIC</text>
+    <rect class="cell" x="32" y="52" width="274" height="74" rx="5"/>
+    <text class="t-b" x="46" y="74">files on a slot</text>
+    <text class="t-s" x="46" y="91">slot.keyed / slot.list</text>
+    <text class="t-s" x="46" y="106">a pattern and the slot&#x27;s reader</text>
+    <rect class="cell" x="322" y="52" width="274" height="74" rx="5"/>
+    <text class="t-b" x="336" y="74">One shared walk</text>
+    <text class="t-s" x="336" y="91">each .flow-state/ and its plugins/*</text>
+    <text class="t-s" x="336" y="106">hands each file to one reader</text>
+    <rect class="cell" x="32" y="138" width="274" height="74" rx="5"/>
+    <text class="t-b" x="46" y="160">required, and the report</text>
+    <text class="t-s" x="46" y="177">skipped fills listed</text>
+    <text class="t-s" x="46" y="192">a required one fails the install</text>
+    <rect class="cell" x="322" y="138" width="274" height="74" rx="5"/>
+    <text class="t-b" x="336" y="160">Workforce on slots</text>
+    <text class="t-s" x="336" y="177">WORKER.md, TEAM.md, SKILL.md</text>
+    <text class="t-s" x="336" y="192">resources, references, packages</text>
+    <rect class="cell" x="32" y="224" width="274" height="74" rx="5"/>
+    <text class="t-b" x="46" y="246">The plugin folder</text>
+    <text class="t-s" x="46" y="263">plugin.json, workforce/, hooks/, ui/</text>
+    <text class="t-s" x="46" y="278">kit/ bundled when it is built</text>
+    <rect class="cell" x="322" y="224" width="274" height="74" rx="5"/>
+    <text class="t-b" x="336" y="246">Pack, add, share</text>
+    <text class="t-s" x="336" y="263">a folder, a git URL, an archive</text>
+    <text class="t-s" x="336" y="278">functions the CLI calls</text>
+  </g>
+  <g id="from-3165">
+    <rect class="from" x="628" y="16" width="296" height="186" rx="7"/>
+    <text class="t-tag c-pro" x="644" y="38">COMPOSED IN · FIX-3165</text>
+    <text class="t-b" x="644" y="62">· resolveScopes: the .flow-state/ folders</text>
+    <text class="t-b" x="644" y="88">· the host&#x27;s shared libraries</text>
+    <text class="t-b" x="644" y="114">· the UI slot kind and its build</text>
+    <text class="t-b" x="644" y="140">· a settings page per plugin.json</text>
+    <text class="t-b" x="644" y="166">· the CLI that calls pack and add</text>
+  </g>
+  <g id="optional">
+    <rect class="opt" x="628" y="216" width="296" height="100" rx="7"/>
+    <text class="t-tag c-acc" x="644" y="238">OPTIONAL PLUGINS · NOT FOUNDATION</text>
+    <text class="t-b" x="644" y="264">agents · reads AGENTS.md, .agents/skills</text>
+    <text class="t-b" x="644" y="288">claude · reads .claude/</text>
+    <text class="t-s" x="644" y="306">fill existing slots; declare none</text>
+  </g>
+  <g id="fence">
+    <line class="fence" x1="16" y1="340" x2="924" y2="340"/>
+    <text class="t-tag c-gone" x="32" y="362">NOT BUILT</text>
+  </g>
+  <g id="not-built">
+    <rect class="lost" x="16" y="376" width="216" height="72" rx="5"/>
+    <text class="t-b c-lost" x="30" y="404">A registry</text>
+    <text class="t-s" x="30" y="424">no discovery, no versions</text>
+    <rect class="lost" x="245" y="376" width="216" height="72" rx="5"/>
+    <text class="t-b c-lost" x="259" y="404">Plugin Builder</text>
+    <text class="t-s" x="259" y="424">FIX-3167</text>
+    <rect class="lost" x="474" y="376" width="216" height="72" rx="5"/>
+    <text class="t-b c-lost" x="488" y="404">npm installs for plugins</text>
+    <text class="t-s" x="488" y="424">a package only for native code</text>
+    <rect class="lost" x="703" y="376" width="216" height="72" rx="5"/>
+    <text class="t-b c-lost" x="717" y="404">A separate defineSlot</text>
+    <text class="t-s" x="717" y="424">files is an option on slot.*</text>
+  </g>
+</svg>
