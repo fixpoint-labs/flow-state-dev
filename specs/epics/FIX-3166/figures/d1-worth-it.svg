@@ -1,0 +1,105 @@
+<svg viewBox="0 0 940 418" role="img" aria-label="D1, are plugins and slots filled from files their own epic now. Chosen: four children and a closure. Instead of: plugins built inside Teammates 1.0. It comes down to the second app: one mechanism every app gets, where an app-local one is copied by the next app and the loaders stay. The price: Teammates 1.0 waits for two children. Foundation code is measured and must go down, where the app-local route grows a copy-and-merge. Locks in a measured line count re-run at the closure. Flips if the count does not go down after the workforce move, and then it goes back to the owner without holding FIX-3173."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .from   { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.4; }
+    .opt    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .fence  { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:6 4; }
+    .cell   { fill:var(--surface); stroke:var(--rule); stroke-width:1; }
+    .own    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .use    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1; }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-pro  { fill:var(--prose); }
+    .c-gone { fill:var(--gone); }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="418"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
+    <text class="t-q" x="32" y="52">Are plugins and slots filled from files their own epic, now?</text>
+  </g>
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">Four children and a closure, now</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">Plugins inside Teammates 1.0</text>
+  </g>
+  <g id="row-1">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">THE SECOND</text>
+    <text class="t-lbl" x="32" y="169">APP</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">One mechanism every app gets</text>
+    <text class="t-s" x="248" y="179">Plugin Builder and later apps reuse it</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">The next app copies it</text>
+    <text class="t-s" x="612" y="179">and the loaders stay as they are</text>
+  </g>
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="220">TEAMMATES 1.0</text>
+    <text class="t-lbl" x="32" y="233"></text>
+    <text class="mark minus" x="228" y="222">−</text>
+    <text class="t-b" x="248" y="221">Waits for two children</text>
+    <text class="t-s" x="248" y="239">FIX-3171 and FIX-3173 land first</text>
+    <text class="mark plus" x="592" y="222">+</text>
+    <text class="t-b" x="612" y="221">Ships sooner</text>
+    <text class="t-s" x="612" y="239">with plugins only it understands</text>
+    <line class="row" x1="16" y1="254" x2="924" y2="254"/>
+  </g>
+  <g id="row-3">
+    <text class="t-lbl" x="32" y="278">FOUNDATION</text>
+    <text class="t-lbl" x="32" y="291">CODE</text>
+    <text class="mark plus" x="228" y="280">+</text>
+    <text class="t-b" x="248" y="279">Measured, and must go down</text>
+    <text class="t-s" x="248" y="297">the closure re-runs the count</text>
+    <text class="mark minus" x="592" y="280">−</text>
+    <text class="t-b" x="612" y="279">Grows</text>
+    <text class="t-s" x="612" y="297">an app-local copy-and-merge</text>
+    <line class="row" x1="16" y1="312" x2="924" y2="312"/>
+  </g>
+  <g id="locks-in">
+    <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="349">LOCKS IN</text>
+    <text class="t-b" x="32" y="369">A measured line count, re-run at the closure</text>
+    <text class="t-s" x="32" y="387">the epic does not wrap if it has not gone down</text>
+  </g>
+  <g id="flips-if">
+    <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="349">FLIPS IF</text>
+    <text class="t-b" x="494" y="369">The count does not go down after FIX-3172</text>
+    <text class="t-s" x="494" y="387">then it goes back to the owner; FIX-3173 is not held</text>
+  </g>
+</svg>
