@@ -1,7 +1,7 @@
 {
   "name": "@flow-state-dev/teammates",
   "version": "0.0.0",
-  "description": "A team of AI teammates you talk to, each in one long conversation, that hand each other work and run coding tasks in the background. Install it, set up your team in your own folder, and extend it with kits.",
+  "description": "A team of AI teammates you talk to, each in one long conversation, that hand each other work and run coding tasks in the background. Install it and set up your team in your own folder.",
   "keywords": [
     "ai",
     "agents",

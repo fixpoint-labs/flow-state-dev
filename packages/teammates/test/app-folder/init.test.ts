@@ -23,7 +23,6 @@ describe("teammates init", () => {
     expect(readEnvFile(dir)).toEqual({ OPENAI_API_KEY: "sk-test" });
     expect(readFileSync(join(dir, ".gitignore"), "utf8")).toMatch(/^\.teammates\/$/m);
     expect(readFileSync(join(dir, ".gitignore"), "utf8")).toMatch(/^\.env\.local$/m);
-    expect(existsSync(join(dir, "kits"))).toBe(true);
   });
 
   // `npx @flow-state-dev/teammates init` installs nothing in the folder, so an unscoped `npx teammates`

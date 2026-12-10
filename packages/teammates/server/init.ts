@@ -1,16 +1,12 @@
 /**
- * `teammates init`: a new app folder, ready to start. It writes the settings, the keys file, a
- * `.gitignore` that keeps both the keys and the app's data out of git, and the `kits/` folder a
- * person's own workers, tools, hooks and screens go in.
+ * `teammates init`: a new app folder, ready to start. It writes the settings, the keys file, and a
+ * `.gitignore` that keeps both the keys and the app's data out of git.
  */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { ENV_FILE, envLine } from "./env-file.ts";
 import { DATA_DIR, DEFAULT_MODEL, SETTINGS_FILE, writeSettings, type Settings } from "./settings.ts";
-
-/** The folder kits live in, inside an app folder. */
-const KITS_DIR = "kits";
 
 /** What `init` asks, or takes from its flags. Every field is optional. */
 export interface InitAnswers {
@@ -55,7 +51,7 @@ export async function initAppFolder(dir: string, answers: InitAnswers = {}, env:
   }
   // Every key is checked before anything is written: a refused one leaves no folder behind.
   const keyLines = Object.entries(answers.keys ?? {}).map(([key, value]) => `${envLine(key, value)}\n`);
-  mkdirSync(join(appDir, KITS_DIR), { recursive: true });
+  mkdirSync(appDir, { recursive: true });
   const keys = [...Object.keys(answers.keys ?? {}), ...Object.keys(MODEL_FOR_KEY).filter((key) => env[key])];
   const keyModel = keys.map((key) => MODEL_FOR_KEY[key]).find((model) => model !== undefined);
   const settings: Settings = {
@@ -67,7 +63,6 @@ export async function initAppFolder(dir: string, answers: InitAnswers = {}, env:
   await writeSettings(appDir, settings);
   await atomicWriteFile(join(appDir, ENV_FILE), ENV_TEMPLATE + keyLines.join(""), { mode: 0o600 });
   writeFileSync(join(appDir, ".gitignore"), `# The app's data and your keys stay on this machine.\n${DATA_DIR}/\n.env.local\n`);
-  writeFileSync(join(appDir, KITS_DIR, "README.md"), KITS_README);
   writeFileSync(join(appDir, "README.md"), appReadme(settings.name ?? "Teammates"));
   return { dir: appDir, settings };
 }
@@ -87,13 +82,6 @@ const ENV_TEMPLATE = `# Your keys. Teammates reads this file at start; never com
 # Following GitHub pull requests: GITHUB_TOKEN (else gh's sign-in is used)
 `;
 
-const KITS_README = `# Kits
-
-Each folder here is a kit: workers, skills, tools, hooks and screens your team uses. Make one with
-\`teammates kit create <name>\`, share it with \`teammates kit pack <name>\`, and install one someone
-sent you with \`teammates kit add <file>\`.
-`;
-
 function appReadme(name: string): string {
   return `# ${name}
 
@@ -103,7 +91,6 @@ A Teammates app folder.
 | --- | --- |
 | \`${SETTINGS_FILE}\` | Settings: the model, the working folder, the coding agent, checks. The app's Settings screen writes it too |
 | \`.env.local\` | Your keys. Never commit it |
-| \`kits/\` | Your kits and the ones you installed |
 | \`${DATA_DIR}/\` | What the app keeps: conversations, tasks, coding runs |
 
 \`\`\`bash
