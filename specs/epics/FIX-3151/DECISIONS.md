@@ -5,7 +5,7 @@
 > flight:
 >
 > - **ER-2 and ER-3** below are superseded with D2–D6; the tree's D2 line is history. **ER-4** is
->   kept, reworded for plugins, and moves to the kit/plugin epic.
+>   kept, reworded for plugins, and moves to FIX-3166.
 > - **FIX-3152** (#6282, D1) merges now, by the product owner's call on 2026-12-10: it ships
 >   `teammates.json` and `.teammates/` but no `kits/`. [FIX-3165](https://linear.app/fixpoint-labs/issue/FIX-3165)
 >   (app kit) moves them into `.flow-state/` and refuses the old layout by name, with no dual-read
@@ -226,7 +226,7 @@ review a coding task gets.
 | **ER-1** Every route in (npx, server, Mac app) runs the `teammates` command; none forks the server's wiring | FIX-3152 |
 | ~~**ER-2** Settings have one home, `teammates.json`, with keys in `.env.local`; variables only override~~ (superseded) | FIX-3152 |
 | ~~**ER-3** A kit adds through the kit system's slots and the workforce convention; a framework change it needs is its own commit, with a test, named in its PR~~ (superseded) | FIX-3153 |
-| **ER-4** A plugin's code is shown as code before it is installed, and again on any upgrade that changes its code | kit/plugin epic (to be filed) |
+| **ER-4** A plugin's code is shown as code before it is installed, and again on any upgrade that changes its code | [FIX-3166](https://linear.app/fixpoint-labs/issue/FIX-3166) |
 | **ER-5** Nothing the app writes leaves the app folder, except coding runs in the working folder's worktrees | FIX-3152 |
 
 ## Coordination seams
