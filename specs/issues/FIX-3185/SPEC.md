@@ -13,9 +13,9 @@ The misspelling the issue leads with is already caught for code. The silent case
 spelled point that no block in the kit's flows declares, so the fill joins nothing.
 
 **A fill from a plugin's `hooks/` file is not this issue's.** A file-sourced dead fill follows
-epic D3 / ER-5 wherever the `hooks/` reader lands; the epic amendment gives that reader to
-FIX-3171, as a follow-up PR. There, `required` is the epic's ER-5, widened from "no slot" to "no
-flow declares the point". It is not a second `required`.
+epic D3 / ER-5 wherever the `hooks/` reader lands; the epic decides who builds it. There,
+`required` is the epic's ER-5, widened from "no slot" to "no flow declares the point". It is not
+a second `required`.
 
 ## The goal, and how we'll know it's met
 
@@ -91,29 +91,31 @@ at start.
 | Already here | What this does with it |
 |---|---|
 | `planKits`'s `record` (`engine/src/flowstate/kits.ts`): an unknown point is refused at construction | **Kept** |
-| `resolveHookFills` (`core/src/hooks/resolve.ts`): a kit fill with no declaring block in this flow joins nothing | **Kept**, per flow. Its own record of which kit fills it joined is what the new check reads: one definition of "joined" |
+| `resolveHookFills` (`core/src/hooks/resolve.ts`): a kit fill with no declaring block in this flow joins nothing | **Kept**, per flow. **Extended** to also return which kit fills each flow joined. Today it has no such record: it appends each kit fill's block into the per-declaration lists, mixed with the block's own fills, and drops one that joins nothing. That new output is what the check reads, so the two share one definition of "joined" |
 | `planKits`' `refuse(problems)`: problems gathered, one throw | **Reused** for the new error, with `contribution.from` naming who filled |
 | `.at(name)` refused in any flow of the kit that lacks the named block | **Left.** Stricter than "some flow". [Characterized](DECISIONS.md#settled); not this issue's |
 
 | Adds | Existing piece considered | Why it doesn't fit, or how composed |
 |---|---|---|
+| A record of which kit fills a flow joined, returned by `resolveHookFills` | Reading `hookFills` / `lifecycleFills` | Those lists mix kit fills with blocks' own, so the check would re-derive the join in a second shape |
 | One check per kit, after that kit's install, over its merged hooks-slot fills | Refusing in `resolveHookFills` | Per flow, it would refuse a fill that rightly lands in one flow and not another ([D1](DECISIONS.md#d1)) |
 | Each merged fill keeps who gave it, for the message | `Pending.from` in `planKits` | Read from `Pending.from` at merge (the hooks branch of `planKits`); one new origin field on the merged fill, not a new record. Today `from` reaches only problem messages |
 
 | The debt | |
 |---|---|
 | **Removes** | A silent failure mode |
-| **Adds** | One check and one origin field, internal to the engine |
+| **Adds** | One check and one origin field, internal to the engine; one new internal output from `resolveHookFills` in core |
 | **Leaves** | `.at()`'s per-flow strictness |
 
-**Net: flat.** A few lines in the engine, no new public surface.
+**Net: a small add.** A new internal output in core's resolver plus a few lines in the engine, no
+new public surface, against one silent failure mode removed.
 
 ## Sign off
 
 **[The goal](#the-goal-and-how-well-know-its-met), at that size:** a code fill no flow runs stops
 the app, by name. If wrong: an author debugs a hook that never fires.
 
-**[The debt](#whats-already-here-and-the-debt), net flat.**
+**[The debt](#whats-already-here-and-the-debt), net a small add:** the resolver gains an output.
 
 1. **[D1](DECISIONS.md#d1) · Judged after its kit installs, by what that kit's flows joined.** If
    wrong: a fill that rightly lands in one flow stops the app.
@@ -121,4 +123,4 @@ the app, by name. If wrong: an author debugs a hook that never fires.
 **Open: none.** No wait on FIX-3173 or the `hooks/` reader.
 
 Bug, promoted to spec · `engine` · small · a child of epic FIX-3166: an engine fix that cites
-epic D3; the epic amendment adds its row
+epic D3; the epic's amendment adds its row

@@ -32,8 +32,8 @@ It comes down to a fill that lands in one flow and not another: per-flow refusal
 resolver could refuse on its own.
 
 **A fill from a plugin's `hooks/` file (a note, not a decision here).** A file-sourced dead fill
-follows epic D3 / ER-5 wherever the `hooks/` reader lands. The epic amendment gives that reader to
-FIX-3171, as a follow-up PR. The `required` reading there is the epic's ER-5, widened from "no
+follows epic D3 / ER-5 wherever the `hooks/` reader lands; the epic decides who builds it. The
+`required` reading there is the epic's ER-5, widened from "no
 slot" to "no flow declares the point". It is not a second `required`. Whether `record`'s
 construction-time refusal of an unknown point applies to a file fill is that reader's call under
 D3. FIX-3185 doesn't wait on FIX-3173 or that reader.
@@ -63,10 +63,12 @@ D3. FIX-3185 doesn't wait on FIX-3173 or that reader.
 
 - `.at(name)`'s per-flow strictness (above) is out of scope. If D1's check makes it look
   inconsistent in review, file it; don't fold it in.
-- **One definition of "joined", shared with `resolveHookFills`.** Don't re-derive the resolver's
-  join predicate from `hookFills` / `lifecycleFills` in a second shape. Aggregate what the resolver
-  already computed (for example, the kit fills each flow joined, or the ones it left unjoined) and
-  diff that against the merged fills. Cursor thread 4880982477.
+- **One definition of "joined", shared with `resolveHookFills`.** The resolver has no record of
+  joined or unjoined kit fills today: it appends each kit fill's block into the per-declaration
+  lists and drops one that joins nothing. It gains that output (the kit fills each flow joined, or
+  the ones it left unjoined); this is new work in core, counted in the debt. The check diffs that
+  against the merged fills. Don't re-derive the join from `hookFills` / `lifecycleFills` in a
+  second shape. Cursor thread 4880982477, Gitar thread 4881078136.
 - **Run the check per kit, right after that kit's `install()`**: that kit's merged
   `<kit>.hooks` fills against the flows that install returned. `InstalledKits.flows` is flat today,
   so keep the kit-to-flows grouping at the install loop. Cursor thread 4880982492.
@@ -92,8 +94,13 @@ D3. FIX-3185 doesn't wait on FIX-3173 or that reader.
   the correctly spelled point no flow declares.
 - **Round 1**: the Architect found that the plugin half rested on a `hooks/` reader no merged
   spec owned (comment 7604337569). The EM took option (b): code only, D2 cut to a note, the
-  FIX-3175 closure claim dropped, and the wait on FIX-3173 removed. The epic amendment gives the
-  reader to FIX-3171 and adds FIX-3185's row. Gitar: the dead-fill error batches only among
+  FIX-3175 closure claim dropped, and the wait on FIX-3173 removed. The epic's amendment adds
+  FIX-3185's row. Gitar: the dead-fill error batches only among
   itself, after install, separate from the pre-install folder error (4880975847); the origin is a
   new field (4880976016). Cursor's three notes went to the implementer notes. D1 narrowed to one
   check per kit, against that kit's flows.
+- **Round 2**: the Architect found the spec still assigned the `hooks/` reader to a child
+  through an amendment that doesn't exist yet (comment 7604583385). The EM took its second
+  option: the spec no longer says who builds the reader; the epic decides. Gitar found the
+  resolver keeps no record of joined kit fills (4881078136): it gains that output, counted as new
+  work, so the debt is a small add, not flat.
