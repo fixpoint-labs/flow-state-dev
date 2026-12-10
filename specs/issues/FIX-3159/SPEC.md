@@ -51,7 +51,7 @@ Screenshots: before and after of a paused line, from `pnpm --filter @flow-state-
 
 - **The window check, on the send tool's path.** Before the tool's send (plain or `wait: true`),
   a step composed into the tool reads the chain row; when the chain holds at least one full
-  window (`every` messages, then `2 × every`…) and the latest
+  window (6 messages, then 12…) and the latest
   full window has no verdict, a generator on the check model reads the window's six messages and answers
   `{ progress, reason }`; then the send pays its place as today. The verdict is written on the
   chain row (`checks`), and a "no progress" writes `paused` there, so every later send in the
@@ -59,7 +59,7 @@ Screenshots: before and after of a paused line, from `pnpm --filter @flow-state-
   `failed` and the send goes.
 - **The backstop.** `messages.budget` keeps its meaning, the most messages in a chain, with its
   default raised from 6 to 60 ([D1](DECISIONS.md#d1)).
-- **The config.** `messages.check: { every?: number; model?: string }`, default 6 and
+- **The config.** `messages.check: { model?: string }`, default
   `intent/utility` (the app's cheap model, as `consult` uses). Same validation as the others.
 - **Publish.** `publish` keeps paying its place through `payPlace`, which refuses a paused
   chain; it never runs the check.

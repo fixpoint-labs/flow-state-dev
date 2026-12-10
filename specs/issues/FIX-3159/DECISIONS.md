@@ -14,6 +14,7 @@ flowchart TD
   B -.->|"rejected · a second runner for one call"| X3["check after the send, off the path"]
   I --> C["a generator on intent/utility"]
   C -.->|"rejected · no reason to log"| X4["the evaluator block"]
+  A -.->|"rejected · a second mechanism; circling in new words needs the model"| X5["a deterministic repeat filter first"]
 ```
 
 Solid edges are what this spec does; dashed ones lost, and the label says why.
@@ -38,8 +39,8 @@ Solid edges are what this spec does; dashed ones lost, and the label says why.
   function shared with `publish`; a handler must not call a block (BP-011). The other payer,
   `publish`, only honours a recorded pause. Exempt sends never count.
 - **One check per window, recorded.** The check is due on a tool send whenever the latest full
-  window (window k = the chain's `sent` count divided by `every`, rounded down, when k ≥ 1) has
-  no verdict, and it reads that window's `every` messages, so a window a publish
+  window (window k = the chain's `sent` count divided by 6, rounded down, when k ≥ 1) has
+  no verdict, and it reads that window's 6 messages, so a window a publish
   completed is checked by the next tool send. The verdict goes on the chain row under the window's
   number. Two sends racing at a window edge may both ask; the first written verdict wins. Cost:
   one extra call, rarely.
@@ -47,6 +48,14 @@ Solid edges are what this spec does; dashed ones lost, and the label says why.
   issue asks for a logged reason. Output `{ progress: boolean, reason: string }` (strict-compatible,
   BP-016), on `intent/utility` by default. The block is named `message-loop-check` so tests
   script it.
+- **The window is a constant 6.** No app needs another size yet, so `messages.check` takes only
+  `model`; an `every` key can come with the first app that asks.
+- **The check runs before the send's own checks.** A send then refused for its recipient,
+  `inReplyTo` or `per_request_limit` has spent one call and written its window's verdict. Accepted:
+  the verdict judges the same six messages whichever send asked, so the next send reuses it, and
+  only a refused send at a window edge costs the call.
+- **No deterministic pre-filter.** A repeat or "thanks" filter ahead of the model would be a second
+  mechanism for the same job, and agents circling in new words need the model anyway.
 - **Failure lets the send go.** A thrown, timed-out or malformed answer writes `failed` with the
   error as the reason, and the send goes. A cancel rethrows. The backstop still applies.
 - **What the check reads.** The window's six rows from the message log, by the ids on the chain
