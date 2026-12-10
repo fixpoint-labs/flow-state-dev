@@ -32,8 +32,15 @@ interface Seen {
 /** A stand-in Teammates server that answers with what it saw, and a gateway in front of it. */
 async function setup(overrides: Partial<GatewayOptions> = {}) {
   const seen: Seen[] = [];
+  // What the stand-in's own health check answers: the Teammates server says why it isn't ready.
+  let health: { status: number; body: string } = { status: 200, body: '{"status":"ok"}' };
   const upstream = createServer((req, res) => {
     seen.push({ url: req.url ?? "", headers: req.headers });
+    if (req.url === "/healthz") {
+      res.writeHead(health.status, { "content-type": "application/json" });
+      res.end(health.body);
+      return;
+    }
     res.writeHead(200, { "content-type": req.url === "/" ? "text/html" : "text/plain" });
     res.end(`upstream ${req.url}`);
   });
@@ -51,6 +58,7 @@ async function setup(overrides: Partial<GatewayOptions> = {}) {
     port,
     setPassword: (next: string) => (password = next),
     stop: () => (target = undefined),
+    setHealth: (next: { status: number; body: string }) => (health = next),
   };
 }
 
@@ -188,9 +196,27 @@ describe("the sign-in gateway", () => {
     expect(after).toBe(before);
   });
 
-  it("passes the health check through, and shows a page that retries while the server starts", async () => {
+  // /healthz answers without signing in, so it may say whether the server is up and nothing more.
+  it("answers the health check itself: ok while the server is up, a bare 503 otherwise, never the server's reason", async () => {
     const gateway = await setup();
-    expect((await call(gateway.port, "/healthz")).body).toBe("upstream /healthz");
+    const up = await call(gateway.port, "/healthz");
+    expect(up.status).toBe(200);
+    expect(JSON.parse(up.body)).toEqual({ status: "ok" });
+
+    gateway.setHealth({ status: 503, body: '{"status":"error","error":"SQLITE_CANTOPEN: /data/teammates/store.db"}' });
+    const failing = await call(gateway.port, "/healthz");
+    expect(failing.status).toBe(503);
+    expect(failing.body).not.toContain("SQLITE_CANTOPEN");
+    expect(failing.body).not.toContain("/data/teammates");
+
+    gateway.stop();
+    const starting = await call(gateway.port, "/healthz");
+    expect(starting.status).toBe(503);
+    expect(starting.body).not.toContain("refresh");
+  });
+
+  it("shows a page that retries while the server starts", async () => {
+    const gateway = await setup();
     gateway.stop();
     const session = sessionOf((await signIn(gateway.port, "correct horse battery")).headers);
     const waiting = await call(gateway.port, "/", { headers: { cookie: session, accept: "text/html" } });

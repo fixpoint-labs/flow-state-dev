@@ -2,7 +2,8 @@
  * `teammates serve`'s front door on the public address: the shared sign-in
  * (`@flow-state-dev/node/sign-in`, password only), then every request of a signed-in browser passed
  * to the Teammates server on loopback: pages, the flow API, live streams and WebSocket upgrades.
- * `GET /healthz` passes without signing in, for a container's health check.
+ * `GET /healthz` is answered here without signing in, for a container's health check: up or not,
+ * never the server's own reason.
  */
 import { request as httpRequest, createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
@@ -36,8 +37,8 @@ export function createGateway({ target, appDir, ...options }: GatewayOptions): S
       res.end("Bad request target.\n");
       return;
     }
-    const health = req.method === "GET" && req.url?.split("?")[0] === "/healthz";
-    if (!health && signIn.handle(req, res)) return;
+    if (req.method === "GET" && req.url?.split("?")[0] === "/healthz") return healthz(res, target());
+    if (signIn.handle(req, res)) return;
     const port = target();
     if (port === undefined) return starting(res);
     const upstream = httpRequest({ host: "127.0.0.1", port, method: req.method, path: req.url, headers: forwardedHeaders(req, port) }, (up) => {
@@ -124,6 +125,27 @@ function withoutHopHeaders(headers: IncomingHttpHeaders, keep: readonly string[]
 }
 
 /** While the Teammates server starts or restarts: a page that tries again, or 503 for anything else. */
+/**
+ * `GET /healthz`, answered here without signing in: `{"status":"ok"}` while the Teammates server's
+ * own check is, else a bare 503. The server's answer is never passed on, since it can say why it
+ * failed to start.
+ */
+function healthz(res: ServerResponse, port: number | undefined): void {
+  const answer = (ok: boolean) => {
+    if (res.headersSent) return;
+    res.writeHead(ok ? 200 : 503, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify({ status: ok ? "ok" : "unavailable" }));
+  };
+  if (port === undefined) return answer(false);
+  const check = httpRequest({ host: "127.0.0.1", port, method: "GET", path: "/healthz", timeout: 4000 }, (up) => {
+    up.resume();
+    answer(up.statusCode === 200);
+  });
+  check.on("timeout", () => check.destroy());
+  check.on("error", () => answer(false));
+  check.end();
+}
+
 function starting(res: ServerResponse): void {
   res.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "retry-after": "2" });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="2"><title>Starting…</title><style>${STYLE}</style></head><body><main><h1>Teammates is starting</h1><p class="sub">This page reloads when it's ready.</p></main></body></html>`);

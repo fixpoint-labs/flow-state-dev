@@ -49,6 +49,20 @@ describe("where sign-in sends you", () => {
   });
 });
 
+// A cross-site form can POST /sign-out but carries no Lax cookie: it must not be able to sign anyone out.
+describe("signing out", () => {
+  it("clears the cookie only for a request that is signed in", async () => {
+    const base = await behindSignIn();
+    const signOut = (cookie?: string) => fetch(`${base}/sign-out`, { method: "POST", redirect: "manual", headers: cookie === undefined ? {} : { cookie } });
+    expect((await signOut()).headers.get("set-cookie")).toBeNull();
+    expect((await signOut("test_session=1.forged")).headers.get("set-cookie")).toBeNull();
+    const session = (await post(base, { password: PASSWORD })).headers.get("set-cookie")!.split(";")[0]!;
+    const out = await signOut(session);
+    expect(out.status).toBe(303);
+    expect(out.headers.get("set-cookie")).toMatch(/^test_session=; .*Max-Age=0/);
+  });
+});
+
 describe("whose attempts count together", () => {
   // With a limit of one failure a minute, an address that has failed waits; one that hasn't, doesn't.
   const options = { trustProxy: true, globalFailuresPerMinute: 1 };

@@ -287,7 +287,8 @@ export function createSignIn(options: SignInOptions): SignIn {
       return true;
     }
     if (url.pathname === "/sign-out" && req.method === "POST") {
-      res.setHeader("set-cookie", cookie(req, "", 0));
+      // Only a signed-in request clears the cookie: a cross-site form carries no Lax cookie, so it signs no one out.
+      if (signedIn(req)) res.setHeader("set-cookie", cookie(req, "", 0));
       redirect(res, "/sign-in", 303);
       return true;
     }
