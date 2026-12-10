@@ -1,5 +1,6 @@
+// FIX-3159.
 /**
- * The loop check (FIX-3159): each time a chain of worker messages fills a
+ * The loop check: each time a chain of worker messages fills a
  * window of 6, a cheap model reads the window and says whether the exchange is
  * making progress. Progress, and the workers go on past 6; none, and the chain
  * pauses, with one quiet line and no second ask. A failed check lets the send
