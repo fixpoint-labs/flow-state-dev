@@ -13,6 +13,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readKeys } from "@flow-state-dev/app/host";
 import {
+  FLOW_STATE_DIR,
+  FLOW_STATE_ENV_FILE,
+  FLOW_STATE_TRUST_FILE,
   FSDEV_CONFIG_FILENAMES,
   NEXT_MINIMUM_MAJOR,
   NODE_FLOOR,
@@ -34,6 +37,21 @@ describe("the config precedence order is the CLI's own", () => {
     const names = [...raw[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     expect(names.length).toBeGreaterThan(0);
     expect(FSDEV_CONFIG_FILENAMES).toEqual(names);
+  });
+});
+
+describe("the .flow-state names are the CLI's own", () => {
+  it.each([
+    ["FLOW_STATE_DIR", FLOW_STATE_DIR],
+    ["ENV_FILE", FLOW_STATE_ENV_FILE],
+    ["TRUST_FILE", FLOW_STATE_TRUST_FILE],
+  ])("matches %s in packages/core/src/flow-state-dir.ts", (name, ours) => {
+    // The report reads the user's keys and the trust record where fsdev does; a renamed file
+    // would leave it reporting keys fsdev no longer reads.
+    const source = read("packages/core/src/flow-state-dir.ts");
+    const declared = new RegExp(`export const ${name} = "([^"]+)"`).exec(source);
+    expect(declared, `${name} is no longer where this check looks for it`).not.toBeNull();
+    expect(ours).toBe(declared[1]);
   });
 });
 

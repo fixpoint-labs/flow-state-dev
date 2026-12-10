@@ -5,9 +5,12 @@
  * Not a walk over `.env.local`. Two loaders read these files with different search rules and two
  * different tie-breaks:
  *
- * - **our CLI** (`loadEnvFiles`) walks from the write root **upward**; the first file that assigns
- *   a key wins, and within that file the **last** assignment wins. Inherited `process.env` beats
- *   every file.
+ * - **our CLI** (`readKeys` in `@flow-state-dev/app/host`) reads the inherited environment, then a
+ *   file named with `--dotenv`, then the user's `~/.flow-state/.env`, then — **only once the
+ *   repository is trusted** — `.env.local` from the write root **upward**. A file fills only names
+ *   still unset, so the first source that assigns a key wins; within a file the **last**
+ *   assignment wins. A fresh install is never trusted yet, so the next steps pass the write root's
+ *   own `.env.local` with `--dotenv` ({@link cliTrust}).
  * - **`next dev`** (`@next/env`'s `loadEnvConfig`) reads **one directory** — no walk — in the
  *   order `.env.development.local`, `.env.local`, `.env.development`, `.env`. Inherited
  *   `process.env` beats every file here too.
@@ -24,9 +27,18 @@
  * That covers the provider key the developer already had just as much as the token we generate;
  * a rule scoped to the secret we authored would leak the one we did not.
  */
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { CLI_ENV_FILE, DEMO_TOKEN_KEY, NEXT_DEV_ENV_FILES, SECRET_KEYS } from "./constants.mjs";
+import { existsSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+  CLI_ENV_FILE,
+  DEMO_TOKEN_KEY,
+  FLOW_STATE_DIR,
+  FLOW_STATE_ENV_FILE,
+  FLOW_STATE_TRUST_FILE,
+  NEXT_DEV_ENV_FILES,
+  SECRET_KEYS,
+} from "./constants.mjs";
 import { ancestorsFrom, isIgnoredByGit, isInside, isTrackedByGit, readIfPresent } from "./fs-util.mjs";
 import { parseAsCli, parseAsNextDev } from "./env-parsers.mjs";
 
@@ -36,21 +48,70 @@ function statusOf(value) {
   return value === "" ? "empty" : "non-empty";
 }
 
+/** The home folder fsdev would read: `HOME` from the environment given, else this machine's. */
+function homeOf(env) {
+  return env.HOME ?? homedir();
+}
+
 /**
- * Resolve one key the way our CLI would: inherited environment first, then `.env.local` from the
- * write root upward, first file that assigns it wins.
+ * Whether fsdev would treat `writeRoot`'s repository as trusted. **Twin** of fsdev's trust root (the
+ * nearest ancestor holding `.git`, else the folder itself) and `resolveTrust`'s record key (that
+ * root's real path, then `.flow-state`); `test/twins.test.mjs` asserts it against `grantTrust`.
+ * Only an explicit grant counts, the home folder included. A trust file this can't read trusts
+ * nothing, which is the side that never claims a key fsdev won't see.
+ */
+export function cliTrust(writeRoot, env) {
+  const root = ancestorsFrom(writeRoot).find((dir) => existsSync(join(dir, ".git"))) ?? resolve(writeRoot);
+  let real = root;
+  try {
+    real = realpathSync(root);
+  } catch {
+    // Not on disk: nothing to resolve.
+  }
+  const content = readIfPresent(join(homeOf(env), FLOW_STATE_DIR, FLOW_STATE_TRUST_FILE));
+  if (content === null) return { trusted: false, root };
+  try {
+    return { trusted: JSON.parse(content)?.[join(real, FLOW_STATE_DIR)]?.trusted === true, root };
+  } catch {
+    return { trusted: false, root };
+  }
+}
+
+/** The value of `key` in the env file at `path`, as our CLI parses it; `undefined` when it isn't set there. */
+function cliValueIn(path, key) {
+  const content = readIfPresent(path);
+  if (content === null) return undefined;
+  const vars = parseAsCli(content);
+  return vars.has(key) ? vars.get(key) : undefined;
+}
+
+/**
+ * Resolve one key the way our CLI would, run as the next steps print it: the inherited
+ * environment, then — in a repository nobody has trusted — the write root's own `.env.local`, which
+ * the next steps pass with `--dotenv` (`dotenv: true`), then the user's `~/.flow-state/.env`, then —
+ * only in a trusted repository — `.env.local` from the write root upward. First source wins.
  */
 export function resolveForCli(key, writeRoot, env) {
   if (Object.hasOwn(env, key)) {
     return { status: statusOf(env[key]), from: "the inherited environment", path: null };
   }
-  for (const dir of ancestorsFrom(writeRoot)) {
-    const path = join(dir, CLI_ENV_FILE);
-    const content = readIfPresent(path);
-    if (content === null) continue;
-    const vars = parseAsCli(content);
-    if (!vars.has(key)) continue;
-    return { status: statusOf(vars.get(key)), from: "an env file", path };
+  const { trusted } = cliTrust(writeRoot, env);
+  if (!trusted) {
+    const path = join(writeRoot, CLI_ENV_FILE);
+    const value = cliValueIn(path, key);
+    if (value !== undefined) {
+      return { status: statusOf(value), from: "an env file fsdev reads only through --dotenv", path, dotenv: true };
+    }
+  }
+  const userFile = join(homeOf(env), FLOW_STATE_DIR, FLOW_STATE_ENV_FILE);
+  const userValue = cliValueIn(userFile, key);
+  if (userValue !== undefined) return { status: statusOf(userValue), from: "your ~/.flow-state/.env", path: userFile };
+  if (trusted) {
+    for (const dir of ancestorsFrom(writeRoot)) {
+      const path = join(dir, CLI_ENV_FILE);
+      const value = cliValueIn(path, key);
+      if (value !== undefined) return { status: statusOf(value), from: "an env file", path };
+    }
   }
   return { status: "absent", from: null, path: null };
 }

@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { buildReport } from "../skills/install-fsd/detect/report.mjs";
 import { resolveForCli, resolveForNextDev, resolveSecrets } from "../skills/install-fsd/detect/secrets.mjs";
-import { cleanupTrees, initGit, makeTree, manifest, nextManifest } from "./helpers.mjs";
+import { cleanupTrees, initGit, makeTree, manifest, nextManifest, trustedEnv } from "./helpers.mjs";
 
 afterAll(cleanupTrees);
 
@@ -69,7 +69,7 @@ describe("the two runtimes search differently, and the report says so", () => {
     });
   });
 
-  it("next dev reads one directory; our CLI walks up — and the divergence is reported", () => {
+  it("next dev reads one directory; our CLI walks up in a trusted repository — and the divergence is reported", async () => {
     const root = makeTree({
       ".env.local": `${KEY}=parent-secret\n`,
       "package.json": manifest({ workspaces: ["apps/*"] }),
@@ -77,20 +77,20 @@ describe("the two runtimes search differently, and the report says so", () => {
       "apps/web/app/page.tsx": page,
     });
     const app = join(root, "apps/web");
-    const secrets = resolveSecrets(app, "next", {});
+    const secrets = resolveSecrets(app, "next", await trustedEnv(app));
     expect(secrets[KEY].cli).toMatchObject({ status: "non-empty", path: join(root, ".env.local") });
     expect(secrets[KEY].next).toMatchObject({ status: "absent" });
     // The same input, two answers, because two loaders search differently. Reported, not averaged.
     expect(secrets[KEY].divergent).toBe(true);
   });
 
-  it("reports the same ancestor key as reachable on a plain-Node host", () => {
+  it("reports the same ancestor key as reachable on a plain-Node host, in a trusted repository", async () => {
     const root = makeTree({
       ".env.local": `${KEY}=parent-secret\n`,
       "package.json": manifest({ workspaces: ["apps/*"] }),
       "apps/api/package.json": manifest({ packageManager: "npm@10.0.0" }),
     });
-    const secrets = resolveSecrets(join(root, "apps/api"), "node", {});
+    const secrets = resolveSecrets(join(root, "apps/api"), "node", await trustedEnv(join(root, "apps/api")));
     expect(secrets[KEY].cli.status).toBe("non-empty");
     expect(secrets[KEY].next).toBe(null);
     expect(secrets[KEY].divergent).toBe(false);
@@ -222,7 +222,7 @@ describe("all three provider keys are resolved before anyone is asked which one 
 });
 
 describe("resolution 10 is a set of files, and every one is checked for git tracking", () => {
-  it("refuses when the file that will be filled is tracked, naming THAT path", () => {
+  it("refuses when the file that will be filled is tracked, naming THAT path", async () => {
     // The credential-into-git composition: the fill instruction points at the ancestor while a
     // tracking check aimed at the write root sees a file that does not exist, reports untracked,
     // and lets the run continue.
@@ -232,7 +232,8 @@ describe("resolution 10 is a set of files, and every one is checked for git trac
       "apps/web/package.json": manifest({ packageManager: "npm@10.0.0" }),
     });
     initGit(root);
-    const report = buildReport(join(root, "apps/web"), { providerKey: KEY, env: {} });
+    // A trusted repository: there the CLI walks up to the ancestor's line, the one to fill.
+    const report = buildReport(join(root, "apps/web"), { providerKey: KEY, env: await trustedEnv(root) });
     expect(codes(report)).toContain("secret-file-tracked");
     const refusal = report.refusals.find((r) => r.code === "secret-file-tracked");
     expect(refusal.message).toContain(join(root, ".env.local"));

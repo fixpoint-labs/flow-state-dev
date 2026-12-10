@@ -12,6 +12,25 @@ import { dirname, join, relative } from "node:path";
 
 const roots = [];
 
+/**
+ * An environment whose home trusts `trustRoot`, granted by the CLI's own `grantTrust`: fsdev reads
+ * `.env.local` (and the walk-up) only in a trusted repository, so a fixture about the walk-up needs one.
+ */
+export async function trustedEnv(trustRoot) {
+  const home = mkdtempSync(join(tmpdir(), "fsd-home-"));
+  roots.push(home);
+  const saved = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    const { grantTrust } = await import("@flow-state-dev/app/host");
+    await grantTrust(trustRoot);
+  } finally {
+    if (saved === undefined) delete process.env.HOME;
+    else process.env.HOME = saved;
+  }
+  return { HOME: home };
+}
+
 /** Build a tree from `{ "relative/path": "contents" }`. Directories are created as needed. */
 export function makeTree(files, { git = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "fsd-detect-"));
