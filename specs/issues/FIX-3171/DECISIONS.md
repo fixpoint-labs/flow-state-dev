@@ -25,7 +25,7 @@ Solid edges are what you sign. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | Handing the reader a folder to list and claim from, as `directory.read` does today |
 | **Because** | A reader that can list a folder is a walk of its own, and the epic's measure counts every one ([ER-2](../../epics/FIX-3166/DECISIONS.md#who-owns-what)). With one file per call, "no walk outside the shared walk" holds by construction, not by review |
-| **Locks in** | The public shape `slot.keyed(schema, { files, read, required })`, with `read(file)` taking a path, its scope and its text. A convention whose files must be read together asks for the neighbour by path, through the file it was handed. Changing the reader's argument later breaks every kit author |
+| **Locks in** | The public shape `slot.keyed(schema, { files, read, required })`, with `read(file)` taking a path, its scope and its text. A convention whose files must be read together asks for the neighbour by path, through the file it was handed. That neighbour is confined as a pattern match is: opened through `openKitFolder` under the same plugin root, realpath-checked, and refused if it is a symlink, uses `..` or lands outside the root; the refusal fails the install, naming the path ([ER-3, ER-5](../../epics/FIX-3166/DECISIONS.md#who-owns-what)). Changing the reader's argument later breaks every kit author |
 
 ![D1: what a slot's reader is handed. One file, chosen, beside the folder. Decides it: whether a reader can become a walk of its own. Price: a convention that needs a neighbouring file must ask for it by path. Locks in the public reader shape. Flips if a convention cannot be read one file at a time](figures/d1-one-file.svg)
 
@@ -105,8 +105,10 @@ Run over the set, not per member: see the spec-set PR body.
 - **Review (2026-12-10)** — the gate fails closed: an omitted `trusted` trusts no folder scope
   (Gitar, thread 4878351720). The enable is read from FIX-3165's `trust.json` through
   `readEnables`. Layout entries are not fills (set review).
-- **Amendment 1 (2026-12-10, epic amendment PR)** — citations only: the enable record and
-  `trustedOnly` are merged in #6328 at `296060a`, so the gate's untrusted case names
-  `trustedOnly` (was `hostCommand`). No rule changes.
+- **Amendment 1 (2026-12-10, epic amendment PR)** — the enable record and `trustedOnly` are
+  merged in #6328 at `296060a`, so the gate's untrusted case names `trustedOnly` (was
+  `hostCommand`). Cursor's security review 6287348746, item 3: a neighbour a reader asks for by
+  path is confined as a pattern match is (D1's lock, ER-3), with a `c:escape` case and its
+  control. D1 and D2 otherwise unchanged.
 
 **Open: none.**

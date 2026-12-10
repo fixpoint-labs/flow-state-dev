@@ -57,6 +57,8 @@ Run over the set, not per member: see the spec-set PR body.
   CLI legs.
 - **Amendment 1 (2026-12-10, epic amendment PR)** — the verbs have an owner: FIX-3173 owns the
   `add`, `pack` and `share` commands and FIX-3181's `createAppCli` mounts them (FIX-3165's call).
-  `trustedOnly` cited as merged in #6328 at `296060a`.
+  `trustedOnly` cited as merged in #6328 at `296060a`. Cursor's security review 6287348746,
+  item 4: the run called `resolveScopes` with no principal, so leg c proves on a
+  multi-principal host that a second principal's user-scope worker is not loaded (FIX-3165 D8).
 
 **Open: none.**

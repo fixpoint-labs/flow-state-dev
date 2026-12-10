@@ -26,20 +26,23 @@ goal, unchanged.)
 | **The real need** | [FIX-3166's goal](../../epics/FIX-3166/SPEC.md#the-goal-and-how-well-know-its-met) |
 | **Smaller, and rejected** | "Every child's goal check passed." Each passed alone, on its own commit; the gaps between them are what this run exists to find |
 | **Bigger, and not this issue's** | Teammates on the layout (FIX-3169, FIX-3151's). The run uses a fixture host so it never waits on it |
-| **Not done if** | The count has not gone down · a skipped fill has no report line · the report is missing with no terminal · a `readdir` or walk is outside the shared walk · a copy-and-merge reached `main` · an unenabled plugin or untrusted folder filled anything · a hostile `add` string started a process · a finding is open |
+| **Not done if** | The count has not gone down · a skipped fill has no report line · the report is missing with no terminal · a `readdir` or walk is outside the shared walk · a copy-and-merge reached `main` · an unenabled plugin or untrusted folder filled anything · a hostile `add` string started a process · one principal's user-scope worker loaded for another · a finding is open |
 
 ```mermaid
 flowchart LR
   A["a fixture host on one main commit"] --> L1["leg a · add a plugin from a git URL · CLI"]
   A --> L2["leg b · add a plugin whose required fill has no slot"]
+  A --> L3["leg c · two principals on a multi-principal host"]
   L1 --> R1["its worker answers · its unmatched fill is in the report"]
   L2 --> R2["the install fails and names the fill"]
   R1 --> P["PASS · and the count is lower"]
   R2 --> P
+  L3 --> R3["the second principal's worker is not loaded"]
+  R3 --> P
   C["control · the commit before FIX-3171"] -.-> F["must FAIL · no plugin is read"]
 ```
 
-Both legs go through the CLI a user types, and every assertion reads `fsdev run` output with no
+Legs a and b go through the CLI a user types, and every assertion reads `fsdev run` output with no
 terminal attached, as CI sees it.
 
 ## How we verify
@@ -49,10 +52,10 @@ The QA plan, in the order [`orchestration.md`](../../../docs/contributing/orches
 | 1 · The goal check | |
 |---|---|
 | **Goal check** | `goals/plugins/a-folder-extends-an-app/` · model n/a · on one pinned `main` commit · run by the closure worker · the report is a comment on this issue, and the closure PR's body when clean |
-| **Signal** | `a:answers` the added plugin's worker answers a task. `a:report` stderr, with no terminal, lists the plugin's `ui/` fill as having no slot in the fixture app. `b:required` the install fails and names the required fill and the missing slot |
-| **Input** | A fixture host under `goals/plugins/a-folder-extends-an-app/fixture/` with the workforce kit and no UI slot. Leg a's plugin is served by a local git server over https. A different plugin, or the same one from an archive, must pass too |
-| **Anti-game** | Assert on the task's answer and on stderr. Never on a child's return value. Run on FIX-3165's real `resolveScopes({ workingRoot })`, not a hand-built array, so the seam is proven, not only agreed. Only the public-address check is patched for the local server |
-| **Control that must fail** | The `main` commit before FIX-3171 merged must fail `a:answers`. Leg b's plugin with `required` removed must install, so `b:required`'s failure comes from `required` |
+| **Signal** | `a:answers` the added plugin's worker answers a task. `a:report` stderr, with no terminal, lists the plugin's `ui/` fill as having no slot in the fixture app. `b:required` the install fails and names the required fill and the missing slot. `c:principal` on a host declared multi-principal, a task run as principal A is answered by A's user-scope worker; principal B's user-scope worker is in none of A's fills, and resolving with no principal throws ([FIX-3165 D8](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/epics/FIX-3165/DECISIONS.md#L145), [`resolveScopes`](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/epics/FIX-3165/DECISIONS.md#L200), at `296060a`) |
+| **Input** | A fixture host under `goals/plugins/a-folder-extends-an-app/fixture/` with the workforce kit and no UI slot. Leg a's plugin is served by a local git server over https. Leg c's host runs `createAppCli({ principals: "multi" })` with two principals, each with a user-scope worker of a distinct name. A different plugin, or the same one from an archive, must pass too |
+| **Anti-game** | Assert on the task's answer and on stderr. Never on a child's return value. Run on FIX-3165's real `resolveScopes({ workingRoot, principal? })`, with leg c's principal from the host's verified identity, not a hand-built array, so the seam is proven, not only agreed. Only the public-address check is patched for the local server |
+| **Control that must fail** | The `main` commit before FIX-3171 merged must fail `a:answers`. Leg b's plugin with `required` removed must install, so `b:required`'s failure comes from `required`. `GOAL_CONTROL=shared-user-scope`, resolving leg c's scopes as a single-user host, must fail `c:principal` |
 
 **2 · One journey per team the goal check does not walk**
 
