@@ -25,7 +25,7 @@ flowchart TD
 |---|---|
 | **Instead of** | Keying trust by the repository's identity (its remote URL or first commit), and a second file for FIX-3166's enables |
 | **Because** | A1 binds trust to "the folder, not its content". A remote names every clone, a hostile fork included. A real path (after `realpath`) names this folder on this machine. Trust and a plugin enable are both "allowed by the host's OS user, for a path", so one file holds both, and no enable lives inside the folder it vouches for |
-| **Locks in** | `~/.flow-state/trust.json` of the host's OS user: `{ "<real path>": { trusted?, grantedAt?, plugins: { "<name>": { hash, enabledAt } } } }`. `trusted` is optional: the entry for the real path of `~/.flow-state` itself needs no grant. `./host` exports `resolveTrust` and `grantTrust` (trust), `enablePlugin(scopePath, name, hash)` (FIX-3173's `add` calls it) and `readEnables(scopePath)` (FIX-3171's walk reads it). Moving a folder asks again. Each entry is an object, so the epic's open (b), a hash over `trustedOnly` values, adds a field |
+| **Locks in** | `~/.flow-state/trust.json` of the host's OS user: `{ "<real path>": { trusted?, grantedAt?, trustedOnlyHash?, plugins: { "<name>": { hash, enabledAt } } } }`. `trusted` is optional: the entry for the real path of `~/.flow-state` itself needs no grant. `./host` exports `resolveTrust(workingRoot, kits)`, which reports `trustedOnlyChanged` when the folder's `trustedOnly` values no longer hash to `trustedOnlyHash`, and `grantTrust(workingRoot, kits)`, which records the hash of the values it showed the operator (trust; epic [A1 (b)](../../epics/FIX-3165/DECISIONS.md#decided-trust)), `enablePlugin(scopePath, name, hash)` (FIX-3173's `add` calls it) and `readEnables(scopePath)` (FIX-3171's walk reads it). Moving a folder asks again. A changed `trustedOnly` value is held until `init` confirms again. A trusted record with no `trustedOnlyHash` reads as `trustedOnlyChanged: true` (fails closed), and `grantTrust` always writes the hash, of an empty set too: the rule for a missing field, not a migration, since `trust.json` first ships here (BP-034); unit-tested |
 
 ![D1, what a folder's trust attaches to: the folder's real path, chosen, beside the repository's remote URL. Decides it: a new clone of a trusted repository asks again by path and is trusted silently by remote. Price: a moved folder asks again](figures/d1-trust-key.svg)
 
@@ -78,9 +78,8 @@ or moves keys to `~/.flow-state/.env`. With (b) wrongly, a cloned repository cho
 
 It comes down to a cloned repository's `.env.local`: read, it chooses fsdev's key and proxy.
 
-Also pending, the epic's: **[reopened A1](../../epics/FIX-3165/DECISIONS.md#open)**, hash the
-`trustedOnly` values into the trust record. This spec builds A1 as merged; D1's entry is an object,
-so answer (b) adds a `commandsHash` field and a check in `resolveTrust`.
+The epic's reopened A1 is **[decided (b)](../../epics/FIX-3165/DECISIONS.md#decided-trust)**
+(the owner, 2026-12-10): D1's entry gains `trustedOnlyHash` and `resolveTrust` checks it.
 
 ## Decided, not asked
 
@@ -97,7 +96,8 @@ so answer (b) adds a `commandsHash` field and a check in `resolveTrust`.
 - **The trust gate's convergence point is `ReadFrom.trust`.** Every reader of a folder file takes
   it: `kitSettings.read`/`readScope`, `readKeys`, and FIX-3171's walk. On an untrusted folder
   `read` returns the user file plus defaults for every `trustedOnly` field; `readScope` still shows
-  the folder's value, read-only.
+  the folder's value, read-only. A trusted folder with `trustedOnlyChanged` set is read the same
+  way for its `trustedOnly` fields only (epic A1 (b)).
 - **`trustedOnly` (was `hostCommand`) marks every field the host acts on with authority**: a
   command it spawns, an identity, a path it edits, the harness it runs. Teammates' `setup`,
   `checks`, `user`, `workdir` and `harness` are `trustedOnly`. This is stricter than A1's wording
@@ -156,3 +156,6 @@ the `fsdev` upgrade break, now the open ask.
   `fsdev` break became an owner ask; `readKeys` returns `refused`; per-principal keys moved to
   FIX-3181's resolver. On Cursor's security review: `hostCommand` became `trustedOnly` and covers
   identity, edited paths and the harness; `launchEnv` is taken before any env file is read.
+- **Amendment, #6339 (2026-12-10)** — the owner answered the epic's reopened A1 with (b): D1's
+  entry gains `trustedOnlyHash`, `resolveTrust` and `grantTrust` take the kits, and the goal check
+  gains the changed-`setup` leg and its control.

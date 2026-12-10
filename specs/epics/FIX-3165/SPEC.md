@@ -26,7 +26,7 @@ keys, data, UI fills and plugin settings pages all come from that folder, nothin
 | **The real need** | The next app doesn't rebuild the host; plugins get one way to add a screen or setting |
 | **Smaller, and rejected** | "Teammates moves to `.flow-state/`": FIX-3169 alone meets it, and the next app still copies |
 | **Bigger, and not this epic's** | Slots filled from files, plugin folders, sharing (FIX-3166); config shared across apps, which waits for a second app |
-| **Not done if** | Leg a's app imports `@flow-state-dev/teammates` · anything writes `.fsdev/` · Teammates keeps its own init, doctor, supervise, open, settings or `.env` code · two principals' data, settings or keys share a directory · a folder `.env` or a `.env.local` outranks the user's key or sets a proxy or base URL · a command-valued setting applies from an untrusted folder · settings are declared any way but a kit's `config` · a closure finding is open |
+| **Not done if** | Leg a's app imports `@flow-state-dev/teammates` · anything writes `.fsdev/` · Teammates keeps its own init, doctor, supervise, open, settings or `.env` code · two principals' data, settings or keys share a directory · a folder `.env` or a `.env.local` outranks the user's key or sets a proxy or base URL · a command-valued setting applies from an untrusted folder, or from a trusted one whose `trustedOnly` values changed since the grant · settings are declared any way but a kit's `config` · a closure finding is open |
 
 ```mermaid
 flowchart LR
@@ -148,10 +148,9 @@ decisions of Dec 10; D6 to D8 fold round 2's security review.
 
 **Analysis:** right approach, with changes ([analysis](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596279032), [reuse-review](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596266789)); round 1 folded it ([Decided in review](DECISIONS.md#decided-in-review)).
 
-**Decided:** [folder trust](DECISIONS.md#decided-trust) is your A1: trusted once, by path, and only by
-your confirmation. Under it, a command-valued setting is never applied from an untrusted folder.
-That closes Cursor's critical finding only for a folder not yet trusted: once trusted, a later
-commit's changed command runs without a prompt.
-**Need your sign-off:** [reopen A1, re-prompt when a trusted folder's commands change?](DECISIONS.md#open) My recommendation: hash the command fields into the trust record.
+**Decided:** [folder trust](DECISIONS.md#decided-trust) is your A1 with (b): trusted once, by path,
+and only by your confirmation; a changed `trustedOnly` value (a command, identity, edited path or
+harness) is held until you confirm again. Accepted risk: other pulled content still loads unasked,
+owned by FIX-3166 and FIX-3174.
 
 Epic · 6 children and a closure · Teammates and plugins · Goal 1, validate through real usage

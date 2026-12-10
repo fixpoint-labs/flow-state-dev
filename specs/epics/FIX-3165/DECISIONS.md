@@ -26,7 +26,8 @@ flowchart TD
   E --> D8["D8 · user scope per principal on a shared host"]
   D8 -.->|"rejected"| X8["one ~/.flow-state for the process"]
   E --> A1["Decided · A1 · a folder is trusted once, by path"]
-  A1 -.->|"open for you"| Q1["re-prompt when its commands change?"]
+  A1 --> Q1["Decided · A1 b · a changed trustedOnly hash holds those fields until re-confirmed"]
+  Q1 -.->|"rejected"| QX["keep A1 as merged · re-prompt on any change"]
 ```
 
 <a name="d1"></a>
@@ -177,7 +178,7 @@ It comes down to a second principal: with one directory, it reads and replaces t
 | Goals and labs | FIX-3177 and FIX-3170 (FIX-3151) | Both edit them: FIX-3177 their `.fsdev` spellings, FIX-3170 this repository's `.flow-state/` and the goals move. The second to merge rebases; FIX-3177 moves no goal |
 | Settings screen, restart | FIX-3180, 3181 and FIX-3154 | FIX-3154's screen mounts FIX-3180's page; its restart exits 75 to the kit's parent |
 | The app kit's admin flow | FIX-3180, FIX-3181, FIX-3154 and FIX-3169 (FIX-3151) | **Accepted by FIX-3151, 2026-12-10.** FIX-3151 D7's operator-only `teammates-admin` flow, extended into the app kit's. FIX-3180 owns its view of each enabled plugin's `plugin.json` → `config`, and its settings and key actions; FIX-3181 mounts it and owns the restart (exit 75), the last failed start and the `changed` flag. Every view and action is refused unless the principal is the folder's operator. FIX-3154 reuses it, and FIX-3169 later deletes `teammates-admin` |
-| One allow file | FIX-3176 and FIX-3166 (FIX-3171, FIX-3173) | **Confirmed by both, 2026-12-10.** `~/.flow-state/trust.json`, keyed by real path: `{ trusted?, grantedAt?, plugins: { <name>: { hash, enabledAt } } }`. FIX-3176 exports `resolveTrust`, `grantTrust`, `enablePlugin` (FIX-3173's `add` calls it) and `readEnables` (FIX-3171's walk). One lock; temp file then rename. FIX-3166 moves to `resolveScopes({ workingRoot, principal? })` |
+| One allow file | FIX-3176 and FIX-3166 (FIX-3171, FIX-3173) | **Confirmed by both, 2026-12-10.** `~/.flow-state/trust.json`, keyed by real path: `{ trusted?, grantedAt?, trustedOnlyHash?, plugins: { <name>: { hash, enabledAt } } }` (`trustedOnlyHash` added by [A1 (b)](#decided-trust), #6339). FIX-3176 exports `resolveTrust`, `grantTrust`, `enablePlugin` (FIX-3173's `add` calls it) and `readEnables` (FIX-3171's walk). One lock; temp file then rename. FIX-3166 moves to `resolveScopes({ workingRoot, principal? })` |
 | Plugin commands | FIX-3181 and FIX-3166 (FIX-3173) | **Confirmed by both, 2026-12-10.** FIX-3181 hosts: `createAppCli`'s command registration mounts `add`, `pack` and `share`. FIX-3173 owns what they do. FIX-3173's host-side code is exported from `./host` (folder `src/host/plugins/`); there is no new subpath, so D2's `./kit`, `./host`, `./react` stand |
 | Glossary | ER-7 and FIX-3166 | FIX-3166 owns *Kit* and *Plugin*; this set adds *App kit*, *UI slot*, *working root*, the scopes |
 
@@ -196,10 +197,20 @@ type SettingsScope = "user" | "folder";
 
 /** Who a read is for, from the verified identity (BP-031). Omitted only on a single-user install (D8). */
 interface SettingsPrincipal { tenantId?: string; orgId?: string; userId: string }
-/** Whether this folder is in the trust record. Bound to the folder's path, not its content (A1). */
-type FolderTrust = { trusted: boolean };
+/** Whether this folder is in the trust record, bound to its path (A1). `trustedOnlyChanged`: trusted,
+ *  but the hash of its `trustedOnly` values differs from the one `grantTrust` recorded (A1 (b)). */
+type FolderTrust = { trusted: boolean; trustedOnlyChanged: boolean };
+// A trusted record with no `trustedOnlyHash` reads as changed (fails closed); `grantTrust` always
+// writes one, the hash of an empty set included. A missing field's rule, not a migration (BP-034).
 interface Where { workingRoot: string; principal?: SettingsPrincipal }
 interface ReadFrom extends Where { trust: FolderTrust }
+
+/** Reads the record for this folder and hashes its folder-scope `trustedOnly` values across `kits`. */
+function resolveTrust(workingRoot: string, kits: readonly KitWithConfig[]): Promise<FolderTrust>;
+/** The one writer, called by `init` after confirmation: records trust and the hash of the
+ *  `trustedOnly` values it showed the operator. */
+function grantTrust(workingRoot: string, kits: readonly KitWithConfig[]): Promise<void>;
+type KitWithConfig = { readonly kitName: string; readonly configSchema: z.ZodTypeAny };
 
 /** The user scope, then `<workingRoot>/.flow-state/`. User: `~/.flow-state/`, or the principal's
  *  directory on a multi-principal host, which throws when `principal` is missing. */
@@ -213,8 +224,9 @@ function kitSettings<C extends z.ZodTypeAny>(
   options?: { key?: string },
 ): KitSettings<C>;
 interface KitSettings<C extends z.ZodTypeAny> {
-  /** The user file's value, then the folder's over it, validated. On an untrusted folder, every
-   *  `trustedOnly` field keeps the user file's value or the default, never the folder's. */
+  /** The user file's value, then the folder's over it, validated. On an untrusted folder, or one
+   *  whose `trustedOnlyChanged` is set, every `trustedOnly` field keeps the user file's value or the
+   *  default, never the folder's. */
   read(from: ReadFrom): Promise<z.output<C>>;
   /** One scope's own value, unmerged, for a screen that edits it. */
   readScope(from: ReadFrom, scope: SettingsScope): Promise<z.input<C> | undefined>;
@@ -290,15 +302,20 @@ harness choice is declared with `trustedOnly`, and a repository check finds no s
   `trustedOnly` and covers identity, edited paths and the harness too (Cursor's security review
   6287220909). D6 gained a settlement refusal; leg d checks each model call's key. The admin flow
   and the one allow file are seams, acknowledged by FIX-3151 and FIX-3166.
+- **A1 reopened and answered (b), the owner, 2026-12-10; joint amendment #6339 with FIX-3166.**
+  The trust record gains `trustedOnlyHash`; `resolveTrust` reports `trustedOnlyChanged`;
+  `grantTrust` records the hash it showed. Recorded in [A1](#decided-trust) with its accepted
+  risk; FIX-3176 D1 and its goal check, FIX-3181's `init` and FIX-3166's A1 and ER-3 follow.
 
 <a name="decided-trust"></a><a name="a1"></a>
-## Decided: folder trust (A1, owner 2026-12-10)
+## Decided: folder trust (A1, owner 2026-12-10; (b) added 2026-12-10)
 
 The owner's answer, recorded in [#6319's A1](https://github.com/fixpoint-labs/flow-state-dev/blob/epic/FIX-3166-plugins/specs/epics/FIX-3166/DECISIONS.md#decided-trust); an input here, not a card.
 
-- **Trust binds the folder, not its content.** A folder is trusted once, with no hash re-prompt;
-  a later `git pull` loads without asking. Only installed `plugins/*` are hash-bound, and that is
-  FIX-3166's. FIX-3176 owns the record's reader, and FIX-3171's walk enforces it.
+- **Trust binds the folder, not all of its content.** A folder is trusted once, by path; a later
+  `git pull` loads without asking, except for the `trustedOnly` values (below). Installed
+  `plugins/*` are hash-bound by their own tree, and that is FIX-3166's. FIX-3176 owns the record's
+  reader, and FIX-3171's walk enforces it.
 - **Trust belongs to the host process, not a principal** (EM call, 2026-12-10). The folder's code
   and host-spawned commands run as the host's OS user, so the record lives in that user's
   `~/.flow-state/`, never a principal's directory, on single-user and multi-principal hosts alike.
@@ -313,36 +330,22 @@ The owner's answer, recorded in [#6319's A1](https://github.com/fixpoint-labs/fl
   and since the spec set also `user`, `workdir` and `harness`) is never applied untrusted: it is
   declared with `trustedOnly`, and `read` takes it from the user file or the default. Stricter than
   the owner's wording, not a change of direction.
-- **The residual risk.** Under A1 the `trustedOnly` rule closes Cursor's critical finding only for
-  a folder that hasn't been trusted yet. Once a folder is trusted, a later commit that changes
-  `setup` or `checks` runs the new command without a prompt. [Need your sign-off](#open) asks
-  whether to close that.
-
-<a name="open"></a>
-## Need your sign-off
-
-### Reopen A1: re-prompt when a trusted folder's commands change? (pending Jake)
-
-**Plain terms.** Today a folder is trusted once, by its path. After that, someone pushes a commit
-that changes the folder's setup or check command, you pull it, and the app runs the new command
-on your machine without asking. A1 accepted that for settings; the commands are the sharp case.
-
-**The trade-off.**
-- **(a) Keep A1.** No prompts after the first. A pulled commit can run a new command unasked.
-- **(b) Re-prompt when the commands change.** The trust record also stores a hash over the folder's
-  `trustedOnly` field values; when they change, the folder's commands are held until you confirm
-  again. Other settings still load without a prompt. One field in the trust record.
-- **(c) Re-prompt when anything in `.flow-state/` changes.** Closes the most, but prompts on every
-  pulled settings edit, which trains people to click through.
-
-**My recommendation: (b).** It closes the residual risk with one field in the trust record, and
-command settings change rarely, so the prompt is rare and means something when it comes.
-
-**What would change my mind:** command settings turning out to change often, so (b) prompts as
-much as (c).
-
-**What being wrong costs:** with (b) wrongly, an occasional extra prompt. With (a) wrongly, a
-pulled commit, or an agent's write to `settings.json`, changes `setup` and it runs on the person's
-machine with no new prompt (Cursor's security review on #6328). Under (b) the hash covers every
-`trustedOnly` value, `user` and `workdir` included. (b) changes FIX-3166's shared trust
-record (#6319's A1), so it is that epic's call too.
+- **A changed `trustedOnly` value is held until confirmed again** (the owner, answering the
+  reopened A1 with (b), 2026-12-10; #6339). `grantTrust` records `trustedOnlyHash`, a hash of the
+  folder's `trustedOnly` values it showed the operator. `resolveTrust` recomputes it and reports
+  `trustedOnlyChanged` on a mismatch. While set, every `trustedOnly` field is read as on an
+  untrusted folder: the user file's value or the default, never the folder's. Everything else
+  trust opens stays open. Confirmation is still explicit only: `init`'s prompt or `--trust`, which
+  records the new hash. Other settings edits never prompt. This closes the residual risk the
+  merged A1 carried, where a pulled commit or an agent's write changed `setup` and it ran unasked.
+- **Accepted risk: (b) fingerprints only the `trustedOnly` values.** Other content pulled into an
+  already-trusted folder still loads on the next start without a prompt. Two owners revisit it:
+  - **(i) [FIX-3166](https://linear.app/fixpoint-labs/issue/FIX-3166), for what its walk loads.**
+    Inside an enabled `plugins/<name>`, the tree hash from `enablePlugin` covers every file of the
+    tree (worker and skill text, hooks, `kit/bundle.mjs`), and the walk checks it at load: a
+    changed tree is "not enabled" and nothing in it is read (FIX-3166 ER-3, FIX-3171's
+    `treeHash`). FIX-3166 also owns everything in a trusted root that neither hash covers,
+    including the root's own conventions and `kit/` (worker and skill text, hooks, bundles placed
+    directly in the repo's `.flow-state/`).
+  - **(ii) [FIX-3174](https://linear.app/fixpoint-labs/issue/FIX-3174)** owns only the opt-in
+    `.agents/` and `.claude/` kits, if they ship.
