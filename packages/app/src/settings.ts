@@ -13,7 +13,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { z } from "zod";
 import { SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
-import { deepMerge } from "@flow-state-dev/core/helpers";
+import { deepMerge, isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { acquireLock, releaseLock, type LockBounds } from "@flow-state-dev/workspace";
 import { resolveScopes, scopeFolderOf } from "./scopes";
@@ -63,7 +63,9 @@ function readFile(folder: string): Json {
   if (!existsSync(file)) return {};
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(file, "utf8"));
+    // A `__proto__`, `constructor` or `prototype` key is dropped as the file is parsed, so no
+    // later copy or merge can turn it into an inherited value a schema reads as set.
+    raw = JSON.parse(readFileSync(file, "utf8"), (key, value: unknown) => (isUnsafeObjectKey(key) ? undefined : value));
   } catch (error) {
     throw new SettingsError([{ file, message: `it is not JSON: ${(error as Error).message}` }]);
   }

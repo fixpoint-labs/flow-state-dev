@@ -10,6 +10,7 @@
  * a brand from one copy miss a schema built by another.
  */
 import type { z } from "zod";
+import { isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
 
 /** The keyword the mark is kept under, in a zod definition and in JSON Schema. */
 const TRUSTED_ONLY_MARK = "x-fsd-trustedOnly";
@@ -83,6 +84,8 @@ export function withoutTrustedOnly(schema: unknown, value: unknown): unknown {
   if (shape === undefined || typeof value !== "object" || value === null || Array.isArray(value)) return value;
   const kept: Record<string, unknown> = {};
   for (const [key, field] of Object.entries(value)) {
+    // `kept.__proto__ = …` would set the prototype, and a schema would read the inherited value.
+    if (isUnsafeObjectKey(key)) continue;
     const fieldSchema = shape[key];
     const next = fieldSchema === undefined ? field : withoutTrustedOnly(fieldSchema, field);
     if (next !== undefined) kept[key] = next;

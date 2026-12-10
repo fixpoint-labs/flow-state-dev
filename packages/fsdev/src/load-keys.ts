@@ -8,7 +8,7 @@
  * working folder's `.flow-state/.env` and every `.env.local` from the working
  * folder up. A found file fills only names still unset and never sets a proxy
  * or a provider base URL. Trust is the repository's: the git root's, or the
- * working folder's outside a repository, granted by `fsdev init --trust`.
+ * working folder's outside a repository. Only an explicit grant trusts it.
  *
  * A found file skipped for want of trust, and a name refused from one, are
  * each named on stderr, so a key that stopped loading says why.
@@ -44,8 +44,8 @@ export async function loadKeys(cwd: string, dotenv: readonly string[] = []): Pro
 
   for (const file of read.skipped) {
     process.stderr.write(
-      `fsdev: skipped ${file}: ${root} is not a trusted folder. Trust it with \`fsdev init --trust\` there, ` +
-        `pass the file with --dotenv, or move its keys to ~/.flow-state/.env.\n`,
+      `fsdev: skipped ${file}: ${root} is not a trusted folder. Pass the file with --dotenv, ` +
+        `or move its keys to ~/.flow-state/.env.\n`,
     );
   }
   for (const { name, file } of read.refused) {

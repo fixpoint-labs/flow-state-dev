@@ -48,7 +48,23 @@ describe("loadKeys in a repository nobody trusted", () => {
     expect(process.env.__FSDEV_USER).toBe("user");
     expect(files).toEqual([join(top, "home", ".flow-state", ".env")]);
     expect(stderr).toContain(`skipped ${join(app, ".env.local")}: ${repo} is not a trusted folder`);
-    expect(stderr).toContain("fsdev init --trust");
+    expect(stderr).toContain("Pass the file with --dotenv, or move its keys to ~/.flow-state/.env");
+  });
+});
+
+describe("loadKeys under a home folder that is a git repository (dotfiles)", () => {
+  it("leaves a non-git folder under it untrusted and unread: the home folder is never trusted without a grant", async () => {
+    const home = join(top, "home");
+    mkdirSync(join(home, ".git"));
+    const folder = join(home, "scratch");
+    mkdirSync(join(folder, ".flow-state"), { recursive: true });
+    writeFileSync(join(folder, ".flow-state", ".env"), "__FSDEV_KEY=from-folder\n__FSDEV_LOCAL=folder\n");
+    writeFileSync(join(folder, ".env.local"), "__FSDEV_LOCAL=local\n");
+    const files = await loadKeys(folder);
+    expect(process.env.__FSDEV_KEY).toBe("from-user");
+    expect(process.env.__FSDEV_LOCAL).toBeUndefined();
+    expect(files).toEqual([join(home, ".flow-state", ".env")]);
+    expect(stderr).toContain(`skipped ${join(folder, ".env.local")}: ${home} is not a trusted folder`);
   });
 });
 

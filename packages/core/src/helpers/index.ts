@@ -10,7 +10,7 @@
 export { cloneValue } from "@flow-state-dev/contracts/helpers/clone";
 export { mapLimit } from "@flow-state-dev/contracts/helpers/concurrency";
 export { deepEqual, looseDeepEqual } from "@flow-state-dev/contracts/helpers/deep-equal";
-export { deepMerge } from "./deep-merge";
+export { deepMerge, isUnsafeObjectKey } from "./deep-merge";
 export { __resetDeprecationWarningsForTests } from "./deprecation";
 export { sanitizeToolName, ensureUniqueAlias, computeToolAliases } from "./tool-name";
 export {

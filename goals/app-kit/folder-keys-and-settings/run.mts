@@ -132,7 +132,7 @@ await runGoal(async (failures, tell) => {
   const b = fsdevRun("b-untrusted", a);
   if (b.status !== 0) failures.push(`b:ran · fsdev run exited ${b.status}: ${b.stderr.slice(-500)}`);
   else {
-    if (!b.stderr.includes(`skipped ${join(a, ".env.local")}`) || !b.stderr.includes("fsdev init --trust")) {
+    if (!b.stderr.includes(`skipped ${join(a, ".env.local")}`) || !b.stderr.includes("Pass the file with --dotenv, or move its keys to ~/.flow-state/.env")) {
       failures.push(`b:skip-line · no skip line naming the file and the fix: ${b.stderr.slice(-400)}`);
     }
     if (b.output?.local !== null || b.output?.allowHttp !== null) failures.push(`b:unread · fsdev read the untrusted .env.local: ${JSON.stringify(b.output)}`);

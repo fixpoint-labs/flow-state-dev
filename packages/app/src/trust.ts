@@ -105,16 +105,16 @@ async function updateRecord(change: (record: TrustRecord) => void): Promise<void
 }
 
 /**
- * Whether the host OS user trusts `workingRoot`'s `.flow-state/` folder. The
- * user's own `~/.flow-state/` needs no grant: a working root of the home
- * folder is trusted.
+ * Whether the host OS user granted trust to `workingRoot`'s `.flow-state/`
+ * folder. Only a grant counts. A working root of the home folder needs one
+ * too: reading the user scope as the user layer needs no trust, but the home
+ * folder as a working root (a dotfiles repository, say, that a folder under
+ * it resolves its git root to) is treated like any other folder.
  *
  * @throws Error when the allow file can't be read as one.
  */
 export async function resolveTrust(workingRoot: string): Promise<FolderTrust> {
-  const key = recordKey(join(workingRoot, FLOW_STATE_DIR));
-  if (key === recordKey(hostUserFolder())) return { trusted: true };
-  return { trusted: readRecord()[key]?.trusted === true };
+  return { trusted: readRecord()[recordKey(join(workingRoot, FLOW_STATE_DIR))]?.trusted === true };
 }
 
 /**

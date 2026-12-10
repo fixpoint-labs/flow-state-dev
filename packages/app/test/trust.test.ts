@@ -38,7 +38,9 @@ describe("folder trust", () => {
     expect(await resolveTrust(alias)).toEqual({ trusted: true });
   });
 
-  it("needs no grant for the home folder, whose .flow-state is the user's own", async () => {
+  it("needs a grant for the home folder as a working root, like any other folder", async () => {
+    expect(await resolveTrust(box.home)).toEqual({ trusted: false });
+    await grantTrust(box.home);
     expect(await resolveTrust(box.home)).toEqual({ trusted: true });
   });
 
