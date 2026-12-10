@@ -19,8 +19,8 @@ import { launchEnv, readKeys, resolveTrust } from "@flow-state-dev/app/host";
 import { CliError } from "./resolve-block";
 import { EXIT_CONFIG_ERROR } from "./exit-codes";
 
-/** The git root holding `cwd`, or `cwd` itself outside a repository: the folder trust is granted to. */
-function trustRoot(cwd: string): string {
+/** The git root holding `cwd`, or `cwd` itself outside a repository: the folder trust is granted to. The install-fsd plugin twins it (`cliTrust`). */
+export function trustRoot(cwd: string): string {
   for (let dir = cwd; ; dir = dirname(dir)) {
     if (existsSync(join(dir, ".git"))) return dir;
     if (dirname(dir) === dir) return cwd;
