@@ -9,9 +9,9 @@
 # .env.local), and runs `teammates serve` as the `teammates` service. Run it again to upgrade: the
 # app folder and its keys are kept.
 #
-# The service starts once .env.local says how the password reaches it: TEAMMATES_SECURE_COOKIE=1
-# (HTTPS in front) or TEAMMATES_ALLOW_HTTP=1 (plain HTTP, on a network you trust). Until then it
-# is installed but not started, and the output says so.
+# The service starts once /etc/teammates/serve.env (root's, outside the app folder) says how the
+# password reaches it: TEAMMATES_SECURE_COOKIE=1 (HTTPS in front) or TEAMMATES_ALLOW_HTTP=1 (plain
+# HTTP, on a network you trust). Until then it is installed but not started, and the output says so.
 #
 # Needs: root, Node 24 or later, npm and git. Set model keys after, on the Settings screen, or in
 # /var/lib/teammates/app/.env.local.
@@ -23,6 +23,8 @@ SERVICE_USER=teammates
 HOME_DIR=/var/lib/teammates
 APP_DIR="$HOME_DIR/app"
 UNIT=/etc/systemd/system/teammates.service
+# The service's own settings, root's: anything that can write the app folder can't change them.
+SERVE_ENV=/etc/teammates/serve.env
 INSTALL_DIR=/opt/teammates
 
 say() { printf '%s\n' "$*"; }
@@ -79,6 +81,19 @@ if ! grep -q '^TEAMMATES_PASSWORD=' "$APP_DIR/.env.local" 2>/dev/null; then
   as_service sh -c "umask 077 && printf 'TEAMMATES_PASSWORD=%s\n' '$PASSWORD' >> '$APP_DIR/.env.local'"
 fi
 
+if [ ! -f "$SERVE_ENV" ]; then
+  mkdir -p "$(dirname "$SERVE_ENV")"
+  (umask 077 && cat > "$SERVE_ENV" <<'ENV'
+# How the sign-in's password reaches the teammates service. Uncomment one, then: systemctl restart teammates
+# TEAMMATES_SECURE_COOKIE=1   # HTTPS is in front of it (Caddy, nginx)
+# TEAMMATES_ALLOW_HTTP=1      # plain HTTP, on a network you trust: the password crosses it unencrypted
+# TEAMMATES_TRUST_PROXY=1     # with a proxy on this machine: wrong passwords count against each client's address
+ENV
+  )
+fi
+chown root:root "$SERVE_ENV"
+chmod 600 "$SERVE_ENV"
+
 cat > "$UNIT" <<UNIT
 [Unit]
 Description=Teammates
@@ -93,6 +108,8 @@ Group=$SERVICE_USER
 WorkingDirectory=$HOME_DIR
 Environment=NODE_ENV=production
 Environment=PATH=$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin
+# systemd reads it as root, before dropping to the service user.
+EnvironmentFile=$SERVE_ENV
 ExecStart=$BIN serve $APP_DIR --port $PORT
 Restart=on-failure
 RestartSec=5
@@ -109,11 +126,12 @@ ProtectSystem=full
 WantedBy=multi-user.target
 UNIT
 
-# `teammates serve` listens on every interface, so it refuses plain HTTP until .env.local says
+# `teammates serve` listens on every interface, so it refuses plain HTTP until its environment says
 # HTTPS is in front (TEAMMATES_SECURE_COOKIE=1) or plain HTTP is allowed (TEAMMATES_ALLOW_HTTP=1).
+# It reads neither from .env.local.
 CHOSEN=""
-if grep -Eq '^TEAMMATES_(SECURE_COOKIE|ALLOW_HTTP)=1$' "$APP_DIR/.env.local" 2>/dev/null; then CHOSEN=1; fi
-CHOOSE="  It won't take the password over plain HTTP until you choose. Add one line to $APP_DIR/.env.local:
+if grep -Eq '^TEAMMATES_(SECURE_COOKIE|ALLOW_HTTP)=1$' "$SERVE_ENV"; then CHOSEN=1; fi
+CHOOSE="  It won't take the password over plain HTTP until you choose. Uncomment one line in $SERVE_ENV:
     TEAMMATES_SECURE_COOKIE=1   HTTPS is in front of it (Caddy, nginx)
     TEAMMATES_ALLOW_HTTP=1      plain HTTP, on a network you trust: the password crosses it unencrypted"
 
@@ -129,10 +147,9 @@ $CHOOSE
   then start it: systemctl restart teammates"
   fi
 else
-  STARTED="! systemd isn't running here, so the service isn't started. Start it yourself with:
-    runuser -u $SERVICE_USER -- $BIN serve $APP_DIR --port $PORT"
-  if [ -z "$CHOSEN" ]; then STARTED="$STARTED
-$CHOOSE"; fi
+  STARTED="! systemd isn't running here, so the service isn't started. Start it yourself, with
+  TEAMMATES_SECURE_COOKIE=1 or TEAMMATES_ALLOW_HTTP=1 in its environment, not in .env.local:
+    runuser -u $SERVICE_USER -- env TEAMMATES_SECURE_COOKIE=1 $BIN serve $APP_DIR --port $PORT"
 fi
 
 say ""
@@ -143,5 +160,5 @@ if [ -n "$PASSWORD" ]; then
   say "  (kept in $APP_DIR/.env.local as TEAMMATES_PASSWORD; change it there and restart the service)"
 fi
 say "  Add a model key on the Settings screen, or in $APP_DIR/.env.local."
-say "  Reached over the internet? Put HTTPS in front (Caddy, nginx) and set TEAMMATES_SECURE_COOKIE=1, with"
+say "  Reached over the internet? Put HTTPS in front (Caddy, nginx) and set TEAMMATES_SECURE_COOKIE=1 in $SERVE_ENV, with"
 say "  TEAMMATES_TRUST_PROXY=1 when that proxy runs on this machine, so one person's wrong passwords don't lock out everyone."

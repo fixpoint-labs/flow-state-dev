@@ -84,12 +84,13 @@ jobs:
       # The runner has systemd, so this is the whole path: package, user, app folder, password, service.
       - name: install.sh
         run: sudo env "PATH=$PATH" bash packages/teammates/deploy/install.sh --port 8080 --from "$RUNNER_TEMP/tarballs" | tee "$RUNNER_TEMP/install.log"
-      # Until .env.local chooses HTTPS or plain HTTP, the service is installed but not started; do what the output says.
+      # Until root's /etc/teammates/serve.env chooses HTTPS or plain HTTP, the service is installed but not started; do what the output says.
       - name: Choose plain HTTP, as the output says to
         run: |
           grep -q "installed but not started" "$RUNNER_TEMP/install.log"
           ! systemctl is-active --quiet teammates
-          echo TEAMMATES_ALLOW_HTTP=1 | sudo tee -a /var/lib/teammates/app/.env.local >/dev/null
+          test "$(sudo stat -c '%U %a' /etc/teammates/serve.env)" = "root 600"
+          echo TEAMMATES_ALLOW_HTTP=1 | sudo tee -a /etc/teammates/serve.env >/dev/null
           sudo systemctl restart teammates
       - name: Check it from outside
         run: |

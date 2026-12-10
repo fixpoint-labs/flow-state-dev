@@ -6,7 +6,8 @@
 # Put model keys and TEAMMATES_PASSWORD in a .env file beside this one (or set them in the app's
 # Settings once signed in).
 #
-# It won't start until that .env says how the password reaches it, and the log says so:
+# It won't start until that .env (the container's environment, not /data/.env.local, which it ignores
+# for these) says how the password reaches it, and the log says so:
 #   TEAMMATES_SECURE_COOKIE=1   HTTPS is in front of it (Caddy, nginx, a load balancer)
 #   TEAMMATES_ALLOW_HTTP=1      plain HTTP, on a network you trust: the password crosses it unencrypted
 services:

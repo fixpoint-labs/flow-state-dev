@@ -36,7 +36,8 @@ export function readPassword(appDir: string, startedWith: NodeJS.ProcessEnv = pr
  * and the session cookie cross a network: only over HTTPS (`TEAMMATES_SECURE_COOKIE=1`, TLS ending in
  * front), unless the operator allows plain HTTP (`TEAMMATES_ALLOW_HTTP=1`). The super app's rule.
  *
- * @param env Where Teammates was started, with the app folder's `.env.local` loaded.
+ * @param env Where Teammates was started, without the app folder's `.env.local`: whatever can write
+ *   the app folder must not be able to opt the server into cleartext.
  */
 export function plainHttpRefusal(host: string, env: NodeJS.ProcessEnv): string | undefined {
   if (isLoopbackHost(host) || env.TEAMMATES_SECURE_COOKIE === "1" || env.TEAMMATES_ALLOW_HTTP === "1") return undefined;

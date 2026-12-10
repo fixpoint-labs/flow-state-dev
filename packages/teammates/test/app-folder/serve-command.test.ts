@@ -77,10 +77,18 @@ describe("teammates serve", () => {
     allowed.child.kill("SIGTERM");
     expect(await allowed.exited).toBe(0);
 
-    // The variable reads from .env.local as the password does, where install.sh says to put it.
-    writeFileSync(join(appDir, ".env.local"), "TEAMMATES_PASSWORD=a long enough password\nTEAMMATES_SECURE_COOKIE=1\n");
-    const behindHttps = await served(appDir, []);
+    const behindHttps = await served(appDir, [], { ...ENV, TEAMMATES_SECURE_COOKIE: "1" });
     expect((await fetch(new URL("api/flows", behindHttps.url))).status).toBe(401);
+  });
+
+  // Whatever can write the app folder (a coding agent, the Settings screen) must not be able to opt the server into cleartext.
+  it.each(["TEAMMATES_ALLOW_HTTP", "TEAMMATES_SECURE_COOKIE"])("doesn't take %s from .env.local: only from where it was started", async (variable) => {
+    const appDir = await appFolder();
+    writeFileSync(join(appDir, ".env.local"), `TEAMMATES_PASSWORD=a long enough password\n${variable}=1\n`);
+    const refused = spawnSync(process.execPath, ["--import", "tsx", BIN, "serve", appDir, "--port", "0"], { env: ENV, encoding: "utf8", timeout: 30_000 });
+    expect(refused.status).toBe(2);
+    expect(refused.stdout).not.toContain("serving at");
+    expect(refused.stderr).toContain("Refusing to serve on 0.0.0.0 over plain HTTP");
   });
 
   it("serves the app only through the sign-in, with the password from .env.local", async () => {
