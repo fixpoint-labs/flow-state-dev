@@ -3,7 +3,8 @@
  * It tells its parent, over the IPC channel, when it is listening (`{ type: "ready", url }`) or why
  * it couldn't start (`{ type: "failed", message }`); `supervise.ts` says how each is read. Under a
  * supervisor, the Settings screen's Restart closes the server and exits with the restart code, and
- * each start that listens is recorded as the last good one (`recover.ts`).
+ * each start that listens is recorded as the last good one (`recover.ts`). Only a start that never
+ * listened reports `failed`.
  */
 import { parseArgs } from "node:util";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -27,7 +28,11 @@ async function main(): Promise<void> {
     open: values.open === true,
     ...(supervised ? { restart } : {}),
   });
-  await recordGoodStart(server.app.settings.appDir);
+  // The server listens: this start is good whether or not it can be recorded. A failure here is
+  // logged, never reported as a failed start, which would have the supervisor undo a working change.
+  await recordGoodStart(server.app.settings.appDir).catch((error: unknown) => {
+    process.stderr.write(`teammates: couldn't record this start as the last good one: ${errorText(error)}\n`);
+  });
   tell({ type: "ready", url: server.url, port: Number(new URL(server.url).port) });
 }
 
