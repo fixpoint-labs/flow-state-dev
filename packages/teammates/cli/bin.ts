@@ -24,7 +24,7 @@ import { appSettings, HARNESSES, SettingsError, SETTINGS_FILE } from "../server/
 import { superviseServer } from "../server/supervise.ts";
 import { createGateway } from "../server/gateway.ts";
 import { plainHttpRefusal } from "@flow-state-dev/node/sign-in";
-import { HASH_VARIABLE, makePasswordHash, readPasswordHash, removeOldSignInSecret } from "../server/sign-in.ts";
+import { HASH_VARIABLE, makePasswordHash, readPasswordHash } from "../server/sign-in.ts";
 import { packageRoot } from "../server/package-root.ts";
 
 /** Bad arguments or a folder a command refuses. */
@@ -222,7 +222,6 @@ async function serve(argv: readonly string[]): Promise<number> {
     names: { secureCookie: "TEAMMATES_SECURE_COOKIE", allowHttp: "TEAMMATES_ALLOW_HTTP" },
   });
   if (refusal !== undefined) throw new UsageError(refusal);
-  removeOldSignInSecret(settings.dataDir);
   let target: number | undefined;
   // The cookie key is random per process (`createSignIn`'s default): a restart ends every session.
   const gateway = createGateway({
