@@ -21,7 +21,9 @@
  *   (the reply comes later as a message); *Asking ada…* while a waited send
  *   waits, then *Asked ada* and the answer; *Not sent to ada* and why when
  *   it was refused; *Not answered by ada* and why when a waited send's
- *   delivery failed. Each is one row, its words cut to the line; the answer,
+ *   delivery failed; *Paused: agents were going in circles…*, muted and
+ *   with no why, when the loop check or the message limit paused the
+ *   chain. Each is one row, its words cut to the line; the answer,
  *   the why, and the whole words when there is no exchange to open, unfold
  *   under it. It opens the exchange (`openMessage`) and shows how it stands
  *   (`sentStatusOf`) where the screen says.
@@ -124,7 +126,13 @@ function waitAnswer(wait: SentMessageValue["wait"]): string | null {
   return null;
 }
 
-/** A message this worker sent (`workforce:sent`), refused and failed ones too. */
+/** What a paused send's line says, by why the chain paused. */
+const PAUSED_WORDS = {
+  no_progress: "Paused: agents were going in circles, so reply to continue",
+  limit: "Paused: agents reached their message limit, so reply to continue",
+} as const;
+
+/** A message this worker sent (`workforce:sent`), refused, failed and paused ones too. */
 export function SentLine({ item }: { item: DataItem }) {
   const { openMessage, sentStatusOf } = useLineContext();
   const { name, avatar } = useWorker();
@@ -135,20 +143,21 @@ export function SentLine({ item }: { item: DataItem }) {
   const text = value.text ?? "";
   const messageId = value.messageId;
   // A waited send's line is written before the message has an id, and again if the wait fails: its wait says how it stands.
+  // A paused one is the workforce stopping a loop (`paused`), not an error: a quiet notice, never the why the model reads.
   const state =
-    value.refused !== undefined ? "refused" : value.wait?.status === "waiting" ? "waiting" : value.wait?.status === "failed" ? "failed" : messageId === undefined ? "refused" : "sent";
+    value.paused !== undefined ? "paused" : value.refused !== undefined ? "refused" : value.wait?.status === "waiting" ? "waiting" : value.wait?.status === "failed" ? "failed" : messageId === undefined ? "refused" : "sent";
   const said =
-    state === "refused" ? `Not sent to ${to}` : state === "waiting" ? `Asking ${to}…` : state === "failed" ? `Not answered by ${to}` : value.wait !== undefined ? `Asked ${to}` : `Messaged ${to}`;
+    state === "paused" ? PAUSED_WORDS[value.paused === "limit" ? "limit" : "no_progress"] : state === "refused" ? `Not sent to ${to}` : state === "waiting" ? `Asking ${to}…` : state === "failed" ? `Not answered by ${to}` : value.wait !== undefined ? `Asked ${to}` : `Messaged ${to}`;
   const answer = state === "sent" ? waitAnswer(value.wait) : null;
   const reason = state === "refused" ? value.refused : state === "failed" ? value.wait?.error : undefined;
   const status = messageId === undefined ? undefined : sentStatusOf?.(messageId);
   // Only a message that went to a worker, and has its id, has an exchange to open.
-  const opens = state !== "refused" && worker !== undefined && messageId !== undefined && openMessage !== undefined ? () => openMessage({ to: worker, messageId, text }) : undefined;
+  const opens = state !== "refused" && state !== "paused" && worker !== undefined && messageId !== undefined && openMessage !== undefined ? () => openMessage({ to: worker, messageId, text }) : undefined;
   // One row whatever its state, its words cut to the line. What the row can't hold unfolds under it:
   // the whole words when there is no exchange to show them, and the answer or why.
   const folds = opens === undefined || answer !== null || reason !== undefined;
-  const label = `${said}: ${text}`;
-  const row = (
+  const label = state === "paused" ? said : `${said}: ${text}`;
+  const row = state === "paused" ? <span className="min-w-0 flex-1 truncate text-muted-foreground">{said}</span> : (
     <>
       {worker === undefined ? null : avatar(worker)}
       <span className={cn("shrink-0", state === "refused" || state === "failed" ? "text-destructive" : undefined)}>{said}:</span>{" "}

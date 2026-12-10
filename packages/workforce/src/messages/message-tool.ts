@@ -16,7 +16,7 @@
  * message, read before each model call: the roster's workers that have a
  * conversation, by id and description.
  */
-import { defineCapability, handler, SuspensionError } from "@flow-state-dev/core";
+import { defineCapability, handler, sequencer, SuspensionError } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { WorkerInstallation } from "../workers/installation";
@@ -26,7 +26,9 @@ import { SEND_MESSAGE_TOOL, SENDS_MESSAGES_MARK, SENT_MESSAGE_DATA_TYPE } from "
 import { callLineKey, type SentMessageValue, type SentMessageWait } from "./line-values";
 import { MAX_MESSAGE_CHARS, workerMessagesResources } from "./message-log";
 import { conversationLedgerResources } from "../conversation-board/ledger";
-import { sendMessage } from "./send-message";
+import { sendMessage, type ChainPause } from "./send-message";
+import { defineLoopCheck, loopCheckDue } from "./loop-check";
+import { messageLimitsOf } from "./message-limits";
 import { workerRecipients } from "./recipients";
 import { sendAndWaitForReply } from "./wait-for-reply";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -150,52 +152,59 @@ function waitOf(outcome: z.infer<typeof waitResultSchema>): SentMessageWait {
  *   read server-side on every send, before anything is written.
  */
 export function defineSendMessageCapability(installation: WorkerInstallation, flowKind: string, refuses?: (ctx: BlockContext) => string | undefined) {
-  const toolWith = (description: string) =>
-    handler({
-      name: SEND_MESSAGE_TOOL,
-      description,
-      inputSchema: sendMessageInputSchema,
-      outputSchema: sendMessageOutputSchema,
-      requestStateSchema: messageTurnStateSchema,
-      // The conversation ledger finds a `{ task }` target's row by id (FIX-2160).
-      resources: { ...installation.resources, ...workerMessagesResources, ...conversationLedgerResources },
-      execute: async (input, ctx) => {
-        const { to, text, inReplyTo, replyRequested, wait, deadline } = input;
-        const message = { to, text, ...(inReplyTo === undefined ? {} : { inReplyTo }) };
-        // The send's line, refused ones included (FIX-2848 D1).
-        const line = { ...message, ...(replyRequested === true && wait !== true ? { replyRequested: true as const } : {}) };
-        const refuse = (error: string) => {
-          writeSentLine(ctx, { ...line, refused: error });
-          return { ok: false as const, error };
-        };
-        const refused = refuses?.(ctx);
-        if (refused !== undefined) return refuse(refused);
-        if (wait === true) {
-          writeSentLine(ctx, { ...line, wait: { status: "waiting" } });
-          let outcome: Awaited<ReturnType<typeof sendAndWaitForReply>>;
-          try {
-            outcome = await sendAndWaitForReply(ctx, installation, flowKind, { ...message, ...(deadline === undefined ? {} : { deadline }) }, SEND_MESSAGE_TOOL);
-          } catch (error) {
-            // A park is the wait holding, not ending: the line stays waiting. Anything else ends it, so the line says so.
-            if (!(error instanceof SuspensionError)) {
-              writeSentLine(ctx, { ...line, wait: { status: "failed", error: errorText(error) } });
-            }
-            throw error;
+  // FIX-3159.
+  /** The send itself, once the loop check has had its say. */
+  const send = handler({
+    name: `${SEND_MESSAGE_TOOL}-send`,
+    inputSchema: sendMessageInputSchema,
+    outputSchema: sendMessageOutputSchema,
+    requestStateSchema: messageTurnStateSchema,
+    // The conversation ledger finds a `{ task }` target's row by id (FIX-2160).
+    resources: { ...installation.resources, ...workerMessagesResources, ...conversationLedgerResources },
+    execute: async (input, ctx) => {
+      const { to, text, inReplyTo, replyRequested, wait, deadline } = input;
+      const message = { to, text, ...(inReplyTo === undefined ? {} : { inReplyTo }) };
+      // The send's line, refused ones included (FIX-2848 D1).
+      const line = { ...message, ...(replyRequested === true && wait !== true ? { replyRequested: true as const } : {}) };
+      const refuse = (error: string, paused?: ChainPause) => {
+        writeSentLine(ctx, { ...line, refused: error, ...(paused === undefined ? {} : { paused }) });
+        return { ok: false as const, error };
+      };
+      const refused = refuses?.(ctx);
+      if (refused !== undefined) return refuse(refused);
+      if (wait === true) {
+        writeSentLine(ctx, { ...line, wait: { status: "waiting" } });
+        let outcome: Awaited<ReturnType<typeof sendAndWaitForReply>>;
+        try {
+          outcome = await sendAndWaitForReply(ctx, installation, flowKind, { ...message, ...(deadline === undefined ? {} : { deadline }) }, SEND_MESSAGE_TOOL);
+        } catch (error) {
+          // A park is the wait holding, not ending: the line stays waiting. Anything else ends it, so the line says so.
+          if (!(error instanceof SuspensionError)) {
+            writeSentLine(ctx, { ...line, wait: { status: "failed", error: errorText(error) } });
           }
-          // A refusal reads as any send's.
-          if ("ok" in outcome) return refuse(outcome.error);
-          writeSentLine(ctx, { ...line, messageId: outcome.sent, wait: waitOf(outcome) });
-          return outcome;
+          throw error;
         }
-        if (deadline !== undefined) {
-          return refuse("deadline_without_wait: a deadline goes with wait: true. Nothing was sent.");
-        }
-        const sent = await sendMessage(ctx, installation, flowKind, message, SEND_MESSAGE_TOOL, replyRequested === true ? { replyRequested: {} } : {});
-        if (!sent.ok) return refuse(sent.error);
-        writeSentLine(ctx, { ...line, messageId: sent.id });
-        return { sent: sent.id };
+        // A refusal reads as any send's.
+        if ("ok" in outcome) return refuse(outcome.error, outcome.paused);
+        writeSentLine(ctx, { ...line, messageId: outcome.sent, wait: waitOf(outcome) });
+        return outcome;
       }
-    });
+      if (deadline !== undefined) {
+        return refuse("deadline_without_wait: a deadline goes with wait: true. Nothing was sent.");
+      }
+      const sent = await sendMessage(ctx, installation, flowKind, message, SEND_MESSAGE_TOOL, replyRequested === true ? { replyRequested: {} } : {});
+      if (!sent.ok) return refuse(sent.error, sent.paused);
+      writeSentLine(ctx, { ...line, messageId: sent.id });
+      return { sent: sent.id };
+    }
+  });
+  const loopCheck = defineLoopCheck(messageLimitsOf(installation).check.model);
+  /** The tool: the loop check on the chain's latest full window when it has no verdict yet, then the send. */
+  const toolWith = (description: string) =>
+    sequencer({ name: SEND_MESSAGE_TOOL, description, inputSchema: sendMessageInputSchema, outputSchema: sendMessageOutputSchema })
+      .step(loopCheckDue)
+      .tapIf((step: { due: unknown }) => step.due !== null, (step: { due: unknown }) => step.due, loopCheck)
+      .step(send.connectInput((_step: unknown, ctx) => sendMessageInputSchema.parse(ctx.parent?.input)));
   // One tool per distinct list, so a roster that doesn't change keeps one block.
   const built = new Map<string, ReturnType<typeof toolWith>>();
   const capability = defineCapability({

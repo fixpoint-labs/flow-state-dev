@@ -525,6 +525,13 @@ export const ENTRIES = [
     ],
   },
   {
+    term: "Loop check",
+    means:
+      "The cheap model call that reads each window of 6 worker messages in a chain and says whether they make progress (`messages.check`). No progress pauses the chain (a send's line says `paused`) until a user's line; a failed call lets the send go. The message budget stays the backstop.",
+    decision: "FIX-3159",
+    retires: [],
+  },
+  {
     term: "Split",
     means: "A task split into pieces on the task board, with no board, settle or cancel of its own.",
     decision: "FIX-2246",

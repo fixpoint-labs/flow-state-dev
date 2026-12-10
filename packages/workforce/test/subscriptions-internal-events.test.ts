@@ -162,6 +162,8 @@ describe("the loop guard is the message budget", () => {
   it("stops a ring of two routines announcing to each other at the budget, refusing with the budget's reason", async () => {
     const sessions: { a?: string; b?: string } = {};
     host = bootSubscriptionsHost({
+      // A publish never runs the loop check: the budget is what stops a ring of them.
+      hire: { messages: { budget: 6 } },
       internal: {
         topics: TOPICS,
         relay: (sessionId) =>
@@ -182,7 +184,7 @@ describe("the loop guard is the message budget", () => {
     // The publisher's one place and five passes fill the budget of 6; the next pass is refused, and nothing runs after it.
     expect(outcomes.filter((o) => o.published !== undefined)).toHaveLength(5);
     expect(outcomes.map((o) => o.refused).filter((r) => r !== undefined)).toEqual([
-      "budget: this would be message 7 since the user's last line, and the budget is 6. Nothing was published. Stop passing messages on, and say that you stopped; the next line from the user lets the workers go on."
+      "budget: this would be message 7 since the user's last line, and the budget is 6. Nothing was published. The user sees a notice of this pause; don't repeat it. End your turn."
     ]);
     // Each pass landed once, one hop on, all in the publisher's one chain.
     const entries = await host.serviceRows("alice");
@@ -193,6 +195,7 @@ describe("the loop guard is the message budget", () => {
   it("makes a fan-out's branches share the publisher's budget: paid places never pass it, and every publish past it is refused", async () => {
     const fans = new Set<string>();
     host = bootSubscriptionsHost({
+      hire: { messages: { budget: 6 } },
       internal: { topics: TOPICS, relay: (sessionId) => (fans.has(sessionId) ? { ...failed, title: `passed on by ${sessionId}`, text: "passing it on" } : undefined) }
     });
     const publisher = await host.follower("alice", "eng.watcher");

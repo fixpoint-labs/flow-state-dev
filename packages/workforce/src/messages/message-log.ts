@@ -53,8 +53,29 @@ const MESSAGE_CHAINS_PATTERN = "workforce/message-chains/*";
 /** The accessor a flow declares the chain rows under. */
 export const MESSAGE_CHAINS_RESOURCE = "workforceMessageChains";
 
-/** One chain: the ids of the messages sent in it, in the order their sends counted. */
-const messageChainResourceStateSchema = z.object({ sent: z.array(z.string()).default([]) });
+// FIX-3159.
+/** What the loop check said of one window: whether its messages made progress, or that the check failed. */
+export const loopCheckVerdictSchema = z.enum(["progress", "no_progress", "failed"]);
+
+/** One window's check: its number (window k holds messages 6k-5 to 6k), the verdict, and the check's one-line reason. */
+const loopCheckSchema = z.object({
+  window: z.number().int().positive(),
+  verdict: loopCheckVerdictSchema,
+  reason: z.string(),
+  at: z.number()
+});
+
+/**
+ * One chain: the ids of the messages sent in it, in the order their sends
+ * counted; the loop check's verdict on each window it judged; and `paused`,
+ * set by a `no_progress` verdict, after which every send in the chain is
+ * refused until a user's line starts a new one.
+ */
+const messageChainResourceStateSchema = z.object({
+  sent: z.array(z.string()).default([]),
+  checks: z.array(loopCheckSchema).default([]),
+  paused: z.boolean().optional()
+});
 
 export type MessageChainResourceState = z.infer<typeof messageChainResourceStateSchema>;
 
