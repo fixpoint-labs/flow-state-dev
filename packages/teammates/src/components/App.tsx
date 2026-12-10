@@ -21,6 +21,7 @@ import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { SettingsScreen } from "./SettingsScreen";
 
 /**
  * The screen: the teammates on the left, the chosen teammate's one
@@ -43,6 +44,9 @@ import { errorText } from "@flow-state-dev/core/helpers";
  * watches again on its own until a read lands. Once the screen is up, a conversation's feed that
  * loses the server draws `connection-banner` over it and greys the status
  * lines drawn from that feed.
+ *
+ * The sidebar's foot opens Settings in the conversation's place (the
+ * address's `screen`).
  *
  * Keys (`useAppKeys`): ⌘K switches to any teammate or hires one, Alt+↑/↓
  * steps through the teammates, `/` puts the cursor in the composer, `?` lists
@@ -82,6 +86,8 @@ export function App() {
   const [workers, setWorkers] = useState<RosterEntry[]>([]);
   const [sessions, setSessions] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<string>();
+  // A screen open in the conversation's place: Settings.
+  const [screen, setScreen] = useState<string>();
   // A task or a message, open in a popup over the conversation.
   const [popup, setPopup] = useState<Popup>();
   const [switching, setSwitching] = useState(false);
@@ -151,6 +157,7 @@ export function App() {
         const named = start.current ?? {};
         setSelected((open) => open ?? (talking.some((w) => w.id === named.worker) ? named.worker : talking[0]?.id));
         setPopup((open) => open ?? fromAddress(named));
+        setScreen((open) => open ?? screenOf(named));
         setReady(true);
       }, failed);
     }, { onError: failed });
@@ -203,9 +210,15 @@ export function App() {
   // A user's pick: a step Back returns from, and the teammate opens with the cursor in its composer.
   const selectWorker = useCallback((id: string) => {
     how.current = "push";
+    setScreen(undefined);
     setSelected(id);
     const sessionId = conversations.current[id];
     if (sessionId !== undefined) focusComposer(sessionId);
+  }, []);
+  const openScreen = useCallback((next: string) => {
+    how.current = "push";
+    setPopup(undefined);
+    setScreen(next);
   }, []);
   const openPopup = useCallback((next: Popup) => {
     how.current = "push";
@@ -252,9 +265,9 @@ export function App() {
   useEffect(() => {
     if (!ready) return;
     const task = popup?.kind === "task" ? popup : undefined;
-    writeAddress({ worker: selected, session: task?.sessionId, task: task?.taskId }, how.current);
+    writeAddress({ worker: selected, session: task?.sessionId, task: task?.taskId, screen }, how.current);
     how.current = "replace";
-  }, [ready, selected, popup]);
+  }, [ready, selected, popup, screen]);
   // Back and Forward: draw what the address names now.
   useEffect(() => {
     const onPop = () => {
@@ -268,6 +281,7 @@ export function App() {
       }
       setSelected(named.worker !== undefined && talking.includes(named.worker) ? named.worker : talking[0]);
       setPopup(fromAddress(named));
+      setScreen(screenOf(named));
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -288,7 +302,7 @@ export function App() {
     };
   }, [calls, unopened]);
   // No teammate open, no panel column held for one.
-  const panelShown = worker !== undefined && sessionId !== undefined;
+  const panelShown = screen === undefined && worker !== undefined && sessionId !== undefined;
   const sidebar = useSidebar();
   // On a narrow window an opened sidebar lies over the conversation, so its column keeps the rail's width.
   const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : SIDEBAR_WIDTH.open;
@@ -327,7 +341,7 @@ export function App() {
           <WorkersList
             workers={teammates}
             sessions={sessions}
-            selected={worker?.id}
+            selected={screen ? undefined : worker?.id}
             nameOf={nameOf}
             lookOf={lookOf}
             isCoding={isCoding}
@@ -342,9 +356,12 @@ export function App() {
             overlay={sidebar.narrow && !sidebar.collapsed}
             onToggle={sidebar.toggle}
             onClose={sidebar.collapse}
+            settings={{ open: screen === "settings", onOpen: () => openScreen("settings") }}
           />
           <SessionOverlayArea>
-            {worker && sessionId ? (
+            {screen === "settings" ? (
+              <SettingsScreen />
+            ) : worker && sessionId ? (
               <Conversation
                 // One conversation per session: a draft typed to one worker never carries over to another.
                 key={sessionId}
@@ -411,6 +428,9 @@ export function App() {
     </SessionOverlayProvider>
   );
 }
+
+/** The screen an address names, when it is one the page has. */
+const screenOf = (address: Address) => (address.screen === "settings" ? address.screen : undefined);
 
 /** The task popup an address names, when the conversation it names is one of the teammates'. */
 function taskIn(address: Address, conversations: Record<string, string>): Popup | undefined {

@@ -55,6 +55,10 @@ export interface TeammatesOptions {
   judgeModel?: string;
   githubApiUrl?: string;
   agentGitHub?: GitHubAccount;
+  /** Flows served beside the lab's own: an app folder's admin flow. */
+  flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
+  /** Routes served beside the flows, as transport adapters: an app folder's keys route. */
+  adapters?: Parameters<typeof createFlowState>[0]["adapters"];
 }
 
 /** The working folder: an existing git checkout, as an absolute path, never a fallback. @throws When unset, missing or not a checkout. */
@@ -142,7 +146,7 @@ export async function openTeammates(options: TeammatesOptions) {
     ],
     // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.
     fill: { [workforce.slots.flows]: { inventory: (on: WorkerInstallation) => ((installation = on), [inventoryWriterFlow]) }, [harnesses.slots.harnesses]: [...(scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")]), ...(options.moreHarnesses ?? [])] },
-    flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates }))],
+    flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates })), ...(options.flows ?? [])],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
     dispatchDrainTimeoutMs: codingDrainBudgetMs({ ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }), checks, ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots] } }) }),
@@ -151,6 +155,7 @@ export async function openTeammates(options: TeammatesOptions) {
     devtool: { userId: options.userId },
     models: { default: options.model, intents: { utility: [options.utilityModel ?? UTILITY_MODEL] } },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
+    ...(options.adapters === undefined ? {} : { adapters: options.adapters }),
   });
   // Each worker's door, where the page reads it: a message that carries a *Code with* pick is sent only to a door listed as taking one.
   await openAppInventory(state, () => installation, { userId: INVENTORY_WRITER, orgId: LAB_ORG });

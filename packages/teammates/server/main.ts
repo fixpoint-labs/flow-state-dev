@@ -1,12 +1,15 @@
 /**
  * The server process `teammates start` supervises: `main.js <appDir> [--port n] [--open]`.
- * It tells its parent, over the IPC channel, when it is listening (`{ type: "ready", url }`). A start
- * that fails writes why to stderr, which the parent inherits, and exits non-zero.
+ * It tells its parent, over the IPC channel, when it is listening (`{ type: "ready", url }`) or why
+ * it couldn't start (`{ type: "failed", message }`); `supervise.ts` says how each is read. Under a
+ * supervisor, the Settings screen's Restart closes the server and exits with the restart code, and
+ * each start that listens is recorded as the last good one (`recover.ts`).
  */
 import { parseArgs } from "node:util";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { startServer } from "./start.ts";
-import type { ServerMessage } from "./supervise.ts";
+import { recordGoodStart } from "./recover.ts";
+import { startServer, type StartedServer } from "./start.ts";
+import { RESTART_EXIT_CODE, type ServerMessage } from "./supervise.ts";
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -14,20 +17,28 @@ async function main(): Promise<void> {
     allowPositionals: true,
   });
   const appDir = positionals[0] ?? process.cwd();
-  const server = await startServer(appDir, {
+  const supervised = process.send !== undefined;
+  let server: StartedServer | undefined;
+  const restart = () => {
+    void (server?.close() ?? Promise.resolve()).finally(() => process.exit(RESTART_EXIT_CODE));
+  };
+  server = await startServer(appDir, {
     ...(values.port === undefined ? {} : { port: Number(values.port) }),
     open: values.open === true,
+    ...(supervised ? { restart } : {}),
   });
+  await recordGoodStart(server.app.settings.appDir);
   tell({ type: "ready", url: server.url, port: Number(new URL(server.url).port) });
 }
 
 function tell(message: ServerMessage): void {
   if (process.send !== undefined) process.send(message);
-  else process.stderr.write(`Teammates is running at ${message.url}\n`);
+  else if (message.type === "ready") process.stderr.write(`Teammates is running at ${message.url}\n`);
 }
 
 main().catch((error: unknown) => {
   const message = errorText(error);
+  tell({ type: "failed", message });
   process.stderr.write(`${message}\n`);
   process.exitCode = 1;
   // A server that never listened has nothing to drain; stores a failed start opened close with the process.
