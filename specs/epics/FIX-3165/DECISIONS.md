@@ -112,7 +112,7 @@ It comes down to the count: a separate declarer makes a third way to declare con
 |---|---|
 | **Instead of** | `data/.gitignore` as the guard, with `IgnoredDirectory` extended to accept a host-written rule (round 1) |
 | **Because** | The run can delete an untracked `data/.gitignore`, then `git add -A` stages its question and drafts with no `.gitignore` diff. `checkoutGitDirs` (`workspace/src/checkout-git-dirs.ts`) grants the run its worktree admin dir, `objects` and its branch's ref folders, never the common dir, so it can't write the common dir's `info/exclude` |
-| **Locks in** | Before provisioning, the host writes `/.flow-state/data/harness-manager/` into the common git dir's `info/exclude`. `ignoredProblem` (`workspace/src/worktree.ts`) runs unchanged on `ask/` and on `replies/`: tracked paths refused through `git ls-files`, then `git check-ignore -q --no-index` required. The tracked-`\d+-\d+.md` refusal (`isAskMarkerPath`) carries over to the new `ask/`; reply drafts get the same refusal for any tracked file under `replies/`. `data/.gitignore` stays as a convenience, never the guard. `checkRepository` counts the rule the host will write; a clone checkout gets it in its own `.git/info/exclude`, read-only to a Codex run (`codex/src/access.ts`). FIX-3177's |
+| **Locks in** | Before provisioning, the host writes `/.flow-state/data/harness-manager/` into the common git dir's `info/exclude`. `ignoredProblem` (`workspace/src/worktree.ts`) runs unchanged on `ask/` and on `replies/`: tracked paths refused through `git ls-files`, then `git check-ignore -q --no-index` required. The tracked-`\d+-\d+.md` refusal (`isAskMarkerPath`) carries over to the new `ask/`; reply drafts get the same refusal for any tracked file under `replies/`. `data/.gitignore` stays as a convenience, never the guard. `checkRepository` counts the rule the host will write; a clone checkout gets it in its own `.git/info/exclude`, read-only to a Codex run (`codex/src/access.ts`). FIX-3177 owns the guard: it writes the `info/exclude` rule before provisioning, and keeps `ignoredProblem` and the tracked-file refusal on `ask/` and `replies/` |
 
 **What would change my mind:** a harness that lets a run write the common git dir; then neither file is a guard, and the git dir is the one place left.
 
@@ -142,7 +142,7 @@ It comes down to a cloned env file, in `.flow-state/` or a `.env.local`: unrestr
 |---|---|
 | **Instead of** | One `~/.flow-state/` for the process, as round 1's `resolveScopes`, `readKeys` and `writeKey` read it |
 | **Because** | None of those took a principal, so on a server the second user reads the first's keys and settings, and a `writeKey` replaces the key the first's model calls use. `writeKey`'s mode 0600 separates OS users, not principals in one process |
-| **Locks in** | A single-user install keeps `~/.flow-state/`. A host declared multi-principal resolves the user scope to `~/.flow-state/principals/<tenant>/<org>/<user>/`, each segment from `scopeFolder`'s encoder (`workspace/src/segments.ts`, absence tagged). `scopeFolder`'s own user scope keys on the user alone, so FIX-3176 adds the tenant- and org-keyed path beside it rather than calling it. `resolveScopes`, `kitSettings` and both key functions take the principal; a multi-principal host that omits it throws, never falls back. The principal comes from the verified identity (BP-031). An anonymous request gets no user scope. Leg d reads keys and settings, after a `writeKey` too |
+| **Locks in** | A single-user install keeps `~/.flow-state/`. A host declared multi-principal resolves the user scope to `~/.flow-state/principals/<tenant>/<org>/<user>/`, each segment from `scopeFolder`'s encoder (`workspace/src/segments.ts`, absence tagged). `scopeFolder`'s own user scope keys on the user alone, so FIX-3176 adds the tenant- and org-keyed path beside it rather than calling it. `resolveScopes`, `kitSettings` and both key functions take the principal; a multi-principal host that omits it throws, never falls back. The principal comes from the verified identity (BP-031). An anonymous request gets no user scope. The per-principal directory holds settings and keys only: folder trust stays in the host OS user's `~/.flow-state/` ([A1](#decided-trust)). Leg d reads keys and settings, after a `writeKey` too |
 
 **What would change my mind:** no host ever serving more than one principal from one process; then the principal is dead weight on every call.
 
@@ -284,11 +284,15 @@ The owner's answer, recorded in [#6319's A1](https://github.com/fixpoint-labs/fl
 
 - **Trust binds the folder, not its content.** A folder is trusted once, with no hash re-prompt;
   a later `git pull` loads without asking. Only installed `plugins/*` are hash-bound, and that is
-  FIX-3166's. The record lives in the user scope; FIX-3176 owns its reader, FIX-3171's walk
-  enforces it, and a server install trusts its own folder at `init`.
-- **Trust is granted only by the person's explicit confirmation.** Nothing records it as a side
-  effect: a folder-scope `write` or `writeKey` never does, and on an untrusted folder it throws
-  rather than writing.
+  FIX-3166's. FIX-3176 owns the record's reader, and FIX-3171's walk enforces it.
+- **Trust belongs to the host process, not a principal** (EM call, 2026-12-10). The folder's code
+  and host-spawned commands run as the host's OS user, so the record lives in that user's
+  `~/.flow-state/`, never a principal's directory, on single-user and multi-principal hosts alike.
+  Principals can neither grant nor revoke it ([D8](#d8)).
+- **Trust is granted only by explicit confirmation.** Nothing records it as a side effect: a
+  folder-scope `write` or `writeKey` never does, and on an untrusted folder it throws rather than
+  writing. `init` is a confirmation: on a terminal it asks the operator; non-interactively it
+  needs `--trust`, and without it leaves the folder untrusted. Nothing else grants trust.
 - **An untrusted folder has one reader: `kitSettings` reads its `settings.json`.** Conventions,
   `plugins/*`, `kit/`, the folder `.env` and the `.env.local` walk-up ([D7](#d7)) and anything the
   host spawns are skipped until trust. A command-valued setting (`setup`, `checks`) is never
