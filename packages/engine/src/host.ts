@@ -7,6 +7,7 @@
  * App code imports from `@flow-state-dev/engine`.
  */
 export { atomicWriteFile, type AtomicWriteFileOptions } from "./utils/atomic-write";
+export { createKeyedAsyncGate, type GateLease, type KeyedAsyncGate } from "./utils/keyed-async-gate";
 export {
   ensureSessionRecord,
   ReadonlySessionStateError,
@@ -173,6 +174,7 @@ export {
   type DeferWaitStep,
   type DispatchEnvelope,
   type FlowRunner,
+  guardSecretRoute,
   type HmacAlgorithm,
   type HmacEncoding,
   type HmacSignatureParser,
@@ -200,6 +202,7 @@ export {
   type QueueWaitStep,
   resolveInProcessPrincipal,
   type RunnerHandle,
+  type SecretRouteGuard,
   SessionRequiredError,
   type SlackWebhookVerifierOptions,
   type StreamBridge,

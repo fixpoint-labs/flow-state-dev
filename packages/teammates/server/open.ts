@@ -7,11 +7,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
-import type { ModelResolver } from "@flow-state-dev/core/types";
+import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL } from "../host.mts";
+import { adminFlow, adminKeysAdapter } from "./admin.ts";
+import { KEYS } from "./admin-ops.ts";
+import { folderFingerprint } from "./recover.ts";
 import { appSettings, type ResolvedSettings } from "./settings.ts";
 
 /** The workspace the app keeps when no working folder is set, inside its data folder. */
@@ -31,6 +34,33 @@ export interface OpenAppOverrides {
   readonly modelResolver?: ModelResolver;
   /** Every coding agent runs on the scripted harness, its steps this far apart. */
   readonly scriptedHarnessStepMs?: number;
+  /** Who each request is, by the request: a test's second caller. Unset, every request is the folder's `user`. */
+  readonly user?: (context: PrincipalResolutionContext) => string | undefined;
+  /** How the Settings screen's Restart starts the server again; without it, Restart is refused. */
+  readonly restart?: () => void;
+  /** The port; `0` takes a free one. Default: the app's `port` setting. A restart keeps it. */
+  readonly port?: number;
+}
+
+/**
+ * What `startServer` (`start.ts`) hands the config fsdev loads for it: overrides for the config's
+ * {@link openTeammatesApp}. Process-wide, as
+ * `TEAMMATES_APP` is, since fsdev imports the config itself and can load its own copy of this module.
+ */
+export interface StartExchange {
+  readonly overrides: OpenAppOverrides;
+}
+
+const EXCHANGE = Symbol.for("@flow-state-dev/teammates:start-exchange");
+const slot = globalThis as { [EXCHANGE]?: StartExchange };
+
+/** The exchange `startServer` set in this process, or `undefined` when fsdev was run on the config directly. */
+export const startExchange = (): StartExchange | undefined => slot[EXCHANGE];
+
+/** Set the exchange for the config fsdev is about to load, or clear it with `undefined`. */
+export function setStartExchange(exchange: StartExchange | undefined): void {
+  if (exchange === undefined) delete slot[EXCHANGE];
+  else slot[EXCHANGE] = exchange;
 }
 
 /**
@@ -43,10 +73,25 @@ export interface OpenAppOverrides {
  */
 export async function openTeammatesApp(appDir: string, overrides: OpenAppOverrides = {}): Promise<OpenedApp> {
   const env = overrides.env ?? process.env;
+  // Read before the file loads: a key already in the environment is one the Settings screen can't change.
+  const keysFromEnvironment = new Set(KEYS.map((k) => k.name).filter((name) => env[name]));
+  const startedFrom = folderFingerprint(appDir);
   const settings = appSettings(appDir, env);
   mkdirSync(settings.dataDir, { recursive: true });
   const workdir = settings.workdir ?? ownWorkspace(settings.dataDir);
+  const admin = adminFlow({
+    appDir: settings.appDir,
+    env,
+    operator: settings.user,
+    keysFromEnvironment,
+    startedFrom,
+    ...(overrides.restart === undefined ? {} : { restart: overrides.restart }),
+    ...(overrides.port === undefined ? {} : { port: overrides.port }),
+  });
   const state = await openTeammates({
+    flows: [admin],
+    adapters: [adminKeysAdapter(settings.appDir, settings.user)],
+    ...(overrides.user === undefined ? {} : { user: overrides.user }),
     store: join(settings.dataDir, "teammates.sqlite"),
     model: settings.model,
     models: settings.models,

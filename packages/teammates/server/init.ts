@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
+import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
 import { ENV_FILE, envLine } from "./env-file.ts";
 import { DATA_DIR, DEFAULT_MODEL, SETTINGS_FILE, writeSettings, type Settings } from "./settings.ts";
 
@@ -18,13 +19,14 @@ export interface InitAnswers {
   readonly keys?: Readonly<Record<string, string>>;
 }
 
-/** The model a key's provider answers on by default: what `init` writes when it is given only a key. */
-export const MODEL_FOR_KEY: Readonly<Record<string, string>> = {
-  AI_GATEWAY_API_KEY: DEFAULT_MODEL,
-  OPENAI_API_KEY: DEFAULT_MODEL,
-  OPENROUTER_API_KEY: DEFAULT_MODEL,
-  ANTHROPIC_API_KEY: "anthropic/claude-sonnet-5-5",
-};
+/** The model each provider `init` offers a key for answers on by default; a gateway's key answers on {@link DEFAULT_MODEL}. */
+const PROVIDER_MODEL: Readonly<Record<string, string>> = { openai: DEFAULT_MODEL, anthropic: "anthropic/claude-sonnet-5-5" };
+
+/** The model a key's provider answers on by default: what `init` writes when it is given only a key. Gateways first. */
+export const MODEL_FOR_KEY: Readonly<Record<string, string>> = Object.fromEntries([
+  ...Object.values(GATEWAY_ENV_VARS).map((key) => [key, DEFAULT_MODEL]),
+  ...Object.entries(PROVIDER_MODEL).map(([provider, model]) => [PROVIDER_ENV_VARS[provider]!, model]),
+]);
 
 /**
  * The command that runs Teammates with nothing installed, as every hint the app prints spells it:
@@ -75,8 +77,8 @@ function titleOf(folder: string): string {
 
 const ENV_TEMPLATE = `# Your keys. Teammates reads this file at start; never commit it.
 #
-# One model key: AI_GATEWAY_API_KEY reaches every provider, or a provider's own:
-#   OPENAI_API_KEY, ANTHROPIC_API_KEY, OPENROUTER_API_KEY
+# One model key: ${GATEWAY_ENV_VARS.vercel} reaches every provider, or a provider's own:
+#   ${[...Object.values(PROVIDER_ENV_VARS), ...Object.values(GATEWAY_ENV_VARS)].filter((key) => key !== GATEWAY_ENV_VARS.vercel).join(", ")}
 # Coding agents use their own sign-in, or: CURSOR_API_KEY, ANTHROPIC_API_KEY, CODEX_API_KEY
 # Web search for researcher: TAVILY_API_KEY, EXA_API_KEY or BRAVE_API_KEY
 # Following GitHub pull requests: GITHUB_TOKEN (else gh's sign-in is used)

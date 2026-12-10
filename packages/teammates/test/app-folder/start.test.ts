@@ -2,18 +2,32 @@
  * An app folder, started: what `teammates start` runs in its server process. A folder made by
  * `init`, with no working folder set, opens on its own workspace and answers its page and its API on
  * one port, as the folder's user, with no DevTool beside it.
+ *
+ * `teammates start`, as a person runs it: the command supervises the server, which reads
+ * `.env.local` itself, so a key from the file is the file's (the Settings screen can change it) and
+ * not one the environment set. A settings change through the admin flow, then Restart, ends the
+ * server with the restart code and the supervisor starts it again on the new settings; a restart
+ * that fails after a change is undone once, and the server comes back with the failure kept for the
+ * Settings screen.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createClient } from "@flow-state-dev/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DevServer } from "@flow-state-dev/fsdev";
+import { adminSettingsView, ADMIN_FLOW } from "../../server/admin-ref.ts";
 import { initAppFolder } from "../../server/init.ts";
 import { OWN_WORKSPACE } from "../../server/open.ts";
 import { DATA_DIR } from "../../server/settings.ts";
+import { readSettings } from "../../server/settings.ts";
 import { startServer } from "../../server/start.ts";
+
+const BIN = fileURLToPath(new URL("../../cli/bin.ts", import.meta.url));
+const FAIL_RECORD = fileURLToPath(new URL("./fail-record.mjs", import.meta.url));
 
 const saved = { ...process.env };
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -103,4 +117,121 @@ describe("an app folder, started", () => {
     const second = await appFolder();
     await expect(startServer(second.appDir, { port, pages: second.pages })).rejects.toThrow(new RegExp(`Port ${port} is in use.*--port ${port + 1}`));
   });
+});
+
+/** `teammates start` on `appDir`, and its output so far. */
+function startCommand(appDir: string, more: NodeJS.ProcessEnv = {}): { child: ChildProcess; output: () => string; until: (pattern: RegExp, count?: number) => Promise<RegExpMatchArray> } {
+  let log = "";
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, NO_COLOR: "1", ...more };
+  const child = spawn(process.execPath, ["--import", "tsx", BIN, "start", appDir, "--port", "0", "--no-open"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout!.on("data", (chunk: Buffer) => (log += chunk.toString()));
+  child.stderr!.on("data", (chunk: Buffer) => (log += chunk.toString()));
+  cleanups.push(
+    () =>
+      new Promise<void>((resolve) => {
+        if (child.exitCode !== null) return resolve();
+        child.once("exit", () => resolve());
+        child.kill("SIGTERM");
+      }),
+  );
+  const until = async (pattern: RegExp, count = 1) => {
+    const deadline = Date.now() + 90_000;
+    for (;;) {
+      const all = [...log.matchAll(new RegExp(pattern.source, `${pattern.flags.replace("g", "")}g`))];
+      if (all.length >= count) return all[count - 1]!;
+      if (child.exitCode !== null) throw new Error(`teammates start exited ${child.exitCode} before ${pattern}:\n${log}`);
+      if (Date.now() > deadline) throw new Error(`no ${pattern} in:\n${log}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  };
+  return { child, output: () => log, until };
+}
+
+/** The admin flow at `url`, as the Settings screen calls it. */
+async function adminAt(url: string, user: string) {
+  const client = createClient({ userId: user, baseUrl: url.replace(/\/$/, "") });
+  const flow = client.flow(ADMIN_FLOW);
+  const { id: sessionId } = await flow.createSession();
+  const send = async (action: string, input: unknown) => (await (await flow.send(action as never, input as never, { sessionId })).result()) as { status: string; error?: { message: string } };
+  return { client, send };
+}
+
+describe("teammates start", () => {
+  it("applies a settings change on Restart: the server exits with the restart code and comes back on the new settings", async () => {
+    const root = mkdtempSync(join(tmpdir(), "teammates-start-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const appDir = join(root, "app");
+    await initAppFolder(appDir);
+    writeFileSync(join(appDir, ".env.local"), "OPENAI_API_KEY=sk-from-file\n");
+    const run = startCommand(appDir);
+    const url = (await run.until(/running at (http:\S+)/))[1]!;
+    const user = readSettings(appDir).user ?? "you";
+
+    const first = await adminAt(url, user);
+    const settings = (await first.client.view(adminSettingsView)).value!;
+    expect(settings.keys.find((k) => k.name === "OPENAI_API_KEY")?.from).toBe("file");
+    expect(settings.canRestart).toBe(true);
+
+    expect((await first.send("saveSettings", { set: { name: "Acme" } })).status).toBe("completed");
+    expect(readSettings(appDir).name).toBe("Acme");
+    expect((await first.send("restart", {})).status).toBe("completed");
+
+    // Only exit code 75 makes the supervisor start the server again; any other ends the command.
+    await run.until(/Restarting to apply your change/);
+    const again = (await run.until(/Restarted at (http:\S+)/))[1]!;
+    const after = (await (await adminAt(again, user)).client.view(adminSettingsView)).value!;
+    expect(after.resolved?.name).toBe("Acme");
+    expect(after.changed).toBe(false);
+    expect(after.lastFailure).toBeNull();
+  }, 180_000);
+
+  // A start that listened is a good start, whether or not it could record itself as one: the change stays.
+  it("keeps a change whose restart listened but couldn't record the start as good, and says so", async () => {
+    const root = mkdtempSync(join(tmpdir(), "teammates-start-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const appDir = join(root, "app");
+    await initAppFolder(appDir);
+    const marker = join(root, "fail-record");
+    const run = startCommand(appDir, { NODE_OPTIONS: `--import ${FAIL_RECORD}`, TEAMMATES_TEST_FAIL_RECORD: marker });
+    const url = (await run.until(/running at (http:\S+)/))[1]!;
+    const user = readSettings(appDir).user ?? "you";
+
+    const admin = await adminAt(url, user);
+    expect((await admin.send("saveSettings", { set: { name: "Acme" } })).status).toBe("completed");
+    writeFileSync(marker, "");
+    await admin.send("restart", {});
+
+    const again = (await run.until(/Restarted at (http:\S+)/))[1]!;
+    expect(run.output()).toMatch(/couldn't record this start as the last good one: ENOSPC/);
+    expect(run.output()).not.toMatch(/The change stopped Teammates from starting/);
+    expect(readSettings(appDir).name).toBe("Acme");
+    const after = (await (await adminAt(again, user)).client.view(adminSettingsView)).value!;
+    expect(after.resolved?.name).toBe("Acme");
+    expect(after.lastFailure).toBeNull();
+  }, 180_000);
+
+  it("undoes a restart that fails after a change, and comes back with the failure kept", async () => {
+    const root = mkdtempSync(join(tmpdir(), "teammates-start-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const appDir = join(root, "app");
+    await initAppFolder(appDir);
+    const run = startCommand(appDir);
+    const url = (await run.until(/running at (http:\S+)/))[1]!;
+    const user = readSettings(appDir).user ?? "you";
+
+    // A working folder that is a checkout when saved, and gone by the time the server starts again.
+    const checkout = join(root, "code");
+    execFileSync("git", ["init", "-q", checkout]);
+    const admin = await adminAt(url, user);
+    expect((await admin.send("saveSettings", { set: { workdir: checkout } })).status).toBe("completed");
+    rmSync(checkout, { recursive: true, force: true });
+    await admin.send("restart", {});
+
+    await run.until(/The change stopped Teammates from starting/);
+    const again = (await run.until(/Restarted at (http:\S+)/))[1]!;
+    expect(readSettings(appDir).workdir).toBeUndefined();
+
+    const after = (await (await adminAt(again, user)).client.view(adminSettingsView)).value!;
+    expect(after.lastFailure?.message).toContain(checkout);
+  }, 180_000);
 });
