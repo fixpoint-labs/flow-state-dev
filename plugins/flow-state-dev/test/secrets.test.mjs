@@ -108,17 +108,27 @@ describe("the two runtimes search differently, and the report says so", () => {
 });
 
 describe("each runtime is parsed by its own loader's grammar", () => {
-  it("sees an `export`-prefixed assignment on the Next side and not on the CLI's", () => {
-    // dotenv's key regex carries an explicit `(?:export\\s+)?`; our CLI's parser splits on the
-    // first `=` and would set a variable literally named `export FSD_DEMO_TOKEN`. Reporting the
-    // token absent is what made the run generate a second one Next would then ignore.
+  it("sees a `:`-separated assignment on the Next side and not on the CLI's", () => {
+    // dotenv accepts `KEY: value`; the CLI's `parseEnv` needs an `=` and skips the line.
+    // Reporting the token present to both would leave the CLI running with no token.
     const root = makeTree({
       "package.json": nextManifest(),
-      ".env.local": "export FSD_DEMO_TOKEN=already-set\n",
+      ".env.local": "FSD_DEMO_TOKEN: already-set\n",
     });
     expect(resolveForNextDev("FSD_DEMO_TOKEN", root, {})).toMatchObject({ status: "non-empty" });
     expect(resolveForCli("FSD_DEMO_TOKEN", root, {})).toMatchObject({ status: "absent" });
     expect(resolveSecrets(root, "next", {}).FSD_DEMO_TOKEN.divergent).toBe(true);
+  });
+
+  it("sees an `export`-prefixed assignment on both sides, since the CLI parses with `parseEnv`", () => {
+    // The CLI's old hand-written parser set a variable literally named `export FSD_DEMO_TOKEN`;
+    // reporting the token absent then made the run generate a second one. Both read it now.
+    const root = makeTree({
+      "package.json": nextManifest(),
+      ".env.local": "export FSD_DEMO_TOKEN=already-set\n",
+    });
+    expect(resolveForCli("FSD_DEMO_TOKEN", root, {})).toMatchObject({ status: "non-empty" });
+    expect(resolveSecrets(root, "next", {}).FSD_DEMO_TOKEN.divergent).toBe(false);
   });
 
   it("reports a value Next would expand as unreadable, not as configured", () => {

@@ -2559,6 +2559,9 @@ importers:
 
   plugins/flow-state-dev:
     devDependencies:
+      '@flow-state-dev/app':
+        specifier: workspace:*
+        version: link:../../packages/app
       '@flow-state-dev/fsdev':
         specifier: workspace:*
         version: link:../../packages/fsdev

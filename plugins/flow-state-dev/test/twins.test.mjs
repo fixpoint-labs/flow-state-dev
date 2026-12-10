@@ -8,8 +8,10 @@
  * be a third copy rather than a check on the second.
  */
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readKeys } from "@flow-state-dev/app/host";
 import {
   FSDEV_CONFIG_FILENAMES,
   NEXT_MINIMUM_MAJOR,
@@ -37,20 +39,27 @@ describe("the config precedence order is the CLI's own", () => {
 
 describe("parseAsCli is a twin of the CLI's own parser, asserted rather than described", () => {
   /**
-   * The CLI's `parseEnvFile`, lifted out of `load-env.ts` and run as JavaScript.
+   * What the CLI's own loader reads out of a file: `readKeys` (`@flow-state-dev/app/host`), the
+   * one `.env` loader fsdev calls, run on the input as an operator-named file with no launch
+   * environment and no user scope, so its keys are exactly what it parsed.
    *
-   * Extracted from the real source at test time rather than restated here, which is the whole
-   * point: a hand-written expectation is a third copy of the behaviour, and it drifts with the
-   * other two. This is the mechanism that was missing from this file, and all three env defects
-   * in review lived in the one parser it did not cover.
+   * Run, not restated: a hand-written expectation is a third copy of the behaviour, and it drifts
+   * with the other two. If the loader's parser changes, this changes with it and the twin fails.
    */
-  const cliParser = (() => {
-    const source = read("packages/fsdev/src/load-env.ts");
-    const body = /function parseEnvFile\(content: string\): Map<string, string> \{([\s\S]*?)\n\}/.exec(source);
-    expect(body, "parseEnvFile is no longer where this check looks for it").not.toBeNull();
-    const js = body[1].replace(/: Map<string, string>|: string/g, "").replace(/new Map<[^>]*>\(\)/g, "new Map()");
-    return new Function("content", `${js}\n`);
-  })();
+  const cliParser = async (content) => {
+    const dir = mkdtempSync(join(tmpdir(), "twins-"));
+    try {
+      const file = join(dir, "input.env");
+      writeFileSync(file, content);
+      const { keys } = await readKeys(
+        { workingRoot: dir, principal: null, trust: { trusted: false } },
+        { dotenv: [file], launchEnv: {} },
+      );
+      return keys;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
 
   it.each([
     "KEY=value",
@@ -68,8 +77,8 @@ describe("parseAsCli is a twin of the CLI's own parser, asserted rather than des
     "KEY=$OTHER",
     "NOEQUALS",
     "",
-  ])("agrees with the CLI on %j", (input) => {
-    expect(Object.fromEntries(parseAsCli(input))).toEqual(Object.fromEntries(cliParser(input)));
+  ])("agrees with the CLI on %j", async (input) => {
+    expect(Object.fromEntries(parseAsCli(input))).toEqual(await cliParser(input));
   });
 });
 
