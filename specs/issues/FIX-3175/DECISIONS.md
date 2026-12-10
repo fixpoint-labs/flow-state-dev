@@ -22,9 +22,9 @@ The tree carries no decision cards: each edge is a rule the epic or the closure 
 ## Decided, not asked
 
 - **A fixture host, not Teammates** (the epic's call). The closure never waits on FIX-3169.
-- **FIX-3174 does not block this issue while it is open** (the EM, 2026-12-10). If the owner keeps
-  it, it returns by an amendment, gets its own spec, blocks this issue again, and adds the
-  `.agents/` journey. If dropped, nothing here moves. Linear relations are the coordinator's.
+- **FIX-3174 does not block this issue** (the owner, 2026-12-10): `agents` and `claude` are
+  separate kits outside the epic ([decided](../../epics/FIX-3166/DECISIONS.md#decided-3174)), so
+  this plan has no `.agents/` journey. Linear relations are the coordinator's.
 - **FIX-3153 blocks this issue until it is closed as superseded**, when FIX-3173's spec merges
   ([decided](../../epics/FIX-3166/DECISIONS.md#decided-fix-3153)).
 - **The CLI path runs FIX-3173's commands.** The FIX-3165 epic owns `createAppCli`, built in its
@@ -63,5 +63,7 @@ Run over the set, not per member: see the spec-set PR body.
   multi-principal host that a second principal's user-scope worker is not loaded (FIX-3165 D8).
 - **Amendment 1, review round 1 (#6329)** — wording only: `createAppCli`'s ownership, the
   marker's name, and a note that leg c does not use the plugin CLI.
+- **Epic amendment 2 (2026-12-10)** — FIX-3174 left the epic: `agents` and `claude` are separate
+  kits. The `.agents/` / `.claude/` team row is not run here, and the open note is gone.
 
 **Open: none.**

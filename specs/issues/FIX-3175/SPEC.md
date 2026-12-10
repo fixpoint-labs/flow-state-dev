@@ -9,7 +9,7 @@
 | **writes a kit** | Puts `files` and a reader on a slot | Journey 1, and FIX-3171's goal check |
 | **extends an app from a folder** | Adds a plugin with `add`, sees what it filled and skipped; a cloned repo waits to be trusted | The goal check (legs a and b) and journey 2 |
 | **shares what they built** | Packs a plugin; a friend adds it from a folder, git or an archive | Leg a, and FIX-3173's goal check |
-| **already keeps skills in `.agents/` or `.claude/`** | Depends on FIX-3174, which is [open](../../epics/FIX-3166/DECISIONS.md#open-3174) | Not run while FIX-3174 is open. If it is kept, it joins this plan by an amendment |
+| **already keeps skills in `.agents/` or `.claude/`** | Not this epic's: the separate `agents` and `claude` kits (FIX-3174, [outside the epic](../../epics/FIX-3166/DECISIONS.md#decided-3174)) | Not run here. Those kits prove their own journey |
 | **maintains the foundation** | Keeps one walk and one reader per convention | The count, and the sweep |
 
 This is the epic's QA pass: one `main` commit, after every other child merges, run the way a
@@ -130,6 +130,6 @@ fixture host nobody keeps current.
 
 No numbered decisions: the plan follows the closure rule and the epic's goal.
 
-**Open: none.** FIX-3174's journey waits on [the epic's open question](../../epics/FIX-3166/DECISIONS.md#open-3174), and this plan does not.
+**Open: none.**
 
 Improvement · `goals/` · medium · closure of [FIX-3166](../../epics/FIX-3166/SPEC.md)
