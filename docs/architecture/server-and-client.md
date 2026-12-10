@@ -53,7 +53,8 @@ The canonical router refuses POST, PUT, PATCH and DELETE requests carrying
 `Sec-Fetch-Site: cross-site` with 403. A JSON route answers 415 to a non-empty
 body whose `Content-Type` isn't `application/json` (parameters such as
 `; charset=utf-8` are fine); an empty body still reads as `{}`. Inbound transport routes remain governed
-by their adapters. The Node host's `serve()` rejects non-loopback Host headers
+by their adapters; one that sets or clears a secret makes the same refusals, and answers a caller the
+principal resolver refuses with that refusal's status, through `guardSecretRoute` (`engine/host`). The Node host's `serve()` rejects non-loopback Host headers
 with 403 when bound to loopback; network binds retain their configured hosting.
 
 ### Next.js Catch-All Route

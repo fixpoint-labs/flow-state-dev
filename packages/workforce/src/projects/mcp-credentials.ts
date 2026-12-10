@@ -39,9 +39,8 @@
  * carries a value.
  */
 
-import { isJsonMediaType } from "@flow-state-dev/contracts/helpers";
 import { defineCapability, defineResourceCollection } from "@flow-state-dev/core";
-import { resolveSharedUserCellKey } from "@flow-state-dev/engine/host";
+import { guardSecretRoute, resolveSharedUserCellKey, type SecretRouteGuard } from "@flow-state-dev/engine/host";
 import type { InboundTransportAdapter, InboundTransportHost } from "@flow-state-dev/engine/host";
 import { z } from "zod";
 import { CONNECTOR_KEYS_PATH, PROJECTS_FLOW } from "./project-keys";
@@ -137,29 +136,24 @@ export function connectorKeysAdapter(servers: readonly string[]): InboundTranspo
     source: SOURCE,
     createBindings: (host) => {
       if (offered.length === 0) return {};
-      const cellOf = async (req: Request): Promise<{ cell: string } | Response> => {
-        try {
-          const principal = await host.resolvePrincipal({ source: SOURCE, request: req, envelope: RESOLVE_AS });
-          return { cell: resolveSharedUserCellKey(principal.userId, principal.orgId, PROJECTS_FLOW) };
-        } catch (error) {
-          const refused = refusalOf(error);
-          if (refused !== undefined) return json(refused.status, { error: "unauthorized", message: refused.message });
-          throw error;
-        }
+      /** The caller's cell, once `guard` admits the request; or the refusal that stops it. */
+      const cellOf = async (req: Request, guard: Pick<SecretRouteGuard, "crossSite" | "jsonBody"> = {}): Promise<{ cell: string } | Response> => {
+        const principal = await guardSecretRoute(host, req, { source: SOURCE, envelope: RESOLVE_AS, ...guard });
+        if (principal instanceof Response) return principal;
+        return { cell: resolveSharedUserCellKey(principal.userId, principal.orgId, PROJECTS_FLOW) };
       };
-      /** The caller's cell, once the named connector is one offered; or the refusal that stops the request. */
-      const callerFor = async (req: Request, name: string): Promise<{ cell: string } | Response> => {
-        // A dedicated route answers before the router's own cross-site refusal, so a write here makes it itself:
-        // a foreign page may not set or clear a key with credentials the browser attaches on its own.
-        if (req.headers.get("sec-fetch-site") === "cross-site") {
-          return json(403, { error: "cross-site", message: "A connector key can't be set or cleared from another site." });
-        }
-        const caller = await cellOf(req);
+      /**
+       * The caller's cell for a set (`jsonBody`: the words for a body that isn't JSON) or a clear, once the
+       * named connector is one offered; or the refusal that stops the request. A foreign page may not set or
+       * clear a key with credentials the browser attaches on its own.
+       */
+      const callerFor = async (req: Request, name: string, jsonBody?: string): Promise<{ cell: string } | Response> => {
+        const caller = await cellOf(req, { crossSite: "A connector key can't be set or cleared from another site.", ...(jsonBody === undefined ? {} : { jsonBody }) });
         if (caller instanceof Response || offered.includes(name)) return caller;
-        return json(404, {
-          error: "unknown-mcp-server",
-          message: `"${name}" is not an MCP server this host offers. It offers: ${offered.join(", ")}.`
-        });
+        return Response.json(
+          { error: "unknown-mcp-server", message: `"${name}" is not an MCP server this host offers. It offers: ${offered.join(", ")}.` },
+          { status: 404 }
+        );
       };
 
       return {
@@ -170,7 +164,7 @@ export function connectorKeysAdapter(servers: readonly string[]): InboundTranspo
             handler: async (req) => {
               const caller = await cellOf(req);
               if (caller instanceof Response) return caller;
-              return json(200, { servers: await connectorKeyStatuses(host, caller.cell, offered) });
+              return Response.json({ servers: await connectorKeyStatuses(host, caller.cell, offered) });
             }
           },
           {
@@ -178,20 +172,16 @@ export function connectorKeysAdapter(servers: readonly string[]): InboundTranspo
             path: `${CONNECTOR_KEYS_PATH}/:server`,
             handler: async (req, { params }) => {
               const name = params.server ?? "";
-              const caller = await callerFor(req, name);
+              const caller = await callerFor(req, name, 'Send the key as `application/json`: `{ "value": "<key>" }`.');
               if (caller instanceof Response) return caller;
-              // The engine's rule for every write body: `application/json` only, so a no-preflight `text/plain` post can't write.
-              if (!isJsonMediaType(req.headers.get("content-type"))) {
-                return json(415, { error: "unsupported-media-type", message: 'Send the key as `application/json`: `{ "value": "<key>" }`.' });
-              }
               const value = await valueOf(req);
               const problem = typeof value === "string" ? mcpCredentialProblem(value) : 'send it as `{ "value": "<key>" }`';
               if (problem !== undefined) {
-                return json(400, { error: "invalid-mcp-credential", message: `That key for "${name}" can't be stored: ${problem}.` });
+                return Response.json({ error: "invalid-mcp-credential", message: `That key for "${name}" can't be stored: ${problem}.` }, { status: 400 });
               }
               const setAt = new Date().toISOString();
               await host.stores.resourceState.set("user", caller.cell, keyOf(name), { value: value as string, setAt }, "any");
-              return json(200, { name, setAt } satisfies ConnectorKeyStatus);
+              return Response.json({ name, setAt } satisfies ConnectorKeyStatus);
             }
           },
           {
@@ -202,7 +192,7 @@ export function connectorKeysAdapter(servers: readonly string[]): InboundTranspo
               const caller = await callerFor(req, name);
               if (caller instanceof Response) return caller;
               await host.stores.resourceState.delete("user", caller.cell, keyOf(name), "any");
-              return json(200, { name, setAt: null } satisfies ConnectorKeyStatus);
+              return Response.json({ name, setAt: null } satisfies ConnectorKeyStatus);
             }
           }
         ]
@@ -234,21 +224,6 @@ export async function connectorKeyStatuses(
   );
 }
 
-/**
- * The status and words of a sign-in that refused its caller, or `undefined`
- * for any other failure, which the route lets through as a server error. The
- * engine's `PrincipalResolutionError` (its root export, outside `engine/host`,
- * the one engine entry workforce reads), told by the name its constructor
- * sets and a 4xx HTTP-shaped `status`.
- */
-function refusalOf(error: unknown): { status: number; message: string } | undefined {
-  if (!(error instanceof Error) || error.name !== "PrincipalResolutionError") return undefined;
-  const status = (error as { status?: unknown }).status;
-  // Only a 4xx is the caller refused. The engine also raises this error as a
-  // 500 for a host it can't sign anyone in on, and that stays a server error.
-  return typeof status === "number" && status >= 400 && status < 500 ? { status, message: error.message } : undefined;
-}
-
 /** The record a connector's key is stored under. */
 const keyOf = (name: string) => `${MCP_CREDENTIALS_PREFIX}${name}`;
 
@@ -260,8 +235,4 @@ async function valueOf(req: Request): Promise<unknown> {
   } catch {
     return undefined;
   }
-}
-
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }

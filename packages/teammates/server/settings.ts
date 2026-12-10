@@ -39,7 +39,7 @@ const commandList = z.array(command);
  * `teammates.json`. Every key is optional: an empty object is a working app folder.
  * Unknown keys are refused by name, so a misspelled setting never reads as unset.
  */
-const settingsSchema = z
+export const settingsSchema = z
   .object({
     name: z.string().trim().min(1).max(60).optional().describe("The name in the page's title and the sidebar."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
@@ -88,7 +88,7 @@ export class SettingsError extends Error {
 }
 
 /** Read `teammates.json` in `appDir`; `{}` when there is none. @throws SettingsError when it isn't valid. */
-function readSettings(appDir: string): Settings {
+export function readSettings(appDir: string): Settings {
   const file = join(appDir, SETTINGS_FILE);
   if (!existsSync(file)) return {};
   let raw: unknown;
@@ -130,6 +130,9 @@ const ENV: Partial<Record<keyof Settings, string>> = {
   user: "TEAMMATES_USER",
   port: "TEAMMATES_PORT",
 };
+
+/** The variables {@link resolveSettings} reads, by setting: what the Settings screen names when one is set. */
+export const SETTING_VARIABLES: Readonly<Partial<Record<keyof Settings, string>>> = ENV;
 
 /**
  * The app folder's settings with its `.env.local` read into `env` first (a variable already set
