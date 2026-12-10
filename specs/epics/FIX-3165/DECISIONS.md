@@ -119,7 +119,7 @@ It comes down to the count: a separate declarer makes a third way to declare con
 | Seam | Between | Rule |
 |---|---|---|
 | Scopes, plugin settings, UI slot, bundler | This epic and FIX-3166 (FIX-3171, FIX-3173) | **Confirmed by both, 2026-12-10.** FIX-3166 expands each scope's `plugins/` through `kit-folder`'s `openRoot`; `data/` is ours. `plugin.json` → `config` is generated from the carried kit's zod `config`, whose values `kitSettings(kit, { key: "plugins.<name>" })` reads. Plugin `ui/` fills use FIX-3166's `files`. The install report is FIX-3166's. FIX-3173 calls `bundleEntry` with `node` |
-| Teammates on `.flow-state/` | This epic and FIX-3169 (FIX-3151) | FIX-3169 declares the `teammates` kit ([D5](#d5)), swaps onto the kit's APIs and CLI, deletes its copy, and refuses its old layout by name. It blocks the closure |
+| Teammates on `.flow-state/` | This epic and FIX-3169 (FIX-3151) | FIX-3169 declares the `teammates` kit ([D5](#d5)), swaps onto the kit's APIs and CLI, deletes its copy, and refuses its old layout by name. FIX-3176 and FIX-3181 block it; it blocks the closure |
 | Goals and labs | FIX-3177 and FIX-3170 (FIX-3151) | Both edit them: FIX-3177 their `.fsdev` spellings, FIX-3170 this repository's `.flow-state/` and the goals move. The second to merge rebases; FIX-3177 moves no goal |
 | Settings screen, restart | FIX-3180, 3181 and FIX-3154 | FIX-3154's screen mounts FIX-3180's page; its restart exits 75 to the kit's parent |
 | Glossary | ER-7 and FIX-3166 | FIX-3166 owns *Kit* and *Plugin*; this set adds *App kit*, *UI slot*, *working root*, the scopes |
@@ -176,12 +176,15 @@ doesn't validate throws naming its path and every problem.
 
 - **Teammates keeps its own Settings screen; the restart parent is extracted, not redesigned;
   settings are async** (coordinator, Dec 10).
-- **Round 1, on f0556897:** analysis (right approach, with changes) and `reuse-review`. Folded D5,
+- **Round 1, on f0556897:** [analysis](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596279032) (right approach, with changes) and [`reuse-review`](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596266789). Folded D5,
   one `.env` loader, one restart parent, the plugin page on `analyzeResumeSchema`, the extended
   `IgnoredDirectory`, Shift Manager as a caller, `doctor` on `harnessReadiness`, ER-9 (project
   security review) and leg b's deletion check (owner's review of #6318). Corrected: one app host,
   not two. Recorded: no local, gitignored settings scope; adding one widens `SettingsScope`, so a
   team asking for personal per-repo values reopens it.
+- **The FIX-3169 relation, resolved:** on 2026-12-10 the EM removed the epic-level "FIX-3165 blocks
+  FIX-3169" relation, which made the closure unreachable. FIX-3176 and FIX-3181 block FIX-3169; it
+  blocks FIX-3182.
 - **The `.fsdev` list:** 22 non-test files under `packages/` on d3c23f73; 131 in all. FIX-3177's.
 
 <a name="open"></a>

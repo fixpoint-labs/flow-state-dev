@@ -145,7 +145,7 @@ boots from the folder, and Teammates keeps no copy. If wrong: a kit only one app
 **Not put to you:** [D1](DECISIONS.md#d1) to [D5](DECISIONS.md#d5), engineering calls inside your
 decisions of Dec 10.
 
-**Analysis:** right approach, with changes; round 1 folded it ([Decided in review](DECISIONS.md#decided-in-review)).
+**Analysis:** right approach, with changes ([analysis](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596279032), [reuse-review](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596266789)); round 1 folded it ([Decided in review](DECISIONS.md#decided-in-review)).
 
 **Open:** [folder trust](DECISIONS.md#open), held for you; no enforcement is built until answered.
 
