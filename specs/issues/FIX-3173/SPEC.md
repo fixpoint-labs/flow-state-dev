@@ -108,7 +108,7 @@ release, from the changeset. In this PR: the glossary's *Plugin* entry, and
 |---|---|---|
 | `plugin.json` | #6284's `kit.json`; `package.json` | Composed from #6284's schema code. Not `package.json`: a plugin needs no package ([ER-6](../../epics/FIX-3166/DECISIONS.md#who-owns-what)) |
 | `pack`, `add`, `share` | #6284's `share.ts` | Ported as functions, not a second CLI. The enable is FIX-3165's record, not #6284's `kits.lock.json` |
-| The `config` schema generator | None on `main` | Turns the kit's `configSchema` into JSON Schema, marking each `trustedOnly` field with `"x-fsd-trustedOnly": true` |
+| The `config` schema generator | None on `main` | Turns the kit's `configSchema` into JSON Schema, marking each host-authority field with `"x-fsd-trustedOnly": true`. The name and its field set (commands, `user`, `workdir`, `harness`) are FIX-3165's, renamed and widened in #6328 (FIX-3176/FIX-3180), pending; today's merged rule marks only `hostCommand` (`setup` / `checks`) |
 
 | The debt | |
 |---|---|

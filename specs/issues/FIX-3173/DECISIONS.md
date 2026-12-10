@@ -79,11 +79,10 @@ It comes down to one plugin in many apps: a range per app makes it per-app.
   the folder is a repo with a remote. Nothing is uploaded.
 - **The archive** is `<name>-<version>.fsd-plugin.tgz`, at most 20 MB and 2,000 files, regular
   files only, extracted confined to the temp folder.
-- **`config`:** generated from the carried kit's read-only `configSchema`. Each `trustedOnly`
-  field (commands `setup` / `checks`, identity `user`, edited paths `workdir`, `harness`) carries
-  `"x-fsd-trustedOnly": true`, so FIX-3180's settings page labels it without loading plugin code.
-  Those values apply only from the user scope or a trusted folder (FIX-3165, #6328). Values live under
-  `plugins.<name>` in `settings.json`, through `kitSettings`.
+- **`config`:** generated from the carried kit's read-only `configSchema`. Values live under
+  `plugins.<name>` in `settings.json`, through `kitSettings`. How host-authority fields are
+  marked is not decided here: see the `x-fsd-trustedOnly` row in [SPEC.md → Builds on / Adds](SPEC.md#whats-already-here-and-the-debt),
+  pending FIX-3165's #6328.
 - **The glossary's *Plugin* entry**, added in this PR beside *Kit*: "A folder that fills an
   app's slots: a `plugin.json`, convention folders such as `workforce/`, and an optional bundled
   `kit/`. Added with `add`, which shows the tree and enables that exact tree. Not a kit; it may
@@ -107,7 +106,7 @@ Run over the set, not per member: see the spec-set PR body.
 ## How it got here
 
 - **Drafted (2026-12-10)** — in the epic's spec set (#6326). FIX-3165's seam items folded the
-  same day: the `x-fsd-trustedOnly` marker (first named `hostCommand`), and the enable in `trust.json` through FIX-3176's
+  same day: the config marker (`x-fsd-trustedOnly`, pending #6328), and the enable in `trust.json` through FIX-3176's
   `enablePlugin`.
 - **Set review (2026-12-10)** — code beside a convention is bundled with `kit/`, so a plugin's
   blocks never reach FIX-3172's `code` slot; the goal check uses a fixture kit's fill, so it no

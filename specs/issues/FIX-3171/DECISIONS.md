@@ -56,7 +56,8 @@ It comes down to which `reviewer` runs: name order picks one, and nobody sees wh
   and `plugin` accepts its `plugin.json`. A root that fails is listed and never opened. The answers come from the
   host's trust record through `./host`, never from caller input such as a request or a setting
   (BP-031). **The gate fails closed.** With no `folders.trusted`, every folder-scope root is
-  untrusted: only `kitSettings` reads its `settings.json`, no `trustedOnly` field applies, and the
+  untrusted: only `kitSettings` reads its `settings.json`, no `hostCommand` field applies (`trustedOnly`
+  once FIX-3165's #6328 lands), and the
   walk skips it and lists it. Only the user scope is open by default. With no `folders.enables`
   or `folders.plugin`, every plugin root is not enabled. A fixture or test that wants a folder
   scope read writes its `trusted` answer in its own host code; the goal check's `c:no-trust` leg
