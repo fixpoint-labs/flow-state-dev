@@ -288,8 +288,12 @@ support them."
   FIX-3173's, and ER-2's walk-fed skills readers hold either way. Nothing here changes
   FIX-3165's resolver for those folders; how those kits find them is their issue's.
 - **The exposure is opt-in, and it is theirs:** `.agents/` and `.claude/` load only where one of
-  those kits is installed. Their content is not hashed, and those folders are edited often, by
-  agent tooling and in pull requests. That risk belongs to those kits' issue, not this epic.
+  those kits is installed. Trust is once and binds the folder, not its content
+  ([A1](#decided-trust)). `.agents/` and `.claude/` are edited often, by agent tooling and in
+  pull requests, so a prompt or hook pulled in later loads on the next start without asking.
+  A1 (b) hashes only `trustedOnly` values, so it does not cover them: an accepted risk FIX-3174
+  owns ([A1](#decided-trust), #6339). FIX-3174 is now the separate opt-in `agents` / `claude`
+  kits; this epic does not own that risk.
 - **For those kits:** `.claude/skills` is a symlink to `.agents/skills` in this repo, and
   `openKitFolder` refuses a symlink root. One canonical root, `.agents/`, avoids it.
 - **What was asked:** keep FIX-3174 in this epic, or drop it until a team asks (recommended:
