@@ -183,7 +183,7 @@ to `directory`, and `git grep -n 'directory'` in the kit and folder code.
 | The declaration | `core/src/kit/define-kit.ts` (`directory` on the definition and the factory argument) and its test | FIX-3172 |
 | Opening the folder | `engine/src/flowstate/kits.ts` (`installKits`), the doc on `engine/src/flowstate/types.ts`, and `engine/test/flowstate/kits.test.ts`. The walk already opens plugin roots with `openKitFolder` (ER-3) | FIX-3172 |
 | The definers | `workforce/src/kit/workforce-kit.ts` (`directory: { path: "workforce", read }`) and `goals/kits/install-in-any-order/fixture/kits.mts` | FIX-3172 |
-| Callers of `workforce({ directory })` | 64 files: 40 under `goals/`, 9 `harness-manager` tests, 6 in `shift-manager` (its devteam host and fixtures among them), 3 in `workforce` (its index doc and two tests), 2 in `apps/kitchen-sink`, 1 `integration-tests` scenario, `core`'s define-kit doc, and the labs `claude-code-style` and `teammates` hosts | FIX-3172 |
+| Callers of `workforce({ directory })` | 64 files: 40 under `goals/`, 9 `harness-manager` tests, 6 in `shift-manager` (its devteam host and fixtures among them), 3 in `workforce` (its index doc and two tests), 2 in `apps/kitchen-sink`, 1 `integration-tests` scenario, `core`'s define-kit doc, `labs/claude-code-style`'s host, and `packages/teammates/host.mts` | FIX-3172 |
 | Contributor docs | `docs/architecture/kits.md`, and the docs-revamp fact sheets that quote the call | FIX-3172 |
 
 **Net: down,** on the frozen list with everything the set adds to the foundation in it. The lead

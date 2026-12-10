@@ -1,0 +1,131 @@
+# FIX-3175 · Closure: a folder extends an app, and the loaders shrink
+
+**Spec** · [Decisions](DECISIONS.md)
+
+## Five teams, and the run that proves each
+
+| A team that… | After this epic | Proved by |
+|---|---|---|
+| **writes a kit** | Puts `files` and a reader on a slot | Journey 1, and FIX-3171's goal check |
+| **extends an app from a folder** | Adds a plugin with `add`, sees what it filled and skipped; a cloned repo waits to be trusted | The goal check (legs a and b) and journey 2 |
+| **shares what they built** | Packs a plugin; a friend adds it from a folder, git or an archive | Leg a, and FIX-3173's goal check |
+| **already keeps skills in `.agents/` or `.claude/`** | Depends on FIX-3174, which is [open](../../epics/FIX-3166/DECISIONS.md#open-3174) | Not run while FIX-3174 is open. If it is kept, it joins this plan by an amendment |
+| **maintains the foundation** | Keeps one walk and one reader per convention | The count, and the sweep |
+
+This is the epic's QA pass: one `main` commit, after every other child merges, run the way a
+user would. It is the only child that proves the whole.
+
+## The goal, and how we'll know it's met
+
+**A folder extends an app with no code in the app. The app lists what the folder filled and
+what it skipped. The foundation reads files with fewer lines than it does today.** (The epic's
+goal, unchanged.)
+
+| Is it the right goal? | |
+|---|---|
+| **The real need** | [FIX-3166's goal](../../epics/FIX-3166/SPEC.md#the-goal-and-how-well-know-its-met) |
+| **Smaller, and rejected** | "Every child's goal check passed." Each passed alone, on its own commit; the gaps between them are what this run exists to find |
+| **Bigger, and not this issue's** | Teammates on the layout (FIX-3169, FIX-3151's). The run uses a fixture host so it never waits on it |
+| **Not done if** | The count has not gone down · a skipped fill has no report line · the report is missing with no terminal · a `readdir` or walk is outside the shared walk · a copy-and-merge reached `main` · an unenabled plugin or untrusted folder filled anything · a hostile `add` string started a process · a finding is open |
+
+```mermaid
+flowchart LR
+  A["a fixture host on one main commit"] --> L1["leg a · add a plugin from a git URL · CLI"]
+  A --> L2["leg b · add a plugin whose required fill has no slot"]
+  L1 --> R1["its worker answers · its unmatched fill is in the report"]
+  L2 --> R2["the install fails and names the fill"]
+  R1 --> P["PASS · and the count is lower"]
+  R2 --> P
+  C["control · the commit before FIX-3171"] -.-> F["must FAIL · no plugin is read"]
+```
+
+Both legs go through the CLI a user types, and every assertion reads `fsdev run` output with no
+terminal attached, as CI sees it.
+
+## How we verify
+
+The QA plan, in the order [`orchestration.md`](../../../docs/contributing/orchestration.md#the-closure-issue-every-epic-ends-in-qa) sets.
+
+| 1 · The goal check | |
+|---|---|
+| **Goal check** | `goals/plugins/a-folder-extends-an-app/` · model n/a · on one pinned `main` commit · run by the closure worker · the report is a comment on this issue, and the closure PR's body when clean |
+| **Signal** | `a:answers` the added plugin's worker answers a task. `a:report` stderr, with no terminal, lists the plugin's `ui/` fill as having no slot in the fixture app. `b:required` the install fails and names the required fill and the missing slot |
+| **Input** | A fixture host under `goals/plugins/a-folder-extends-an-app/fixture/` with the workforce kit and no UI slot. Leg a's plugin is served by a local git server over https. A different plugin, or the same one from an archive, must pass too |
+| **Anti-game** | Assert on the task's answer and on stderr. Never on a child's return value. Run on FIX-3165's real `resolveScopes({ workingRoot })`, not a hand-built array, so the seam is proven, not only agreed. Only the public-address check is patched for the local server |
+| **Control that must fail** | The `main` commit before FIX-3171 merged must fail `a:answers`. Leg b's plugin with `required` removed must install, so `b:required`'s failure comes from `required` |
+
+**2 · One journey per team the goal check does not walk**
+
+- **Writes a kit:** a fixture kit with a `files` slot, filled from the user scope and a plugin.
+- **Extends from a cloned repo:** open a fixture repo whose `.flow-state/` is not trusted. Only
+  `settings.json` is read, a `hostCommand` field in it is ignored, and the report lists the
+  folder. Trust it through `init`'s confirmation; the next start loads it.
+- **Shares:** pack, then add from an archive URL; then change one byte and see "not enabled".
+- **Maintains the foundation:** the lead measure, below.
+
+**3 · Each child's own goal check**, re-run on the same commit: FIX-3171's
+`goals/kits/slots-fill-from-files/`, FIX-3172's `goals/kits/one-kit-reads-many-folders/`, and
+FIX-3173's `goals/plugins/pack-and-add/`, skipping any leg item 1 already walks.
+
+**4 · The gap sweep**
+
+- **Each coordination seam** in [the epic's table](../../epics/FIX-3166/DECISIONS.md#coordination-seams),
+  exercised across both sides: the resolver, UI fills, settings (a plugin's `config` shows with
+  its host-command fields marked), bundling with `HOST_LIBRARIES`, the enable, trust, the CLI,
+  `slot.*`, code beside a convention, the skills slot, the glossary.
+- **The walk sweep:** no `readdir`, `opendir` or hand-written walk in the measured files outside
+  the shared walk.
+- **The security sweep:** each hostile `add` string (`-o…`, `file://`, an absolute path,
+  `ext::`, `http://`) is refused and starts no process; an archive with a link or `..` is refused.
+- **The lead measure:** the epic's command, against **4,032** on `d3c23f73e`, with the frozen list
+  plus every file the set added; pack / add / share printed beside it.
+- **The docs:** the *Plugins* page and the kits guide, followed as written, on the fixture host.
+- **Every *not done if*** above, checked absent.
+
+## What changes
+
+![Each child proves its own piece on its own commit: the walk and report, Workforce on slots, plugins and sharing. The closure runs them all on one main commit, adds the goal check through the CLI with the real resolver, one journey per team, and the gap sweep across the seams, and files every finding as a child that blocks it](figures/what-changes.svg)
+
+Left is what passes before the closure: each child alone. Right is what only this run proves.
+
+**Docs:** no documentation impact of its own. It follows the docs the set published, as written.
+
+## What stays as it is
+
+- Every child's own goal check and its control: re-run, not rewritten.
+- The run never chases another epic's merge. A check made stale is updated; a regression is filed.
+
+## What's already here, and the debt
+
+| Already here | What this does with it |
+|---|---|
+| The children's goal checks | **Re-run** on one commit |
+| `goals/lib/module-patch` | **Reused** for the controls and for admitting the local server to the public-address check |
+| `goals/kits/install-in-any-order/` | **Left alone.** Its `directory` call is moved by FIX-3172 |
+| FIX-3165's `resolveScopes` and CLI (FIX-3176, FIX-3181) | **Consumed** from `main`. The CLI's `add`, `pack` and `share` verbs have no named owner yet ([Decided, not asked](DECISIONS.md#decided-not-asked)) |
+
+| Adds | Existing piece considered | Why it doesn't fit / how composed |
+|---|---|---|
+| `goals/plugins/a-folder-extends-an-app/` and its fixture host | The children's goal checks | Composed from their fixtures; it adds only the CLI path, the real resolver and the cross-child legs |
+
+| The debt | |
+|---|---|
+| **Removes** | Nothing |
+| **Adds** | One goal check and fixture host, kept running after the wrap |
+| **Leaves** | Teammates' own run on the layout, FIX-3169's |
+
+**Net: flat.** A check is added; nothing in the framework changes.
+
+## Sign off
+
+**[The goal](#the-goal-and-how-well-know-its-met), at that size:** the epic's goal, proved on
+one commit through the CLI. If wrong: an epic that wraps with each piece passing alone.
+
+**[The debt](#whats-already-here-and-the-debt), flat:** one check and its fixture. If wrong: a
+fixture host nobody keeps current.
+
+No numbered decisions: the plan follows the closure rule and the epic's goal.
+
+**Open: none.** FIX-3174's journey waits on [the epic's open question](../../epics/FIX-3166/DECISIONS.md#open-3174), and this plan does not.
+
+Improvement · `goals/` · medium · closure of [FIX-3166](../../epics/FIX-3166/SPEC.md)
