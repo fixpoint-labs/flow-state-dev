@@ -190,6 +190,18 @@ describe("the loop check", () => {
     }
   });
 
+  it("asks the model the workforce is hired with, not the default", async () => {
+    // Prebuilt flows build their tools before the hire installs its limits.
+    const check = checkSays(true);
+    const h = boot(ringScript({ stopAt: 7 }), check, { hire: { messages: { check: { model: "intent/chat" } } } });
+    try {
+      await startRing(h);
+      expect(check.calls.map((call) => call.model)).toEqual(["intent/chat"]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it("lets the send go when the check fails, and records the failure", async () => {
     // No model answers the check: the call throws.
     const h = boot(ringScript({ stopAt: 7 }), undefined);

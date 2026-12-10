@@ -198,12 +198,19 @@ export function defineSendMessageCapability(installation: WorkerInstallation, fl
       return { sent: sent.id };
     }
   });
-  const loopCheck = defineLoopCheck(messageLimitsOf(installation).check.model);
-  /** The tool: the loop check on the chain's latest full window when it has no verdict yet, then the send. */
+  /**
+   * The tool: the loop check on the chain's latest full window when it has no verdict yet, then the send.
+   * Built when a turn asks for it, so the check's model is the hire's: a prebuilt flow defines this
+   * capability before `hireWorkforce` installs its limits.
+   */
   const toolWith = (description: string) =>
     sequencer({ name: SEND_MESSAGE_TOOL, description, inputSchema: sendMessageInputSchema, outputSchema: sendMessageOutputSchema })
       .step(loopCheckDue)
-      .tapIf((step: { due: unknown }) => step.due !== null, (step: { due: unknown }) => step.due, loopCheck)
+      .tapIf(
+        (step: { due: unknown }) => step.due !== null,
+        (step: { due: unknown }) => step.due,
+        defineLoopCheck(messageLimitsOf(installation).check.model)
+      )
       .step(send.connectInput((_step: unknown, ctx) => sendMessageInputSchema.parse(ctx.parent?.input)));
   // One tool per distinct list, so a roster that doesn't change keeps one block.
   const built = new Map<string, ReturnType<typeof toolWith>>();
