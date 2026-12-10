@@ -30,12 +30,16 @@ Solid edges are what this spec does; dashed ones lost, and the label says why.
 
 ## Decided, not asked
 
-- **Where the check runs.** In the `sendMessage` tool, as a step before the send (a sequencer, as
-  the lead fit check is composed into `openWorkstream`), not from `payPlace`. `payPlace` is a
+- **Where the check runs.** On the `sendMessage` tool, as a model step composed before the tool's
+  send, so plain and `wait: true` sends both pass it (as the lead fit check is composed into
+  `openWorkstream`), not from `payPlace` or the `sendMessage()` function. Every non-exempt send
+  that pays a place comes through the tool or `publish`; owed replies, midway questions and
+  service messages are exempt and pay none. The composition's shape is the implementer's. `payPlace` is a
   function shared with `publish`; a handler must not call a block (BP-011). The other payer,
   `publish`, only honours a recorded pause. Exempt sends never count.
 - **One check per window, recorded.** The check is due on a tool send whenever the latest full
-  window (the chain's count rounded down to a multiple of 6) has no verdict, so a window a publish
+  window (window k = the chain's `sent` count divided by `every`, rounded down, when k ≥ 1) has
+  no verdict, and it reads that window's `every` messages, so a window a publish
   completed is checked by the next tool send. The verdict goes on the chain row under the window's
   number. Two sends racing at a window edge may both ask; the first written verdict wins. Cost:
   one extra call, rarely.
