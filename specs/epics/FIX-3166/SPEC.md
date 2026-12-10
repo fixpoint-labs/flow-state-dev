@@ -10,7 +10,7 @@
 | **extends an app from a folder** | Edits the app's code, or (in Teammates' draft) waits for a copy-and-merge of every folder at each start | Drops a folder into `.flow-state/` or `plugins/`. The install report says what it filled and what it skipped |
 | **shares what they built** | Has no way to do it | Packs a plugin, and a friend adds it from a folder, a git URL or an archive |
 | **already keeps skills in `.agents/` or `.claude/`** | Copies them into `workforce/` | Turns on the `agents` or `claude` plugin |
-| **maintains the foundation** | Keeps about 3,100 lines of loaders, each with its own walk | Keeps one walk, and one reader per convention. The count is measured |
+| **maintains the foundation** | Keeps about 3,100 lines of loaders: three walks of their own, three joins that stitch the readers together, and readers that list folders inside a team | Keeps one walk, and one reader per convention. The count is measured |
 
 **Why now.** Teammates 1.0 (FIX-3151) and Plugin Builder (FIX-3167) both wait on this epic.
 Teammates' draft kits (PR #6284) showed the cost of not having it: a copy-and-merge of every
@@ -27,7 +27,7 @@ what it skipped. The foundation reads files with fewer lines than it does today.
 | **The real need** | Teams want to extend an app and share what they made without editing the app. The framework needs this to be one mechanism, not a loader per convention |
 | **Smaller, and rejected** | "Workforce reads several folders." FIX-3171 and FIX-3172 meet it alone. Nothing can be shared, and Teammates keeps its own folder logic |
 | **Bigger, and not this epic's** | A plugin registry with discovery and versions. That is a non-goal in [`docs/objectives.md`](../../../docs/objectives.md). Plugin Builder is FIX-3167 |
-| **Not done if** | The line count has not gone down · a fill with no slot disappears without a line in the report · a child adds its own directory walk · any copy-and-merge reaches `main` · a closure finding is open |
+| **Not done if** | The line count has not gone down · a fill with no slot disappears without a line in the report · the report is missing from output with no terminal · a child adds its own directory walk · any copy-and-merge reaches `main` · a closure finding is open |
 
 ```mermaid
 flowchart LR
@@ -44,10 +44,28 @@ Leg b is the strict half. Without it, "skipped and reported" can quietly become 
 
 | How we verify | |
 |---|---|
-| **Goal check** | The closure issue's goal check (FIX-3175), on one `main` commit after every other child merges. Both legs go through the CLI a user types. The assertions use what the user sees: the task's answer and the install report |
-| **Lead measure** | `git ls-files 'packages/workforce/src/loader/*.ts' 'packages/orchestration/src/skills/read-directory.ts' 'packages/engine/src/folder/*.ts' 'packages/core/src/kit/*.ts' \| grep -v '\.test\.ts$' \| xargs wc -l \| tail -1`, with every file a moved walk or reader lands in added to the list ([ER-4](DECISIONS.md#who-owns-what)). On `d3c23f73e`: **4,032**. 3,102 of these are the hand-written loaders, and 930 are the kit and folder code the walk extends |
-| **Anti-game** | Do not measure only the loader folder. The walk and readers are counted wherever they move. Do not run in an app with a custom loader |
+| **Goal check** | The closure issue's goal check (FIX-3175), on one `main` commit after every other child merges. Both legs go through the CLI a user types. The assertions use what the user sees: the task's answer and the install report, read from `fsdev run` output with no terminal attached, as CI sees it. One more test runs the walk on FIX-3165's real `resolveScopes`, not a hand-built array, so the seam is proven and not only agreed |
+| **Lead measure** | `git ls-files 'packages/workforce/src/loader/*.ts' 'packages/orchestration/src/skills/read-directory.ts' 'packages/engine/src/folder/*.ts' 'packages/core/src/kit/*.ts' \| grep -v '\.test\.ts$' \| xargs wc -l \| tail -1`. On `d3c23f73e`: **4,032**. The list is frozen at that baseline, and every file the set adds for the walk, a reader, `required` and the report, or the `plugin.json` reader joins it, wherever it lands ([ER-4](DECISIONS.md#who-owns-what)). Pack / add / share and the two optional plugins print on a second line beside it. They are debt the set adds, listed, not part of the bar |
+| **Anti-game** | The list only grows. Do not measure only the loader folder. A walk, reader or manifest file is counted in a plugin folder or a new package as much as in these four. Do not run in an app with a custom loader |
 | **Control that must fail** | Today's `main`: leg a must fail. A plugin whose required fill is not marked required must install, so leg b's failure comes from `required` |
+
+### What the count can lose
+
+The 4,032 lines, by what the set does with them. Counted file by file on `d3c23f73e`. The skills
+reader is split by hand: its two folder listings against its parse.
+
+| Of the 4,032 | Lines | What the set does |
+|---|---|---|
+| **Walks of their own.** `structural-directory.ts` 98, `resource-walk.ts` 282, the listing half of the skills reader about 80 | ~460 | Removed. The shared walk replaces them |
+| **Joins.** `read-workforce-folder.ts` 101, `read-workforce.ts` 184, `read-declared-roster.ts` 227 | 512 | Expected to shrink, because the walk hands each slot its files. Not counted on |
+| **Re-exports.** `readers.ts` 50, `index.ts` 20 | 70 | Follow the files they export |
+| **Readers.** Worker skills 391, resources 388, workforce 376, packages 320, teams 237, `resource-convention.ts` 153, `segments.ts` 89, the skills reader's parse about 106 | ~2,060 | Kept ([D2](DECISIONS.md#d2)). Each still lists folders inside a team. What leaves for the walk counts only when a PR moves it |
+| **Kit and folder code.** `engine/folder` 500, `core/kit` 430 | 930 | Extended by the walk |
+
+So the win has a ceiling of about 970 lines, the walks and the joins, plus whatever listing
+leaves the readers. The new walk roots, `required`, the report and the `plugin.json` reader must
+come in under it. Net down is likely, not banked, so it is checked early: FIX-3171's PR prints
+the count, and so does FIX-3173's `plugin.json` reader ([D1](DECISIONS.md#d1)).
 
 ## What's in the box
 
@@ -77,13 +95,13 @@ This table is the reviewed snapshot. Linear holds live state.
 | FIX-3171 | A `files` option on `slot.keyed` / `slot.list`, the shared walk, `required`, the install report | The one mechanism everything else uses | Backlog |
 | FIX-3172 | Workforce's conventions as slots filled from files. The loader's own "slot" wording renamed. The count measured | The lead measure, and what lets one kit read many folders | Backlog |
 | FIX-3173 | Plugin layout and `plugin.json`, `kit/` bundling, pack / add / share, the *plugin* glossary entry | Without it, nothing can be shared and the scopes have no common shape | Backlog |
-| FIX-3174 | Optional `agents` and `claude` plugins | The weakest child. Teams with these folders are common, and each plugin is a few patterns. Collapse trigger: either one needs a slot of its own | Backlog |
+| FIX-3174 | Optional `agents` and `claude` plugins | The weakest child. Nothing in the goal needs it. [Open](DECISIONS.md#open-3174): take it out of the epic until a team asks | Backlog |
 | FIX-3175 · closure · **required** | The QA run on one `main` commit: the goal check, each team's journey, each child's goal check, the seams, the count | The only child that proves the whole | Backlog · blocked by every other child |
-| FIX-3153 | Teammates kits (PR #6284, draft) | Not needed. It is a source of code for FIX-3173 ([D4](DECISIONS.md#d4)). Proposed: close it as superseded | In Review · blocks the closure until it is closed |
+| FIX-3153 | Teammates kits (PR #6284, draft) | Not needed. It is a source of code for FIX-3173 ([D4](DECISIONS.md#d4)). Proposed: close it as superseded | Backlog · PR #6284 open as a draft · blocks the closure until it is closed |
 
-4 children with work, 1 closure, 1 proposed for closure. Is four really three? FIX-3174
-could fold into FIX-3173. It stays separate because it depends on FIX-3172's skills slot, and
-FIX-3173 does not.
+4 children with work, 1 closure, 1 proposed for closure. Is four really three? Folding
+FIX-3174 into FIX-3173 loses, because FIX-3174 depends on FIX-3172's skills slot and FIX-3173
+does not. Dropping FIX-3174 is the leaner set, and it is [open](DECISIONS.md#open-3174).
 
 ## How the issues flow into each other
 
@@ -119,7 +137,7 @@ first. FIX-3172 and FIX-3173 can run in parallel. This epic blocks FIX-3151 and 
 
 | Already here | What the set does with it |
 |---|---|
-| `defineKit` slots, and `directory: { path, read }`, one folder per kit ([FIX-2618 O1](../FIX-2618/DECISIONS.md#o1) § Folders) | **Amended.** `files` on a slot replaces `directory`. Many plugin folders fill one kit |
+| `defineKit` slots, and `directory: { path, read }`, one folder per kit ([FIX-2618 O1](../FIX-2618/DECISIONS.md#o1) § Folders) | **Amended.** `files` on a slot replaces `directory`, which goes with no alias (BP-034). Many plugin folders fill one kit |
 | The claim pass and walk primitives in `@flow-state-dev/engine/folder` (FIX-2626, [FIX-2618 ER-5](../FIX-2618/DECISIONS.md)) | **Builds on.** The shared walk extends them |
 | A stray file stops the app ([FIX-2626 D2](../../issues/FIX-2626/DECISIONS.md#d2)) | **Amended** by [D3](DECISIONS.md#d3): a file with no slot is reported. A file a reader rejects still stops the install |
 | The workforce loader (2,916 lines) and the skills reader (186) | **Replaced** by readers on the walk |
@@ -130,7 +148,7 @@ first. FIX-3172 and FIX-3173 can run in parallel. This epic blocks FIX-3151 and 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | `files` on `slot.keyed` / `slot.list` | `directory.read`; a separate `defineSlot` | Extends `slot.*`. It replaces `directory`, and is not a second way to declare a slot |
-| The shared walk | `engine/folder` walk and claim pass | Extends them to many roots and per-slot patterns |
+| The shared walk | `engine/folder` walk and claim pass | Extends them to many roots and per-slot patterns. It stays in `engine/folder`. `files` on `slot.*` is only a declaration in `core/kit`, so `core` gets no `fs` ([ER-2](DECISIONS.md#who-owns-what)) |
 | `required` and the install report | The claim pass's `unclaimed()` report | Extends that report: an unclaimed file becomes a "skipped" line |
 | `plugin.json` | #6284's `kit.json`; `package.json` | Reuses #6284's manifest code. Not `package.json`, because a plugin needs no package |
 | `kit/` bundling | None on `main`; FIX-3165's UI build | Uses the same bundler step as FIX-3165's UI build, not a second one |
@@ -140,10 +158,11 @@ first. FIX-3172 and FIX-3173 can run in parallel. This epic blocks FIX-3151 and 
 | The debt | |
 |---|---|
 | **Removes** | The hand-written walks, `directory: { read }`, the second meaning of "slot", and the copy-and-merge before it lands |
-| **Adds** | `plugin.json` as a public format, the install report, pack / add / share, two optional plugins |
+| **Adds** | `plugin.json` as a public format, the install report, pack / add / share, two optional plugins. The first two are in the measure. The last two print beside it |
 | **Leaves** | `fsdev gen` keeps its own walk of an app's folder (1,666 lines in `workforce/src/codegen`), outside the measure |
 
-**Net: down.** The lead measure proves it or the epic does not wrap.
+**Net: down,** on the frozen list with everything the set adds to the foundation in it. The lead
+measure proves it or the epic does not wrap.
 
 ## Sign off
 
@@ -163,6 +182,6 @@ format comes. If wrong: `plugin.json` becomes a second config surface.
 4. **[D4](DECISIONS.md#d4) · PR #6284 is a quarry, not a merge.** If wrong: code that already
    works is rewritten.
 
-**Open: one.** [Close FIX-3153 as superseded](DECISIONS.md#open).
+**Open: two.** [Take FIX-3174 out of the epic](DECISIONS.md#open-3174) · [close FIX-3153 as superseded](DECISIONS.md#open).
 
 Epic · 5 issues · Teammates and plugins · Goal 4, keep the foundation honest (and Goal 1 through FIX-3151)

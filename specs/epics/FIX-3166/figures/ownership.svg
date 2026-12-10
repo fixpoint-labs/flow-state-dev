@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 456" role="img" aria-label="Who owns what: nine rules by five issues. ER-1, slot has one meaning, owned by FIX-3172. ER-2, one walk with a reader each, owned by FIX-3171. ER-3, scopes from FIX-3165 only, owned by FIX-3171. ER-4, the lead measure, owned by FIX-3172. ER-5, report, reject and required, owned by FIX-3171. ER-6, plugin.json and its config schema, owned by FIX-3173. ER-7, bundled code allowed first, owned by FIX-3173. ER-8, kit and plugin as two nouns, owned by FIX-3173. ER-9, no new slot and no registry, owned by FIX-3174. Every rule has exactly one owner; other cells say uses."
+<svg viewBox="0 0 940 456" role="img" aria-label="Who owns what: nine rules by five issues. ER-1, slot has one meaning, owned by FIX-3172. ER-2, one walk with a reader each, owned by FIX-3171. ER-3, scopes from FIX-3165 only, owned by FIX-3171. ER-4, the lead measure, owned by FIX-3172 and used by FIX-3171, FIX-3173 and the closure. ER-5, report, reject and required, owned by FIX-3171. ER-6, plugin.json and its config schema, owned by FIX-3173. ER-7, bundled code allowed first, owned by FIX-3173. ER-8, kit and plugin as two nouns, owned by FIX-3173. ER-9, no new slot and no registry, owned by FIX-3174. Every rule has exactly one owner; other cells say uses."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -26,7 +26,7 @@
     .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
     .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
     .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
-    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-h    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
     .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
     .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
     .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
@@ -97,6 +97,8 @@
     <text class="t-tag c-acc" x="356" y="205" text-anchor="middle">USES</text>
     <rect class="own" x="426" y="188" width="112" height="26" rx="4"/>
     <text class="t-tag c-code" x="482" y="205" text-anchor="middle">OWNS</text>
+    <rect class="use" x="552" y="188" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="608" y="205" text-anchor="middle">USES</text>
     <rect class="use" x="804" y="188" width="112" height="26" rx="4"/>
     <text class="t-tag c-acc" x="860" y="205" text-anchor="middle">USES</text>
   </g>

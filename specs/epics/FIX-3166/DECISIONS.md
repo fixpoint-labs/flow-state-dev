@@ -32,7 +32,11 @@ flowchart TD
 | **Locks in** | Teammates 1.0 waits for FIX-3171 and FIX-3173. A line-count measure that the closure re-runs |
 
 **What would change my mind:** the count does not go down after FIX-3172. Then the mechanism
-adds code, and the epic should stop after FIX-3171.
+adds code, and the epic should stop after FIX-3171. It is checked earlier too. The most the
+count can lose is about 970 lines, the walks and joins ([What the count can lose](SPEC.md#what-the-count-can-lose)).
+If FIX-3171's walk and report and FIX-3173's `plugin.json` reader add more than that, net down is
+lost before FIX-3172 starts. Then D1 goes back to the owner as a capability bet, not a line-count
+win.
 
 ![D1: is this its own epic now? Four children and a closure, chosen, beside plugins built inside Teammates 1.0. Decides it: the second app, which would copy an app-local mechanism. Price: Teammates 1.0 waits for two children. Locks in a measured line count. Flips if the count does not go down after the workforce move](figures/d1-worth-it.svg)
 
@@ -90,13 +94,13 @@ child must not decide again in a *uses* cell.
 | # | Rule every child obeys | Owner | Checked at |
 |---|---|---|---|
 | ER-1 | "Slot" means only a `defineKit` extension point. The loader's `RESOURCES_SLOT`, `REFERENCES_SLOT`, `DOCUMENT_SLOTS` and their wording are renamed | FIX-3172 | FIX-3172's PR; the spec-set review |
-| ER-2 | One walk. No child adds its own directory walk. A convention adds a `files` pattern and a reader. Each reader and schema stays separate, with the kit that owns the convention | FIX-3171 builds · all use | The spec-set review; the closure gap sweep |
-| ER-3 | The walk takes only the `{ path, scope }[]` from FIX-3165's `resolveScopes` (`path` is the `.flow-state/` folder). It treats each as a plugin folder and expands its `plugins/*`. No child finds `.flow-state/` or orders scopes. Tests use hand-built arrays until FIX-3165 lands | FIX-3171 | FIX-3171's spec review |
-| ER-4 | The lead measure ([SPEC.md](SPEC.md#the-goal-and-how-well-know-its-met)). A PR that moves a walk or reader adds the file it lands in to the measured list and prints the count. Pack / add / share and the optional plugins are not measured | FIX-3172 · FIX-3171 uses | Each PR; the closure |
-| ER-5 | No slot: skip and report. A reader rejects: the install fails. A required fill with no slot, or a required slot with no fill: the install fails. One report shape for every slot | FIX-3171 | The closure, leg b |
+| ER-2 | One walk. No child adds its own directory walk. A convention adds a `files` pattern and a reader. Each reader and schema stays separate, with the kit that owns the convention. The walk lives in `engine/folder`. `files` on `slot.*` is a declaration in `core/kit`, and `core` matches no paths and imports no `fs` | FIX-3171 builds · all use | The spec-set review; the closure gap sweep |
+| ER-3 | The walk takes only the `{ path, scope }[]` from FIX-3165's `resolveScopes` (`path` is the `.flow-state/` folder). It treats each as a plugin folder and expands its `plugins/*`. No child finds `.flow-state/` or orders scopes. Tests use hand-built arrays until FIX-3165 lands | FIX-3171 | FIX-3171's spec review; the closure's test on the real resolver |
+| ER-4 | The lead measure ([SPEC.md](SPEC.md#the-goal-and-how-well-know-its-met)). The list is frozen at the `d3c23f73e` baseline and only grows. A PR that adds or moves a walk, a reader, the report or the `plugin.json` reader adds the file to the list, wherever it lands, and prints the count. Pack / add / share and the optional plugins print on a line beside it, outside the bar | FIX-3172 · FIX-3171 and FIX-3173 use | Each PR; the closure |
+| ER-5 | No slot: skip and report. A reader rejects: the install fails. A required fill with no slot, or a required slot with no fill: the install fails. One report shape for every slot. The report prints with no terminal attached (`fsdev run`, CI), not only in a terminal | FIX-3171 | The closure, legs a and b |
 | ER-6 | `plugin.json` is the only plugin manifest. Its `config` is JSON Schema, generated from the kit's zod `config` at bundle time, or written by hand. Values live in `settings.json` under a key per plugin. Nothing loads plugin code to show settings | FIX-3173 | FIX-3165's settings page; the closure |
 | ER-7 | Plugin code runs only bundled, `kit/` and code beside a convention alike, without the libraries the host supplies (FIX-3165's list), and only after the user allows code from that source. A package is needed only for native code | FIX-3173 | FIX-3173's spec review |
-| ER-8 | *Kit* and *plugin* are two nouns. FIX-3173 adds *Plugin* to `docs/contributing/glossary.mjs` and keeps *Kit* a separate entry. FIX-3171 removes `directory`, so by the glossary's own rule it fixes *Kit*'s "an optional folder it owns" wording in its PR | FIX-3173 · FIX-3171 uses | Each PR's vocabulary check |
+| ER-8 | *Kit* and *plugin* are two nouns. FIX-3173 adds *Plugin* to `docs/contributing/glossary.mjs` and keeps *Kit* a separate entry. FIX-3171 removes `directory` with no alias (BP-034), so by the glossary's own rule it fixes *Kit*'s "an optional folder it owns" wording in its PR | FIX-3173 · FIX-3171 uses | Each PR's vocabulary check |
 | ER-9 | The `agents` and `claude` plugins declare no slot. They fill existing slots only. No registry, discovery or versions anywhere in the set | FIX-3174 · FIX-3173 uses | The spec-set review |
 
 ## Coordination seams
@@ -119,6 +123,16 @@ child must not decide again in a *uses* cell.
 - **No schedule file convention.** The brief lists schedules among the conventions. On `main`
   routines come from config (`routines.declared`), not from files. FIX-3172 moves the file
   conventions that exist. A schedules folder would be a new Adds item with its own case.
+- **The lead measure is frozen and inclusive** (PR #6319, round 1, from the owner and gitar).
+  A fixed list could drop while new walk or manifest code landed outside it. The list is now
+  frozen at the baseline, everything the set adds to the foundation joins it, and pack / add /
+  share and the optional plugins print beside it. The count was split into what can go and what
+  stays ([What the count can lose](SPEC.md#what-the-count-can-lose)), and D1 gained an early check.
+- **The walk is `engine`'s, the declaration is `core`'s** (round 1, from the owner). `core` stays
+  isomorphic, so "one walk" cannot drift into a matcher in `core` (ER-2).
+- **The report must be seen where a typo would hide** (round 1, from the owner). D3 makes a
+  misnamed file a report line, so the closure reads the report from output with no terminal
+  (ER-5).
 
 ## What the end-state POC showed
 
@@ -169,12 +183,28 @@ are from the author's own search. Spec-set review and Codex can check them again
 <a name="open"></a>
 ## Open
 
+<a name="open-3174"></a>
+**Take FIX-3174 (the `agents` and `claude` plugins) out of this epic until a team asks?**
+- **In plain terms:** these plugins let a team that keeps skills in `.agents/` or `.claude/` use
+  them without copying. Nothing in the goal needs them, and this spec already calls them the
+  weakest child. You put them in the model on 2026-12-10, so it is your call.
+- **The trade-off:** dropping them shortens the epic by a child the closure would wait on, and
+  saves two plugins nobody has asked for yet. Keeping them shows on day one that a plugin can fill
+  slots it does not declare, for the many teams with these folders, this repo included.
+- **My recommendation:** take it out. Keep FIX-3174 in the backlog with no parent and a
+  `relates-to` link, and add it back when a team asks. The mechanism makes it a few patterns then,
+  as it is now. ER-9 then moves to FIX-3173, and the set is three children and a closure.
+- **What would change my mind:** Teammates 1.0 wants to read its users' `.claude/` skills at
+  launch.
+- **If wrong:** small. A team waits one short issue for something they can copy by hand today.
+
 **Close FIX-3153 as superseded?** FIX-3153 is the Teammates kits issue, with draft PR #6284.
 - **In plain terms:** its useful code moves into FIX-3173, and the rest is what this epic removes.
 - **The trade-off:** closing it now ends a second plan for the same thing. Keeping it open keeps
   a record of the first attempt in two places.
-- **My recommendation:** close it as superseded once FIX-3173 is specced, and link #6284 from
-  FIX-3173. Close #6284 unmerged at the same time.
+- **My recommendation:** close it as superseded when FIX-3173's spec merges, and link #6284 from
+  FIX-3173. Close #6284 unmerged at the same time. Both block the closure until then, so that is
+  the moment.
 - **What would change my mind:** you want #6284's kits in a Teammates release before this epic lands.
 - **If wrong:** small. The PR and the issue can be reopened.
 
@@ -185,3 +215,6 @@ Its trade-off is [D4](#d4)'s figure.
 - **Drafted (2026-12-10)** — from the owner's model, the EM's direction, and the seam with
   FIX-3165, which both epics agreed before the draft.
 - **Analysis (2026-12-10)** — plugin code has one path, the bundle. Added to ER-7 and the seams.
+- **Review round 1 (2026-12-10)** — the lead measure frozen and inclusive, with what it can lose
+  and an early check on D1; the walk and declaration split by package; the report read from
+  output with no terminal; a closure test on the real resolver. Dropping FIX-3174 is now open.
