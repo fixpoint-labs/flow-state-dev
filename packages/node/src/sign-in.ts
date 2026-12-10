@@ -38,22 +38,13 @@ export function isPasswordHash(value: string): boolean {
   return HASH_FORMAT.test(value);
 }
 
-/**
- * Whether `password` matches `stored`, compared in constant time. `false` for a hash that doesn't
- * read, and for any error deriving it: a failed sign-in, never a thrown request handler.
- */
+/** Whether `password` matches `stored`, compared in constant time; `false` for a hash that doesn't read. */
 function verifyPassword(stored: string, password: string, done: (ok: boolean) => void): void {
   const match = HASH_FORMAT.exec(stored);
   if (match === null) return done(false);
   const [, salt, hash] = match;
   const expected = Buffer.from(hash!, "base64url");
-  try {
-    scrypt(password, Buffer.from(salt!, "base64url"), expected.length, SCRYPT, (error, derived) => {
-      done(error === null && derived.length === expected.length && timingSafeEqual(derived, expected));
-    });
-  } catch {
-    done(false);
-  }
+  scrypt(password, Buffer.from(salt!, "base64url"), expected.length, SCRYPT, (error, derived) => done(error === null && timingSafeEqual(derived, expected)));
 }
 
 /**

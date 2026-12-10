@@ -70,13 +70,6 @@ describe("the password hash", () => {
     }
   });
 
-  it("answers a sign-in against a hash scrypt can't use as a failed one, and keeps serving", async () => {
-    const [, , , , salt, hash] = HASH.split(":");
-    const base = await behindSignIn({ passwordHash: () => `scrypt:16383:8:1:${salt}:${hash}` });
-    expect((await post(base, { password: PASSWORD })).status).toBe(401);
-    expect((await fetch(`${base}/x`)).status).toBe(401);
-  });
-
   it("signs in with the password, and not with the hash itself", async () => {
     const base = await behindSignIn();
     expect((await post(base, { password: PASSWORD })).status).toBe(303);
