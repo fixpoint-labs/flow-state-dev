@@ -1,22 +1,20 @@
 #!/usr/bin/env node
 /**
- * Install Teammates from this checkout the way npm installs it from the registry: pack
- * `@flow-state-dev/teammates` and every workspace package it needs at run time (`pnpm pack`, so
- * each one's `publishConfig` applies), then `npm install` the tarballs into a folder outside the
- * workspace. Packing and installing are the packed-install check's own (`packAll`, `npmInstall`).
+ * Pack `@flow-state-dev/teammates` from this checkout the way npm would publish it, with every
+ * workspace package it needs at run time (`pnpm pack`, so each one's `publishConfig` applies).
+ * Packing is the packed-install check's own (`packAll`).
  *
  *     node packages/teammates/scripts/pack-install.mjs <dest> [--skip-build]
  *
- * `<dest>` ends up holding `node_modules/` with `.bin/teammates`, as a person's
- * `npm install @flow-state-dev/teammates` would, and the tarballs under `<dest>/tarballs/`. The
- * install check, the Docker image and the Mac app's bundle are built from it, so what they run is
- * what npm users run. Builds the packages first (turbo) unless `--skip-build`.
+ * The tarballs land in `<dest>/tarballs/`. The install workflow, the Docker image
+ * (`deploy/tarballs/`) and `install.sh --from` install them, so what they run is what npm users
+ * run. Builds the packages first (turbo) unless `--skip-build`.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { npmInstall, packAll } from "../../../scripts/packed-install/run.mjs";
+import { packAll } from "../../../scripts/packed-install/run.mjs";
 
 const PACKAGE = "@flow-state-dev/teammates";
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -61,15 +59,4 @@ if (missing.length > 0) {
   console.error(`${PACKAGE} needs packages that aren't published: ${missing.join(", ")}`);
   process.exit(1);
 }
-const files = Object.fromEntries(packed.map((p) => [p.name, `file:./tarballs/${basename(p.tarball)}`]));
-writeFileSync(
-  join(out, "package.json"),
-  `${JSON.stringify({ name: "teammates-install", private: true, dependencies: { [PACKAGE]: files[PACKAGE] }, overrides: Object.fromEntries(Object.entries(files).filter(([name]) => name !== PACKAGE)) }, null, 2)}\n`,
-);
-console.log(`Installing into ${out} …`);
-npmInstall(out, ["--omit=dev"]);
-if (!existsSync(join(out, "node_modules", ".bin", "teammates"))) {
-  console.error("The install has no node_modules/.bin/teammates.");
-  process.exit(1);
-}
-console.log(`Installed: ${join(out, "node_modules", ".bin", "teammates")}`);
+console.log(`Packed ${packed.length} tarballs into ${tarballs}`);

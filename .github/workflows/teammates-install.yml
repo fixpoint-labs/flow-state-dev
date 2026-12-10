@@ -34,7 +34,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Builds Teammates and the packages it depends on, packs each as npm would publish it.
+      # Builds Teammates and the packages it depends on, and packs each as npm would publish it (tarballs/ under the folder).
       - name: Pack the release
         run: node packages/teammates/scripts/pack-install.mjs "$RUNNER_TEMP/teammates"
       - uses: actions/upload-artifact@v4
