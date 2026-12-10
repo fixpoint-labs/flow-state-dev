@@ -158,7 +158,7 @@ It comes down to a second principal: with one directory, it reads and replaces t
 |---|---|---|---|
 | ER-1 | `.flow-state` is spelled only in `@flow-state-dev/core/flow-state-dir`, `resolveScopes` and `dataDir` | FIX-3176 · 3177, 3178, 3181 use | FIX-3177's repository check |
 | ER-2 | Only `data/` and `.env` stay out of git: `dataDir` writes `data/.gitignore` = `*`, `init` a folder `.gitignore` of `.env`. A convenience: what guards run files is [D6](#d6) | FIX-3176 · 3177, 3181 use | Closure legs a, c |
-| ER-3 | Keys never go in `settings.json`; one loader reads every `.env`, in the contract's precedence. A discovered env file (the folder `.env`, the `.env.local` walk-up) is read only once the folder is trusted, only fills, and never sets a `FOLDER_ENV_REFUSED` name; `--dotenv` and the process environment stay unrestricted ([D7](#d7)) | FIX-3176 · 3180, 3181 use | A repository check for a second parser; a unit test per refused name; the closure: an `https_proxy` in a checkout's `.env.local` is refused |
+| ER-3 | Keys never go in `settings.json`; one loader reads every `.env`, in the contract's precedence. A discovered env file (the folder `.env`, the `.env.local` walk-up) is read only once the folder is trusted, only fills, and never sets a `FOLDER_ENV_REFUSED` name; `--dotenv` and the process environment stay unrestricted ([D7](#d7)). A name a kit declares `processEnvOnly` is never taken from the user `.env` or a discovered file, trusted or not (FIX-3176 D2) | FIX-3176 · 3180, 3181 use | A repository check for a second parser; a unit test per refused name; the closure: an `https_proxy` in a checkout's `.env.local` is refused |
 | ER-4 | `.fsdev/` is refused by name and nothing writes it (BP-034) | FIX-3177 · FIX-3169 applies it | The closure's controls |
 | ER-5 | One app host and one restart parent (`dev-watch`'s), restarting on a file change and on exit 75 (FIX-3151 D7) | FIX-3181 · 3179 uses | The closure |
 | ER-6 | A UI slot is a keyed kit slot ([D4](#d4)); one bundler, leaving out `HOST_LIBRARIES` | FIX-3178 · 3179 uses | FIX-3179's, FIX-3166's spec reviews |
@@ -173,7 +173,7 @@ It comes down to a second principal: with one directory, it reads and replaces t
 | Seam | Between | Rule |
 |---|---|---|
 | Scopes, plugin settings, UI slot, bundler | This epic and FIX-3166 (FIX-3171, FIX-3173) | **Confirmed by both, 2026-12-10.** FIX-3166 expands each scope's `plugins/` through `kit-folder`'s `openRoot`; `data/` is ours. `plugin.json` → `config` is generated from the carried kit's zod `config`, whose values `kitSettings(kit, { key: "plugins.<name>" })` reads. Plugin `ui/` fills use FIX-3166's `files`. The install report is FIX-3166's. FIX-3173 calls `bundleEntry` with `node` |
-| Teammates on `.flow-state/` | This epic and FIX-3169 (FIX-3151) | FIX-3169 declares the `teammates` kit ([D5](#d5)), swaps onto the kit's APIs and CLI, deletes its copy, and refuses its old layout by name. FIX-3176 and FIX-3181 block it; it blocks the closure |
+| Teammates on `.flow-state/` | This epic and FIX-3169 (FIX-3151) | Whichever of FIX-3169 and FIX-3179 merges first declares the `teammates` kit ([D5](#d5)); FIX-3169 owns its `config` and `processEnvOnly` (`TEAMMATES_ALLOW_HTTP`, `TEAMMATES_SECURE_COOKIE`, which #6322 reads only from the process environment), FIX-3179 its slots. FIX-3169 swaps onto the kit's APIs and CLI, deletes its copy, and refuses its old layout by name. FIX-3176 and FIX-3181 block it; it blocks the closure |
 | Goals and labs | FIX-3177 and FIX-3170 (FIX-3151) | Both edit them: FIX-3177 their `.fsdev` spellings, FIX-3170 this repository's `.flow-state/` and the goals move. The second to merge rebases; FIX-3177 moves no goal |
 | Settings screen, restart | FIX-3180, 3181 and FIX-3154 | FIX-3154's screen mounts FIX-3180's page; its restart exits 75 to the kit's parent |
 | Glossary | ER-7 and FIX-3166 | FIX-3166 owns *Kit* and *Plugin*; this set adds *App kit*, *UI slot*, *working root*, the scopes |
@@ -206,7 +206,7 @@ function dataDir(workingRoot: string, app: string): string;
 
 /** A kit's settings: its `config` schema, at `settings.json` → `key` (default `kit.kitName`). */
 function kitSettings<C extends z.ZodTypeAny>(
-  kit: { readonly kitName: string; readonly configSchema: C },
+  kit: { readonly kitName: string; readonly configSchema: C }, // the factory also exposes `processEnvOnly`
   options?: { key?: string },
 ): KitSettings<C>;
 interface KitSettings<C extends z.ZodTypeAny> {
@@ -224,8 +224,10 @@ interface KitSettings<C extends z.ZodTypeAny> {
  *  paths, the user `.env`, the folder's `.flow-state/.env`, then (under fsdev only) the `.env.local`
  *  walk-up. A set variable is never overwritten. A discovered file (the folder `.env`, the walk-up)
  *  is read only when `trust` is trusted, fills only names still unset, and never sets a
- *  `FOLDER_ENV_REFUSED` name (D7). `--dotenv` paths and the process environment are unrestricted. */
-function readKeys(from: ReadFrom): Promise<Readonly<Record<string, string>>>;
+ *  `FOLDER_ENV_REFUSED` name (D7). `--dotenv` paths and the process environment are unrestricted.
+ *  A `processEnvOnly` name (a kit's, FIX-3176 D2) is taken only from the process environment or
+ *  `--dotenv`, never from the user `.env` or a discovered file, trusted or not. */
+function readKeys(from: ReadFrom, options?: { processEnvOnly?: readonly string[] }): Promise<Readonly<Record<string, string>>>;
 /** Set or remove (`null`) one key in that scope's `.env`, mode 0600. Untrusted `"folder"`: throws, as `write`. */
 function writeKey(from: ReadFrom, scope: SettingsScope, name: string, value: string | null): Promise<void>;
 
@@ -276,6 +278,10 @@ repository check finds no spawn of a config value that isn't.
   [A1](#decided-trust), the commands rule (`hostCommand`). Corrected: round 1 said
   `IgnoredDirectory` reads the last commit's `.gitignore`; that is `checkRepository`'s pre-check,
   and `ignoredProblem` itself is `git ls-files` plus `git check-ignore`.
+- **The spec set, 2026-12-10:** two amendments, listed at the top of the spec-set PR. The
+  `teammates` kit is declared by whichever of FIX-3169 and FIX-3179 merges first (the seam said
+  FIX-3169, which would have blocked FIX-3179 on another epic's child). A kit's `processEnvOnly`
+  joins ER-3 and `readKeys` (FIX-3176 D2), so FIX-3169 keeps #6322's plain-HTTP guard on this loader.
 
 <a name="decided-trust"></a><a name="a1"></a>
 ## Decided: folder trust (A1, owner 2026-12-10)
