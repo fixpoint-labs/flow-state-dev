@@ -908,18 +908,14 @@ function emptyProject() {
   return dir;
 }
 
-/**
- * `npm install` `specs` (tarballs, packages or flags) in `dir`. Exported for Teammates' install
- * from a checkout (`packages/teammates/scripts/pack-install.mjs`).
- */
-export function npmInstall(dir, specs) {
+function npmInstall(dir, specs) {
   sh("npm", ["install", "--no-audit", "--no-fund", "--loglevel=error", ...specs], dir);
 }
 
 /**
  * Pack every publishable workspace package into `dest`, or, given `only`, the
  * ones it names. Exported for the tarball scan (`scan-tracker-ids-in-tarballs.mjs
- * --all`) and Teammates' install from a checkout.
+ * --all`) and Teammates' packing from a checkout (`packages/teammates/scripts/pack-install.mjs`).
  * @param {string} dest
  * @param {ReadonlySet<string>} [only] package names
  * @returns {{ name: string, dir: string, tarball: string, manifest: object }[]}
