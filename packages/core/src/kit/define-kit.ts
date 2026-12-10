@@ -307,6 +307,11 @@ export type KitFactory<
 ) => KitInstance) & {
   /** The kit's name. */
   readonly kitName: Name;
+  /**
+   * The schema the kit's config is checked against, read-only; `undefined` for a kit that takes
+   * none. A reader of an app's settings parses `settings.json` with it, without installing the kit.
+   */
+  readonly configSchema: ConfigSchema;
   /** The key a contribution to each of this kit's slots goes under; a hooks slot's, one per point. */
   readonly slots: {
     readonly [K in keyof Slots]: Slots[K] extends HooksSlot<infer P> ? HookSlotKeys<P> : SlotKey<Slots[K]>;
@@ -399,6 +404,7 @@ export function defineKit<
 
   return Object.assign(factory, {
     kitName: definition.name,
+    configSchema: definition.config,
     slots: keys,
   }) as never;
 }

@@ -894,6 +894,9 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.5.4
         version: 0.5.4
+      '@flow-state-dev/app':
+        specifier: workspace:*
+        version: link:../packages/app
       '@flow-state-dev/bullmq':
         specifier: workspace:*
         version: link:../packages/bullmq
@@ -1226,6 +1229,28 @@ importers:
         specifier: ^3.2.4
         version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@20.14.6)(jiti@2.7.0)(jsdom@27.4.0(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
 
+  packages/app:
+    dependencies:
+      '@flow-state-dev/core':
+        specifier: workspace:*
+        version: link:../core
+      '@flow-state-dev/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@flow-state-dev/workspace':
+        specifier: workspace:*
+        version: link:../workspace
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.19.13
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@20.14.6)(jiti@2.7.0)(jsdom@27.4.0(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
+
   packages/bullmq:
     dependencies:
       '@flow-state-dev/core':
@@ -1519,6 +1544,9 @@ importers:
 
   packages/fsdev:
     dependencies:
+      '@flow-state-dev/app':
+        specifier: workspace:*
+        version: link:../app
       '@flow-state-dev/claude-code':
         specifier: workspace:*
         version: link:../claude-code

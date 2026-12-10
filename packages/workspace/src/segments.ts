@@ -140,6 +140,22 @@ export function scopeFolder(root: string, scope: ScopeName, principal: ScopePrin
   );
 }
 
+// BP-031.
+/**
+ * One principal's own folder under `root`: `<root>/<tenant>/<org>/<user>`,
+ * each segment encoded as {@link scopeFolder} encodes one, absence tagged.
+ *
+ * The app kit's user settings scope on a host that serves more than one
+ * principal: their settings and keys. {@link scopeFolder}'s
+ * own user scope keys on the user alone, so two tenants' users with one id
+ * would share it; this keys on all three. Every id is encoded, so no id names
+ * a folder outside `root`, and an absent tenant or org never meets one named
+ * like the absence marker.
+ */
+export function principalFolder(root: string, principal: { tenantId?: string; orgId?: string; userId: string }): string {
+  return path.join(root, componentSegment(principal.tenantId), componentSegment(principal.orgId), componentSegment(principal.userId));
+}
+
 // ---------------------------------------------------------------------------
 // The checkout encoder
 // ---------------------------------------------------------------------------
