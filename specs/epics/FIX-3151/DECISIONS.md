@@ -206,8 +206,8 @@ Teammates server on loopback, and in front of it the super app's sign-in and pro
 shared module that both `apps/super-app` and `teammates serve` import. Its user name is optional, so
 password-only is the Teammates case. <a id="d8-hash"></a>The server stores only a scrypt hash of the
 password (`TEAMMATES_PASSWORD_HASH`), read only from the start-up environment, the same channel as [the amendment](#d8-amend)
-(`/etc/teammates/serve.env` in a systemd install), and verified in constant time; plaintext `TEAMMATES_PASSWORD` is refused by name, and the cookie is signed with a key
-random per process, so a stolen hash forges no session cookie and sessions end on restart (amended 2026-12-10,
+(`/etc/teammates/serve.env` in a systemd install), and verified in constant time; the cookie is signed with a key
+random per process, with no stored sign-in secret file, so a stolen hash forges no session cookie and sessions end on restart (amended 2026-12-10,
 the product owner's decision: a coding run on the server can read the app folder and the server's
 environment, Cursor's security review on #6322; sandboxing Claude Code runs is a follow-up that
 doesn't block 1.0, FIX-3183). `@flow-state-dev/node`'s shared sign-in takes one credential, a scrypt hash, and
