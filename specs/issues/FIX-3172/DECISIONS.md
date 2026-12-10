@@ -41,7 +41,7 @@ worker whose skills cannot be matched to it by path. That is also the epic's D2 
 |---|---|
 | **Instead of** | A per-kit root on `files`, so `workforce({ root: "fixture/team" })` keeps working |
 | **Because** | A per-kit root is `directory` under another name: a second way to say where files are, which a plugin can never use. With one list of scopes, every kit and every plugin reads the same folders in the same order |
-| **Locks in** | Every one of the 64 callers moves to `folders.scopes` on `createFlowState` (FIX-3171's input) in this PR. A test that wants a kit on a fixture folder passes that folder as a scope. An app with code-only kits passes no scopes and reads no files |
+| **Locks in** | Every one of the 64 callers moves to `folders.scopes` on `createFlowState` (FIX-3171's input) in this PR. A test that wants a kit on a fixture folder passes that folder as a scope, and a `trusted` answer for it in its own host code, because FIX-3171's gate fails closed. An app host whose folder is its own source answers the same way; a host that opens other people's folders uses FIX-3165's trust reader. An app with code-only kits passes no scopes and reads no files |
 
 ![D2: where an app says which folders its kits read. Once, as scopes, chosen, beside a per-kit root. Decides it: whether there are two ways to name a folder. Price: 64 call sites move and a fixture builds a scope. Locks in one folder list per app. Flips if two kits in one app must read different folders](figures/d2-folders-once.svg)
 
@@ -84,6 +84,7 @@ Run over the set, not per member: see the spec-set PR body.
   `folders.scopes`, so no per-kit root is added.
 - **Set review (2026-12-10)** — the `code` slot reads only the app's own folder, since FIX-3173
   bundles a plugin's code. Checked that every app with a Workforce tree already passes
-  `directory`, so none relies on a default folder that typecheck would miss.
+  `directory`, so none relies on a default folder that typecheck would miss. With FIX-3171's
+  gate failing closed, each moved caller names its `trusted` answer in code.
 
 **Open: none.**

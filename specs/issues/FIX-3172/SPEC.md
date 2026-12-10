@@ -76,7 +76,13 @@ around them.
 
 ```diff
 - createFlowState({ kits: [workforce({ directory: "fixture/team" })], stores })
-+ createFlowState({ kits: [workforce()], stores, folders: { scopes: [{ path: "fixture", scope: "folder" }] } })
++ createFlowState({
++   kits: [workforce()], stores,
++   folders: {
++     scopes: [{ path: "fixture", scope: "folder" }],
++     trusted: (root) => root === fixtureRoot,   // the host's own answer, in code; omitted, the folder loads nothing
++   },
++ })
 ```
 
 **Docs:** update `docs/architecture/kits.md` (no `directory`; one slot per convention) and the
@@ -97,7 +103,8 @@ User pages change at release from the changeset: the Workforce folder guide lose
 |---|---|
 | `structural-directory.ts` (98), `resource-walk.ts` (282), the skills reader's listing (~80) | **Removed.** The shared walk replaces them |
 | `read-workforce-folder.ts`, `read-workforce.ts`, `read-declared-roster.ts` (512) | **Replaced** by assembling the roster from slot fills |
-| The readers: worker skills, resources, workforce, packages, teams, `segments.ts`, the skills parse | **Kept**, each moved to take one file ([FIX-3171 D1](../FIX-3171/DECISIONS.md#d1)) |
+| The readers: resources, workforce, packages, teams, `segments.ts`, the skills parse | **Kept**, each moved to take one file ([FIX-3171 D1](../FIX-3171/DECISIONS.md#d1)) |
+| `read-worker-skills.ts` (391), which today picks the org's, the team's and the worker's own skills folders and reads each outside any shared walk | **Moved onto the walk.** Its folder reads go; which skills a worker sees becomes a path match in the roster assembly, and its two refusals (a duplicate name across levels, a refused scope key) stay there. What remains of the file stays in the lead measure, where it already is |
 | `RESOURCES_SLOT`, `REFERENCES_SLOT`, `DOCUMENT_SLOTS` in `resource-convention.ts` | **Renamed** to folder words ([ER-1](../../epics/FIX-3166/DECISIONS.md#who-owns-what)) |
 | `directory` on `defineKit`, and its 64 callers | **Removed with no alias** (BP-034), every caller moved ([the list](../../epics/FIX-3166/SPEC.md#directorys-consumers-and-who-moves-them)) |
 | `published-tree-surface.test.ts` | **Kept** as the check that no published shape went quiet |

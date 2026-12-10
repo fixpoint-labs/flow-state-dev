@@ -54,9 +54,13 @@ It comes down to which `reviewer` runs: name order picks one, and nobody sees wh
   walk.** Every root passes it once: a folder-scope root asks `trusted`; a `plugins/<name>` root
   is enabled only when its `treeHash` equals the hash `enables(scopePath)` returns for that name,
   and `plugin` accepts its `plugin.json`. A root that fails is listed and never opened. The answers come from the
-  host, never from caller input such as a request or a setting (BP-031). A `createFlowState`
-  with no `folders.trusted` treats the roots it was handed in code as the app's own; with no
-  `folders.plugin`, every plugin root is not enabled.
+  host's trust record through `./host`, never from caller input such as a request or a setting
+  (BP-031). **The gate fails closed.** With no `folders.trusted`, every folder-scope root is
+  untrusted: only `kitSettings` reads its `settings.json`, no `trustedOnly` field applies, and the
+  walk skips it and lists it. Only the user scope is open by default. With no `folders.enables`
+  or `folders.plugin`, every plugin root is not enabled. A fixture or test that wants a folder
+  scope read writes its `trusted` answer in its own host code; the goal check's `c:no-trust` leg
+  proves the omitted case loads nothing from the folder scope (Gitar, thread 4878351720).
 - **The enable record is FIX-3165's `~/.flow-state/trust.json`**, one entry per scope's
   `.flow-state/` realpath, each with an optional trust grant and its `plugins: { <name>: { hash,
   enabledAt } }`; the user scope has its own entry and needs no grant. The walk reads it only
@@ -97,5 +101,8 @@ Run over the set, not per member: see the spec-set PR body.
 - **Drafted (2026-12-10)** — in the epic's spec set (#6326), against the merged epic spec and
   FIX-3165's merged contracts (#6320, `3f16e9d`). The trust and enable checks became one gate,
   answered by the host, so the engine reads no host file.
+- **Review (2026-12-10)** — the gate fails closed: an omitted `trusted` trusts no folder scope
+  (Gitar, thread 4878351720). The enable is read from FIX-3165's `trust.json` through
+  `readEnables`. Layout entries are not fills (set review).
 
 **Open: none.**

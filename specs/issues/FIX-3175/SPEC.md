@@ -58,7 +58,7 @@ The QA plan, in the order [`orchestration.md`](../../../docs/contributing/orches
 
 - **Writes a kit:** a fixture kit with a `files` slot, filled from the user scope and a plugin.
 - **Extends from a cloned repo:** open a fixture repo whose `.flow-state/` is not trusted. Only
-  `settings.json` is read, a `hostCommand` field in it is ignored, and the report lists the
+  `settings.json` is read, each `trustedOnly` field in it (a command, `user`, `workdir`, `harness`) is ignored, and the report lists the
   folder. Trust it through `init`'s confirmation; the next start loads it.
 - **Shares:** pack, then add from an archive URL; then change one byte and see "not enabled".
 - **Maintains the foundation:** the lead measure, below.
@@ -71,7 +71,7 @@ FIX-3173's `goals/plugins/pack-and-add/`, skipping any leg item 1 already walks.
 
 - **Each coordination seam** in [the epic's table](../../epics/FIX-3166/DECISIONS.md#coordination-seams),
   exercised across both sides: the resolver, UI fills, settings (a plugin's `config` shows with
-  its host-command fields marked), bundling with `HOST_LIBRARIES`, the enable, trust, the CLI,
+  its `trustedOnly` fields marked), bundling with `HOST_LIBRARIES`, the enable, trust, the CLI,
   `slot.*`, code beside a convention, the skills slot, the glossary.
 - **The walk sweep:** no `readdir`, `opendir` or hand-written walk in the measured files outside
   the shared walk.
