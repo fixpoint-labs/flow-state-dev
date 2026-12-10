@@ -25,7 +25,8 @@ slot reads listed in a report rather than lost or fatal.**
 |---|---|
 | **The real need** | The epic's goal: a folder extends an app with no code in the app, and the app lists what it filled and skipped ([FIX-3166](../../epics/FIX-3166/SPEC.md#the-goal-and-how-well-know-its-met)) |
 | **Smaller, and rejected** | "`files` on a slot reads one folder." It meets the kit author and leaves one kit per folder, which is what Teammates' copy-and-merge worked around |
-| **Bigger, and not this issue's** | Moving Workforce onto slots (FIX-3172). The plugin layout, `plugin.json`, the enable record and `add` (FIX-3173) |
+| **Bigger, and not this issue's** | Moving Workforce onto slots (FIX-3172). The plugin layout, `plugin.json`, the enable record and `add` (FIX-3173). A hook fill from code that no flow runs (FIX-3185) |
+| **In this issue, a second PR** | `files` and a reader on `slot.hooks`, after #6342 merges, so #6342 does not grow ([decided](DECISIONS.md#decided-hooks)) |
 | **Not done if** | The report prints only in a terminal · a required fill with no slot installs quietly · an untrusted folder or an unenabled plugin fills anything · a reader is handed a folder · the walk runs once per slot · the count exceeds the epic's ceiling with nobody told |
 
 ```mermaid
@@ -119,6 +120,7 @@ still fail as they do today ([ER-5](../../epics/FIX-3166/DECISIONS.md#who-owns-w
 | Already here | What this does with it |
 |---|---|
 | `slot.keyed` / `slot.list` in `core/src/kit/define-kit.ts` | **Extends.** They take a `files` declaration. `core` matches no paths and imports no `fs` ([ER-2](../../epics/FIX-3166/DECISIONS.md#who-owns-what)) |
+| `slot.hooks` in the same file | **Extends**, in this issue's follow-up PR: it takes `files` and a reader too, and each fill it merges from a file carries a file-sourced origin ([decided](DECISIONS.md#decided-hooks)) |
 | `openKitFolder`, `classify`, `openRoot` in `engine/src/folder/` | **Extends.** The walk opens every root through them and reuses the claim dispatch |
 | `unclaimed()`, which stops the app ([FIX-2626 D2](../FIX-2626/DECISIONS.md#d2)) | **Superseded** for file fills by [FIX-3166 D3](../../epics/FIX-3166/DECISIONS.md#d3). The report is a new policy layer on the same coverage data |
 | `installKits` in `engine/src/flowstate/kits.ts` | **Extends.** It runs the walk once per scope and merges fills into each slot |
@@ -128,7 +130,7 @@ still fail as they do today ([ER-5](../../epics/FIX-3166/DECISIONS.md#who-owns-w
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
-| `files`, `read`, `required` on `slot.*` | `directory.read`; a separate `defineSlot` | An option on the existing slot builders, not a second way to declare a slot |
+| `files`, `read`, `required` on `slot.*` | `directory.read`; a separate `defineSlot` | An option on the existing slot builders, not a second way to declare a slot. `slot.hooks` takes them in the follow-up PR |
 | The shared walk | `engine/folder` primitives; `resource-walk.ts` | Composed from `openKitFolder` and `classify`, extended to many roots. One per scope, not per slot |
 | The install report | `unclaimed()`'s `PathReport` | Reuses its path-and-kind records. Adds the grouping and the not-trusted, not-enabled and required lines |
 | `folders: { scopes, trusted, enables, plugin }` on `createFlowState` | The `root` and per-kit directory in `KitPlan` | The host supplies roots and its readers. The walk compares hashes itself; it imports no host file |

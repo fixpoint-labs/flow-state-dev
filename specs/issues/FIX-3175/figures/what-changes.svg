@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 346" role="img" aria-label="Before the closure, each child proves its own piece on its own commit: FIX-3171 slots filled from files on hand-built scopes, FIX-3172 Workforce reading many folders with the count printed, FIX-3173 pack and add through exported functions with no CLI, and nobody checks the seams between them. The closure pins every check to one main commit after every other child merges, runs the goal check&#x27;s two legs through the CLI with no terminal on FIX-3165&#x27;s real resolver, walks each team&#x27;s journey and sweeps each seam, the walk, the hostile strings and the count, and files every finding as a child of the epic that blocks it, re-running until a run files nothing."
+<svg viewBox="0 0 940 412" role="img" aria-label="Before the closure, each child proves its own piece on its own commit: FIX-3171 slots filled from files on hand-built scopes, FIX-3172 Workforce reading many folders with the count printed, FIX-3173 pack and add through exported functions with no CLI, FIX-3185 a dead hook fill from code refused in a unit test, and nobody checks the seams between them. The closure pins every check to one main commit after every other child merges, runs the goal check&#x27;s legs with no terminal on FIX-3165&#x27;s real resolver, proves leg d, where a plugin&#x27;s dead hooks file is a report line and a dead code hook fill refuses startup, walks each team&#x27;s journey and sweeps each seam, the walk, the hostile strings and the count, and files every finding as a child of the epic that blocks it, re-running until a run files nothing."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -38,7 +38,7 @@
     .c-gone { fill:var(--gone); }
     .c-prose{ fill:var(--prose); }
   </style>
-  <rect class="bg" x="0" y="0" width="940" height="346"/>
+  <rect class="bg" x="0" y="0" width="940" height="412"/>
 
   <g id="today">
     <rect class="ask" x="16" y="14" width="446" height="48" rx="6"/>
@@ -57,9 +57,13 @@
     <text class="t-b" x="32" y="242">pack and add, through exported functions</text>
     <text class="t-s" x="32" y="257">its own commit, no CLI</text>
     <rect class="plain" x="16" y="274" width="446" height="56" rx="5"/>
-    <text class="t-tag c-mute" x="32" y="291">BETWEEN THEM</text>
-    <text class="t-b" x="32" y="308">nobody checks the seams</text>
-    <text class="t-s" x="32" y="323">two pieces can pass alone and break together</text>
+    <text class="t-tag c-mute" x="32" y="291">FIX-3185</text>
+    <text class="t-b" x="32" y="308">a dead hook fill from code is refused</text>
+    <text class="t-s" x="32" y="323">its own commit, a unit test, no plugin files</text>
+    <rect class="plain" x="16" y="340" width="446" height="56" rx="5"/>
+    <text class="t-tag c-mute" x="32" y="357">BETWEEN THEM</text>
+    <text class="t-b" x="32" y="374">nobody checks the seams</text>
+    <text class="t-s" x="32" y="389">two pieces can pass alone and break together</text>
   </g>
 
   <g id="after">
@@ -72,15 +76,19 @@
     <text class="t-s" x="494" y="125">after every other child merges</text>
     <rect class="inbox" x="478" y="142" width="446" height="56" rx="5"/>
     <text class="t-tag c-code" x="494" y="159">THE GOAL CHECK</text>
-    <text class="t-b" x="494" y="176">legs a and b through the CLI, no terminal</text>
+    <text class="t-b" x="494" y="176">every leg read from fsdev run, no terminal</text>
     <text class="t-s" x="494" y="191">on FIX-3165's real resolveScopes</text>
     <rect class="inbox" x="478" y="208" width="446" height="56" rx="5"/>
-    <text class="t-tag c-code" x="494" y="225">JOURNEYS AND THE SWEEP</text>
-    <text class="t-b" x="494" y="242">each team, each seam, each not-done-if</text>
-    <text class="t-s" x="494" y="257">the walk sweep, the hostile strings, the count</text>
-    <rect class="compbox" x="478" y="274" width="446" height="56" rx="5"/>
-    <text class="t-tag c-acc" x="494" y="291">FINDINGS</text>
-    <text class="t-b" x="494" y="308">each a child of FIX-3166 that blocks this</text>
-    <text class="t-s" x="494" y="323">re-run until a run files nothing</text>
+    <text class="t-tag c-code" x="494" y="225">LEG D · HOOK FILLS</text>
+    <text class="t-b" x="494" y="242">a plugin's dead hooks/ file is a report line</text>
+    <text class="t-s" x="494" y="257">a dead code fill refuses startup</text>
+    <rect class="inbox" x="478" y="274" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="291">JOURNEYS AND THE SWEEP</text>
+    <text class="t-b" x="494" y="308">each team, each seam, each not-done-if</text>
+    <text class="t-s" x="494" y="323">the walk sweep, the hostile strings, the count</text>
+    <rect class="compbox" x="478" y="340" width="446" height="56" rx="5"/>
+    <text class="t-tag c-acc" x="494" y="357">FINDINGS</text>
+    <text class="t-b" x="494" y="374">each a child of FIX-3166 that blocks this</text>
+    <text class="t-s" x="494" y="389">re-run until a run files nothing</text>
   </g>
 </svg>

@@ -95,13 +95,15 @@ This table is the reviewed snapshot. Linear holds live state.
 
 | Issue | What it delivers | Why the set needs it | Status |
 |---|---|---|---|
-| FIX-3171 | A `files` option on `slot.keyed` / `slot.list`, the shared walk and its enable and trust checks, `required`, the install report | The one mechanism everything else uses | Backlog |
+| FIX-3171 | A `files` option on `slot.keyed` / `slot.list`, the shared walk and its enable and trust checks, `required`, the install report. Then, in a follow-up PR after #6342 merges, `files` and a reader on `slot.hooks`, so a plugin's `hooks/` files fill hook points ([decided](DECISIONS.md#decided-hooks-reader)) | The one mechanism everything else uses | Backlog |
 | FIX-3172 | Workforce's conventions as slots filled from files. `directory` removed, with every consumer moved. The loader's own "slot" wording renamed. The count measured | The lead measure, and what lets one kit read many folders | Backlog |
 | FIX-3173 | Plugin layout and `plugin.json` with its host range, `kit/` bundling, the pack / add / share commands (`add` records the enable), the *plugin* glossary entry | Without it, nothing can be shared and the scopes have no common shape | Backlog · blocks FIX-3169 |
-| FIX-3175 · closure · **required** | The QA run on one `main` commit, on a fixture host: the goal check, each team's journey, each child's goal check, the seams, the count, and a sweep for any `readdir` or walk outside the shared walk | The only child that proves the whole | Backlog · blocked by FIX-3171, FIX-3172, FIX-3173 and FIX-3153 |
+| FIX-3185 | A hook fill for a hook no flow runs is refused by name. Code only, in `engine`: a fill from code that no installed flow resolves stops startup. It cites [D3](DECISIONS.md#d3) and does not wait on FIX-3173 | Without it, a correctly spelled hook fill that no flow declares never runs, and nobody is told | Spec PR #6341 open · blocks the closure |
+| FIX-3175 · closure · **required** | The QA run on one `main` commit, on a fixture host: the goal check, each team's journey, each child's goal check, the seams, the count, and a sweep for any `readdir` or walk outside the shared walk | The only child that proves the whole | Backlog · blocked by FIX-3171, FIX-3172, FIX-3173, FIX-3185 and FIX-3153 |
 | FIX-3153 | Teammates kits (PR #6284, draft) | Not needed. It is a source of code for FIX-3173 ([D4](DECISIONS.md#d4)). [Decided](DECISIONS.md#decided-fix-3153): closed as superseded, with #6284, when FIX-3173's spec merges | Backlog · PR #6284 open as a draft · blocks the closure until it is closed |
 
-3 children with work, 1 closure, 1 to close as superseded. FIX-3174 left the set on 2026-12-10:
+4 children with work, 1 closure, 1 to close as superseded. FIX-3185 joined on 2026-12-10
+([amendment 3](DECISIONS.md#decided-hooks-reader)). FIX-3174 left the set on 2026-12-10:
 `agents` and `claude` are separate kits, not plugins this epic ships
 ([decided](DECISIONS.md#decided-3174)). It uses FIX-3171's `files`, and the closure does not wait
 for it.
@@ -113,12 +115,13 @@ flowchart LR
   S["FIX-3165 · resolveScopes · consumed"] -.-> A
   L["FIX-3165 · host library list · consumed"] -.-> C
   A["FIX-3171 · files on slots and the walk"] -->|"the files option"| B["FIX-3172 · workforce on slots"]
-  A -->|"the walk over plugins/*"| C["FIX-3173 · plugins"]
+  A -->|"the walk over plugins/* and the hooks reader"| C["FIX-3173 · plugins"]
   A -->|"the files option"| K["FIX-3174 · agents and claude kits · outside this epic"]
   C -->|"the plugin layout"| T["FIX-3169 · Teammates on the layout · FIX-3151's"]
   A --> P["FIX-3175 · closure · required"]
   B --> P
   C --> P
+  H["FIX-3185 · a dead hook fill refused · code only"] --> P
   Q["FIX-3153 · quarry for FIX-3173"] -.-> C
 ```
 
@@ -129,7 +132,8 @@ FIX-3171 to FIX-3173, which unblocks FIX-3169 and so Teammates 1.0, and the meas
 FIX-3171 to FIX-3172. FIX-3173 does not wait for FIX-3172's count, because that gate would delay
 Teammates 1.0. D1's flip condition is checked when FIX-3172 merges, and if it fires it goes back
 to the owner then ([D1](DECISIONS.md#d1)). The closure is on a fixture host and does not wait on
-FIX-3169. This epic blocks FIX-3167.
+FIX-3169. FIX-3185 is on neither path: it waits on nothing in the set and blocks only the
+closure. This epic blocks FIX-3167.
 
 ## What stays as it is
 
@@ -157,7 +161,7 @@ FIX-3169. This epic blocks FIX-3167.
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
-| `files` on `slot.keyed` / `slot.list` | `directory.read`; a separate `defineSlot` | Extends `slot.*`. It replaces `directory`, and is not a second way to declare a slot |
+| `files` on `slot.keyed` / `slot.list`, and on `slot.hooks` in FIX-3171's follow-up PR | `directory.read`; a separate `defineSlot` | Extends `slot.*`. It replaces `directory`, and is not a second way to declare a slot |
 | The shared walk | `engine/folder` walk and claim pass | Extends them to many roots and per-slot patterns. It runs once per scope, not once per slot, reads in place, reuses the kit-folder claim dispatch and copies nothing at start. It opens every plugin root through `openKitFolder`. It stays in `engine/folder`. `files` on `slot.*` is only a declaration in `core/kit`, so `core` gets no `fs` ([ER-2](DECISIONS.md#who-owns-what)) |
 | `required` and the install report | The claim pass's `unclaimed()` report | A new policy layer that reuses the claim-coverage machinery. Not a softened `unclaimed()`, which today stops the app ([ER-5](DECISIONS.md#who-owns-what)) |
 | `plugin.json` | #6284's `kit.json`; `package.json` | Reuses #6284's manifest code. Not `package.json`, because a plugin needs no package. It carries a host range, checked at install ([ER-6](DECISIONS.md#who-owns-what)) |
@@ -208,4 +212,4 @@ format comes. If wrong: `plugin.json` becomes a second config surface.
 
 **Open: none.** FIX-3174 [left the epic](DECISIONS.md#decided-3174): `agents` and `claude` are separate kits. Decided: installed plugins are [enabled by the hash of their tree](DECISIONS.md#decided-enable), and a cloned repo's own `.flow-state/` is [trusted once, on first open](DECISIONS.md#decided-trust).
 
-Epic · 4 issues · Teammates and plugins · Goal 4, keep the foundation honest (and Goal 1 through FIX-3151)
+Epic · 5 issues · Teammates and plugins · Goal 4, keep the foundation honest (and Goal 1 through FIX-3151)

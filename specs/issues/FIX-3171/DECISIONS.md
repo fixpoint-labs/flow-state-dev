@@ -86,6 +86,16 @@ It comes down to which `reviewer` runs: name order picks one, and nobody sees wh
 - **`required: true` on a slot means at least one fill, file or code.** A slot filled only in
   code satisfies it.
 
+<a name="decided-hooks"></a>
+- **A plugin's `hooks/` files fill hook points through this issue's reader** (the EM, on the
+  Architect's comment 7604337569 on #6341; [the epic's call](../../epics/FIX-3166/DECISIONS.md#decided-hooks-reader)).
+  This issue owns every `slot.*` option, so a follow-up PR, after #6342 merges, adds `files` and
+  a reader to `slot.hooks`. The shared walk feeds it like any slot, and each fill it merges carries
+  a file-sourced origin. A file-sourced fill for a hook no installed flow declares is an
+  install-report line, and fails the install only if it is `required` ([D3, ER-5](../../epics/FIX-3166/DECISIONS.md#who-owns-what)).
+  FIX-3173 adds no reader of its own. A dead fill from code is FIX-3185's refusal. The follow-up
+  extends this issue's goal check with a hooks case, and prints the count as #6342 does.
+
 ## Considered and dropped
 
 | Alternative | Why not |
@@ -113,5 +123,8 @@ Run over the set, not per member: see the spec-set PR body.
   control. D1 and D2 otherwise unchanged.
 - **Amendment 1, review round 1 (#6329)** — wording only: the marker named as the TypeScript
   helper `trustedOnly` and the JSON Schema key `"x-fsd-trustedOnly": true`.
+- **Epic amendment 3 (2026-12-10)** — the plugin `hooks/` reader had no owner (the Architect's
+  comment 7604337569 on #6341). This issue owns it, in a follow-up PR after #6342
+  ([decided](#decided-hooks)). D1 and D2 unchanged.
 
 **Open: none.**
