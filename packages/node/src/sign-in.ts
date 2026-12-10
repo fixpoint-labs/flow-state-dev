@@ -10,11 +10,48 @@
  *   `secureCookie`. {@link SignIn.strip} takes it off before the server behind sees a request.
  * - Failed sign-ins count against the connecting address (an IPv6 address as its /64): the
  *   socket's, or with `trustProxy` and a loopback socket, the last `X-Forwarded-For` hop.
+ * - {@link plainHttpRefusal}: the start a server behind it refuses, off loopback over plain HTTP.
  *
  * Plain Node with erasable types only: the super app imports this file as it is, with no build.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
+import { isIP } from "node:net";
+
+/**
+ * Whether `host` is a loopback interface (127.0.0.0/8, ::1, localhost), reachable
+ * only from the same machine. Any other host is network-exposed.
+ */
+export function isLoopbackHost(host: string): boolean {
+  if (host === "localhost") return true;
+  if (isIP(host) === 4) return host === "127.0.0.1" || host.startsWith("127.");
+  if (isIP(host) === 6) return host === "::1";
+  return false;
+}
+
+/** What {@link plainHttpRefusal} reads: the operator's two answers, and the variables they come from. */
+export interface PlainHttpOptions {
+  /** HTTPS is in front of this server: TLS ends at a proxy. */
+  readonly secureCookie: boolean;
+  /** Plain HTTP is allowed anyway, on a network the operator trusts. */
+  readonly allowHttp: boolean;
+  /** The app's variable for each, named in the refusal. */
+  readonly names: { readonly secureCookie: string; readonly allowHttp: string };
+}
+
+/**
+ * Why a server behind this sign-in won't listen on `host`, or `undefined` when it may. Off loopback
+ * the password and the session cookie cross a network: only over HTTPS, unless the operator allows
+ * plain HTTP. The caller reads both answers from where it was started, never from a file the app
+ * can write.
+ */
+export function plainHttpRefusal(host: string, { secureCookie, allowHttp, names }: PlainHttpOptions): string | undefined {
+  if (isLoopbackHost(host) || secureCookie || allowHttp) return undefined;
+  return (
+    `Refusing to serve on ${host} over plain HTTP: the password and session cookie would cross the network unencrypted.\n` +
+    `Put HTTPS in front and set ${names.secureCookie}=1, or set ${names.allowHttp}=1 on a network you trust.`
+  );
+}
 
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 /** Every failed sign-in answers after at least this long. */

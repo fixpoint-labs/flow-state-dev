@@ -7,7 +7,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { createSignIn, type SignInOptions } from "../src/sign-in";
+import { createSignIn, plainHttpRefusal, type SignInOptions } from "../src/sign-in";
 
 const PASSWORD = "the right password";
 const servers: Server[] = [];
@@ -77,5 +77,28 @@ describe("whose attempts count together", () => {
     expect((await post(base, { password: "wrong" }, "::ffff:203.0.113.9")).status).toBe(401);
     expect(await held(base, "203.0.113.9")).toBe(true);
     expect(await held(base, "203.0.113.10")).toBe(false);
+  });
+});
+
+// Off loopback the password and the session cookie cross a network: only over HTTPS, unless the operator allows plain HTTP.
+describe("plain HTTP off loopback", () => {
+  const names = { secureCookie: "APP_SECURE_COOKIE", allowHttp: "APP_ALLOW_HTTP" };
+  const neither = { secureCookie: false, allowHttp: false, names };
+
+  it("is refused, naming HTTPS in front and the opt-in by the app's own variable names", () => {
+    expect(plainHttpRefusal("0.0.0.0", neither)).toBe(
+      "Refusing to serve on 0.0.0.0 over plain HTTP: the password and session cookie would cross the network unencrypted.\n" +
+        "Put HTTPS in front and set APP_SECURE_COOKIE=1, or set APP_ALLOW_HTTP=1 on a network you trust.",
+    );
+    expect(plainHttpRefusal("192.168.1.5", neither)).toContain("Refusing to serve on 192.168.1.5");
+  });
+
+  it("is served with HTTPS in front, or once allowed", () => {
+    expect(plainHttpRefusal("0.0.0.0", { ...neither, secureCookie: true })).toBeUndefined();
+    expect(plainHttpRefusal("0.0.0.0", { ...neither, allowHttp: true })).toBeUndefined();
+  });
+
+  it("is no question on loopback", () => {
+    for (const host of ["127.0.0.1", "localhost", "::1", "127.0.0.2"]) expect(plainHttpRefusal(host, neither), host).toBeUndefined();
   });
 });

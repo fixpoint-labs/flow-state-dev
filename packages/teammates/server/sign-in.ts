@@ -1,13 +1,11 @@
 /**
  * What `teammates serve`'s sign-in reads from the app folder: the password and the key its cookie
- * is signed with, and whether it may take that password over plain HTTP. The gateway itself is
- * `gateway.ts`.
+ * is signed with. The gateway itself is `gateway.ts`.
  */
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
-import { isLoopbackHost } from "@flow-state-dev/node";
 import { loadEnvFile } from "./env-file.ts";
 import { MIN_PASSWORD_LENGTH } from "./gateway.ts";
 
@@ -29,22 +27,6 @@ export function readPassword(appDir: string, startedWith: NodeJS.ProcessEnv = pr
   if (password === "") return { problem: `${PASSWORD_VARIABLE} isn't set. It's the password people sign in with: set it in ${join(appDir, ".env.local")}, or where Teammates is started.` };
   if (password.length < MIN_PASSWORD_LENGTH) return { problem: `${PASSWORD_VARIABLE} is ${password.length} characters; a server needs at least ${MIN_PASSWORD_LENGTH}.` };
   return { password };
-}
-
-/**
- * Why `teammates serve` won't listen on `host`, or `undefined` when it may. Off loopback the password
- * and the session cookie cross a network: only over HTTPS (`TEAMMATES_SECURE_COOKIE=1`, TLS ending in
- * front), unless the operator allows plain HTTP (`TEAMMATES_ALLOW_HTTP=1`). The super app's rule.
- *
- * @param env Where Teammates was started, without the app folder's `.env.local`: whatever can write
- *   the app folder must not be able to opt the server into cleartext.
- */
-export function plainHttpRefusal(host: string, env: NodeJS.ProcessEnv): string | undefined {
-  if (isLoopbackHost(host) || env.TEAMMATES_SECURE_COOKIE === "1" || env.TEAMMATES_ALLOW_HTTP === "1") return undefined;
-  return (
-    `Refusing to serve on ${host} over plain HTTP: the password and session cookie would cross the network unencrypted.\n` +
-    "Put HTTPS in front and set TEAMMATES_SECURE_COOKIE=1, or set TEAMMATES_ALLOW_HTTP=1 on a network you trust."
-  );
 }
 
 /**

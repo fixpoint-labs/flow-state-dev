@@ -22,7 +22,8 @@ import { initAppFolder, InitRefusal, MODEL_FOR_KEY, TEAMMATES_COMMAND, type Init
 import { appSettings, HARNESSES, SettingsError, SETTINGS_FILE } from "../server/settings.ts";
 import { superviseServer } from "../server/supervise.ts";
 import { createGateway } from "../server/gateway.ts";
-import { PASSWORD_VARIABLE, plainHttpRefusal, readPassword, signInSecret } from "../server/sign-in.ts";
+import { plainHttpRefusal } from "@flow-state-dev/node/sign-in";
+import { PASSWORD_VARIABLE, readPassword, signInSecret } from "../server/sign-in.ts";
 import { packageRoot } from "../server/package-root.ts";
 
 /** Bad arguments or a folder a command refuses. */
@@ -207,7 +208,11 @@ async function serve(argv: readonly string[]): Promise<number> {
   const first = readPassword(appDir);
   if ("problem" in first) throw new UsageError(first.problem);
   const host = values.host ?? "0.0.0.0";
-  const refusal = plainHttpRefusal(host, startedWith);
+  const refusal = plainHttpRefusal(host, {
+    secureCookie: startedWith.TEAMMATES_SECURE_COOKIE === "1",
+    allowHttp: startedWith.TEAMMATES_ALLOW_HTTP === "1",
+    names: { secureCookie: "TEAMMATES_SECURE_COOKIE", allowHttp: "TEAMMATES_ALLOW_HTTP" },
+  });
   if (refusal !== undefined) throw new UsageError(refusal);
   let password = first.password;
   let target: number | undefined;
