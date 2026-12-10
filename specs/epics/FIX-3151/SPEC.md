@@ -210,8 +210,8 @@ next to this repository, or kits that only work on the machine that made them.
 ### 4. A server signs people in over plain HTTP unless a proxy adds TLS ([D8](DECISIONS.md#d8))
 
 > **Decided 2026-12-10 by the product owner, against this recommendation:** off loopback, `serve`
-> refuses plain HTTP unless `--behind-proxy` (or a TLS certificate) is given, and refuses to start
-> with no password. #6287 builds it. Kept below as asked.
+> refuses plain HTTP unless explicitly allowed; the contract is [D8's amendment](DECISIONS.md#d8-amend).
+> Kept below as asked.
 
 - **Plain terms.** `teammates serve` puts a password sign-in in front of Teammates and listens on
   every address (`0.0.0.0`) over plain HTTP. HTTPS comes from a proxy you put in front (Caddy,
@@ -224,6 +224,7 @@ next to this repository, or kits that only work on the machine that made them.
   every install path; refuse to start with no password set, as today.
 - **What would change my mind:** people expose `serve` straight to the internet; then it refuses
   plain HTTP off loopback unless `--behind-proxy` (or a TLS certificate) is given.
+  *(The flip is met by environment variables, not this flag: see [D8's amendment](DECISIONS.md#d8-amend).)*
 - **If wrong:** a password sent in clear text on a network someone else can read; the fix is a
   refusal at start, not a change to the app folder or to kits.
 
