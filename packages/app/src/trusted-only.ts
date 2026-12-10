@@ -76,7 +76,8 @@ function objectShape(schema: unknown): Record<string, unknown> | undefined {
 /**
  * `value` without any field `schema` marks `trustedOnly`, at any depth of
  * nested objects; `undefined` when `schema` itself is marked. What an untrusted
- * folder's settings are read as.
+ * folder's settings are read as, and a trusted one's whose `trustedOnly`
+ * values changed since the grant.
  */
 export function withoutTrustedOnly(schema: unknown, value: unknown): unknown {
   if (isTrustedOnly(schema)) return undefined;
@@ -91,4 +92,22 @@ export function withoutTrustedOnly(schema: unknown, value: unknown): unknown {
     if (next !== undefined) kept[key] = next;
   }
   return kept;
+}
+
+/**
+ * Every value `schema` marks `trustedOnly` in `value`, by its dotted path in
+ * `settings.json` (`path` is where `value` sits): what an operator confirms
+ * when they grant a folder trust. An unset field is left out.
+ */
+export function trustedOnlyValues(schema: unknown, value: unknown, path: readonly string[] = []): Record<string, unknown> {
+  if (value === undefined) return {};
+  if (isTrustedOnly(schema)) return { [path.join(".")]: value };
+  const shape = objectShape(schema);
+  if (shape === undefined || typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const found: Record<string, unknown> = {};
+  for (const [key, field] of Object.entries(value)) {
+    if (isUnsafeObjectKey(key) || shape[key] === undefined) continue;
+    Object.assign(found, trustedOnlyValues(shape[key], field, [...path, key]));
+  }
+  return found;
 }

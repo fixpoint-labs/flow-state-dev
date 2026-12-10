@@ -974,7 +974,7 @@ export const ENTRIES = [
   },
   {
     term: "Folder trust",
-    means: "The host OS user's record that a working root's `.flow-state/` may set keys, run commands and load code (`~/.flow-state/trust.json`, keyed by the folder's real path, beside the plugin enables). Granted only by `init`, after the operator confirms or with `--trust`; nothing else records it. Until then only the folder's `settings.json` is read. Not a settings scope.",
+    means: "The host OS user's record that a working root's `.flow-state/` may set keys, run commands and load code (`~/.flow-state/trust.json`, keyed by the folder's real path, beside the plugin enables). It also binds the folder's `trustedOnly` values as confirmed at the grant: a later change to one applies only once trust is granted again. Granted only by `init`, after the operator confirms or with `--trust`; nothing else records it. Until then only the folder's `settings.json` is read. Not a settings scope.",
     decision: "Owner, 2026-12-10 (epic FIX-3165 A1; FIX-3176 D1)",
     published: false,
     retires: [],

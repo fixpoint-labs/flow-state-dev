@@ -5,6 +5,7 @@
  *
  * ```json
  * { "<real path of a .flow-state folder>": { "trusted": true, "grantedAt": "…",
+ *     "trustedOnlyHash": "…",
  *     "plugins": { "<name>": { "hash": "…", "enabledAt": "…" } } } }
  * ```
  *
@@ -15,9 +16,13 @@
  *   whose `.flow-state` is a link to a trusted folder doesn't borrow its trust.
  * - **One writer of trust**, {@link grantTrust}, which `init` calls only after
  *   the operator confirms. No settings or key write records it.
- * - **Each entry is an object**, so a later field (a hash over the folder's
- *   `trustedOnly` values, should the epic's reopened A1 ask for one) is one
- *   more key, checked in {@link resolveTrust}.
+ * - **Trust also binds the `trustedOnly` values the operator confirmed** (the
+ *   epic's A1 (b)): {@link grantTrust} records `trustedOnlyHash` over the
+ *   kits' `trustedOnly` values it showed the operator, and {@link resolveTrust}
+ *   recomputes it over the same kits. On a mismatch it reports
+ *   `trustedOnlyChanged`, and `kitSettings.read` reads those fields as from an
+ *   untrusted folder until trust is granted again. Every other setting, and the
+ *   folder's keys, stay trusted.
  * - **Writes are atomic and serialized**: a lock beside the file, then a temp
  *   file and a rename. Trust and enables share the file and the lock.
  *
@@ -33,7 +38,10 @@ import { FLOW_STATE_DIR, TRUST_FILE } from "@flow-state-dev/core/flow-state-dir"
 import { segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { acquireLock, releaseLock, type LockBounds } from "@flow-state-dev/workspace";
+import { valueHash } from "./confirmed";
 import { hostUserFolder } from "./scopes";
+import { getAt, readSettingsFile } from "./settings";
+import { trustedOnlyValues } from "./trusted-only";
 import type { FolderTrust } from "./where";
 
 /** One plugin a scope enabled, by the hash of the files enabled. */
@@ -45,6 +53,7 @@ export interface PluginEnable {
 const entrySchema = z.object({
   trusted: z.boolean().optional(),
   grantedAt: z.string().optional(),
+  trustedOnlyHash: z.string().optional(),
   plugins: z.record(z.object({ hash: z.string(), enabledAt: z.string() })).default({}),
 });
 const fileSchema = z.record(entrySchema);
@@ -104,6 +113,25 @@ async function updateRecord(change: (record: TrustRecord) => void): Promise<void
   }
 }
 
+/** A kit whose settings a grant covers: its `config` schema, at `settings.json` → `key` (default its name). */
+export interface TrustedKit {
+  readonly kitName: string;
+  readonly configSchema: unknown;
+  /** The settings key, for a kit read under another one (`"plugins.<name>"`). */
+  readonly key?: string;
+}
+
+/** The hash of the `trustedOnly` values `kits` read from the folder's `settings.json` now. */
+function trustedOnlyHashOf(folder: string, kits: readonly TrustedKit[]): string {
+  const file = readSettingsFile(folder);
+  const values: Record<string, unknown> = {};
+  for (const kit of kits) {
+    const path = (kit.key ?? kit.kitName).split(".");
+    Object.assign(values, trustedOnlyValues(kit.configSchema, getAt(file, path), path));
+  }
+  return valueHash(values);
+}
+
 /**
  * Whether the host OS user granted trust to `workingRoot`'s `.flow-state/`
  * folder. Only a grant counts. A working root of the home folder needs one
@@ -111,21 +139,55 @@ async function updateRecord(change: (record: TrustRecord) => void): Promise<void
  * folder as a working root (a dotfiles repository, say, that a folder under
  * it resolves its git root to) is treated like any other folder.
  *
+ * For a trusted folder, `trustedOnlyChanged` says whether the `trustedOnly`
+ * values `kits` read now still hash to what was granted. Pass the kits the
+ * host reads settings for, the same ones `init` grants with; with none there
+ * is nothing to compare, and it is `false`. It fails closed: a record that
+ * carries no `trustedOnlyHash`, or a settings file that no longer reads,
+ * counts as changed.
+ *
  * @throws Error when the allow file can't be read as one.
  */
-export async function resolveTrust(workingRoot: string): Promise<FolderTrust> {
-  return { trusted: readRecord()[recordKey(join(workingRoot, FLOW_STATE_DIR))]?.trusted === true };
+export async function resolveTrust(workingRoot: string, kits: readonly TrustedKit[] = []): Promise<FolderTrust> {
+  const folder = join(workingRoot, FLOW_STATE_DIR);
+  const entry = readRecord()[recordKey(folder)];
+  if (entry?.trusted !== true) return { trusted: false };
+  // A record with no hash confirmed no values: it fails closed, whatever kits are asked about.
+  if (entry.trustedOnlyHash === undefined) return { trusted: true, trustedOnlyChanged: true };
+  if (kits.length === 0) return { trusted: true, trustedOnlyChanged: false };
+  let now: string | undefined;
+  try {
+    now = trustedOnlyHashOf(folder, kits);
+  } catch {
+    // A settings file that doesn't read holds none of the values the operator confirmed.
+  }
+  return { trusted: true, trustedOnlyChanged: now === undefined || now !== entry.trustedOnlyHash };
 }
 
 /**
  * Record that the operator trusts `workingRoot`'s folder. The one writer of
  * trust: call it only after the operator confirmed (`init` on a terminal, or
  * its `--trust`). Its plugin enables are kept.
+ *
+ * Records `trustedOnlyHash` over the `trustedOnly` values `kits` read from the
+ * folder's `settings.json` now: the values `init` showed the operator. Only
+ * those apply until the next grant. The hash is always written, over the empty
+ * set when no kit has a `trustedOnly` value.
+ *
+ * @throws SettingsError when the folder's `settings.json` isn't a JSON object.
  */
-export async function grantTrust(workingRoot: string): Promise<void> {
-  const key = recordKey(join(workingRoot, FLOW_STATE_DIR));
+export async function grantTrust(workingRoot: string, kits: readonly TrustedKit[] = []): Promise<void> {
+  const folder = join(workingRoot, FLOW_STATE_DIR);
+  const key = recordKey(folder);
+  const trustedOnlyHash = trustedOnlyHashOf(folder, kits);
   await updateRecord((record) => {
-    record[key] = { ...record[key], plugins: record[key]?.plugins ?? {}, trusted: true, grantedAt: new Date().toISOString() };
+    record[key] = {
+      ...record[key],
+      plugins: record[key]?.plugins ?? {},
+      trusted: true,
+      grantedAt: new Date().toISOString(),
+      trustedOnlyHash,
+    };
   });
 }
 

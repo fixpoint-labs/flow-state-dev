@@ -13,7 +13,7 @@ describe("folder trust", () => {
   it("is false until granted, and true for that folder after", async () => {
     expect(await resolveTrust(box.root)).toEqual({ trusted: false });
     await grantTrust(box.root);
-    expect(await resolveTrust(box.root)).toEqual({ trusted: true });
+    expect(await resolveTrust(box.root)).toMatchObject({ trusted: true });
   });
 
   it("does not follow a copy, a move, or a .flow-state linked to a trusted one", async () => {
@@ -35,13 +35,13 @@ describe("folder trust", () => {
     await grantTrust(box.root);
     const alias = join(box.root, "..", "alias");
     symlinkSync(box.root, alias);
-    expect(await resolveTrust(alias)).toEqual({ trusted: true });
+    expect(await resolveTrust(alias)).toMatchObject({ trusted: true });
   });
 
   it("needs a grant for the home folder as a working root, like any other folder", async () => {
     expect(await resolveTrust(box.home)).toEqual({ trusted: false });
     await grantTrust(box.home);
-    expect(await resolveTrust(box.home)).toEqual({ trusted: true });
+    expect(await resolveTrust(box.home)).toMatchObject({ trusted: true });
   });
 
   it("refuses an allow file it can't read, rather than trust nothing silently", async () => {
@@ -66,7 +66,7 @@ describe("plugin enables", () => {
     await Promise.all([enablePlugin(scope, "a", "ha"), enablePlugin(scope, "b", "hb"), grantTrust(join(box.root, "..", "other"))]);
     expect(Object.keys(await readEnables(scope)).sort()).toEqual(["a", "b"]);
     expect(await resolveTrust(box.root)).toEqual({ trusted: false });
-    expect(await resolveTrust(join(box.root, "..", "other"))).toEqual({ trusted: true });
+    expect(await resolveTrust(join(box.root, "..", "other"))).toMatchObject({ trusted: true });
   });
 
   it("refuses a name that isn't a segment", async () => {

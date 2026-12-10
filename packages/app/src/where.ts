@@ -15,8 +15,13 @@ export interface SettingsPrincipal {
   userId: string;
 }
 
-/** Whether this folder is in the trust record. Bound to the folder's path, not its content (A1). */
-export type FolderTrust = { trusted: boolean };
+/**
+ * Whether this folder is in the trust record, bound to the folder's path (A1), and whether its
+ * `trustedOnly` values changed since the operator confirmed them (A1 (b)). A folder whose values
+ * changed stays trusted, but its `trustedOnly` fields read as from an untrusted folder until trust
+ * is granted again.
+ */
+export type FolderTrust = { trusted: boolean; trustedOnlyChanged?: boolean };
 
 /** The working root, and who the read is for. */
 export interface Where {
