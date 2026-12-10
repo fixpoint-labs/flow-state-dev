@@ -19,10 +19,12 @@
  *   framework's "no answer".
  * - sent (`workforce:sent`): *Messaged ada*, one that asks for a reply too
  *   (the reply comes later as a message); *Asking ada…* while a waited send
- *   waits, then *Asked ada* with the answer under it; *Not sent to ada* and
- *   why when it was refused; *Not answered by ada* and why when a waited
- *   send's delivery failed. It opens the exchange (`openMessage`) and shows
- *   how it stands (`sentStatusOf`) where the screen says.
+ *   waits, then *Asked ada* and the answer; *Not sent to ada* and why when
+ *   it was refused; *Not answered by ada* and why when a waited send's
+ *   delivery failed. Each is one row, its words cut to the line; the answer,
+ *   the why, and the whole words when there is no exchange to open, unfold
+ *   under it. It opens the exchange (`openMessage`) and shows how it stands
+ *   (`sentStatusOf`) where the screen says.
  * - task (`workforce:task`): *Filed a task for ada: …*, opening the task.
  * - result (`workforce:result`): *ada finished: …*, *couldn't finish*, *was
  *   cancelled*, opening the task.
@@ -142,20 +144,15 @@ export function SentLine({ item }: { item: DataItem }) {
   const status = messageId === undefined ? undefined : sentStatusOf?.(messageId);
   // Only a message that went to a worker, and has its id, has an exchange to open.
   const opens = state !== "refused" && worker !== undefined && messageId !== undefined && openMessage !== undefined ? () => openMessage({ to: worker, messageId, text }) : undefined;
-  return (
-    <Row
-      label={`${said}: ${text}`}
-      onOpen={opens}
-      data-line="sent"
-      data-to={worker ?? to}
-      data-state={state}
-      {...(messageId === undefined ? {} : { "data-message-id": messageId })}
-      className={cn(ROW, "flex-wrap border-border bg-card/60")}
-    >
+  // One row whatever its state, its words cut to the line. What the row can't hold unfolds under it:
+  // the whole words when there is no exchange to show them, and the answer or why.
+  const folds = opens === undefined || answer !== null || reason !== undefined;
+  const label = `${said}: ${text}`;
+  const row = (
+    <>
       {worker === undefined ? null : avatar(worker)}
       <span className={cn("shrink-0", state === "refused" || state === "failed" ? "text-destructive" : undefined)}>{said}:</span>{" "}
-      {/* Cut to the line when a click opens the whole exchange; else these words are all there is, so they wrap. */}
-      <span className={cn("min-w-0 flex-1 text-muted-foreground", opens === undefined ? "whitespace-pre-wrap break-words" : "truncate")} data-part="text">
+      <span className="min-w-0 flex-1 truncate text-muted-foreground" data-part="text">
         {text}
       </span>
       {status === undefined ? null : (
@@ -163,17 +160,44 @@ export function SentLine({ item }: { item: DataItem }) {
           {status}
         </span>
       )}
-      {answer === null ? null : (
-        <span className="w-full whitespace-pre-wrap" data-part="answer">
-          {answer}
-        </span>
-      )}
-      {reason === undefined ? null : (
-        <span className="w-full text-xs text-muted-foreground" data-part="reason">
-          {reason}
-        </span>
-      )}
-    </Row>
+    </>
+  );
+  return (
+    <div data-line="sent" data-to={worker ?? to} data-state={state} {...(messageId === undefined ? {} : { "data-message-id": messageId })} className="w-full max-w-[85%]">
+      <Collapsible>
+        {opens === undefined ? (
+          <FoldTrigger aria-label={label} className={cn(ROW, "max-w-none border-border bg-card/60", OPENS)}>
+            {row}
+          </FoldTrigger>
+        ) : (
+          <div className={cn(ROW, "max-w-none border-border bg-card/60 pr-2")}>
+            <button type="button" aria-label={label} onClick={opens} className="flex min-w-0 flex-1 items-center gap-2 text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+              {row}
+            </button>
+            {folds ? <FoldTrigger aria-label={`Show more: ${said}`} className="shrink-0 rounded-sm p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground" /> : null}
+          </div>
+        )}
+        {folds ? (
+          <CollapsibleContent className="mt-1.5 ml-1 space-y-1 border-l pl-3 text-sm outline-none" data-part="body">
+            {opens === undefined ? (
+              <p className="whitespace-pre-wrap break-words text-muted-foreground" data-part="full-text">
+                {text}
+              </p>
+            ) : null}
+            {answer === null ? null : (
+              <p className="whitespace-pre-wrap break-words" data-part="answer">
+                {answer}
+              </p>
+            )}
+            {reason === undefined ? null : (
+              <p className="text-xs text-muted-foreground" data-part="reason">
+                {reason}
+              </p>
+            )}
+          </CollapsibleContent>
+        ) : null}
+      </Collapsible>
+    </div>
   );
 }
 

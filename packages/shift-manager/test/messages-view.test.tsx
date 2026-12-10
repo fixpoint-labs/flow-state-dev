@@ -268,6 +268,8 @@ describe("a message the worker sent, in its own conversation", () => {
 
   const sentLines = () => [...document.querySelectorAll<HTMLElement>('[data-line="sent"]')];
   const partOf = (line: HTMLElement, part: string) => line.querySelector(`[data-part="${part}"]`);
+  // A sent line is one row; its answer and why unfold under it.
+  const unfold = (line: HTMLElement) => act(() => fireEvent.click(line.querySelector("button[aria-expanded]")!));
 
   it("is its own line, Messaged <recipient>: <text>, drawn once, never folded into the run's tool count, with a link to Messages", () => {
     drawLines([other, sendCall("t1", "tc_A"), sent("d1", { to: "coordinator", text: "What is the codename?", messageId: "msg_a" }, "tc_A")]);
@@ -278,7 +280,7 @@ describe("a message the worker sent, in its own conversation", () => {
     expect(window.location.pathname).toBe("/messages");
   });
 
-  it("reads Asked <recipient> for a waited send, with its answer under it, or that it comes as a message; one that only asks for a reply is a message", () => {
+  it("reads Asked <recipient> for a waited send, with its answer folded under it, or that it comes as a message; one that only asks for a reply is a message", () => {
     drawLines([
       sent("d1", { to: "coordinator", text: "What is the codename?", messageId: "msg_a", wait: { status: "answered", reply: "BLUE-HERON" } }),
       sent("d2", { to: "helper-b", text: "Ready?", messageId: "msg_b", wait: { status: "running", recipient: "waiting_on_person" } }),
@@ -286,21 +288,27 @@ describe("a message the worker sent, in its own conversation", () => {
     ]);
     const [asked, running, later] = sentLines();
     expect(asked!.textContent).toContain("Asked coordinator: What is the codename?");
+    expect(partOf(asked!, "answer")).toBeNull();
+    unfold(asked!);
     expect(partOf(asked!, "answer")!.textContent).toBe("BLUE-HERON");
+    unfold(running!);
     expect(partOf(running!, "answer")!.textContent).toBe("No answer by the deadline: it waits on the user. The answer comes as a message.");
     // Asked for a reply and went on: the answer is a message of its own, so nothing is drawn under the line.
     expect(later!.textContent).toContain("Messaged pm: The plan?");
+    unfold(later!);
     expect(partOf(later!, "answer")).toBeNull();
   });
 
   it("says it wasn't sent, and why, when the send was refused", () => {
     drawLines([sent("d1", { to: "eng.coder", text: "hi", refused: "task_sessions_only: \"eng.coder\" answers only from its tasks' sessions" })]);
     expect(sentLines()[0]!.textContent).toContain("Not sent to eng.coder: hi");
+    unfold(sentLines()[0]!);
     expect(partOf(sentLines()[0]!, "reason")!.textContent).toContain("task_sessions_only");
   });
 
   it("says why when a waited send's delivery failed", () => {
     drawLines([sent("d2", { to: "coordinator", text: "Ping?", messageId: "msg_b", wait: { status: "failed", error: "not_delivered: the session is gone." } })]);
+    unfold(sentLines()[0]!);
     expect(partOf(sentLines()[0]!, "reason")!.textContent).toBe("not_delivered: the session is gone.");
   });
 

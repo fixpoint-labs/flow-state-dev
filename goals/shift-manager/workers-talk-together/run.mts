@@ -141,6 +141,8 @@ async function journey(origin: string, alice: Person, world: World, walked: Walk
       // Helper A's side: the call's tool line answered with the reply, never its answer again as a received item (FIX-2318).
       // Leg e's answer comes after its deadline, so it does land there as a message: only the crashed call's answer is graded.
       await conversation(helperA.id);
+      // A sent line is one row: its answer unfolds under it (FIX-3164).
+      for (const fold of await page.locator(`[data-line=sent][data-to="${RESEARCHER}"] button[aria-expanded=false]`).all()) await fold.click();
       const answered = await page.locator(`[data-line=sent][data-to="${RESEARCHER}"] [data-part=answer]`).filter({ hasNotText: /^No answer/ }).count();
       const received = walked.crashedAnswer === undefined ? 0 : await page.locator(`[data-line=received][data-message-id="${walked.crashedAnswer}"]`).count();
       r.notes.push(`j1: Helper A's conversation draws ${answered} answered call line(s) to Researcher and ${received} received item(s) from it`);
