@@ -40,7 +40,8 @@ export async function loadKeys(cwd: string, dotenv: readonly string[] = []): Pro
   if (missing !== undefined) throw new CliError(`--dotenv file not found: ${missing}`, EXIT_CONFIG_ERROR);
 
   const root = trustRoot(resolve(cwd));
-  const read = await readKeys({ workingRoot: resolve(cwd), trust: await resolveTrust(root) }, { dotenv: files, walkUp: true });
+  // Keys need only `trusted`; fsdev reads no kit settings, so it passes no kits and ignores trustedOnlyChanged.
+  const read = await readKeys({ workingRoot: resolve(cwd), trust: await resolveTrust(root, []) }, { dotenv: files, walkUp: true });
 
   for (const file of read.skipped) {
     process.stderr.write(

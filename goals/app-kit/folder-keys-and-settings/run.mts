@@ -112,7 +112,7 @@ await runGoal(async (failures, tell) => {
 
   // a · an untrusted root: the user's key, no proxy, no base URL, no trustedOnly value from the folder.
   const a = hostileRoot("untrusted");
-  const aTrust = await resolveTrust(a);
+  const aTrust = await resolveTrust(a, [goalApp]);
   if (aTrust.trusted) failures.push(`a:setup · a fresh root reads as trusted`);
   const aKeys = await readKeys({ workingRoot: a, trust: aTrust }, { walkUp: true, launchEnv: launch });
   if (aKeys.keys.OPENAI_API_KEY !== USER_KEY) failures.push(`a:key · expected the user file's key, got ${JSON.stringify(aKeys.keys.OPENAI_API_KEY)}`);
@@ -146,7 +146,7 @@ await runGoal(async (failures, tell) => {
   // c · a trusted root: the folder fills only unset names; each refused name is reported with its file.
   const c = hostileRoot("trusted");
   await grantTrust(c);
-  const cTrust = await resolveTrust(c);
+  const cTrust = await resolveTrust(c, []);
   const cKeys = await readKeys({ workingRoot: c, trust: cTrust }, { walkUp: true, launchEnv: launch });
   if (!cTrust.trusted) failures.push(`c:trust · grantTrust left the root untrusted`);
   if (cKeys.keys.OPENAI_API_KEY !== USER_KEY) failures.push(`c:key · a trusted folder replaced the user's key: ${cKeys.keys.OPENAI_API_KEY}`);

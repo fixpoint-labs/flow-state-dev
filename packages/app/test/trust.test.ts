@@ -11,9 +11,9 @@ const trustFile = () => join(box.home, ".flow-state/trust.json");
 
 describe("folder trust", () => {
   it("is false until granted, and true for that folder after", async () => {
-    expect(await resolveTrust(box.root)).toEqual({ trusted: false });
+    expect(await resolveTrust(box.root, [])).toEqual({ trusted: false });
     await grantTrust(box.root);
-    expect(await resolveTrust(box.root)).toMatchObject({ trusted: true });
+    expect(await resolveTrust(box.root, [])).toMatchObject({ trusted: true });
   });
 
   it("does not follow a copy, a move, or a .flow-state linked to a trusted one", async () => {
@@ -24,30 +24,30 @@ describe("folder trust", () => {
     const linked = join(box.root, "..", "linked");
     mkdirSync(linked);
     symlinkSync(join(box.root, ".flow-state"), join(linked, ".flow-state"));
-    expect(await resolveTrust(copy)).toEqual({ trusted: false });
-    expect(await resolveTrust(linked)).toEqual({ trusted: false });
+    expect(await resolveTrust(copy, [])).toEqual({ trusted: false });
+    expect(await resolveTrust(linked, [])).toEqual({ trusted: false });
     const moved = join(box.root, "..", "moved");
     renameSync(box.root, moved);
-    expect(await resolveTrust(moved)).toEqual({ trusted: false });
+    expect(await resolveTrust(moved, [])).toEqual({ trusted: false });
   });
 
   it("follows a link to the working root itself: the path is the real one", async () => {
     await grantTrust(box.root);
     const alias = join(box.root, "..", "alias");
     symlinkSync(box.root, alias);
-    expect(await resolveTrust(alias)).toMatchObject({ trusted: true });
+    expect(await resolveTrust(alias, [])).toMatchObject({ trusted: true });
   });
 
   it("needs a grant for the home folder as a working root, like any other folder", async () => {
-    expect(await resolveTrust(box.home)).toEqual({ trusted: false });
+    expect(await resolveTrust(box.home, [])).toEqual({ trusted: false });
     await grantTrust(box.home);
-    expect(await resolveTrust(box.home)).toMatchObject({ trusted: true });
+    expect(await resolveTrust(box.home, [])).toMatchObject({ trusted: true });
   });
 
   it("refuses an allow file it can't read, rather than trust nothing silently", async () => {
     mkdirSync(join(box.home, ".flow-state"), { recursive: true });
     writeFileSync(trustFile(), "{not json");
-    await expect(resolveTrust(box.root)).rejects.toThrow(/trust\.json is not JSON/);
+    await expect(resolveTrust(box.root, [])).rejects.toThrow(/trust\.json is not JSON/);
   });
 
   it("is written 0600, keyed by real path, and keeps the folder's enables", async () => {
@@ -65,8 +65,8 @@ describe("plugin enables", () => {
     const scope = join(box.root, ".flow-state");
     await Promise.all([enablePlugin(scope, "a", "ha"), enablePlugin(scope, "b", "hb"), grantTrust(join(box.root, "..", "other"))]);
     expect(Object.keys(await readEnables(scope)).sort()).toEqual(["a", "b"]);
-    expect(await resolveTrust(box.root)).toEqual({ trusted: false });
-    expect(await resolveTrust(join(box.root, "..", "other"))).toMatchObject({ trusted: true });
+    expect(await resolveTrust(box.root, [])).toEqual({ trusted: false });
+    expect(await resolveTrust(join(box.root, "..", "other"), [])).toMatchObject({ trusted: true });
   });
 
   it("refuses a name that isn't a segment", async () => {

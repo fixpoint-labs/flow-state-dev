@@ -87,11 +87,17 @@ describe("a trusted folder's trustedOnly values", () => {
     expect(await settings.read({ workingRoot: box.root, trust })).toEqual({ model: "m1", user: "you" });
   });
 
+  it("needs the kits: leaving them out is a type error, not a skipped check", async () => {
+    // The `@ts-expect-error` is what this test asserts: typecheck fails if `kits` gets a default again.
+    // @ts-expect-error kits is required, so a forgotten list can't silently skip the change check.
+    await expect(resolveTrust(box.root)).resolves.toEqual({ trusted: false });
+  });
+
   it("always records a hash, the empty set's included", async () => {
     box.plant(box.root, { ".flow-state/settings.json": JSON.stringify({ teammates: { model: "m1" } }) });
     await grantTrust(box.root);
     const record = JSON.parse(readFileSync(join(box.home, ".flow-state/trust.json"), "utf8"));
     expect(record[join(box.root, ".flow-state")].trustedOnlyHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(await resolveTrust(box.root)).toEqual({ trusted: true, trustedOnlyChanged: false });
+    expect(await resolveTrust(box.root, [])).toEqual({ trusted: true, trustedOnlyChanged: false });
   });
 });

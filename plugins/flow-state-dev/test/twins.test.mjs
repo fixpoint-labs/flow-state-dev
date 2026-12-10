@@ -100,7 +100,7 @@ describe("cliTrust is a twin of fsdev's own trust rule, asserted rather than des
     const { top, home, cwd } = await fixture(name);
     try {
       const root = trustRoot(cwd);
-      const fsdev = await resolveTrust(root);
+      const fsdev = await resolveTrust(root, []);
       const ours = cliTrust(cwd, { HOME: home });
       expect(ours).toEqual({ trusted: fsdev.trusted, root });
       // The fixtures are not all one answer, or agreement would prove nothing.

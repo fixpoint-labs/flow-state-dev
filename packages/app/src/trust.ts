@@ -140,21 +140,22 @@ function trustedOnlyHashOf(folder: string, kits: readonly TrustedKit[]): string 
  * it resolves its git root to) is treated like any other folder.
  *
  * For a trusted folder, `trustedOnlyChanged` says whether the `trustedOnly`
- * values `kits` read now still hash to what was granted. Pass the kits the
- * host reads settings for, the same ones `init` grants with; with none there
- * is nothing to compare, and it is `false`. It fails closed: a record that
- * carries no `trustedOnlyHash`, or a settings file that no longer reads,
- * counts as changed.
+ * values `kits` read now still hash to what was granted. `kits` is required,
+ * so leaving it out is a type error rather than a skipped check: pass the
+ * kits the host reads settings for, the same ones `init` grants with. A caller
+ * that needs only `trusted` (fsdev's keys) passes `[]` and ignores
+ * `trustedOnlyChanged`, which may then be `true` against a hash granted with
+ * kits. It fails closed: a record that carries no `trustedOnlyHash`, or a
+ * settings file that no longer reads, counts as changed.
  *
  * @throws Error when the allow file can't be read as one.
  */
-export async function resolveTrust(workingRoot: string, kits: readonly TrustedKit[] = []): Promise<FolderTrust> {
+export async function resolveTrust(workingRoot: string, kits: readonly TrustedKit[]): Promise<FolderTrust> {
   const folder = join(workingRoot, FLOW_STATE_DIR);
   const entry = readRecord()[recordKey(folder)];
   if (entry?.trusted !== true) return { trusted: false };
   // A record with no hash confirmed no values: it fails closed, whatever kits are asked about.
   if (entry.trustedOnlyHash === undefined) return { trusted: true, trustedOnlyChanged: true };
-  if (kits.length === 0) return { trusted: true, trustedOnlyChanged: false };
   let now: string | undefined;
   try {
     now = trustedOnlyHashOf(folder, kits);
