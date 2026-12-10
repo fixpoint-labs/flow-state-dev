@@ -2,6 +2,15 @@
 
 **Spec** · [Decisions](DECISIONS.md)
 
+> **Amended 2026-12-10, before merge.** Packaging (D1) and the server's sign-in (D8) stand. The
+> extension model in D2–D6 and D10 is superseded: a **kit** declares extension points (slots, hooks,
+> and file conventions as slots filled from files), and a **plugin** is a folder that fills them
+> and may carry a kit. Kit screens become UI slots in a new app kit; the app folder becomes
+> `.flow-state/` (settings namespaced per app, data under `.flow-state/data/<app>/`), replacing
+> `teammates.json`, `.teammates/` and `kits/`; Kit Builder becomes Plugin Builder. Those parts
+> move to their own epics, and this epic is re-scoped onto them in Linear. The text below is kept
+> as the design history it was reviewed as.
+
 ## The problem
 
 Teammates runs only from a clone of the FSD repository, set up through twenty environment

@@ -1,5 +1,8 @@
 # FIX-3151 · Decisions
 
+> **Amended 2026-12-10.** D1 and D8 stand. D2–D6 and D10 are superseded by the kit/plugin model
+> and the app kit; see the note at the top of [SPEC.md](SPEC.md).
+
 [Spec](SPEC.md) · **Decisions**
 
 ## The tree
