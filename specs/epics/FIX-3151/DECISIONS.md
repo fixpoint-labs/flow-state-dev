@@ -1,5 +1,16 @@
 # FIX-3151 · Decisions
 
+> **Amended 2026-12-10.** D1 and D8 stand. D2–D6 and D10 are superseded by the kit/plugin model
+> and the app kit; see the note at the top of [SPEC.md](SPEC.md). What that means for the work in
+> flight:
+>
+> - **ER-2, ER-3 and ER-4** below are superseded with D2–D6; the tree's D2 line is history.
+> - **FIX-3152** (#6282, D1) is held, not merged, until the `.flow-state/` layout is written down:
+>   it must not ship `teammates.json`, `.teammates/` or `kits/`.
+> - **FIX-3153, FIX-3154, FIX-3161** (#6284, #6285, #6297) build the superseded model. They stay
+>   open as drafts, marked superseded, for the new epics to borrow from, and close when those land.
+> - **FIX-3155, FIX-3156** (#6287 server, #6288 Mac app) build on FIX-3152's folder and wait with it.
+
 [Spec](SPEC.md) · **Decisions**
 
 ## The tree
@@ -226,9 +237,9 @@ review a coding task gets.
 | Rule | Owner |
 |---|---|
 | **ER-1** Every route in (npx, server, Mac app) runs the `teammates` command; none forks the server's wiring | FIX-3152 |
-| **ER-2** Settings have one home, `teammates.json`, with keys in `.env.local`; variables only override | FIX-3152 |
-| **ER-3** A kit adds through the kit system's slots and the workforce convention; a framework change it needs is its own commit, with a test, named in its PR | FIX-3153 |
-| **ER-4** Kit code is shown as code before it is installed, every time | FIX-3153, FIX-3154 |
+| ~~**ER-2** Settings have one home, `teammates.json`, with keys in `.env.local`; variables only override~~ (superseded) | FIX-3152 |
+| ~~**ER-3** A kit adds through the kit system's slots and the workforce convention; a framework change it needs is its own commit, with a test, named in its PR~~ (superseded) | FIX-3153 |
+| ~~**ER-4** Kit code is shown as code before it is installed, every time~~ (superseded) | FIX-3153, FIX-3154 |
 | **ER-5** Nothing the app writes leaves the app folder, except coding runs in the working folder's worktrees | FIX-3152 |
 
 ## Coordination seams
