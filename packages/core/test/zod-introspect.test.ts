@@ -171,6 +171,15 @@ describe("getZodInnerType", () => {
     expect(getZodInnerType(z.string())).toBeUndefined();
     expect(getZodInnerType(z.number())).toBeUndefined();
     expect(getZodInnerType(z.object({}))).toBeUndefined();
+    // An array keeps its element on `_def.type`, as a brand keeps its inner schema: read by kind.
+    expect(getZodInnerType(z.array(z.string()))).toBeUndefined();
+  });
+
+  // FIX-3176: the app kit's `trustedOnly` mark has to be found under `.brand()` and `.pipe()` too.
+  it("unwraps a .brand() to the branded schema and a .pipe() to its input", () => {
+    const inner = z.string();
+    expect(getZodInnerType(inner.brand("id"))).toBe(inner);
+    expect(getZodInnerType(inner.pipe(z.string().min(1)))).toBe(inner);
   });
 });
 
@@ -344,6 +353,11 @@ describe("mapZodObjectRoot", () => {
     const wrapped = z.object({ a: z.number() }).optional();
     expect(mapZodObjectRoot(wrapped, (object) => object)).toBe(wrapped);
     expect(mapZodObjectRoot(z.array(z.string()), addB)).toBeUndefined();
+    // A brand and a pipe are rebuilt around the mapped object, as any other wrapper.
+    const branded = mapZodObjectRoot(z.object({ a: z.string() }).brand("x"), addB)!;
+    expect(branded.parse({ a: "1" })).toEqual({ a: "1", b: 2 });
+    const piped = mapZodObjectRoot(z.object({ a: z.string() }).pipe(z.object({ a: z.string() }).passthrough()), addB)!;
+    expect(piped.parse({ a: "1" })).toEqual({ a: "1", b: 2 });
   });
 });
 

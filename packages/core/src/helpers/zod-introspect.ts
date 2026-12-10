@@ -64,13 +64,25 @@ export function getZodRecordValueType(schema: ZodTypeAny): ZodTypeAny | undefine
 }
 
 /**
- * Unwrap one layer of ZodOptional / ZodDefault / ZodNullable (`_def.innerType`)
- * or ZodEffects (`_def.schema`). Returns `undefined` for non-wrapper types.
+ * Unwrap one layer of ZodOptional / ZodDefault / ZodNullable / ZodCatch /
+ * ZodReadonly (`_def.innerType`), ZodEffects (`_def.schema`), ZodBranded
+ * (`_def.type`) or ZodPipeline (its input, `_def.in`). Returns `undefined` for
+ * non-wrapper types. A branded schema's `_def.type` is read by kind only:
+ * ZodArray keeps its element there too.
  */
 export function getZodInnerType(schema: ZodTypeAny): ZodTypeAny | undefined {
   const def = (schema as any)._def;
   if (!def) return undefined;
+  if (def.typeName === "ZodBranded") return def.type;
+  if (def.typeName === "ZodPipeline") return def.in;
   return def.innerType ?? def.schema ?? undefined;
+}
+
+/** The `_def` key {@link getZodInnerType} read the wrapped schema from, for a rebuild of the wrapper. */
+function innerTypeKey(def: { typeName?: unknown; innerType?: unknown }): "innerType" | "schema" | "type" | "in" {
+  if (def.typeName === "ZodBranded") return "type";
+  if (def.typeName === "ZodPipeline") return "in";
+  return def.innerType !== undefined ? "innerType" : "schema";
 }
 
 /**
@@ -161,7 +173,7 @@ export function mapZodObjectRoot(
   if (mapped === undefined) return undefined;
   if (mapped === inner) return schema;
   const def = (schema as any)._def;
-  const innerKey = def.innerType !== undefined ? "innerType" : "schema";
+  const innerKey = innerTypeKey(def);
   const Wrapper = schema.constructor as new (def: unknown) => ZodTypeAny;
   return new Wrapper({ ...def, [innerKey]: mapped });
 }

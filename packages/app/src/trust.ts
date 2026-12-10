@@ -154,14 +154,13 @@ export async function resolveTrust(workingRoot: string, kits: readonly TrustedKi
   const folder = join(workingRoot, FLOW_STATE_DIR);
   const entry = readRecord()[recordKey(folder)];
   if (entry?.trusted !== true) return { trusted: false };
-  // A record with no hash confirmed no values: it fails closed, whatever kits are asked about.
-  if (entry.trustedOnlyHash === undefined) return { trusted: true, trustedOnlyChanged: true };
   let now: string | undefined;
   try {
     now = trustedOnlyHashOf(folder, kits);
   } catch {
     // A settings file that doesn't read holds none of the values the operator confirmed.
   }
+  // A record with no hash never equals one computed now, so it reads as changed: fails closed.
   return { trusted: true, trustedOnlyChanged: now === undefined || now !== entry.trustedOnlyHash };
 }
 

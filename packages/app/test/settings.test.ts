@@ -150,6 +150,11 @@ describe("trustedOnly", () => {
     const command = z.string();
     const marked = trustedOnly(command);
     expect(isTrustedOnly(marked.optional().describe("x"))).toBe(true);
+    expect(isTrustedOnly(marked.nullable().default(null).catch(null).readonly())).toBe(true);
+    expect(isTrustedOnly(marked.refine((v) => v.length > 0).optional())).toBe(true);
+    expect(isTrustedOnly(marked.brand("cmd").optional())).toBe(true);
+    expect(isTrustedOnly(marked.pipe(z.string().min(1)))).toBe(true);
+    expect(isTrustedOnly(z.array(marked))).toBe(false);
     expect(isTrustedOnly(command)).toBe(false);
     expect(marked.parse("ok")).toBe("ok");
   });
