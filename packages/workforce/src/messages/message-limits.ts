@@ -11,7 +11,7 @@
 export const DEFAULT_MESSAGE_BUDGET = 60;
 
 /** The model the loop check runs on, when the app sets none: the app's cheap model. */
-export const DEFAULT_LOOP_CHECK_MODEL = "intent/utility";
+const DEFAULT_LOOP_CHECK_MODEL = "intent/utility";
 
 /** One turn sends at most this many messages, when the app sets none. */
 export const DEFAULT_MESSAGES_PER_TURN = 3;

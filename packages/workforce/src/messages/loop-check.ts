@@ -23,7 +23,7 @@ import { turnChainOf } from "./hop";
 import { loopCheckVerdictSchema, messageChainsOf, messageLogOf, workerMessagesResources } from "./message-log";
 
 /** How many messages one check reads: a window. */
-export const LOOP_CHECK_WINDOW = 6;
+const LOOP_CHECK_WINDOW = 6;
 
 /** The check's generator. **Pinned**: a scripted model answers it by this name. */
 export const LOOP_CHECK_BLOCK = "message-loop-check";
