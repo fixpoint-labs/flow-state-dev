@@ -46,10 +46,10 @@ what the walk returns.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/kits/slots-fill-from-files/` · model n/a · run by the implementer at completion · verdict in the implementation PR. The epic's closure re-runs it on FIX-3165's real `resolveScopes` |
-| **Signal** | `a:fills` the keyed slot holds the user-scope and folder-scope fills, and the folder's on a shared key. `a:report` stderr names the stray file under its folder with a count. `b:required-slot`, `b:required-fill`, `b:reject` the app does not start and names the slot, the fill, and the reader's error. `c:untrusted`, `c:not-enabled` those roots fill nothing and are listed. `c:no-trust` with `trusted` omitted, nothing loads from the folder scope: only its `settings.json` is read, no `hostCommand` field applies (`trustedOnly` once #6328 lands), and the user scope still fills |
-| **Input** | A fixture kit with one keyed slot (`notes/*.md`), a hand-built `{ path, scope }[]` of two scopes, one enabled and one hand-copied plugin root. A third scope or a list slot must pass too |
+| **Signal** | `a:fills` the keyed slot holds the user-scope and folder-scope fills, and the folder's on a shared key. `a:report` stderr names the stray file under its folder with a count. `b:required-slot`, `b:required-fill`, `b:reject` the app does not start and names the slot, the fill, and the reader's error. `c:untrusted`, `c:not-enabled` those roots fill nothing and are listed. `c:no-trust` with `trusted` omitted, nothing loads from the folder scope: only its `settings.json` is read, no field marked with the TypeScript helper `trustedOnly` (the JSON Schema key `"x-fsd-trustedOnly": true`) applies ([FIX-3176 D:101](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L101), merged in #6328 at `296060a`), and the user scope still fills. `c:escape` a reader that asks for a neighbour at `../outside.md`, or through a symlink that leaves the root, is refused: the app does not start and names the path, and the outside file's text is in no fill |
+| **Input** | A fixture kit with one keyed slot (`notes/*.md`), a hand-built `{ path, scope }[]` of two scopes, one enabled and one hand-copied plugin root, and a reader that asks for a neighbour by path. A third scope or a list slot must pass too |
 | **Anti-game** | Assert on the served answer, the exit code and stderr. Never on the walk's return value or a mocked file system. Every list is floored, so an empty answer is CAN'T TELL |
-| **Control that must fail** | `GOAL_CONTROL=no-required` must fail `b:required-slot` and `b:required-fill`. `GOAL_CONTROL=ignore-gate` must fail `c:untrusted`, `c:not-enabled` and `c:no-trust`. Today's `main` must fail `a:fills` |
+| **Control that must fail** | `GOAL_CONTROL=no-required` must fail `b:required-slot` and `b:required-fill`. `GOAL_CONTROL=ignore-gate` must fail `c:untrusted`, `c:not-enabled` and `c:no-trust`. `GOAL_CONTROL=unconfined-neighbour` must fail `c:escape`. Today's `main` must fail `a:fills` |
 
 ## What changes
 
@@ -80,7 +80,7 @@ hand-built array in tests until they land; `engine` never imports `app`):
 +   folders: {
 +     scopes: resolveScopes({ workingRoot, principal }),        // FIX-3165's D8 signature
 +     trusted,                                                  // FIX-3165's trust record (./host); omitted, no folder scope is trusted
-+     enables: readEnables,                                     // ./host, FIX-3176 (pending #6328): the hashes add recorded
++     enables: readEnables,                                     // ./host, FIX-3176 (merged in #6328): the hashes add recorded
 +     plugin,                                                   // FIX-3173's plugin.json check: host range, required fills
 +   },
   })
@@ -154,7 +154,8 @@ a report land before the walks they replace go. If wrong: FIX-3172 stalls, and t
 files stay.
 
 1. **[D1](DECISIONS.md#d1) · A reader gets one file, never a folder.** If wrong: a convention
-   whose files must be read together asks for its neighbour by path.
+   whose files must be read together asks for its neighbour by path, confined to the plugin
+   root as a pattern match is.
 2. **[D2](DECISIONS.md#d2) · Two plugins in one scope that fill the same key stop the install;
    across scopes, the folder wins.** If wrong: installing two plugins that both ship `reviewer`
    needs one of them withheld.

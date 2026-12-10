@@ -27,10 +27,10 @@ The tree carries no decision cards: each edge is a rule the epic or the closure 
   `.agents/` journey. If dropped, nothing here moves. Linear relations are the coordinator's.
 - **FIX-3153 blocks this issue until it is closed as superseded**, when FIX-3173's spec merges
   ([decided](../../epics/FIX-3166/DECISIONS.md#decided-fix-3153)).
-- **The CLI path depends on a verb nobody owns yet.** The epic's CLI seam says FIX-3165's CLI
-  calls `pack`, `add` and `share`. FIX-3181's scope (`init`, `start`, `doctor`, `open`) does not
-  list them. Until one issue owns the verbs, legs a and b cannot run through the CLI. Raised
-  to the coordinator with the spec set; this plan does not decide who wires them.
+- **The CLI path runs FIX-3173's commands.** The FIX-3165 epic owns `createAppCli`, built in its
+  child FIX-3181, which mounts FIX-3173's `add`, `pack` and `share`; FIX-3173 owns what they do
+  ([the plugin-commands seam](../../epics/FIX-3166/DECISIONS.md#coordination-seams)).
+  Legs a and b type them as the fixture host's `createAppCli` mounts them.
 - **A local https git server, admitted by patching only the public-address check.** The shape
   checks (`https` or `ssh`, the remote after `--`, no helper, no leading `-`) run unpatched, so the
   security sweep and leg a test the same code.
@@ -56,5 +56,12 @@ Run over the set, not per member: see the spec-set PR body.
 - **Drafted (2026-12-10)** — in the epic's spec set (#6326). FIX-3174 left the blockers while it
   is open, by the EM. The missing owner of the CLI's plugin verbs was found while writing the
   CLI legs.
+- **Amendment 1 (2026-12-10, epic amendment PR)** — the verbs have an owner: FIX-3173 owns the
+  `add`, `pack` and `share` commands and FIX-3181's `createAppCli` mounts them (FIX-3165's call).
+  `trustedOnly` cited as merged in #6328 at `296060a`. Cursor's security review 6287348746,
+  item 4: the run called `resolveScopes` with no principal, so leg c proves on a
+  multi-principal host that a second principal's user-scope worker is not loaded (FIX-3165 D8).
+- **Amendment 1, review round 1 (#6329)** — wording only: `createAppCli`'s ownership, the
+  marker's name, and a note that leg c does not use the plugin CLI.
 
 **Open: none.**
