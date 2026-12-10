@@ -1,0 +1,171 @@
+<svg viewBox="0 0 940 410" role="img" aria-label="Who owns what: eleven rules across FIX-3176 to FIX-3182; each rule has exactly one owner. ER-1 One module names the folder: owned by FIX-3176, used by FIX-3177, used by FIX-3178, used by FIX-3181, checked by the closure FIX-3182. ER-2 Only data/ and .env stay out of git: owned by FIX-3176, used by FIX-3177, used by FIX-3181, checked by the closure FIX-3182. ER-3 One .env loader; a folder .env only fills: owned by FIX-3176, used by FIX-3180, used by FIX-3181. ER-4 No dual-read: .fsdev/ refused by name: owned by FIX-3177, checked by the closure FIX-3182. ER-5 One app host, one restart parent: used by FIX-3179, owned by FIX-3181, checked by the closure FIX-3182. ER-6 A UI slot is a keyed slot; one bundler: owned by FIX-3178, used by FIX-3179. ER-7 Every coined name is in the glossary: owned by FIX-3176, used by FIX-3178. ER-8 Settings are a kit&#x27;s config: owned by FIX-3176, used by FIX-3180, used by FIX-3181, checked by the closure FIX-3182. ER-9 data/app/ is a root only: owned by FIX-3177, checked by the closure FIX-3182. ER-10 Plugin pages read only plugin.json: owned by FIX-3180, checked by the closure FIX-3182. ER-11 User scope is per principal: owned by FIX-3176, used by FIX-3180, used by FIX-3181, checked by the closure FIX-3182."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --ink:#191C21; --ink-3:#7A828B; --rule:#D5D4CB;
+            --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --ink:#E6E8E5; --ink-3:#737B81; --rule:#2B3135;
+              --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A; } }
+    .bg   { fill:var(--surface); }
+    .line { stroke:var(--rule); stroke-width:1; }
+    .o    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .u    { fill:var(--accent-soft); }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.06em; }
+    .t-col { fill:var(--ink); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; font-weight:600; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-id  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+    .t-o   { fill:var(--code); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; font-weight:600; }
+    .t-u   { fill:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="410"/>
+
+  <g id="columns">
+    <text class="t-col" x="422" y="36" text-anchor="middle">3176</text>
+    <text class="t-lbl" x="422" y="52" text-anchor="middle">folder</text>
+    <text class="t-col" x="498" y="36" text-anchor="middle">3177</text>
+    <text class="t-lbl" x="498" y="52" text-anchor="middle">.fsdev</text>
+    <text class="t-col" x="574" y="36" text-anchor="middle">3178</text>
+    <text class="t-lbl" x="574" y="52" text-anchor="middle">UI slots</text>
+    <text class="t-col" x="650" y="36" text-anchor="middle">3179</text>
+    <text class="t-lbl" x="650" y="52" text-anchor="middle">TM slots</text>
+    <text class="t-col" x="726" y="36" text-anchor="middle">3180</text>
+    <text class="t-lbl" x="726" y="52" text-anchor="middle">plugin set.</text>
+    <text class="t-col" x="802" y="36" text-anchor="middle">3181</text>
+    <text class="t-lbl" x="802" y="52" text-anchor="middle">host, CLI</text>
+    <text class="t-col" x="878" y="36" text-anchor="middle">3182</text>
+    <text class="t-lbl" x="878" y="52" text-anchor="middle">closure</text>
+    <line class="line" x1="16" y1="62" x2="924" y2="62"/>
+  </g>
+
+  <g id="er-1">
+    <text class="t-id" x="16" y="82">ER-1</text>
+    <text class="t-b" x="62" y="82">One module names the folder</text>
+    <rect class="o" x="392" y="67" width="60" height="21" rx="3"/>
+    <text class="t-o" x="422" y="81" text-anchor="middle">owns</text>
+    <rect class="u" x="468" y="67" width="60" height="21" rx="3"/>
+    <text class="t-u" x="498" y="81" text-anchor="middle">uses</text>
+    <rect class="u" x="544" y="67" width="60" height="21" rx="3"/>
+    <text class="t-u" x="574" y="81" text-anchor="middle">uses</text>
+    <rect class="u" x="772" y="67" width="60" height="21" rx="3"/>
+    <text class="t-u" x="802" y="81" text-anchor="middle">uses</text>
+    <rect class="u" x="848" y="67" width="60" height="21" rx="3"/>
+    <text class="t-u" x="878" y="81" text-anchor="middle">checks</text>
+    <line class="line" x1="16" y1="92" x2="924" y2="92"/>
+  </g>
+
+  <g id="er-2">
+    <text class="t-id" x="16" y="112">ER-2</text>
+    <text class="t-b" x="62" y="112">Only data/ and .env stay out of git</text>
+    <rect class="o" x="392" y="97" width="60" height="21" rx="3"/>
+    <text class="t-o" x="422" y="111" text-anchor="middle">owns</text>
+    <rect class="u" x="468" y="97" width="60" height="21" rx="3"/>
+    <text class="t-u" x="498" y="111" text-anchor="middle">uses</text>
+    <rect class="u" x="772" y="97" width="60" height="21" rx="3"/>
+    <text class="t-u" x="802" y="111" text-anchor="middle">uses</text>
+    <rect class="u" x="848" y="97" width="60" height="21" rx="3"/>
+    <text class="t-u" x="878" y="111" text-anchor="middle">checks</text>
+    <line class="line" x1="16" y1="122" x2="924" y2="122"/>
+  </g>
+
+  <g id="er-3">
+    <text class="t-id" x="16" y="142">ER-3</text>
+    <text class="t-b" x="62" y="142">One .env loader; a folder .env only fills</text>
+    <rect class="o" x="392" y="127" width="60" height="21" rx="3"/>
+    <text class="t-o" x="422" y="141" text-anchor="middle">owns</text>
+    <rect class="u" x="696" y="127" width="60" height="21" rx="3"/>
+    <text class="t-u" x="726" y="141" text-anchor="middle">uses</text>
+    <rect class="u" x="772" y="127" width="60" height="21" rx="3"/>
+    <text class="t-u" x="802" y="141" text-anchor="middle">uses</text>
+    <line class="line" x1="16" y1="152" x2="924" y2="152"/>
+  </g>
+
+  <g id="er-4">
+    <text class="t-id" x="16" y="172">ER-4</text>
+    <text class="t-b" x="62" y="172">No dual-read: .fsdev/ refused by name</text>
+    <rect class="o" x="468" y="157" width="60" height="21" rx="3"/>
+    <text class="t-o" x="498" y="171" text-anchor="middle">owns</text>
+    <rect class="u" x="848" y="157" width="60" height="21" rx="3"/>
+    <text class="t-u" x="878" y="171" text-anchor="middle">checks</text>
+    <line class="line" x1="16" y1="182" x2="924" y2="182"/>
+  </g>
+
+  <g id="er-5">
+    <text class="t-id" x="16" y="202">ER-5</text>
+    <text class="t-b" x="62" y="202">One app host, one restart parent</text>
+    <rect class="u" x="620" y="187" width="60" height="21" rx="3"/>
+    <text class="t-u" x="650" y="201" text-anchor="middle">uses</text>
+    <rect class="o" x="772" y="187" width="60" height="21" rx="3"/>
+    <text class="t-o" x="802" y="201" text-anchor="middle">owns</text>
+    <rect class="u" x="848" y="187" width="60" height="21" rx="3"/>
+    <text class="t-u" x="878" y="201" text-anchor="middle">checks</text>
+    <line class="line" x1="16" y1="212" x2="924" y2="212"/>
+  </g>
+
+  <g id="er-6">
+    <text class="t-id" x="16" y="232">ER-6</text>
+    <text class="t-b" x="62" y="232">A UI slot is a keyed slot; one bundler</text>
+    <rect class="o" x="544" y="217" width="60" height="21" rx="3"/>
+    <text class="t-o" x="574" y="231" text-anchor="middle">owns</text>
+    <rect class="u" x="620" y="217" width="60" height="21" rx="3"/>
+    <text class="t-u" x="650" y="231" text-anchor="middle">uses</text>
+    <line class="line" x1="16" y1="242" x2="924" y2="242"/>
+  </g>
+
+  <g id="er-7">
+    <text class="t-id" x="16" y="262">ER-7</text>
+    <text class="t-b" x="62" y="262">Every coined name is in the glossary</text>
+    <rect class="o" x="392" y="247" width="60" height="21" rx="3"/>
+    <text class="t-o" x="422" y="261" text-anchor="middle">owns</text>
+    <rect class="u" x="544" y="247" width="60" height="21" rx="3"/>
+    <text class="t-u" x="574" y="261" text-anchor="middle">uses</text>
+    <line class="line" x1="16" y1="272" x2="924" y2="272"/>
+  </g>
+
+  <g id="er-8">
+    <text class="t-id" x="16" y="292">ER-8</text>
+    <text class="t-b" x="62" y="292">Settings are a kit&#x27;s config</text>
+    <rect class="o" x="392" y="277" width="60" height="21" rx="3"/>
+    <text class="t-o" x="422" y="291" text-anchor="middle">owns</text>
+    <rect class="u" x="696" y="277" width="60" height="21" rx="3"/>
+    <text class="t-u" x="726" y="291" text-anchor="middle">uses</text>
+    <rect class="u" x="772" y="277" width="60" height="21" rx="3"/>
+    <text class="t-u" x="802" y="291" text-anchor="middle">uses</text>
+    <rect class="u" x="848" y="277" width="60" height="21" rx="3"/>
+    <text class="t-u" x="878" y="291" text-anchor="middle">checks</text>
+    <line class="line" x1="16" y1="302" x2="924" y2="302"/>
+  </g>
+
+  <g id="er-9">
+    <text class="t-id" x="16" y="322">ER-9</text>
+    <text class="t-b" x="62" y="322">data/&lt;app&gt;/ is a root only</text>
+    <rect class="o" x="468" y="307" width="60" height="21" rx="3"/>
+    <text class="t-o" x="498" y="321" text-anchor="middle">owns</text>
+    <rect class="u" x="848" y="307" width="60" height="21" rx="3"/>
+    <text class="t-u" x="878" y="321" text-anchor="middle">checks</text>
+    <line class="line" x1="16" y1="332" x2="924" y2="332"/>
+  </g>
+
+  <g id="er-10">
+    <text class="t-id" x="16" y="352">ER-10</text>
+    <text class="t-b" x="62" y="352">Plugin pages read only plugin.json</text>
+    <rect class="o" x="696" y="337" width="60" height="21" rx="3"/>
+    <text class="t-o" x="726" y="351" text-anchor="middle">owns</text>
+    <rect class="u" x="848" y="337" width="60" height="21" rx="3"/>
+    <text class="t-u" x="878" y="351" text-anchor="middle">checks</text>
+    <line class="line" x1="16" y1="362" x2="924" y2="362"/>
+  </g>
+
+  <g id="er-11">
+    <text class="t-id" x="16" y="382">ER-11</text>
+    <text class="t-b" x="62" y="382">User scope is per principal</text>
+    <rect class="o" x="392" y="367" width="60" height="21" rx="3"/>
+    <text class="t-o" x="422" y="381" text-anchor="middle">owns</text>
+    <rect class="u" x="696" y="367" width="60" height="21" rx="3"/>
+    <text class="t-u" x="726" y="381" text-anchor="middle">uses</text>
+    <rect class="u" x="772" y="367" width="60" height="21" rx="3"/>
+    <text class="t-u" x="802" y="381" text-anchor="middle">uses</text>
+    <rect class="u" x="848" y="367" width="60" height="21" rx="3"/>
+    <text class="t-u" x="878" y="381" text-anchor="middle">checks</text>
+    <line class="line" x1="16" y1="392" x2="924" y2="392"/>
+  </g>
+</svg>

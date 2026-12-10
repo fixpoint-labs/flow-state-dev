@@ -1,0 +1,89 @@
+<svg viewBox="0 0 940 470" role="img" aria-label="What's in the box. In the box, the package @flow-state-dev/app: the folder (resolveScopes, dataDir, kitSettings, the keys API on the one .env loader, data/.gitignore), UI slots (the UI slot value, bundleEntry for browser and node, HOST_LIBRARIES, UiSlot, item renderers as a slot), the plugin settings page, and one app host and one restart parent with init, start, doctor and open. A fence along the box's foot: one module names the folder, and only data and .env are ignored. Composed in by the app: its kit's config as its settings, its default folder, its own narrower slots, its Settings screen and its env overrides. Replaced: .fsdev, the second restart parent and .env loader, Teammates' server copy, defineScreens, the gitignore line coding runs need. Not built: slots filled from files and plugin folders, config shared across apps, a generic settings frame, the left nav and command palette, live reload."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .box   { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .part  { fill:var(--surface); stroke:var(--code); stroke-width:1; }
+    .app   { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .strip { fill:var(--surface-2); }
+    .fence { stroke:var(--gone); stroke-width:2; stroke-dasharray:6 4; }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-h   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .t-s   { fill:var(--ink-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12px; }
+    .c-code { fill:var(--code); }
+    .c-acc  { fill:var(--accent); }
+    .c-gone { fill:var(--gone); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="470"/>
+
+  <g id="in-the-box">
+    <rect class="box" x="16" y="16" width="620" height="268" rx="8"/>
+    <text class="t-lbl c-code" x="32" y="38">IN THE BOX · @flow-state-dev/app</text>
+    <g id="folder">
+      <rect class="part" x="32" y="50" width="290" height="104" rx="5"/>
+      <text class="t-h" x="44" y="70">The folder · FIX-3176</text>
+      <text class="t-s" x="44" y="90">resolveScopes · dataDir</text>
+      <text class="t-s" x="44" y="106">kitSettings · read · readScope · write</text>
+      <text class="t-s" x="44" y="122">readKeys · writeKey (.env)</text>
+      <text class="t-s" x="44" y="138">data/.gitignore · names in core</text>
+    </g>
+    <g id="ui">
+      <rect class="part" x="334" y="50" width="286" height="104" rx="5"/>
+      <text class="t-h" x="346" y="70">UI slots · FIX-3178</text>
+      <text class="t-s" x="346" y="90">the UI slot value · UiSlot</text>
+      <text class="t-s" x="346" y="106">bundleEntry · browser and node</text>
+      <text class="t-s" x="346" y="122">HOST_LIBRARIES</text>
+      <text class="t-s" x="346" y="138">item renderers as one slot</text>
+    </g>
+    <g id="host">
+      <rect class="part" x="32" y="166" width="290" height="72" rx="5"/>
+      <text class="t-h" x="44" y="186">One app host and CLI · FIX-3181</text>
+      <text class="t-s" x="44" y="206">init · start · doctor · open</text>
+      <text class="t-s" x="44" y="222">one restart parent · exit 75</text>
+    </g>
+    <g id="plugin-settings">
+      <rect class="part" x="334" y="166" width="286" height="72" rx="5"/>
+      <text class="t-h" x="346" y="186">Plugin settings page · FIX-3180</text>
+      <text class="t-s" x="346" y="206">from plugin.json → config</text>
+      <text class="t-s" x="346" y="222">values under plugins.&lt;name&gt;</text>
+    </g>
+    <g id="fence">
+      <line class="fence" x1="32" y1="258" x2="620" y2="258"/>
+      <text class="t-lbl c-gone" x="32" y="276">FENCE · ONE MODULE NAMES THE FOLDER · ONLY data/ AND .env ARE IGNORED</text>
+    </g>
+  </g>
+
+  <g id="composed-in">
+    <rect class="app" x="652" y="16" width="272" height="268" rx="8"/>
+    <text class="t-lbl c-acc" x="668" y="38">COMPOSED IN BY THE APP</text>
+    <text class="t-b" x="668" y="66">Its kit&#x27;s config, as its settings</text>
+    <text class="t-b" x="668" y="92">Its default folder (~/Teammates)</text>
+    <text class="t-b" x="668" y="118">Its own narrower UI slots</text>
+    <text class="t-b" x="668" y="144">Its Settings screen, which mounts</text>
+    <text class="t-b" x="668" y="160">the plugin pages</text>
+    <text class="t-b" x="668" y="186">Its env-variable overrides</text>
+    <text class="t-s" x="668" y="226">Teammates: FIX-3169, FIX-3179</text>
+  </g>
+
+  <g id="replaced">
+    <rect class="strip" x="16" y="300" width="908" height="70" rx="6"/>
+    <text class="t-lbl c-gone" x="32" y="322">REPLACED IN ONE LINE</text>
+    <text class="t-b" x="32" y="346">.fsdev/ · a second restart parent and .env loader · Teammates' server/ copy · defineScreens</text>
+    <text class="t-b" x="32" y="362">the **/.fsdev/ line a coding run's repository had to add</text>
+  </g>
+
+  <g id="not-built">
+    <rect class="strip" x="16" y="384" width="908" height="70" rx="6"/>
+    <text class="t-lbl" x="32" y="406">NOT BUILT</text>
+    <text class="t-b" x="32" y="430">Slots filled from files, plugin folders, sharing (FIX-3166) · config shared across apps</text>
+    <text class="t-b" x="32" y="446">a generic settings frame · left nav and command palette · live reload</text>
+  </g>
+</svg>
