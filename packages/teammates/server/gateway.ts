@@ -124,11 +124,10 @@ function withoutHopHeaders(headers: IncomingHttpHeaders, keep: readonly string[]
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !drop.has(name)));
 }
 
-/** While the Teammates server starts or restarts: a page that tries again, or 503 for anything else. */
 /**
  * `GET /healthz`, answered here without signing in: `{"status":"ok"}` while the Teammates server's
- * own check is, else a bare 503. The server's answer is never passed on, since it can say why it
- * failed to start.
+ * own check is, else 503 with `{"status":"unavailable"}`. The server's answer is never passed on,
+ * since it can say why it failed to start.
  */
 function healthz(res: ServerResponse, port: number | undefined): void {
   const answer = (ok: boolean) => {
@@ -146,6 +145,7 @@ function healthz(res: ServerResponse, port: number | undefined): void {
   check.end();
 }
 
+/** While the Teammates server starts or restarts: a page that tries again, or 503 for anything else. */
 function starting(res: ServerResponse): void {
   res.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "retry-after": "2" });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="2"><title>Starting…</title><style>${STYLE}</style></head><body><main><h1>Teammates is starting</h1><p class="sub">This page reloads when it's ready.</p></main></body></html>`);
