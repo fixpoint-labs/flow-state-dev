@@ -129,8 +129,9 @@ UNIT
 # `teammates serve` listens on every interface, so it refuses plain HTTP until its environment says
 # HTTPS is in front (TEAMMATES_SECURE_COOKIE=1) or plain HTTP is allowed (TEAMMATES_ALLOW_HTTP=1).
 # It reads neither from .env.local.
-CHOSEN=""
-if grep -Eq '^TEAMMATES_(SECURE_COOKIE|ALLOW_HTTP)=1$' "$SERVE_ENV"; then CHOSEN=1; fi
+CHOSEN="$(grep -E '^TEAMMATES_(SECURE_COOKIE|ALLOW_HTTP)=1$' "$SERVE_ENV" | tr '\n' ' ' || true)"
+# Every setting the operator uncommented, for a start by hand that sees what the unit would.
+SET_IN_ENV="$(grep -E '^TEAMMATES_[A-Z_]+=1$' "$SERVE_ENV" | tr '\n' ' ' || true)"
 CHOOSE="  It won't take the password over plain HTTP until you choose. Uncomment one line in $SERVE_ENV:
     TEAMMATES_SECURE_COOKIE=1   HTTPS is in front of it (Caddy, nginx)
     TEAMMATES_ALLOW_HTTP=1      plain HTTP, on a network you trust: the password crosses it unencrypted"
@@ -146,10 +147,13 @@ if [ -d /run/systemd/system ]; then
 $CHOOSE
   then start it: systemctl restart teammates"
   fi
+elif [ -n "$CHOSEN" ]; then
+  STARTED="! systemd isn't running here, so the service isn't started. Start it yourself, with what $SERVE_ENV sets:
+    runuser -u $SERVICE_USER -- env $SET_IN_ENV$BIN serve $APP_DIR --port $PORT"
 else
-  STARTED="! systemd isn't running here, so the service isn't started. Start it yourself, with
-  TEAMMATES_SECURE_COOKIE=1 or TEAMMATES_ALLOW_HTTP=1 in its environment, not in .env.local:
-    runuser -u $SERVICE_USER -- env TEAMMATES_SECURE_COOKIE=1 $BIN serve $APP_DIR --port $PORT"
+  STARTED="! systemd isn't running here, so the service isn't started.
+$CHOOSE
+  then run this again for the command that starts it."
 fi
 
 say ""

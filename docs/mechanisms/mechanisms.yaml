@@ -396,6 +396,18 @@ mechanisms:
     status: canonical
     doc: docs/architecture/authentication.md
 
+  - id: sign-in
+    job: A password sign-in in front of a self-hosted server that other machines reach, gating every request behind a signed session cookie, with slow guessing and the start refused off loopback over plain HTTP (`plainHttpRefusal`). It names no principal; the super app and `teammates serve` put it in front of what they proxy.
+    package: "@flow-state-dev/node"
+    anchor: createSignIn
+    file: packages/node/src/sign-in.ts
+    builtOn: []
+    overlaps:
+      - { id: authentication, relation: distinct-jobs, note: "authentication resolves the principal a flow transport carries; sign-in only lets a browser through to a whole server and tells the server behind nothing about who it is." }
+      - { id: host, relation: distinct-jobs, note: "The Node host's bind guard refuses a network bind while a flow would run unauthenticated; plainHttpRefusal refuses a start whose password would cross the network in cleartext. Both read loopback with isLoopbackHost, which lives in sign-in.ts so the super app can import it as plain Node." }
+    status: canonical
+    doc: packages/node/README.md
+
   - id: webhook
     job: An event-addressed action on the flow. The transport adapter verifies the provider and dispatches that binding, or, on a provider's service route (`service`), normalizes the delivery and routes each event to the sessions that follow it through `routeServiceEvent`.
     package: "@flow-state-dev/core"
