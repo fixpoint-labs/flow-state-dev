@@ -14,14 +14,10 @@
 >   and **FIX-3161** (#6297) to [FIX-3167](https://linear.app/fixpoint-labs/issue/FIX-3167) (Plugin Builder).
 >   **FIX-3154** (#6285) splits: its Settings screen and restart stay in this epic, and its kit screens
 >   go to FIX-3165's UI slots. The drafts stay open for the new epics to borrow from.
-> - **D8 is tightened** (SPEC sign-off item 4, decided): off loopback, `serve` refuses plain HTTP
->   unless `TEAMMATES_ALLOW_HTTP=1` is set (or `TEAMMATES_SECURE_COOKIE=1` when TLS ends in front),
->   and exits with Teammates' own refusal code, 2. The rule follows `apps/super-app/settings.mjs`
->   (refuse plain HTTP off loopback unless explicitly allowed, or when TLS ends in front) under
->   Teammates' own `TEAMMATES_` prefix. It also refuses to start with no credential. Environment
->   variables, not a `--behind-proxy` flag, because super-app already sets this by environment
->   variable and Docker and systemd pass settings that way (EM, 2026-12-10; built in #6322). Where D8 below says it binds `0.0.0.0` over plain HTTP, this
->   line wins; #6287 builds it.
+> - <a id="d8-amend"></a>**D8 is tightened** (SPEC sign-off item 4, decided 2026-12-10): off loopback,
+>   `serve` refuses plain HTTP unless `TEAMMATES_ALLOW_HTTP=1` (or `TEAMMATES_SECURE_COOKIE=1` when
+>   TLS ends in front) and refuses with no credential, exiting 2; environment variables, not a flag,
+>   following super-app's rule; built in #6322; this line wins over D8's body below.
 > - **FIX-3155** (#6287, server) rebases onto #6282 and stays in this epic. **FIX-3156** (#6288, Mac
 >   app) waits until after 1.0.
 
