@@ -1,6 +1,6 @@
 /**
  * The super app's front door, with a stand-in app behind it: no traffic but the
- * login routes gets through without a signed session cookie, the cookie never
+ * sign-in routes gets through without a signed session cookie, the cookie never
  * reaches the app, and an SPA's page is served under its prefix.
  */
 import { after, before, describe, it } from "node:test";
@@ -11,9 +11,12 @@ import { gzipSync } from "node:zlib";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addressKey, createAuth, safeNext } from "./auth.mjs";
+import { createSignIn } from "@flow-state-dev/node/sign-in";
 import { buttonScript } from "./button.mjs";
 import { createProxy, loopbackHost, publicLocation } from "./proxy.mjs";
+
+/** The super app's sign-in as `run.mjs` makes it, for the user `ops`. */
+const createAuth = (options = {}) => createSignIn({ cookie: "fsd_super_app", name: "flow-state-dev", username: "ops", password: () => "s3cret", ...options });
 
 const seen = [];
 const upstream = createServer((req, res) => {
@@ -45,7 +48,7 @@ const upstream = createServer((req, res) => {
 let base;
 const proxy = (() => {
   const app = { id: "lab", title: "Lab", blurb: "", prefix: "/lab", kind: "spa", port: 0, run: { dev: [], serve: [] } };
-  const server = createProxy({ apps: [app], auth: createAuth({ username: "ops", password: "s3cret" }), status: () => "running" });
+  const server = createProxy({ apps: [app], auth: createAuth(), status: () => "running" });
   server.app = app;
   return server;
 })();
@@ -66,17 +69,17 @@ after(() => {
 
 const get = (path, init = {}) => fetch(`${base}${path}`, { redirect: "manual", ...init });
 const signIn = (username, password, next = "/lab/") =>
-  get("/login", {
+  get("/sign-in", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ username, password, next }).toString(),
   });
 
 describe("signed out", () => {
-  it("sends a page load to the login page, remembering where it was going", async () => {
+  it("sends a page load to the sign-in page, remembering where it was going", async () => {
     const res = await get("/lab/inbox", { headers: { accept: "text/html" } });
     assert.equal(res.status, 302);
-    assert.equal(res.headers.get("location"), "/login?next=%2Flab%2Finbox");
+    assert.equal(res.headers.get("location"), "/sign-in?next=%2Flab%2Finbox");
   });
 
   it("refuses API calls, the landing page's data and anything else, never reaching the app", async () => {
@@ -85,8 +88,8 @@ describe("signed out", () => {
     assert.equal(seen.length, before);
   });
 
-  it("serves the login page", async () => {
-    const res = await get("/login");
+  it("serves the sign-in page", async () => {
+    const res = await get("/sign-in");
     assert.equal(res.status, 200);
     assert.match(await res.text(), /name="password"/);
   });
@@ -129,28 +132,18 @@ describe("signed in", () => {
   });
 
   it("signs out", async () => {
-    const res = await get("/logout", { method: "POST", headers: { cookie } });
+    const res = await get("/sign-out", { method: "POST", headers: { cookie } });
     assert.match(res.headers.get("set-cookie"), /Max-Age=0/);
-  });
-});
-
-describe("where sign-in sends you", () => {
-  it("only to a path on this server", () => {
-    assert.equal(safeNext("/lab/inbox"), "/lab/inbox");
-    assert.equal(safeNext("/lab/tasks?by=worker#top"), "/lab/tasks?by=worker#top");
-    assert.equal(safeNext("/shift-manager/tasks/b%2F1/T-1/diff"), "/shift-manager/tasks/b%2F1/T-1/diff");
-    const bad = ["https://evil.example", "//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "/a/..//evil.example", "/./%2e%2e//evil.example", "/login?next=/x", undefined];
-    for (const value of bad) assert.equal(safeNext(value), "/", JSON.stringify(value));
   });
 });
 
 describe("guessing the password", () => {
   it("locks an address out after repeated failures, and still lets the right password in afterwards elsewhere", async () => {
-    const server = createProxy({ apps: [], auth: createAuth({ username: "ops", password: "s3cret" }), status: () => "running" });
+    const server = createProxy({ apps: [], auth: createAuth(), status: () => "running" });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     const at = `http://127.0.0.1:${server.address().port}`;
     const attempt = (password) =>
-      fetch(`${at}/login`, {
+      fetch(`${at}/sign-in`, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -199,19 +192,19 @@ describe("with no sign-in (loopback dev)", () => {
 
 describe("a sign-in form that never finishes arriving", () => {
   it("holds only its own address's slots, and lets go of them after the form timeout", async () => {
-    const server = createProxy({ apps: [], auth: createAuth({ username: "ops", password: "s3cret" }), status: () => "running" });
+    const server = createProxy({ apps: [], auth: createAuth(), status: () => "running" });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     const port = server.address().port;
     const { connect } = await import("node:net");
     const stall = () =>
       new Promise((resolve) => {
         const socket = connect(port, "127.0.0.1", () => {
-          socket.write("POST /login HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 1000\r\n\r\nuser");
+          socket.write("POST /sign-in HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 1000\r\n\r\nuser");
           resolve(socket);
         });
       });
     const signIn = () =>
-      fetch(`http://127.0.0.1:${port}/login`, {
+      fetch(`http://127.0.0.1:${port}/sign-in`, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -230,22 +223,13 @@ describe("a sign-in form that never finishes arriving", () => {
   });
 });
 
-describe("whose attempts count together", () => {
-  it("groups an IPv6 network's addresses and unwraps IPv4-mapped ones", () => {
-    assert.equal(addressKey("2001:db8:1:2:aaaa::1"), addressKey("2001:0db8:0001:0002:ffff:1:2:3"));
-    assert.notEqual(addressKey("2001:db8:1:2::1"), addressKey("2001:db8:1:3::1"));
-    assert.equal(addressKey("::ffff:203.0.113.9"), "203.0.113.9");
-    assert.notEqual(addressKey("203.0.113.9"), addressKey("203.0.113.10"));
-  });
-});
-
 describe("the lockout's memory", () => {
   it("doesn't hand back free attempts to an address that waited out its lockout", async () => {
     let clock = Date.now();
-    const server = createProxy({ apps: [], auth: createAuth({ username: "ops", password: "s3cret", now: () => clock }), status: () => "running" });
+    const server = createProxy({ apps: [], auth: createAuth({ now: () => clock }), status: () => "running" });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     const attempt = (password) =>
-      fetch(`http://127.0.0.1:${server.address().port}/login`, {
+      fetch(`http://127.0.0.1:${server.address().port}/sign-in`, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -268,14 +252,14 @@ describe("the limit across every address", () => {
   it("holds back addresses that have been failing, not one that hasn't", async () => {
     const server = createProxy({
       apps: [],
-      auth: createAuth({ username: "ops", password: "s3cret", globalFailuresPerMinute: 2 }),
+      auth: createAuth({ globalFailuresPerMinute: 2 }),
       status: () => "running",
     });
     // Both stacks, so 127.0.0.1 and ::1 are two different addresses.
     await new Promise((r) => server.listen(0, "::", r));
     const port = server.address().port;
     const attempt = (host, password) =>
-      fetch(`http://${host}:${port}/login`, {
+      fetch(`http://${host}:${port}/sign-in`, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -298,13 +282,13 @@ describe("a full record of failing addresses", () => {
   it("keeps the live ones and holds every unrecorded address to the global limit", async () => {
     const server = createProxy({
       apps: [],
-      auth: createAuth({ username: "ops", password: "s3cret", globalFailuresPerMinute: 1, maxTracked: 1 }),
+      auth: createAuth({ globalFailuresPerMinute: 1, maxTracked: 1 }),
       status: () => "running",
     });
     await new Promise((r) => server.listen(0, "::", r));
     const port = server.address().port;
     const attempt = (host, password) =>
-      fetch(`http://${host}:${port}/login`, {
+      fetch(`http://${host}:${port}/sign-in`, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -336,7 +320,7 @@ async function rawRequest(port, head) {
 
 describe("a request target that doesn't parse", () => {
   for (const [name, auth] of [
-    ["with a sign-in", () => createAuth({ username: "ops", password: "s3cret" })],
+    ["with a sign-in", () => createAuth()],
     ["without one", () => undefined],
   ]) {
     it(`gets 400 and leaves the server running, ${name}`, async () => {
@@ -349,7 +333,7 @@ describe("a request target that doesn't parse", () => {
         const upgrade = "GET //[ HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n";
         assert.match(await rawRequest(port, upgrade), /^HTTP\/1\.1 400/);
         // Still serving.
-        assert.equal((await fetch(`http://127.0.0.1:${port}/login`)).status, auth() === undefined ? 404 : 200);
+        assert.equal((await fetch(`http://127.0.0.1:${port}/sign-in`)).status, auth() === undefined ? 404 : 200);
       } finally {
         server.close();
       }
@@ -439,12 +423,12 @@ describe("publicLocation", () => {
 describe("the session cookie's lifetime", () => {
   it("ends after seven days on the auth's own clock", async () => {
     let clock = Date.now();
-    const auth = createAuth({ username: "ops", password: "s3cret", now: () => clock });
+    const auth = createAuth({ now: () => clock });
     const server = createProxy({ apps: [], auth, status: () => "running" });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     const at = `http://127.0.0.1:${server.address().port}`;
     try {
-      const res = await fetch(`${at}/login`, {
+      const res = await fetch(`${at}/sign-in`, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -529,7 +513,7 @@ describe("the DevTool button and page", () => {
   ];
   const states = { "kitchen-sink": "running", lab: "starting" };
   const mk = (devtoolDir) => createProxy({ apps, status: (id) => states[id], ...(devtoolDir === undefined ? {} : { devtoolDir }) });
-  const signedIn = createProxy({ apps, auth: createAuth({ username: "ops", password: "s3cret" }), status: (id) => states[id], devtoolDir: dir });
+  const signedIn = createProxy({ apps, auth: createAuth(), status: (id) => states[id], devtoolDir: dir });
   const open = mk(dir);
   const unbuilt = mk(join(outside, "not-built"));
   const noPage = mk();
@@ -658,7 +642,7 @@ describe("the DevTool button and page", () => {
     for (const path of ["/devtool/", "/devtool/apps.json", "/devtool/assets/index-abc.js"]) {
       assert.equal((await at(signedIn, path)).status, 401, path);
     }
-    const login = await at(signedIn, "/login", {
+    const login = await at(signedIn, "/sign-in", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ username: "ops", password: "s3cret", next: "/devtool/" }).toString(),
@@ -687,7 +671,7 @@ describe("a lab whose server code changed", () => {
     },
   };
   const open = createProxy(options);
-  const signedIn = createProxy({ ...options, auth: createAuth({ username: "ops", password: "s3cret" }) });
+  const signedIn = createProxy({ ...options, auth: createAuth() });
   const servers = [open, signedIn];
   const at = (server, path, init) => fetch(`http://127.0.0.1:${server.address().port}${path}`, { redirect: "manual", ...init });
   const post = (server, path, headers = { "x-super-app-restart": "1" }) => at(server, path, { method: "POST", headers });
