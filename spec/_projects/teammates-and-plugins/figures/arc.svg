@@ -1,5 +1,5 @@
 <svg viewBox="0 0 940 310" role="img" xmlns="http://www.w3.org/2000/svg"
-     aria-label="The arc of the Teammates and plugins project, Dec 1 2026 to Feb 1 2027. 1.0 is three epics. Lane one, FIX-3151, Teammates 1.0: in flight since Dec 8. Lane two, FIX-3165, the app kit: in flight since Dec 10, epic spec in review. Lane three, FIX-3166, plugins and slots filled from files: in flight since Dec 10, epic spec in review. Lane four, dashed, FIX-3167, Plugin Builder: optional behind the kill line, no bar. Lane five, dashed, FIX-3168, multi-session conversations: a backlog issue, not an epic, after 1.0, no bar. A now line at Dec 10.">
+     aria-label="The arc of the Teammates and plugins project, Dec 1 2026 to Feb 1 2027. 1.0 is three epics. Lane one, FIX-3151, Teammates 1.0: in flight since Dec 8, direction approved Dec 10. Lane two, FIX-3165, the app kit: in flight since Dec 10, direction approved Dec 10, its children in spec. Lane three, FIX-3166, plugins and slots filled from files: in flight since Dec 10, direction approved Dec 10. Lane four, dashed, FIX-3167, Plugin Builder: optional behind the kill line, no bar. Lane five, dashed, FIX-3168, multi-session conversations: a backlog issue, not an epic, after 1.0, no bar. A now line at Dec 10.">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
             --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
@@ -40,7 +40,7 @@
     <text class="t-b" x="28" y="58">FIX-3151</text>
     <text class="t-s" x="28" y="72">Teammates 1.0</text>
     <rect class="flight" x="299" y="48" width="23" height="24" rx="3"/>
-    <text class="t-bar" x="334" y="64">in flight · since Dec 8</text>
+    <text class="t-bar" x="334" y="64">in flight · since Dec 8 · direction approved Dec 10</text>
   </g>
 
   <g id="lane-fix-3165">
@@ -48,7 +48,7 @@
     <text class="t-b" x="28" y="106">FIX-3165</text>
     <text class="t-s" x="28" y="120">app kit</text>
     <rect class="flight" x="317" y="96" width="5" height="24" rx="2"/>
-    <text class="t-bar" x="334" y="112">in flight · since Dec 10 · spec in review</text>
+    <text class="t-bar" x="334" y="112">in flight · since Dec 10 · direction approved Dec 10 · children in spec</text>
   </g>
 
   <g id="lane-fix-3166">
@@ -56,7 +56,7 @@
     <text class="t-b" x="28" y="154">FIX-3166</text>
     <text class="t-s" x="28" y="168">plugins, slots from files</text>
     <rect class="flight" x="317" y="144" width="5" height="24" rx="2"/>
-    <text class="t-bar" x="334" y="160">in flight · since Dec 10 · spec in review</text>
+    <text class="t-bar" x="334" y="160">in flight · since Dec 10 · direction approved Dec 10</text>
   </g>
 
   <g id="lane-fix-3167">

@@ -20,5 +20,6 @@ app kit owns the folder and refusing `.fsdev/`, Teammates 1.0 owns moving Teamma
 
 **No epic may** drop a fill silently; write to `.fsdev/` once FIX-3165 lands; add a second way to
 declare a slot beside `slot.*`; make a plugin an npm package for anything but native code; read
-`.agents/` or `.claude/` in the foundation rather than through a plugin; or add config shared across
-apps before a second app exists.
+`.agents/` or `.claude/` in the foundation rather than through a plugin; add config shared across
+apps before a second app exists; read anything from an untrusted folder but its `settings.json`, or
+record trust as a side effect of anything but the person's confirmation ([PD-6](DECISIONS.md#pd-6)).
