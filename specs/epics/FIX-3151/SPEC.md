@@ -209,6 +209,10 @@ next to this repository, or kits that only work on the machine that made them.
 
 ### 4. A server signs people in over plain HTTP unless a proxy adds TLS ([D8](DECISIONS.md#d8))
 
+> **Decided 2026-12-10 by the product owner, against this recommendation:** off loopback, `serve`
+> refuses plain HTTP unless `--behind-proxy` (or a TLS certificate) is given, and refuses to start
+> with no password. #6287 builds it. Kept below as asked.
+
 - **Plain terms.** `teammates serve` puts a password sign-in in front of Teammates and listens on
   every address (`0.0.0.0`) over plain HTTP. HTTPS comes from a proxy you put in front (Caddy,
   nginx, a cloud load balancer); the install script and the Docker guide say so.
