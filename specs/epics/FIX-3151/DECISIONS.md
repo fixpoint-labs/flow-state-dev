@@ -17,9 +17,12 @@
 > - <a id="d8-amend"></a>**D8 is tightened** (SPEC sign-off item 4, decided 2026-12-10): off loopback,
 >   `serve` refuses plain HTTP unless `TEAMMATES_ALLOW_HTTP=1` (or `TEAMMATES_SECURE_COOKIE=1` when
 >   TLS ends in front) and refuses with no credential, exiting 2; environment variables, not a flag,
->   read only from the environment `serve` was started with (Docker or the systemd unit), never from
->   the app folder's `.env.local`, because anything that can write to the folder must not be able to
->   turn off the refusal; following super-app's rule; built in #6322; this line wins over D8's body below.
+>   read only from the environment `serve` was started with (Docker or the systemd unit) and, as a new
+>   rule, never from the app folder's `.env.local`, because anything that can write to the folder must
+>   not be able to turn off the refusal (`serve` copies its start-up environment before loading any env
+>   file and reads the opt-in only from that copy, and `install.sh` sets it in root's
+>   `/etc/teammates/serve.env`, 0600 and outside the app folder, through systemd's `EnvironmentFile=`);
+>   following super-app's rule; built in #6322; this line wins over D8's body below.
 > - **FIX-3155** (#6287, server) rebases onto #6282 and stays in this epic. **FIX-3156** (#6288, Mac
 >   app) waits until after 1.0.
 
