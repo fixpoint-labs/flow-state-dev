@@ -1,5 +1,6 @@
 ---
 "@flow-state-dev/workforce": minor
+"@flow-state-dev/react": patch
 ---
 
 A chain of worker messages is checked for loops instead of stopping at 6 (FIX-3159).
@@ -8,5 +9,6 @@ A chain of worker messages is checked for loops instead of stopping at 6 (FIX-31
 - **`messages.check: { model }`** on `hireWorkforce` and the workforce kit: the model the check runs on. Omitted, `intent/utility`.
 - **`messages.budget` defaults to 60**, up from 6. It stays the hard backstop: a chain stops there whatever the check says.
 - **A paused send's line** (`workforce:sent`) carries `paused: "no_progress" | "limit"` beside `refused`, and the refusal the model reads tells it the user sees a notice and not to repeat it.
+- **`conversationLines`** (react) reads a tool call as the line it wrote also when a block the tool runs inside it wrote that line, keyed by the call: a tool that is a sequencer.
 
 Docs: the worker messaging reference ("budget" and "When a message is refused") gains the loop check, `messages.check`, the new budget default and the `paused` code; the workforce README's `messages` options gain `check`.
