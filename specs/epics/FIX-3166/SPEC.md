@@ -7,7 +7,7 @@
 | A team that… | Today | After this epic |
 |---|---|---|
 | **writes a kit** | Reads its files with a hand-written loader, one folder per kit, through `directory: { read }` | Puts a `files` pattern and a reader on a slot. The foundation finds the files |
-| **extends an app from a folder** | Edits the app's code, or (in Teammates' draft) waits for a copy-and-merge of every folder at each start | Adds a plugin to `plugins/` with `add`, which shows the tree and enables that exact tree. The install report says what it filled, what it skipped, and what is not enabled |
+| **extends an app from a folder** | Edits the app's code, or (in Teammates' draft) waits for a copy-and-merge of every folder at each start | Adds a plugin to `plugins/` with `add`, which shows the tree and enables that exact tree. A cloned repo's own folder waits to be trusted once. The install report says what it filled, what it skipped, and what is not enabled or not trusted |
 | **shares what they built** | Has no way to do it | Packs a plugin, and a friend adds it from a folder, a git URL or an archive |
 | **already keeps skills in `.agents/` or `.claude/`** | Copies them into `workforce/` | Turns on the `agents` or `claude` plugin |
 | **maintains the foundation** | Keeps about 3,100 lines of loaders: three walks of their own, three joins that stitch the readers together, and readers that list folders inside a team | Keeps one walk, and one reader per convention. The count is measured |
@@ -27,7 +27,7 @@ what it skipped. The foundation reads files with fewer lines than it does today.
 | **The real need** | Teams want to extend an app and share what they made without editing the app. The framework needs this to be one mechanism, not a loader per convention |
 | **Smaller, and rejected** | "Workforce reads several folders." FIX-3171 and FIX-3172 meet it alone. Nothing can be shared, and Teammates keeps its own folder logic |
 | **Bigger, and not this epic's** | A plugin registry with discovery and versions. That is a non-goal in [`docs/objectives.md`](../../../docs/objectives.md). Plugin Builder is FIX-3167 |
-| **Not done if** | The line count has not gone down · a fill with no slot disappears without a line in the report · the report is missing from output with no terminal · a `readdir` or walk is left outside the shared walk · any copy-and-merge reaches `main` · a plugin that is not enabled fills anything · a hostile remote string passed to `add` starts a child process · a closure finding is open |
+| **Not done if** | The line count has not gone down · a fill with no slot disappears without a line in the report · the report is missing from output with no terminal · a `readdir` or walk is left outside the shared walk · any copy-and-merge reaches `main` · a plugin that is not enabled, or a repo folder not yet trusted, fills anything · a hostile remote string passed to `add` starts a child process · a closure finding is open |
 
 ```mermaid
 flowchart LR
@@ -94,7 +94,7 @@ This table is the reviewed snapshot. Linear holds live state.
 
 | Issue | What it delivers | Why the set needs it | Status |
 |---|---|---|---|
-| FIX-3171 | A `files` option on `slot.keyed` / `slot.list`, the shared walk and its enable check, `required`, the install report | The one mechanism everything else uses | Backlog |
+| FIX-3171 | A `files` option on `slot.keyed` / `slot.list`, the shared walk and its enable and trust checks, `required`, the install report | The one mechanism everything else uses | Backlog |
 | FIX-3172 | Workforce's conventions as slots filled from files. `directory` removed, with every consumer moved. The loader's own "slot" wording renamed. The count measured | The lead measure, and what lets one kit read many folders | Backlog |
 | FIX-3173 | Plugin layout and `plugin.json` with its host range, `kit/` bundling, pack / add / share (`add` records the enable), the *plugin* glossary entry | Without it, nothing can be shared and the scopes have no common shape | Backlog · blocks FIX-3169 |
 | FIX-3174 | Optional `agents` and `claude` plugins | The weakest child. Nothing in the goal needs it. [Open](DECISIONS.md#open-3174): take it out of the epic until a team asks | Backlog |
@@ -206,6 +206,6 @@ format comes. If wrong: `plugin.json` becomes a second config surface.
 4. **[D4](DECISIONS.md#d4) · PR #6284 is a quarry, not a merge.** If wrong: code that already
    works is rewritten.
 
-**Open: two.** [Take FIX-3174 out of the epic](DECISIONS.md#open-3174), and [A1 · trust a cloned repo's own `.flow-state/` before it loads](DECISIONS.md#a1). Installed plugins are decided: [enabled by the hash of their tree](DECISIONS.md#decided-enable).
+**Open: one.** [Take FIX-3174 out of the epic](DECISIONS.md#open-3174). Decided: installed plugins are [enabled by the hash of their tree](DECISIONS.md#decided-enable), and a cloned repo's own `.flow-state/` is [trusted once, on first open](DECISIONS.md#decided-trust).
 
 Epic · 5 issues · Teammates and plugins · Goal 4, keep the foundation honest (and Goal 1 through FIX-3151)
