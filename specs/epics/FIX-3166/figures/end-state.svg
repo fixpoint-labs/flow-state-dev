@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 470" role="img" aria-label="What is in the box. In the box, the foundation: the files option on slot.keyed and slot.list, one shared walk over every plugin folder, required fills and the install report, the plugin layout with plugin.json, a bundled kit folder, and the pack, add and share commands. Composed in from the App kit epic, FIX-3165: the scope resolver, the list of libraries the host supplies, the UI slot kind, settings pages and the CLI host that mounts those commands. Optional plugins outside the foundation: agents and claude. Below a fence, not built: a registry, discovery or versions; Plugin Builder; npm installs for plugins; and a separate defineSlot."
+<svg viewBox="0 0 940 470" role="img" aria-label="What is in the box. In the box, the foundation: the files option on slot.keyed and slot.list, one shared walk over every plugin folder, required fills and the install report, the plugin layout with plugin.json, a bundled kit folder, and the pack, add and share commands. Composed in from the App kit epic, FIX-3165: the scope resolver, the list of libraries the host supplies, the UI slot kind, settings pages and the CLI host that mounts those commands. Outside this epic, separate kits that use the files option: agents and claude, FIX-3174. Below a fence, not built: a registry, discovery or versions; Plugin Builder; npm installs for plugins; and a separate defineSlot."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -81,10 +81,10 @@
   </g>
   <g id="optional">
     <rect class="opt" x="628" y="216" width="296" height="100" rx="7"/>
-    <text class="t-tag c-acc" x="644" y="238">OPTIONAL PLUGINS · NOT FOUNDATION</text>
-    <text class="t-b" x="644" y="264">agents · reads AGENTS.md, .agents/skills</text>
-    <text class="t-b" x="644" y="288">claude · reads .claude/</text>
-    <text class="t-s" x="644" y="306">fill existing slots; declare none</text>
+    <text class="t-tag c-acc" x="644" y="238">SEPARATE KITS · NOT THIS EPIC</text>
+    <text class="t-b" x="644" y="264">agents · .agents/ as slots, from files</text>
+    <text class="t-b" x="644" y="288">claude · .claude/ as slots, from files</text>
+    <text class="t-s" x="644" y="306">FIX-3174 · uses this set&#x27;s files option</text>
   </g>
   <g id="fence">
     <line class="fence" x1="16" y1="340" x2="924" y2="340"/>

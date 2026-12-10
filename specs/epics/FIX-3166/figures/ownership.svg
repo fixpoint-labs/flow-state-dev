@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 456" role="img" aria-label="Who owns what: nine rules by five issues. ER-1, slot has one meaning, owned by FIX-3172. ER-2, one walk with a reader each, owned by FIX-3171. ER-3, scopes from FIX-3165, plugins enabled by the hash of their tree, and a repo folder trusted once, owned by FIX-3171 and used by FIX-3173, whose add records the enable. ER-4, the lead measure, owned by FIX-3172 and used by FIX-3171, FIX-3173 and the closure. ER-5, report, reject and required, owned by FIX-3171. ER-6, plugin.json and its config schema, owned by FIX-3173. ER-7, bundled code allowed first, owned by FIX-3173. ER-8, kit and plugin as two nouns, owned by FIX-3173 and used by FIX-3172, which removes directory. ER-9, no new slot and no registry, owned by FIX-3173 and used by FIX-3174. Every rule has exactly one owner; other cells say uses."
+<svg viewBox="0 0 940 456" role="img" aria-label="Who owns what: nine rules by four issues. ER-1, slot has one meaning, owned by FIX-3172. ER-2, one walk with a reader each, owned by FIX-3171. ER-3, scopes from FIX-3165, plugins enabled by the hash of their tree, and a repo folder trusted once, owned by FIX-3171 and used by FIX-3173, whose add records the enable. ER-4, the lead measure, owned by FIX-3172 and used by FIX-3171, FIX-3173 and the closure. ER-5, report, reject and required, owned by FIX-3171. ER-6, plugin.json and its config schema, owned by FIX-3173. ER-7, bundled code allowed first, owned by FIX-3173. ER-8, kit and plugin as two nouns, owned by FIX-3173 and used by FIX-3172, which removes directory. ER-9, no new slot and no registry, owned by FIX-3173. Every rule has exactly one owner; other cells say uses."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -43,112 +43,100 @@
 
   <rect class="bg" x="0" y="0" width="940" height="456"/>
   <g id="header">
-    <text class="t-h" x="356" y="40" text-anchor="middle">FIX-3171</text>
-    <text class="t-s" x="356" y="58" text-anchor="middle">files + walk</text>
-    <text class="t-h" x="482" y="40" text-anchor="middle">FIX-3172</text>
-    <text class="t-s" x="482" y="58" text-anchor="middle">workforce</text>
-    <text class="t-h" x="608" y="40" text-anchor="middle">FIX-3173</text>
-    <text class="t-s" x="608" y="58" text-anchor="middle">plugins</text>
-    <text class="t-h" x="734" y="40" text-anchor="middle">FIX-3174</text>
-    <text class="t-s" x="734" y="58" text-anchor="middle">agents, claude</text>
-    <text class="t-h" x="860" y="40" text-anchor="middle">FIX-3175</text>
-    <text class="t-s" x="860" y="58" text-anchor="middle">closure</text>
+    <text class="t-h" x="377" y="40" text-anchor="middle">FIX-3171</text>
+    <text class="t-s" x="377" y="58" text-anchor="middle">files + walk</text>
+    <text class="t-h" x="531" y="40" text-anchor="middle">FIX-3172</text>
+    <text class="t-s" x="531" y="58" text-anchor="middle">workforce</text>
+    <text class="t-h" x="685" y="40" text-anchor="middle">FIX-3173</text>
+    <text class="t-s" x="685" y="58" text-anchor="middle">plugins</text>
+    <text class="t-h" x="839" y="40" text-anchor="middle">FIX-3175</text>
+    <text class="t-s" x="839" y="58" text-anchor="middle">closure</text>
   </g>
   <g id="er-1">
     <text class="t-tag c-mute" x="16" y="97">ER-1</text>
     <text class="t-b" x="62" y="97">slot has one meaning</text>
-    <rect class="use" x="300" y="80" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="356" y="97" text-anchor="middle">USES</text>
-    <rect class="own" x="426" y="80" width="112" height="26" rx="4"/>
-    <text class="t-tag c-code" x="482" y="97" text-anchor="middle">OWNS</text>
-    <rect class="use" x="552" y="80" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="608" y="97" text-anchor="middle">USES</text>
-    <rect class="use" x="678" y="80" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="734" y="97" text-anchor="middle">USES</text>
+    <rect class="use" x="321" y="80" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="377" y="97" text-anchor="middle">USES</text>
+    <rect class="own" x="475" y="80" width="112" height="26" rx="4"/>
+    <text class="t-tag c-code" x="531" y="97" text-anchor="middle">OWNS</text>
+    <rect class="use" x="629" y="80" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="685" y="97" text-anchor="middle">USES</text>
   </g>
   <g id="er-2">
     <text class="t-tag c-mute" x="16" y="133">ER-2</text>
     <text class="t-b" x="62" y="133">one walk, a reader each</text>
-    <rect class="own" x="300" y="116" width="112" height="26" rx="4"/>
-    <text class="t-tag c-code" x="356" y="133" text-anchor="middle">OWNS</text>
-    <rect class="use" x="426" y="116" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="482" y="133" text-anchor="middle">USES</text>
-    <rect class="use" x="552" y="116" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="608" y="133" text-anchor="middle">USES</text>
-    <rect class="use" x="678" y="116" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="734" y="133" text-anchor="middle">USES</text>
-    <rect class="use" x="804" y="116" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="860" y="133" text-anchor="middle">USES</text>
+    <rect class="own" x="321" y="116" width="112" height="26" rx="4"/>
+    <text class="t-tag c-code" x="377" y="133" text-anchor="middle">OWNS</text>
+    <rect class="use" x="475" y="116" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="531" y="133" text-anchor="middle">USES</text>
+    <rect class="use" x="629" y="116" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="685" y="133" text-anchor="middle">USES</text>
+    <rect class="use" x="783" y="116" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="839" y="133" text-anchor="middle">USES</text>
   </g>
   <g id="er-3">
     <text class="t-tag c-mute" x="16" y="169">ER-3</text>
     <text class="t-b" x="62" y="169">scopes; enable and trust</text>
-    <rect class="own" x="300" y="152" width="112" height="26" rx="4"/>
-    <text class="t-tag c-code" x="356" y="169" text-anchor="middle">OWNS</text>
-    <rect class="use" x="552" y="152" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="608" y="169" text-anchor="middle">USES</text>
-    <rect class="use" x="804" y="152" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="860" y="169" text-anchor="middle">USES</text>
+    <rect class="own" x="321" y="152" width="112" height="26" rx="4"/>
+    <text class="t-tag c-code" x="377" y="169" text-anchor="middle">OWNS</text>
+    <rect class="use" x="629" y="152" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="685" y="169" text-anchor="middle">USES</text>
+    <rect class="use" x="783" y="152" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="839" y="169" text-anchor="middle">USES</text>
   </g>
   <g id="er-4">
     <text class="t-tag c-mute" x="16" y="205">ER-4</text>
     <text class="t-b" x="62" y="205">the lead measure</text>
-    <rect class="use" x="300" y="188" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="356" y="205" text-anchor="middle">USES</text>
-    <rect class="own" x="426" y="188" width="112" height="26" rx="4"/>
-    <text class="t-tag c-code" x="482" y="205" text-anchor="middle">OWNS</text>
-    <rect class="use" x="552" y="188" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="608" y="205" text-anchor="middle">USES</text>
-    <rect class="use" x="804" y="188" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="860" y="205" text-anchor="middle">USES</text>
+    <rect class="use" x="321" y="188" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="377" y="205" text-anchor="middle">USES</text>
+    <rect class="own" x="475" y="188" width="112" height="26" rx="4"/>
+    <text class="t-tag c-code" x="531" y="205" text-anchor="middle">OWNS</text>
+    <rect class="use" x="629" y="188" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="685" y="205" text-anchor="middle">USES</text>
+    <rect class="use" x="783" y="188" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="839" y="205" text-anchor="middle">USES</text>
   </g>
   <g id="er-5">
     <text class="t-tag c-mute" x="16" y="241">ER-5</text>
     <text class="t-b" x="62" y="241">report, reject, required</text>
-    <rect class="own" x="300" y="224" width="112" height="26" rx="4"/>
-    <text class="t-tag c-code" x="356" y="241" text-anchor="middle">OWNS</text>
-    <rect class="use" x="426" y="224" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="482" y="241" text-anchor="middle">USES</text>
-    <rect class="use" x="552" y="224" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="608" y="241" text-anchor="middle">USES</text>
-    <rect class="use" x="678" y="224" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="734" y="241" text-anchor="middle">USES</text>
-    <rect class="use" x="804" y="224" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="860" y="241" text-anchor="middle">USES</text>
+    <rect class="own" x="321" y="224" width="112" height="26" rx="4"/>
+    <text class="t-tag c-code" x="377" y="241" text-anchor="middle">OWNS</text>
+    <rect class="use" x="475" y="224" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="531" y="241" text-anchor="middle">USES</text>
+    <rect class="use" x="629" y="224" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="685" y="241" text-anchor="middle">USES</text>
+    <rect class="use" x="783" y="224" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="839" y="241" text-anchor="middle">USES</text>
   </g>
   <g id="er-6">
     <text class="t-tag c-mute" x="16" y="277">ER-6</text>
     <text class="t-b" x="62" y="277">plugin.json, config schema</text>
-    <rect class="own" x="552" y="260" width="112" height="26" rx="4"/>
-    <text class="t-tag c-code" x="608" y="277" text-anchor="middle">OWNS</text>
-    <rect class="use" x="678" y="260" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="734" y="277" text-anchor="middle">USES</text>
-    <rect class="use" x="804" y="260" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="860" y="277" text-anchor="middle">USES</text>
+    <rect class="own" x="629" y="260" width="112" height="26" rx="4"/>
+    <text class="t-tag c-code" x="685" y="277" text-anchor="middle">OWNS</text>
+    <rect class="use" x="783" y="260" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="839" y="277" text-anchor="middle">USES</text>
   </g>
   <g id="er-7">
     <text class="t-tag c-mute" x="16" y="313">ER-7</text>
     <text class="t-b" x="62" y="313">bundled code, allowed first</text>
-    <rect class="own" x="552" y="296" width="112" height="26" rx="4"/>
-    <text class="t-tag c-code" x="608" y="313" text-anchor="middle">OWNS</text>
-    <rect class="use" x="804" y="296" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="860" y="313" text-anchor="middle">USES</text>
+    <rect class="own" x="629" y="296" width="112" height="26" rx="4"/>
+    <text class="t-tag c-code" x="685" y="313" text-anchor="middle">OWNS</text>
+    <rect class="use" x="783" y="296" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="839" y="313" text-anchor="middle">USES</text>
   </g>
   <g id="er-8">
     <text class="t-tag c-mute" x="16" y="349">ER-8</text>
     <text class="t-b" x="62" y="349">kit and plugin, two nouns</text>
-    <rect class="use" x="426" y="332" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="482" y="349" text-anchor="middle">USES</text>
-    <rect class="own" x="552" y="332" width="112" height="26" rx="4"/>
-    <text class="t-tag c-code" x="608" y="349" text-anchor="middle">OWNS</text>
+    <rect class="use" x="475" y="332" width="112" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="531" y="349" text-anchor="middle">USES</text>
+    <rect class="own" x="629" y="332" width="112" height="26" rx="4"/>
+    <text class="t-tag c-code" x="685" y="349" text-anchor="middle">OWNS</text>
   </g>
   <g id="er-9">
     <text class="t-tag c-mute" x="16" y="385">ER-9</text>
     <text class="t-b" x="62" y="385">no new slot, no registry</text>
-    <rect class="own" x="552" y="368" width="112" height="26" rx="4"/>
-    <text class="t-tag c-code" x="608" y="385" text-anchor="middle">OWNS</text>
-    <rect class="use" x="678" y="368" width="112" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="734" y="385" text-anchor="middle">USES</text>
+    <rect class="own" x="629" y="368" width="112" height="26" rx="4"/>
+    <text class="t-tag c-code" x="685" y="385" text-anchor="middle">OWNS</text>
   </g>
   <g id="legend">
     <text class="t-s" x="16" y="422">One OWNS per row: where the rule is built and decided. A USES cell must not decide it again.</text>
