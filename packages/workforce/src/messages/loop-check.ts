@@ -3,7 +3,7 @@
  * The loop check: each time a chain of worker messages fills a window of 6,
  * a cheap model reads that window's messages and says whether the exchange is
  * making progress. Progress, and the chain goes on; none, and the chain is
- * paused (`paused` on its record), so every later send in it is refused until a
+ * paused (a `no_progress` verdict on its record), so every later send in it is refused until a
  * user's line starts a new chain (`payPlace`). A check that fails lets the
  * send go: `budget` still stops the chain.
  *
@@ -20,7 +20,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { callFailed, failedCallSchema } from "../model-call-failed";
 import { turnChainOf } from "./hop";
-import { loopCheckVerdictSchema, messageChainsOf, messageLogOf, workerMessagesResources } from "./message-log";
+import { chainPaused, loopCheckVerdictSchema, messageChainsOf, messageLogOf, workerMessagesResources } from "./message-log";
 
 /** How many messages one check reads: a window. */
 const LOOP_CHECK_WINDOW = 6;
@@ -73,7 +73,7 @@ async function dueWindow(ctx: BlockContext): Promise<WindowCase | null> {
   const chain = turnChainOf(ctx);
   if (chain === undefined) return null;
   const record = (await messageChainsOf(ctx).getOptional(chain))?.state;
-  if (record === undefined || record.paused === true) return null;
+  if (record === undefined || chainPaused(record)) return null;
   const window = Math.floor(record.sent.length / LOOP_CHECK_WINDOW);
   if (window < 1 || record.checks.some((check) => check.window === window)) return null;
   const log = messageLogOf(ctx);
@@ -120,15 +120,7 @@ const recordVerdict = handler({
       at: Date.now()
     };
     const record = await messageChainsOf(ctx).getOrCreate(chain);
-    await record.updateState((state) =>
-      state.checks.some((check) => check.window === window)
-        ? state
-        : {
-            ...state,
-            checks: [...state.checks, entry],
-            ...(verdict === "no_progress" ? { paused: true } : {})
-          }
-    );
+    await record.updateState((state) => (state.checks.some((check) => check.window === window) ? state : { ...state, checks: [...state.checks, entry] }));
     console.info("[workforce] loop check", { chain, window, verdict, reason });
     return {};
   }

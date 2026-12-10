@@ -60,6 +60,7 @@ import { messageLimitsOf } from "./message-limits";
 import { messageHearingOf, noReplyError, runsMessageTurn } from "./received-mark";
 import { checkTargetSession, checkTaskTarget, type MessageTarget } from "./message-target";
 import {
+  chainPaused,
   MAX_MESSAGE_CHARS,
   messageChainsOf,
   messageLogOf,
@@ -87,8 +88,11 @@ export type SendOutcome =
 /** Why a chain stopped: the loop check found no progress, or it reached the budget. */
 export type ChainPause = "no_progress" | "limit";
 
+/** What a paused send's refusal says first in its tail: its sent line is the user's notice. A publish, which has no line, swaps it out. */
+export const PAUSE_NOTICE = "Nothing was sent. The user sees a notice of this pause; don't repeat it.";
+
 /** What a paused send's refusal ends with, so the model neither restates the pause nor carries on. */
-const PAUSE_TAIL = "Nothing was sent. The user sees a notice of this pause; don't repeat it. End your turn.";
+const PAUSE_TAIL = `${PAUSE_NOTICE} End your turn.`;
 
 /**
  * Why `sender` can't message `recipient` by name (the roster's row for `to`,
@@ -244,7 +248,7 @@ export async function payPlace(ctx: BlockContext, installation: WorkerInstallati
   const id = given ?? newMessageId();
   const chainRow = await chains.getOrCreate(chain);
   await chainRow.updateState((row) =>
-    row.sent.includes(id) || row.paused === true || placeAfter(row.sent.length) > limits.budget ? row : { ...row, sent: [...row.sent, id] }
+    row.sent.includes(id) || chainPaused(row) || placeAfter(row.sent.length) > limits.budget ? row : { ...row, sent: [...row.sent, id] }
   );
   const place = chainRow.state.sent.indexOf(id);
   if (place < 0) {
@@ -252,7 +256,7 @@ export async function payPlace(ctx: BlockContext, installation: WorkerInstallati
       const sent = typeof current[TURN_SENT_STATE] === "number" ? current[TURN_SENT_STATE] : 1;
       return { [TURN_SENT_STATE]: Math.max(0, sent - 1), [TURN_PAID_STATE]: paidOf(current).filter((paid) => paid !== id) };
     });
-    return chainRow.state.paused === true ? pausedRefusal : budgetRefusal(placeAfter(chainRow.state.sent.length));
+    return chainPaused(chainRow.state) ? pausedRefusal : budgetRefusal(placeAfter(chainRow.state.sent.length));
   }
   const hop = placeAfter(place);
   return { ok: true, id, chain, hop };

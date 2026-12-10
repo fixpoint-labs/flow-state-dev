@@ -184,7 +184,7 @@ describe("the loop guard is the message budget", () => {
     // The publisher's one place and five passes fill the budget of 6; the next pass is refused, and nothing runs after it.
     expect(outcomes.filter((o) => o.published !== undefined)).toHaveLength(5);
     expect(outcomes.map((o) => o.refused).filter((r) => r !== undefined)).toEqual([
-      "budget: this would be message 7 since the user's last line, and the budget is 6. Nothing was published. The user sees a notice of this pause; don't repeat it. End your turn."
+      "budget: this would be message 7 since the user's last line, and the budget is 6. Nothing was published. End your turn."
     ]);
     // Each pass landed once, one hop on, all in the publisher's one chain.
     const entries = await host.serviceRows("alice");

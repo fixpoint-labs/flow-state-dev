@@ -141,7 +141,6 @@ describe("the loop check", () => {
         [1, "progress"],
         [2, "progress"]
       ]);
-      expect(chain!.paused).toBeUndefined();
     } finally {
       await h.dispose();
     }
@@ -155,7 +154,7 @@ describe("the loop check", () => {
       expect(await loggedMessages(h)).toHaveLength(6);
       expect(check.calls, "asked once: the pause stands for the rest of the chain").toHaveLength(1);
       const [chain] = await chainRecords(h);
-      expect(chain).toMatchObject({ paused: true, checks: [{ window: 1, verdict: "no_progress", reason: "Both only say thanks." }] });
+      expect(chain).toMatchObject({ checks: [{ window: 1, verdict: "no_progress", reason: "Both only say thanks." }] });
 
       // Send 7, and the retry after it: two quiet lines, the text kept, the reason for the model only.
       const paused = (await sentLines(h, otto)).filter((line) => line.paused !== undefined);
@@ -199,7 +198,6 @@ describe("the loop check", () => {
       const [chain] = await chainRecords(h);
       expect(chain!.checks).toHaveLength(1);
       expect(chain!.checks[0]).toMatchObject({ window: 1, verdict: "failed" });
-      expect(chain!.paused).toBeUndefined();
     } finally {
       await h.dispose();
     }

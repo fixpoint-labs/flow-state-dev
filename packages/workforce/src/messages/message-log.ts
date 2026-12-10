@@ -67,17 +67,20 @@ const loopCheckSchema = z.object({
 
 /**
  * One chain: the ids of the messages sent in it, in the order their sends
- * counted; the loop check's verdict on each window it judged; and `paused`,
- * set by a `no_progress` verdict, after which every send in the chain is
- * refused until a user's line starts a new one.
+ * counted, and the loop check's verdict on each window it judged. A
+ * `no_progress` verdict pauses the chain ({@link chainPaused}).
  */
 const messageChainResourceStateSchema = z.object({
   sent: z.array(z.string()).default([]),
-  checks: z.array(loopCheckSchema).default([]),
-  paused: z.boolean().optional()
+  checks: z.array(loopCheckSchema).default([])
 });
 
 export type MessageChainResourceState = z.infer<typeof messageChainResourceStateSchema>;
+
+/** Whether the loop check paused this chain: every later send in it is refused until a user's line starts a new one. */
+export function chainPaused(chain: MessageChainResourceState): boolean {
+  return chain.checks.some((check) => check.verdict === "no_progress");
+}
 
 /**
  * The chain rows, at `workforce/message-chains/*` in the user's scope: an
