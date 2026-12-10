@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 470" role="img" aria-label="What's in the box. In the box, the package @flow-state-dev/app: the folder (resolveScopes, dataDir, the settings and keys APIs, the folder's .gitignore), UI slots (the UI slot value, bundleEntry for browser and node, HOST_LIBRARIES, UiSlot, item renderers as a slot), the plugin settings page, and one app host with init, start, doctor, supervise and open. A fence along the box's foot: one module names the folder, and only data and .env are ignored. Composed in by the app: its settings schema, its default folder, its own narrower slots, its Settings screen and its env overrides. Replaced: .fsdev, fsdev's own app host, Teammates' server copy, defineScreens, the gitignore line coding runs need. Not built: slots filled from files and plugin folders, config shared across apps, a generic settings frame, the left nav and command palette, live reload."
+<svg viewBox="0 0 940 470" role="img" aria-label="What's in the box. In the box, the package @flow-state-dev/app: the folder (resolveScopes, dataDir, kitSettings, the keys API on the one .env loader, data/.gitignore), UI slots (the UI slot value, bundleEntry for browser and node, HOST_LIBRARIES, UiSlot, item renderers as a slot), the plugin settings page, and one app host and one restart parent with init, start, doctor and open. A fence along the box's foot: one module names the folder, and only data and .env are ignored. Composed in by the app: its kit's config as its settings, its default folder, its own narrower slots, its Settings screen and its env overrides. Replaced: .fsdev, the second restart parent and .env loader, Teammates' server copy, defineScreens, the gitignore line coding runs need. Not built: slots filled from files and plugin folders, config shared across apps, a generic settings frame, the left nav and command palette, live reload."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -31,9 +31,9 @@
       <rect class="part" x="32" y="50" width="290" height="104" rx="5"/>
       <text class="t-h" x="44" y="70">The folder · FIX-3176</text>
       <text class="t-s" x="44" y="90">resolveScopes · dataDir</text>
-      <text class="t-s" x="44" y="106">defineAppSettings · read · write</text>
+      <text class="t-s" x="44" y="106">kitSettings · read · readScope · write</text>
       <text class="t-s" x="44" y="122">readKeys · writeKey (.env)</text>
-      <text class="t-s" x="44" y="138">.flow-state/.gitignore · names in core</text>
+      <text class="t-s" x="44" y="138">data/.gitignore · names in core</text>
     </g>
     <g id="ui">
       <rect class="part" x="334" y="50" width="286" height="104" rx="5"/>
@@ -46,8 +46,8 @@
     <g id="host">
       <rect class="part" x="32" y="166" width="290" height="72" rx="5"/>
       <text class="t-h" x="44" y="186">One app host and CLI · FIX-3181</text>
-      <text class="t-s" x="44" y="206">init · start · doctor · supervise · open</text>
-      <text class="t-s" x="44" y="222">fsdev dev --app calls it · exit 75</text>
+      <text class="t-s" x="44" y="206">init · start · doctor · open</text>
+      <text class="t-s" x="44" y="222">one restart parent · exit 75</text>
     </g>
     <g id="plugin-settings">
       <rect class="part" x="334" y="166" width="286" height="72" rx="5"/>
@@ -64,7 +64,7 @@
   <g id="composed-in">
     <rect class="app" x="652" y="16" width="272" height="268" rx="8"/>
     <text class="t-lbl c-acc" x="668" y="38">COMPOSED IN BY THE APP</text>
-    <text class="t-b" x="668" y="66">Its settings schema, under its key</text>
+    <text class="t-b" x="668" y="66">Its kit&#x27;s config, as its settings</text>
     <text class="t-b" x="668" y="92">Its default folder (~/Teammates)</text>
     <text class="t-b" x="668" y="118">Its own narrower UI slots</text>
     <text class="t-b" x="668" y="144">Its Settings screen, which mounts</text>
@@ -76,7 +76,7 @@
   <g id="replaced">
     <rect class="strip" x="16" y="300" width="908" height="70" rx="6"/>
     <text class="t-lbl c-gone" x="32" y="322">REPLACED IN ONE LINE</text>
-    <text class="t-b" x="32" y="346">.fsdev/ · fsdev's own app host · Teammates' server/ copy · defineScreens</text>
+    <text class="t-b" x="32" y="346">.fsdev/ · a second restart parent and .env loader · Teammates' server/ copy · defineScreens</text>
     <text class="t-b" x="32" y="362">the **/.fsdev/ line a coding run's repository had to add</text>
   </g>
 

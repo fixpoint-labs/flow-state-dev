@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 322" role="img" aria-label="Who owns what: eight rules across FIX-3176 to FIX-3182; each rule has exactly one owner. ER-1 One module names the folder: owned by FIX-3176, used by FIX-3177, used by FIX-3178, used by FIX-3181, checked by the closure FIX-3182. ER-2 Only data/ and .env are ignored: owned by FIX-3176, used by FIX-3181, checked by the closure FIX-3182. ER-3 Keys go to .env, never settings.json: owned by FIX-3176, used by FIX-3180. ER-4 No dual-read: .fsdev/ refused by name: owned by FIX-3177, checked by the closure FIX-3182. ER-5 One app host and one supervisor: owned by FIX-3181, used by FIX-3179, checked by the closure FIX-3182. ER-6 A UI slot is a keyed slot; one bundler: owned by FIX-3178, used by FIX-3179. ER-7 Every coined name is in the glossary: owned by FIX-3176, used by FIX-3178. ER-8 Plugin pages read only plugin.json config: owned by FIX-3180, checked by the closure FIX-3182."
+<svg viewBox="0 0 940 380" role="img" aria-label="Who owns what: ten rules across FIX-3176 to FIX-3182; each rule has exactly one owner. ER-1 One module names the folder: owned by FIX-3176, used by FIX-3177, used by FIX-3178, used by FIX-3181, checked by the closure FIX-3182. ER-2 Only data/ and .env stay out of git: owned by FIX-3176, used by FIX-3177, used by FIX-3181, checked by the closure FIX-3182. ER-3 One .env loader; no keys in settings: owned by FIX-3176, used by FIX-3180, used by FIX-3181. ER-4 No dual-read: .fsdev/ refused by name: owned by FIX-3177, checked by the closure FIX-3182. ER-5 One app host, one restart parent: used by FIX-3179, owned by FIX-3181, checked by the closure FIX-3182. ER-6 A UI slot is a keyed slot; one bundler: owned by FIX-3178, used by FIX-3179. ER-7 Every coined name is in the glossary: owned by FIX-3176, used by FIX-3178. ER-8 Settings are a kit&#x27;s config: owned by FIX-3176, used by FIX-3180, used by FIX-3181, checked by the closure FIX-3182. ER-9 data/app/ is a root only: owned by FIX-3177, checked by the closure FIX-3182. ER-10 Plugin pages read only plugin.json: owned by FIX-3180, checked by the closure FIX-3182."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --ink:#191C21; --ink-3:#7A828B; --rule:#D5D4CB;
@@ -17,7 +17,7 @@
     .t-o   { fill:var(--code); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; font-weight:600; }
     .t-u   { fill:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; }
   </style>
-  <rect class="bg" x="0" y="0" width="940" height="322"/>
+  <rect class="bg" x="0" y="0" width="940" height="380"/>
 
   <g id="columns">
     <text class="t-col" x="422" y="36" text-anchor="middle">3176</text>
@@ -55,9 +55,11 @@
 
   <g id="er-2">
     <text class="t-id" x="16" y="112">ER-2</text>
-    <text class="t-b" x="62" y="112">Only data/ and .env are ignored</text>
+    <text class="t-b" x="62" y="112">Only data/ and .env stay out of git</text>
     <rect class="o" x="392" y="97" width="60" height="21" rx="3"/>
     <text class="t-o" x="422" y="111" text-anchor="middle">owns</text>
+    <rect class="u" x="468" y="97" width="60" height="21" rx="3"/>
+    <text class="t-u" x="498" y="111" text-anchor="middle">uses</text>
     <rect class="u" x="772" y="97" width="60" height="21" rx="3"/>
     <text class="t-u" x="802" y="111" text-anchor="middle">uses</text>
     <rect class="u" x="848" y="97" width="60" height="21" rx="3"/>
@@ -67,11 +69,13 @@
 
   <g id="er-3">
     <text class="t-id" x="16" y="142">ER-3</text>
-    <text class="t-b" x="62" y="142">Keys go to .env, never settings.json</text>
+    <text class="t-b" x="62" y="142">One .env loader; no keys in settings</text>
     <rect class="o" x="392" y="127" width="60" height="21" rx="3"/>
     <text class="t-o" x="422" y="141" text-anchor="middle">owns</text>
     <rect class="u" x="696" y="127" width="60" height="21" rx="3"/>
     <text class="t-u" x="726" y="141" text-anchor="middle">uses</text>
+    <rect class="u" x="772" y="127" width="60" height="21" rx="3"/>
+    <text class="t-u" x="802" y="141" text-anchor="middle">uses</text>
     <line class="line" x1="16" y1="152" x2="924" y2="152"/>
   </g>
 
@@ -87,7 +91,7 @@
 
   <g id="er-5">
     <text class="t-id" x="16" y="202">ER-5</text>
-    <text class="t-b" x="62" y="202">One app host and one supervisor</text>
+    <text class="t-b" x="62" y="202">One app host, one restart parent</text>
     <rect class="u" x="620" y="187" width="60" height="21" rx="3"/>
     <text class="t-u" x="650" y="201" text-anchor="middle">uses</text>
     <rect class="o" x="772" y="187" width="60" height="21" rx="3"/>
@@ -119,11 +123,35 @@
 
   <g id="er-8">
     <text class="t-id" x="16" y="292">ER-8</text>
-    <text class="t-b" x="62" y="292">Plugin pages read only plugin.json config</text>
-    <rect class="o" x="696" y="277" width="60" height="21" rx="3"/>
-    <text class="t-o" x="726" y="291" text-anchor="middle">owns</text>
+    <text class="t-b" x="62" y="292">Settings are a kit&#x27;s config</text>
+    <rect class="o" x="392" y="277" width="60" height="21" rx="3"/>
+    <text class="t-o" x="422" y="291" text-anchor="middle">owns</text>
+    <rect class="u" x="696" y="277" width="60" height="21" rx="3"/>
+    <text class="t-u" x="726" y="291" text-anchor="middle">uses</text>
+    <rect class="u" x="772" y="277" width="60" height="21" rx="3"/>
+    <text class="t-u" x="802" y="291" text-anchor="middle">uses</text>
     <rect class="u" x="848" y="277" width="60" height="21" rx="3"/>
     <text class="t-u" x="878" y="291" text-anchor="middle">checks</text>
     <line class="line" x1="16" y1="302" x2="924" y2="302"/>
+  </g>
+
+  <g id="er-9">
+    <text class="t-id" x="16" y="322">ER-9</text>
+    <text class="t-b" x="62" y="322">data/&lt;app&gt;/ is a root only</text>
+    <rect class="o" x="468" y="307" width="60" height="21" rx="3"/>
+    <text class="t-o" x="498" y="321" text-anchor="middle">owns</text>
+    <rect class="u" x="848" y="307" width="60" height="21" rx="3"/>
+    <text class="t-u" x="878" y="321" text-anchor="middle">checks</text>
+    <line class="line" x1="16" y1="332" x2="924" y2="332"/>
+  </g>
+
+  <g id="er-10">
+    <text class="t-id" x="16" y="352">ER-10</text>
+    <text class="t-b" x="62" y="352">Plugin pages read only plugin.json</text>
+    <rect class="o" x="696" y="337" width="60" height="21" rx="3"/>
+    <text class="t-o" x="726" y="351" text-anchor="middle">owns</text>
+    <rect class="u" x="848" y="337" width="60" height="21" rx="3"/>
+    <text class="t-u" x="878" y="351" text-anchor="middle">checks</text>
+    <line class="line" x1="16" y1="362" x2="924" y2="362"/>
   </g>
 </svg>

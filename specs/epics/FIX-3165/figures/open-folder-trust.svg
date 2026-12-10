@@ -1,0 +1,98 @@
+<svg viewBox="0 0 940 352" role="img" aria-label="Open: folder trust. When does a folder&#x27;s .flow-state get to change what an app does? Three options. Trust every folder: no questions, and any clone steers the app. Trust once, on first open, recommended: one question per folder, and until then the folder loads settings only, never plugin code. Ask on every open: no clone steers the app, and a question every time. Working assumption: the trust record lives in the user folder, FIX-3166&#x27;s walk enforces it, and a server trusts its own folder at init; nothing is built until answered. Caveat: Teammates&#x27; setup and checks settings are commands, so those wait for trust too."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="352"/>
+
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">OPEN · FOLDER TRUST · HELD FOR THE OWNER</text>
+    <text class="t-q" x="32" y="52">When does a folder&#x27;s .flow-state/ get to change what an app does?</text>
+  </g>
+
+  <g id="options">
+    <rect class="lost" x="212" y="76" width="232" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="226" y="93">OPTION</text>
+    <text class="t-h c-lost" x="226" y="112">Trust every folder</text>
+    <rect class="chosen" x="448" y="76" width="232" height="46" rx="5"/>
+    <text class="t-tag c-code" x="462" y="93">RECOMMENDED</text>
+    <text class="t-h c-code" x="462" y="112">Trust once, on first open</text>
+    <rect class="lost" x="684" y="76" width="232" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="698" y="93">OPTION</text>
+    <text class="t-h c-lost" x="698" y="112">Ask on every open</text>
+  </g>
+
+  <g id="row-decides">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">A CLONE STEERS</text>
+    <text class="t-lbl" x="32" y="169">THE APP</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark minus" x="226" y="162">−</text>
+    <text class="t-b" x="246" y="161">Yes</text>
+    <text class="t-s" x="246" y="179">its plugins run</text>
+    <text class="mark plus" x="462" y="162">+</text>
+    <text class="t-b" x="482" y="161">Not before the yes</text>
+    <text class="t-s" x="482" y="179">settings only, no plugin code</text>
+    <text class="mark plus" x="698" y="162">+</text>
+    <text class="t-b" x="718" y="161">No</text>
+    <text class="t-s" x="718" y="179">every open asks</text>
+  </g>
+
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="222">QUESTIONS</text>
+    <text class="mark plus" x="226" y="224">+</text>
+    <text class="t-b" x="246" y="223">None</text>
+    <text class="t-s" x="246" y="241"></text>
+    <text class="mark tie" x="462" y="224">=</text>
+    <text class="t-b" x="482" y="223">One per folder</text>
+    <text class="t-s" x="482" y="241">a server trusts its own at init</text>
+    <text class="mark minus" x="698" y="224">−</text>
+    <text class="t-b" x="718" y="223">Every open</text>
+    <text class="t-s" x="718" y="241"></text>
+    <line class="row" x1="16" y1="256" x2="924" y2="256"/>
+  </g>
+
+  <g id="locks-in">
+    <rect class="foot" x="16" y="268" width="446" height="70" rx="5"/>
+    <text class="t-lbl" x="32" y="289">WORKING ASSUMPTION · NOTHING BUILT</text>
+    <text class="t-b" x="32" y="309">Record in ~/.flow-state/ (FIX-3176)</text>
+    <text class="t-s" x="32" y="327">FIX-3166&#x27;s walk enforces it</text>
+  </g>
+
+  <g id="flips-if">
+    <rect class="foot" x="478" y="268" width="446" height="70" rx="5"/>
+    <text class="t-lbl" x="494" y="289">CAVEAT</text>
+    <text class="t-b" x="494" y="309">setup and checks settings are commands</text>
+    <text class="t-s" x="494" y="327">so those wait for trust too</text>
+  </g>
+</svg>
