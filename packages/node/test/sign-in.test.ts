@@ -67,4 +67,14 @@ describe("whose attempts count together", () => {
     expect(await held(base, "203.0.113.9")).toBe(true);
     expect(await held(base, "203.0.113.10")).toBe(false);
   });
+
+  it("does not hold an address whose only failure is older than a minute during a global burst", async () => {
+    let now = 0;
+    const base = await behindSignIn({ ...options, now: () => now });
+    expect((await post(base, { password: "wrong" }, "203.0.113.1")).status).toBe(401);
+
+    now = 60_001;
+    expect((await post(base, { password: "wrong" }, "203.0.113.2")).status).toBe(401);
+    expect(await held(base, "203.0.113.1")).toBe(false);
+  });
 });

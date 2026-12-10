@@ -158,7 +158,7 @@ export function createSignIn(options: SignInOptions): SignIn {
     const global = recentFailures.length >= globalFailuresPerMinute ? recentFailures[0]! + 60_000 - now : 0;
     const record = failures.get(key);
     if (record === undefined || now - record.at >= FORGET_AFTER_MS) return failures.size >= maxTracked ? global : 0;
-    if (record.count < FREE_FAILURES) return global;
+    if (record.count < FREE_FAILURES) return now - record.at < 60_000 ? global : 0;
     const wait = Math.min(MAX_LOCKOUT_MS, 1000 * 2 ** (record.count - FREE_FAILURES));
     return Math.max(global, record.at + wait - now);
   };
