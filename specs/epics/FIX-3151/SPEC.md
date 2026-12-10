@@ -211,7 +211,8 @@ next to this repository, or kits that only work on the machine that made them.
 
 > **Decided 2026-12-10 by the product owner, against this recommendation:** off loopback, `serve`
 > refuses plain HTTP unless `TEAMMATES_ALLOW_HTTP=1` (or `TEAMMATES_SECURE_COOKIE=1` behind TLS) is
-> set, and refuses to start with no password. #6287 builds it. Kept below as asked.
+> set, exiting 2, and refuses to start with no password; the rule follows super-app's `settings.mjs`
+> under Teammates' own `TEAMMATES_` prefix and exit code. #6287 builds it. Kept below as asked.
 
 - **Plain terms.** `teammates serve` puts a password sign-in in front of Teammates and listens on
   every address (`0.0.0.0`) over plain HTTP. HTTPS comes from a proxy you put in front (Caddy,
