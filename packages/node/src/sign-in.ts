@@ -89,7 +89,7 @@ export interface SignIn {
  * Who a sign-in attempt counts against: an IPv4 address, or an IPv6 address's /64 network, since
  * one IPv6 host is typically handed a whole /64 and could otherwise take a fresh address per guess.
  */
-export function addressKey(ip: string | undefined): string {
+function addressKey(ip: string | undefined): string {
   const address = String(ip ?? "").toLowerCase().replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/, "");
   if (!address.includes(":")) return address;
   const [head = "", tail = ""] = address.split("::");
@@ -100,7 +100,7 @@ export function addressKey(ip: string | undefined): string {
 }
 
 /** An address on this server to go to after signing in: a local path only, never another origin. */
-export function safeNext(value: unknown): string {
+function safeNext(value: unknown): string {
   // A browser drops a tab or newline from a URL and reads `\` as `/`, so `/\t/evil.example` would reach `//evil.example`.
   if (typeof value !== "string" || /[\x00-\x1f\x7f\\]/.test(value) || !value.startsWith("/") || value.startsWith("//")) return "/";
   let url: URL;

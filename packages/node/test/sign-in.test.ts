@@ -1,27 +1,70 @@
 /**
- * The shared sign-in's pure parts: where a sign-in may send the browser on to, and whose failed
- * attempts count together. Its routes, cookie and lockout are tested through the two servers that
- * put it in front: `apps/super-app/proxy.test.mjs` (with a user name) and Teammates'
- * `gateway.test.ts` (password only, and behind a proxy on the same machine).
+ * The shared sign-in, through `createSignIn` in front of a real server: where a sign-in may send the
+ * browser on to, and whose failed attempts count together. Its page, cookie and lockout are tested
+ * through the two servers that put it in front: `apps/super-app/proxy.test.mjs` (with a user name)
+ * and Teammates' `gateway.test.ts` (password only, and behind a proxy on the same machine).
  */
-import { describe, expect, it } from "vitest";
-import { addressKey, safeNext } from "../src/sign-in";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import { createSignIn, type SignInOptions } from "../src/sign-in";
+
+const PASSWORD = "the right password";
+const servers: Server[] = [];
+afterEach(async () => {
+  for (const server of servers.splice(0)) await new Promise((resolve) => server.close(resolve));
+});
+
+/** A server that answers 204 once signed in, behind `createSignIn` with `options`. */
+async function behindSignIn(options: Partial<SignInOptions> = {}): Promise<string> {
+  const signIn = createSignIn({ cookie: "test_session", name: "Test", password: () => PASSWORD, ...options });
+  const server = createServer((req, res) => {
+    if (signIn.handle(req, res)) return;
+    res.writeHead(204).end();
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+/** POST the sign-in form, as the address `from` when the sign-in trusts the proxy header. */
+function post(base: string, form: Record<string, string>, from?: string): Promise<Response> {
+  return fetch(`${base}/sign-in`, {
+    method: "POST",
+    body: new URLSearchParams(form),
+    redirect: "manual",
+    headers: from === undefined ? {} : { "x-forwarded-for": from },
+  });
+}
 
 describe("where sign-in sends you", () => {
-  it("only to a path on this server", () => {
-    expect(safeNext("/lab/inbox")).toBe("/lab/inbox");
-    expect(safeNext("/lab/tasks?by=worker#top")).toBe("/lab/tasks?by=worker#top");
-    expect(safeNext("/shift-manager/tasks/b%2F1/T-1/diff")).toBe("/shift-manager/tasks/b%2F1/T-1/diff");
-    const bad = ["https://evil.example", "//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "/a/..//evil.example", "/./%2e%2e//evil.example", "/sign-in?next=/x", undefined, 42];
-    for (const value of bad) expect(safeNext(value), JSON.stringify(value)).toBe("/");
+  it("only to a path on this server", async () => {
+    const base = await behindSignIn();
+    const where = async (next?: string) => (await post(base, { password: PASSWORD, ...(next === undefined ? {} : { next }) })).headers.get("location");
+    expect(await where("/lab/inbox")).toBe("/lab/inbox");
+    expect(await where("/lab/tasks?by=worker#top")).toBe("/lab/tasks?by=worker#top");
+    expect(await where("/shift-manager/tasks/b%2F1/T-1/diff")).toBe("/shift-manager/tasks/b%2F1/T-1/diff");
+    const bad = ["https://evil.example", "//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "/a/..//evil.example", "/./%2e%2e//evil.example", "/sign-in?next=/x", undefined];
+    for (const value of bad) expect(await where(value), JSON.stringify(value)).toBe("/");
   });
 });
 
 describe("whose attempts count together", () => {
-  it("groups an IPv6 network's addresses and unwraps IPv4-mapped ones", () => {
-    expect(addressKey("2001:db8:1:2:aaaa::1")).toBe(addressKey("2001:0db8:0001:0002:ffff:1:2:3"));
-    expect(addressKey("2001:db8:1:2::1")).not.toBe(addressKey("2001:db8:1:3::1"));
-    expect(addressKey("::ffff:203.0.113.9")).toBe("203.0.113.9");
-    expect(addressKey("203.0.113.9")).not.toBe(addressKey("203.0.113.10"));
+  // With a limit of one failure a minute, an address that has failed waits; one that hasn't, doesn't.
+  const options = { trustProxy: true, globalFailuresPerMinute: 1 };
+  const held = async (base: string, from: string) => (await post(base, { password: "wrong" }, from)).status === 429;
+
+  it("groups an IPv6 network's addresses, and only that network's", async () => {
+    const base = await behindSignIn(options);
+    expect((await post(base, { password: "wrong" }, "2001:db8:1:2:aaaa::1")).status).toBe(401);
+    expect(await held(base, "2001:0db8:0001:0002:ffff:1:2:3")).toBe(true);
+    expect(await held(base, "2001:db8:1:3::1")).toBe(false);
+  });
+
+  it("unwraps an IPv4-mapped address, and keeps IPv4 addresses apart", async () => {
+    const base = await behindSignIn(options);
+    expect((await post(base, { password: "wrong" }, "::ffff:203.0.113.9")).status).toBe(401);
+    expect(await held(base, "203.0.113.9")).toBe(true);
+    expect(await held(base, "203.0.113.10")).toBe(false);
   });
 });
