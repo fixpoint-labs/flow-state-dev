@@ -71,7 +71,7 @@ FIX-3172 merges.
 
 ## What's in the box
 
-![What's in the box: the files option on slots, one shared walk, required fills and the install report, the plugin layout and plugin.json, kit bundling, and pack, add and share. Composed in from the App kit epic: the scope resolver, the host's shared libraries, the UI slot kind, settings pages and the CLI. Optional plugins: agents and claude. Not built: a registry, discovery or versions, Plugin Builder, npm installs for plugins, and a separate defineSlot](figures/end-state.svg)
+![What's in the box: the files option on slots, one shared walk, required fills and the install report, the plugin layout and plugin.json, kit bundling, and the pack, add and share commands. Composed in from the App kit epic: the scope resolver, the host's shared libraries, the UI slot kind, settings pages and the CLI host that mounts those commands. Optional plugins: agents and claude. Not built: a registry, discovery or versions, Plugin Builder, npm installs for plugins, and a separate defineSlot](figures/end-state.svg)
 
 The box is one mechanism: a slot names its files, and one walk per scope feeds every slot from
 every plugin folder. The App kit epic (FIX-3165) finds the folders and runs the CLI. The two optional
@@ -96,7 +96,7 @@ This table is the reviewed snapshot. Linear holds live state.
 |---|---|---|---|
 | FIX-3171 | A `files` option on `slot.keyed` / `slot.list`, the shared walk and its enable and trust checks, `required`, the install report | The one mechanism everything else uses | Backlog |
 | FIX-3172 | Workforce's conventions as slots filled from files. `directory` removed, with every consumer moved. The loader's own "slot" wording renamed. The count measured | The lead measure, and what lets one kit read many folders | Backlog |
-| FIX-3173 | Plugin layout and `plugin.json` with its host range, `kit/` bundling, pack / add / share (`add` records the enable), the *plugin* glossary entry | Without it, nothing can be shared and the scopes have no common shape | Backlog · blocks FIX-3169 |
+| FIX-3173 | Plugin layout and `plugin.json` with its host range, `kit/` bundling, the pack / add / share commands (`add` records the enable), the *plugin* glossary entry | Without it, nothing can be shared and the scopes have no common shape | Backlog · blocks FIX-3169 |
 | FIX-3174 | Optional `agents` and `claude` plugins | The weakest child. Nothing in the goal needs it. [Open](DECISIONS.md#open-3174): keep or drop, pending the owner. Its spec is deferred, outside the spec set | Backlog |
 | FIX-3175 · closure · **required** | The QA run on one `main` commit, on a fixture host: the goal check, each team's journey, each child's goal check, the seams, the count, and a sweep for any `readdir` or walk outside the shared walk | The only child that proves the whole | Backlog · blocked by FIX-3171, FIX-3172, FIX-3173 and FIX-3153, not by FIX-3174 while it is open |
 | FIX-3153 | Teammates kits (PR #6284, draft) | Not needed. It is a source of code for FIX-3173 ([D4](DECISIONS.md#d4)). [Decided](DECISIONS.md#decided-fix-3153): closed as superseded, with #6284, when FIX-3173's spec merges | Backlog · PR #6284 open as a draft · blocks the closure until it is closed |
@@ -136,7 +136,8 @@ FIX-3169. This epic blocks FIX-3167.
 ## What stays as it is
 
 - Finding `.flow-state/`, scope order, `settings.json`, `data/<app>/`, the UI slot kind and
-  its build, and the CLI. These belong to FIX-3165.
+  its build, and the CLI host, `createAppCli`. These belong to FIX-3165. The plugin commands it
+  mounts are FIX-3173's ([the seam](DECISIONS.md#coordination-seams)).
 - The readers and schemas of each convention. They move onto the walk without change.
 - `fsdev gen` code discovery, for an app's own folder. Code in a plugin is bundled instead
   ([ER-7](DECISIONS.md#who-owns-what)).
@@ -162,7 +163,7 @@ FIX-3169. This epic blocks FIX-3167.
 | `required` and the install report | The claim pass's `unclaimed()` report | A new policy layer that reuses the claim-coverage machinery. Not a softened `unclaimed()`, which today stops the app ([ER-5](DECISIONS.md#who-owns-what)) |
 | `plugin.json` | #6284's `kit.json`; `package.json` | Reuses #6284's manifest code. Not `package.json`, because a plugin needs no package. It carries a host range, checked at install ([ER-6](DECISIONS.md#who-owns-what)) |
 | `kit/` bundling | None on `main`; FIX-3165's UI build | Calls FIX-3165's `bundleEntry` with platform `node`, not a second bundler |
-| Pack, add, share | #6284's `share.ts`; its `walkKit()`; `workspace`'s remote guard | `share.ts` reused, as functions FIX-3165's CLI calls, and its `installKitFile` pattern (stage, hash, allow, rename) becomes the enable. A git remote reuses `checkRemoteShape` and `remoteCallConfig` ([ER-7](DECISIONS.md#who-owns-what)). Pack and add enumerate with the shared walk primitive. `walkKit()` is not ported |
+| Pack, add, share | #6284's `share.ts`; its `walkKit()`; `workspace`'s remote guard | `share.ts` reused, as the `add`, `pack` and `share` commands FIX-3173 owns and FIX-3181's `createAppCli` mounts, and its `installKitFile` pattern (stage, hash, allow, rename) becomes the enable. A git remote reuses `checkRemoteShape` and `remoteCallConfig` ([ER-7](DECISIONS.md#who-owns-what)). Pack and add enumerate with the shared walk primitive. `walkKit()` is not ported |
 | `agents` and `claude` plugins | `orchestration/skills/read-directory.ts` | Reuses that `SKILL.md` reader as a slot reader |
 
 | The debt | |

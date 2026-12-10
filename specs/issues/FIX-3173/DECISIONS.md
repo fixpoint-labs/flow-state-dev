@@ -40,7 +40,7 @@ It comes down to code before consent: building at `add` runs it first.
 |---|---|
 | **Instead of** | An enable file committed in the repo's `.flow-state/`, so a teammate who clones gets the plugins enabled |
 | **Because** | A committed enable is written by whoever writes the repo: a pull request could add a plugin and its enable in one commit. The plugin's code runs as the host's OS user, so that user records what it allowed, as with folder trust ([A1](../../epics/FIX-3166/DECISIONS.md#decided-trust)) |
-| **Locks in** | The enable lives in FIX-3165's `~/.flow-state/trust.json`, never inside the folder it vouches for: under the entry for the scope's `.flow-state/` realpath, `plugins: { <name>: { hash, enabledAt } }`. The user scope has its own entry and needs no trust grant. `add` writes it only through `enablePlugin(scopePath, name, hash)` from `@flow-state-dev/app/host` (FIX-3176, pending #6328), atomically under a lock; FIX-3171's walk reads it through `readEnables`. A teammate who clones a repo with committed plugins sees each as "not enabled", with the `add` command that shows it, once |
+| **Locks in** | The enable lives in FIX-3165's `~/.flow-state/trust.json`, never inside the folder it vouches for: under the entry for the scope's `.flow-state/` realpath, `plugins: { <name>: { hash, enabledAt } }`. The user scope has its own entry and needs no trust grant. `add` writes it only through `enablePlugin(scopePath, name, hash)` from `@flow-state-dev/app/host` (FIX-3176, merged in #6328 at `296060a`: [the shape](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L28), [the exports](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/SPEC.md#L126)), atomically under a lock; FIX-3171's walk reads it through `readEnables`. A teammate who clones a repo with committed plugins sees each as "not enabled", with the `add` command that shows it, once |
 
 ![D2: where an added plugin's enable is kept. The host user's record, chosen, beside a file in the repo. Decides it: whether a pull request can enable its own plugin. Price: each person who clones adds the repo's plugins once. Locks in a per-user record keyed by scope path. Flips if repo plugins become hash-pinned by review](figures/d2-enable-record.svg)
 
@@ -64,14 +64,24 @@ It comes down to one plugin in many apps: a range per app makes it per-app.
 
 ## Decided, not asked
 
-- **Where the code lives:** `plugin.json`'s schema and reader, `pack`, `add`, `share` and the
-  gate's `plugin` answer are host code, in FIX-3165's `@flow-state-dev/app`
-  under a `./plugins` subpath, beside the trust record and the CLI that calls them. `engine`
-  gains no git, network or manifest code.
+- **Where the code lives:** `plugin.json`'s schema and reader, `pack`, `add`, `share`, the
+  fetch and the hash, and the gate's `plugin` answer are host code, in FIX-3165's
+  `@flow-state-dev/app`, in their own folder (`src/host/plugins/`) and exported from
+  `@flow-state-dev/app/host`, beside the trust record. There is no `./plugins` subpath: FIX-3165
+  locks the package to `./kit`, `./host` and `./react` ([its D2](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/epics/FIX-3165/DECISIONS.md#L54)).
+  `engine` gains no git, network or manifest code.
+- **The commands are this issue's:** `add`, `pack` and `share`, what they do and the commands
+  themselves. FIX-3181's `createAppCli` mounts them beside `init`, `start`, `doctor` and `open`;
+  how it mounts a command is FIX-3181's ([the seam](../../epics/FIX-3166/DECISIONS.md#coordination-seams)).
+- **`add` into a repo's `.flow-state/plugins/` needs that folder trusted.** `enablePlugin` throws
+  on a folder-scope write to an untrusted folder ([FIX-3176 D:89](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L89)),
+  so `add` checks trust before it fetches and fails naming the folder and `init`. Nothing is
+  fetched, renamed or recorded. The user scope needs no trust.
 - **The convergence point for "only an allowed tree runs" is FIX-3171's gate.** It compares the
   walk's `treeHash` with `readEnables`, then asks `plugin` about `plugin.json`. The host imports
   `kit/bundle.mjs` only for a plugin root the gate passed, never on its own check.
-- **`add`, in order:** check the source's shape; fetch into a temp folder; inspect (limits,
+- **`add`, in order:** check the source's shape; for the folder scope, check the folder is
+  trusted; fetch into a temp folder; inspect (limits,
   imports, `plugin.json`, the range, a bundle when `kit/` exists); show the tree and hash; on
   allow, rename into `<scope>/plugins/<name>/` and record. Adding a name that exists shows both
   hashes and replaces on allow. The default scope is the folder scope.
@@ -81,8 +91,9 @@ It comes down to one plugin in many apps: a range per app makes it per-app.
   files only, extracted confined to the temp folder.
 - **`config`:** generated from the carried kit's read-only `configSchema`. Values live under
   `plugins.<name>` in `settings.json`, through `kitSettings`. How host-authority fields are
-  marked is not decided here: see the `x-fsd-trustedOnly` row in [SPEC.md → Builds on / Adds](SPEC.md#whats-already-here-and-the-debt),
-  pending FIX-3165's #6328.
+  marked is not decided here: FIX-3165's `"x-fsd-trustedOnly": true`, merged in #6328 at
+  `296060a` ([FIX-3176 D:101](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L101),
+  [FIX-3165 D:250](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/epics/FIX-3165/DECISIONS.md#L250)).
 - **The glossary's *Plugin* entry**, added in this PR beside *Kit*: "A folder that fills an
   app's slots: a `plugin.json`, convention folders such as `workforce/`, and an optional bundled
   `kit/`. Added with `add`, which shows the tree and enables that exact tree. Not a kit; it may
@@ -96,7 +107,7 @@ It comes down to one plugin in many apps: a range per app makes it per-app.
 |---|---|
 | npm packages as plugins | A package is needed only for native code ([ER-7](../../epics/FIX-3166/DECISIONS.md#who-owns-what)), and an install script runs code before consent |
 | Keep `kits.lock.json` per app folder | The record would be in the repo, D2's rejected option |
-| A separate enables file in `~/.flow-state/` | FIX-3165's `trust.json` already holds the host user's per-folder grants; a second file is a second allow list (agreed with FIX-3165; lands in #6328 (FIX-3176 D1), pending) |
+| A separate enables file in `~/.flow-state/` | FIX-3165's `trust.json` already holds the host user's per-folder grants; a second file is a second allow list ([one allow file](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/epics/FIX-3165/DECISIONS.md#L180), merged in #6328 at `296060a`) |
 | A backup of the replaced tree, as #6284 kept | The source (an archive or a git ref) is the backup |
 
 ## Analysis
@@ -111,5 +122,10 @@ Run over the set, not per member: see the spec-set PR body.
 - **Set review (2026-12-10)** — code beside a convention is bundled with `kit/`, so a plugin's
   blocks never reach FIX-3172's `code` slot; the goal check uses a fixture kit's fill, so it no
   longer waits on FIX-3172.
+- **Amendment 1 (2026-12-10, epic amendment PR)** — FIX-3165's calls folded: the code exports
+  from `./host`, from its own folder, not a `./plugins` subpath; this issue owns the `add`,
+  `pack` and `share` commands, which FIX-3181's `createAppCli` mounts; `add` into an untrusted
+  folder fails naming `init`, since `enablePlugin` throws there. The enable record and
+  `trustedOnly` cited as merged in #6328 at `296060a`. D1 to D3 unchanged.
 
 **Open: none.**

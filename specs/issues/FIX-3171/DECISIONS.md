@@ -56,8 +56,8 @@ It comes down to which `reviewer` runs: name order picks one, and nobody sees wh
   and `plugin` accepts its `plugin.json`. A root that fails is listed and never opened. The answers come from the
   host's trust record through `./host`, never from caller input such as a request or a setting
   (BP-031). **The gate fails closed.** With no `folders.trusted`, every folder-scope root is
-  untrusted: only `kitSettings` reads its `settings.json`, no `hostCommand` field applies (`trustedOnly`
-  once FIX-3165's #6328 lands), and the
+  untrusted: only `kitSettings` reads its `settings.json`, no `trustedOnly` field applies
+  ([FIX-3176 D:101](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L101), merged in #6328 at `296060a`), and the
   walk skips it and lists it. Only the user scope is open by default. With no `folders.enables`
   or `folders.plugin`, every plugin root is not enabled. A fixture or test that wants a folder
   scope read writes its `trusted` answer in its own host code; the goal check's `c:no-trust` leg
@@ -65,13 +65,13 @@ It comes down to which `reviewer` runs: name order picks one, and nobody sees wh
 - **The enable record is FIX-3165's `~/.flow-state/trust.json`**, one entry per scope's
   `.flow-state/` realpath, each with an optional trust grant and its `plugins: { <name>: { hash,
   enabledAt } }`; the user scope has its own entry and needs no grant. The walk reads it only
-  through `readEnables(scopePath)` from `@flow-state-dev/app/host` (FIX-3176, pending #6328),
+  through `readEnables(scopePath)` from `@flow-state-dev/app/host` (FIX-3176, [merged in #6328 at `296060a`](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/SPEC.md#L126)),
   handed in as `folders.enables`, because `engine` does not import `app`. No separate enables file.
 - **The engine reads no manifest.** `plugin` is FIX-3173's: it reads `plugin.json` (its host range
   and its `required` list) and answers `{ fills, required, reason }`. The walk reports `reason` as
   given, so this issue does not wait on FIX-3173.
 - **One tree hash.** The walk's `treeHash(root)` is the only hash of a plugin tree. FIX-3173's
-  `add` imports it and records it with `enablePlugin` (FIX-3176, pending #6328), so the two can
+  `add` imports it and records it with `enablePlugin` (FIX-3176, merged in #6328 at `296060a`), so the two can
   never disagree.
 - **Layout entries are not fills.** At a scope root, FIX-3165's own entries (`settings.json`,
   `data/`, the keys file, `plugins/` itself) are neither read nor reported; their names come from
@@ -105,5 +105,8 @@ Run over the set, not per member: see the spec-set PR body.
 - **Review (2026-12-10)** — the gate fails closed: an omitted `trusted` trusts no folder scope
   (Gitar, thread 4878351720). The enable is read from FIX-3165's `trust.json` through
   `readEnables`. Layout entries are not fills (set review).
+- **Amendment 1 (2026-12-10, epic amendment PR)** — citations only: the enable record and
+  `trustedOnly` are merged in #6328 at `296060a`, so the gate's untrusted case names
+  `trustedOnly` (was `hostCommand`). No rule changes.
 
 **Open: none.**
