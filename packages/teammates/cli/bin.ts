@@ -194,8 +194,9 @@ async function serve(argv: readonly string[]): Promise<number> {
   // An empty PORT, as a host or compose file can set it, means no port was given.
   const port = values.port ?? (process.env.PORT || undefined);
   if (port !== undefined && !/^\d+$/.test(port)) throw new UsageError(`--port must be a number, not "${port}"`);
-  // Whether the password may cross plain HTTP is the operator's call, read from where Teammates was
-  // started: never from `.env.local`, which anything that writes the app folder can change.
+  // How the sign-in meets the network is the operator's call: TEAMMATES_SECURE_COOKIE,
+  // TEAMMATES_ALLOW_HTTP and TEAMMATES_TRUST_PROXY are read only from where Teammates was started,
+  // never from `.env.local`, which anything that writes the app folder can change.
   const startedWith = { ...process.env };
   const env = { ...startedWith };
   let settings;
@@ -223,7 +224,7 @@ async function serve(argv: readonly string[]): Promise<number> {
     appDir,
     name: settings.name,
     secureCookie: startedWith.TEAMMATES_SECURE_COOKIE === "1",
-    trustProxy: env.TEAMMATES_TRUST_PROXY === "1",
+    trustProxy: startedWith.TEAMMATES_TRUST_PROXY === "1",
   });
   const publicPort = port === undefined ? settings.port : Number(port);
   await new Promise<void>((resolveListen, reject) => {

@@ -11,9 +11,6 @@ import { resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import { createSignIn, type SignInOptions } from "@flow-state-dev/node/sign-in";
 
-/** The shortest password `teammates serve` takes. */
-export const MIN_PASSWORD_LENGTH = 10;
-
 /** What the gateway signs in to, and where it passes requests. */
 export interface GatewayOptions extends Omit<SignInOptions, "cookie" | "username"> {
   /** The app folder served. Its session cookie is named after it, the same on every start. */

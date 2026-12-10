@@ -7,10 +7,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { loadEnvFile } from "./env-file.ts";
-import { MIN_PASSWORD_LENGTH } from "./gateway.ts";
 
 /** The variable that holds the sign-in password. */
 export const PASSWORD_VARIABLE = "TEAMMATES_PASSWORD";
+/** The shortest password `teammates serve` takes. */
+export const MIN_PASSWORD_LENGTH = 10;
 /** The file in the data folder holding the cookie-signing key, made on the first `serve`. */
 const SECRET_FILE = "sign-in-secret";
 

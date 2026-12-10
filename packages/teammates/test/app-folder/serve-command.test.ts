@@ -91,6 +91,18 @@ describe("teammates serve", () => {
     expect(refused.stderr).toContain("Refusing to serve on 0.0.0.0 over plain HTTP");
   });
 
+  // Trusting X-Forwarded-For moves who failed onto a header a client writes: the operator's call too, never the app folder's.
+  it("doesn't take TEAMMATES_TRUST_PROXY from .env.local: failures still count against the socket's address", async () => {
+    const appDir = await appFolder();
+    writeFileSync(join(appDir, ".env.local"), "TEAMMATES_PASSWORD=a long enough password\nTEAMMATES_TRUST_PROXY=1\n");
+    const { url } = await served(appDir, ["--host", "127.0.0.1"]);
+    const attempt = (password: string, from: string) =>
+      fetch(new URL("sign-in", url), { method: "POST", body: new URLSearchParams({ password, next: "/" }), headers: { "x-forwarded-for": from }, redirect: "manual" });
+    for (let i = 0; i < 5; i++) expect((await attempt(`guess ${i}`, "203.0.113.1")).status).toBe(401);
+    // Naming another address in the header earns no fresh attempts.
+    expect((await attempt("a long enough password", "203.0.113.2")).status).toBe(429);
+  });
+
   it("serves the app only through the sign-in, with the password from .env.local", async () => {
     const appDir = await appFolder();
     writeFileSync(join(appDir, ".env.local"), "TEAMMATES_PASSWORD=a long enough password\n");

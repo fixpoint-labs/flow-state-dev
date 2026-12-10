@@ -85,6 +85,7 @@ if [ ! -f "$SERVE_ENV" ]; then
   mkdir -p "$(dirname "$SERVE_ENV")"
   (umask 077 && cat > "$SERVE_ENV" <<'ENV'
 # How the sign-in's password reaches the teammates service. Uncomment one, then: systemctl restart teammates
+# Teammates reads these three only from its start-up environment (this file), never from the app folder's .env.local.
 # TEAMMATES_SECURE_COOKIE=1   # HTTPS is in front of it (Caddy, nginx)
 # TEAMMATES_ALLOW_HTTP=1      # plain HTTP, on a network you trust: the password crosses it unencrypted
 # TEAMMATES_TRUST_PROXY=1     # with a proxy on this machine: wrong passwords count against each client's address
@@ -128,7 +129,7 @@ UNIT
 
 # `teammates serve` listens on every interface, so it refuses plain HTTP until its environment says
 # HTTPS is in front (TEAMMATES_SECURE_COOKIE=1) or plain HTTP is allowed (TEAMMATES_ALLOW_HTTP=1).
-# It reads neither from .env.local.
+# It reads neither, nor TEAMMATES_TRUST_PROXY, from .env.local.
 CHOSEN="$(grep -E '^TEAMMATES_(SECURE_COOKIE|ALLOW_HTTP)=1$' "$SERVE_ENV" | tr '\n' ' ' || true)"
 # Every setting the operator uncommented, for a start by hand that sees what the unit would.
 SET_IN_ENV="$(grep -E '^TEAMMATES_[A-Z_]+=1$' "$SERVE_ENV" | tr '\n' ' ' || true)"
