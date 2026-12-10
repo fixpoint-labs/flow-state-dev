@@ -59,7 +59,7 @@ folder of a team's work. User scope is `~/.flow-state/`. Data lives in the folde
 user scope keyed by path, as Claude Code does; keeping `.fsdev/` beside it.
 
 **Costs** a committed config folder holding gitignored data. harness-manager's in-checkout files
-need a home that is never committed (FIX-3165's to settle).
+need a home that is never committed (FIX-3165's to settle; its proposal is under [Open](#open)).
 
 <a name="pd-5"></a>
 ### PD-5 · The app kit is extracted from Teammates, not designed ahead of it
@@ -75,10 +75,10 @@ exist yet, and a second host beside `fsdev dev --app`.
 
 ## Who owns what
 
-![Who owns what: five rules against five epics](figures/rules-matrix.svg)
+![Who owns what: six rules against four epics](figures/rules-matrix.svg)
 
 Every rule has one owner. The app kit owns the folder and the build; plugins owns the plugin and
-its report.
+its report; Teammates 1.0 owns refusing its own old layout.
 
 ## Decided once
 
@@ -88,17 +88,62 @@ its report.
   fails the install ([PR-1](BUSINESS-RULES.md)).
 - **`.agents/` and `.claude/` come in through optional `agents` and `claude` plugins**, never built
   into the foundation. They add no points, so they are plugins.
-- **Teammates' first UI slots** are sidebar tabs, a tab's items and the sheets they open. Session
-  item renderers follow, folding in the existing renderer registry. The left nav and command
-  palette come later. Each plugin's config schema gets its own page under *Plugins*.
-- **Starting an app with no folder uses a default**, such as `~/Teammates`, and the `workdir`
-  setting goes away.
 - **Scopes mirror Claude Code**: `~/.flow-state/` is user scope, a folder's `.flow-state/` is
   project scope, and shared plugins install into either.
 - **Plugin Builder waits** for the app kit and plugins to land their folder and slot pieces.
 - **After 1.0**: multi-session conversations (FIX-3168) and the macOS app (FIX-3156).
 
+The same day's one-epic calls (Teammates' first UI slots, a default folder such as `~/Teammates`
+in place of the `workdir` setting, left nav and command palette later) live in
+[FIX-3165's spec](https://github.com/fixpoint-labs/flow-state-dev/pull/6320), which builds them.
+
 <a name="open"></a>
 ## Open
 
-None.
+Each item is pending, with its owner. Nothing below is decided at this altitude.
+
+### Is a plugin folder that is merely present loaded, or only one someone enabled?
+
+*Security review on [#6318](https://github.com/fixpoint-labs/flow-state-dev/pull/6318), high.
+Pending the product owner. Enforcement: FIX-3166's walk. The trust record: user scope, FIX-3165.*
+
+- **Plain terms.** As written, dropping a folder into a project's `.flow-state/` is enough for an
+  app to load it: its prompt text, its bundled code, its `kit/` and its UI. Anyone who can put a
+  folder in a repository (a pull request, a cloned repo, a shared archive) can then put text in a
+  teammate's prompt and code in the app.
+- **The trade-off.** Requiring an explicit enable, as VS Code's workspace trust does, adds one step
+  to "drop a plugin into the folder", which the outcome promises is all it takes. Loading on
+  presence keeps that step free and makes every folder an app opens a code-execution path.
+- **My recommendation.** Presence is not install. A plugin at folder scope loads only once the
+  person running the app has enabled or trusted it, and that record lives in user scope, where a
+  repository cannot write it. User-scope plugins, which the person put there, load as today.
+- **What would change my mind.** If Teammates is only ever run in folders its one user wrote, the
+  step buys little. The server install behind a sign-in says otherwise.
+- **What being wrong costs.** Loading on presence and adding trust later breaks every folder that
+  relied on it, and a malicious folder executes in the meantime. Adding trust now costs one prompt.
+
+### The walk opens each plugin root through `openKitFolder`
+
+*Security review, high. Owner FIX-3166.* A plugin root is opened the way a kit folder is today
+(`packages/engine/src/folder/claim.ts`): symlinks and `..` refused, so a plugin cannot read
+outside its folder.
+
+### Install from a git URL or archive is fetched and extracted under confinement
+
+*Security review, medium. Owner FIX-3166.* The download goes through `fetchValidated`
+(`packages/tools/src/_internal/fetch-validated.ts`), and extraction is confined to the target
+folder.
+
+### `.flow-state/data/<app>/` is a root, not the whole path
+
+*Security review, medium. Owner FIX-3165, whose closure checks it with two principals.* The
+tenant, org and user segments that `scopeFolder` (`packages/workspace/src/segments.ts`) and
+`checkoutPathFor` (`packages/harness-manager/src/workspace.ts`) add today survive under it, so two
+users' data never share a folder.
+
+### Where harness-manager's run files live
+
+*Owner FIX-3165, pending its gate.* [#6320](https://github.com/fixpoint-labs/flow-state-dev/pull/6320)'s
+D3 proposes `<checkout>/.flow-state/data/harness-manager/`, ignored by a `.gitignore` of its own,
+so a target repository needs no `.gitignore` line. It settles [PD-4](#pd-4)'s cost and binds every
+epic whose coding runs work in a checkout.

@@ -1,5 +1,5 @@
-<svg viewBox="0 0 940 300" role="img" xmlns="http://www.w3.org/2000/svg"
-     aria-label="Who owns what: five project rules against five epics. PR-1, a fill with no slot is skipped and reported: owned by FIX-3166, inherited by FIX-3165, FIX-3151 and FIX-3167. PR-2, bundles leave out the host's shared libraries: owned by FIX-3165, inherited by FIX-3166 and FIX-3167. PR-3, one plugin folder layout at every scope: owned by FIX-3166, inherited by FIX-3165, FIX-3151 and FIX-3167. PR-4, data and config live per app under .flow-state: owned by FIX-3165, inherited by all four others. PR-5, an old layout is refused by name: owned by FIX-3165, inherited by FIX-3151. Every rule has exactly one owner.">
+<svg viewBox="0 0 940 346" role="img" xmlns="http://www.w3.org/2000/svg"
+     aria-label="Who owns what: six project rules against four epics. PR-1, a fill with no slot is skipped and reported: owned by FIX-3166, inherited by FIX-3165, FIX-3151 and FIX-3167. PR-2, bundles leave out the host's shared libraries: owned by FIX-3165, inherited by FIX-3166 and FIX-3167. PR-3, one plugin folder layout at every scope: owned by FIX-3166, inherited by FIX-3165, FIX-3151 and FIX-3167. PR-4, data and config per app under .flow-state: owned by FIX-3165, inherited by FIX-3166, FIX-3151 and FIX-3167. PR-5, .fsdev is refused by name: owned by FIX-3165, inherited by FIX-3151. PR-6, Teammates refuses teammates.json and .teammates by name: owned by FIX-3151, inherited by FIX-3165. FIX-3167 is optional, behind the kill line. Every rule has exactly one owner.">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
             --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
@@ -17,14 +17,13 @@
     .t-own { fill:var(--code); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; font-weight:600; }
   </style>
 
-  <!-- columns: centres at x = 470, 570, 670, 770, 870 -->
+  <!-- columns: centres at x = 470, 570, 670, 770 -->
   <g id="header">
     <text class="t-lbl" x="28" y="44">RULE</text>
     <text class="t-b" x="446" y="36">FIX-3165</text><text class="t-s" x="446" y="50">app kit</text>
     <text class="t-b" x="546" y="36">FIX-3166</text><text class="t-s" x="546" y="50">plugins</text>
     <text class="t-b" x="646" y="36">FIX-3151</text><text class="t-s" x="646" y="50">Teammates</text>
-    <text class="t-b" x="746" y="36">FIX-3167</text><text class="t-s" x="746" y="50">builder</text>
-    <text class="t-b" x="846" y="36">FIX-3168</text><text class="t-s" x="846" y="50">sessions</text>
+    <text class="t-b" x="746" y="36">FIX-3167</text><text class="t-s" x="746" y="50">builder · optional</text>
   </g>
 
   <g id="pr-1">
@@ -60,13 +59,19 @@
     <circle class="inh" cx="570" cy="222" r="6"/>
     <circle class="inh" cx="670" cy="222" r="6"/>
     <circle class="inh" cx="770" cy="222" r="6"/>
-    <circle class="inh" cx="870" cy="222" r="6"/>
   </g>
 
   <g id="pr-5">
     <rect class="row" x="16" y="248" width="908" height="40" rx="4"/>
-    <text class="t-b" x="28" y="266">PR-5</text><text class="t-s" x="70" y="266">an old layout is refused by name</text>
+    <text class="t-b" x="28" y="266">PR-5</text><text class="t-s" x="70" y="266">.fsdev/ is refused by name</text>
     <circle class="own" cx="470" cy="268" r="7"/><text class="t-own" x="482" y="272">owns</text>
     <circle class="inh" cx="670" cy="268" r="6"/>
+  </g>
+
+  <g id="pr-6">
+    <rect class="row" x="16" y="294" width="908" height="40" rx="4"/>
+    <text class="t-b" x="28" y="312">PR-6</text><text class="t-s" x="70" y="312">Teammates refuses its old layout by name</text>
+    <circle class="inh" cx="470" cy="314" r="6"/>
+    <circle class="own" cx="670" cy="314" r="7"/><text class="t-own" x="682" y="318">owns</text>
   </g>
 </svg>

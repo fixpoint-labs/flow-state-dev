@@ -1,5 +1,5 @@
 <svg viewBox="0 0 940 400" role="img" xmlns="http://www.w3.org/2000/svg"
-     aria-label="The territory of the Teammates and plugins project. Inside the project are four epics. FIX-3165, the app kit, not started: the UI slot kind and its build, the .flow-state folder with its scopes and settings, .fsdev moved inside it, plugin settings pages, and the app CLI that absorbs fsdev dev --app. FIX-3166, plugins, not started: slots filled from files, required fills, Workforce's loaders moved onto them, plugin folders and sharing, and optional agents and claude plugins. FIX-3151, Teammates 1.0, in flight: the teammates command, Settings and restart, the server install, the move to .flow-state, this repository's own install, and the closure. FIX-3167, Plugin Builder, not started: writes a plugin into a staged copy, a diff you approve, restart with rollback, sandboxing designed, waiting on the app kit and plugins. To the right, outside the project: a second app's own slots, config shared across apps, plugins as npm packages except for native code, work after 1.0, and harness simplification and task links. Below a fence sits the substrate the project extends and does not own: defineKit with its slots, hooks and kit fills, the Workforce kit and its readers, and today's .fsdev writers in the engine, fsdev, harness-manager and the bash tools.">
+     aria-label="The territory of the Teammates and plugins project. Inside the project are four epics. FIX-3165, the app kit, in flight: the UI slot kind and its build, the .flow-state folder with its scopes and settings, .fsdev moved inside it, plugin settings pages, and the app CLI that absorbs fsdev dev --app. FIX-3166, plugins, in flight: slots filled from files, required fills, Workforce's loaders moved onto them, plugin folders and sharing, and optional agents and claude plugins. FIX-3151, Teammates 1.0, in flight: the teammates command, Settings and restart, the server install, the move to .flow-state, this repository's own install, and the closure. FIX-3167, Plugin Builder, optional: writes a plugin into a staged copy, a diff you approve, restart with rollback, sandboxing designed, waiting on the app kit and plugins. To the right, outside the project: a second app's own slots, config shared across apps, plugins as npm packages except for native code, work after 1.0, and harness simplification and task links. Below a fence sits the substrate the project extends and does not own: defineKit with its slots, hooks and kit fills, the Workforce kit and its readers, and today's .fsdev writers in the engine, fsdev, harness-manager and the bash tools.">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
             --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
@@ -30,8 +30,8 @@
     <rect class="n-own" x="16" y="16" width="664" height="240" rx="6"/>
     <text class="t-lbl" x="32" y="36">THIS PROJECT · HOW AN APP AND A FOLDER EXTEND TEAMMATES</text>
     <g id="app-kit">
-      <rect class="n-next" x="32" y="50" width="152" height="190" rx="5"/>
-      <text class="t-card" x="44" y="70">FIX-3165 · NOT STARTED</text>
+      <rect class="n-fly" x="32" y="50" width="152" height="190" rx="5"/>
+      <text class="t-fly" x="44" y="70">FIX-3165 · IN FLIGHT</text>
       <text class="t-b"  x="44" y="92">the app kit</text>
       <text class="t-s"  x="44" y="116">UI slot kind, its build</text>
       <text class="t-s"  x="44" y="134">.flow-state/ and scopes</text>
@@ -41,8 +41,8 @@
       <text class="t-s"  x="44" y="206">absorbs fsdev dev --app</text>
     </g>
     <g id="plugins">
-      <rect class="n-next" x="192" y="50" width="152" height="190" rx="5"/>
-      <text class="t-card" x="204" y="70">FIX-3166 · NOT STARTED</text>
+      <rect class="n-fly" x="192" y="50" width="152" height="190" rx="5"/>
+      <text class="t-fly" x="204" y="70">FIX-3166 · IN FLIGHT</text>
       <text class="t-b"  x="204" y="92">plugins</text>
       <text class="t-s"  x="204" y="116">slots filled from files</text>
       <text class="t-s"  x="204" y="134">required fills</text>
@@ -63,7 +63,7 @@
     </g>
     <g id="builder">
       <rect class="n-next" x="512" y="50" width="152" height="190" rx="5"/>
-      <text class="t-card" x="524" y="70">FIX-3167 · NOT STARTED</text>
+      <text class="t-card" x="524" y="70">FIX-3167 · OPTIONAL</text>
       <text class="t-b"  x="524" y="92">Plugin Builder</text>
       <text class="t-s"  x="524" y="116">writes a plugin, staged</text>
       <text class="t-s"  x="524" y="134">you approve the diff</text>

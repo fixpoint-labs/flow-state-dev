@@ -14,8 +14,8 @@ a `.flow-state/` folder, settings, UI slots and a CLI.
 | | |
 |---|---|
 | **Winning when** | Someone installs Teammates without cloning this repository, starts it in any folder, and extends it by dropping a plugin into that folder's `.flow-state/` or installing one shared as a folder, git URL or archive. No change to FSD or to Teammates' code, and a fill the app has no slot for is reported, never lost |
-| **The read** | Two counts that fall to a floor. Source files under `packages/` that name `.fsdev/`: 15 on `main` today (2026-12-09), zero is done. Hand-written convention-loader lines: about 3,100 in `workforce/src/loader` and the skills reader ([FIX-3166](https://linear.app/fixpoint-labs/issue/FIX-3166)), measured again when its loaders move onto slots |
-| **Now** | 0 done · 1 in flight · 4 not started. Teammates 1.0 is building its package, Settings and server install; the app kit's and plugins' epic specs are being written |
+| **The read** | Two counts that fall to a floor. Non-test, non-Markdown files under `packages/` that name `.fsdev`: 22 on `main` at `d3c23f73` (2026-12-10), zero is done. Command: `git grep -l -F '.fsdev' main -- packages ':!**/test/**' ':!**/tests/**' ':!**/*.test.*' ':!**/*.md' \| wc -l`. Hand-written convention-loader lines: about 3,100 in `workforce/src/loader` and the skills reader ([FIX-3166](https://linear.app/fixpoint-labs/issue/FIX-3166)), measured again when its loaders move onto slots |
+| **Now** | 1.0 is three epics: 0 done · 3 in flight. Teammates 1.0 is building its package, Settings and server install; the app kit's and plugins' epic specs are in review. Plugin Builder is optional, behind the kill line |
 | **Kill line** | The app kit is extracted from one app. If no second app arrives, it stays exactly what Teammates uses and nothing is designed ahead. If hand-written plugins prove enough, Plugin Builder is not built and the project closes at 1.0 |
 
 ![The territory](figures/territory.svg)
@@ -27,33 +27,29 @@ belongs to core and Workforce: this project adds a files option to it and moves 
 
 | Epic | What it owns | State | Surface |
 |---|---|---|---|
-| [FIX-3151](https://linear.app/fixpoint-labs/issue/FIX-3151) · **Teammates 1.0** | Re-scoped 2026-12-10: the package and `teammates` command, Settings and restart, the server install behind a sign-in, Teammates on `.flow-state/`, this repository's own install, the closure (FIX-3162) | **in flight** since 2026-12-08. Linear In Development | spec PR [#6281](https://github.com/fixpoint-labs/flow-state-dev/pull/6281), open · [#6282](https://github.com/fixpoint-labs/flow-state-dev/pull/6282), [#6287](https://github.com/fixpoint-labs/flow-state-dev/pull/6287) draft |
-| [FIX-3165](https://linear.app/fixpoint-labs/issue/FIX-3165) · **the app kit** | The UI slot kind and its build, the `.flow-state/` folder and scopes, `.fsdev/` replaced, plugin settings pages, the app CLI, absorbing `fsdev dev --app` | *not started*. Linear Ready to Spec | epic spec in progress on `epic/app-kit`, PR pending |
-| [FIX-3166](https://linear.app/fixpoint-labs/issue/FIX-3166) · **plugins, and slots filled from files** | A files option on `slot.*`, required fills, Workforce's conventions moved onto it, plugin folders and sharing, optional `agents` and `claude` plugins | *not started*. Linear Ready to Spec | — |
-| [FIX-3167](https://linear.app/fixpoint-labs/issue/FIX-3167) · **Plugin Builder** | A teammate that writes a plugin into a staged copy, a diff you approve, restart with rollback, sandboxing designed | *not started*. Linear Backlog; waits on FIX-3165 and FIX-3166 | — |
-| [FIX-3168](https://linear.app/fixpoint-labs/issue/FIX-3168) · **multi-session conversations** | Several sessions with one teammate, switched from the composer | *not started*. Linear Backlog, after 1.0. Carries no Epic label | — |
+| [FIX-3151](https://linear.app/fixpoint-labs/issue/FIX-3151) · **Teammates 1.0** | The package and `teammates` command, Settings and restart, the server install behind a sign-in, Teammates on `.flow-state/` (FIX-3169), this repository's own install, the closure (FIX-3162) | **in flight** since 2026-12-08. Linear In Development | spec PR [#6281](https://github.com/fixpoint-labs/flow-state-dev/pull/6281), open · [#6282](https://github.com/fixpoint-labs/flow-state-dev/pull/6282), [#6285](https://github.com/fixpoint-labs/flow-state-dev/pull/6285), [#6287](https://github.com/fixpoint-labs/flow-state-dev/pull/6287) draft |
+| [FIX-3165](https://linear.app/fixpoint-labs/issue/FIX-3165) · **the app kit** | The UI slot kind and its build, the `.flow-state/` folder and scopes, `.fsdev/` replaced, plugin settings pages, the app CLI, absorbing `fsdev dev --app`. Children FIX-3176 to FIX-3181, closure FIX-3182 | **in flight** since 2026-12-10. Linear In Spec Review | epic spec PR [#6320](https://github.com/fixpoint-labs/flow-state-dev/pull/6320), draft |
+| [FIX-3166](https://linear.app/fixpoint-labs/issue/FIX-3166) · **plugins, and slots filled from files** | A files option on `slot.*`, required fills, Workforce's conventions moved onto it, plugin folders and sharing, optional `agents` and `claude` plugins. Children FIX-3171 to FIX-3174, closure FIX-3175 | **in flight** since 2026-12-10. Linear In Spec Review | epic spec PR [#6319](https://github.com/fixpoint-labs/flow-state-dev/pull/6319), open |
+| [FIX-3167](https://linear.app/fixpoint-labs/issue/FIX-3167) · **Plugin Builder** | A teammate that writes a plugin into a staged copy, a diff you approve, restart with rollback, sandboxing designed | *optional*, behind the kill line. Linear Backlog; waits on FIX-3165 and FIX-3166 | — |
 
-0 done · 1 in flight · 4 not started.
+1.0: 0 done · 3 in flight. Plugin Builder optional, not started. Multi-session conversations
+(FIX-3168) is a backlog issue, not an epic: it is in [the plan](PLAN.md#what-is-deliberately-not-next).
 
 ```mermaid
 flowchart LR
   K["FIX-3165 · the app kit"] -->|"the folder and its scopes"| P["FIX-3166 · plugins"]
   K -->|"the folder, UI slots, settings, CLI"| T["FIX-3151 · Teammates 1.0"]
   P -->|"plugin folders, slots from files"| T
-  K -->|"the build, the shared-library list"| B["FIX-3167 · Plugin Builder"]
+  K -->|"the build, the shared-library list"| B["FIX-3167 · Plugin Builder · optional"]
   P -->|"plugins, required fills"| B
-  T -->|"Teammates 1.0"| M["FIX-3168 · multi-session conversations"]
   H["FIX-3130 · hooks · merged"] -.->|"slot.hooks, kit fills"| P
 ```
 
 Teammates 1.0 needs the app kit and plugins only for its move onto `.flow-state/`; its package,
-Settings and server install run now. Plugin Builder starts once both have landed their folder and
-slot pieces.
+Settings and server install run now. Plugin Builder starts, if the kill line lets it, once both
+have landed their folder and slot pieces.
 
-**Status that disagrees.** FIX-3165 and FIX-3151 both list moving Teammates onto `.flow-state/`;
-their specs settle which carries it ([PR-5](BUSINESS-RULES.md)). FIX-3153, FIX-3154 and FIX-3161
-are In Review while their PRs (#6284, #6285, #6297) are marked superseded. FIX-3156, the macOS
-app, is in the project and in no epic.
+**Status that disagrees.** FIX-3156, the macOS app, is in the project and in no epic.
 
 ## What this project is not
 
