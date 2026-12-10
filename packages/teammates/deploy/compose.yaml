@@ -4,7 +4,11 @@
 #   docker compose logs teammates     # the sign-in password, on the first start
 #
 # Put model keys and TEAMMATES_PASSWORD in a .env file beside this one (or set them in the app's
-# Settings once signed in). Behind a TLS proxy, set TEAMMATES_SECURE_COOKIE=1.
+# Settings once signed in).
+#
+# It won't start until that .env says how the password reaches it, and the log says so:
+#   TEAMMATES_SECURE_COOKIE=1   HTTPS is in front of it (Caddy, nginx, a load balancer)
+#   TEAMMATES_ALLOW_HTTP=1      plain HTTP, on a network you trust: the password crosses it unencrypted
 services:
   teammates:
     build: .
@@ -15,6 +19,7 @@ services:
     environment:
       TEAMMATES_PASSWORD: ${TEAMMATES_PASSWORD:-}
       TEAMMATES_SECURE_COOKIE: ${TEAMMATES_SECURE_COOKIE:-}
+      TEAMMATES_ALLOW_HTTP: ${TEAMMATES_ALLOW_HTTP:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}

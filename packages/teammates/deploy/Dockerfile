@@ -2,6 +2,10 @@
 #
 #   docker compose up -d          # with compose.yaml beside this file
 #
+# It serves on every interface, so it starts only with TEAMMATES_SECURE_COOKIE=1 (HTTPS in front)
+# or TEAMMATES_ALLOW_HTTP=1 (plain HTTP, on a network you trust) set; without either it exits
+# saying so.
+#
 # By default the image installs @flow-state-dev/teammates from npm (TEAMMATES_VERSION, default
 # latest). Tarballs in ./tarballs (from `node scripts/pack-install.mjs`) are installed instead,
 # which is how a checkout builds the image of its own code.

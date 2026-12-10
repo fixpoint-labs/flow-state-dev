@@ -57,7 +57,8 @@ jobs:
       - name: Build the image
         run: docker build -t teammates:ci packages/teammates/deploy
       - name: Run it
-        run: docker run -d --name teammates -p 8080:8080 -e TEAMMATES_PASSWORD=ci-password-for-the-check teammates:ci
+        # Plain HTTP on the runner's own loopback: the check opts in, as an operator on a trusted network would.
+        run: docker run -d --name teammates -p 8080:8080 -e TEAMMATES_PASSWORD=ci-password-for-the-check -e TEAMMATES_ALLOW_HTTP=1 teammates:ci
       - name: Check it from outside
         run: node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ ci-password-for-the-check
       - name: The image made the app folder in its volume
@@ -83,6 +84,13 @@ jobs:
       # The runner has systemd, so this is the whole path: package, user, app folder, password, service.
       - name: install.sh
         run: sudo env "PATH=$PATH" bash packages/teammates/deploy/install.sh --port 8080 --from "$RUNNER_TEMP/tarballs" | tee "$RUNNER_TEMP/install.log"
+      # Until .env.local chooses HTTPS or plain HTTP, the service is installed but not started; do what the output says.
+      - name: Choose plain HTTP, as the output says to
+        run: |
+          grep -q "installed but not started" "$RUNNER_TEMP/install.log"
+          ! systemctl is-active --quiet teammates
+          echo TEAMMATES_ALLOW_HTTP=1 | sudo tee -a /var/lib/teammates/app/.env.local >/dev/null
+          sudo systemctl restart teammates
       - name: Check it from outside
         run: |
           password="$(sudo sed -n 's/^TEAMMATES_PASSWORD=//p' /var/lib/teammates/app/.env.local)"
