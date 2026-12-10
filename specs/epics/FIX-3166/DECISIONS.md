@@ -224,9 +224,10 @@ child must not decide again in a *uses* cell.
     an already-trusted folder still loads without a prompt. **(i) This epic owns** what the walk
     loads: inside an enabled `plugins/<name>`, the enable's tree hash covers every file (worker
     and skill text, hooks, `kit/bundle.mjs`) and is checked at load, so a changed tree is not
-    enabled ([decided](#decided-enable), ER-3); not covered by either hash are the trusted root's
-    own conventions and `kit/`. **(ii) [FIX-3174](https://linear.app/fixpoint-labs/issue/FIX-3174),
-    the opt-in `.agents/` and `.claude/` kits, owns** that content in a trusted folder.
+    enabled ([decided](#decided-enable), ER-3). This epic also owns everything in a trusted root
+    that neither hash covers, including the root's own conventions and `kit/`.
+    **(ii) [FIX-3174](https://linear.app/fixpoint-labs/issue/FIX-3174) owns only** the opt-in
+    `.agents/` and `.claude/` kits.
 
 ## What the end-state POC showed
 

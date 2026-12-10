@@ -200,6 +200,8 @@ interface SettingsPrincipal { tenantId?: string; orgId?: string; userId: string 
 /** Whether this folder is in the trust record, bound to its path (A1). `trustedOnlyChanged`: trusted,
  *  but the hash of its `trustedOnly` values differs from the one `grantTrust` recorded (A1 (b)). */
 type FolderTrust = { trusted: boolean; trustedOnlyChanged: boolean };
+// A trusted record with no `trustedOnlyHash` reads as changed (fails closed); `grantTrust` always
+// writes one, the hash of an empty set included. A missing field's rule, not a migration (BP-034).
 interface Where { workingRoot: string; principal?: SettingsPrincipal }
 interface ReadFrom extends Where { trust: FolderTrust }
 
@@ -342,7 +344,8 @@ The owner's answer, recorded in [#6319's A1](https://github.com/fixpoint-labs/fl
     Inside an enabled `plugins/<name>`, the tree hash from `enablePlugin` covers every file of the
     tree (worker and skill text, hooks, `kit/bundle.mjs`), and the walk checks it at load: a
     changed tree is "not enabled" and nothing in it is read (FIX-3166 ER-3, FIX-3171's
-    `treeHash`). Not covered by either hash: the trusted root's own conventions and `kit/`
-    (worker and skill text, hooks, bundles placed directly in the repo's `.flow-state/`).
-  - **(ii) [FIX-3174](https://linear.app/fixpoint-labs/issue/FIX-3174), the opt-in `.agents/`
-    and `.claude/` kits,** for that content in a trusted folder, if those kits ship.
+    `treeHash`). FIX-3166 also owns everything in a trusted root that neither hash covers,
+    including the root's own conventions and `kit/` (worker and skill text, hooks, bundles placed
+    directly in the repo's `.flow-state/`).
+  - **(ii) [FIX-3174](https://linear.app/fixpoint-labs/issue/FIX-3174)** owns only the opt-in
+    `.agents/` and `.claude/` kits, if they ship.
