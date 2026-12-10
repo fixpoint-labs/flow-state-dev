@@ -97,31 +97,31 @@ child must not decide again in a *uses* cell.
 | # | Rule every child obeys | Owner | Checked at |
 |---|---|---|---|
 | ER-1 | "Slot" means only a `defineKit` extension point. The loader's `RESOURCES_SLOT`, `REFERENCES_SLOT`, `DOCUMENT_SLOTS` and their wording are renamed | FIX-3172 | FIX-3172's PR; the spec-set review |
-| ER-2 | One walk, run once per scope, not once per slot. It reads in place, reuses the kit-folder claim dispatch, and copies nothing at start. No child adds its own directory walk: no `readdir` or walk is left outside the shared walk, so never one shared walk plus N legacy ones. Pack and add enumerate with the same walk primitive. A convention adds a `files` pattern and a reader. Each reader and schema stays separate, with the kit that owns the convention. The walk lives in `engine/folder`. `files` on `slot.*` is a declaration in `core/kit`, and `core` matches no paths and imports no `fs` | FIX-3171 builds · all use | The spec-set review; the closure gap sweep, which looks for any `readdir` or walk outside the shared walk |
-| ER-3 | The walk takes only the `{ path, scope }[]` from FIX-3165's `resolveScopes` (`@flow-state-dev/app/host`; `path` is the `.flow-state/` folder). It treats each as a plugin folder and expands its `plugins/*`. It opens every plugin root through `openKitFolder` (`packages/engine/src/folder/claim.ts`), which refuses symlink roots, `..` and symlinks below the root, and slot patterns are confined to the root after realpath. **Presence is not install** ([decided](#decided-enable)): a `plugins/<name>` root, in either scope, contributes no fill (no prompt, hook or bundle) until it is enabled. The enable is the sha256 of the tree that was shown, per scope path, recorded by `add`. A tree whose hash does not match, or a folder dropped in by hand, is a "not enabled" line in the install report with the `add` command, and nothing in it is read. A folder-scope tree never satisfies a user-scope enable of the same name. A scope's own root needs no enable. **The repo's own `.flow-state/` is trusted once** ([decided](#decided-trust)): until FIX-3165's trust record holds that folder (the host OS user's; `init` grants it only on confirmation, or with `--trust` non-interactively; see FIX-3165's decided-trust, #6320), one reader runs on it: `kitSettings` (`@flow-state-dev/app/host`) reads its `settings.json`. The walk skips the root's conventions, its `plugins/*` and its `kit/`, and lists the root as untrusted in the install report. No worker or skill text, hooks, bundles, or `setup` / `checks` commands load. Trust is once, with no re-ask and no hash re-prompt: once trusted, code that later arrives by `git pull` loads on the next start without asking. No child finds `.flow-state/` or orders scopes. Tests use hand-built arrays until FIX-3165 lands | FIX-3171 · FIX-3173 uses (`add` records the enable) | FIX-3171's spec review; the closure's test on the real resolver, and its untrusted-folder case |
+| ER-2 | One walk, run once per scope, not once per slot. It reads in place, reuses the kit-folder claim dispatch, and copies nothing at start. No child adds its own directory walk: no `readdir` or walk is left outside the shared walk, so never one shared walk plus N legacy ones. Pack and add enumerate with the same walk primitive. Every slot reader is fed by the walk and lists no folder, `readSkillsDirectory` (`orchestration/skills/read-directory.ts`) and `read-worker-skills.ts` included; this holds whatever becomes of FIX-3174. A convention adds a `files` pattern and a reader. Each reader and schema stays separate, with the kit that owns the convention. The walk lives in `engine/folder`. `files` on `slot.*` is a declaration in `core/kit`, and `core` matches no paths and imports no `fs` | FIX-3171 builds · all use | The spec-set review; the closure gap sweep, which looks for any `readdir` or walk outside the shared walk |
+| ER-3 | The walk takes only the `{ path, scope }[]` from FIX-3165's `resolveScopes({ workingRoot, principal? })` (`@flow-state-dev/app/host`; `path` is the `.flow-state/` folder). It treats each as a plugin folder and expands its `plugins/*`. It opens every plugin root through `openKitFolder` (`packages/engine/src/folder/claim.ts`), which refuses symlink roots, `..` and symlinks below the root, and slot patterns are confined to the root after realpath. **Presence is not install** ([decided](#decided-enable)): a `plugins/<name>` root, in either scope, contributes no fill (no prompt, hook or bundle) until it is enabled. The enable is the sha256 of the tree that was shown, per scope path, recorded by `add`. A tree whose hash does not match, or a folder dropped in by hand, is a "not enabled" line in the install report with the `add` command, and nothing in it is read. A folder-scope tree never satisfies a user-scope enable of the same name. A scope's own root needs no enable. **The gate fails closed:** with no trust answer from the host's trust record (`./host`, never caller input, BP-031), every folder-scope root is untrusted; only the user scope is open by default. **The repo's own `.flow-state/` is trusted once** ([decided](#decided-trust)): until FIX-3165's trust record holds that folder (the host OS user's; `init` grants it only on confirmation, or with `--trust` non-interactively; see FIX-3165's decided-trust, #6320, merged to `main` at `3f16e9d`), one reader runs on it: `kitSettings` (`@flow-state-dev/app/host`) reads its `settings.json`. An untrusted folder provides settings but never a `hostCommand` field (`setup` / `checks`), FIX-3165's merged rule; that marker is renamed `trustedOnly` and widened to identity (`user`), edited paths (`workdir`) and `harness` by FIX-3165 in #6328 (FIX-3176/FIX-3180), pending: `read` keeps the user file's value or the default ([decided](#decided-trust)). The walk skips the root's conventions, its `plugins/*` and its `kit/`, and lists the root as untrusted in the install report. No worker or skill text, hooks, bundles, or `setup` / `checks` commands load. Trust is once, with no re-ask and no hash re-prompt: once trusted, code that later arrives by `git pull` loads on the next start without asking. No child finds `.flow-state/` or orders scopes | FIX-3171 · FIX-3173 uses (`add` records the enable) | FIX-3171's spec review; the closure's test on the real resolver, and its untrusted-folder case |
 | ER-4 | The lead measure ([SPEC.md](SPEC.md#the-goal-and-how-well-know-its-met)). The list is frozen at the `d3c23f73e` baseline and only grows. A PR that adds or moves a walk, a reader, the report or the `plugin.json` reader adds the file to the list, wherever it lands, and prints the count. Pack / add / share and the optional plugins print on a line beside it, outside the bar | FIX-3172 · FIX-3171 and FIX-3173 use | Each PR; the closure |
 | ER-5 | No slot: skip and report. Only a real file with no slot is a report line: a `symlink` or `unreadable` entry fails the install, as `installKits` does today. A slot pattern matches only a path `classify` (`engine/folder/walk.ts`) calls a real file whose realpath stays under its plugin root. A reader rejects: the install fails. A required fill with no slot, or a required slot with no fill: the install fails. This holds on the shared walk everywhere ([D3](#d3)). One report shape for every slot, a new policy layer on the claim-coverage machinery. Skips are grouped by folder with a count. The report prints with no terminal attached (`fsdev run`, CI), not only in a terminal | FIX-3171 | The closure, legs a and b |
 | ER-6 | `plugin.json` is the only plugin manifest. Its `config` is JSON Schema, generated by FIX-3173's bundler from the carried kit's read-only `configSchema`, or written by hand. Values live in FIX-3165's one settings shape, read through `kitSettings` (`@flow-state-dev/app/host`): a plugin's carried kit uses `plugins.<name>` in `settings.json`, validated by that same schema. A host-range field names the host or FSD versions the plugin works with, and a mismatch refuses the install with a report line. Nothing loads plugin code to show settings | FIX-3173 | FIX-3165's settings page; the closure |
 | ER-7 | Plugin code runs only bundled, `kit/` and code beside a convention alike, without the libraries the host supplies (FIX-3165's `HOST_LIBRARIES`), and only from an enabled tree in a trusted scope (ER-3). For `plugins/*`, the enable binds the bytes shown, not the source. The repo's own root is bound by trust once, not by its bytes ([A1](#decided-trust)). Adding from an archive URL goes through `fetchValidated` / `assertPublicHttpUrl` (`packages/tools/src/_internal`), with confined extraction: regular files only, no links, no `..`. **A git remote** is admitted by `checkRemoteShape` (`packages/workspace/src/remotes.ts`) and then only as `https` or `ssh`: no `file` or absolute path (which `checkRemoteShape` would accept), no `http`, no `<name>::` helper, no leading `-`. Git runs as an argv with the remote after `--`, under `remoteCallConfig` (`packages/workspace/src/host-git.ts`), upload-pack pinned as `local-host.ts` pins it, and `--no-recurse-submodules`. Every add fetches into a temp dir, then inspects, hashes, allows and renames into `plugins/`. A package is needed only for native code | FIX-3173 | FIX-3173's spec review; the closure, which fails if a hostile remote string starts a child process |
 | ER-8 | *Kit* and *plugin* are two nouns. FIX-3173 adds *Plugin* to `docs/contributing/glossary.mjs` and keeps *Kit* a separate entry. FIX-3172 removes `directory` with no alias (BP-034), in the PR that moves its last definer, the workforce kit, and every consumer ([the list](SPEC.md#directorys-consumers-and-who-moves-them)). By the glossary's own rule that PR fixes *Kit*'s "an optional folder it owns" wording | FIX-3173 · FIX-3172 uses | Each PR's vocabulary check; typecheck, since a removed `directory` fails every caller left |
-| ER-9 | The `agents` and `claude` plugins declare no slot. They fill existing slots only. No registry, discovery or versions anywhere in the set | FIX-3174 · FIX-3173 uses | The spec-set review |
+| ER-9 | A plugin that only fills slots declares none: the `agents` and `claude` plugins, if kept, fill existing slots only. No registry, discovery or versions anywhere in the set | FIX-3173 · FIX-3174 uses | The spec-set review |
 
 ## Coordination seams
 
 | Seam | Between | Rule |
 |---|---|---|
-| **The scope resolver.** Final, pinned in #6320, approved at `dc64f4a` ([decided](#decided-subpaths)) | FIX-3165 and FIX-3171 | `@flow-state-dev/app/host` holds the runtime readers of the folder: `resolveScopes(workingRoot) → { path, scope }[]` (moved from `./kit`), `dataDir`, `kitSettings`, `readKeys`, `writeKey`, and the trust record. `scope` is `"user" \| "folder"`, user first, folder last (the folder wins). `path` is the `.flow-state/` folder itself. The folder names stay in `@flow-state-dev/core/flow-state-dir`. 3165 also owns `data/<app>/` |
+| **The scope resolver.** Final, merged on `main` in #6320 (`3f16e9d`) ([decided](#decided-subpaths)) | FIX-3165 and FIX-3171 | `@flow-state-dev/app/host` holds the runtime readers of the folder: `resolveScopes({ workingRoot, principal? }) → { path, scope }[]` (moved from `./kit`; `principal` per FIX-3165's D8), `dataDir`, `kitSettings`, `readKeys`, `writeKey`, and the trust record. `scope` is `"user" \| "folder"`, user first, folder last (the folder wins). `path` is the `.flow-state/` folder itself. The folder names stay in `@flow-state-dev/core/flow-state-dir`. 3165 also owns `data/<app>/` |
 | **UI fills.** Agreed | FIX-3165 and FIX-3171 | 3165's UI slot kind takes `files`, so `ui/` fills on the same walk. Until `files` lands, UI fills register in code. `required` and the install report cover UI slots like any slot |
-| **Settings.** Final, pinned in #6320, approved at `dc64f4a` ([decided](#decided-subpaths)) | FIX-3165 and FIX-3173 | `@flow-state-dev/app/host` exports `kitSettings<C>(kit: { kitName; configSchema: C }, { key? }) → { read, readScope, write }`. The settings key defaults to the kit name, and a plugin's carried kit uses `plugins.<name>` in `settings.json`. The kit factory gains a read-only `configSchema`, and FIX-3173's bundler generates `plugin.json` `config` from it. The app kit shows it as a settings page (ER-6) |
-| **Shared libraries and bundling.** Final, pinned in #6320, approved at `dc64f4a` ([decided](#decided-subpaths)) | FIX-3165 and FIX-3173 | `@flow-state-dev/app/kit` holds the build-time exports a plugin build imports: `HOST_LIBRARIES` (React, zod, `@flow-state-dev/*`) and `bundleEntry({ entry, platform: "browser"\|"node", outDir })`, which FIX-3178 builds. `bundleEntry` extends #6285's `buildKitScreens`. FIX-3173 calls `bundleEntry` with platform `node` for `kit/` |
-| **The plugin enable.** Decided | FIX-3171 and FIX-3173 | 3173's `add` records the tree hash per scope path. 3171's walk checks it (ER-3) |
-| **Trusting the repo's own `.flow-state/`.** Decided ([A1](#decided-trust)) | FIX-3165 and FIX-3171 | 3165 owns the trust record in `~/.flow-state/`, the host process's OS user's, never a principal's directory; principals cannot grant or revoke it. Its reader comes from `@flow-state-dev/app/host` (FIX-3176). `init` grants it only on confirmation, or with `--trust` non-interactively; see FIX-3165's [decided-trust](https://github.com/fixpoint-labs/flow-state-dev/blob/c7b1f90/specs/epics/FIX-3165/DECISIONS.md#decided-trust) (#6320). Nothing else grants it. 3171's walk enforces it: on an untrusted folder-scope root only `kitSettings` reads its `settings.json`, and the walk skips the root and lists it in the install report (ER-3) |
+| **Settings.** Final, merged on `main` in #6320 (`3f16e9d`) ([decided](#decided-subpaths)) | FIX-3165 and FIX-3173 | `@flow-state-dev/app/host` exports `kitSettings<C>(kit: { kitName; configSchema: C }, { key? }) → { read, readScope, write }`. The settings key defaults to the kit name, and a plugin's carried kit uses `plugins.<name>` in `settings.json`. The kit factory gains a read-only `configSchema`, and FIX-3173's bundler generates `plugin.json` `config` from it, marking each host-authority field with `"x-fsd-trustedOnly": true` (the marker renamed `trustedOnly` and widened to identity (`user`), edited paths (`workdir`) and `harness` by FIX-3165 in #6328 (FIX-3176/FIX-3180), pending) so FIX-3180's settings page labels it without loading plugin code. The app kit shows it as a settings page (ER-6) |
+| **Shared libraries and bundling.** Final, merged on `main` in #6320 (`3f16e9d`) ([decided](#decided-subpaths)) | FIX-3165 and FIX-3173 | `@flow-state-dev/app/kit` holds the build-time exports a plugin build imports: `HOST_LIBRARIES` (React, zod, `@flow-state-dev/*`) and `bundleEntry({ entry, platform: "browser"\|"node", outDir })`, which FIX-3178 builds. `bundleEntry` extends #6285's `buildKitScreens`. FIX-3173 calls `bundleEntry` with platform `node` for `kit/` |
+| **The plugin enable.** Decided | FIX-3171 and FIX-3173 | 3173's `add` records the tree hash per scope path. 3171's walk checks it (ER-3). The record lives in FIX-3165's `~/.flow-state/trust.json`, never inside the folder it vouches for, under each scope's `.flow-state/` realpath as `plugins: { <name>: { hash, enabledAt } }`; the user scope has its own entry and needs no grant. It is written by `enablePlugin(scopePath, name, hash)` and read by `readEnables(scopePath)` from `@flow-state-dev/app/host` (FIX-3176, pending #6328). No separate enables file. Agreed with FIX-3165; lands in #6328 (FIX-3176 D1), pending |
+| **Trusting the repo's own `.flow-state/`.** Decided ([A1](#decided-trust)) | FIX-3165 and FIX-3171 | 3165 owns the trust record in `~/.flow-state/`, the host process's OS user's, never a principal's directory; principals cannot grant or revoke it. Its reader comes from `@flow-state-dev/app/host` (FIX-3176). `init` grants it only on confirmation, or with `--trust` non-interactively; see FIX-3165's [decided-trust](https://github.com/fixpoint-labs/flow-state-dev/blob/3f16e9d/specs/epics/FIX-3165/DECISIONS.md#decided-trust) (#6320, merged at `3f16e9d`). Nothing else grants it. 3171's walk enforces it: on an untrusted folder-scope root only `kitSettings` reads its `settings.json`, and never a `hostCommand` field (`setup` / `checks`; renamed `trustedOnly` and widened to identity (`user`), edited paths (`workdir`) and `harness` by FIX-3165 in #6328 (FIX-3176/FIX-3180), pending) from it, and the walk skips the root and lists it in the install report (ER-3) |
 | **The CLI.** Agreed | FIX-3165 and FIX-3173 | 3173 exports pack, add and share as functions. 3165's CLI calls them |
 | The `slot.*` API | FIX-3171 and FIX-3172 | 3171 owns the options. 3172 uses them and adds none |
 | Code beside a convention (`workforce/blocks/*.ts`) | FIX-3172 and FIX-3173 | In a plugin it is bundled with the plugin (ER-7). `fsdev gen` reads only an app's own folder |
 | The skills slot | FIX-3172 and FIX-3174 | 3172 declares it with its `SKILL.md` reader. 3174 fills it |
 | The glossary | FIX-3172 and FIX-3173 | Each edits only its own entry (ER-8) |
-| Teammates' layout | FIX-3173 and FIX-3151 | FIX-3169 moves Teammates onto the plugin layout. In Linear FIX-3173 blocks FIX-3169, in place of the epic-level block. The closure proves "a folder extends an app" on a fixture host, so it never depends on FIX-3169. This epic changes one Teammates line: FIX-3172 moves the `workforce({ directory })` call in `labs/teammates/host.mts` when `directory` goes |
+| Teammates' layout | FIX-3173 and FIX-3151 | FIX-3169 moves Teammates onto the plugin layout. In Linear FIX-3173 blocks FIX-3169, in place of the epic-level block. The closure proves "a folder extends an app" on a fixture host, so it never depends on FIX-3169. This epic changes one Teammates line: FIX-3172 moves the `workforce({ directory })` call in `packages/teammates/host.mts` when `directory` goes |
 | Refusing an old `kits/` folder by name | FIX-3169 | Out of scope here. It is Teammates' old layout, so FIX-3169 refuses it |
 
 ## Decided in review, recorded so no child reopens them
@@ -180,14 +180,14 @@ child must not decide again in a *uses* cell.
   the Architect's comment on this PR). `@flow-state-dev/app/kit` holds the build-time exports a
   plugin build imports: `HOST_LIBRARIES` and `bundleEntry({ entry, platform: "browser"|"node",
   outDir })`. `bundleEntry` extends #6285's `buildKitScreens`. `@flow-state-dev/app/host` holds
-  the runtime readers of the folder: `resolveScopes(workingRoot) → { path, scope }[]` (moved
-  from `./kit`), `dataDir`, `kitSettings<C>(kit: { kitName; configSchema: C }, { key? }) → {
+  the runtime readers of the folder: `resolveScopes({ workingRoot, principal? }) → { path, scope }[]`
+  (moved from `./kit`; `principal` per FIX-3165's D8), `dataDir`, `kitSettings<C>(kit: { kitName; configSchema: C }, { key? }) → {
   read, readScope, write }`, `readKeys`, `writeKey`, and the trust record. The settings key
   defaults to the kit name, and a plugin's carried kit uses `plugins.<name>` in `settings.json`.
   The kit factory gains a read-only `configSchema`, and FIX-3173's bundler generates
   `plugin.json` `config` from it. The folder names stay in `@flow-state-dev/core/flow-state-dir`.
-  Bound in the seams and ER-3, ER-6. #6320 is approved at `dc64f4a`, so these subpaths are
-  final. Do not reopen it.
+  Bound in the seams and ER-3, ER-6. #6320 merged to `main` at `3f16e9d`, so these subpaths are
+  final; cite them from `main`. Do not reopen it.
 
 <a name="decided-trust"></a><a name="a1"></a>
 - **A1 · A cloned repo's own `.flow-state/` is trusted once, on first open** (the owner,
@@ -201,9 +201,13 @@ child must not decide again in a *uses* cell.
   alike; principals cannot grant or revoke it. Its reader comes from `@flow-state-dev/app/host`
   (FIX-3165's FIX-3176). FIX-3171's walk enforces it. `init` grants it only on confirmation,
   or with `--trust` non-interactively; see FIX-3165's
-  [decided-trust](https://github.com/fixpoint-labs/flow-state-dev/blob/c7b1f90/specs/epics/FIX-3165/DECISIONS.md#decided-trust)
-  (#6320). Without that the folder stays untrusted, and nothing else grants trust (the EM,
-  correcting on the Architect's comment 7597740308, 2026-12-10).
+  [decided-trust](https://github.com/fixpoint-labs/flow-state-dev/blob/3f16e9d/specs/epics/FIX-3165/DECISIONS.md#decided-trust)
+  (#6320, merged at `3f16e9d`). Without that the folder stays untrusted, and nothing else grants trust (the EM,
+  correcting on the Architect's comment 7597740308, 2026-12-10). **An untrusted folder provides
+  settings, never commands** (the EM, answering, 2026-12-10): `kitSettings` reads its
+  `settings.json`, but a `hostCommand` field (`setup` / `checks`) keeps the user file's value or
+  the default, never the folder's (FIX-3165's commands rule, merged at `3f16e9d`). Its rename to
+  `trustedOnly` and its widening are FIX-3165's, pending in #6328; see the trust seam.
   - **The trade-off, plainly:** trust binds the folder, not its content. Trust is once, with no
     re-ask and no hash re-prompt: once trusted, code that later arrives by `git pull` loads on
     the next start without asking, the same as Claude Code's folder trust. A server install
@@ -263,22 +267,36 @@ are from the author's own search. Spec-set review and Codex can check them again
 <a name="open"></a>
 ## Open
 
-<a name="open-3174"></a>
-**Take FIX-3174 (the `agents` and `claude` plugins) out of this epic until a team asks?**
+<a name="open-3174"></a><a name="decided-3174"></a>
+**Keep FIX-3174 (the `agents` and `claude` plugins) in this epic, or drop it until a team asks?**
+Pending the owner, asked on 2026-12-10. Its issue spec is deferred: the spec set (#6326) specs
+FIX-3171, FIX-3172, FIX-3173 and FIX-3175 only, and none of them depends on FIX-3174. The
+closure does not wait for it.
+
 - **In plain terms:** these plugins let a team that keeps skills in `.agents/` or `.claude/` use
-  them without copying. Nothing in the goal needs them, and this spec already calls them the
-  weakest child. You put them in the model on 2026-12-10, so it is your call.
-- **The trade-off:** dropping them shortens the epic by a child the closure would wait on, and
-  saves two plugins nobody has asked for yet. Keeping them shows on day one that a plugin can fill
-  slots it does not declare, for the many teams with these folders, this repo included. Keeping
-  them also costs a rule the set does not have yet (Codex, PR #6319): `.agents/` and `.claude/`
-  sit outside every `.flow-state/` root, and ER-2, ER-3 and ER-5 admit only those roots and
-  forbid a walk of their own. Kept, ER-3 gains them as extra roots of the folder scope, opened
-  through `openKitFolder` and behind the same trust ([A1](#decided-trust)), and the `SKILL.md`
-  reader stops listing its folder.
-- **My recommendation:** take it out. Keep FIX-3174 in the backlog with no parent and a
-  `relates-to` link, and add it back when a team asks. The mechanism makes it a few patterns then,
-  as it is now. ER-9 then moves to FIX-3173, and the set is three children and a closure.
+  them without copying. Nothing in the goal needs them. Those two folders sit outside every
+  `.flow-state/` root, so keeping them needs the scope resolver to name them as roots. You put
+  them in the model on 2026-12-10, so it is your call.
+- **The trade-off:** dropping them saves two plugins nobody has asked for yet, and a change to
+  another epic's resolver. Keeping them shows on day one that a plugin can fill slots it does not
+  declare, for the many teams with these folders, this repo included.
+- **The two paths:**
+  - **Keep.** The extra roots come from FIX-3165's `resolveScopes`, through an amendment to
+    #6320's spec; this epic's walk only consumes them, and ER-2, ER-3 and ER-5 do not change.
+    Whether those roots fall inside any future content hash on the trust record follows
+    FIX-3165's rule, not one of ours. FIX-3174 then gets its own spec PR, held for the
+    cross-spec pass against the set, and joins the closure's blockers again.
+  - **Drop.** FIX-3174 leaves the epic with a `relates-to` link. Nothing else moves: ER-9 is
+    already FIX-3173's.
+- **The exposure, if kept:** trust is once and binds the folder, not its content
+  ([A1](#decided-trust)). `.agents/` and `.claude/` are edited often, by agent tooling and in
+  pull requests, so a prompt or hook pulled in later loads on the next start without asking.
+  That is A1's residual risk, met more often. It is the same question as the content-bound trust
+  the coordinator has open with the owner; this epic does not change the rule.
+- **For a revival:** `.claude/skills` is a symlink to `.agents/skills` in this repo, and
+  `openKitFolder` refuses a symlink root. A revived FIX-3174 names one canonical root, `.agents/`.
+- **My recommendation:** drop it now, and bring it back through the keep path when a team asks.
+  The mechanism makes it a few patterns then, as it is now.
 - **What would change my mind:** Teammates 1.0 wants to read its users' `.claude/` skills at
   launch.
 - **If wrong:** small. A team waits one short issue for something they can copy by hand today.
@@ -316,3 +334,35 @@ are from the author's own search. Spec-set review and Codex can check them again
   principals cannot grant or revoke it, and `init` grants it only on confirmation or `--trust`.
   The trust seam and the A1 card no longer read as an automatic grant at `init`. A1 is
   otherwise unchanged.
+- **Spec-set amendment (2026-12-10, #6326)** — an earlier fold kept FIX-3174 and made `.agents/`
+  and `.claude/` extra walk roots. Reverted by the EM on the Architect's comment 7598203473:
+  extra roots would fork FIX-3165's root-discovery seam. ER-2, ER-3 and ER-5 and the ownership
+  figure are as merged in #6319. FIX-3174 is [open](#open-3174), its spec deferred, with the
+  keep path running through FIX-3165's resolver. Citations only, no rule change: FIX-3165's
+  links pinned to its merge commit `3f16e9d` (#6320), and an untrusted folder's command
+  fields cited from FIX-3165's commands rule (since renamed `trustedOnly`) (ER-3, [A1](#decided-trust)).
+- **Seam items from FIX-3165 (2026-12-10, #6328)** — `resolveScopes` takes `{ workingRoot,
+  principal? }`, per FIX-3165's D8 (ER-3, the scope-resolver seam, the subpaths card). The EM's
+  call: FIX-3173's schema generator marks host-command fields in `plugin.json` `config` with
+  a marker for FIX-3180's settings page (the settings seam), since renamed
+  `"x-fsd-trustedOnly": true`.
+- **`trustedOnly`, pending (2026-12-10, FIX-3165's security review on #6328)** — FIX-3165 is
+  renaming `hostCommand` to `trustedOnly` and widening it to identity (`user`), edited paths
+  (`workdir`) and `harness`, in #6328 (FIX-3176/FIX-3180). Until it lands, ER-3 and the trust and
+  settings seams word it as pending, A1 keeps the merged rule, and FIX-3173 names the
+  `"x-fsd-trustedOnly"` marker conditionally. The spec-set gate is held until #6328 carries both
+  the marker and the enable record.
+- **Seam addition from FIX-3165 (2026-12-10, #6328)** — the plugin enable lives in FIX-3165's
+  `~/.flow-state/trust.json` beside folder trust, through FIX-3176's `enablePlugin` and
+  `readEnables` (the plugin-enable seam). Teammates' host path corrected to
+  `packages/teammates/host.mts` (the consumers table, the Teammates seam).
+- **Cursor's review 6287224400 (2026-12-10)** — ER-2 says every slot reader is walk-fed, the
+  skills readers included, independent of FIX-3174 (thread 4878337920). ER-3's tail about
+  hand-built test arrays removed (thread 4878337954). The FIX-3174 entry notes the
+  `.claude/skills` symlink for a revival.
+- **The Architect's comment 7598637331 (2026-12-10)** — ER-9 moves to FIX-3173, with FIX-3174 a
+  user, so no rule's only owner could leave the epic (the table and the ownership figure). The
+  enable seam reads "agreed with FIX-3165; lands in #6328 (FIX-3176 D1), pending".
+- **Gitar's thread 4878351720 (2026-12-10)** — ER-3 states that the gate fails closed: no trust
+  answer means no folder scope is trusted, and only the user scope is open by default. FIX-3171
+  tests the omitted case.

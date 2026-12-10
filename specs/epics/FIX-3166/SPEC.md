@@ -97,13 +97,14 @@ This table is the reviewed snapshot. Linear holds live state.
 | FIX-3171 | A `files` option on `slot.keyed` / `slot.list`, the shared walk and its enable and trust checks, `required`, the install report | The one mechanism everything else uses | Backlog |
 | FIX-3172 | Workforce's conventions as slots filled from files. `directory` removed, with every consumer moved. The loader's own "slot" wording renamed. The count measured | The lead measure, and what lets one kit read many folders | Backlog |
 | FIX-3173 | Plugin layout and `plugin.json` with its host range, `kit/` bundling, pack / add / share (`add` records the enable), the *plugin* glossary entry | Without it, nothing can be shared and the scopes have no common shape | Backlog · blocks FIX-3169 |
-| FIX-3174 | Optional `agents` and `claude` plugins | The weakest child. Nothing in the goal needs it. [Open](DECISIONS.md#open-3174): take it out of the epic until a team asks | Backlog |
-| FIX-3175 · closure · **required** | The QA run on one `main` commit, on a fixture host: the goal check, each team's journey, each child's goal check, the seams, the count, and a sweep for any `readdir` or walk outside the shared walk | The only child that proves the whole | Backlog · blocked by every other child |
+| FIX-3174 | Optional `agents` and `claude` plugins | The weakest child. Nothing in the goal needs it. [Open](DECISIONS.md#open-3174): keep or drop, pending the owner. Its spec is deferred, outside the spec set | Backlog |
+| FIX-3175 · closure · **required** | The QA run on one `main` commit, on a fixture host: the goal check, each team's journey, each child's goal check, the seams, the count, and a sweep for any `readdir` or walk outside the shared walk | The only child that proves the whole | Backlog · blocked by FIX-3171, FIX-3172, FIX-3173 and FIX-3153, not by FIX-3174 while it is open |
 | FIX-3153 | Teammates kits (PR #6284, draft) | Not needed. It is a source of code for FIX-3173 ([D4](DECISIONS.md#d4)). [Decided](DECISIONS.md#decided-fix-3153): closed as superseded, with #6284, when FIX-3173's spec merges | Backlog · PR #6284 open as a draft · blocks the closure until it is closed |
 
 4 children with work, 1 closure, 1 to close as superseded. Is four really three? Folding
 FIX-3174 into FIX-3173 loses, because FIX-3174 depends on FIX-3172's skills slot and FIX-3173
-does not. Dropping FIX-3174 is the leaner set, and it is [open](DECISIONS.md#open-3174).
+does not. Dropping FIX-3174 is the leaner set, and it is [open](DECISIONS.md#open-3174). If it is
+kept, it comes back through FIX-3165's resolver and blocks the closure again.
 
 ## How the issues flow into each other
 
@@ -119,7 +120,7 @@ flowchart LR
   A --> P["FIX-3175 · closure · required"]
   B --> P
   C --> P
-  D --> P
+  D -.->|"open · not a blocker"| P
   Q["FIX-3153 · quarry for FIX-3173"] -.-> C
 ```
 
@@ -182,7 +183,7 @@ to `directory`, and `git grep -n 'directory'` in the kit and folder code.
 | The declaration | `core/src/kit/define-kit.ts` (`directory` on the definition and the factory argument) and its test | FIX-3172 |
 | Opening the folder | `engine/src/flowstate/kits.ts` (`installKits`), the doc on `engine/src/flowstate/types.ts`, and `engine/test/flowstate/kits.test.ts`. The walk already opens plugin roots with `openKitFolder` (ER-3) | FIX-3172 |
 | The definers | `workforce/src/kit/workforce-kit.ts` (`directory: { path: "workforce", read }`) and `goals/kits/install-in-any-order/fixture/kits.mts` | FIX-3172 |
-| Callers of `workforce({ directory })` | 64 files: 40 under `goals/`, 9 `harness-manager` tests, 6 in `shift-manager` (its devteam host and fixtures among them), 3 in `workforce` (its index doc and two tests), 2 in `apps/kitchen-sink`, 1 `integration-tests` scenario, `core`'s define-kit doc, and the labs `claude-code-style` and `teammates` hosts | FIX-3172 |
+| Callers of `workforce({ directory })` | 64 files: 40 under `goals/`, 9 `harness-manager` tests, 6 in `shift-manager` (its devteam host and fixtures among them), 3 in `workforce` (its index doc and two tests), 2 in `apps/kitchen-sink`, 1 `integration-tests` scenario, `core`'s define-kit doc, `labs/claude-code-style`'s host, and `packages/teammates/host.mts` | FIX-3172 |
 | Contributor docs | `docs/architecture/kits.md`, and the docs-revamp fact sheets that quote the call | FIX-3172 |
 
 **Net: down,** on the frozen list with everything the set adds to the foundation in it. The lead
@@ -206,6 +207,6 @@ format comes. If wrong: `plugin.json` becomes a second config surface.
 4. **[D4](DECISIONS.md#d4) · PR #6284 is a quarry, not a merge.** If wrong: code that already
    works is rewritten.
 
-**Open: one.** [Take FIX-3174 out of the epic](DECISIONS.md#open-3174). Decided: installed plugins are [enabled by the hash of their tree](DECISIONS.md#decided-enable), and a cloned repo's own `.flow-state/` is [trusted once, on first open](DECISIONS.md#decided-trust).
+**Open: one.** FIX-3174 [(keep or drop)](DECISIONS.md#open-3174) is pending the owner, and its spec is deferred. Decided: installed plugins are [enabled by the hash of their tree](DECISIONS.md#decided-enable), and a cloned repo's own `.flow-state/` is [trusted once, on first open](DECISIONS.md#decided-trust).
 
 Epic · 5 issues · Teammates and plugins · Goal 4, keep the foundation honest (and Goal 1 through FIX-3151)
