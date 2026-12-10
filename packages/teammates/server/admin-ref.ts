@@ -14,3 +14,6 @@ export const ADMIN_KEYS_PATH = "/api/flows/teammates-keys";
 
 /** The app folder's settings, keys and whether a change waits for a restart. */
 export const adminSettingsView = viewRef<AdminSettingsView>(ADMIN_FLOW, "settings");
+
+/** The page meta tag that says the page sits behind `teammates serve`'s sign-in, where `POST /sign-out` signs out. */
+export const SIGN_IN_META = "teammates-sign-in";

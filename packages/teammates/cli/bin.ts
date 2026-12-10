@@ -4,20 +4,25 @@
  *
  *     teammates init [folder] [--yes] [--model m] [--workdir path] [--harness id]
  *     teammates start [folder] [--port n] [--no-open]
+ *     teammates serve [folder] [--port n] [--host h]
  *     teammates doctor [folder]
  *
  * Every command takes the app folder as its first argument, the current folder when it is left out.
  * Bad input stops a command with exit code 2 before anything is written or listens.
  */
+import type { AddressInfo } from "node:net";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs, styleText, type ParseArgsOptionsConfig } from "node:util";
 import { createInterface } from "node:readline/promises";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { freePort } from "@flow-state-dev/workspace";
 import { checkAppFolder } from "../server/doctor.ts";
 import { initAppFolder, InitRefusal, MODEL_FOR_KEY, TEAMMATES_COMMAND, type InitAnswers } from "../server/init.ts";
 import { appSettings, HARNESSES, SettingsError, SETTINGS_FILE } from "../server/settings.ts";
 import { superviseServer } from "../server/supervise.ts";
+import { createGateway } from "../server/gateway.ts";
+import { PASSWORD_VARIABLE, readPassword, signInSecret } from "../server/sign-in.ts";
 import { packageRoot } from "../server/package-root.ts";
 
 /** Bad arguments or a folder a command refuses. */
@@ -30,6 +35,7 @@ const HELP = `teammates — a team of AI teammates you talk to, in your own app 
 Usage:
   teammates init [folder]     Make an app folder (asks for a model key and a working folder)
   teammates start [folder]    Open the app in your browser
+  teammates serve [folder]    Run it as a server others reach, behind a password (${PASSWORD_VARIABLE})
   teammates doctor [folder]   Check what the app folder needs
 
 Options:
@@ -39,6 +45,8 @@ Options:
           --harness <id>      The default coding agent: ${HARNESSES.join(", ")}
   start   --port <n>          The port (default: the app's port setting, 4400)
           --no-open           Don't open a browser
+  serve   --port <n>          The port people reach (default: $PORT, then the app's port setting)
+          --host <host>       The host to bind (default: 0.0.0.0, every interface)
 
 The folder is the current one when it is left out.
 `;
@@ -65,6 +73,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return init(rest);
     case "start":
       return start(rest);
+    case "serve":
+      return serve(rest);
     case "doctor":
       return doctor(rest);
     default:
@@ -169,6 +179,72 @@ async function start(argv: readonly string[]): Promise<number> {
     onRecovered: (message) =>
       process.stdout.write(`${styleText("yellow", "!")} The change stopped Teammates from starting:\n    ${message.replace(/\n/g, "\n    ")}\n  Put the settings back as they last worked, and starting again …\n`),
   });
+}
+
+/**
+ * `teammates serve`: the server on a loopback port, supervised as `start` runs it, and in front of
+ * it the sign-in gateway on the public address (`gateway.ts`). The gateway listens first, showing a
+ * page that reloads until the server is up, and stays up across the server's restarts.
+ */
+async function serve(argv: readonly string[]): Promise<number> {
+  const { values, positionals } = args(argv, { port: { type: "string" }, host: { type: "string" } });
+  const appDir = appFolder(positionals[0]);
+  // An empty PORT, as a host or compose file can set it, means no port was given.
+  const port = values.port ?? (process.env.PORT || undefined);
+  if (port !== undefined && !/^\d+$/.test(port)) throw new UsageError(`--port must be a number, not "${port}"`);
+  const env = { ...process.env };
+  let settings;
+  try {
+    settings = appSettings(appDir, env);
+  } catch (error) {
+    if (error instanceof SettingsError) throw new UsageError(error.message);
+    throw error;
+  }
+  const first = readPassword(appDir);
+  if ("problem" in first) throw new UsageError(first.problem);
+  let password = first.password;
+  let target: number | undefined;
+  const gateway = createGateway({
+    password: () => password,
+    secret: await signInSecret(settings.dataDir),
+    target: () => target,
+    name: settings.name,
+    secureCookie: env.TEAMMATES_SECURE_COOKIE === "1",
+    trustProxy: env.TEAMMATES_TRUST_PROXY === "1",
+  });
+  const host = values.host ?? "0.0.0.0";
+  const publicPort = port === undefined ? settings.port : Number(port);
+  await new Promise<void>((resolveListen, reject) => {
+    gateway.once("error", (error: NodeJS.ErrnoException) =>
+      reject(error.code === "EADDRINUSE" ? new UsageError(`Port ${publicPort} is in use. Is Teammates already serving? Pick another with --port.`) : error),
+    );
+    gateway.listen(publicPort, host, () => resolveListen());
+  });
+  const shown = `http://${host === "0.0.0.0" || host === "::" ? "localhost" : host}:${(gateway.address() as AddressInfo).port}/`;
+  process.stdout.write(`Starting Teammates from ${appDir} …\n`);
+  const code = await superviseServer({
+    appDir,
+    port: await freePort(),
+    signIn: true,
+    onReady: ({ port: ready, restart }) => {
+      // A new password in .env.local applies with the restart; one that can't be used keeps the last.
+      const again = readPassword(appDir);
+      if ("password" in again) password = again.password;
+      else process.stdout.write(`${styleText("yellow", "!")} ${again.problem} The sign-in keeps the password it had.\n`);
+      target = ready;
+      process.stdout.write(restart ? `${styleText("green", "✓")} Restarted\n` : `\n  ${styleText("green", "✓")} Teammates is serving at ${styleText("bold", shown)}, behind a sign-in\n  Stop it with Ctrl+C.\n\n`);
+    },
+    onRestarting: () => {
+      target = undefined;
+      process.stdout.write("Restarting to apply a change …\n");
+    },
+    onRecovered: (message) =>
+      process.stdout.write(`${styleText("yellow", "!")} The change stopped Teammates from starting:\n    ${message.replace(/\n/g, "\n    ")}\n  Put the settings back as they last worked, and starting again …\n`),
+  });
+  // The server has stopped: end the browsers' open streams and sockets with it.
+  gateway.closeAllConnections();
+  await new Promise((resolveClose) => gateway.close(resolveClose));
+  return code;
 }
 
 async function doctor(argv: readonly string[]): Promise<number> {

@@ -565,6 +565,9 @@ importers:
       '@flow-state-dev/devtool':
         specifier: workspace:*
         version: link:../../packages/devtool
+      '@flow-state-dev/node':
+        specifier: workspace:*
+        version: link:../../packages/node
       react:
         specifier: ^19.1.1
         version: 19.2.4
@@ -2079,6 +2082,9 @@ importers:
       '@flow-state-dev/memory':
         specifier: workspace:*
         version: link:../memory
+      '@flow-state-dev/node':
+        specifier: workspace:*
+        version: link:../node
       '@flow-state-dev/store-sqlite':
         specifier: workspace:*
         version: link:../store-sqlite

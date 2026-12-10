@@ -1,0 +1,27 @@
+# Teammates on a server: http://<host>:8080, behind a sign-in.
+#
+#   docker compose up -d
+#   docker compose logs teammates     # the sign-in password, on the first start
+#
+# Put model keys and TEAMMATES_PASSWORD in a .env file beside this one (or set them in the app's
+# Settings once signed in). Behind a TLS proxy, set TEAMMATES_SECURE_COOKIE=1.
+services:
+  teammates:
+    build: .
+    image: teammates:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TEAMMATES_PASSWORD: ${TEAMMATES_PASSWORD:-}
+      TEAMMATES_SECURE_COOKIE: ${TEAMMATES_SECURE_COOKIE:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    volumes:
+      - teammates-data:/data
+
+volumes:
+  teammates-data:

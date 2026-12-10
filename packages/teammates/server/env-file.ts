@@ -18,11 +18,14 @@ export function readEnvFile(appDir: string): Record<string, string> {
   return parseEnv(readFileSync(file, "utf8")) as Record<string, string>;
 }
 
-/** Copy each key of `appDir`'s `.env.local` into `env` unless `env` already has it. Returns the names it set. */
+/**
+ * Copy each key of `appDir`'s `.env.local` into `env` unless `env` already has it; an empty variable
+ * counts as unset, as compose passes a key nobody filled in. Returns the names it set.
+ */
 export function loadEnvFile(appDir: string, env: NodeJS.ProcessEnv = process.env): string[] {
   const set: string[] = [];
   for (const [key, value] of Object.entries(readEnvFile(appDir))) {
-    if (env[key] !== undefined) continue;
+    if (env[key] !== undefined && env[key] !== "") continue;
     env[key] = value;
     set.push(key);
   }
