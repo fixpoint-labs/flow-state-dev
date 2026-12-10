@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createInProcessFetch, PrincipalResolutionError } from "@flow-state-dev/engine";
 import { scriptedModels } from "../../../../labs/test-support/contract";
 import { adminKeysAdapter } from "../../server/admin.ts";
+import { saveSettings, setKeys } from "../../server/admin-ops.ts";
 import { adminSettingsView, ADMIN_FLOW, ADMIN_KEYS_PATH } from "../../server/admin-ref.ts";
 import { initAppFolder } from "../../server/init.ts";
 import { openTeammatesApp } from "../../server/open.ts";
@@ -138,6 +139,23 @@ describe("the teammates-admin flow", () => {
     expect((await send("restart", {})).status).toBe("completed");
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(restarted).toBe(1);
+  });
+});
+
+// Two groups of the Settings screen saved at once each read the file, merge and write it: neither may
+// write over the other's change. The same holds for two keys set at once.
+describe("changes made at the same time", () => {
+  it("keeps both of two settings saves and both of two key writes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "teammates-admin-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const appDir = join(root, "app");
+    await initAppFolder(appDir);
+    await Promise.all([saveSettings(appDir, { set: { name: "Acme" } }, {}), saveSettings(appDir, { set: { checks: ["pnpm test"] } }, {})]);
+    expect(readSettings(appDir)).toMatchObject({ name: "Acme", checks: ["pnpm test"] });
+    await Promise.all([setKeys(appDir, { OPENAI_API_KEY: "sk-one" }), setKeys(appDir, { CURSOR_API_KEY: "sk-two" })]);
+    const keys = readFileSync(join(appDir, ".env.local"), "utf8");
+    expect(keys).toMatch(/^OPENAI_API_KEY=sk-one$/m);
+    expect(keys).toMatch(/^CURSOR_API_KEY=sk-two$/m);
   });
 });
 

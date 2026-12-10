@@ -27,6 +27,8 @@ afterEach(async () => {
 });
 
 const LOAD = { timeout: 10_000 };
+/** The page's stylesheet, as a build names it: a content hash only that build has. */
+const STYLESHEET = "/assets/index-t3ammat5.css";
 // Each case opens an app folder's server: its first read takes seconds under a full suite.
 vi.setConfig({ testTimeout: 40_000 });
 
@@ -62,10 +64,14 @@ describe("the Settings screen", () => {
     expect(await screen.findByText(/Restart Teammates where it runs to apply them/, undefined, LOAD)).toBeTruthy();
   });
 
-  it("follows the server to the port a saved change moves it to, when Restart now starts it there", async () => {
-    // The server the restart starts, on the port the person saves: something that answers there. A
-    // browser takes the page's no-cors probe's opaque answer; happy-dom wants the header to let it through.
-    const next = createServer((_, res) => res.writeHead(200, { "access-control-allow-origin": "*" }).end("ok"));
+  /**
+   * Save the port of a server `answer` runs, then *Restart now*, on a page that loads its stylesheet
+   * from `STYLESHEET`. The old server never comes back: a restart that moved the port leaves nothing at
+   * the page's address. Resolves with the page's `location.assign` spy.
+   */
+  async function restartOnto(answer: Parameters<typeof createServer>[1]) {
+    // A browser takes a cross-origin answer it can't read without asking; happy-dom wants the header first.
+    const next = createServer((req, res) => (res.setHeader("access-control-allow-origin", "*"), answer!(req, res)));
     await new Promise<void>((done) => next.listen(0, "127.0.0.1", done));
     cleanups.push(() => new Promise<void>((done) => next.close(() => done())));
     const port = (next.address() as AddressInfo).port;
@@ -73,14 +79,30 @@ describe("the Settings screen", () => {
     const before = window.location.href;
     happyDOM.setURL("http://127.0.0.1:4400/?screen=settings");
     cleanups.push(() => happyDOM.setURL(before));
+    const own = Object.assign(document.createElement("link"), { rel: "stylesheet", href: STYLESHEET });
+    document.head.append(own);
+    cleanups.push(() => own.remove());
     const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
     cleanups.push(() => assign.mockRestore());
-    // The old server never comes back: a restart that moved the port leaves nothing at the page's address.
     await drawn(<SettingsScreen />, { restart: () => {} });
     fireEvent.change(await screen.findByLabelText("Port", undefined, LOAD), { target: { value: String(port) } });
     fireEvent.click(within(screen.getByRole("form", { name: "Server" })).getByRole("button", { name: "Save" }));
     fireEvent.click(await screen.findByRole("button", { name: "Restart now" }, LOAD));
+    return { assign, port };
+  }
+
+  it("follows the server to the port a saved change moves it to, when Restart now starts Teammates there", async () => {
+    // Teammates on the new port serves the page's own stylesheet, the file only its build has.
+    const { assign, port } = await restartOnto((req, res) => (req.url === STYLESHEET ? res.writeHead(200, { "content-type": "text/css" }).end("body{}") : res.writeHead(404).end()));
     await waitFor(() => expect(assign).toHaveBeenCalledWith(`http://127.0.0.1:${port}/?screen=settings`), { timeout: 10_000 });
+  });
+
+  // Teammates failed to take the port, and the supervisor put it back where it was; another app holds
+  // the new one, and answers its own health route but has no file of Teammates' build.
+  it("doesn't follow to the new port when what answers there isn't Teammates", async () => {
+    const { assign } = await restartOnto((req, res) => (req.url === "/healthz" ? res.writeHead(200, { "content-type": "text/plain" }).end("ok") : res.writeHead(404, { "content-type": "text/html" }).end("<h1>Not found</h1>")));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 4_000)));
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it("keeps what a person types the moment the screen appears, before React has run its effects", async () => {
