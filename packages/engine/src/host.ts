@@ -7,6 +7,7 @@
  * App code imports from `@flow-state-dev/engine`.
  */
 export { atomicWriteFile, type AtomicWriteFileOptions } from "./utils/atomic-write";
+export { createKeyedAsyncGate, type GateLease, type KeyedAsyncGate } from "./utils/keyed-async-gate";
 export {
   ensureSessionRecord,
   ReadonlySessionStateError,

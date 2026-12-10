@@ -9,6 +9,7 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
+import { createKeyedAsyncGate } from "@flow-state-dev/engine/host";
 import { ENV_FILE, readEnvFile, updateEnvFile } from "./env-file.ts";
 import { readLastFailure, type LastFailure } from "./recover.ts";
 import { HARNESSES, readSettings, resolveSettings, SETTING_VARIABLES, SETTINGS_FILE, SettingsError, writeSettings, type ResolvedSettings, type Settings } from "./settings.ts";
@@ -82,21 +83,8 @@ export function adminSettings(appDir: string, env: NodeJS.ProcessEnv, keysFromEn
   };
 }
 
-/** The last change queued in each app folder's files, by folder and file. */
-const queues = new Map<string, Promise<unknown>>();
-
-/**
- * Run `change` after every change already queued for `file` in `appDir` has settled: each reads the
- * file, merges and writes it whole, so two at once would write over each other.
- */
-function inTurn<T>(appDir: string, file: string, change: () => Promise<T>): Promise<T> {
-  const key = join(resolve(appDir), file);
-  const run = (queues.get(key) ?? Promise.resolve()).then(change, change);
-  const settled = run.catch(() => undefined);
-  queues.set(key, settled);
-  void settled.then(() => queues.get(key) === settled && queues.delete(key));
-  return run;
-}
+/** Each change reads a file, merges and writes it whole: changes to one file take turns, keyed by its path. */
+const writes = createKeyedAsyncGate();
 
 /** A change to `teammates.json`: values to set, and settings to clear back to their defaults. */
 export interface SettingsChange {
@@ -112,7 +100,7 @@ export interface SettingsChange {
  * @throws SettingsError naming each problem; nothing is written.
  */
 export function saveSettings(appDir: string, change: SettingsChange, env: NodeJS.ProcessEnv): Promise<Settings> {
-  return inTurn(appDir, SETTINGS_FILE, async () => {
+  return writes.runExclusive(join(resolve(appDir), SETTINGS_FILE), async () => {
     const current = readSettings(appDir);
     const touched = [...Object.keys(change.set ?? {}), ...(change.unset ?? [])] as (keyof Settings)[];
     const problems: string[] = [];
@@ -142,5 +130,5 @@ export async function setKeys(appDir: string, keys: Readonly<Record<string, stri
   const known = new Set<string>(KEYS.map((k) => k.name));
   const unknown = Object.keys(keys).filter((name) => !known.has(name));
   if (unknown.length > 0) throw new Error(`${unknown.join(", ")} ${unknown.length === 1 ? "is not a key" : "are not keys"} the Settings screen sets.`);
-  await inTurn(appDir, ENV_FILE, () => updateEnvFile(appDir, Object.fromEntries(Object.entries(keys).map(([name, value]) => [name, value === null || value.trim() === "" ? undefined : value.trim()]))));
+  await writes.runExclusive(join(resolve(appDir), ENV_FILE), () => updateEnvFile(appDir, Object.fromEntries(Object.entries(keys).map(([name, value]) => [name, value === null || value.trim() === "" ? undefined : value.trim()]))));
 }
