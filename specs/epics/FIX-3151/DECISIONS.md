@@ -6,11 +6,16 @@
 >
 > - **ER-2 and ER-3** below are superseded with D2–D6; the tree's D2 line is history. **ER-4** is
 >   kept, reworded for plugins, and moves to the kit/plugin epic.
-> - **FIX-3152** (#6282, D1) is held, not merged, until the `.flow-state/` layout is written down:
->   it must not ship `teammates.json`, `.teammates/` or `kits/`.
-> - **FIX-3153, FIX-3154, FIX-3161** (#6284, #6285, #6297) build the superseded model. They stay
->   open as drafts, marked superseded, for the new epics to borrow from, and close when those land.
-> - **FIX-3155, FIX-3156** (#6287 server, #6288 Mac app) build on FIX-3152's folder and wait with it.
+> - **FIX-3152** (#6282, D1) merges now, by the product owner's call on 2026-12-10: it ships
+>   `teammates.json` and `.teammates/` but no `kits/`. [FIX-3165](https://linear.app/fixpoint-labs/issue/FIX-3165)
+>   (app kit) moves them into `.flow-state/` and refuses the old layout by name, with no dual-read
+>   (BP-034). Nothing has been released, so the cost is one layout change for early users.
+> - **FIX-3153** (#6284) moves to [FIX-3166](https://linear.app/fixpoint-labs/issue/FIX-3166) (plugins),
+>   and **FIX-3161** (#6297) to [FIX-3167](https://linear.app/fixpoint-labs/issue/FIX-3167) (Plugin Builder).
+>   **FIX-3154** (#6285) splits: its Settings screen and restart stay in this epic, and its kit screens
+>   go to FIX-3165's UI slots. The drafts stay open for the new epics to borrow from.
+> - **FIX-3155** (#6287, server) rebases onto #6282 and stays in this epic. **FIX-3156** (#6288, Mac
+>   app) waits until after 1.0.
 
 [Spec](SPEC.md) · **Decisions**
 
