@@ -10,7 +10,7 @@
  * a brand from one copy miss a schema built by another.
  */
 import type { z } from "zod";
-import { getZodInnerType, getZodObjectShape, isUnsafeObjectKey, unwrapToZodObject } from "@flow-state-dev/core/helpers";
+import { getZodInputInnerType, getZodObjectShape, isUnsafeObjectKey, unwrapToZodObject } from "@flow-state-dev/core/helpers";
 
 /** The keyword the mark is kept under, in a zod definition and in JSON Schema. */
 const TRUSTED_ONLY_MARK = "x-fsd-trustedOnly";
@@ -35,7 +35,7 @@ export function trustedOnly<S extends z.ZodTypeAny>(schema: S): S {
 /** Whether `schema`, or a schema it wraps (`.optional()`, `.default()`, `.refine()`, `.brand()`, `.pipe()` …), carries the mark. */
 export function isTrustedOnly(schema: unknown): boolean {
   const seen = new Set<unknown>();
-  for (let at = schema; typeof at === "object" && at !== null && !seen.has(at); at = getZodInnerType(at as z.ZodTypeAny)) {
+  for (let at = schema; typeof at === "object" && at !== null && !seen.has(at); at = getZodInputInnerType(at as z.ZodTypeAny)) {
     seen.add(at);
     if ((at as DefShaped)._def?.[TRUSTED_ONLY_MARK] === true) return true;
   }
@@ -45,7 +45,7 @@ export function isTrustedOnly(schema: unknown): boolean {
 /** The object shape `schema` is, under its wrappers, or `undefined` when it isn't an object. */
 function objectShape(schema: unknown): Record<string, unknown> | undefined {
   if (typeof schema !== "object" || schema === null) return undefined;
-  const object = unwrapToZodObject(schema as z.ZodTypeAny);
+  const object = unwrapToZodObject(schema as z.ZodTypeAny, { throughInput: true });
   return object === undefined ? undefined : getZodObjectShape(object);
 }
 

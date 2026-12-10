@@ -64,25 +64,27 @@ export function getZodRecordValueType(schema: ZodTypeAny): ZodTypeAny | undefine
 }
 
 /**
- * Unwrap one layer of ZodOptional / ZodDefault / ZodNullable / ZodCatch /
- * ZodReadonly (`_def.innerType`), ZodEffects (`_def.schema`), ZodBranded
- * (`_def.type`) or ZodPipeline (its input, `_def.in`). Returns `undefined` for
- * non-wrapper types. A branded schema's `_def.type` is read by kind only:
- * ZodArray keeps its element there too.
+ * Unwrap one layer of ZodOptional / ZodDefault / ZodNullable (`_def.innerType`)
+ * or ZodEffects (`_def.schema`). Returns `undefined` for non-wrapper types.
  */
 export function getZodInnerType(schema: ZodTypeAny): ZodTypeAny | undefined {
   const def = (schema as any)._def;
   if (!def) return undefined;
-  if (def.typeName === "ZodBranded") return def.type;
-  if (def.typeName === "ZodPipeline") return def.in;
   return def.innerType ?? def.schema ?? undefined;
 }
 
-/** The `_def` key {@link getZodInnerType} read the wrapped schema from, for a rebuild of the wrapper. */
-function innerTypeKey(def: { typeName?: unknown; innerType?: unknown }): "innerType" | "schema" | "type" | "in" {
-  if (def.typeName === "ZodBranded") return "type";
-  if (def.typeName === "ZodPipeline") return "in";
-  return def.innerType !== undefined ? "innerType" : "schema";
+/**
+ * {@link getZodInnerType}, and also a `.brand()`'s branded schema (`_def.type`, read by kind:
+ * an array keeps its element there too) and a `.pipe()`'s input (`_def.in`). For a reader that
+ * needs what a value is checked against first, through every wrapper: the app kit's
+ * `trustedOnly` mark. Not for comparing kinds, where a pipe's output matters
+ * ({@link compareStateFieldKinds} stops at it).
+ */
+export function getZodInputInnerType(schema: ZodTypeAny): ZodTypeAny | undefined {
+  const def = (schema as any)._def;
+  if (def?.typeName === "ZodBranded") return def.type;
+  if (def?.typeName === "ZodPipeline") return def.in;
+  return getZodInnerType(schema);
 }
 
 /**
@@ -144,14 +146,17 @@ export function getReadonlyStateKeys(schema: ZodTypeAny | undefined): string[] {
  * a schema until a `ZodObject` is reached, and return it — or `undefined` when
  * the schema isn't object-shaped (scalar/array/record). Handles the dominant
  * `z.object({...}).default({})` config pattern that a single-layer unwrap misses.
+ * With `throughInput`, it also peels a `.brand()` and a `.pipe()` to its input
+ * ({@link getZodInputInnerType}).
  */
-export function unwrapToZodObject(schema: ZodTypeAny): ZodTypeAny | undefined {
+export function unwrapToZodObject(schema: ZodTypeAny, options: { throughInput?: boolean } = {}): ZodTypeAny | undefined {
+  const next = options.throughInput === true ? getZodInputInnerType : getZodInnerType;
   let s: ZodTypeAny | undefined = schema;
   const seen = new Set<unknown>();
   while (s && !seen.has(s)) {
     seen.add(s);
     if (isZodObject(s)) return s;
-    s = getZodInnerType(s);
+    s = next(s);
   }
   return undefined;
 }
@@ -173,7 +178,7 @@ export function mapZodObjectRoot(
   if (mapped === undefined) return undefined;
   if (mapped === inner) return schema;
   const def = (schema as any)._def;
-  const innerKey = innerTypeKey(def);
+  const innerKey = def.innerType !== undefined ? "innerType" : "schema";
   const Wrapper = schema.constructor as new (def: unknown) => ZodTypeAny;
   return new Wrapper({ ...def, [innerKey]: mapped });
 }
@@ -290,6 +295,8 @@ function peelZodWrappers(schema: ZodTypeAny): ZodTypeAny {
   while (!seen.has(current) && !isZodTransform(current)) {
     seen.add(current);
     const typeName = getZodTypeName(current);
+    // A pipe's output is part of the field's kind, so it is compared whole, like a transform.
+    if (typeName === "ZodPipeline") break;
     const def = (current as any)._def;
     const inner =
       typeName === "ZodBranded" ? (def.type as ZodTypeAny)

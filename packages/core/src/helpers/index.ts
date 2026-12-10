@@ -28,6 +28,7 @@ export {
   getZodObjectShape,
   getZodArrayElement,
   getZodInnerType,
+  getZodInputInnerType,
   unwrapToZodObject,
   getReadonlyStateKeys,
   compareZodSchemasStructurally,

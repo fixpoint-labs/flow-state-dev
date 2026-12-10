@@ -10,11 +10,13 @@ import {
   getZodObjectShape,
   getZodArrayElement,
   getZodInnerType,
+  getZodInputInnerType,
   getZodUnionOptions,
   getZodRecordValueType,
   compareZodSchemasStructurally,
   compareStateFieldKinds,
   mapZodObjectRoot,
+  unwrapToZodObject,
 } from "../src/helpers/zod-introspect";
 import { execSync } from "child_process";
 import { existsSync } from "fs";
@@ -175,11 +177,22 @@ describe("getZodInnerType", () => {
     expect(getZodInnerType(z.array(z.string()))).toBeUndefined();
   });
 
+  // Every caller that compares kinds, fills defaults or rebuilds a wrapper relies on these stopping.
+  it("does not unwrap a .brand() or a .pipe()", () => {
+    expect(getZodInnerType(z.string().brand("id"))).toBeUndefined();
+    expect(getZodInnerType(z.string().pipe(z.number()))).toBeUndefined();
+  });
+
   // FIX-3176: the app kit's `trustedOnly` mark has to be found under `.brand()` and `.pipe()` too.
-  it("unwraps a .brand() to the branded schema and a .pipe() to its input", () => {
+  it("getZodInputInnerType unwraps a .brand() to the branded schema and a .pipe() to its input", () => {
     const inner = z.string();
-    expect(getZodInnerType(inner.brand("id"))).toBe(inner);
-    expect(getZodInnerType(inner.pipe(z.string().min(1)))).toBe(inner);
+    expect(getZodInputInnerType(inner.brand("id"))).toBe(inner);
+    expect(getZodInputInnerType(inner.pipe(z.string().min(1)))).toBe(inner);
+    expect(getZodInputInnerType(inner.optional())).toBe(inner);
+    expect(getZodInputInnerType(z.array(inner))).toBeUndefined();
+    const object = z.object({ a: z.string() });
+    expect(unwrapToZodObject(object.pipe(z.object({ a: z.string() })))).toBeUndefined();
+    expect(unwrapToZodObject(object.pipe(z.object({ a: z.string() })), { throughInput: true })).toBe(object);
   });
 });
 
@@ -293,6 +306,13 @@ describe("compareZodSchemasStructurally", () => {
 // ---------------------------------------------------------------------------
 
 describe("compareStateFieldKinds", () => {
+  // Gitar on #6331: a pipe's output is part of the field's kind. Read through to its input, a
+  // field that turns a string into a number would pass against a block that needs the string.
+  it("reports a pipe whose output differs, rather than reading only its input", () => {
+    expect(compareStateFieldKinds(z.string().pipe(z.number()), z.string())).not.toBeNull();
+    expect(compareStateFieldKinds(z.array(z.string().pipe(z.number())), z.array(z.string()))).not.toBeNull();
+  });
+
   it("accepts a sequencer field whose wrappers differ from the block's (a default, a brand, a lazy)", () => {
     expect(compareStateFieldKinds(z.number().default(0), z.number())).toBeNull();
     expect(compareStateFieldKinds(z.string().brand("id"), z.string())).toBeNull();
@@ -353,11 +373,6 @@ describe("mapZodObjectRoot", () => {
     const wrapped = z.object({ a: z.number() }).optional();
     expect(mapZodObjectRoot(wrapped, (object) => object)).toBe(wrapped);
     expect(mapZodObjectRoot(z.array(z.string()), addB)).toBeUndefined();
-    // A brand and a pipe are rebuilt around the mapped object, as any other wrapper.
-    const branded = mapZodObjectRoot(z.object({ a: z.string() }).brand("x"), addB)!;
-    expect(branded.parse({ a: "1" })).toEqual({ a: "1", b: 2 });
-    const piped = mapZodObjectRoot(z.object({ a: z.string() }).pipe(z.object({ a: z.string() }).passthrough()), addB)!;
-    expect(piped.parse({ a: "1" })).toEqual({ a: "1", b: 2 });
   });
 });
 
