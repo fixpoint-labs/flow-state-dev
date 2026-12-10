@@ -124,7 +124,10 @@ export type {
   KitWithheld,
   ListSlot,
   SlotDeclaration,
+  SlotFile,
+  SlotFiles,
   SlotKey,
+  SlotOptions,
   SlotValue,
 } from "./kit";
 

@@ -26,6 +26,7 @@ import type { FlowRegistry } from "../registry/flow-registry";
 import type { StoreRegistry } from "../stores/types";
 import type { RuntimeConfig } from "../runtime-config";
 import type { ScheduleTickReport } from "../execution/schedule-tick";
+import type { FolderSources, InstallReport } from "../folder/fill";
 
 export type { ScheduleTickReport } from "../execution/schedule-tick";
 
@@ -184,6 +185,22 @@ export interface CreateFlowStateOptions<
    * the working directory instead.
    */
   root?: string | URL;
+
+  /**
+   * The folders the kits' slots are filled from: the host's scopes, lowest
+   * first (the user's `.flow-state/`, then the working root's), and its
+   * answers about them, read from its own records, never a request.
+   *
+   * At start-up one walk per scope matches every slot's `files` pattern
+   * across the scope's folder and its enabled plugins, and hands each file to
+   * its slot's reader. A folder scope is read only when `trusted` says so (so
+   * with `trusted` omitted, none is); a plugin only when its tree hash equals
+   * the one `enables` recorded and `plugin` accepts its manifest. A file no
+   * slot reads, a folder not trusted and a plugin not enabled are listed in
+   * the install report, printed to stderr and on `getRuntime().installReport`.
+   * Omitted: no slot is filled from files.
+   */
+  folders?: FolderSources;
 
   /** Model resolver config. Auto-wires AI Gateway via `AI_GATEWAY_API_KEY`. */
   models?: FlowStateModelsConfig;
@@ -486,6 +503,8 @@ export interface FlowStateRuntime {
    * two declarations agree exactly as the host does.
    */
   resolvePrincipal: NonNullable<CreateFlowApiRouterOptions["resolvePrincipal"]>;
+  /** What the shared walk filled and skipped at start-up; empty when `folders` was not given. */
+  installReport: InstallReport;
 }
 
 /**

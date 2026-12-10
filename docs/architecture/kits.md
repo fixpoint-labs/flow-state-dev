@@ -20,6 +20,8 @@ It is the third way to put a feature's pieces into an app, beside a flow's `flow
 | `defineKit`, `slot.keyed` / `slot.list`, the `KitFolder` type | `core` (`packages/core/src/kit/`) | A kit's definition has no Node import, so it can sit on any entry |
 | `createFlowState({ kits, fill, root })`, ordering, slot merge, install | `engine` (`packages/engine/src/flowstate/kits.ts`) | Installing is the runtime's job; it registers into the same flow registry `flows:` uses |
 | The walk primitives and the claim pass | `engine/folder` (`packages/engine/src/folder/`), Node-only | The kit system must not depend on one kit; workforce's readers import them from here |
+| `files` / `read` / `required` on `slot.keyed` / `slot.list`, and the `SlotFile` a reader is handed | `core` (`packages/core/src/kit/`) | A declaration only: `core` checks the pattern's spelling and matches no paths |
+| The shared walk, `treeHash` and the install report (`createFlowState({ folders })`) | `engine/folder` (`fill.ts`, `tree.ts`), Node-only | One walk per scope, beside the claim pass it shares primitives with. The host supplies the scopes and its trust and enable answers; `engine` imports no host file |
 | The naming rule (`segmentNameProblem`) | `core/helpers` | Pure; a kit name and every workforce folder name obey it |
 
 A kit has no client half (FIX-2626 D1). Screens import a kit package's views, hooks and components like any other export.
@@ -53,7 +55,8 @@ flowchart LR
   A["createFlowState · kits"] --> V["each kit factory · config checked"]
   V --> O["order by requires"]
   O --> S["merge slots · dependents first · schema checked"]
-  S --> W["read each folder · claim pass"]
+  S --> F["fill from files · one walk per scope · merge again · required"]
+  F --> W["read each folder · claim pass"]
   W --> I["each install, in order"]
   I --> G["flow registry · one per id"]
   W -.->|"any unused entry"| X["ready() rejects · app does not start"]
@@ -63,7 +66,7 @@ flowchart LR
 
 All of these throw one `FlowStateConfigError` naming every problem, as a duplicate flow id does: a kit listed twice, a requirement that is not installed, kits that require each other, a fill of an undeclared slot, a fill by a kit that does not require the slot's owner (directly or through another kit), a keyed key given twice (naming both contributors), an entry its slot's schema refuses, and two kits on one folder.
 
-**At start-up** (`#buildRuntime`, shared by `ready()`, `getRouter()` and `getRuntime()`). `installKits` opens every kit's folder, runs its reader and then the claim pass, across all kits, before any install runs. Any refusal rejects start-up with every entry named; the stores never open. Then each install runs in order and its flows are registered. `meta.flowKeys` lists a kit's flows only after start-up.
+**At start-up** (`#buildRuntime`, shared by `ready()`, `getRouter()` and `getRuntime()`). When the app passed `folders`, `installKits` first runs the shared walk (below) and merges the slots again with the files' fills, so a kit's `contributes` and `install` see them; then it checks every `required` slot. It opens every kit's folder, runs its reader and then the claim pass, across all kits, before any install runs. Any refusal rejects start-up with every entry named; the stores never open. Then each install runs in order and its flows are registered. `meta.flowKeys` lists a kit's flows only after start-up.
 
 **When the app serves.** An install may also return `onStarted(host)`. The engine invokes each hook once when it builds the router, or starts a process-only worker, alongside scheduler startup. Resolving the runtime alone does not invoke it. Hooks run without delaying startup; a rejection is logged with the kit's name and retried on the next app start. Disposal gives outstanding hooks and the recovery sweep a shared five-second drain before closing stores.
 
@@ -77,7 +80,32 @@ A slot key is `<kit>.<slot>`, read from the owning factory (`workforce.slots.wor
 - **List**: a contributor gives an entry or an array; entries append in install order, the app's last.
 - **Hooks** (`slot.hooks({ point: hook, ... })`): blocks put on named points in the flows the kit installs. The factory gives one key per point (`workforce.slots.hooks.taskSettled`), and `.at(name)` before the point narrows a fill to one declaring block. Each point's fills merge as a list does. How they reach a flow and resolve is in [`hooks.md`](./hooks.md#from-a-kit).
 
-Only the app (`fill`) or a kit that requires the owner can fill a slot.
+Only the app (`fill`) or a kit that requires the owner can fill a slot, or, with `files`, the host's folders.
+
+## Slots filled from files
+
+A keyed or list slot can name its files: `slot.keyed(noteSchema, { files: "notes/*.md", read, required })`. `files` is a glob relative to each root the walk reads; `read(file)` is handed one `SlotFile` (`path`, `scope`, `plugin`, `text`, and `neighbour(path)`) and returns what a contribution gives: a record of entries for a keyed slot, an entry or a list for a list slot. A reader never lists a folder. `required: true` fails the install unless something fills the slot, a file or code.
+
+The host hands its folders to `createFlowState({ folders: { scopes, trusted, enables, plugin } })`: `scopes` is `{ path, scope }[]`, lowest first (`@flow-state-dev/app/host`'s `resolveScopes`), and the three answers come from the host's own records, never a request (BP-031). `fillFromFiles` (`engine/folder/fill.ts`) then, per scope:
+
+```mermaid
+flowchart LR
+  S["scopes · user first, folder last"] --> G{"trusted? · enabled?"}
+  G -->|"no"| N["report · not trusted / not enabled"]
+  G -->|"yes"| W["one walk of the root and plugins/*"]
+  W --> M["match each slot's files pattern"]
+  M --> R["that slot's reader · one file"]
+  M --> U["no slot · report, grouped"]
+  R --> I["merged with code contributions"]
+```
+
+- **The gate, once per root, before anything is read.** A folder scope is read only when `trusted(path)` answers yes; with `trusted` omitted none is, and the report lists it (its `settings.json` is the host's to read). A `plugins/<name>/` root, in either scope, is read only when its `treeHash` equals the hash `enables(scopePath)` returns for that name and `plugin(root)` answers `fills: true`; otherwise it is listed "not enabled" with the reason. Omitting `enables` or `plugin` enables nothing.
+- **One walk.** Each root that passes is opened through `openKitFolder` and listed once by `listFiles` (`engine/folder/tree.ts`), which never follows a link; `treeHash` hashes the same listing, so the tree `add` showed and the tree that fills are read alike. A scope's own layout (`settings.json`, `.env`, `data/`, `trust.json`, `plugins/`) and a plugin's (`plugin.json`, `kit/`), named in `@flow-state-dev/core/flow-state-dir`, are neither read nor reported.
+- **Fills.** Each real file is matched against every slot's pattern and handed to each matching reader once. A neighbour a reader asks for is a path relative to its file's folder, refused when absolute, with a `..`, through a link, or resolving outside the root; the refusal fails the install even if the reader catches it, and a neighbour read is not reported. On a keyed slot two files in one scope giving one key fail the install, naming both; across scopes the later scope (the working root's folder) wins. List fills append in scope order, then root order, then path order. File fills merge after every kit's contributions and before the app's `fill`.
+- **Failures**, all named at once with the rest of start-up's: a link or unreadable entry, a reader that rejects, a path a plugin's `required` names that no slot matches, and a required slot with no fill.
+- **The report** (`InstallReport`: `skipped` grouped by folder, `notTrusted`, `notEnabled`) prints to stderr on every start that has something to say, with or without a terminal, and is on `getRuntime().installReport`. A file no slot reads is a report line, not a refusal (FIX-3166 D3), unlike the claim pass below.
+
+`directory` and the claim pass still read a kit's own folder; FIX-3172 moves Workforce onto `files` and removes `directory`.
 
 ## The claim pass
 

@@ -9,9 +9,12 @@
  *   app's own `fill`. Contributions run dependents first, so a kit's
  *   `contributes` reads its own slots already filled. Everything wrong here throws one
  *   `FlowStateConfigError` naming each problem, as a duplicate flow id does.
- * - {@link installKits}, at start-up: read every kit's folder through the
- *   claim pass, refuse the app if any entry was left unused (every one named,
- *   all at once), then run each install in order and hand back its flows.
+ * - {@link installKits}, at start-up: fill every slot that names `files` from
+ *   the host's folders through the shared walk (`../folder/fill`), merge those
+ *   fills in again, check every `required` slot, read every kit's folder
+ *   through the claim pass, print the install report, and refuse the app if
+ *   anything failed (every problem named, all at once). Then run each install
+ *   in order and hand back its flows.
  *
  * Every contribution is merged before any install runs, so a kit's install
  * receives its own slots fully filled by the kits that require it, as its
@@ -34,6 +37,7 @@ import { resolveSharedUserCellKey } from "../stores/scope-keys";
 import type { StoreRegistry } from "../stores/types";
 import { FlowStateConfigError } from "../errors/flow-error";
 import { openKitFolder } from "../folder/claim";
+import { fillFromFiles, formatInstallReport, type FileFill, type FileSlot, type FolderSources, type InstallReport } from "../folder/fill";
 
 /** What construction settled about the kits, for start-up to install. */
 export interface KitPlan {
@@ -43,7 +47,12 @@ export interface KitPlan {
   readonly slots: ReadonlyMap<string, unknown>;
   /** Each folder-owning kit's folder, by kit name, spelled as given (absolute or against the working directory). */
   readonly folders: ReadonlyMap<string, string>;
+  /** The app's own `fill`, kept to merge again once files have filled the slots. */
+  readonly appFill: Readonly<Record<string, unknown>> | undefined;
 }
+
+/** A slot's fills read from files, ready to merge: who gave each, and what. */
+type FileContributions = ReadonlyMap<string, readonly { readonly from: string; readonly value: unknown }[]>;
 
 /** What `check` returns for an entry its slot's schema refused. */
 const NOT_PARSED = Symbol("not parsed");
@@ -112,15 +121,16 @@ function requiredBy(kit: KitInstance, byName: ReadonlyMap<string, KitInstance>):
 }
 
 /**
- * Settle what can be settled before start-up. Throws `FlowStateConfigError`
- * naming every problem with the list or its slots.
+ * Merge every slot from what the kits that require its owner contribute, the
+ * files that fill it, and the app's own `fill`, dependents first, so a kit's
+ * `contributes` reads its own slots already filled. Runs at construction with
+ * no files, and again at start-up once the walk has read them.
  */
-export function planKits(
-  kits: readonly KitInstance[],
+function settleSlots(
+  order: readonly KitInstance[],
   appFill: Readonly<Record<string, unknown>> | undefined,
-  root: string | URL | undefined,
-): KitPlan {
-  const order = orderKits(kits);
+  fileFills: FileContributions,
+): { slots: Map<string, unknown>; problems: string[] } {
   const byName = new Map(order.map((kit) => [kit.kitName, kit]));
   const problems: string[] = [];
 
@@ -247,6 +257,10 @@ export function planKits(
   for (const [key, value] of Object.entries(appFill ?? {})) {
     record(key, { from: "the app", rank: Number.POSITIVE_INFINITY, value, dropped: new Set() }, null);
   }
+  // Files fill after every kit and before the app, as one more contributor.
+  for (const [key, given] of fileFills) {
+    for (const { from, value } of given) record(key, { from, rank: order.length, value, dropped: new Set() }, null);
+  }
 
   // Dependents first: a kit's slots are filled only by kits that require it,
   // which install after it, so walking the install order backwards finishes
@@ -271,6 +285,21 @@ export function planKits(
       record(key, { from: `kit "${kit.kitName}"`, rank, value, dropped }, requires);
     }
   }
+
+  return { slots, problems };
+}
+
+/**
+ * Settle what can be settled before start-up. Throws `FlowStateConfigError`
+ * naming every problem with the list or its slots.
+ */
+export function planKits(
+  kits: readonly KitInstance[],
+  appFill: Readonly<Record<string, unknown>> | undefined,
+  root: string | URL | undefined,
+): KitPlan {
+  const order = orderKits(kits);
+  const { slots, problems } = settleSlots(order, appFill, new Map());
 
   const base = rootPath(root);
   const folders = new Map<string, string>();
@@ -301,15 +330,94 @@ export function planKits(
   }
 
   if (problems.length > 0) refuse(problems);
-  return { order, slots, folders };
+  return { order, slots, folders, appFill };
+}
+
+/** The report when there is nothing to say: no folders were handed over, or every file filled a slot. */
+const EMPTY_REPORT: InstallReport = { skipped: [], notTrusted: [], notEnabled: [] };
+
+/**
+ * Keyed fills from files, ready to merge: two files in one scope giving one
+ * key is a problem naming both, and across scopes the later scope's wins.
+ * List fills pass through in the order the walk read them.
+ */
+function fileContributions(
+  plan: KitPlan,
+  fills: ReadonlyMap<string, readonly FileFill[]>,
+  problems: string[],
+): FileContributions {
+  const contributions = new Map<string, { from: string; value: unknown }[]>();
+  for (const [key, given] of fills) {
+    const [kitName, name] = key.split(".") as [string, string];
+    const declaration = (plan.order.find((kit) => kit.kitName === kitName)!.definition.slots as Record<string, SlotDeclaration>)[name]!;
+    if (declaration.kind !== "keyed") {
+      contributions.set(key, given.map(({ from, value }) => ({ from, value })));
+      continue;
+    }
+    const winners = new Map<string, { from: string; scopeIndex: number; entry: unknown }>();
+    for (const { from, scopeIndex, value } of given) {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        problems.push(`slot "${key}" is keyed, but the reader of ${from} returned something other than a record of entries.`);
+        continue;
+      }
+      for (const [entryKey, entry] of Object.entries(value)) {
+        const earlier = winners.get(entryKey);
+        if (earlier !== undefined && earlier.scopeIndex === scopeIndex) {
+          problems.push(`slot "${key}": the key "${entryKey}" is filled by ${earlier.from} and by ${from}; withhold one of them.`);
+          continue;
+        }
+        winners.set(entryKey, { from, scopeIndex, entry });
+      }
+    }
+    const byFile = new Map<string, Record<string, unknown>>();
+    for (const [entryKey, { from, entry }] of winners) {
+      const record = byFile.get(from) ?? Object.create(null);
+      record[entryKey] = entry;
+      byFile.set(from, record);
+    }
+    contributions.set(key, [...byFile].map(([from, value]) => ({ from, value })));
+  }
+  return contributions;
 }
 
 /**
- * Read every kit's folder, then install every kit, in order. Rejects with one
- * `FlowStateConfigError` naming every refused entry, across every kit, before
- * any install runs.
+ * Fill every slot that names `files` from `folders`, check every `required`
+ * slot, read every kit's folder, print the install report, then install every
+ * kit, in order. Rejects with one `FlowStateConfigError` naming every problem,
+ * across every kit, before any install runs; the report prints either way.
+ *
+ * @param folders The host's scopes and its answers about them. Omitted: no
+ *   slot is filled from files, and nothing is walked.
  */
-export async function installKits(plan: KitPlan): Promise<InstalledKits> {
+export async function installKits(plan: KitPlan, folders?: FolderSources): Promise<InstalledKits> {
+  const fillProblems: string[] = [];
+  let slots: ReadonlyMap<string, unknown> = plan.slots;
+  let report = EMPTY_REPORT;
+  if (folders !== undefined) {
+    const fileSlots: FileSlot[] = plan.order.flatMap((kit) =>
+      Object.entries((kit.definition.slots ?? {}) as Record<string, SlotDeclaration>).flatMap(([name, declaration]) =>
+        declaration.kind !== "hooks" && declaration.files !== undefined ? [{ key: `${kit.kitName}.${name}`, files: declaration.files }] : [],
+      ),
+    );
+    const walked = await fillFromFiles(fileSlots, folders);
+    report = walked.report;
+    fillProblems.push(...walked.problems);
+    const settled = settleSlots(plan.order, plan.appFill, fileContributions(plan, walked.fills, fillProblems));
+    fillProblems.push(...settled.problems);
+    slots = settled.slots;
+  }
+  for (const kit of plan.order) {
+    for (const [name, declaration] of Object.entries((kit.definition.slots ?? {}) as Record<string, SlotDeclaration>)) {
+      if (declaration.kind === "hooks" || declaration.required !== true) continue;
+      const key = `${kit.kitName}.${name}`;
+      const merged = slots.get(key);
+      const filled = Array.isArray(merged) ? merged.length > 0 : Object.keys(merged ?? {}).length > 0;
+      if (filled) continue;
+      const files = declaration.files === undefined ? "" : `no file matches "${declaration.files.pattern}", and `;
+      fillProblems.push(`slot "${key}" is required, and nothing fills it: ${files}no kit or the app fills it.`);
+    }
+  }
+
   const read = new Map<string, unknown>();
   const problems: string[] = [];
   for (const kit of plan.order) {
@@ -319,17 +427,26 @@ export async function installKits(plan: KitPlan): Promise<InstalledKits> {
     try {
       const opened = await openKitFolder(folder, what);
       read.set(kit.kitName, await kit.definition.directory!.read(opened.folder, { config: kit.config }));
-      for (const report of await opened.unclaimed()) {
-        problems.push(`kit "${kit.kitName}": ${report.error.message} (${folder})`);
+      for (const refused of await opened.unclaimed()) {
+        problems.push(`kit "${kit.kitName}": ${refused.error.message} (${folder})`);
       }
     } catch (err) {
       problems.push(`kit "${kit.kitName}": ${(err as Error).message}`);
     }
   }
-  if (problems.length > 0) {
+
+  // Printed with or without a terminal: stderr, which `fsdev run` and CI keep,
+  // and stdout stays the data stream.
+  const printed = formatInstallReport(report);
+  // eslint-disable-next-line no-console
+  if (printed !== undefined) console.error(printed);
+
+  if (problems.length > 0 || fillProblems.length > 0) {
     throw new FlowStateConfigError(
-      `createFlowState: the app can't start; a kit's folder was refused:\n` +
-        problems.map((problem) => `  - ${problem}`).join("\n"),
+      (fillProblems.length > 0
+        ? `createFlowState: the app can't start; the kits' slots can't be filled:\n`
+        : `createFlowState: the app can't start; a kit's folder was refused:\n`) +
+        [...fillProblems, ...problems].map((problem) => `  - ${problem}`).join("\n"),
     );
   }
 
@@ -337,18 +454,19 @@ export async function installKits(plan: KitPlan): Promise<InstalledKits> {
   const started: InstalledKits["started"][number][] = [];
   for (const kit of plan.order) {
     const own = Object.fromEntries(
-      Object.keys(kit.definition.slots ?? {}).map((name) => [name, plan.slots.get(`${kit.kitName}.${name}`)]),
+      Object.keys(kit.definition.slots ?? {}).map((name) => [name, slots.get(`${kit.kitName}.${name}`)]),
     );
     const installed = await kit.definition.install({ config: kit.config, folder: read.get(kit.kitName), slots: own as never });
     flows.push(...installed.flows);
     if (installed.onStarted !== undefined) started.push({ kitName: kit.kitName, onStarted: installed.onStarted });
   }
-  return { flows, started };
+  return { flows, started, report };
 }
 
-/** What {@link installKits} hands back: the kits' flows, and each kit's start-up hook, in install order. */
+/** What {@link installKits} hands back: the kits' flows, each kit's start-up hook in install order, and the install report. */
 export interface InstalledKits {
   readonly flows: FlowInstance<any, any>[];
+  readonly report: InstallReport;
   readonly started: ReadonlyArray<{ readonly kitName: string; readonly onStarted: NonNullable<KitInstallation["onStarted"]> }>;
 }
 

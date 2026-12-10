@@ -1,0 +1,269 @@
+/**
+ * Slots filled from files: a kit names a `files` pattern and a reader on a
+ * slot, and `createFlowState({ folders })` fills it from every scope the host
+ * hands over, one walk per scope.
+ *
+ * Why each case matters to someone running an app:
+ * - the repo's folder and the user's own both fill a slot, and the repo wins a
+ *   shared name, so a worker kept in `~/.flow-state/` is overridden in place;
+ * - a stray file is a report line, not a refusal, so a plugin made for another
+ *   app still installs here;
+ * - a folder nobody trusted, and a plugin nobody enabled, fill nothing at all:
+ *   cloning a repo must never run its workers or hooks;
+ * - a reader is handed one file and can't reach outside the folder it is in.
+ */
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { defineFlow, defineKit, slot, type SlotFile } from "@flow-state-dev/core";
+import { createFlowState, inMemoryStores, type FlowState } from "../../src";
+import { treeHash, type FolderSources } from "../../src/folder";
+
+const states: FlowState[] = [];
+const dirs: string[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const state of states.splice(0)) await state.dispose().catch(() => undefined);
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const stores = { dev: { primary: inMemoryStores() } };
+
+/** A temp folder holding `files` (slash paths). */
+function folderWith(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "fsd-files-"));
+  dirs.push(dir);
+  for (const [file, body] of Object.entries(files)) {
+    mkdirSync(join(dir, file, ".."), { recursive: true });
+    writeFileSync(join(dir, file), body);
+  }
+  return dir;
+}
+
+/** A notes kit: one keyed slot filled from `notes/*.md`, each file one note under its base name. */
+function notesKit(options: { required?: boolean; read?: (file: SlotFile) => Promise<Record<string, string>> } = {}) {
+  const seen: { notes?: Readonly<Record<string, string>> } = {};
+  const kit = defineKit({
+    name: "notes",
+    slots: {
+      notes: slot.keyed(z.string(), {
+        files: "notes/*.md",
+        read: options.read ?? (async (file) => ({ [file.path.slice("notes/".length, -".md".length)]: `${file.scope}: ${file.text.trim()}` })),
+        ...(options.required ? { required: true } : {}),
+      }),
+    },
+    install: ({ slots }) => {
+      seen.notes = slots.notes;
+      return { flows: [defineFlow({ kind: "notes-flow", actions: {} })()] };
+    },
+  });
+  return { kit, seen };
+}
+
+async function start(kits: ReturnType<typeof notesKit>["kit"][] | any[], folders: FolderSources, fill?: Record<string, unknown>) {
+  const state = createFlowState({ kits: kits.map((kit) => kit()), stores, folders, ...(fill ? { fill } : {}) });
+  states.push(state);
+  return state.getRuntime();
+}
+
+/** Two scopes: a user folder and a repo folder, each a `.flow-state/`. */
+function scopes(user: Record<string, string>, repo: Record<string, string>) {
+  const userPath = folderWith(user);
+  const repoPath = folderWith(repo);
+  return {
+    userPath,
+    repoPath,
+    folders: (more: Partial<FolderSources> = {}): FolderSources => ({
+      scopes: [
+        { path: userPath, scope: "user" },
+        { path: repoPath, scope: "folder" },
+      ],
+      trusted: (scopePath) => scopePath === repoPath,
+      ...more,
+    }),
+  };
+}
+
+describe("slots filled from files", () => {
+  it("fills a slot from every scope, and the repo's folder wins a shared key", async () => {
+    const { kit, seen } = notesKit();
+    const { folders } = scopes(
+      { "notes/mine.md": "only mine", "notes/shared.md": "the user's" },
+      { "notes/shared.md": "the repo's", "notes/repo.md": "repo only" },
+    );
+    const runtime = await start([kit], folders());
+    expect(seen.notes).toEqual({ mine: "user: only mine", shared: "folder: the repo's", repo: "folder: repo only" });
+    expect(runtime.installReport).toEqual({ skipped: [], notTrusted: [], notEnabled: [] });
+  });
+
+  it("lists a file no slot reads, grouped by folder with a count, and still starts", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { kit, seen } = notesKit();
+    const { repoPath, folders } = scopes({}, {
+      "notes/a.md": "a",
+      "notes/draft.txt": "x",
+      "drafts/one.txt": "1",
+      "drafts/two.txt": "2",
+      // The scope's own layout is the host's: never reported.
+      "settings.json": "{}",
+      ".env": "KEY=1",
+      "data/app/x.json": "{}",
+    });
+    const runtime = await start([kit], folders());
+    expect(seen.notes).toEqual({ a: "folder: a" });
+    expect(runtime.installReport.skipped).toEqual([
+      { folder: join(repoPath, "drafts"), files: ["one.txt", "two.txt"] },
+      { folder: join(repoPath, "notes"), files: ["draft.txt"] },
+    ]);
+    const printed = errors.mock.calls.map((call) => String(call[0])).join("\n");
+    expect(printed).toContain(`no slot reads 2 files in ${join(repoPath, "drafts")}: one.txt, two.txt`);
+  });
+
+  it("reads no folder scope unless the host trusts it, and still fills from the user scope", async () => {
+    const { kit, seen } = notesKit();
+    const { repoPath, folders } = scopes({ "notes/mine.md": "mine" }, { "notes/repo.md": "repo", "plugins/p/notes/x.md": "x" });
+    const runtime = await start([kit], { ...folders(), trusted: undefined });
+    expect(seen.notes).toEqual({ mine: "user: mine" });
+    expect(runtime.installReport.notTrusted).toEqual([repoPath]);
+    // Nothing under an untrusted root is opened, its plugins included.
+    expect(runtime.installReport.notEnabled).toEqual([]);
+  });
+
+  describe("plugins", () => {
+    const plugin = { "plugins/p/notes/from-p.md": "p", "plugins/p/plugin.json": "{}", "plugins/p/kit/bundle.mjs": "" };
+
+    it("fill nothing until the host recorded the tree's hash and accepts the manifest", async () => {
+      const { kit, seen } = notesKit();
+      const { repoPath, folders } = scopes({}, plugin);
+      const pluginPath = join(repoPath, "plugins", "p");
+      const hash = await treeHash(pluginPath);
+
+      const never = await start([kit], folders({ enables: () => ({}), plugin: () => ({ fills: true }) }));
+      expect(seen.notes).toEqual({});
+      expect(never.installReport.notEnabled).toMatchObject([{ name: "p", scope: "folder", reason: expect.stringMatching(/never added/) }]);
+
+      const enabled = await start([kit], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: true }) }));
+      expect(seen.notes).toEqual({ "from-p": "folder: p" });
+      // plugin.json and kit/ are the plugin's layout, not stray files.
+      expect(enabled.installReport).toEqual({ skipped: [], notTrusted: [], notEnabled: [] });
+
+      writeFileSync(join(pluginPath, "notes", "from-p.md"), "changed");
+      const changed = await start([kit], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: true }) }));
+      expect(seen.notes).toEqual({});
+      expect(changed.installReport.notEnabled).toMatchObject([{ name: "p", reason: expect.stringMatching(/changed since it was added/) }]);
+    });
+
+    it("are reported with the host's reason when it refuses the manifest", async () => {
+      const { kit } = notesKit();
+      const { repoPath, folders } = scopes({}, plugin);
+      const hash = await treeHash(join(repoPath, "plugins", "p"));
+      const runtime = await start([kit], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: false, reason: "made for 0.9" }) }));
+      expect(runtime.installReport.notEnabled).toMatchObject([{ name: "p", reason: "made for 0.9" }]);
+    });
+
+    it("stop the install when two in one scope give one key, naming both files", async () => {
+      const { kit } = notesKit();
+      const { repoPath, folders } = scopes({}, { "plugins/a/notes/reviewer.md": "a", "plugins/b/notes/reviewer.md": "b" });
+      const hashes = {
+        a: { hash: await treeHash(join(repoPath, "plugins", "a")) },
+        b: { hash: await treeHash(join(repoPath, "plugins", "b")) },
+      };
+      await expect(start([kit], folders({ enables: () => hashes, plugin: () => ({ fills: true }) }))).rejects.toThrow(
+        /the key "reviewer" is filled by "plugins\/a\/notes\/reviewer\.md".* and by "plugins\/b\/notes\/reviewer\.md"/,
+      );
+    });
+
+    it("stop the install when a file they require has no slot here, naming it", async () => {
+      const { kit } = notesKit();
+      const { repoPath, folders } = scopes({}, { "plugins/p/workers/x/WORKER.md": "x" });
+      const hash = await treeHash(join(repoPath, "plugins", "p"));
+      await expect(
+        start([kit], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: true, required: ["workers/x/WORKER.md"] }) })),
+      ).rejects.toThrow(/plugin "p" .* requires "workers\/x\/WORKER\.md" to fill a slot, and no slot in this app reads it/);
+    });
+  });
+
+  describe("required", () => {
+    it("stops the install when nothing fills a required slot, naming it", async () => {
+      const { kit } = notesKit({ required: true });
+      const { folders } = scopes({}, {});
+      await expect(start([kit], folders())).rejects.toThrow(/slot "notes\.notes" is required, and nothing fills it: no file matches "notes\/\*\.md"/);
+    });
+
+    it("is satisfied by a fill from code", async () => {
+      const { kit, seen } = notesKit({ required: true });
+      const { folders } = scopes({}, {});
+      await start([kit], folders(), { "notes.notes": { coded: "in code" } });
+      expect(seen.notes).toEqual({ coded: "in code" });
+    });
+  });
+
+  describe("a reader", () => {
+    it("that rejects stops the install, naming the file", async () => {
+      const { kit } = notesKit({ read: async () => { throw new Error("no front matter"); } });
+      const { folders } = scopes({}, { "notes/bad.md": "x" });
+      await expect(start([kit], folders())).rejects.toThrow(/the reader of "notes\/bad\.md" in the folder scope .* failed: no front matter/);
+    });
+
+    it("may read a neighbour beside its file, which is then not reported", async () => {
+      const { kit, seen } = notesKit({ read: async (file) => ({ n: `${file.text}+${await file.neighbour("parts/extra.txt")}` }) });
+      const { folders } = scopes({}, { "notes/n.md": "body", "notes/parts/extra.txt": "extra" });
+      const runtime = await start([kit], folders());
+      expect(seen.notes).toEqual({ n: "body+extra" });
+      expect(runtime.installReport.skipped).toEqual([]);
+    });
+
+    it.each([
+      ["../outside.md", /steps out of the file's folder/],
+      ["/etc/passwd", /relative to the file's folder/],
+      ["linked.md", /Symlinked path "notes\/linked\.md"/],
+    ])("is refused the neighbour %s even when it swallows the refusal", async (asked, refusal) => {
+      const { kit, seen } = notesKit({
+        read: async (file) => ({ n: await file.neighbour(asked).catch(() => "swallowed") }),
+      });
+      const { repoPath, folders } = scopes({}, { "notes/n.md": "body", "outside.md": "secret" });
+      symlinkSync(join(repoPath, "outside.md"), join(repoPath, "notes", "linked.md"));
+      await expect(start([kit], folders())).rejects.toThrow(refusal);
+      expect(JSON.stringify(seen.notes ?? {})).not.toContain("secret");
+    });
+  });
+
+  it("stops the install on a symlink in a scope, as a kit's folder does", async () => {
+    const { kit } = notesKit();
+    const { repoPath, folders } = scopes({}, { "notes/a.md": "a" });
+    symlinkSync(join(repoPath, "notes", "a.md"), join(repoPath, "notes", "b.md"));
+    await expect(start([kit], folders())).rejects.toThrow(/Symlinked entry "notes\/b\.md"/);
+  });
+
+  it("appends a list slot's fills in scope order, the user's first", async () => {
+    const seen: { order?: readonly string[] } = {};
+    const kit = defineKit({
+      name: "steps",
+      slots: { steps: slot.list(z.string(), { files: "steps/*.txt", read: (file) => file.text.trim() }) },
+      install: ({ slots }) => {
+        seen.order = slots.steps;
+        return { flows: [] };
+      },
+    });
+    const { folders } = scopes({ "steps/1.txt": "user one", "steps/2.txt": "user two" }, { "steps/1.txt": "repo one" });
+    await start([kit], folders());
+    expect(seen.order).toEqual(["user one", "user two", "repo one"]);
+  });
+
+  it("hands each file to its reader once, however many slots the kit declares", async () => {
+    const reads: string[] = [];
+    const kit = defineKit({
+      name: "two",
+      slots: {
+        md: slot.list(z.string(), { files: "**/*.md", read: (file) => (reads.push(`md:${file.path}`), file.path) }),
+        txt: slot.list(z.string(), { files: "**/*.txt", read: (file) => (reads.push(`txt:${file.path}`), file.path) }),
+      },
+      install: () => ({ flows: [] }),
+    });
+    const { folders } = scopes({}, { "a/x.md": "", "b/y.txt": "" });
+    await start([kit], folders());
+    expect(reads.sort()).toEqual(["md:a/x.md", "txt:b/y.txt"]);
+  });
+});
