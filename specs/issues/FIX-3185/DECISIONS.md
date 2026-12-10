@@ -2,28 +2,27 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-Epic D3 and ER-5 decide that a plugin file with no slot is reported, not refused, and that
-`required` is how a plugin asks for strict. Two calls are this issue's.
+FIX-3185 covers a hook fill given in code. One call is this issue's. A fill from a plugin's
+`hooks/` file is the epic's (see the note below D1).
 
 ## The tree
 
 ```mermaid
 flowchart TD
-  I["FIX-3185"] --> D1["D1 · judged after install, by what the flows resolved"]
+  I["FIX-3185"] --> D1["D1 · judged after its kit installs, by what that kit's flows joined"]
   D1 -.->|"rejected · refuses a fill that rightly lands in one flow only"| X1["refuse in each flow's resolver"]
   D1 -.->|"rejected · a point another kit's flow declares still never runs"| X2["any block in the app declares it"]
-  I --> D2["D2 · refused from code, reported from a plugin file"]
-  D2 -.->|"rejected · one plugin, apps with different flows"| X3["refused everywhere"]
+  I -.->|"not decided here · epic D3 and ER-5"| N["a fill from a plugin's hooks file"]
 ```
 
 <a name="d1"></a>
-## D1 · A merged hook fill is judged after every kit installs, by whether some installed flow resolved it
+## D1 · A merged hook fill is judged after its kit installs, by whether one of that kit's flows joined it
 
 | | |
 |---|---|
 | **Instead of** | (a) Refusing in `resolveHookFills`, flow by flow. (b) Asking whether any block anywhere in the app declares the point |
 | **Because** | A kit hands one fill list to every flow it builds, and the resolver joins a fill to each flow that declares its point and skips the rest. Skipping in one flow is correct; the bug is skipping in all of them. Only the flows' resolved fills say that, and they exist only after `install`. (b) is wrong because a kit's fills reach only its own flows: a point another kit's flow declares still never runs |
-| **Locks in** | The refusal rejects `ready()`, not `createFlowState()`: a fill is live when its block is in some installed flow's `hookFills` or `lifecycleFills` list for its hook. A kit that installs no flows has no live fills |
+| **Locks in** | The refusal rejects `ready()`, not `createFlowState()`. A fill is live when the resolver joined it in at least one flow that kit's `install` returned. A kit that installs no flows has no live fills |
 
 ![D1, when and how a fill that no flow runs is caught: after install, by what the flows resolved, chosen, beside refusing in each flow's resolver. Decides it: a fill that lands in one flow and not another. Price: fills are judged in two places, the resolver and one check after install](figures/d1-after-install.svg)
 
@@ -32,33 +31,23 @@ It comes down to a fill that lands in one flow and not another: per-flow refusal
 **What would change my mind:** kits that hand each flow only the fills meant for it; then the
 resolver could refuse on its own.
 
-<a name="d2"></a>
-## D2 · A dead fill from code is refused; one from a plugin's `hooks/` file is an install-report line, unless `required`
-
-| | |
-|---|---|
-| **Instead of** | Refusing every dead fill, plugin files included |
-| **Because** | Epic D3: one plugin installs into apps with different slots and flows. A plugin's `taskSettled` fill in an app with no task board must not stop that app. An app or kit filling in code is writing for this app, so a dead fill there is a mistake. This holds for both kinds of dead fill from a file, an unknown point and a point no flow declares, so a misspelled `hooks/` file name is reported too, not refused at construction |
-| **Locks in** | Every merged fill carries where it came from. The report line names the plugin, the file, the point, and the slot's live points. `required` on a plugin fill (ER-5) turns its line into a refusal |
-
-![D2, what a dead fill does: refused from code and reported from a plugin file, chosen, beside refused everywhere. Decides it: one plugin installed in apps with different flows. Price: a typo in a hooks file name is a report line](figures/d2-code-or-file.svg)
-
-It comes down to one plugin in apps with different flows: refusal would make each plugin per-app.
-
-**What would change my mind:** apps that never differ in the flows they install; then a dead
-plugin fill is always a typo.
+**A fill from a plugin's `hooks/` file (a note, not a decision here).** A file-sourced dead fill
+follows epic D3 / ER-5 wherever the `hooks/` reader lands. The epic amendment gives that reader to
+FIX-3171, as a follow-up PR. The `required` reading there is the epic's ER-5, widened from "no
+slot" to "no flow declares the point". It is not a second `required`. Whether `record`'s
+construction-time refusal of an unknown point applies to a file fill is that reader's call under
+D3. FIX-3185 doesn't wait on FIX-3173 or that reader.
 
 ## Decided, not asked
 
 - **Request points are live in any flow.** Every flow raises `requestStarted` and
   `requestFinished`, so a fill for one is dead only when its kit installs no flows.
-- **One error, every dead fill.** The refusals join `installKits`' one `FlowStateConfigError`,
-  named per fill, with the slot's live points. A slot with no live point says "none".
+- **One error, every dead fill, after the last install.** Dead fills from every kit are batched in
+  one `FlowStateConfigError` among themselves, named per fill, with the slot's live points. A slot
+  with no live point says "none". It is separate from `installKits`' folder-refusal error, which
+  throws before any install runs, so the two can't be one error.
 - **The existing hooks-slot tests whose `install` returns no flows** (`kits.test.ts` → "a hooks
   slot") get a flow that declares their points. They were checking merge order, not liveness.
-- **The plugin half lands when FIX-3173's `hooks/` reader does.** The code half can merge before it.
-  FIX-3173's reader hands file fills to the slot merge marked as file-sourced, so `record`'s
-  construction-time refusal of an unknown point applies to code only.
 
 <a name="settled"></a>
 ## Settled
@@ -74,16 +63,37 @@ plugin fill is always a typo.
 
 - `.at(name)`'s per-flow strictness (above) is out of scope. If D1's check makes it look
   inconsistent in review, file it; don't fold it in.
+- **One definition of "joined", shared with `resolveHookFills`.** Don't re-derive the resolver's
+  join predicate from `hookFills` / `lifecycleFills` in a second shape. Aggregate what the resolver
+  already computed (for example, the kit fills each flow joined, or the ones it left unjoined) and
+  diff that against the merged fills. Cursor thread 4880982477.
+- **Run the check per kit, right after that kit's `install()`**: that kit's merged
+  `<kit>.hooks` fills against the flows that install returned. `InstalledKits.flows` is flat today,
+  so keep the kit-to-flows grouping at the install loop. Cursor thread 4880982492.
+- **Use the `refuse(problems)` style**: gather `problems[]`, throw once, and name each fill with
+  its `contribution.from` string. Don't extend the folder error block, whose prefix is
+  folder-specific. Cursor thread 4880982497.
+- **The origin is a new field on the merged fill**, set from `Pending.from` in `planKits`' hooks
+  branch. Today the merged fill is `{ hook, at, block }` and `from` reaches only problem messages.
+  Gitar thread 4880976016.
 
 ## Considered and dropped
 
 | Alternative | Why not |
 |---|---|
-| A warning on stderr instead of a refusal, from code | A line nobody reads at start is how the bug hides today |
+| A warning on stderr instead of a refusal | A line nobody reads at start is how the bug hides today |
 | Check at construction against the slot's points only | Already done; the silent case passes it |
+| Owning the plugin-file case here (old D2: refused from code, reported from a file) | No merged spec owned the `hooks/` reader or a file-sourced mark, so this spec put a requirement on FIX-3173 that it doesn't carry. Cut in round 1 |
 
 ## How it got here
 
 - **Draft**: written from the Linear issue, the epic's D3 and ER-5, and a characterization of
   `main`. The issue led with misspelled names; the code already refuses those, so the goal is
   the correctly spelled point no flow declares.
+- **Round 1**: the Architect found that the plugin half rested on a `hooks/` reader no merged
+  spec owned (comment 7604337569). The EM took option (b): code only, D2 cut to a note, the
+  FIX-3175 closure claim dropped, and the wait on FIX-3173 removed. The epic amendment gives the
+  reader to FIX-3171 and adds FIX-3185's row. Gitar: the dead-fill error batches only among
+  itself, after install, separate from the pre-install folder error (4880975847); the origin is a
+  new field (4880976016). Cursor's three notes went to the implementer notes. D1 narrowed to one
+  check per kit, against that kit's flows.
