@@ -210,11 +210,14 @@ constant time; plaintext `TEAMMATES_PASSWORD` is refused by name, and the cookie
 random per process, so a stolen hash forges nothing and sessions end on restart (amended 2026-12-10,
 the product owner's decision: a coding run on the server can read the app folder and the server's
 environment, Cursor's security review on #6322; sandboxing Claude Code runs is a follow-up that
-doesn't block 1.0, FIX-3183). It sets a signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. It binds
+doesn't block 1.0, FIX-3183). A coding run can still read the hash and guess at it offline, so the
+password then rests on scrypt's cost and its own strength: generated passwords are 24 random
+characters, and an operator's own must be at least 10 (`MIN_PASSWORD_LENGTH`). It sets a signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. It binds
 `0.0.0.0` over plain HTTP and refuses to start without a password; TLS comes from a proxy in front,
 which every install path names (sign-off item 4). The Docker
 image builds on the Docker deploy guide (`apps/docs/docs/build/deploy/docker.md`), and differs where Teammates does: it runs `teammates
-serve` on Node 24 with the app folder (SQLite inside it) in its volume, not Postgres and Redis. **What would change my mind:** teams want several
+serve` on Node 24 with the app folder (SQLite inside it) in its volume, not Postgres and Redis; the hash file sits in
+the volume beside the app folder, not inside it (`/data/sign-in.hash`, app folder `/data/app`). **What would change my mind:** teams want several
 users on one server; that is per-user principals, a separate epic.
 
 <a id="d9"></a>

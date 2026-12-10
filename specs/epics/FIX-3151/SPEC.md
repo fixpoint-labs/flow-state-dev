@@ -150,7 +150,7 @@ merging the ones under it.
 | Workforce's `hooks` slot (`requestStarted`, `requestFinished`, `taskSettled`) and `uses` slot | **Builds on.** A kit's hooks and capabilities fill them |
 | Shift Manager's packaging (`cli/bin.ts`, `dist` + `dist-client`, `check-pages.mjs`) | **Builds on.** `teammates start` runs fsdev's `executeDevCommand` with the app's pages, as `shift-manager` does, with the DevTool off, so the server is wired in one place (`fsdev.config.mts`); [D1](DECISIONS.md#d1) says why |
 | The super app's sign-in and proxy (`apps/super-app/auth.mjs`, FIX-2485) | **Builds on.** Moved into one shared module that `teammates serve` and the super app both use ([D8](DECISIONS.md#d8)) |
-| The self-host artifact and Docker guide (FIX-712) | **Builds on.** The Teammates image follows it, differing only where Teammates does: `teammates serve`, Node 24, the app folder as the volume ([D8](DECISIONS.md#d8)) |
+| The self-host artifact and Docker guide (FIX-712) | **Builds on.** The Teammates image follows it, differing only where Teammates does: `teammates serve`, Node 24, the app folder inside the volume ([D8](DECISIONS.md#d8)) |
 
 | The debt | |
 |---|---|
