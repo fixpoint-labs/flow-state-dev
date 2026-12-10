@@ -7,7 +7,7 @@
 | A team that… | Today | After this epic |
 |---|---|---|
 | **writes a kit** | Reads its files with a hand-written loader, one folder per kit, through `directory: { read }` | Puts a `files` pattern and a reader on a slot. The foundation finds the files |
-| **extends an app from a folder** | Edits the app's code, or (in Teammates' draft) waits for a copy-and-merge of every folder at each start | Drops a folder into `.flow-state/` or `plugins/`. The install report says what it filled and what it skipped |
+| **extends an app from a folder** | Edits the app's code, or (in Teammates' draft) waits for a copy-and-merge of every folder at each start | Adds a plugin to `plugins/` with `add`, which shows the tree and enables that exact tree. The install report says what it filled, what it skipped, and what is not enabled |
 | **shares what they built** | Has no way to do it | Packs a plugin, and a friend adds it from a folder, a git URL or an archive |
 | **already keeps skills in `.agents/` or `.claude/`** | Copies them into `workforce/` | Turns on the `agents` or `claude` plugin |
 | **maintains the foundation** | Keeps about 3,100 lines of loaders: three walks of their own, three joins that stitch the readers together, and readers that list folders inside a team | Keeps one walk, and one reader per convention. The count is measured |
@@ -27,7 +27,7 @@ what it skipped. The foundation reads files with fewer lines than it does today.
 | **The real need** | Teams want to extend an app and share what they made without editing the app. The framework needs this to be one mechanism, not a loader per convention |
 | **Smaller, and rejected** | "Workforce reads several folders." FIX-3171 and FIX-3172 meet it alone. Nothing can be shared, and Teammates keeps its own folder logic |
 | **Bigger, and not this epic's** | A plugin registry with discovery and versions. That is a non-goal in [`docs/objectives.md`](../../../docs/objectives.md). Plugin Builder is FIX-3167 |
-| **Not done if** | The line count has not gone down · a fill with no slot disappears without a line in the report · the report is missing from output with no terminal · a `readdir` or walk is left outside the shared walk · any copy-and-merge reaches `main` · a closure finding is open |
+| **Not done if** | The line count has not gone down · a fill with no slot disappears without a line in the report · the report is missing from output with no terminal · a `readdir` or walk is left outside the shared walk · any copy-and-merge reaches `main` · a plugin that is not enabled fills anything · a hostile remote string passed to `add` starts a child process · a closure finding is open |
 
 ```mermaid
 flowchart LR
@@ -94,9 +94,9 @@ This table is the reviewed snapshot. Linear holds live state.
 
 | Issue | What it delivers | Why the set needs it | Status |
 |---|---|---|---|
-| FIX-3171 | A `files` option on `slot.keyed` / `slot.list`, the shared walk, `required`, the install report | The one mechanism everything else uses | Backlog |
-| FIX-3172 | Workforce's conventions as slots filled from files. The loader's own "slot" wording renamed. The count measured | The lead measure, and what lets one kit read many folders | Backlog |
-| FIX-3173 | Plugin layout and `plugin.json`, `kit/` bundling, pack / add / share, the *plugin* glossary entry | Without it, nothing can be shared and the scopes have no common shape | Backlog · blocks FIX-3169 |
+| FIX-3171 | A `files` option on `slot.keyed` / `slot.list`, the shared walk and its enable check, `required`, the install report | The one mechanism everything else uses | Backlog |
+| FIX-3172 | Workforce's conventions as slots filled from files. `directory` removed, with every consumer moved. The loader's own "slot" wording renamed. The count measured | The lead measure, and what lets one kit read many folders | Backlog |
+| FIX-3173 | Plugin layout and `plugin.json` with its host range, `kit/` bundling, pack / add / share (`add` records the enable), the *plugin* glossary entry | Without it, nothing can be shared and the scopes have no common shape | Backlog · blocks FIX-3169 |
 | FIX-3174 | Optional `agents` and `claude` plugins | The weakest child. Nothing in the goal needs it. [Open](DECISIONS.md#open-3174): take it out of the epic until a team asks | Backlog |
 | FIX-3175 · closure · **required** | The QA run on one `main` commit, on a fixture host: the goal check, each team's journey, each child's goal check, the seams, the count, and a sweep for any `readdir` or walk outside the shared walk | The only child that proves the whole | Backlog · blocked by every other child |
 | FIX-3153 | Teammates kits (PR #6284, draft) | Not needed. It is a source of code for FIX-3173 ([D4](DECISIONS.md#d4)). [Decided](DECISIONS.md#decided-fix-3153): closed as superseded, with #6284, when FIX-3173's spec merges | Backlog · PR #6284 open as a draft · blocks the closure until it is closed |
@@ -146,7 +146,7 @@ FIX-3169. This epic blocks FIX-3167.
 
 | Already here | What the set does with it |
 |---|---|
-| `defineKit` slots, and `directory: { path, read }`, one folder per kit ([FIX-2618 O1](../FIX-2618/DECISIONS.md#o1) § Folders) | **Amended.** `files` on a slot replaces `directory`, which goes with no alias (BP-034). Many plugin folders fill one kit |
+| `defineKit` slots, and `directory: { path, read }`, one folder per kit ([FIX-2618 O1](../FIX-2618/DECISIONS.md#o1) § Folders) | **Amended.** `files` on a slot replaces `directory`, which FIX-3172 removes with no alias (BP-034), [consumers and all](#directorys-consumers-and-who-moves-them). Many plugin folders fill one kit |
 | The claim pass and walk primitives in `@flow-state-dev/engine/folder` (FIX-2626, [FIX-2618 ER-5](../FIX-2618/DECISIONS.md)) | **Builds on.** The shared walk extends them |
 | A stray file stops the app ([FIX-2626 D2](../../issues/FIX-2626/DECISIONS.md#d2)) | **Superseded** by [D3](DECISIONS.md#d3) for fills on the shared walk everywhere, kit conventions and Workforce's own folders included: a file with no slot is reported. A reader rejection, a required fill with no slot, or a required slot with no fill still stops the install |
 | The workforce loader (2,916 lines) and the skills reader (186) | **Replaced** by readers on the walk |
@@ -159,9 +159,9 @@ FIX-3169. This epic blocks FIX-3167.
 | `files` on `slot.keyed` / `slot.list` | `directory.read`; a separate `defineSlot` | Extends `slot.*`. It replaces `directory`, and is not a second way to declare a slot |
 | The shared walk | `engine/folder` walk and claim pass | Extends them to many roots and per-slot patterns. It runs once per scope, not once per slot, reads in place, reuses the kit-folder claim dispatch and copies nothing at start. It opens every plugin root through `openKitFolder`. It stays in `engine/folder`. `files` on `slot.*` is only a declaration in `core/kit`, so `core` gets no `fs` ([ER-2](DECISIONS.md#who-owns-what)) |
 | `required` and the install report | The claim pass's `unclaimed()` report | A new policy layer that reuses the claim-coverage machinery. Not a softened `unclaimed()`, which today stops the app ([ER-5](DECISIONS.md#who-owns-what)) |
-| `plugin.json` | #6284's `kit.json`; `package.json` | Reuses #6284's manifest code. Not `package.json`, because a plugin needs no package |
+| `plugin.json` | #6284's `kit.json`; `package.json` | Reuses #6284's manifest code. Not `package.json`, because a plugin needs no package. It carries a host range, checked at install ([ER-6](DECISIONS.md#who-owns-what)) |
 | `kit/` bundling | None on `main`; FIX-3165's UI build | Calls FIX-3165's `bundleEntry` with platform `node`, not a second bundler |
-| Pack, add, share | #6284's `share.ts`; its `walkKit()` | `share.ts` reused, as functions FIX-3165's CLI calls. Pack and add enumerate with the shared walk primitive. `walkKit()` is not ported |
+| Pack, add, share | #6284's `share.ts`; its `walkKit()`; `workspace`'s remote guard | `share.ts` reused, as functions FIX-3165's CLI calls, and its `installKitFile` pattern (stage, hash, allow, rename) becomes the enable. A git remote reuses `checkRemoteShape` and `remoteCallConfig` ([ER-7](DECISIONS.md#who-owns-what)). Pack and add enumerate with the shared walk primitive. `walkKit()` is not ported |
 | `agents` and `claude` plugins | `orchestration/skills/read-directory.ts` | Reuses that `SKILL.md` reader as a slot reader |
 
 | The debt | |
@@ -169,6 +169,21 @@ FIX-3169. This epic blocks FIX-3167.
 | **Removes** | The hand-written walks, `directory: { read }`, the second meaning of "slot", and the copy-and-merge before it lands |
 | **Adds** | `plugin.json` as a public format, the install report, pack / add / share, two optional plugins. The first two are in the measure. The last two print beside it |
 | **Leaves** | `fsdev gen` keeps its own walk of an app's folder (1,666 lines in `workforce/src/codegen`), outside the measure |
+
+### `directory`'s consumers, and who moves them
+
+`directory` goes in one PR, FIX-3172's, the one that moves its last definer, and with no alias.
+Removing it from `defineKit` makes every caller left a type error, so typecheck is the check that
+the list is complete. Found on `main` as of 2026-12-10 with `git grep -n -A6 'workforce({'` filtered
+to `directory`, and `git grep -n 'directory'` in the kit and folder code.
+
+| Consumer | Where | Moved by |
+|---|---|---|
+| The declaration | `core/src/kit/define-kit.ts` (`directory` on the definition and the factory argument) and its test | FIX-3172 |
+| Opening the folder | `engine/src/flowstate/kits.ts` (`installKits`), the doc on `engine/src/flowstate/types.ts`, and `engine/test/flowstate/kits.test.ts`. The walk already opens plugin roots with `openKitFolder` (ER-3) | FIX-3172 |
+| The definers | `workforce/src/kit/workforce-kit.ts` (`directory: { path: "workforce", read }`) and `goals/kits/install-in-any-order/fixture/kits.mts` | FIX-3172 |
+| Callers of `workforce({ directory })` | 64 files: 40 under `goals/`, 9 `harness-manager` tests, 6 in `shift-manager` (its devteam host and fixtures among them), 3 in `workforce` (its index doc and two tests), 2 in `apps/kitchen-sink`, 1 `integration-tests` scenario, `core`'s define-kit doc, and the labs `claude-code-style` and `teammates` hosts | FIX-3172 |
+| Contributor docs | `docs/architecture/kits.md`, and the docs-revamp fact sheets that quote the call | FIX-3172 |
 
 **Net: down,** on the frozen list with everything the set adds to the foundation in it. The lead
 measure proves it or the epic does not wrap.
@@ -191,6 +206,6 @@ format comes. If wrong: `plugin.json` becomes a second config surface.
 4. **[D4](DECISIONS.md#d4) · PR #6284 is a quarry, not a merge.** If wrong: code that already
    works is rewritten.
 
-**Open: one.** [Take FIX-3174 out of the epic](DECISIONS.md#open-3174). **Pending the owner:** [A1 · trust before a folder loads](DECISIONS.md#a1), a working assumption.
+**Open: two.** [Take FIX-3174 out of the epic](DECISIONS.md#open-3174), and [A1 · trust a cloned repo's own `.flow-state/` before it loads](DECISIONS.md#a1). Installed plugins are decided: [enabled by the hash of their tree](DECISIONS.md#decided-enable).
 
 Epic · 5 issues · Teammates and plugins · Goal 4, keep the foundation honest (and Goal 1 through FIX-3151)
