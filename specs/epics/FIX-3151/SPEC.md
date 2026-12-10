@@ -8,8 +8,8 @@
 > and may carry a kit. Kit screens become UI slots in a new app kit; the app folder becomes
 > `.flow-state/` (settings namespaced per app, data under `.flow-state/data/<app>/`), replacing
 > `teammates.json`, `.teammates/` and `kits/`; Kit Builder becomes Plugin Builder. Those parts
-> move to their own epics, and this epic is re-scoped onto them in Linear. The text below is kept
-> as the design history it was reviewed as.
+> move to their own epics, and this epic will be re-scoped onto them in Linear once they're filed.
+> The text below is kept as the design history it was reviewed as.
 
 ## The problem
 

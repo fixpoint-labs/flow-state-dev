@@ -4,7 +4,8 @@
 > and the app kit; see the note at the top of [SPEC.md](SPEC.md). What that means for the work in
 > flight:
 >
-> - **ER-2, ER-3 and ER-4** below are superseded with D2–D6; the tree's D2 line is history.
+> - **ER-2 and ER-3** below are superseded with D2–D6; the tree's D2 line is history. **ER-4** is
+>   kept, reworded for plugins, and moves to the kit/plugin epic.
 > - **FIX-3152** (#6282, D1) is held, not merged, until the `.flow-state/` layout is written down:
 >   it must not ship `teammates.json`, `.teammates/` or `kits/`.
 > - **FIX-3153, FIX-3154, FIX-3161** (#6284, #6285, #6297) build the superseded model. They stay
@@ -220,7 +221,7 @@ review a coding task gets.
 | **ER-1** Every route in (npx, server, Mac app) runs the `teammates` command; none forks the server's wiring | FIX-3152 |
 | ~~**ER-2** Settings have one home, `teammates.json`, with keys in `.env.local`; variables only override~~ (superseded) | FIX-3152 |
 | ~~**ER-3** A kit adds through the kit system's slots and the workforce convention; a framework change it needs is its own commit, with a test, named in its PR~~ (superseded) | FIX-3153 |
-| ~~**ER-4** Kit code is shown as code before it is installed, every time~~ (superseded) | FIX-3153, FIX-3154 |
+| **ER-4** A plugin's code is shown as code before it is installed, and again on any upgrade that changes its code | kit/plugin epic (to be filed) |
 | **ER-5** Nothing the app writes leaves the app folder, except coding runs in the working folder's worktrees | FIX-3152 |
 
 ## Coordination seams
