@@ -1,7 +1,7 @@
 /**
  * The server process `teammates start` supervises: `main.js <appDir> [--port n] [--open]`.
- * It tells its parent, over the IPC channel, when it is listening (`{ type: "ready", url }`) or why
- * it couldn't start (`{ type: "failed", message }`); `supervise.ts` says how each is read.
+ * It tells its parent, over the IPC channel, when it is listening (`{ type: "ready", url }`). A start
+ * that fails writes why to stderr, which the parent inherits, and exits non-zero.
  */
 import { parseArgs } from "node:util";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -23,12 +23,11 @@ async function main(): Promise<void> {
 
 function tell(message: ServerMessage): void {
   if (process.send !== undefined) process.send(message);
-  else if (message.type === "ready") process.stderr.write(`Teammates is running at ${message.url}\n`);
+  else process.stderr.write(`Teammates is running at ${message.url}\n`);
 }
 
 main().catch((error: unknown) => {
   const message = errorText(error);
-  tell({ type: "failed", message });
   process.stderr.write(`${message}\n`);
   process.exitCode = 1;
   // A server that never listened has nothing to drain; stores a failed start opened close with the process.

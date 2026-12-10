@@ -12,7 +12,7 @@ import { extname } from "node:path";
 const RESTART_EXIT_CODE = 75;
 
 /** What the server process tells its supervisor. */
-export type ServerMessage = { type: "ready"; url: string; port: number } | { type: "failed"; message: string };
+export type ServerMessage = { type: "ready"; url: string; port: number };
 
 /** The server process's module: `main.ts` beside this file in a checkout, `main.js` in an install. */
 const SERVER_MAIN = fileURLToPath(new URL(`./main${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
