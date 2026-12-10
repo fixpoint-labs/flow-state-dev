@@ -178,7 +178,7 @@ It comes down to a second principal: with one directory, it reads and replaces t
 | Goals and labs | FIX-3177 and FIX-3170 (FIX-3151) | Both edit them: FIX-3177 their `.fsdev` spellings, FIX-3170 this repository's `.flow-state/` and the goals move. The second to merge rebases; FIX-3177 moves no goal |
 | Settings screen, restart | FIX-3180, 3181 and FIX-3154 | FIX-3154's screen mounts FIX-3180's page; its restart exits 75 to the kit's parent |
 | The app kit's admin flow | FIX-3180, FIX-3181, FIX-3154 and FIX-3169 (FIX-3151) | **Accepted by FIX-3151, 2026-12-10.** FIX-3151 D7's operator-only `teammates-admin` flow, extended into the app kit's. FIX-3180 owns its view of each enabled plugin's `plugin.json` → `config`, and its settings and key actions; FIX-3181 mounts it and owns the restart (exit 75), the last failed start and the `changed` flag. Every view and action is refused unless the principal is the folder's operator. FIX-3154 reuses it, and FIX-3169 later deletes `teammates-admin` |
-| One allow file | FIX-3176 and FIX-3166 (FIX-3171, FIX-3173) | **Confirmed by both, 2026-12-10.** `~/.flow-state/trust.json`, keyed by real path: `{ trusted?, grantedAt?, trustedOnlyHash?, plugins: { <name>: { hash, enabledAt } } }` (`trustedOnlyHash` added by [A1 (b)](#decided-trust), #PRNUM). FIX-3176 exports `resolveTrust`, `grantTrust`, `enablePlugin` (FIX-3173's `add` calls it) and `readEnables` (FIX-3171's walk). One lock; temp file then rename. FIX-3166 moves to `resolveScopes({ workingRoot, principal? })` |
+| One allow file | FIX-3176 and FIX-3166 (FIX-3171, FIX-3173) | **Confirmed by both, 2026-12-10.** `~/.flow-state/trust.json`, keyed by real path: `{ trusted?, grantedAt?, trustedOnlyHash?, plugins: { <name>: { hash, enabledAt } } }` (`trustedOnlyHash` added by [A1 (b)](#decided-trust), #6339). FIX-3176 exports `resolveTrust`, `grantTrust`, `enablePlugin` (FIX-3173's `add` calls it) and `readEnables` (FIX-3171's walk). One lock; temp file then rename. FIX-3166 moves to `resolveScopes({ workingRoot, principal? })` |
 | Plugin commands | FIX-3181 and FIX-3166 (FIX-3173) | **Confirmed by both, 2026-12-10.** FIX-3181 hosts: `createAppCli`'s command registration mounts `add`, `pack` and `share`. FIX-3173 owns what they do. FIX-3173's host-side code is exported from `./host` (folder `src/host/plugins/`); there is no new subpath, so D2's `./kit`, `./host`, `./react` stand |
 | Glossary | ER-7 and FIX-3166 | FIX-3166 owns *Kit* and *Plugin*; this set adds *App kit*, *UI slot*, *working root*, the scopes |
 
@@ -300,7 +300,7 @@ harness choice is declared with `trustedOnly`, and a repository check finds no s
   `trustedOnly` and covers identity, edited paths and the harness too (Cursor's security review
   6287220909). D6 gained a settlement refusal; leg d checks each model call's key. The admin flow
   and the one allow file are seams, acknowledged by FIX-3151 and FIX-3166.
-- **A1 reopened and answered (b), the owner, 2026-12-10; joint amendment #PRNUM with FIX-3166.**
+- **A1 reopened and answered (b), the owner, 2026-12-10; joint amendment #6339 with FIX-3166.**
   The trust record gains `trustedOnlyHash`; `resolveTrust` reports `trustedOnlyChanged`;
   `grantTrust` records the hash it showed. Recorded in [A1](#decided-trust) with its accepted
   risk; FIX-3176 D1 and its goal check, FIX-3181's `init` and FIX-3166's A1 and ER-3 follow.
@@ -329,7 +329,7 @@ The owner's answer, recorded in [#6319's A1](https://github.com/fixpoint-labs/fl
   declared with `trustedOnly`, and `read` takes it from the user file or the default. Stricter than
   the owner's wording, not a change of direction.
 - **A changed `trustedOnly` value is held until confirmed again** (the owner, answering the
-  reopened A1 with (b), 2026-12-10; #PRNUM). `grantTrust` records `trustedOnlyHash`, a hash of the
+  reopened A1 with (b), 2026-12-10; #6339). `grantTrust` records `trustedOnlyHash`, a hash of the
   folder's `trustedOnly` values it showed the operator. `resolveTrust` recomputes it and reports
   `trustedOnlyChanged` on a mismatch. While set, every `trustedOnly` field is read as on an
   untrusted folder: the user file's value or the default, never the folder's. Everything else

@@ -156,6 +156,6 @@ the `fsdev` upgrade break, now the open ask.
   `fsdev` break became an owner ask; `readKeys` returns `refused`; per-principal keys moved to
   FIX-3181's resolver. On Cursor's security review: `hostCommand` became `trustedOnly` and covers
   identity, edited paths and the harness; `launchEnv` is taken before any env file is read.
-- **Amendment, #PRNUM (2026-12-10)** — the owner answered the epic's reopened A1 with (b): D1's
+- **Amendment, #6339 (2026-12-10)** — the owner answered the epic's reopened A1 with (b): D1's
   entry gains `trustedOnlyHash`, `resolveTrust` and `grantTrust` take the kits, and the goal check
   gains the changed-`setup` leg and its control.
