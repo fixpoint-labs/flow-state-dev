@@ -185,7 +185,10 @@ child must not decide again in a *uses* cell.
   `hooks/` through that reader and adds none. A file-sourced fill for a hook no installed flow
   declares follows [D3](#d3) and ER-5: an install-report line, unless `required`. A dead hook fill
   from code is refused at start by FIX-3185, a code-only `engine` fix that cites D3, waits on no
-  child here and blocks the closure. The closure's leg d proves both. Do not reopen it.
+  child here and blocks the closure. The closure's leg d proves both. **This card is the one place
+  the assignment lives.** #6342 ships no `hooks/` reader; the reader is its own PR under FIX-3171
+  after #6342 merges. FIX-3185's spec names no builder: it says only that the plugin-file case
+  follows D3 / ER-5 wherever the `hooks/` reader lands. Do not reopen it.
 
 <a name="decided-subpaths"></a>
 - **FIX-3165's export subpaths and settings names, as pinned in #6320** (the owner, answering;

@@ -26,7 +26,7 @@ slot reads listed in a report rather than lost or fatal.**
 | **The real need** | The epic's goal: a folder extends an app with no code in the app, and the app lists what it filled and skipped ([FIX-3166](../../epics/FIX-3166/SPEC.md#the-goal-and-how-well-know-its-met)) |
 | **Smaller, and rejected** | "`files` on a slot reads one folder." It meets the kit author and leaves one kit per folder, which is what Teammates' copy-and-merge worked around |
 | **Bigger, and not this issue's** | Moving Workforce onto slots (FIX-3172). The plugin layout, `plugin.json`, the enable record and `add` (FIX-3173). A hook fill from code that no flow runs (FIX-3185) |
-| **In this issue, a second PR** | `files` and a reader on `slot.hooks`, after #6342 merges, so #6342 does not grow ([decided](DECISIONS.md#decided-hooks)) |
+| **In this issue, a second PR** | `files` and a reader on `slot.hooks`, after #6342 merges ([decided](DECISIONS.md#decided-hooks)). #6342 itself ships no `hooks/` reader and does not grow one |
 | **Not done if** | The report prints only in a terminal · a required fill with no slot installs quietly · an untrusted folder or an unenabled plugin fills anything · a reader is handed a folder · the walk runs once per slot · the count exceeds the epic's ceiling with nobody told |
 
 ```mermaid
