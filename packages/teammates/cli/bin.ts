@@ -203,7 +203,8 @@ async function serve(argv: readonly string[]): Promise<number> {
   // are read only from where Teammates was started, never from `.env.local`, which anything that
   // writes the app folder can change.
   const startedWith = { ...process.env };
-  // The inner server, and every coding run it starts, never sees the hash.
+  // The inner server doesn't inherit the hash. This process's own /proc entry still holds it, and a
+  // coding run under the same user can read it there: D8 accepts that (an offline guess at the hash).
   delete process.env[HASH_VARIABLE];
   const env = { ...startedWith };
   let settings;

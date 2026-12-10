@@ -20,11 +20,11 @@ import { createHash, createHmac, randomBytes, scrypt, scryptSync, timingSafeEqua
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
 import { isIP } from "node:net";
 
-/** scrypt's cost (N, r, p) for a new hash; a stored hash carries its own. */
+/** scrypt's cost (N, r, p). A stored hash names it, and only this one is read, so scrypt never meets parameters it refuses. */
 const SCRYPT = { N: 16384, r: 8, p: 1 } as const;
 const HASH_BYTES = 32;
 /** `scrypt:<N>:<r>:<p>:<salt>:<hash>`, salt and hash base64url: no `$`, so env files and compose take it as written. */
-const HASH_FORMAT = /^scrypt:(\d+):(\d+):(\d+):([\w-]{16,}):([\w-]{40,})$/;
+const HASH_FORMAT = new RegExp(`^scrypt:${SCRYPT.N}:${SCRYPT.r}:${SCRYPT.p}:([\\w-]{16,}):([\\w-]{40,})$`);
 
 /** A password hash a sign-in can store: `scrypt:<N>:<r>:<p>:<salt>:<hash>`, with a new random salt each time. */
 export function hashPassword(password: string): string {
@@ -38,15 +38,22 @@ export function isPasswordHash(value: string): boolean {
   return HASH_FORMAT.test(value);
 }
 
-/** Whether `password` matches `stored`, compared in constant time; `false` for a hash that doesn't read. */
+/**
+ * Whether `password` matches `stored`, compared in constant time. `false` for a hash that doesn't
+ * read, and for any error deriving it: a failed sign-in, never a thrown request handler.
+ */
 function verifyPassword(stored: string, password: string, done: (ok: boolean) => void): void {
   const match = HASH_FORMAT.exec(stored);
   if (match === null) return done(false);
-  const [, N, r, p, salt, hash] = match;
+  const [, salt, hash] = match;
   const expected = Buffer.from(hash!, "base64url");
-  scrypt(password, Buffer.from(salt!, "base64url"), expected.length, { N: Number(N), r: Number(r), p: Number(p), maxmem: 256 * Number(N) * Number(r) }, (error, derived) => {
-    done(error === null && timingSafeEqual(derived, expected));
-  });
+  try {
+    scrypt(password, Buffer.from(salt!, "base64url"), expected.length, SCRYPT, (error, derived) => {
+      done(error === null && derived.length === expected.length && timingSafeEqual(derived, expected));
+    });
+  } catch {
+    done(false);
+  }
 }
 
 /**

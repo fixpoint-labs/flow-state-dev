@@ -104,6 +104,16 @@ describe("teammates serve", () => {
     expect(garbled.stderr).toContain("isn't a hash from `teammates hash-password`");
   });
 
+  // scrypt would throw on N=16383 at the first sign-in: refuse it at start-up instead.
+  it("refuses a hash with scrypt parameters it doesn't make", async () => {
+    const appDir = await appFolder();
+    const oddN = HASH.replace(/^scrypt:16384:/, "scrypt:16383:");
+    const refused = run(["serve", appDir, "--port", "0", "--host", "127.0.0.1"], { ...ENV, TEAMMATES_PASSWORD_HASH: oddN });
+    expect(refused.status).toBe(2);
+    expect(refused.stdout).not.toContain("serving at");
+    expect(refused.stderr).toContain("isn't a hash from `teammates hash-password`");
+  });
+
   // Off loopback the password and the session cookie cross a network: only over HTTPS, unless the operator says otherwise.
   it("refuses plain HTTP off loopback, naming HTTPS in front and the opt-in", async () => {
     const appDir = await appFolder();
@@ -170,7 +180,7 @@ describe("teammates serve", () => {
     expect(await exited).toBe(0);
   });
 
-  // A coding run works as the server's user: it can read the inner server's environment and the app folder.
+  // The inner server is what a coding run is started from: it doesn't inherit the hash, and the app folder holds no password.
   it.runIf(existsSync("/proc/self/environ"))("keeps the password and its hash out of the inner server's environment and the app folder", async () => {
     const appDir = await appFolder();
     const { child } = await served(appDir, ["--host", "127.0.0.1"]);

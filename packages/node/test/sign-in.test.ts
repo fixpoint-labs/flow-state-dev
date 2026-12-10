@@ -61,6 +61,22 @@ describe("the password hash", () => {
     expect(hashPassword(PASSWORD)).not.toBe(HASH);
   });
 
+  // scrypt throws on parameters it can't use (N must be a power of two): only the ones hashPassword writes read as a hash.
+  it("reads only the scrypt parameters it makes", () => {
+    const [, , , , salt, hash] = HASH.split(":");
+    expect(isPasswordHash(`scrypt:16384:8:1:${salt}:${hash}`)).toBe(true);
+    for (const [N, r, p] of [["16383", "8", "1"], ["32768", "8", "1"], ["16384", "0", "1"], ["16384", "8", "0"]]) {
+      expect(isPasswordHash(`scrypt:${N}:${r}:${p}:${salt}:${hash}`), `${N}:${r}:${p}`).toBe(false);
+    }
+  });
+
+  it("answers a sign-in against a hash scrypt can't use as a failed one, and keeps serving", async () => {
+    const [, , , , salt, hash] = HASH.split(":");
+    const base = await behindSignIn({ passwordHash: () => `scrypt:16383:8:1:${salt}:${hash}` });
+    expect((await post(base, { password: PASSWORD })).status).toBe(401);
+    expect((await fetch(`${base}/x`)).status).toBe(401);
+  });
+
   it("signs in with the password, and not with the hash itself", async () => {
     const base = await behindSignIn();
     expect((await post(base, { password: PASSWORD })).status).toBe(303);
