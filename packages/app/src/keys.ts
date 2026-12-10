@@ -9,7 +9,11 @@
  * 3. the user scope's `.env` (`~/.flow-state/.env`, or the principal's);
  * 4. the files found by searching, read only once the folder is trusted: the
  *    folder's `.flow-state/.env`, then, with `walkUp`, every `.env.local`
- *    from the working root up to the filesystem root.
+ *    from the working root up to the granted root (`trust.root`, from
+ *    `resolveTrust`; the working root itself when the trust names none).
+ *    A found file whose real path is outside that root is never read, so
+ *    neither a folder above the root nor a link inside it pointing out can
+ *    supply one.
  *
  * A found file only fills names still unset, and never sets a
  * {@link FOLDER_ENV_REFUSED} name: a cloned repository must not choose the
@@ -19,9 +23,9 @@
  * This module never assigns `process.env`. A host that wants the keys in its
  * process applies the result itself, once, after the launch snapshot.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { parseEnv } from "node:util";
 import { FLOW_STATE_DIR, ENV_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { PROXY_ENV_NAMES } from "@flow-state-dev/core/harness";
@@ -132,8 +136,14 @@ export async function readKeys(from: ReadFrom, options: ReadKeysOptions = {}): P
     if (existsSync(file)) fill(file, parseEnv(readFileSync(file, "utf8")) as Record<string, string>, false);
   }
 
-  const discovered = [join(from.workingRoot, FLOW_STATE_DIR, ENV_FILE)].filter((file) => existsSync(file));
-  const walked = options.walkUp === true ? walkUp(from.workingRoot) : [];
+  // Only files inside the folder the trust covers: its real path, from `resolveTrust`.
+  const root = realOrNone(from.trust.root ?? from.workingRoot) ?? resolve(from.workingRoot);
+  const inside = (file: string): boolean => {
+    const real = realOrNone(file);
+    return real !== undefined && (real === root || real.startsWith(root + sep));
+  };
+  const discovered = [join(from.workingRoot, FLOW_STATE_DIR, ENV_FILE)].filter((file) => existsSync(file) && inside(file));
+  const walked = options.walkUp === true ? walkUp(from.workingRoot, root).filter(inside) : [];
   if (from.trust.trusted) {
     for (const file of discovered) readDiscovered(file, fill);
   } else {
@@ -158,13 +168,26 @@ function readDiscovered(file: string, fill: (file: string, vars: Record<string, 
   fill(file, parseEnv(text) as Record<string, string>, true);
 }
 
-/** Every `.env.local` from `start` up to the filesystem root, nearest first. */
-function walkUp(start: string): string[] {
+/** `path`'s real path, or `undefined` when it isn't on disk. */
+function realOrNone(path: string): string | undefined {
+  try {
+    return realpathSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Every `.env.local` from `start` up to `root` (a real path), nearest first.
+ * Nothing above `root` is looked at; a `start` outside it finds nothing.
+ */
+function walkUp(start: string, root: string): string[] {
   const found: string[] = [];
-  for (let dir = resolve(start); ; dir = dirname(dir)) {
+  for (let dir = realOrNone(start) ?? resolve(start); ; dir = dirname(dir)) {
+    if (dir !== root && !dir.startsWith(root + sep)) return found;
     const file = join(dir, WALK_UP_FILE);
     if (existsSync(file)) found.push(file);
-    if (dirname(dir) === dir) return found;
+    if (dir === root || dirname(dir) === dir) return found;
   }
 }
 

@@ -6,7 +6,7 @@
  * skips it is a "configured" report that is false.
  */
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { grantTrust } from "@flow-state-dev/app/host";
@@ -85,6 +85,23 @@ describe("a fresh repository nobody has trusted", () => {
 });
 
 describe("a trusted repository", () => {
+  it("does not walk above the trusted root, nor follow a link out of it", async () => {
+    const home = freshHome();
+    const top = makeTree({
+      ".env.local": `${KEY}=above-the-root\n`,
+      "outside/keys.env": `${TOKEN}=outside\n`,
+      "repo/package.json": manifest({ packageManager: "npm@10.0.0" }),
+    });
+    const root = join(top, "repo");
+    initGit(root);
+    symlinkSync(join(top, "outside", "keys.env"), join(root, ".env.local"));
+    vi.stubEnv("HOME", home);
+    await grantTrust(root, []);
+    expect(resolveForCli(KEY, root, { HOME: home })).toMatchObject({ status: "absent" });
+    expect(resolveForCli(TOKEN, root, { HOME: home })).toMatchObject({ status: "absent" });
+    rmSync(home, { recursive: true, force: true });
+  });
+
   it("reads .env.local and the walk-up as before, with no --dotenv in the next steps", async () => {
     const home = freshHome();
     const root = makeTree({
@@ -94,7 +111,7 @@ describe("a trusted repository", () => {
     });
     initGit(root);
     vi.stubEnv("HOME", home);
-    await grantTrust(root);
+    await grantTrust(root, []);
     const report = buildReport(root, { env: { HOME: home } });
     expect(report.cliRun).toMatchObject({ dotenv: null, trusted: true });
     expect(report.secrets[TOKEN].cli).toMatchObject({ status: "non-empty", path: join(root, ".env.local") });

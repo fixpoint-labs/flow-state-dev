@@ -31,9 +31,9 @@ export class SettingsError extends Error {
 /** A kit's settings, read and written by scope. */
 export interface KitSettings<C extends z.ZodTypeAny> {
   /**
-   * The user file's value, then the folder's over it, validated. On an untrusted folder, or a trusted
-   * one whose `trustedOnly` values changed since the grant, every `trustedOnly` field keeps the user
-   * file's value or the default, never the folder's.
+   * The user file's value, then the folder's over it, validated. Unless the trust confirms this kit's
+   * settings key (`from.trust.confirmed[key] === true`, from `resolveTrust`), every `trustedOnly`
+   * field keeps the user file's value or the default, never the folder's.
    *
    * @throws SettingsError naming each file and problem.
    */
@@ -97,7 +97,8 @@ export function kitSettings<C extends z.ZodTypeAny>(
   options: { key?: string } = {},
 ): KitSettings<C> {
   const schema = kit.configSchema;
-  const path = (options.key ?? kit.kitName).split(".");
+  const settingsKey = options.key ?? kit.kitName;
+  const path = settingsKey.split(".");
 
   const scopeValue = (from: ReadFrom, scope: SettingsScope): { file: string; value: unknown } | undefined => {
     const folder = scopeFolderOf(from, scope);
@@ -111,9 +112,9 @@ export function kitSettings<C extends z.ZodTypeAny>(
       const sources: { file: string; value: unknown }[] = [];
       for (const { scope } of resolveScopes(from)) {
         const found = scopeValue(from, scope)!;
-        // The folder's `trustedOnly` fields apply only from a trusted folder whose values still hash
-        // to what the operator confirmed at grant (A1 (b)).
-        const confirmed = from.trust.trusted && from.trust.trustedOnlyChanged !== true;
+        // The folder's `trustedOnly` fields apply only from a trusted folder whose grant confirmed
+        // this kit's values, by this kit's own key, and still matches (A1 (b)). Nothing else counts.
+        const confirmed = from.trust.trusted && from.trust.confirmed?.[settingsKey] === true;
         const value = scope === "folder" && !confirmed ? withoutTrustedOnly(schema, found.value) : found.value;
         if (value === undefined) continue;
         sources.push({ file: found.file, value });

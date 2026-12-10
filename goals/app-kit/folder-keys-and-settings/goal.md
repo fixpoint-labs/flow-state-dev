@@ -13,7 +13,7 @@
 **Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/app-kit/folder-keys-and-settings/run.mts`
 **Controls:** patches `packages/app/src/keys.ts` as the code loads (`goals/lib/module-patch`), nothing written to the checkout.
-- `GOAL_CONTROL=no-trusted-only-hash`: patches `packages/app/src/trust.ts` so `resolveTrust` ignores `trustedOnlyHash` (path-bound trust as first built). Must fail `e:changed`.
+- `GOAL_CONTROL=no-trusted-only-hash`: patches `packages/app/src/trust.ts` so `resolveTrust` ignores `trustedOnlyHash` and confirms every kit (path-bound trust as first built). Must fail `e:changed`.
 - `GOAL_CONTROL=no-trust-gate`: today's loader before this issue, discovered files read first, every name, with no trust gate. Must fail `a:key`; it also fails `a:proxy`, `a:unread`, `b:skip-line`, `b:unread`, `b:key`, `c:key`, `c:refused`, `c:proxy` and `d:own`.
 
 ## Verdict log
@@ -26,3 +26,6 @@
 | 2026-12-10 | feat/FIX-3176-flow-state-folder, A1 (b) to #6339 (pre-push) | n/a | PASS | e: granted `pnpm i`; after the change `read` gave `echo user-setup` with `trustedOnlyChanged` true; the grant run again accepted the new setup; an ordinary `model` edit applied. a–d as above |
 | 2026-12-10 | feat/FIX-3176-flow-state-folder, A1 (b) to #6339 (pre-push) | n/a | FAIL (expected) | `no-trusted-only-hash`: e:changed (the changed setup applied), e:reported |
 | 2026-12-10 | feat/FIX-3176-flow-state-folder, A1 (b) to #6339 (pre-push) | n/a | FAIL (expected) | `no-trust-gate`: a:key got sk-local |
+| 2026-12-10 | feat/FIX-3176-flow-state-folder, Cursor H1–H3 (pre-push) | n/a | PASS | per-kit `trustedOnlyHash`, contained env reads: a–e as above |
+| 2026-12-10 | feat/FIX-3176-flow-state-folder, Cursor H1–H3 (pre-push) | n/a | FAIL (expected) | `no-trusted-only-hash`: e:changed, e:reported |
+| 2026-12-10 | feat/FIX-3176-flow-state-folder, Cursor H1–H3 (pre-push) | n/a | FAIL (expected) | `no-trust-gate`: a:key got sk-local |

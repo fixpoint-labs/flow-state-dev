@@ -54,6 +54,19 @@ export function getZodUnionOptions(schema: ZodTypeAny): ZodTypeAny[] | undefined
   return (schema as any)._def.options as ZodTypeAny[];
 }
 
+/** Returns the item schemas of a `z.tuple()` (its fixed items, not a `.rest()`), or `undefined` for non-tuples. */
+export function getZodTupleItems(schema: ZodTypeAny): ZodTypeAny[] | undefined {
+  if (getZodTypeName(schema) !== "ZodTuple") return undefined;
+  return (schema as any)._def.items as ZodTypeAny[];
+}
+
+/** Returns the two sides of a `z.intersection()` (`.and()`), or `undefined` for any other schema. */
+export function getZodIntersectionSides(schema: ZodTypeAny): [ZodTypeAny, ZodTypeAny] | undefined {
+  if (getZodTypeName(schema) !== "ZodIntersection") return undefined;
+  const def = (schema as any)._def;
+  return [def.left as ZodTypeAny, def.right as ZodTypeAny];
+}
+
 /**
  * Returns the value schema of a `z.record()` (the type behind every key), or
  * `undefined` for non-records. A record's value type lives on `_def.valueType`.

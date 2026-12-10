@@ -70,7 +70,7 @@ describe("loadKeys under a home folder that is a git repository (dotfiles)", () 
 
 describe("loadKeys in a trusted repository", () => {
   it("trusts by the git root, fills only unset names, and refuses a proxy by name", async () => {
-    await grantTrust(repo);
+    await grantTrust(repo, []);
     const files = await loadKeys(app);
     expect(process.env.__FSDEV_KEY).toBe("from-user");
     expect(process.env.__FSDEV_LOCAL).toBe("local");

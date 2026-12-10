@@ -29,7 +29,7 @@
  */
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import {
   CLI_ENV_FILE,
   DEMO_TOKEN_KEY,
@@ -77,6 +77,22 @@ export function cliTrust(writeRoot, env) {
   }
 }
 
+/** The real path of `path`, or `path` made absolute when it isn't on disk. */
+function realOrResolved(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/** Whether `path`'s real path is `root`'s or inside it: the containment fsdev's `readKeys` applies. */
+function insideRoot(path, root) {
+  const real = realOrResolved(path);
+  const base = realOrResolved(root);
+  return real === base || real.startsWith(base + sep);
+}
+
 /** The value of `key` in the env file at `path`, as our CLI parses it; `undefined` when it isn't set there. */
 function cliValueIn(path, key) {
   const content = readIfPresent(path);
@@ -95,7 +111,7 @@ export function resolveForCli(key, writeRoot, env) {
   if (Object.hasOwn(env, key)) {
     return { status: statusOf(env[key]), from: "the inherited environment", path: null };
   }
-  const { trusted } = cliTrust(writeRoot, env);
+  const { trusted, root } = cliTrust(writeRoot, env);
   if (!trusted) {
     const path = join(writeRoot, CLI_ENV_FILE);
     const value = cliValueIn(path, key);
@@ -107,8 +123,11 @@ export function resolveForCli(key, writeRoot, env) {
   const userValue = cliValueIn(userFile, key);
   if (userValue !== undefined) return { status: statusOf(userValue), from: "your ~/.flow-state/.env", path: userFile };
   if (trusted) {
+    // The walk-up stops at the trusted root, and a file whose real path leaves it is never read.
     for (const dir of ancestorsFrom(writeRoot)) {
+      if (!insideRoot(dir, root)) break;
       const path = join(dir, CLI_ENV_FILE);
+      if (existsSync(path) && !insideRoot(path, root)) continue;
       const value = cliValueIn(path, key);
       if (value !== undefined) return { status: statusOf(value), from: "an env file", path };
     }

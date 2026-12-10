@@ -23,7 +23,7 @@ export async function trustedEnv(trustRoot) {
   process.env.HOME = home;
   try {
     const { grantTrust } = await import("@flow-state-dev/app/host");
-    await grantTrust(trustRoot);
+    await grantTrust(trustRoot, []);
   } finally {
     if (saved === undefined) delete process.env.HOME;
     else process.env.HOME = saved;

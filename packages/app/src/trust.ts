@@ -5,7 +5,7 @@
  *
  * ```json
  * { "<real path of a .flow-state folder>": { "trusted": true, "grantedAt": "…",
- *     "trustedOnlyHash": "…",
+ *     "trustedOnlyHash": { "<settings key>": "<hash>" },
  *     "plugins": { "<name>": { "hash": "…", "enabledAt": "…" } } } }
  * ```
  *
@@ -17,12 +17,13 @@
  * - **One writer of trust**, {@link grantTrust}, which `init` calls only after
  *   the operator confirms. No settings or key write records it.
  * - **Trust also binds the `trustedOnly` values the operator confirmed** (the
- *   epic's A1 (b)): {@link grantTrust} records `trustedOnlyHash` over the
- *   kits' `trustedOnly` values it showed the operator, and {@link resolveTrust}
- *   recomputes it over the same kits. On a mismatch it reports
- *   `trustedOnlyChanged`, and `kitSettings.read` reads those fields as from an
- *   untrusted folder until trust is granted again. Every other setting, and the
- *   folder's keys, stay trusted.
+ *   epic's A1 (b)): {@link grantTrust} records, for each kit it is given, a
+ *   hash of that kit's `trustedOnly` values under its settings key. {@link
+ *   resolveTrust} recomputes each kit's and reports it `confirmed` only while
+ *   its hash matches. `kitSettings.read` applies a folder's `trustedOnly`
+ *   field only for a kit confirmed `true`; a kit the grant didn't cover, or
+ *   whose values changed, reads them as from an untrusted folder. Every other
+ *   setting, and the folder's keys, stay trusted.
  * - **Writes are atomic and serialized**: a lock beside the file, then a temp
  *   file and a rename. Trust and enables share the file and the lock.
  *
@@ -53,7 +54,7 @@ export interface PluginEnable {
 const entrySchema = z.object({
   trusted: z.boolean().optional(),
   grantedAt: z.string().optional(),
-  trustedOnlyHash: z.string().optional(),
+  trustedOnlyHash: z.record(z.string()).optional(),
   plugins: z.record(z.object({ hash: z.string(), enabledAt: z.string() })).default({}),
 });
 const fileSchema = z.record(entrySchema);
@@ -121,15 +122,25 @@ export interface TrustedKit {
   readonly key?: string;
 }
 
-/** The hash of the `trustedOnly` values `kits` read from the folder's `settings.json` now. */
-function trustedOnlyHashOf(folder: string, kits: readonly TrustedKit[]): string {
+/** Each kit's settings key, and the hash of the `trustedOnly` values it reads from the folder's `settings.json` now. */
+function trustedOnlyHashes(folder: string, kits: readonly TrustedKit[]): Record<string, string> {
   const file = readSettingsFile(folder);
-  const values: Record<string, unknown> = {};
+  const hashes: Record<string, string> = {};
   for (const kit of kits) {
-    const path = (kit.key ?? kit.kitName).split(".");
-    Object.assign(values, trustedOnlyValues(kit.configSchema, getAt(file, path), path));
+    const key = kit.key ?? kit.kitName;
+    const path = key.split(".");
+    hashes[key] = valueHash(trustedOnlyValues(kit.configSchema, getAt(file, path), path));
   }
-  return valueHash(values);
+  return hashes;
+}
+
+/** The real path of `path`, or `path` made absolute when it isn't on disk. */
+function realOrResolved(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
 }
 
 /**
@@ -139,29 +150,37 @@ function trustedOnlyHashOf(folder: string, kits: readonly TrustedKit[]): string 
  * folder as a working root (a dotfiles repository, say, that a folder under
  * it resolves its git root to) is treated like any other folder.
  *
- * For a trusted folder, `trustedOnlyChanged` says whether the `trustedOnly`
- * values `kits` read now still hash to what was granted. `kits` is required,
- * so leaving it out is a type error rather than a skipped check: pass the
- * kits the host reads settings for, the same ones `init` grants with. A caller
- * that needs only `trusted` (fsdev's keys) passes `[]` and ignores
- * `trustedOnlyChanged`, which may then be `true` against a hash granted with
- * kits. It fails closed: a record that carries no `trustedOnlyHash`, or a
- * settings file that no longer reads, counts as changed.
+ * `root` is `workingRoot`'s real path: the folder the grant covers, and the
+ * bound `readKeys` reads discovered env files within.
+ *
+ * For a trusted folder, `confirmed` says, for each of `kits` by its settings
+ * key, whether its `trustedOnly` values still hash to what the grant recorded
+ * for that key; a key the grant didn't record is `false`. `trustedOnlyChanged`
+ * is set when any of them isn't confirmed: what `init` asks about again.
+ * `kits` is required, so leaving it out is a type error rather than a skipped
+ * check. A caller that needs only `trusted` (fsdev's keys) passes `[]`. A
+ * settings file that no longer reads confirms nothing.
  *
  * @throws Error when the allow file can't be read as one.
  */
 export async function resolveTrust(workingRoot: string, kits: readonly TrustedKit[]): Promise<FolderTrust> {
+  const root = realOrResolved(workingRoot);
   const folder = join(workingRoot, FLOW_STATE_DIR);
   const entry = readRecord()[recordKey(folder)];
-  if (entry?.trusted !== true) return { trusted: false };
-  let now: string | undefined;
+  if (entry?.trusted !== true) return { trusted: false, root };
+  let now: Record<string, string> = {};
   try {
-    now = trustedOnlyHashOf(folder, kits);
+    now = trustedOnlyHashes(folder, kits);
   } catch {
     // A settings file that doesn't read holds none of the values the operator confirmed.
   }
-  // A record with no hash never equals one computed now, so it reads as changed: fails closed.
-  return { trusted: true, trustedOnlyChanged: now === undefined || now !== entry.trustedOnlyHash };
+  const recorded = entry.trustedOnlyHash ?? {};
+  const confirmed: Record<string, boolean> = {};
+  for (const kit of kits) {
+    const key = kit.key ?? kit.kitName;
+    confirmed[key] = now[key] !== undefined && recorded[key] === now[key];
+  }
+  return { trusted: true, root, confirmed, trustedOnlyChanged: Object.values(confirmed).includes(false) };
 }
 
 /**
@@ -169,17 +188,18 @@ export async function resolveTrust(workingRoot: string, kits: readonly TrustedKi
  * trust: call it only after the operator confirmed (`init` on a terminal, or
  * its `--trust`). Its plugin enables are kept.
  *
- * Records `trustedOnlyHash` over the `trustedOnly` values `kits` read from the
- * folder's `settings.json` now: the values `init` showed the operator. Only
- * those apply until the next grant. The hash is always written, over the empty
- * set when no kit has a `trustedOnly` value.
+ * Records, for each of `kits` by its settings key, a hash of the
+ * `trustedOnly` values it reads from the folder's `settings.json` now: the
+ * values `init` showed the operator (the empty set's hash for a kit with
+ * none). It replaces what an earlier grant recorded, so only the kits given
+ * here are confirmed. `kits` is required.
  *
  * @throws SettingsError when the folder's `settings.json` isn't a JSON object.
  */
-export async function grantTrust(workingRoot: string, kits: readonly TrustedKit[] = []): Promise<void> {
+export async function grantTrust(workingRoot: string, kits: readonly TrustedKit[]): Promise<void> {
   const folder = join(workingRoot, FLOW_STATE_DIR);
   const key = recordKey(folder);
-  const trustedOnlyHash = trustedOnlyHashOf(folder, kits);
+  const trustedOnlyHash = trustedOnlyHashes(folder, kits);
   await updateRecord((record) => {
     record[key] = {
       ...record[key],

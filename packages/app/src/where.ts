@@ -16,12 +16,20 @@ export interface SettingsPrincipal {
 }
 
 /**
- * Whether this folder is in the trust record, bound to the folder's path (A1), and whether its
- * `trustedOnly` values changed since the operator confirmed them (A1 (b)). A folder whose values
- * changed stays trusted, but its `trustedOnly` fields read as from an untrusted folder until trust
- * is granted again.
+ * Whether this folder is in the trust record, bound to the folder's path (A1), and, by settings
+ * key, which kits' `trustedOnly` values are as the operator confirmed them (A1 (b)). A folder's
+ * `trustedOnly` field applies only for a kit `confirmed` `true`; a missing entry, a hand-made
+ * `{ trusted: true }` included, confirms nothing.
  */
-export type FolderTrust = { trusted: boolean; trustedOnlyChanged?: boolean };
+export type FolderTrust = {
+  trusted: boolean;
+  /** The folder the grant covers (the working root's real path): `readKeys` reads discovered env files only inside it. */
+  root?: string;
+  /** By settings key: whether that kit's `trustedOnly` values still hash to what the grant recorded. */
+  confirmed?: Readonly<Record<string, boolean>>;
+  /** Set when any kit asked about isn't confirmed: what `init` asks about again. */
+  trustedOnlyChanged?: boolean;
+};
 
 /** The working root, and who the read is for. */
 export interface Where {

@@ -99,7 +99,7 @@ async function makeLab(): Promise<string> {
   const realHome = process.env.HOME;
   process.env.HOME = home;
   try {
-    await grantTrust(lab);
+    await grantTrust(lab, []);
   } finally {
     process.env.HOME = realHome;
   }

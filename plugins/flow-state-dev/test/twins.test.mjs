@@ -79,7 +79,7 @@ describe("cliTrust is a twin of fsdev's own trust rule, asserted rather than des
       trusted: async () => {
         mkdirSync(join(top, "repo", ".git"), { recursive: true });
         mkdirSync(join(top, "repo", "apps", "web"), { recursive: true });
-        await grantTrust(join(top, "repo"));
+        await grantTrust(join(top, "repo"), []);
         return join(top, "repo", "apps", "web");
       },
       // A dotfiles home: a non-git folder under it resolves its trust root to the home folder.

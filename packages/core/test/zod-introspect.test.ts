@@ -10,6 +10,8 @@ import {
   getZodObjectShape,
   getZodArrayElement,
   getZodInnerType,
+  getZodTupleItems,
+  getZodIntersectionSides,
   getZodInputInnerType,
   getZodUnionOptions,
   getZodRecordValueType,
@@ -389,5 +391,19 @@ describe("_def access guard", () => {
       { encoding: "utf-8" }
     ).trim();
     expect(result).toBe("");
+  });
+});
+
+// FIX-3176: the app kit reads a trustedOnly mark inside a tuple or an intersection.
+describe("getZodTupleItems and getZodIntersectionSides", () => {
+  it("return a tuple's items and an intersection's two sides, and undefined for anything else", () => {
+    const a = z.string();
+    const b = z.number();
+    expect(getZodTupleItems(z.tuple([a, b]))).toEqual([a, b]);
+    expect(getZodTupleItems(z.array(a))).toBeUndefined();
+    const left = z.object({ a });
+    const right = z.object({ b });
+    expect(getZodIntersectionSides(z.intersection(left, right))).toEqual([left, right]);
+    expect(getZodIntersectionSides(left)).toBeUndefined();
   });
 });

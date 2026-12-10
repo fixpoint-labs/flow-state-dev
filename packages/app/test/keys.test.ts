@@ -2,10 +2,10 @@
 // repository's env files must never replace the person's key, set the proxy
 // every child goes through, or redirect prompts — and must not be read at all
 // until the operator trusts the folder.
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FOLDER_ENV_REFUSED, readKeys, writeKey } from "../src/host/index";
+import { FOLDER_ENV_REFUSED, grantTrust, readKeys, resolveTrust, writeKey } from "../src/host/index";
 import { useSandbox } from "./helpers";
 
 const box = useSandbox();
@@ -77,12 +77,57 @@ describe("readKeys on a trusted folder", () => {
     expect(skipped).toEqual([]);
   });
 
-  it("walks .env.local up from the working root, nearest first", async () => {
-    box.plant(dirname(box.root), { ".env.local": "SHARED=parent\nPARENT_ONLY=parent\n" });
-    box.plant(box.root, { ".env.local": "SHARED=near\n" });
-    const { keys } = await readKeys({ workingRoot: box.root, trust: trusted }, { ...noLaunch, walkUp: true });
+  it("walks .env.local up from the working folder to the granted root, nearest first", async () => {
+    // A monorepo: the run starts in a package, the trust was granted at the repository root.
+    const app = join(box.root, "apps", "web");
+    box.plant(box.root, { ".env.local": "SHARED=root\nROOT_ONLY=root\n" });
+    box.plant(app, { ".env.local": "SHARED=near\n" });
+    await grantTrust(box.root, []);
+    const { keys } = await readKeys({ workingRoot: app, trust: await resolveTrust(box.root, []) }, { ...noLaunch, walkUp: true });
     expect(keys.SHARED).toBe("near");
-    expect(keys.PARENT_ONLY).toBe("parent");
+    expect(keys.ROOT_ONLY).toBe("root");
+  });
+});
+
+// Cursor's security review on #6331 (H1): trust is granted to one folder, so no file outside it
+// is read on that grant, whether it sits above the root or a link inside the root points out.
+describe("discovered env files stay inside the granted root", () => {
+  it("does not read a .env.local above the root", async () => {
+    box.plant(dirname(box.root), { ".env.local": "PARENT_ONLY=parent\n" });
+    await grantTrust(box.root, []);
+    const { keys, files } = await readKeys({ workingRoot: box.root, trust: await resolveTrust(box.root, []) }, { ...noLaunch, walkUp: true });
+    expect(keys.PARENT_ONLY).toBeUndefined();
+    expect(files).toEqual([]);
+  });
+
+  it("does not read one in the shared temp folder that holds a scratch checkout, as /tmp holds one", async () => {
+    // The sandbox's top folder sits directly in the system temp folder, where any user can write.
+    const top = dirname(dirname(box.root));
+    box.plant(top, { ".env.local": "TMP_ONLY=planted\n" });
+    await grantTrust(box.root, []);
+    const { keys } = await readKeys({ workingRoot: box.root, trust: await resolveTrust(box.root, []) }, { ...noLaunch, walkUp: true });
+    expect(keys.TMP_ONLY).toBeUndefined();
+  });
+
+  it("does not follow a link inside the root to a file outside it", async () => {
+    const outside = join(dirname(box.root), "secrets");
+    box.plant(outside, { "a.env": "LINKED_LOCAL=outside\n", "b.env": "LINKED_FOLDER=outside\n" });
+    mkdirSync(join(box.root, ".flow-state"), { recursive: true });
+    symlinkSync(join(outside, "a.env"), join(box.root, ".env.local"));
+    symlinkSync(join(outside, "b.env"), join(box.root, ".flow-state", ".env"));
+    box.plant(box.root, { "inside.env": "INSIDE=yes\n" });
+    await grantTrust(box.root, []);
+    const { keys } = await readKeys({ workingRoot: box.root, trust: await resolveTrust(box.root, []) }, { ...noLaunch, walkUp: true });
+    expect(keys.LINKED_LOCAL).toBeUndefined();
+    expect(keys.LINKED_FOLDER).toBeUndefined();
+  });
+
+  it("follows a link that stays inside the root", async () => {
+    box.plant(box.root, { "shared/keys.env": "INSIDE=yes\n" });
+    symlinkSync(join(box.root, "shared", "keys.env"), join(box.root, ".env.local"));
+    await grantTrust(box.root, []);
+    const { keys } = await readKeys({ workingRoot: box.root, trust: await resolveTrust(box.root, []) }, { ...noLaunch, walkUp: true });
+    expect(keys.INSIDE).toBe("yes");
   });
 });
 

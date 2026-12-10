@@ -77,7 +77,8 @@ describe("the two runtimes search differently, and the report says so", () => {
       "apps/web/app/page.tsx": page,
     });
     const app = join(root, "apps/web");
-    const secrets = resolveSecrets(app, "next", await trustedEnv(app));
+    initGit(root);
+    const secrets = resolveSecrets(app, "next", await trustedEnv(root));
     expect(secrets[KEY].cli).toMatchObject({ status: "non-empty", path: join(root, ".env.local") });
     expect(secrets[KEY].next).toMatchObject({ status: "absent" });
     // The same input, two answers, because two loaders search differently. Reported, not averaged.
@@ -90,7 +91,8 @@ describe("the two runtimes search differently, and the report says so", () => {
       "package.json": manifest({ workspaces: ["apps/*"] }),
       "apps/api/package.json": manifest({ packageManager: "npm@10.0.0" }),
     });
-    const secrets = resolveSecrets(join(root, "apps/api"), "node", await trustedEnv(join(root, "apps/api")));
+    initGit(root);
+    const secrets = resolveSecrets(join(root, "apps/api"), "node", await trustedEnv(root));
     expect(secrets[KEY].cli.status).toBe("non-empty");
     expect(secrets[KEY].next).toBe(null);
     expect(secrets[KEY].divergent).toBe(false);

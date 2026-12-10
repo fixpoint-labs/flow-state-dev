@@ -36,8 +36,8 @@ const CONTROLS: Record<string, ModulePatch[]> = {
     { module: KEYS, from: "if \\(discovered && refusedFromFolder\\(name\\)\\) \\{", to: "if (false) {" },
     { module: KEYS, from: "if \\(keys\\[name\\] === undefined\\) keys\\[name\\] = value;", to: "if (discovered || keys[name] === undefined) keys[name] = value;" },
   ],
-  /** resolveTrust ignores trustedOnlyHash: path-bound trust as first built, so a changed setup applies. */
-  "no-trusted-only-hash": [{ module: TRUST, from: "trustedOnlyChanged: now === undefined \\|\\| now !== entry\\.trustedOnlyHash", to: "trustedOnlyChanged: false" }],
+  /** resolveTrust ignores trustedOnlyHash and confirms every kit: path-bound trust as first built, so a changed setup applies. */
+  "no-trusted-only-hash": [{ module: TRUST, from: "confirmed\\[key\\] = now\\[key\\] !== undefined && recorded\\[key\\] === now\\[key\\];", to: "confirmed[key] = true;" }],
 };
 
 const control = process.env.GOAL_CONTROL;
@@ -145,7 +145,7 @@ await runGoal(async (failures, tell) => {
 
   // c · a trusted root: the folder fills only unset names; each refused name is reported with its file.
   const c = hostileRoot("trusted");
-  await grantTrust(c);
+  await grantTrust(c, []);
   const cTrust = await resolveTrust(c, []);
   const cKeys = await readKeys({ workingRoot: c, trust: cTrust }, { walkUp: true, launchEnv: launch });
   if (!cTrust.trusted) failures.push(`c:trust · grantTrust left the root untrusted`);

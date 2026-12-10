@@ -145,7 +145,7 @@ mechanisms:
     doc: specs/issues/FIX-3176/SPEC.md
 
   - id: app-folder-trust
-    job: The host OS user's one allow file, ~/.flow-state/trust.json. Each entry is keyed by a folder's real path. It records folder trust, which only grantTrust writes and only after the operator confirms, with trustedOnlyHash over the kits' trustedOnly values shown at that grant (resolveTrust(workingRoot, kits) reports trustedOnlyChanged when they no longer match, and those fields then read as untrusted until a new grant), and each scope's plugin enables (enablePlugin, readEnables). Writes are atomic under a lock.
+    job: The host OS user's one allow file, ~/.flow-state/trust.json. Each entry is keyed by a folder's real path. It records folder trust, which only grantTrust writes and only after the operator confirms, with trustedOnlyHash, one hash per settings key of the kits' trustedOnly values shown at that grant (resolveTrust(workingRoot, kits) reports each kit confirmed only while its hash matches; a kit not confirmed reads those fields as untrusted until a new grant), and each scope's plugin enables (enablePlugin, readEnables). Writes are atomic under a lock.
     package: "@flow-state-dev/app"
     anchor: resolveTrust
     file: packages/app/src/trust.ts
