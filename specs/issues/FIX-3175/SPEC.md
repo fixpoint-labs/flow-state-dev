@@ -43,7 +43,8 @@ flowchart LR
 ```
 
 Legs a and b go through the CLI a user types, and every assertion reads `fsdev run` output with no
-terminal attached, as CI sees it.
+terminal attached, as CI sees it. Leg c does not go through the plugin CLI: it runs a task as each
+principal on the multi-principal host.
 
 ## How we verify
 
@@ -61,7 +62,7 @@ The QA plan, in the order [`orchestration.md`](../../../docs/contributing/orches
 
 - **Writes a kit:** a fixture kit with a `files` slot, filled from the user scope and a plugin.
 - **Extends from a cloned repo:** open a fixture repo whose `.flow-state/` is not trusted. Only
-  `settings.json` is read, each `trustedOnly` field in it is ignored ([FIX-3176 D:101](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L101), merged in #6328 at `296060a`), and the report lists the
+  `settings.json` is read, each field marked with the TypeScript helper `trustedOnly` (the JSON Schema key `"x-fsd-trustedOnly": true`) is ignored ([FIX-3176 D:101](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L101), merged in #6328 at `296060a`), and the report lists the
   folder. Trust it through `init`'s confirmation; the next start loads it.
 - **Shares:** pack, then add from an archive URL; then change one byte and see "not enabled".
 - **Maintains the foundation:** the lead measure, below.
@@ -105,7 +106,7 @@ Left is what passes before the closure: each child alone. Right is what only thi
 | The children's goal checks | **Re-run** on one commit |
 | `goals/lib/module-patch` | **Reused** for the controls and for admitting the local server to the public-address check |
 | `goals/kits/install-in-any-order/` | **Left alone.** Its `directory` call is moved by FIX-3172 |
-| FIX-3165's `resolveScopes` and `createAppCli` (FIX-3176, FIX-3181) | **Consumed** from `main`. `createAppCli` mounts FIX-3173's `add`, `pack` and `share` commands ([Decided, not asked](DECISIONS.md#decided-not-asked)) |
+| FIX-3165's `resolveScopes` and `createAppCli` (FIX-3176, FIX-3181) | **Consumed** from `main`. The FIX-3165 epic owns `createAppCli`, built in its child FIX-3181, which mounts FIX-3173's `add`, `pack` and `share`; FIX-3173 owns what they do ([Decided, not asked](DECISIONS.md#decided-not-asked)) |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|

@@ -56,7 +56,8 @@ It comes down to which `reviewer` runs: name order picks one, and nobody sees wh
   and `plugin` accepts its `plugin.json`. A root that fails is listed and never opened. The answers come from the
   host's trust record through `./host`, never from caller input such as a request or a setting
   (BP-031). **The gate fails closed.** With no `folders.trusted`, every folder-scope root is
-  untrusted: only `kitSettings` reads its `settings.json`, no `trustedOnly` field applies
+  untrusted: only `kitSettings` reads its `settings.json`, no field marked with the TypeScript helper `trustedOnly`
+  (the JSON Schema key `"x-fsd-trustedOnly": true`) applies
   ([FIX-3176 D:101](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L101), merged in #6328 at `296060a`), and the
   walk skips it and lists it. Only the user scope is open by default. With no `folders.enables`
   or `folders.plugin`, every plugin root is not enabled. A fixture or test that wants a folder
@@ -110,5 +111,7 @@ Run over the set, not per member: see the spec-set PR body.
   `hostCommand`). Cursor's security review 6287348746, item 3: a neighbour a reader asks for by
   path is confined as a pattern match is (D1's lock, ER-3), with a `c:escape` case and its
   control. D1 and D2 otherwise unchanged.
+- **Amendment 1, review round 1 (#6329)** — wording only: the marker named as the TypeScript
+  helper `trustedOnly` and the JSON Schema key `"x-fsd-trustedOnly": true`.
 
 **Open: none.**

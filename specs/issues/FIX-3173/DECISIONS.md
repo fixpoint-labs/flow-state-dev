@@ -70,13 +70,14 @@ It comes down to one plugin in many apps: a range per app makes it per-app.
   `@flow-state-dev/app/host`, beside the trust record. There is no `./plugins` subpath: FIX-3165
   locks the package to `./kit`, `./host` and `./react` ([its D2](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/epics/FIX-3165/DECISIONS.md#L54)).
   `engine` gains no git, network or manifest code.
-- **The commands are this issue's:** `add`, `pack` and `share`, what they do and the commands
-  themselves. FIX-3181's `createAppCli` mounts them beside `init`, `start`, `doctor` and `open`;
-  how it mounts a command is FIX-3181's ([the seam](../../epics/FIX-3166/DECISIONS.md#coordination-seams)).
-- **`add` into a repo's `.flow-state/plugins/` needs that folder trusted.** `enablePlugin` throws
-  on a folder-scope write to an untrusted folder ([FIX-3176 D:89](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L89)),
-  so `add` checks trust before it fetches and fails naming the folder and `init`. Nothing is
-  fetched, renamed or recorded. The user scope needs no trust.
+- **What `add`, `pack` and `share` do is this issue's.** The FIX-3165 epic owns the CLI host,
+  `createAppCli`, built in its child FIX-3181, and FIX-3181 mounts these commands beside `init`,
+  `start`, `doctor` and `open` ([the seam](../../epics/FIX-3166/DECISIONS.md#coordination-seams);
+  FIX-3165 #6330, pending merge).
+- **`add` into a repo's `.flow-state/plugins/` needs that folder trusted.** `add` checks trust
+  before it fetches, and fails naming the folder and `init`, with nothing fetched, renamed or
+  recorded; `enablePlugin` is the write-time backstop ([FIX-3176 D:89](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L89)).
+  The user scope needs no trust.
 - **The convergence point for "only an allowed tree runs" is FIX-3171's gate.** It compares the
   walk's `treeHash` with `readEnables`, then asks `plugin` about `plugin.json`. The host imports
   `kit/bundle.mjs` only for a plugin root the gate passed, never on its own check.
@@ -90,9 +91,10 @@ It comes down to one plugin in many apps: a range per app makes it per-app.
 - **The archive** is `<name>-<version>.fsd-plugin.tgz`, at most 20 MB and 2,000 files, regular
   files only, extracted confined to the temp folder.
 - **`config`:** generated from the carried kit's read-only `configSchema`. Values live under
-  `plugins.<name>` in `settings.json`, through `kitSettings`. How host-authority fields are
-  marked is not decided here: FIX-3165's `"x-fsd-trustedOnly": true`, merged in #6328 at
-  `296060a` ([FIX-3176 D:101](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L101),
+  `plugins.<name>` in `settings.json`, through `kitSettings`. Host-authority fields are marked as
+  FIX-3165 and FIX-3176 set it, merged in #6328 at `296060a`: the TypeScript helper is
+  `trustedOnly` and the JSON Schema key is `"x-fsd-trustedOnly": true`. This issue only
+  generates that key from the kit's `configSchema` ([FIX-3176 D:101](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L101),
   [FIX-3165 D:250](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/epics/FIX-3165/DECISIONS.md#L250)).
 - **The glossary's *Plugin* entry**, added in this PR beside *Kit*: "A folder that fills an
   app's slots: a `plugin.json`, convention folders such as `workforce/`, and an optional bundled
@@ -127,5 +129,9 @@ Run over the set, not per member: see the spec-set PR body.
   `pack` and `share` commands, which FIX-3181's `createAppCli` mounts; `add` into an untrusted
   folder fails naming `init`, since `enablePlugin` throws there. The enable record and
   `trustedOnly` cited as merged in #6328 at `296060a`. D1 to D3 unchanged.
+- **Amendment 1, review round 1 (#6329)** — wording only: the trust rule stated once, with
+  `enablePlugin` as the backstop; the `config` marking follows FIX-3165 and FIX-3176, and this
+  issue only generates the key; `createAppCli`'s ownership; `bundleEntry` and `kitSettings`
+  specced on main, code pending.
 
 **Open: none.**

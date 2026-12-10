@@ -136,8 +136,9 @@ FIX-3169. This epic blocks FIX-3167.
 ## What stays as it is
 
 - Finding `.flow-state/`, scope order, `settings.json`, `data/<app>/`, the UI slot kind and
-  its build, and the CLI host, `createAppCli`. These belong to FIX-3165. The plugin commands it
-  mounts are FIX-3173's ([the seam](DECISIONS.md#coordination-seams)).
+  its build, and the CLI host, `createAppCli`. These belong to the FIX-3165 epic; its child
+  FIX-3181 builds `createAppCli` and mounts FIX-3173's `add`, `pack` and `share`. FIX-3173 owns
+  what those commands do ([the seam](DECISIONS.md#coordination-seams)).
 - The readers and schemas of each convention. They move onto the walk without change.
 - `fsdev gen` code discovery, for an app's own folder. Code in a plugin is bundled instead
   ([ER-7](DECISIONS.md#who-owns-what)).
