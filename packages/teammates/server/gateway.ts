@@ -5,24 +5,32 @@
  * `GET /healthz` passes without signing in, for a container's health check.
  */
 import { request as httpRequest, createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createHash } from "node:crypto";
 import { connect } from "node:net";
+import { resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import { createSignIn, type SignInOptions } from "@flow-state-dev/node/sign-in";
-
-const COOKIE = "teammates_session";
 
 /** The shortest password `teammates serve` takes. */
 export const MIN_PASSWORD_LENGTH = 10;
 
 /** What the gateway signs in to, and where it passes requests. */
 export interface GatewayOptions extends Omit<SignInOptions, "cookie" | "username"> {
+  /** The app folder served. Its session cookie is named after it, the same on every start. */
+  readonly appDir: string;
   /** The Teammates server's loopback port, or `undefined` while it is starting. Read per request. */
   readonly target: () => number | undefined;
 }
 
+/**
+ * The session cookie's name for `appDir`. A browser shares cookies across a host's ports, so two
+ * app folders served on one host each need their own; the port can change, the folder doesn't.
+ */
+const sessionCookie = (appDir: string) => `teammates_session_${createHash("sha256").update(resolve(appDir)).digest("hex").slice(0, 12)}`;
+
 /** The gateway: an HTTP server to `listen` on the public address. */
-export function createGateway({ target, ...options }: GatewayOptions): Server {
-  const signIn = createSignIn({ ...options, cookie: COOKIE });
+export function createGateway({ target, appDir, ...options }: GatewayOptions): Server {
+  const signIn = createSignIn({ ...options, cookie: sessionCookie(appDir) });
   const sockets = new Set<Duplex>();
 
   const server = createServer((req, res) => {

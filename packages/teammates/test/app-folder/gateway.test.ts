@@ -44,7 +44,7 @@ async function setup(overrides: Partial<GatewayOptions> = {}) {
   const upstreamPort = await listen(upstream);
   let password = "correct horse battery";
   let target: number | undefined = upstreamPort;
-  const gateway = createGateway({ password: () => password, secret: "s".repeat(64), target: () => target, name: "Acme team", ...overrides });
+  const gateway = createGateway({ password: () => password, secret: "s".repeat(64), target: () => target, name: "Acme team", appDir: "/srv/teammates/app", ...overrides });
   const port = await listen(gateway);
   return {
     seen,
@@ -165,6 +165,28 @@ describe("the sign-in gateway", () => {
     expect(held.headers["retry-after"]).toBe("1");
     expect(held.headers["set-cookie"]).toBeUndefined();
   }, 20_000);
+
+  // A browser doesn't scope cookies by port: two app folders served on one host share its cookie jar.
+  it("keeps two app folders' sessions apart in one browser, so signing in to one doesn't sign out the other", async () => {
+    const first = await setup({ appDir: "/srv/teammates/first", secret: "a".repeat(64) });
+    const second = await setup({ appDir: "/srv/teammates/second", secret: "b".repeat(64) });
+    const jar = new Map<string, string>();
+    const keep = (headers: IncomingHttpHeaders) => {
+      const [name, value] = sessionOf(headers).split("=");
+      jar.set(name!, value!);
+    };
+    keep((await signIn(first.port, "correct horse battery")).headers);
+    keep((await signIn(second.port, "correct horse battery")).headers);
+    const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+    expect((await call(first.port, "/api/flows", { headers: { cookie } })).status).toBe(200);
+    expect((await call(second.port, "/api/flows", { headers: { cookie } })).status).toBe(200);
+  });
+
+  it("names the same app folder's cookie the same way every time it is served", async () => {
+    const before = sessionOf((await signIn((await setup()).port, "correct horse battery")).headers).split("=")[0];
+    const after = sessionOf((await signIn((await setup()).port, "correct horse battery")).headers).split("=")[0];
+    expect(after).toBe(before);
+  });
 
   it("passes the health check through, and shows a page that retries while the server starts", async () => {
     const gateway = await setup();

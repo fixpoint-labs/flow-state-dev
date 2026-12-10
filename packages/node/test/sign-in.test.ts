@@ -61,20 +61,21 @@ describe("whose attempts count together", () => {
     expect(await held(base, "2001:db8:1:3::1")).toBe(false);
   });
 
+  it("during a burst, holds only an address that failed in the last minute, not one that failed long ago", async () => {
+    let now = Date.now();
+    const base = await behindSignIn({ ...options, now: () => now });
+    expect((await post(base, { password: "wrong" }, "203.0.113.1")).status).toBe(401);
+    now += 2 * 60_000;
+    // The burst: someone else's failure uses up this minute's allowance.
+    expect((await post(base, { password: "wrong" }, "203.0.113.2")).status).toBe(401);
+    expect(await held(base, "203.0.113.2")).toBe(true);
+    expect((await post(base, { password: PASSWORD }, "203.0.113.1")).status).toBe(303);
+  });
+
   it("unwraps an IPv4-mapped address, and keeps IPv4 addresses apart", async () => {
     const base = await behindSignIn(options);
     expect((await post(base, { password: "wrong" }, "::ffff:203.0.113.9")).status).toBe(401);
     expect(await held(base, "203.0.113.9")).toBe(true);
     expect(await held(base, "203.0.113.10")).toBe(false);
-  });
-
-  it("does not hold an address whose only failure is older than a minute during a global burst", async () => {
-    let now = 0;
-    const base = await behindSignIn({ ...options, now: () => now });
-    expect((await post(base, { password: "wrong" }, "203.0.113.1")).status).toBe(401);
-
-    now = 60_001;
-    expect((await post(base, { password: "wrong" }, "203.0.113.2")).status).toBe(401);
-    expect(await held(base, "203.0.113.1")).toBe(false);
   });
 });

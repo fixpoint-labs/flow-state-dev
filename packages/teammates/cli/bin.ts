@@ -212,6 +212,7 @@ async function serve(argv: readonly string[]): Promise<number> {
     password: () => password,
     secret: await signInSecret(settings.dataDir),
     target: () => target,
+    appDir,
     name: settings.name,
     secureCookie: env.TEAMMATES_SECURE_COOKIE === "1",
     trustProxy: env.TEAMMATES_TRUST_PROXY === "1",
