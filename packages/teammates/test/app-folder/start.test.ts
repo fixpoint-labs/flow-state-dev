@@ -27,6 +27,7 @@ import { readStoredSettings } from "../../server/settings-store.ts";
 import { startServer } from "../../server/start.ts";
 
 const BIN = fileURLToPath(new URL("../../cli/bin.ts", import.meta.url));
+const FAIL_RECORD = fileURLToPath(new URL("./fail-record.mjs", import.meta.url));
 
 const saved = { ...process.env };
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -119,9 +120,9 @@ describe("an app folder, started", () => {
 });
 
 /** `teammates start` on `appDir`, and its output so far. */
-function startCommand(appDir: string): { child: ChildProcess; output: () => string; until: (pattern: RegExp, count?: number) => Promise<RegExpMatchArray> } {
+function startCommand(appDir: string, more: NodeJS.ProcessEnv = {}): { child: ChildProcess; output: () => string; until: (pattern: RegExp, count?: number) => Promise<RegExpMatchArray> } {
   let log = "";
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, NO_COLOR: "1" };
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, NO_COLOR: "1", ...more };
   const child = spawn(process.execPath, ["--import", "tsx", BIN, "start", appDir, "--port", "0", "--no-open"], { env, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout!.on("data", (chunk: Buffer) => (log += chunk.toString()));
   child.stderr!.on("data", (chunk: Buffer) => (log += chunk.toString()));
@@ -181,6 +182,31 @@ describe("teammates start", () => {
     const after = (await (await adminAt(again, user)).client.view(adminSettingsView)).value!;
     expect(after.resolved?.name).toBe("Acme");
     expect(after.changed).toBe(false);
+    expect(after.lastFailure).toBeNull();
+  }, 180_000);
+
+  // A start that listened is a good start, whether or not it could record itself as one: the change stays.
+  it("keeps a change whose restart listened but couldn't record the start as good, and says so", async () => {
+    const root = mkdtempSync(join(tmpdir(), "teammates-start-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const appDir = join(root, "app");
+    await initAppFolder(appDir);
+    const marker = join(root, "fail-record");
+    const run = startCommand(appDir, { NODE_OPTIONS: `--import ${FAIL_RECORD}`, TEAMMATES_TEST_FAIL_RECORD: marker });
+    const url = (await run.until(/running at (http:\S+)/))[1]!;
+    const user = (await readStoredSettings(appDir)).user ?? "you";
+
+    const admin = await adminAt(url, user);
+    expect((await admin.send("saveSettings", { set: { name: "Acme" } })).status).toBe("completed");
+    writeFileSync(marker, "");
+    await admin.send("restart", {});
+
+    const again = (await run.until(/Restarted at (http:\S+)/))[1]!;
+    expect(run.output()).toMatch(/couldn't record this start as the last good one: ENOSPC/);
+    expect(run.output()).not.toMatch(/The change stopped Teammates from starting/);
+    expect((await readStoredSettings(appDir)).name).toBe("Acme");
+    const after = (await (await adminAt(again, user)).client.view(adminSettingsView)).value!;
+    expect(after.resolved?.name).toBe("Acme");
     expect(after.lastFailure).toBeNull();
   }, 180_000);
 
