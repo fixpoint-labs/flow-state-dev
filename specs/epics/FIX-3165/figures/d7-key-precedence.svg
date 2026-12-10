@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 366" role="img" aria-label="D7, the order keys are read in. Chosen: the process, --env-file, the user file, then the folder file, which only fills unset names and never sets a proxy or base URL. Instead of: the folder file above the user file. It comes down to the first row, whether a cloned .env replaces the person&#x27;s key or proxy: above the user file, its OPENAI_API_KEY and https_proxy win, so prompts go out under another key and every child, git included, uses its proxy. Second row, the price: a folder cannot override a user key; a per-repository key goes through --env-file or the shell. Locks in: the named deny-list FOLDER_ENV_REFUSED in the contract. Flips if teams routinely need a per-repository key."
+<svg viewBox="0 0 940 366" role="img" aria-label="D7, the order keys are read in. Chosen: the process, --dotenv, the user file, then the folder file, which only fills unset names and never sets a proxy or base URL. Instead of: the folder file above the user file. It comes down to the first row, whether a cloned .env replaces the person&#x27;s key or proxy: above the user file, its OPENAI_API_KEY and https_proxy win, so prompts go out under another key and every child, git included, uses its proxy. Second row, the price: a folder cannot override a user key; a per-repository key goes through --dotenv or the shell. Locks in: the named deny-list FOLDER_ENV_REFUSED in the contract. Flips if teams routinely need a per-repository key."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -66,7 +66,7 @@
     <text class="t-lbl" x="32" y="222">A PER-REPO KEY</text>
     <text class="mark minus" x="228" y="224">−</text>
     <text class="t-b" x="248" y="223">Not from the folder file</text>
-    <text class="t-s" x="248" y="241">--env-file or the shell instead</text>
+    <text class="t-s" x="248" y="241">--dotenv or the shell instead</text>
     <text class="mark plus" x="592" y="224">+</text>
     <text class="t-b" x="612" y="223">Just put it in the folder</text>
     <text class="t-s" x="612" y="241">no other step</text>
@@ -76,7 +76,7 @@
   <g id="locks-in">
     <rect class="foot" x="16" y="276" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="297">LOCKS IN</text>
-    <text class="t-b" x="32" y="317">process, --env-file, user, then folder</text>
+    <text class="t-b" x="32" y="317">process, --dotenv, user, then folder</text>
     <text class="t-s" x="32" y="335">FOLDER_ENV_REFUSED named in the contract</text>
   </g>
 

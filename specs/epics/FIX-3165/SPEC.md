@@ -26,7 +26,7 @@ keys, data, UI fills and plugin settings pages all come from that folder, nothin
 | **The real need** | The next app doesn't rebuild the host; plugins get one way to add a screen or setting |
 | **Smaller, and rejected** | "Teammates moves to `.flow-state/`": FIX-3169 alone meets it, and the next app still copies |
 | **Bigger, and not this epic's** | Slots filled from files, plugin folders, sharing (FIX-3166); config shared across apps, which waits for a second app |
-| **Not done if** | Leg a's app imports `@flow-state-dev/teammates` · anything writes `.fsdev/` · Teammates keeps its own init, doctor, supervise, open, settings or `.env` code · two principals' data, settings or keys share a directory · a folder `.env` outranks the user's key or sets a proxy or base URL · a command-valued setting applies from an untrusted folder · settings are declared any way but a kit's `config` · a closure finding is open |
+| **Not done if** | Leg a's app imports `@flow-state-dev/teammates` · anything writes `.fsdev/` · Teammates keeps its own init, doctor, supervise, open, settings or `.env` code · two principals' data, settings or keys share a directory · a folder `.env` or a `.env.local` outranks the user's key or sets a proxy or base URL · a command-valued setting applies from an untrusted folder · settings are declared any way but a kit's `config` · a closure finding is open |
 
 ```mermaid
 flowchart LR
@@ -44,7 +44,7 @@ flowchart LR
 | How we verify | |
 |---|---|
 | **Goal check** | The closure, FIX-3182, on one `main` commit after every other child merges. Leg a is a new goal under `goals/app-kit/` |
-| **Signal** | a: the app's settings come from `.flow-state/settings.json` → its kit's name, its store sits in `.flow-state/data/<app>/`, a UI fill draws, a plugin's page saves a value. b: Teammates' goal set passes on `.flow-state/`, and `git ls-files packages/teammates/{cli,server,src} \| grep -E '/(init\|doctor\|supervise\|open\|settings\|env-file)\.ts$'` and `git grep -nE 'parseEnv\|superviseServer\|"@flow-state-dev/fsdev"' -- packages/teammates/{cli,server,src}` are both empty. c: the question is read; `git status --porcelain` is empty, and stays empty after the run deletes `data/.gitignore` and runs `git add -A` ([D6](DECISIONS.md#d6)). d: two users, two orgs and two tenants on one server land in different directories, and the second reads none of the first's data, settings or keys, including after a `writeKey` ([D8](DECISIONS.md#d8)). A repository check finds no writer of `.fsdev` |
+| **Signal** | a: the app's settings come from `.flow-state/settings.json` → its kit's name, its store sits in `.flow-state/data/<app>/`, a UI fill draws, a plugin's page saves a value. b: Teammates' goal set passes on `.flow-state/`, and `git ls-files packages/teammates/{cli,server,src} \| grep -E '/(init\|doctor\|supervise\|open\|settings\|env-file)\.ts$'` and `git grep -nE 'parseEnv\|superviseServer\|"@flow-state-dev/fsdev"' -- packages/teammates/{cli,server,src}` are both empty. c: the question is read; `git status --porcelain` is empty, and stays empty after the run deletes `data/.gitignore` and runs `git add -A` ([D6](DECISIONS.md#d6)). d: two users, two orgs and two tenants on one server land in different directories, and the second reads none of the first's data, settings or keys, including after a `writeKey` ([D8](DECISIONS.md#d8)). Keys: an `https_proxy` in a checkout's `.env.local` is refused, as in its folder `.env` ([D7](DECISIONS.md#d7)). A repository check finds no writer of `.fsdev` |
 | **Anti-game** | Assert on the page, disk and git, never a child's return value |
 | **Control that must fail** | A folder holding `teammates.json` or `.fsdev/` is refused by name. Today's `main`: every leg fails |
 
@@ -119,7 +119,7 @@ FIX-3169 is FIX-3151's child, and the closure waits for it.
 | `@flow-state-dev/app` | `fsdev`, `workforce`, `ui` | **New** ([D2](DECISIONS.md#d2)) |
 | `resolveScopes`, `dataDir`, names module | Kit `directory`; scattered `.fsdev` joins | **New** |
 | `kitSettings` | Kit `config` (`core/src/kit/define-kit.ts:234`); Teammates' `settings.ts` | **Extend** ([D5](DECISIONS.md#d5)) |
-| `readKeys`, `writeKey` | fsdev `load-env.ts` (`applyEnvFile`); Teammates' `env-file.ts` | **Extend** `load-env.ts`, moved in; folder file fill-only, deny-list ([D7](DECISIONS.md#d7)) |
+| `readKeys`, `writeKey` | fsdev `load-env.ts` (`applyEnvFile`); Teammates' `env-file.ts` | **Extend** `load-env.ts`, moved in; discovered files (folder `.env`, `.env.local` walk-up) trust-gated, fill-only, deny-list ([D7](DECISIONS.md#d7)) |
 | Per-principal user scope | `scopeFolder`'s segment encoder | **Extend** ([D8](DECISIONS.md#d8)) |
 | UI slot value; fill loading | `slot.keyed`; `defineView` | **Reuse** |
 | `bundleEntry`, `HOST_LIBRARIES` | #6285 `buildKitScreens`, `KIT_RUNTIME_MODULES` | **Extend**; `defineScreens` goes |
@@ -150,6 +150,8 @@ decisions of Dec 10; D6 to D8 fold round 2's security review.
 
 **Decided:** [folder trust](DECISIONS.md#decided-trust) is your A1: trusted once, by path, and only by
 your confirmation. Under it, a command-valued setting is never applied from an untrusted folder.
-**Open for you:** [whether to reopen A1](DECISIONS.md#open).
+That closes Cursor's critical finding only for a folder not yet trusted: once trusted, a later
+commit's changed command runs without a prompt.
+**Need your sign-off:** [reopen A1, re-prompt when a trusted folder's commands change?](DECISIONS.md#open) My recommendation: hash the command fields into the trust record.
 
 Epic · 6 children and a closure · Teammates and plugins · Goal 1, validate through real usage

@@ -21,11 +21,12 @@ flowchart TD
   D5 -.->|"rejected"| X5["a separate defineAppSettings"]
   E --> D6["D6 · run files guarded by the host's info/exclude and both checks"]
   D6 -.->|"rejected"| X6["data/.gitignore as the guard"]
-  E --> D7["D7 · keys · the user file outranks the folder, which only fills"]
+  E --> D7["D7 · keys · the user file outranks the folder · discovered env files only fill"]
   D7 -.->|"rejected"| X7["the folder .env above the user file"]
   E --> D8["D8 · user scope per principal on a shared host"]
   D8 -.->|"rejected"| X8["one ~/.flow-state for the process"]
   E --> A1["Decided · A1 · a folder is trusted once, by path"]
+  A1 -.->|"open for you"| Q1["re-prompt when its commands change?"]
 ```
 
 <a name="d1"></a>
@@ -120,19 +121,19 @@ It comes down to the count: a separate declarer makes a third way to declare con
 It comes down to whether the run can remove the rule: it can delete a `.gitignore`, not `info/exclude`.
 
 <a name="d7"></a>
-## D7 · Keys: the user file outranks the folder, and a folder `.env` only fills
+## D7 · Keys: the user file outranks the folder, and a discovered env file only fills
 
 | | |
 |---|---|
 | **Instead of** | The folder `.env` above `~/.flow-state/.env` (round 1), so a repository could replace the person's key |
-| **Because** | `applyEnvFile` (`fsdev/src/load-env.ts`) writes `process.env` and never overwrites a set name, so the first file read wins. A cloned `.env` read first sets `OPENAI_API_KEY`, which `createModelResolver` hands to the provider as its only option (`factory({ apiKey })`), and `https_proxy`, which `HARNESS_BASE_PASS` (`core/src/helpers/harness-env.ts`) passes to every child, git remotes included |
-| **Locks in** | `readKeys`, highest first: the process environment, fsdev's `--env-file`, the user `.env`, then the folder `.env`, then (under fsdev only) the `.env.local` walk-up. The folder file is not read until the folder is trusted ([A1](#decided-trust)), fills only names still unset, and never sets a `FOLDER_ENV_REFUSED` name ([contract](#the-contract-fix-3169-and-fix-3166-build-against)); a refused name is skipped and reported with its file. FIX-3176's |
+| **Because** | `applyEnvFile` (`fsdev/src/load-env.ts`) writes `process.env` and never overwrites a set name, so the first file read wins. A cloned `.env` read first sets `OPENAI_API_KEY`, which `createModelResolver` hands to the provider as its only option (`factory({ apiKey })`), and `https_proxy`, which `HARNESS_BASE_PASS` (`core/src/helpers/harness-env.ts`) passes to every child, git remotes included. fsdev's `loadEnvFiles` (called from `resolve-runtime.ts`) also walks `.env.local` up from the working directory, a second source a repository controls |
+| **Locks in** | `readKeys`, highest first: the process environment, fsdev's `--dotenv` files, the user `.env`, then the discovered files: the folder `.env`, then (under fsdev only) the `.env.local` walk-up. A discovered file is any env file found by searching rather than named by the operator. None is read until the folder is trusted ([A1](#decided-trust)), each fills only names still unset, and none sets a `FOLDER_ENV_REFUSED` name ([contract](#the-contract-fix-3169-and-fix-3166-build-against)); a refused name is skipped and reported with its file. The process environment and `--dotenv` are the operator's explicit choices and stay unrestricted. FIX-3176's |
 
 **What would change my mind:** teams routinely needing a per-repository key that differs from their own; then a trusted folder may outrank the user file for names off the deny-list.
 
-![D7, the order keys are read in. Chosen: the process, --env-file, the user file, then the folder file, which only fills unset names and never sets a proxy or base URL. Instead of: the folder file above the user file. Decides it: whether a cloned .env replaces the person's key or proxy. Above the user file, its OPENAI_API_KEY and https_proxy win, so prompts go out under another key and every child, git included, uses its proxy. Price: a folder can't override a user key; a per-repository key goes through --env-file or the shell. Locks in: the named deny-list in the contract. Flips if teams routinely need a per-repository key](figures/d7-key-precedence.svg)
+![D7, the order keys are read in. Chosen: the process, --dotenv, the user file, then the folder file, which only fills unset names and never sets a proxy or base URL. Instead of: the folder file above the user file. Decides it: whether a cloned .env replaces the person's key or proxy. Above the user file, its OPENAI_API_KEY and https_proxy win, so prompts go out under another key and every child, git included, uses its proxy. Price: a folder can't override a user key; a per-repository key goes through --dotenv or the shell. Locks in: the named deny-list in the contract, for the folder file and the .env.local walk-up alike. Flips if teams routinely need a per-repository key](figures/d7-key-precedence.svg)
 
-It comes down to a cloned `.env`: above the user file, its key and proxy win.
+It comes down to a cloned env file, in `.flow-state/` or a `.env.local`: unrestricted, its key and proxy win.
 
 <a name="d8"></a>
 ## D8 · On a host that serves more than one principal, the user scope is per principal
@@ -157,7 +158,7 @@ It comes down to a second principal: with one directory, it reads and replaces t
 |---|---|---|---|
 | ER-1 | `.flow-state` is spelled only in `@flow-state-dev/core/flow-state-dir`, `resolveScopes` and `dataDir` | FIX-3176 · 3177, 3178, 3181 use | FIX-3177's repository check |
 | ER-2 | Only `data/` and `.env` stay out of git: `dataDir` writes `data/.gitignore` = `*`, `init` a folder `.gitignore` of `.env`. A convenience: what guards run files is [D6](#d6) | FIX-3176 · 3177, 3181 use | Closure legs a, c |
-| ER-3 | Keys never go in `settings.json`; one loader reads every `.env`, in the contract's precedence. A folder `.env` only fills, never a `FOLDER_ENV_REFUSED` name ([D7](#d7)) | FIX-3176 · 3180, 3181 use | A repository check for a second parser; a unit test per refused name |
+| ER-3 | Keys never go in `settings.json`; one loader reads every `.env`, in the contract's precedence. A discovered env file (the folder `.env`, the `.env.local` walk-up) is read only once the folder is trusted, only fills, and never sets a `FOLDER_ENV_REFUSED` name; `--dotenv` and the process environment stay unrestricted ([D7](#d7)) | FIX-3176 · 3180, 3181 use | A repository check for a second parser; a unit test per refused name; the closure: an `https_proxy` in a checkout's `.env.local` is refused |
 | ER-4 | `.fsdev/` is refused by name and nothing writes it (BP-034) | FIX-3177 · FIX-3169 applies it | The closure's controls |
 | ER-5 | One app host and one restart parent (`dev-watch`'s), restarting on a file change and on exit 75 (FIX-3151 D7) | FIX-3181 · 3179 uses | The closure |
 | ER-6 | A UI slot is a keyed kit slot ([D4](#d4)); one bundler, leaving out `HOST_LIBRARIES` | FIX-3178 · 3179 uses | FIX-3179's, FIX-3166's spec reviews |
@@ -219,15 +220,16 @@ interface KitSettings<C extends z.ZodTypeAny> {
   write(from: ReadFrom, scope: SettingsScope, value: z.input<C>): Promise<void>;
 }
 
-/** Keys, from the one `.env` loader. Highest first: the process environment, fsdev's `--env-file`
+/** Keys, from the one `.env` loader. Highest first: the process environment, fsdev's `--dotenv`
  *  paths, the user `.env`, the folder's `.flow-state/.env`, then (under fsdev only) the `.env.local`
- *  walk-up. A set variable is never overwritten. The folder file is read only when `trust` is
- *  trusted, fills only names still unset, and never sets a `FOLDER_ENV_REFUSED` name (D7). */
+ *  walk-up. A set variable is never overwritten. A discovered file (the folder `.env`, the walk-up)
+ *  is read only when `trust` is trusted, fills only names still unset, and never sets a
+ *  `FOLDER_ENV_REFUSED` name (D7). `--dotenv` paths and the process environment are unrestricted. */
 function readKeys(from: ReadFrom): Promise<Readonly<Record<string, string>>>;
 /** Set or remove (`null`) one key in that scope's `.env`, mode 0600. Untrusted `"folder"`: throws, as `write`. */
 function writeKey(from: ReadFrom, scope: SettingsScope, name: string, value: string | null): Promise<void>;
 
-/** Never set from a folder `.env`, compared case-insensitively: proxies and provider base URLs. */
+/** Never set from a discovered env file, compared case-insensitively: proxies and provider base URLs. */
 const FOLDER_ENV_REFUSED: {
   readonly names: readonly ["http_proxy", "https_proxy", "all_proxy", "no_proxy"];
   /** `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `OPENAI_API_BASE`, and every other provider's. */
@@ -288,13 +290,38 @@ The owner's answer, recorded in [#6319's A1](https://github.com/fixpoint-labs/fl
   effect: a folder-scope `write` or `writeKey` never does, and on an untrusted folder it throws
   rather than writing.
 - **An untrusted folder has one reader: `kitSettings` reads its `settings.json`.** Conventions,
-  `plugins/*`, `kit/`, the folder `.env` ([D7](#d7)) and anything the host spawns are skipped until
-  trust. A command-valued setting (`setup`, `checks`) is never applied untrusted: it is declared
-  with `hostCommand`, and `read` takes it from the user file or the default. That is what closes
-  round 2's critical finding under A1.
+  `plugins/*`, `kit/`, the folder `.env` and the `.env.local` walk-up ([D7](#d7)) and anything the
+  host spawns are skipped until trust. A command-valued setting (`setup`, `checks`) is never
+  applied untrusted: it is declared with `hostCommand`, and `read` takes it from the user file or
+  the default.
+- **The residual risk.** Under A1 the `hostCommand` rule closes Cursor's critical finding only for
+  a folder that hasn't been trusted yet. Once a folder is trusted, a later commit that changes
+  `setup` or `checks` runs the new command without a prompt. [Need your sign-off](#open) asks
+  whether to close that.
 
 <a name="open"></a>
-## Open
+## Need your sign-off
 
-- **For Jake, a question, not a decision:** Reopen A1? Path-bound trust means a later commit's
-  commands run without a prompt.
+### Reopen A1: re-prompt when a trusted folder's commands change? (pending Jake)
+
+**Plain terms.** Today a folder is trusted once, by its path. After that, someone pushes a commit
+that changes the folder's setup or check command, you pull it, and the app runs the new command
+on your machine without asking. A1 accepted that for settings; the commands are the sharp case.
+
+**The trade-off.**
+- **(a) Keep A1.** No prompts after the first. A pulled commit can run a new command unasked.
+- **(b) Re-prompt when the commands change.** The trust record also stores a hash over the folder's
+  `hostCommand` field values; when they change, the folder's commands are held until you confirm
+  again. Other settings still load without a prompt. One field in the trust record.
+- **(c) Re-prompt when anything in `.flow-state/` changes.** Closes the most, but prompts on every
+  pulled settings edit, which trains people to click through.
+
+**My recommendation: (b).** It closes the residual risk with one field in the trust record, and
+command settings change rarely, so the prompt is rare and means something when it comes.
+
+**What would change my mind:** command settings turning out to change often, so (b) prompts as
+much as (c).
+
+**What being wrong costs:** with (b) wrongly, an occasional extra prompt. With (a) wrongly, a
+pulled commit runs a new command on the person's machine. (b) changes FIX-3166's shared trust
+record (#6319's A1), so it is that epic's call too.
