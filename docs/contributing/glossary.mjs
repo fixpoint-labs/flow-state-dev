@@ -933,6 +933,46 @@ export const ENTRIES = [
     retires: [],
   },
 
+  // The app kit -------------------------------------------------------------------------------
+  // Epic FIX-3165's names. Not published until the children that build them ship (FIX-3176 the
+  // folder, FIX-3178 UI slots). Kit and Plugin are FIX-3166's. `.fsdev/` is retired by FIX-3177,
+  // in the PR that removes its last writer (epic ER-4).
+  {
+    term: "App kit",
+    means: "The base every FSD app starts from, `@flow-state-dev/app`: it reads the app's `.flow-state/` folder (settings scopes, data, keys), builds and loads UI slot fills, gives each plugin a settings page, and runs the one app host and restart parent that fsdev, Teammates and Shift Manager call. Not a kit: an app's settings are its own kit's `config`.",
+    decision: "Owner, 2026-12-10 (epic FIX-3165 D2, D5)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Working root",
+    means: "The directory an app is opened on (`workingRoot`): its `.flow-state/` folder is the folder settings scope, and its data and keys sit under it.",
+    decision: "Owner, 2026-12-10 (epic FIX-3165, the contract FIX-3169 and FIX-3166 build against)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: ".flow-state folder",
+    means: "An app's one folder, `.flow-state/`, in the working root and in the user's home: `settings.json` is committed, while `data/<app>/` (an app's data root, `dataDir`) and `.env` (its keys) stay out of git. Its names are spelled only in `@flow-state-dev/core/flow-state-dir`, `resolveScopes` and `dataDir`.",
+    decision: "Owner, 2026-12-10 (epic FIX-3165 ER-1, ER-2, ER-3)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Settings scope",
+    means: "Where a setting or key is read from (`SettingsScope`): `user` (`~/.flow-state/`) or `folder` (the working root's `.flow-state/`), read user first with the folder winning. Not a state scope.",
+    decision: "Owner, 2026-12-10 (epic FIX-3165 ER-7, D5)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "UI slot",
+    means: "A keyed kit slot whose fills are pieces of an app's screen: each fill's entry is built with `HOST_LIBRARIES` left out, listed through a view, and drawn by `UiSlot`, which draws a failing fill's error in place. Item renderers are one. Not a new slot kind, and no kit client runtime.",
+    decision: "Owner, 2026-12-10 (epic FIX-3165 D4, ER-6)",
+    published: false,
+    retires: [],
+  },
+
   // Execution tiers ---------------------------------------------------------------------------
   {
     term: "Side chain",
