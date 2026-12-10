@@ -27,6 +27,25 @@ async function appFolder(): Promise<string> {
 
 vi.setConfig({ testTimeout: 120_000 });
 
+/** `teammates serve appDir --port 0 ...args`, once it says it is serving, and the address it names. */
+async function served(appDir: string, args: readonly string[], env: NodeJS.ProcessEnv = ENV) {
+  let log = "";
+  const child = spawn(process.execPath, ["--import", "tsx", BIN, "serve", appDir, "--port", "0", ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout.on("data", (chunk: Buffer) => (log += chunk.toString()));
+  child.stderr.on("data", (chunk: Buffer) => (log += chunk.toString()));
+  const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
+  cleanups.push(async () => {
+    if (child.exitCode === null) child.kill("SIGTERM");
+    await exited;
+  });
+  const deadline = Date.now() + 90_000;
+  while (!/serving at (http:\S+), behind a sign-in/.test(log)) {
+    if (child.exitCode !== null || Date.now() > deadline) throw new Error(`teammates serve didn't come up:\n${log}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return { child, exited, url: /serving at (http:\S+),/.exec(log)![1]! };
+}
+
 describe("teammates serve", () => {
   it("refuses to start without a password, or with a short one", async () => {
     const appDir = await appFolder();
@@ -39,24 +58,35 @@ describe("teammates serve", () => {
     expect(short.stderr).toContain("a server needs at least 10");
   });
 
+  // Off loopback the password and the session cookie cross a network: only over HTTPS, unless the operator says otherwise.
+  it("refuses plain HTTP off loopback, naming HTTPS in front and the opt-in", async () => {
+    const appDir = await appFolder();
+    writeFileSync(join(appDir, ".env.local"), "TEAMMATES_PASSWORD=a long enough password\n");
+    const refused = spawnSync(process.execPath, ["--import", "tsx", BIN, "serve", appDir, "--port", "0"], { env: ENV, encoding: "utf8", timeout: 30_000 });
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toContain("Refusing to serve on 0.0.0.0 over plain HTTP");
+    expect(refused.stderr).toContain("TEAMMATES_SECURE_COOKIE=1");
+    expect(refused.stderr).toContain("TEAMMATES_ALLOW_HTTP=1");
+  });
+
+  it("serves plain HTTP off loopback once the operator allows it, or says HTTPS is in front", async () => {
+    const appDir = await appFolder();
+    writeFileSync(join(appDir, ".env.local"), "TEAMMATES_PASSWORD=a long enough password\n");
+    const allowed = await served(appDir, [], { ...ENV, TEAMMATES_ALLOW_HTTP: "1" });
+    expect((await fetch(new URL("api/flows", allowed.url))).status).toBe(401);
+    allowed.child.kill("SIGTERM");
+    expect(await allowed.exited).toBe(0);
+
+    // The variable reads from .env.local as the password does, where install.sh says to put it.
+    writeFileSync(join(appDir, ".env.local"), "TEAMMATES_PASSWORD=a long enough password\nTEAMMATES_SECURE_COOKIE=1\n");
+    const behindHttps = await served(appDir, []);
+    expect((await fetch(new URL("api/flows", behindHttps.url))).status).toBe(401);
+  });
+
   it("serves the app only through the sign-in, with the password from .env.local", async () => {
     const appDir = await appFolder();
     writeFileSync(join(appDir, ".env.local"), "TEAMMATES_PASSWORD=a long enough password\n");
-    let log = "";
-    const child = spawn(process.execPath, ["--import", "tsx", BIN, "serve", appDir, "--port", "0", "--host", "127.0.0.1"], { env: ENV, stdio: ["ignore", "pipe", "pipe"] });
-    child.stdout.on("data", (chunk: Buffer) => (log += chunk.toString()));
-    child.stderr.on("data", (chunk: Buffer) => (log += chunk.toString()));
-    const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
-    cleanups.push(async () => {
-      if (child.exitCode === null) child.kill("SIGTERM");
-      await exited;
-    });
-    const deadline = Date.now() + 90_000;
-    while (!/serving at (http:\S+), behind a sign-in/.test(log)) {
-      if (child.exitCode !== null || Date.now() > deadline) throw new Error(`teammates serve didn't come up:\n${log}`);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    const url = /serving at (http:\S+),/.exec(log)![1]!;
+    const { child, exited, url } = await served(appDir, ["--host", "127.0.0.1"]);
 
     const page = await fetch(url, { headers: { accept: "text/html" }, redirect: "manual" });
     expect(page.status).toBe(302);

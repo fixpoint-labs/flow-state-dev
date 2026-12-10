@@ -9,6 +9,10 @@
 # .env.local), and runs `teammates serve` as the `teammates` service. Run it again to upgrade: the
 # app folder and its keys are kept.
 #
+# The service starts once .env.local says how the password reaches it: TEAMMATES_SECURE_COOKIE=1
+# (HTTPS in front) or TEAMMATES_ALLOW_HTTP=1 (plain HTTP, on a network you trust). Until then it
+# is installed but not started, and the output says so.
+#
 # Needs: root, Node 24 or later, npm and git. Set model keys after, on the Settings screen, or in
 # /var/lib/teammates/app/.env.local.
 set -euo pipefail
@@ -28,7 +32,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --port) PORT="${2:-}"; shift 2 ;;
     --from) FROM="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "unknown option $1 (try --help)" ;;
   esac
 done
@@ -92,6 +96,8 @@ Environment=PATH=$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin
 ExecStart=$BIN serve $APP_DIR --port $PORT
 Restart=on-failure
 RestartSec=5
+# A start serve refuses (exit 2: no password, or plain HTTP not chosen) waits for the operator.
+RestartPreventExitStatus=2
 # The server drains its running work before it stops.
 KillSignal=SIGTERM
 TimeoutStopSec=30
@@ -103,14 +109,30 @@ ProtectSystem=full
 WantedBy=multi-user.target
 UNIT
 
+# `teammates serve` listens on every interface, so it refuses plain HTTP until .env.local says
+# HTTPS is in front (TEAMMATES_SECURE_COOKIE=1) or plain HTTP is allowed (TEAMMATES_ALLOW_HTTP=1).
+CHOSEN=""
+if grep -Eq '^TEAMMATES_(SECURE_COOKIE|ALLOW_HTTP)=1$' "$APP_DIR/.env.local" 2>/dev/null; then CHOSEN=1; fi
+CHOOSE="  It won't take the password over plain HTTP until you choose. Add one line to $APP_DIR/.env.local:
+    TEAMMATES_SECURE_COOKIE=1   HTTPS is in front of it (Caddy, nginx)
+    TEAMMATES_ALLOW_HTTP=1      plain HTTP, on a network you trust: the password crosses it unencrypted"
+
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload
   systemctl enable teammates >/dev/null 2>&1
-  systemctl restart teammates
-  STARTED="✓ Teammates is running as the teammates service. Logs: journalctl -u teammates -f"
+  if [ -n "$CHOSEN" ]; then
+    systemctl restart teammates
+    STARTED="✓ Teammates is running as the teammates service. Logs: journalctl -u teammates -f"
+  else
+    STARTED="! The teammates service is installed but not started.
+$CHOOSE
+  then start it: systemctl restart teammates"
+  fi
 else
   STARTED="! systemd isn't running here, so the service isn't started. Start it yourself with:
     runuser -u $SERVICE_USER -- $BIN serve $APP_DIR --port $PORT"
+  if [ -z "$CHOSEN" ]; then STARTED="$STARTED
+$CHOOSE"; fi
 fi
 
 say ""
@@ -121,5 +143,5 @@ if [ -n "$PASSWORD" ]; then
   say "  (kept in $APP_DIR/.env.local as TEAMMATES_PASSWORD; change it there and restart the service)"
 fi
 say "  Add a model key on the Settings screen, or in $APP_DIR/.env.local."
-say "  Reached over the internet? Put HTTPS in front (Caddy, nginx), and add TEAMMATES_SECURE_COOKIE=1 to .env.local,"
-say "  with TEAMMATES_TRUST_PROXY=1 when that proxy runs on this machine, so one person's wrong passwords don't lock out everyone."
+say "  Reached over the internet? Put HTTPS in front (Caddy, nginx) and set TEAMMATES_SECURE_COOKIE=1, with"
+say "  TEAMMATES_TRUST_PROXY=1 when that proxy runs on this machine, so one person's wrong passwords don't lock out everyone."

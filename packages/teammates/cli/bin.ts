@@ -22,7 +22,7 @@ import { initAppFolder, InitRefusal, MODEL_FOR_KEY, TEAMMATES_COMMAND, type Init
 import { appSettings, HARNESSES, SettingsError, SETTINGS_FILE } from "../server/settings.ts";
 import { superviseServer } from "../server/supervise.ts";
 import { createGateway } from "../server/gateway.ts";
-import { PASSWORD_VARIABLE, readPassword, signInSecret } from "../server/sign-in.ts";
+import { PASSWORD_VARIABLE, plainHttpRefusal, readPassword, signInSecret } from "../server/sign-in.ts";
 import { packageRoot } from "../server/package-root.ts";
 
 /** Bad arguments or a folder a command refuses. */
@@ -46,7 +46,8 @@ Options:
   start   --port <n>          The port (default: the app's port setting, 4400)
           --no-open           Don't open a browser
   serve   --port <n>          The port people reach (default: $PORT, then the app's port setting)
-          --host <host>       The host to bind (default: 0.0.0.0, every interface)
+          --host <host>       The host to bind (default: 0.0.0.0, every interface). Off loopback it
+                              needs HTTPS in front (TEAMMATES_SECURE_COOKIE=1) or TEAMMATES_ALLOW_HTTP=1
 
 The folder is the current one when it is left out.
 `;
@@ -202,6 +203,9 @@ async function serve(argv: readonly string[]): Promise<number> {
   }
   const first = readPassword(appDir);
   if ("problem" in first) throw new UsageError(first.problem);
+  const host = values.host ?? "0.0.0.0";
+  const refusal = plainHttpRefusal(host, env);
+  if (refusal !== undefined) throw new UsageError(refusal);
   let password = first.password;
   let target: number | undefined;
   const gateway = createGateway({
@@ -212,7 +216,6 @@ async function serve(argv: readonly string[]): Promise<number> {
     secureCookie: env.TEAMMATES_SECURE_COOKIE === "1",
     trustProxy: env.TEAMMATES_TRUST_PROXY === "1",
   });
-  const host = values.host ?? "0.0.0.0";
   const publicPort = port === undefined ? settings.port : Number(port);
   await new Promise<void>((resolveListen, reject) => {
     gateway.once("error", (error: NodeJS.ErrnoException) =>
