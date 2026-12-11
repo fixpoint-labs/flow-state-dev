@@ -49,39 +49,43 @@ loopback instead of Teammates' supervisor.
 - **A command setting saved on the Settings screen is held until `init`**, as any other change
   to it is. Whether the operator's save may re-record trust is FIX-3180's question.
 - **The old layout is refused by name; no dual-read, no migration** (BP-034; FIX-3151's
-  amendment). Teammates adds `teammates.json`, `.teammates/`, and `kits/` only when it holds a
-  `*/kit.json` (#6284's draft; FIX-3166 assigns this refusal here) to the app kit's old-layout
-  list. A bare `kits/` is ordinary in a repository.
+  amendment). Teammates passes `teammates.json`, `.teammates` and `kits/*/kit.json` (#6284's draft; FIX-3166
+  assigns this refusal here) through `createAppCli({ oldLayout })` (FIX-3177, #6369).
+  A bare `kits/` is ordinary in a repository.
 - **Every `TEAMMATES_*` variable comes from `launchEnv`.** A trusted folder's `.env` reaches
   `process.env` at start, outside the trust fingerprint, so `TEAMMATES_CHECKS` there would run an
   unconfirmed command. `serve`'s opt-ins and hash come from it too; #6322's `startedWith` goes,
   and the folder-file refusal test stays. `TEAMMATES_WORKDIR`, `_APP` and `_PORT` go.
 - **Docker sets `HOME=/data/home`**, so trust and the operator's key scope survive a new
   container. The entrypoint runs `init --trust` only when it makes the folder; `install.sh` too.
-- **`serve` and `hash-password`** go through `createAppCli`'s one command mount, which the plugin
-  commands (`add`, `pack`, `share`) use too. Until it lands, a few lines of argv switch in
-  `cli/bin.ts` route them, and FIX-3173 deletes the switch. `doctor`'s git and GitHub
-  lines become `readiness` rows.
+- **`serve` and `hash-password`** go through `createAppCli({ commands })`, the one command mount
+  the plugin commands use too. If it hasn't merged, a few lines of argv switch in `cli/bin.ts`
+  route them until FIX-3173 deletes it. `doctor`'s git and GitHub lines become `readiness` rows.
 
 ## Dependencies
 
-- **FIX-3180 blocks all of FIX-3169.** On `main`, `admin-ops.ts` writes `teammates.json` and
-  `.env.local`, the layout this refuses, so Settings moves in the same change and no bridge is
-  built. FIX-3180 carries: the admin flow writing `settings.json` → `teammates`;
-  `createAppCli({ defaultPort })`, `--port` still winning; and of FIX-3151's condition (c), the
-  last failed start record and the `changed` flag.
+- **FIX-3180 (#6358, open) blocks all of FIX-3169.** On `main`, `admin-ops.ts` writes the
+  layout this refuses, so Settings moves in the same change. #6358 carries `saveSettings`, writing the app's own kit key; `createAppCli({ defaultPort })`,
+  `--port` still winning; the keys route and view, with no UI, so Teammates' keys UI on them is
+  this issue's; and of FIX-3151's condition (c), the last-failure record, read and clear
+  (`packages/app/src/host/server/last-failure.ts`, the same `last-failure.json`) and the `changed`
+  flag over the admin flow's own folder fingerprint. FIX-3169 removes `recover.ts`'
+  `readLastFailure`, `clearLastFailure` and `folderFingerprint` for these.
 - **(c)'s rollback, restoring the last good settings after a failed restart, is FIX-3191's**
-  (under FIX-3165, blocked by FIX-3180). It is related, not a blocker: `recover.ts` stays in
-  Teammates until FIX-3191 lands. Nothing of (c) is on `main` today.
-- **FIX-3177 carries the extensible old-layout list on `createAppCli`**, `.fsdev/` always in it,
-  checked by `init`, `start` and `doctor`. `init` doesn't run the refusal today
+  (blocked by FIX-3180). Related, not a blocker: `recordGoodStart` and
+  `recoverFromFailedStart` stay until it lands, the latter only restoring the last good settings.
+  It stops writing `last-failure.json`: the kit's `start` (`recordFailure`, #6358) is the one
+  writer, and a failure it doesn't see is recorded by calling `recordFailure`, never the file.
+- **FIX-3177 (#6369) carries `createAppCli({ oldLayout })`**: `/`-separated paths where a `*`
+  segment matches one entry. If #6369 drops the matcher before it merges, it still belongs in
+  #6369 (FIX-3177 owns `oldLayoutProblem`); FIX-3169 only passes `kits/*/kit.json`. `.fsdev/` is
+  always in the list, checked by `init`, `start` and `doctor`. `init` doesn't run the refusal today
   (`packages/app/src/host/cli/cli.ts:101-121`), so that is new work there. No `.fsdev` spelling
   changes here.
-- **`createAppCli`'s command mount is FIX-3173's** (#6353: a `commands` option, final names with
-  it). If it lands before FIX-3169 is built, Teammates uses it directly and writes no switch.
-- **D1 is `createAppCli({ gitRepository: true })`**: the kit's `init` runs `git init` when no
-  repository holds the working root, and its confirmation says so. Teammates adds no `init` code.
-  Carrier: FIX-3173's command-mount PR, fallback FIX-3180; final names with it.
+- **FIX-3173's second PR, #6359 (`fix/fix-3173-cli-mount`, open)**, carries
+  `createAppCli({ commands })` and `createAppCli({ gitRepository })`, and the spec edits that move
+  both to FIX-3173. D1 is `gitRepository: true`: `init` runs `git init` when no repository holds
+  the working root, and says so. Teammates adds no `init` code; with #6359 merged, no switch.
 - **FIX-3173 (#6353).** Builds on `resolveTrust`, `grantTrust`, `trustedOnly` as on `main` at
   `8128b0e`; a changed signature or fingerprint is followed here. **FIX-3170:** the second to touch the goals rebases.
 
@@ -116,5 +120,7 @@ resolved in round 1.
 - **Round 1 (EM)** — FIX-3180 blocks the whole issue; (c) split between FIX-3180 and FIX-3191;
   the key scope decided from FIX-3165 D7 and ER-11, with ER-5 reworded; the Settings-trust
   question moved to FIX-3180; D1's `git init` moved to `init`.
+- **Amendment (EM)** — owners cited (#6358, #6359, both open); `recover.ts` split between this
+  and FIX-3191; Teammates' keys UI added to scope.
 
-**Open: none.**
+**Open in this spec: none.** Out of scope, pending the product owner: [what `serve` becomes](#out-of-scope).
