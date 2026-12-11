@@ -211,9 +211,9 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     const keys = await readKeys(where);
     for (const { name, file } of keys.refused) line("warn", "Keys", `${name} in ${file} is ignored: a found env file can't set a proxy or a provider base URL`, "Set it in the shell, or remove it");
     if (keys.refused.length === 0) line("ok", "Keys", `${keys.files.length} env file${keys.files.length === 1 ? "" : "s"} read`);
-    for (const row of (await options.readiness?.()) ?? []) {
-      if (row.ready) line("ok", row.label, "ready");
-      else line("off", row.label, `not set up: ${row.reason ?? "unknown"}`, row.remedy ?? undefined);
+    for (const harness of (await options.readiness?.()) ?? []) {
+      if (harness.ready) line("ok", harness.label, "ready");
+      else line("off", harness.label, `not set up: ${harness.reason ?? "unknown"}`, harness.remedy ?? undefined);
     }
     return problems === 0 ? 0 : 1;
   }
