@@ -55,6 +55,7 @@
     "@types/pg": "^8.11.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "clsx": "2.1.1",
     "esbuild": "0.27.3",
     "playwright": "^1.49.0",
     "tsx": "^4.19.4",

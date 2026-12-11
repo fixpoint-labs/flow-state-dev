@@ -65,5 +65,8 @@ Run over the set, not per member: see the spec-set PR body.
   marker's name, and a note that leg c does not use the plugin CLI.
 - **Epic amendment 2 (2026-12-10)** — FIX-3174 left the epic: `agents` and `claude` are separate
   kits. The `.agents/` / `.claude/` team row is not run here, and the open note is gone.
+- **Epic amendment 3 (2026-12-10)** — leg d: a plugin's misspelled or dead `hooks/` file is a
+  report line, and a dead hook fill from code refuses startup. FIX-3185 is a blocker (the epic's
+  set table) and joins item 3; the figure lists it ([the epic's call](../../epics/FIX-3166/DECISIONS.md#decided-hooks-reader)).
 
 **Open: none.**

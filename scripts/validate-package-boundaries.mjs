@@ -50,13 +50,21 @@ const packageRules = {
     typeOnly: new Set([])
   },
   // The app kit: the runtime readers of an app's `.flow-state/` folder. fsdev
-  // calls it, so it never imports fsdev; from the engine it takes only the
-  // host's atomic write.
+  // calls it, so it never imports fsdev; from the engine it takes the host's
+  // atomic write and inbound route contract, and `planKits` (`engine/internal`),
+  // so the UI fills it builds are merged exactly as the running app's slots.
+  //
+  // The client and React are reached only from its `./react` entry
+  // (`src/react/`), the page's half of UI slots, as workforce's are.
   app: {
     allow: new Set(["contracts", "core", "engine"]),
     typeOnly: new Set([]),
     deny: new Set(["fsdev", "client", "react"]),
-    onlySpecifiers: { engine: new Set(["@flow-state-dev/engine/host"]) }
+    onlySpecifiers: { engine: new Set(["@flow-state-dev/engine/host", "@flow-state-dev/engine/internal"]) },
+    allowUnder: {
+      dir: "src/react",
+      specifiers: new Set(["@flow-state-dev/react", "@flow-state-dev/react/internal", "@flow-state-dev/client"])
+    }
   },
   "store-sqlite": {
     allow: new Set(["contracts", "core", "engine"]),

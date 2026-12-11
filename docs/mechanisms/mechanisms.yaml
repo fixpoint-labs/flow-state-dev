@@ -155,6 +155,19 @@ mechanisms:
     status: canonical
     doc: specs/issues/FIX-3176/SPEC.md
 
+  # The app kit's UI slots (@flow-state-dev/app, FIX-3178).
+  - id: app-ui-slots
+    job: A place on an app's screen other kits fill with components. A UI slot is an ordinary keyed kit slot of uiSlotValue (an entry module and a title). The host builds every fill when it starts (bundleEntry, HOST_LIBRARIES left for the page to supply) and lists them through a view; UiSlot imports them all at once and draws each in its own error boundary. Item renderers are one, folded into the registry FlowProvider takes. This row covers every export of the job, uiSlotValue, itemRenderers, bundleEntry and HOST_LIBRARIES (./kit); buildUiFills and serveUiFills (./host); UiSlot, useUiSlot, UiRenderers and provideHostLibraries, which adds a @flow-state-dev/* package to the libraries the page supplies its fills (./react).
+    package: "@flow-state-dev/app"
+    anchor: buildUiFills
+    file: packages/app/src/host/ui-fills.ts
+    builtOn: [kit, react]
+    overlaps:
+      - { id: kit, relation: distinct-jobs, note: "No new slot kind: a UI slot is slot.keyed(uiSlotValue), merged by the kit's own policy (buildUiFills calls the engine's planKits)." }
+      - { id: generative-ui, relation: distinct-jobs, note: "generative-ui ships renderers in the page's own build. A UI slot's fills are built by the host at start and loaded at run time, so a plugin needs no page rebuild; a renderer fill lands in the same RendererRegistry." }
+    status: canonical
+    doc: specs/issues/FIX-3178/SPEC.md
+
   # The app kit's host and command line (@flow-state-dev/app/host, FIX-3181).
   - id: app-host
     job: Serve an app's runtime (its flow API under /api/flows, its pages at the root, the DevTool beside them) under the one restart parent. The parent re-runs the command as a child on fixed ports, restarts it on exit 75 always (requestRestart) and on a file change only under --watch (fsdev dev, Shift Manager's --dev; an app's start never watches), opens the browser once and drains on SIGTERM. fsdev dev and Shift Manager hand it their runtime; an app's start does through app-cli. AppHostError, reportWatchFiles and resolvePackageExport are its pieces.
