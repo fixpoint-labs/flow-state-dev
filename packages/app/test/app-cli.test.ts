@@ -473,6 +473,31 @@ describe("add, pack and share", () => {
     expect(existsSync(join(box.home, ".flow-state/trust.json"))).toBe(false);
   });
 
+  describe("add refuses a tree with a path that would rewrite the terminal, before it is shown, enabling nothing", () => {
+    for (const [what, name, escaped] of [
+      ["a CSI sequence in a later entry", "zzz\u001b[2J\u001b[H.md", "zzz\\x1b[2J\\x1b[H.md"],
+      ["a bidi override", "notes/\u202Eevil.md", "notes/\\u202Eevil.md"],
+    ] as const) {
+      it(what, async () => {
+        expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
+        const trustBefore = readFileSync(join(box.home, ".flow-state/trust.json"), "utf8");
+        const dir = pluginDir();
+        box.plant(dir, { "kit/bundle.mjs": "export default {};\n", [name]: "hidden\n" });
+        const tgz = join(box.home, "hostile.fsd-plugin.tgz");
+        const { create } = await import("tar");
+        await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["plugin.json", "notes", "kit", ...(name.includes("/") ? [] : [name])]);
+        const out = io("y");
+        expect(await cli().run(["add", tgz, box.root], out)).toBe(1);
+        const text = out.lines.join("\n");
+        expect(text).not.toMatch(/Hash: /);
+        expect(text).toContain(escaped);
+        expect(text).not.toMatch(/[\u001b\u202E]/);
+        expect(existsSync(join(box.root, ".flow-state/plugins"))).toBe(false);
+        expect(readFileSync(join(box.home, ".flow-state/trust.json"), "utf8")).toBe(trustBefore);
+      });
+    }
+  });
+
   it("add refuses a hostile source by its shape, starting no process", async () => {
     // A `git` first on PATH that records each start: the refusal must come before any.
     const shim = join(box.home, "shim");
