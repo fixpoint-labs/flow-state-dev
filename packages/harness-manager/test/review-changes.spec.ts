@@ -10,7 +10,7 @@ import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 // A decision no settlement check passed, as one stored before the check reads: off unless a test turns it on.
-const unchecked = vi.hoisted(() => ({ on: false, base: "" }));
+const unchecked = vi.hoisted(() => ({ on: false, base: "", refusals: [] as string[] }));
 vi.mock("../src/run-files", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/run-files")>();
   return { ...actual, flowStateChangeProblem: (...args: Parameters<typeof actual.flowStateChangeProblem>) => (unchecked.on ? Promise.resolve(undefined) : actual.flowStateChangeProblem(...args)) };
@@ -19,6 +19,13 @@ vi.mock("@flow-state-dev/workspace", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@flow-state-dev/workspace")>();
   return {
     ...actual,
+    // Records each refusal's reason code while on; `instanceof` still reads the real class.
+    WorkspaceRefusedError: new Proxy(actual.WorkspaceRefusedError, {
+      construct(target, args, newTarget) {
+        if (unchecked.on) unchecked.refusals.push(args[0] as string);
+        return Reflect.construct(target, args, newTarget);
+      },
+    }),
     headCommit: async (cwd: string) => {
       const head = await actual.headCommit(cwd);
       return unchecked.on && head !== unchecked.base ? null : head;
@@ -1172,7 +1179,10 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       const main = git(h.sourceRepo, "rev-parse", "main");
       await h.answer({ verdict: "accepted", land: "merge" });
       const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== h.review(first)!.id, "the review asked again");
-      expect(h.review(again)!.ask.prompt).toContain("never checked for changes to .flow-state/");
+      expect(h.review(again)!.ask.prompt).toContain("stored before its branch was checked for changes to .flow-state/");
+      // Its own reason, not `moved-since-check`, which names a branch that moved past the checked commit.
+      expect(unchecked.refusals).toContain("decided-before-check");
+      expect(unchecked.refusals).not.toContain("moved-since-check");
       expect(git(h.sourceRepo, "rev-parse", "main")).toBe(main);
     } finally {
       unchecked.on = false;

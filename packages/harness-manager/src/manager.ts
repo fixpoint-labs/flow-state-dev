@@ -3526,8 +3526,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // What lands is the commit settlement checked: a commit made since is refused.
         if (decision.checked === null) {
           throw new WorkspaceRefusedError(
-            "moved-since-check",
-            "this run's branch was never checked for changes to .flow-state/ (its decision was stored before the check, or no check ran), so nothing lands. Send it back to the run so it is decided again.",
+            "decided-before-check",
+            "this run's decision was stored before its branch was checked for changes to .flow-state/, so nothing lands. Send it back to the run so it is decided again.",
           );
         }
         const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests, checkedCommit: decision.checked };
