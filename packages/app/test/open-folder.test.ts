@@ -6,8 +6,8 @@
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createAppCli } from "../src/host/cli";
-import { openAppFolder } from "../src/host/folder";
+import { createAppCli } from "../src/host/cli/cli";
+import { openAppFolder } from "../src/host/cli/folder";
 import { useSandbox } from "./helpers";
 
 const box = useSandbox();

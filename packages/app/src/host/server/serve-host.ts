@@ -14,7 +14,7 @@
  * host runs `serve()`'s authentication guard.
  */
 import { exec } from "node:child_process";
-import type { FlowState } from "@flow-state-dev/engine";
+import type { FlowState } from "./flow-state";
 import type { DevToolConnectionConfig, FlowApiRouter } from "@flow-state-dev/engine/host";
 import { createPageHtmlTransform, isLoopbackHost, serve, type ServeHandle } from "@flow-state-dev/node";
 import { errorText } from "@flow-state-dev/core/helpers";

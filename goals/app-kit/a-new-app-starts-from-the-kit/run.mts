@@ -22,7 +22,7 @@ const APP_DIR = join(HERE, "fixture", "note-app");
 const BIN = join(APP_DIR, "bin.mts");
 const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
 const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
-const CONFIRM = "packages/app/src/host/confirm-trust.ts";
+const CONFIRM = "packages/app/src/host/cli/confirm-trust.ts";
 
 /** init grants trust without anyone confirming: the side effect A1 forbids. */
 const CONTROLS: Record<string, ModulePatch[]> = {

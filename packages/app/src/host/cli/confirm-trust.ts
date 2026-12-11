@@ -14,12 +14,12 @@
  */
 import { join } from "node:path";
 import { FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
-import { getAt, readSettingsFile } from "../settings";
-import { grantTrust, resolveTrust, type TrustedKit } from "../trust";
-import { trustedOnlyValues } from "../trusted-only";
+import { getAt, readSettingsFile } from "../../settings";
+import { grantTrust, resolveTrust, type TrustedKit } from "../../trust";
+import { trustedOnlyValues } from "../../trusted-only";
 
 /** The question `init` puts on a terminal. */
-export const TRUST_QUESTION = "Trust this folder? Its settings, keys and commands will be used";
+const TRUST_QUESTION = "Trust this folder? Its settings, keys and commands will be used";
 
 /** How {@link confirmTrust} asks, and what it was told. */
 export interface ConfirmTrustOptions {

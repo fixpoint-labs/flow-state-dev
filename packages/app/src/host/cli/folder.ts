@@ -12,12 +12,12 @@ import type { CreateModelResolverOptions } from "@flow-state-dev/core";
 import { createModelResolver } from "@flow-state-dev/core";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
-import { launchEnv, readKeys, type ReadKeysResult } from "../keys";
-import { dataDir } from "../scopes";
-import { kitSettings } from "../settings";
-import { resolveTrust } from "../trust";
-import type { FolderTrust } from "../where";
-import { AppHostError } from "./host-error";
+import { launchEnv, readKeys, type ReadKeysResult } from "../../keys";
+import { dataDir } from "../../scopes";
+import { kitSettings } from "../../settings";
+import { resolveTrust } from "../../trust";
+import type { FolderTrust } from "../../where";
+import { AppHostError } from "../server/host-error";
 import { principalModelResolver } from "./principal-models";
 
 /** A kit whose `config` is the app's settings. */
@@ -33,7 +33,7 @@ export type Principals = "single" | "multi";
 export type FolderChoice = "named" | "here" | "default";
 
 /** `~` and `~/…` as the home folder. */
-export function expandHome(path: string): string {
+function expandHome(path: string): string {
   return path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
 }
 
@@ -123,7 +123,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   const dataRoot = dataDir(workingRoot, o.app);
   const models = (options: CreateModelResolverOptions = {}): ModelResolver =>
     multi
-      ? principalModelResolver({ workingRoot, trust, launchEnv: launched, options, build: createModelResolver })
+      ? principalModelResolver({ workingRoot, trust, launchEnv: launched, dotenv: o.dotenv ?? [], options, build: createModelResolver })
       : createModelResolver(options);
   return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, models };
 }

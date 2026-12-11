@@ -13,7 +13,7 @@
 **Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/app-kit/a-new-app-starts-from-the-kit/run.mts`
 **Controls:** patches the module as the code loads (`goals/lib/module-patch`), nothing written to the checkout.
-- `GOAL_CONTROL=init-trusts-unasked`: `confirmTrust` (`packages/app/src/host/confirm-trust.ts`) grants as if confirmed. Must fail `a:untrusted`.
+- `GOAL_CONTROL=init-trusts-unasked`: `confirmTrust` (`packages/app/src/host/cli/confirm-trust.ts`) grants as if confirmed. Must fail `a:untrusted`.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

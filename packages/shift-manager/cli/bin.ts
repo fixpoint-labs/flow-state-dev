@@ -36,7 +36,8 @@ import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { runAppHost } from "@flow-state-dev/app/host";
-import { EXIT_CONFIG_ERROR, EXIT_INTERNAL_ERROR, devHostOptions, locateConfig } from "@flow-state-dev/fsdev";
+import { EXIT_CONFIG_ERROR, EXIT_INTERNAL_ERROR, locateConfig } from "@flow-state-dev/fsdev";
+import { devHostOptions } from "@flow-state-dev/fsdev/internal";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The shift profiles `--shift` picks from, one `<name>.json` each. */

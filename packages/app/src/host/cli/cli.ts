@@ -27,16 +27,16 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
-import type { FlowState } from "@flow-state-dev/engine";
+import type { FlowState } from "../server/flow-state";
 import { ENV_FILE, FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { readKeys } from "../keys";
-import { SettingsError, kitSettings } from "../settings";
-import { resolveTrust, type TrustedKit } from "../trust";
+import { readKeys } from "../../keys";
+import { SettingsError, kitSettings } from "../../settings";
+import { resolveTrust, type TrustedKit } from "../../trust";
 import { confirmTrust } from "./confirm-trust";
 import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
-import { AppHostError } from "./host-error";
-import { runAppHost } from "./serve-host";
+import { AppHostError } from "../server/host-error";
+import { runAppHost } from "../server/serve-host";
 
 /** One coding harness's readiness, as `harnessReadiness(...).read()` (`@flow-state-dev/harness-manager`) returns it. */
 export interface ReadinessReport {

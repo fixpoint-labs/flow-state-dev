@@ -12,10 +12,11 @@ export { kitSettings, SettingsError, type KitSettings } from "../settings";
 export { readKeys, writeKey, launchEnv, FOLDER_ENV_REFUSED, type ReadKeysOptions, type ReadKeysResult } from "../keys";
 export { resolveTrust, grantTrust, enablePlugin, readEnables, type PluginEnable, type TrustedKit } from "../trust";
 export type { SettingsScope, SettingsPrincipal, FolderTrust, Where, ReadFrom } from "../where";
-export { AppHostError, EXIT_CONFIG_ERROR } from "./host-error";
-export { runAppHost, DEFAULT_HOST, type AppHost, type AppHostOptions, type HostRuntime } from "./serve-host";
-export { requestRestart, reportWatchFiles, RESTART_EXIT_CODE } from "./restart-parent";
-export { resolvePackageExport } from "./package-export";
-export { createAppCli, type AppCli, type AppCliIo, type AppCliOptions, type ReadinessReport } from "./cli";
-export { confirmTrust, TRUST_QUESTION, type ConfirmTrustOptions, type TrustOutcome } from "./confirm-trust";
-export { openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit, type FolderChoice } from "./folder";
+// The app host (mechanism row app-host): serve a runtime under the one restart parent.
+export { AppHostError } from "./server/host-error";
+export { runAppHost, DEFAULT_HOST, type AppHostOptions, type HostRuntime } from "./server/serve-host";
+export { requestRestart, reportWatchFiles } from "./server/restart-parent";
+export { resolvePackageExport } from "./server/package-export";
+// The app CLI (mechanism row app-cli): init, start, doctor, and trust's one confirmation.
+export { createAppCli } from "./cli/cli";
+export { confirmTrust } from "./cli/confirm-trust";

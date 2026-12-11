@@ -9,11 +9,12 @@
  * ever written to `process.env`, which every principal's calls share. A call
  * with no principal throws; it never falls back to the process's keys.
  */
+import { createHash } from "node:crypto";
 import type { CreateModelResolverOptions, ResolveModelCallOptions } from "@flow-state-dev/core";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { canonicalJson } from "@flow-state-dev/core/helpers";
-import { readKeysNow } from "../keys";
-import type { FolderTrust, SettingsPrincipal } from "../where";
+import { readKeysNow } from "../../keys";
+import type { FolderTrust, SettingsPrincipal } from "../../where";
 
 /** What {@link principalModelResolver} builds its resolvers from. */
 export interface PrincipalModelsOptions {
@@ -21,6 +22,8 @@ export interface PrincipalModelsOptions {
   readonly trust: FolderTrust;
   /** The launch environment, the keys' highest source. */
   readonly launchEnv: Readonly<Record<string, string>>;
+  /** The operator's own env files (`--dotenv`), read on every call below the launch environment and above the principal's file. */
+  readonly dotenv?: readonly string[];
   /** The app's resolver options; `keyEnv` is set per principal. */
   readonly options: CreateModelResolverOptions;
   /** Build one resolver: core's `createModelResolver`. */
@@ -36,24 +39,24 @@ export interface PrincipalModelsOptions {
  * @throws Error, on a model call with no `principal`.
  */
 export function principalModelResolver(o: PrincipalModelsOptions): ModelResolver {
-  // One resolver per distinct key set, so a principal's calls share its provider caches.
-  const built = new Map<string, ModelResolver>();
-  const resolverOver = (keyEnv: Readonly<Record<string, string>>): ModelResolver => {
-    const id = canonicalJson(keyEnv);
-    let resolver = built.get(id);
-    if (resolver === undefined) {
-      resolver = o.build({ ...o.options, keyEnv: { ...keyEnv } });
-      built.set(id, resolver);
-    }
+  // One slot per principal: the resolver over its keys, beside the SHA-256 of those keys (never the
+  // keys themselves). A rotated key replaces the slot, so the old resolver and its key are released,
+  // and the map holds at most one entry per principal the host has served.
+  const slots = new Map<string, { digest: string; resolver: ModelResolver }>();
+  const resolverOver = (keyEnv: Readonly<Record<string, string>>): ModelResolver => o.build({ ...o.options, keyEnv: { ...keyEnv } });
+  const forPrincipal = (principal: SettingsPrincipal): ModelResolver => {
+    const keys = readKeysNow(
+      { workingRoot: o.workingRoot, principal, principals: "multi", trust: o.trust },
+      { launchEnv: o.launchEnv, dotenv: o.dotenv ?? [] },
+    ).keys;
+    const digest = createHash("sha256").update(canonicalJson(keys)).digest("hex");
+    const id = JSON.stringify([principal.tenantId ?? null, principal.orgId ?? null, principal.userId]);
+    const slot = slots.get(id);
+    if (slot !== undefined && slot.digest === digest) return slot.resolver;
+    const resolver = resolverOver(keys);
+    slots.set(id, { digest, resolver });
     return resolver;
   };
-  const forPrincipal = (principal: SettingsPrincipal): ModelResolver =>
-    resolverOver(
-      readKeysNow(
-        { workingRoot: o.workingRoot, principal, principals: "multi", trust: o.trust },
-        { launchEnv: o.launchEnv },
-      ).keys,
-    );
   const launch = resolverOver(o.launchEnv);
 
   const resolver = ((modelId: string, blockName?: string, options?: ResolveModelCallOptions) => {
