@@ -13,7 +13,7 @@ import { Component, createElement, Fragment, useEffect, useMemo, useState, type 
 import { viewRef, type ViewRef } from "@flow-state-dev/client";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { FlowProvider, useFlowContext, useView, type BlockComponentType, type RendererRegistry } from "@flow-state-dev/react";
-import { mergeRenderers, RenderersProvider } from "@flow-state-dev/react/internal";
+import { CLASS_KEYS, MAP_KEYS, mergeRenderers, RenderersProvider } from "@flow-state-dev/react/internal";
 import { ITEM_RENDERERS_KIT, ITEM_RENDERERS_SLOT, UI_FILLS_FLOW, UI_FILLS_VIEW, type ListedUiFill } from "../ui/contract";
 import { hostLibraryTable } from "./host-libraries";
 import { importFill } from "./load-fill";
@@ -136,10 +136,6 @@ class FillBoundary extends Component<{ label: string; where: string; children?: 
     return createElement(FillError, { label: this.props.label, where: this.props.where, verb: "stopped", message: error.message });
   }
 }
-
-/** The item types a renderer fill may be keyed by on its own; the rest take `<map>:<name>`. */
-const CLASS_KEYS = new Set(["message", "reasoning", "block_trace", "tool_output", "status", "source", "error", "suspension", "stopped"]);
-const MAP_KEYS = new Set(["data", "container", "component"]);
 
 /** Each renderer component wrapped in its boundary once, so the registry keeps its identity across renders. */
 const wrapped = new WeakMap<ComponentType<any>, BlockComponentType>();

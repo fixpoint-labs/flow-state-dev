@@ -45,5 +45,6 @@ export {
   sessionBlobOwner
 } from "./blobs/attachments";
 // FIX-3178: the app kit's `buildUiFills` merges every slot as `createFlowState({ kits })` will, so the
-// fills it builds are exactly the ones the running app holds, two fills under one key refused alike.
-export { planKits, type KitPlan } from "./flowstate/kits";
+// fills it builds are exactly the ones the running app holds, two fills under one key refused alike,
+// and reads a fill's relative entry against the root `createFlowState({ root })` names, as a kit's folder is.
+export { planKits, rootPath, type KitPlan } from "./flowstate/kits";

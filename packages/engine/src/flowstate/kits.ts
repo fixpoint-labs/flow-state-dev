@@ -49,7 +49,7 @@ export interface KitPlan {
 const NOT_PARSED = Symbol("not parsed");
 
 /** The app's root as a directory path, spelled as given: a path, or a URL such as `import.meta.url`. */
-function rootPath(root: string | URL | undefined): string {
+export function rootPath(root: string | URL | undefined): string {
   if (root === undefined) return process.cwd();
   if (root instanceof URL || root.startsWith("file:")) return fileURLToPath(new URL(".", root));
   // As written: a `..` in it reaches the root check unnormalized.

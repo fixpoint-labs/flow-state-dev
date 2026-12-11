@@ -14,7 +14,7 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineFlow, defineKit, defineView, handler, type KitInstance, type SlotDeclaration } from "@flow-state-dev/core";
 import type { InboundTransportAdapter } from "@flow-state-dev/engine/host";
-import { planKits } from "@flow-state-dev/engine/internal";
+import { planKits, rootPath } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
 import { bundleEntry } from "../ui/bundle-entry";
 import { UI_FILLS_FLOW, UI_FILLS_PATH, UI_FILLS_VIEW, type ListedUiFill } from "../ui/contract";
@@ -36,13 +36,6 @@ export interface BuildUiFillsOptions {
   readonly fill?: Readonly<Record<string, unknown>>;
 }
 
-/** The app's root as a directory: a path, or a module URL such as `import.meta.url`, whose folder it is. */
-function rootDir(root: string | URL | undefined): string {
-  if (root === undefined) return process.cwd();
-  if (root instanceof URL || root.startsWith("file:")) return fileURLToPath(new URL(".", root));
-  return root;
-}
-
 /** A fill's entry as a path: absolute as given, a `file:` URL's path, or read against the app's root. */
 function entryPath(entry: string, root: string): string {
   if (entry.startsWith("file:")) return fileURLToPath(entry);
@@ -57,7 +50,7 @@ function entryPath(entry: string, root: string): string {
  */
 export async function buildUiFills(kits: readonly KitInstance[], outDir: string, options: BuildUiFillsOptions = {}): Promise<UiFills> {
   const plan = planKits(kits, options.fill, options.root);
-  const root = rootDir(options.root);
+  const root = rootPath(options.root);
   const fills: { slot: string; key: string; value: UiSlotValue }[] = [];
   for (const kit of plan.order) {
     for (const [name, declaration] of Object.entries((kit.definition.slots ?? {}) as Record<string, SlotDeclaration>)) {

@@ -25,3 +25,5 @@
 | 2026-12-11 | feat/FIX-3178-ui-slots, Codex round 1 (pre-push) | n/a | FAIL (expected) | `no-import`: a:good, a:one-react, a:bundled, a:in-place, b:late |
 | 2026-12-11 | feat/FIX-3178-ui-slots, UiRenderers on the parent's clients (pre-push) | n/a | PASS | same readings as above |
 | 2026-12-11 | feat/FIX-3178-ui-slots, UiRenderers on the parent's clients (pre-push) | n/a | FAIL (expected) | `no-import`: a:good, a:one-react, a:bundled, a:in-place, b:late |
+| 2026-12-11 | feat/FIX-3178-ui-slots, architect's reuse cuts (pre-push) | n/a | PASS | same readings as above |
+| 2026-12-11 | feat/FIX-3178-ui-slots, architect's reuse cuts (pre-push) | n/a | FAIL (expected) | `no-import`: a:good, a:one-react, a:bundled, a:in-place, b:late |
