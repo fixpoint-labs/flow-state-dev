@@ -7,7 +7,7 @@
  * fails only on a real problem.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -321,6 +321,42 @@ describe("init with gitRepository", () => {
     expect(out.lines.join("\n")).toMatch(/git init/);
     expect(out.lines.join("\n")).toMatch(/invalid branch name/);
     expect((await resolveTrust(box.root, [kit])).trusted).toBe(true);
+  });
+
+  describe("refuses, before trust is asked, a .git that is there but is no repository, and leaves it untouched", () => {
+    const refused = (out: { lines: string[] }) =>
+      expect(out.lines.join("\n")).toContain(`${join(box.root, ".git")} exists but isn't a repository; remove or fix it, then run init again`);
+
+    it("a .git folder with a planted config and no HEAD", async () => {
+      const config = "[core]\n\tfsmonitor = touch planted\n";
+      box.plant(box.root, { ".git/config": config });
+      const out = io();
+      expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+      refused(out);
+      expect(readFileSync(join(box.root, ".git/config"), "utf8")).toBe(config);
+      expect(existsSync(join(box.root, ".git/HEAD"))).toBe(false);
+      expect((await resolveTrust(box.root, [kit])).trusted).toBe(false);
+    });
+
+    it("a .git link to a folder outside", async () => {
+      const outside = join(box.home, "outside");
+      mkdirSync(outside);
+      symlinkSync(outside, join(box.root, ".git"));
+      const out = io();
+      expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+      refused(out);
+      expect(readdirSync(outside)).toEqual([]);
+      expect((await resolveTrust(box.root, [kit])).trusted).toBe(false);
+    });
+
+    it("a dangling .git link", async () => {
+      symlinkSync(join(box.home, "nowhere"), join(box.root, ".git"));
+      const out = io();
+      expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+      refused(out);
+      expect(existsSync(join(box.home, "nowhere"))).toBe(false);
+      expect((await resolveTrust(box.root, [kit])).trusted).toBe(false);
+    });
   });
 
   it("fails before asking when git can't say whether a repository holds the folder, rather than guessing none", async () => {

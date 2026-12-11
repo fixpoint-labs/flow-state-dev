@@ -8,7 +8,7 @@
  * help as the built-ins are. With `gitRepository`, `init` also makes a folder
  * it trusts a git repository, when none holds it.
  */
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
@@ -67,14 +67,17 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   readonly commands?: Readonly<Record<string, AppCommand>>;
   /**
    * `true`: when no git repository holds the folder (`git rev-parse
-   * --show-toplevel` fails there), `init` runs `git init` in it once
+   * --show-toplevel` fails there) and nothing is at its `.git` (a folder, a
+   * file or a link, dangling or not), `init` runs `git init` in it once
    * `.flow-state/` is written and the folder is trusted, whether this run
    * granted trust (a first grant, or changed values re-confirmed) or the folder
    * was trusted already. When `init` asks, it says first that it makes one;
    * either way it prints `Created a git repository in <folder>.`. A repository
-   * that holds the folder, a parent's included, is left alone. A confirmation
-   * declined, or an `init` refused, makes none. A failed `git init` exits 1
-   * with git's message, and the folder's trust stays. Default `false`.
+   * that holds the folder, a parent's included, is left alone. A `.git` that
+   * is there but is no repository fails `init` (exit 1) before trust is asked,
+   * naming it, and is left untouched. A confirmation declined, or an `init`
+   * refused, makes none. A failed `git init` exits 1 with git's message, and
+   * the folder's trust stays. Default `false`.
    */
   readonly gitRepository?: boolean;
 }
@@ -171,7 +174,14 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     const ignored = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
     if (!ignored.split("\n").includes(ENV_FILE)) writeFileSync(ignore, `${ignored}${ignored === "" || ignored.endsWith("\n") ? "" : "\n"}${ENV_FILE}\n`);
     io.write(`${app} folder: ${workingRoot}`);
-    const makeRepository = options.gitRepository === true && !(await inRepository(workingRoot));
+    let makeRepository = false;
+    if (options.gitRepository === true && !(await inRepository(workingRoot))) {
+      // `git init` would adopt a `.git` git doesn't read as a repository (no HEAD, a link
+      // elsewhere), keeping a planted config or hooks, or writing through the link.
+      const dotGit = join(workingRoot, ".git");
+      if (pathTaken(dotGit)) throw new AppHostError(`${dotGit} exists but isn't a repository; remove or fix it, then run init again`, 1);
+      makeRepository = true;
+    }
     const outcome = await confirmTrust({
       workingRoot,
       kits,
@@ -338,6 +348,17 @@ async function inRepository(folder: string): Promise<boolean> {
     const { code, stderr } = error as { code?: unknown; stderr?: unknown };
     if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return false;
     throw new AppHostError(`git can't tell whether a repository holds ${folder}: ${errorText(error)}`, 1);
+  }
+}
+
+/** Whether anything is at `path`, a link included, dangling or not: `lstat`, never following it. */
+function pathTaken(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
   }
 }
 
