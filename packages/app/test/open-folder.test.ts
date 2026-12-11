@@ -3,9 +3,13 @@
  * environment depends on how many principals the host serves, and the old
  * `.fsdev/` layout is refused by name.
  */
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { defineKit, slot } from "@flow-state-dev/core";
+import { createFlowState, createInProcessFetch } from "@flow-state-dev/engine";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { uiSlotValue } from "../src/kit/index";
 import { createAppCli } from "../src/host/cli/cli";
 import { openAppFolder } from "../src/host/cli/folder";
 import { useSandbox } from "./helpers";
@@ -45,6 +49,38 @@ describe("openAppFolder", () => {
     const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "multi", write: () => {} });
     expect(process.env[NAME]).toBeUndefined();
     expect(() => opened.models()("openai/gpt-6-luna")).toThrow(/principal/);
+  });
+
+  it("builds an installed kit's UI fills into the app's data folder, for the start hook to serve", async () => {
+    // Settings choose the kits (epic D5), so the start hook names them; the folder knows where fills are built.
+    const myApp = defineKit({ name: "my-app", slots: { panels: slot.keyed(uiSlotValue) }, install: () => ({ flows: [] }) });
+    const plugin = defineKit({
+      name: "usage-plugin",
+      requires: [myApp],
+      contributes: () => ({ [myApp.slots.panels]: { usage: { entry: "./ui/usage.tsx", title: "Usage" } } }),
+      install: () => ({ flows: [] }),
+    });
+    box.plant(box.root, { "ui/usage.tsx": `export default function Usage() { return "usage-fill"; }` });
+    const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} });
+    const kits = [myApp(), plugin()];
+    const served = await opened.uiFills(kits, { root: box.root });
+    const flowState = createFlowState({ kits: [...kits, served.kit], adapters: [served.adapter] });
+    const fetch = createInProcessFetch(flowState);
+    try {
+      const listed = await fetch("http://local/api/flows/app-ui/views/fills", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: "u1", input: { slot: "my-app.panels" } }),
+      });
+      const [fill] = ((await listed.json()) as { output: { key: string; title?: string; url: string }[] }).output;
+      expect(fill).toMatchObject({ key: "usage", title: "Usage" });
+      const file = await fetch(`http://local${fill!.url}&userId=u1`);
+      expect(file.status).toBe(200);
+      expect(await file.text()).toContain("usage-fill");
+      expect(existsSync(join(opened.dataRoot, "ui-fills"))).toBe(true);
+    } finally {
+      await flowState.dispose();
+    }
   });
 
   it("refuses a folder holding the old .fsdev/ layout, by name", async () => {

@@ -36,7 +36,7 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   "no-required": [
     { module: KITS, from: 'if \\(declaration\\.kind === "hooks" \\|\\| declaration\\.required !== true\\) continue;', to: "continue;" },
     { module: FILL, from: "for \\(const required of root\\.required\\) \\{", to: "for (const required of []) {" },
-    { module: KITS, from: "if \\(required\\) fillProblems\\.push", to: "if (false) fillProblems.push" },
+    { module: KITS, from: "if \\(given\\.required\\) problems\\.push", to: "if (false) problems.push" },
   ],
   // Read every root: trust every folder scope, enable every plugin.
   "ignore-gate": [
@@ -232,7 +232,7 @@ await runGoal(async (failures, tell) => {
     "plugins/enabled/hooks/plug.json": JSON.stringify({ quiet: "required-but-dead" }),
   });
   const refusedHook = fsdevRun("d-required", { ...requiredHook.env, FILES_TRUST: "yes" });
-  const namedHook = /"plugins\/enabled\/hooks\/plug\.json"[^\n]* fills "quiet" on hooks slot "notes\.hooks", which no flow kit "notes" installed declares, and its plugin requires that file/;
+  const namedHook = /"plugins\/enabled\/hooks\/plug\.json"[^\n]* fills "quiet" on hooks slot "notes\.hooks", which no flow kit "notes" installed declares; its flows declare "noted", and its plugin requires that file/;
   if (refusedHook.status === 0) failures.push(`d:required · the app started and ran ${JSON.stringify(refusedHook.ran)}`);
   else if (!namedHook.test(refusedHook.stderr)) failures.push(`d:required · refused, but without naming it: ${refusedHook.stderr.slice(-500)}`);
   else evidence.push(`d:required: refused, "${refusedHook.stderr.match(namedHook)![0]}"`);

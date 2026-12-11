@@ -125,6 +125,10 @@ export interface HookSlotFill {
   readonly block: BlockDefinition<any, any>;
   /** Set when the fill came from a file: where the walk found it. */
   readonly origin?: Pick<SlotFile, "path" | "scope" | "plugin">;
+  /** Set by the slot merge: who gave the fill (`the app`, a kit, a file), for a refusal. */
+  readonly from?: string;
+  /** Set by the slot merge: whether the app refuses to start when no flow of the kit runs it (every fill in code; a file its plugin requires). */
+  readonly required?: boolean;
 }
 
 /** What a kit's `install` receives for one slot: the merged entries. */

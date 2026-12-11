@@ -193,6 +193,31 @@ describe("serveUiFills", () => {
     }
   });
 
+  it("never hands the address's claimed user to a resolver the host configured", async () => {
+    // A configured resolver reads whatever it is given: the `?userId=` stand-in is the development resolver's alone.
+    const claims: unknown[] = [];
+    const served = serveUiFills(await buildUsage());
+    const flowState = createFlowState({
+      kits: [served.kit],
+      adapters: [served.adapter],
+      resolvePrincipal: ({ envelope }) => {
+        const claimed = (envelope?.metadata as { body?: { userId?: string } } | undefined)?.body?.userId;
+        claims.push(claimed);
+        return claimed === undefined ? null : { userId: claimed, orgId: "acme" };
+      },
+    });
+    const fetch = createInProcessFetch(flowState);
+    try {
+      const file = await fetch(`http://local${UI_FILLS_PATH}0/usage.js?userId=alice`);
+      expect(claims.length).toBeGreaterThan(0);
+      expect(claims).toEqual(claims.map(() => undefined));
+      expect(file.status).toBe(404);
+      expect(await file.text()).toBe("No such fill.");
+    } finally {
+      await flowState.dispose();
+    }
+  });
+
   describe("on a host whose resolver reads the page's cookie", () => {
     // What a same-origin `import()` presents: the page's cookie, never an Authorization header.
     const cookieResolver = ({ request }: { request?: Request }) => {

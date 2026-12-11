@@ -39,7 +39,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { inMemoryStores } from "@flow-state-dev/engine";
-import { encodeUserSegment, type FlowInstance } from "@flow-state-dev/core/types";
+import type { FlowInstance } from "@flow-state-dev/core/types";
 import { runAction } from "@flow-state-dev/engine";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { hashContent } from "@flow-state-dev/workspace";
@@ -169,11 +169,11 @@ async function runRow(lab: Lab, projectId: string, issue: string): Promise<Task 
   const session = await featureSession(lab, projectId);
   const filed = await emAct(lab, session, FILE_ENTRY, { issue, goal: `Run ${issue} for the project that holds this workstream.`, maxAttempts: 1 });
   if (filed.error !== undefined) throw new Error(`filing ${issue} was refused — ${JSON.stringify(filed.error)}`);
-  const board = `tasks/${encodeUserSegment(`${session}~`)}`;
   const deadline = Date.now() + SETTLE_BUDGET_MS;
   let row: Task | undefined;
   while (Date.now() < deadline) {
-    const rows = Object.values(await lab.stored("user", board)) as Task[];
+    // Tasks live on per-session boards, so the row is found by its issue among them.
+    const rows = Object.values(await lab.stored("sessions", "tasks/")) as Task[];
     row = rows.find((r) => (r.input as { issue?: string } | undefined)?.issue === issue);
     if (row !== undefined && SETTLED.has(row.status)) return row;
     if (row === undefined || row.status === "pending") await emAct(lab, session, DRAIN_ENTRY, {});

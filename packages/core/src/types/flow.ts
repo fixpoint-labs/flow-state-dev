@@ -811,6 +811,8 @@ export type FlowInstance<
    * instance not built by `defineFlow`, which runs no fills.
    */
   hookFills?: import("../hooks/resolve").HookFills;
+  /** Internal, read by the engine: the kit fills on the session config this flow runs, as the resolvers joined them. */
+  joinedKitFills?: ReadonlySet<import("../kit/define-kit").HookSlotFill>;
   /**
    * Internal, read by the engine: the request and action lifecycle fills the
    * flow resolved at `defineFlow`. Absent on an instance not built by
@@ -880,6 +882,8 @@ export type FlowType<
   scopeStateSchemas?: FlowInstance["scopeStateSchemas"];
   /** Mirror of `FlowInstance.hookFills`. */
   hookFills?: FlowInstance["hookFills"];
+  /** Mirror of `FlowInstance.joinedKitFills`. */
+  joinedKitFills?: FlowInstance["joinedKitFills"];
   /** Mirror of `FlowInstance.lifecycleFills`. */
   lifecycleFills?: FlowInstance["lifecycleFills"];
 

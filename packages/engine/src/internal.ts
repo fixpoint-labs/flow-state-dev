@@ -48,3 +48,6 @@ export {
 // fills it builds are exactly the ones the running app holds, two fills under one key refused alike,
 // and reads a fill's relative entry against the root `createFlowState({ root })` names, as a kit's folder is.
 export { planKits, rootPath, type KitPlan } from "./flowstate/kits";
+// FIX-3189: the app kit's fills route resolves its caller at the `app-ui` address as a session-less
+// engine route does, so a claimed user id reaches the development resolver alone.
+export { resolveFlowCaller } from "./resources/scope-address";
