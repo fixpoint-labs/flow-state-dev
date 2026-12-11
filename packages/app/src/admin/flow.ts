@@ -280,12 +280,14 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
   const scopeFiles = (from: ReadFrom): string[] => resolveScopes(from).flatMap(({ path }) => [join(path, SETTINGS_FILE), join(path, ENV_FILE)]);
   const startRead: ReadFrom = { workingRoot: options.workingRoot, trust: { trusted: false }, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
   for (const file of scopeFiles(startRead)) startedFrom.set(file, fingerprint(file));
+  /** The operator's user, and on a pinned host its org: the part of the check that needs no tenant. */
+  const isOperatorUser = (who: { userId?: string; orgId?: string } | undefined): boolean =>
+    who?.userId !== undefined && who.userId === operatorId && (pin === undefined || who.orgId === pin.orgId);
   const fromPrincipal = async (who: { userId?: string; orgId?: string; tenantId?: string } | undefined): Promise<ReadFrom> => {
     // Every part of a pinned operator must match, an absent tenant only an absent one: a userId alone
     // can be another org's or tenant's. The stored principal is that same full identity.
-    if (who?.userId === undefined || who.userId !== operatorId) throw new Error(NOT_OPERATOR);
-    if (pin !== undefined && (who.orgId !== pin.orgId || who.tenantId !== pin.tenantId)) throw new Error(NOT_OPERATOR);
-    const principal: SettingsPrincipal = { userId: who.userId, ...(who.orgId === undefined ? {} : { orgId: who.orgId }), ...(who.tenantId === undefined ? {} : { tenantId: who.tenantId }) };
+    if (who === undefined || !isOperatorUser(who) || (pin !== undefined && who.tenantId !== pin.tenantId)) throw new Error(NOT_OPERATOR);
+    const principal: SettingsPrincipal = { userId: operatorId, ...(who.orgId === undefined ? {} : { orgId: who.orgId }), ...(who.tenantId === undefined ? {} : { tenantId: who.tenantId }) };
     // Trust is read per request, from the host's own record (BP-031): a grant made since start counts.
     const trust = await resolveTrust(options.workingRoot, []);
     return { workingRoot: options.workingRoot, trust, ...(multi ? { principal, principals: "multi" as const } : {}) };
@@ -311,6 +313,17 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
           method: "POST",
           path: APP_ADMIN_KEYS_PATH,
           handler: async (req) => {
+            // Refusals in order: the guard (cross-site, signed out, not JSON), the operator's user and
+            // org, a malformed tenant, then the pinned tenant. `setKeys` is a label for the resolver to
+            // read: no action answers to it.
+            const caller = await guardSecretRoute(host, req, {
+              source: KEYS_SOURCE,
+              envelope: { flowKind: APP_ADMIN_FLOW, action: "setKeys", input: {} },
+              crossSite: "A key can't be set from another site.",
+              jsonBody: 'Send the keys as `application/json`: `{ "keys": { "NAME": "<key>" } }`.',
+            });
+            if (caller instanceof Response) return caller;
+            if (!isOperatorUser(caller)) return Response.json({ error: "forbidden", message: NOT_OPERATOR }, { status: 403 });
             // The request's tenant, read as every flow route reads it (the resolver's principal carries none),
             // so a key lands in the principal folder the run's model calls read.
             let tenantId: string | undefined;
@@ -319,14 +332,6 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
             } catch (error) {
               return Response.json({ error: "invalid-tenant", message: errorText(error) }, { status: 400 });
             }
-            // `setKeys` is a label for the resolver to read: no action answers to it.
-            const caller = await guardSecretRoute(host, req, {
-              source: KEYS_SOURCE,
-              envelope: { flowKind: APP_ADMIN_FLOW, action: "setKeys", input: {}, ...(tenantId === undefined ? {} : { tenantId }) },
-              crossSite: "A key can't be set from another site.",
-              jsonBody: 'Send the keys as `application/json`: `{ "keys": { "NAME": "<key>" } }`.',
-            });
-            if (caller instanceof Response) return caller;
             let from: ReadFrom;
             try {
               from = await fromPrincipal({ userId: caller.userId, ...(caller.orgId === undefined ? {} : { orgId: caller.orgId }), ...(tenantId === undefined ? {} : { tenantId }) });

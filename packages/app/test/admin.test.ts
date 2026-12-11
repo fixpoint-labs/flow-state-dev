@@ -265,8 +265,10 @@ describe("the keys route", () => {
     expect(((await answer.json()) as { message: string }).message).toContain("not a trusted folder");
   });
 
-  it("refuses a signed-out caller with the sign-in's status", async () => {
+  it("refuses a signed-out caller with the sign-in's status, before a malformed tenant header", async () => {
     const { inProcess } = await open();
+    const signedOutBadTenant = await inProcess(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json", "x-tenant-id": "bad:tenant" }, body: JSON.stringify({ keys: { [KEY]: "sk" } }) });
+    expect(signedOutBadTenant.status).toBe(401);
     const answer = await inProcess(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: { [KEY]: "sk-signed-out" } }) });
     expect(answer.status).toBe(401);
   });
@@ -342,10 +344,10 @@ describe("a multi-principal host", () => {
     });
     cleanups.push(() => state.dispose());
     const inProcess = createInProcessFetch(state as never) as unknown as typeof fetch;
-    const as = (who: { org?: string; tenant?: string } = {}) => {
+    const as = (who: { user?: string; org?: string; tenant?: string } = {}) => {
       const fetcher = ((input, init) => {
         const headers = new Headers(init?.headers);
-        headers.set("x-user", OPERATOR);
+        headers.set("x-user", who.user ?? OPERATOR);
         if (who.org !== undefined) headers.set("x-org", who.org);
         if (who.tenant !== undefined) headers.set("x-tenant-id", who.tenant);
         return inProcess(input, { ...init, headers });
@@ -353,7 +355,8 @@ describe("a multi-principal host", () => {
       const client = createClient({ userId: OPERATOR, baseUrl: "", fetcher });
       const flow = client.flow(APP_ADMIN_FLOW);
       return {
-        setKey: (value: string) => fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: { [KEY]: value } }) }),
+        setKey: (value: string, headers: Record<string, string> = {}) =>
+          fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ keys: { [KEY]: value } }) }),
         keyFrom: async () => ((await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: { name: string; from: string | null }[] }).keys.find((k) => k.name === KEY)?.from,
         view: () => client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW)),
         save: async (value: unknown) => {
@@ -385,6 +388,24 @@ describe("a multi-principal host", () => {
       expect((await caller.setKey("sk-theirs")).status, JSON.stringify(who)).toBe(403);
     }
     expect(readFileSync(folderSettings(), "utf8")).toBe("{}\n");
+  });
+
+  // Gitar on #6358: the keys route refuses in the order the PR documents: the guard (cross-site,
+  // signed out, not JSON), the operator's user and org, a malformed tenant header, the pinned tenant.
+  it("refuses a key in order: the guard, then the operator's user and org, then a malformed tenant, then the pinned tenant", async () => {
+    const { as } = await multiHost({ ...PIN, tenantId: "t1" });
+    const malformed = "bad:tenant";
+    const answer = async (response: Promise<Response>) => {
+      const r = await response;
+      return [r.status, ((await r.json()) as { error: string }).error];
+    };
+    expect(await answer(as({ user: "bob", tenant: malformed }).setKey("sk", { "sec-fetch-site": "cross-site" }))).toEqual([403, "cross-site"]);
+    expect(await answer(as({ user: "bob", tenant: malformed }).setKey("sk", { "content-type": "text/plain" }))).toEqual([415, "unsupported-media-type"]);
+    expect(await answer(as({ user: "bob", tenant: malformed }).setKey("sk"))).toEqual([403, "forbidden"]);
+    expect(await answer(as({ org: "other-org", tenant: malformed }).setKey("sk"))).toEqual([403, "forbidden"]);
+    expect(await answer(as({ tenant: malformed }).setKey("sk"))).toEqual([400, "invalid-tenant"]);
+    expect(await answer(as({ tenant: "t2" }).setKey("sk"))).toEqual([403, "forbidden"]);
+    expect(await answer(as({ tenant: "t1" }).setKey("sk-ok"))).toEqual([200, undefined]);
   });
 
   it("stores the matching principal's key and settings in the cell the model resolver reads, tenant included", async () => {
