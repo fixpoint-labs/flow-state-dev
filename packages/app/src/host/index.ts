@@ -16,7 +16,7 @@ export { resolveTrust, grantTrust, enablePlugin, readEnables, type PluginEnable,
 export type { SettingsScope, SettingsPrincipal, FolderTrust, Where, ReadFrom } from "../where";
 export { buildUiFills, serveUiFills, type UiFills, type BuildUiFillsOptions } from "./ui-fills";
 // The admin flow (mechanism row app-admin): an app's settings and keys, for its operator only.
-export { appAdmin, type AppAdmin, type AppAdminOptions, type OperatorPrincipal } from "../admin/flow";
+export { appAdmin, type AppAdmin, type AppAdminOptions } from "../admin/flow";
 // The app host (mechanism row app-host): serve a runtime under the one restart parent.
 export { AppHostError } from "./server/host-error";
 export { runAppHost, DEFAULT_HOST, type AppHostOptions, type HostRuntime } from "./server/serve-host";

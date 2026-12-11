@@ -26,7 +26,8 @@ export function jsonSchemaIssues(schema: Record<string, unknown>, value: unknown
   if (result.valid) return [];
   return result.errors.map((unit) => ({
     location: unit.instanceLocation,
-    path: unit.instanceLocation.replace(/^#?\/?/, "").split("/").filter((part) => part !== ""),
+    // A pointer escapes "~" as "~0" and "/" as "~1": a segment is the key it names.
+    path: unit.instanceLocation.replace(/^#?\/?/, "").split("/").filter((part) => part !== "").map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~")),
     keyword: unit.keyword,
     message: unit.error,
   }));

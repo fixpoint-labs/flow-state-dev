@@ -60,7 +60,7 @@ export interface AppAdminOptions {
    * every part compared with the verified caller's (an absent tenant matches
    * only an absent one).
    */
-  readonly operator: string | OperatorPrincipal;
+  readonly operator: string | (SettingsPrincipal & { orgId: string });
   /** The app's own kit, whose settings (`settings.json` → its key, default its name) the screen edits too. */
   readonly kit?: { readonly kitName: string; readonly configSchema: z.ZodTypeAny; readonly key?: string };
   /** The app's data folder, where a failed start is recorded: the settings view shows it. */
@@ -73,13 +73,6 @@ export interface AppAdminOptions {
   readonly dotenv?: readonly string[];
   /** Ask the restart parent for a new server; absent when nothing would start one. */
   readonly restart?: () => void;
-}
-
-/** The operator of a host serving many principals: one verified principal, not a `userId` any org or tenant may also hold. */
-export interface OperatorPrincipal {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly tenantId?: string;
 }
 
 /** The admin flow, the keys route beside it, and their shared state. */
