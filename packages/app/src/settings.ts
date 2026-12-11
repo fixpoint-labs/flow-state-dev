@@ -17,6 +17,7 @@ import { deepMerge, isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { acquireLock, releaseLock, type LockBounds } from "@flow-state-dev/workspace";
 import { resolveScopes, scopeFolderOf } from "./scopes";
+import { isKitConfirmed } from "./trust";
 import { withoutTrustedOnly } from "./trusted-only";
 import type { ReadFrom, SettingsScope } from "./where";
 
@@ -114,7 +115,7 @@ export function kitSettings<C extends z.ZodTypeAny>(
         const found = scopeValue(from, scope)!;
         // The folder's `trustedOnly` fields apply only from a trusted folder whose grant confirmed
         // this kit's values, by this kit's own key, and still matches (A1 (b)). Nothing else counts.
-        const confirmed = from.trust.trusted && from.trust.confirmed?.[settingsKey] === true;
+        const confirmed = isKitConfirmed(from.trust, { kitName: kit.kitName, key: settingsKey });
         const value = scope === "folder" && !confirmed ? withoutTrustedOnly(schema, found.value) : found.value;
         if (value === undefined) continue;
         sources.push({ file: found.file, value });

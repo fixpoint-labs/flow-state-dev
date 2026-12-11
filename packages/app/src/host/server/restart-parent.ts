@@ -1,35 +1,8 @@
-// FIX-3181 D2, epic FIX-3165 ER-5.
 /**
- * The app host's one restart parent: a command
- * that serves an app runs as a parent that re-runs its own entry, with the same
- * arguments, as a child, and starts the child again when it asks.
- *
- * - **Restart on exit 75, always.** A child that exits with
- *   {@link RESTART_EXIT_CODE} (`EX_TEMPFAIL`: a Settings save that needs a new
- *   process, say) is started again on the same ports. {@link requestRestart}
- *   is the way to ask: it also tells a `--watch` parent, whose child is
- *   `node --watch` and doesn't exit with its own child.
- * - **Restart on a file change only under `--watch`** (loopback only). The
- *   child then runs under `node --watch`, the one watch authority. `start`
- *   never watches: a `git pull` on an install must not restart coding runs.
- *
- * Either way the parent fixes the ports once (so `--port 0` keeps one address
- * across restarts), hands them to every child, opens the browser when the first
- * child says it is ready, and on SIGTERM stops the child and waits for it to
- * drain. Without `--watch`, a child that fails for another reason ends the
- * parent with its exit code; under `--watch`, `node --watch` waits for the next
- * save.
- *
- * A Lab change is a module the Lab loaded, a file under its config's
- * directory, or an `.env.local` file it loaded, which a child reports to
- * `node --watch` itself. Never a module under `node_modules` (see
- * `watch-preload.ts`), the app's pages, or a data file. A file created
- * under the config's directory after a child started is one `node --watch`
- * can't know of, so that child asks the parent to start it over.
- *
- * Each `--watch` child stamps its pages with a boot id meta and serves a stream
- * that sends that id. The page script compares the two and reloads when a new
- * child answers its reconnecting stream, so built pages reload too.
+ * The app host's one restart parent: the command re-runs itself as a child on
+ * fixed ports, restarts it on exit 75 always and on a file change only under
+ * `--watch` (`node --watch`, loopback only), opens the browser once, and drains
+ * it on SIGTERM. A `--watch` child's pages reload when the next child answers.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -43,7 +16,6 @@ import type { PageHandler } from "@flow-state-dev/node";
 /** The environment variable a parent hands its children their ports in. */
 const CHILD_ENV = "FSDEV_DEV_WATCH_CHILD";
 
-// FIX-3151 D7.
 /** The exit code that asks the restart parent to start the child again: `EX_TEMPFAIL`. */
 const RESTART_EXIT_CODE = 75;
 

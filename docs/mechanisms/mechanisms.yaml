@@ -169,7 +169,7 @@ mechanisms:
     doc: specs/issues/FIX-3181/SPEC.md
 
   - id: app-cli
-    job: The command line every app on the kit gets, init, start and doctor, from createAppCli. init makes the folder's .flow-state/ and is trust's one confirmation (confirmTrust, which fsdev init calls too) - a terminal's yes or --trust, over every kit, asking again for each kit not confirmed. start opens a folder (the one named, this one when it holds settings.json, else the app's own) in the spec's order and serves the app's start hook through app-host; on a multi-principal host each model call resolves with its principal's keys. doctor reads and reports.
+    job: The command line every app on the kit gets, init, start and doctor, from createAppCli. init makes the folder's .flow-state/ and is trust's one confirmation (confirmTrust, which fsdev init calls too, asking through terminalPrompt) - a terminal's yes or --trust, over every kit, asking again for each kit not confirmed. start opens a folder (the one named, this one when it holds settings.json, else the app's own) in the spec's order and serves the app's start hook through app-host; on a multi-principal host each model call resolves with its principal's keys. doctor reads and reports.
     package: "@flow-state-dev/app"
     anchor: createAppCli
     file: packages/app/src/host/cli/cli.ts

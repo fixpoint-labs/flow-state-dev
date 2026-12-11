@@ -13,9 +13,10 @@
  * grants trust.
  */
 import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { getAt, readSettingsFile } from "../../settings";
-import { grantTrust, resolveTrust, type TrustedKit } from "../../trust";
+import { grantTrust, isKitConfirmed, resolveTrust, type TrustedKit } from "../../trust";
 import { trustedOnlyValues } from "../../trusted-only";
 
 /** The question `init` puts on a terminal. */
@@ -50,7 +51,7 @@ export type TrustOutcome = "already" | "granted" | "declined" | "unasked";
 export async function confirmTrust(o: ConfirmTrustOptions): Promise<TrustOutcome> {
   const now = await resolveTrust(o.workingRoot, o.kits);
   // Each kit whose key the grant didn't record, or whose values changed since: a plugin added after the grant counts.
-  const unconfirmed = now.trusted ? o.kits.filter((kit) => now.confirmed?.[kit.key ?? kit.kitName] !== true) : [];
+  const unconfirmed = now.trusted ? o.kits.filter((kit) => !isKitConfirmed(now, kit)) : [];
   const changed = unconfirmed.length > 0;
   if (now.trusted && !changed) {
     o.write(`${o.workingRoot} is trusted.`);
@@ -91,4 +92,21 @@ function heldValues(workingRoot: string, kits: readonly TrustedKit[]): Record<st
     Object.assign(values, trustedOnlyValues(kit.configSchema, getAt(file, path), path));
   }
   return values;
+}
+
+/**
+ * A prompt on the terminal, writing its question to `output`, for
+ * {@link ConfirmTrustOptions.prompt}. `undefined` when stdin or `output` isn't a
+ * terminal: then there is nobody to ask, and trust needs `--trust`.
+ */
+export function terminalPrompt(output: NodeJS.WriteStream): ((question: string) => Promise<string>) | undefined {
+  if (process.stdin.isTTY !== true || output.isTTY !== true) return undefined;
+  return async (question) => {
+    const rl = createInterface({ input: process.stdin, output });
+    try {
+      return await rl.question(question);
+    } finally {
+      rl.close();
+    }
+  };
 }

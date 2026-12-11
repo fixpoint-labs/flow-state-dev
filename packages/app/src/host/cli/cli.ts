@@ -1,30 +1,12 @@
 /**
- * `createAppCli`: the command line every app on the kit gets — `init`,
- * `start` and `doctor` — over one host and one restart parent.
- *
- *     my-app init [folder] [--trust]
- *     my-app start [folder] [--port n] [--host h] [--no-open] [--watch] [--dotenv file]
- *     my-app doctor [folder]
- *
- * - **`init`** makes the folder's `.flow-state/` (the only writer of a new
- *   `settings.json`, and a `.gitignore` of `.env`), then asks to trust it
- *   (`confirm-trust.ts`). With no folder named, the app's default folder.
- * - **`start`** opens a folder (D1: the one named; this one when it holds
- *   `.flow-state/settings.json`; else the app's default) under the restart
- *   parent, which restarts the server on exit 75 and, only under `--watch`,
- *   on a file change (D2). The server is the app's `start` hook over what
- *   `openAppFolder` read, served with the pages of the package whose command
- *   this is (its `getAssetPath()`, as `fsdev dev --app` resolves an app).
- * - **`doctor`** reads, never writes: the folder's settings, its trust, the
- *   names a found env file was refused, and each coding harness's readiness.
- *   It exits non-zero on a problem, never on an untrusted folder alone.
- *
- * The app's settings are its kit's `config` (ER-8), so `createAppCli` takes
- * no settings of its own, and no pages.
+ * `createAppCli`: an app's `init [folder] [--trust]`, `start [folder]` and
+ * `doctor [folder]`. `init` is trust's one confirmation; `start` opens a folder
+ * (the one named, else this one when it holds `.flow-state/settings.json`, else
+ * the app's default) and serves the app's `start` hook through the one host;
+ * `doctor` only reads. Settings are the kit's `config`, so it takes no others.
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { createInterface } from "node:readline/promises";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
@@ -32,8 +14,8 @@ import { ENV_FILE, FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/fl
 import { errorText } from "@flow-state-dev/core/helpers";
 import { readKeys } from "../../keys";
 import { SettingsError, kitSettings } from "../../settings";
-import { resolveTrust, type TrustedKit } from "../../trust";
-import { confirmTrust } from "./confirm-trust";
+import { isKitConfirmed, resolveTrust, type TrustedKit } from "../../trust";
+import { confirmTrust, terminalPrompt } from "./confirm-trust";
 import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
 import { AppHostError } from "../server/host-error";
 import { runAppHost } from "../server/serve-host";
@@ -62,8 +44,6 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * its own principal's keys, which are never written to `process.env`.
    */
   readonly principals?: Principals;
-  /** The port `start` listens on when `--port` isn't given. Default `0`, a free one. */
-  readonly port?: number;
   /** For `doctor`: each coding harness's readiness, from `harnessReadiness`. */
   readonly readiness?: () => Promise<readonly ReadinessReport[]>;
   /**
@@ -145,7 +125,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       watch: { type: "boolean" },
       dotenv: { type: "string", multiple: true },
     });
-    const port = values.port === undefined ? (options.port ?? 0) : Number(values.port);
+    const port = values.port === undefined ? 0 : Number(values.port);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
     const { workingRoot, choice } = folderOf(positionals, io);
     const check = () => {
@@ -195,7 +175,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       return 1;
     }
     const trust = await resolveTrust(workingRoot, kits);
-    const changed = kits.some((kit) => trust.confirmed?.[kit.key ?? kit.kitName] !== true);
+    const changed = kits.some((kit) => !isKitConfirmed(trust, kit));
     // Untrusted is a choice, not a problem: the app runs on the user's own settings and keys.
     if (!trust.trusted) line("off", "Trust", "not trusted: its settings that run commands, and its .env, are unused", `To use them: ${app} init --trust`);
     else if (changed) line("warn", "Trust", "trusted, but values only a trusted folder may set changed since", `Confirm them: ${app} init`);
@@ -265,22 +245,11 @@ function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], c
 
 /** The process's io: a question only where both ends are a terminal. */
 function processIo(): AppCliIo {
-  const terminal = process.stdin.isTTY === true && process.stdout.isTTY === true;
+  const prompt = terminalPrompt(process.stdout);
   return {
     cwd: process.cwd(),
     write: (line) => process.stdout.write(`${line}\n`),
-    ...(terminal
-      ? {
-          prompt: async (question: string) => {
-            const rl = createInterface({ input: process.stdin, output: process.stdout });
-            try {
-              return await rl.question(question);
-            } finally {
-              rl.close();
-            }
-          },
-        }
-      : {}),
+    ...(prompt === undefined ? {} : { prompt }),
   };
 }
 

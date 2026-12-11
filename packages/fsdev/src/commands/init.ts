@@ -8,9 +8,8 @@
  * kit's one (`confirmTrust`), the same an app's `init` asks. fsdev reads no kit
  * settings, so it grants over no kits.
  */
-import { createInterface } from "node:readline/promises";
 import type { Command } from "commander";
-import { confirmTrust } from "@flow-state-dev/app/host";
+import { confirmTrust, terminalPrompt } from "@flow-state-dev/app/host";
 import { cliAction } from "../cli-options";
 import { trustRoot } from "../load-keys";
 
@@ -42,20 +41,8 @@ export async function executeInitCommand(options: InitCommandOptions = {}): Prom
     workingRoot: root,
     kits: [],
     trust: options.trust === true,
-    prompt: options.prompt ?? terminalPrompt(),
+    prompt: options.prompt ?? terminalPrompt(process.stderr),
     trustCommand: `fsdev init --trust (in ${root})`,
     write: (line) => process.stderr.write(`${line}\n`),
   });
-}
-
-function terminalPrompt(): ((question: string) => Promise<string>) | undefined {
-  if (process.stdin.isTTY !== true || process.stderr.isTTY !== true) return undefined;
-  return async (question) => {
-    const rl = createInterface({ input: process.stdin, output: process.stderr });
-    try {
-      return await rl.question(question);
-    } finally {
-      rl.close();
-    }
-  };
 }

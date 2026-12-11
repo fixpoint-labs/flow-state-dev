@@ -19,4 +19,4 @@ export { requestRestart, reportWatchFiles } from "./server/restart-parent";
 export { resolvePackageExport } from "./server/package-export";
 // The app CLI (mechanism row app-cli): init, start, doctor, and trust's one confirmation.
 export { createAppCli } from "./cli/cli";
-export { confirmTrust } from "./cli/confirm-trust";
+export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
