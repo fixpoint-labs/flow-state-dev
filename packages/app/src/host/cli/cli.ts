@@ -14,7 +14,8 @@ import { ENV_FILE, FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/fl
 import { errorText } from "@flow-state-dev/core/helpers";
 import { readKeys } from "../../keys";
 import { SettingsError, kitSettings } from "../../settings";
-import { isKitConfirmed, resolveTrust, type TrustedKit } from "../../trust";
+import { resolveTrust, type TrustedKit } from "../../trust";
+import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
 import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
 import { AppHostError } from "../server/host-error";

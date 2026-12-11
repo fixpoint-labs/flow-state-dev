@@ -16,7 +16,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { getAt, readSettingsFile } from "../../settings";
-import { grantTrust, isKitConfirmed, resolveTrust, type TrustedKit } from "../../trust";
+import { grantTrust, resolveTrust, type TrustedKit } from "../../trust";
+import { isKitConfirmed } from "../../where";
 import { trustedOnlyValues } from "../../trusted-only";
 
 /** The question `init` puts on a terminal. */

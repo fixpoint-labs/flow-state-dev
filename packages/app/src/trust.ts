@@ -170,15 +170,6 @@ export async function resolveTrust(workingRoot: string, kits: readonly TrustedKi
 }
 
 /**
- * Whether `kit`'s `trustedOnly` values in this folder were confirmed by the
- * operator: the folder is trusted and the grant's hash for the kit's settings
- * key still matches. The one rule `init`, `doctor` and the settings read share.
- */
-export function isKitConfirmed(trust: FolderTrust, kit: Pick<TrustedKit, "kitName" | "key">): boolean {
-  return trust.trusted && trust.confirmed?.[kit.key ?? kit.kitName] === true;
-}
-
-/**
  * Record that the operator trusts `workingRoot`'s folder. The one writer of
  * trust: call it only after the operator confirmed (`init` on a terminal, or
  * its `--trust`). Its plugin enables are kept.

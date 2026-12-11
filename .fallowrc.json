@@ -27,6 +27,8 @@
     // Type tests `tsc -p tsconfig.test-d.json` compiles; nothing imports them.
     "packages/*/test/**/*.test-d.ts",
     "packages/fsdev/bin/*.ts",
+    // The preload the app host's restart parent passes to a `--watch` child with `--import`.
+    "packages/app/src/host/server/watch-preload.ts",
     // Each fixtures* directory is a project the CLI tests load by cwd.
     "packages/fsdev/test/fixtures*/**/*.{ts,mjs}",
     // Fake Codex programs the codex specs spawn by path.

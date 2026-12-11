@@ -17,9 +17,8 @@ import { deepMerge, isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { acquireLock, releaseLock, type LockBounds } from "@flow-state-dev/workspace";
 import { resolveScopes, scopeFolderOf } from "./scopes";
-import { isKitConfirmed } from "./trust";
 import { withoutTrustedOnly } from "./trusted-only";
-import type { ReadFrom, SettingsScope } from "./where";
+import { isKitConfirmed, type ReadFrom, type SettingsScope } from "./where";
 
 /** A settings file that doesn't read, or a value that doesn't validate: every problem, each with its file. */
 export class SettingsError extends Error {
