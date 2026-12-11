@@ -2,7 +2,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient } from "@flow-state-dev/client";
 import { readBasePath, readBearerToken, readUserId, withBearerToken } from "@flow-state-dev/devtool/react";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { AppProvider } from "./app";
+import * as sidebarBodies from "./components/sidebar-bodies";
 import { App } from "./components/App";
 import { applyTheme, initialTheme } from "./lib/theme";
 import "./styles.css";
@@ -11,6 +13,9 @@ import "./styles.css";
 // and the connection it was served with, for a line's files and react's own hooks.
 const connection = { basePath: readBasePath(), fetcher: withBearerToken(readBearerToken()) };
 const client = createClient({ userId: readUserId(), baseUrl: connection.basePath, fetcher: connection.fetcher });
+
+// The sidebar's built-in tabs are fills that read the page's own bodies: the same module, not a copy (`kit.mts`).
+provideHostLibraries({ "@flow-state-dev/teammates/sidebar": sidebarBodies });
 
 // The theme is set before the first paint, so the page never flashes the other one.
 applyTheme(initialTheme());

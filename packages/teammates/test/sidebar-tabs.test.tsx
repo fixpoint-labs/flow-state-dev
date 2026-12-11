@@ -1,0 +1,120 @@
+// @vitest-environment happy-dom
+/**
+ * The sidebar's tabs are fills of the `teammates` kit's slots, the built-in ones included, so a
+ * plugin's tab sits in the same frame as the team list (title, fold, remembered open state), its
+ * items open their sheets as a task opens, and an app that withholds a built-in tab doesn't get
+ * it. The fills are stood in (`ui-fills.ts`); the real build and import are the goal check's.
+ */
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../src/components/App";
+import { scriptedServer } from "./scripted-server";
+import { stubServer, TestProvider } from "./stub-server";
+import { setUiFills } from "./ui-fills";
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
+beforeEach(() => window.localStorage.clear());
+
+const sidebar = () => screen.getByRole("navigation", { name: "Workers" });
+/** The tabs drawn in the sidebar, in order, by their frame's key. */
+const tabKeys = () => [...sidebar().querySelectorAll<HTMLElement>("[data-sidebar-section]")].map((el) => el.dataset.sidebarSection);
+const tab = (key: string) => within(sidebar()).getByTestId(`sidebar-${key}`);
+
+function renderApp() {
+  render(
+    <TestProvider server={scriptedServer({ speed: 0.05 })} client={stubServer({}).client}>
+      <App />
+    </TestProvider>,
+  );
+}
+
+const usageTab = () => <p>Spend this week: $12</p>;
+const spendRow = () => <span>Spend by teammate</span>;
+const spendSheet = () => <p>Lead spent $8, Researcher $4.</p>;
+
+describe("the sidebar's tabs", () => {
+  it("draws a plugin's tab in the frame the built-in tabs have, placed by its order", async () => {
+    setUiFills([{ slot: "tabs", key: "usage", title: "Usage", fields: { order: 15 }, component: usageTab }]);
+    renderApp();
+    await waitFor(() => expect(tabKeys()).toEqual(["workers", "usage", "contributors"]));
+    expect(within(tab("usage")).getByText("Spend this week: $12")).toBeTruthy();
+    // The frame is Teammates': a header that folds the body away, remembered like the built-ins'.
+    const header = within(tab("usage")).getByRole("button", { name: "Usage" });
+    expect(within(tab("workers")).getByRole("button", { name: "Team" }).className).toBe(header.className);
+    fireEvent.click(header);
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    expect(JSON.parse(window.localStorage.getItem("teammates.sidebarSections") ?? "{}")).toEqual({ usage: false });
+  });
+
+  it("opens the sheet a plugin tab's item names, as a sheet over the conversation", async () => {
+    setUiFills([
+      { slot: "tabs", key: "usage", title: "Usage", component: usageTab },
+      { slot: "tabItems", key: "usage/spend", fields: { opens: "usage/spend" }, component: spendRow },
+      { slot: "sheets", key: "usage/spend", title: "Spend", component: spendSheet },
+    ]);
+    renderApp();
+    const row = await within(sidebar()).findByRole("button", { name: "Spend by teammate" });
+    expect(row.closest("[data-sidebar-section]")?.getAttribute("data-sidebar-section")).toBe("usage");
+    fireEvent.click(row);
+    const sheet = await screen.findByRole("dialog", { name: "Spend" });
+    expect(await within(sheet).findByText("Lead spent $8, Researcher $4.")).toBeTruthy();
+  });
+
+  it("draws a plugin's item in a built-in tab, under that tab's own rows", async () => {
+    setUiFills([
+      { slot: "tabItems", key: "workers/spend", fields: { opens: "usage/spend" }, component: spendRow },
+      { slot: "sheets", key: "usage/spend", title: "Spend", component: spendSheet },
+    ]);
+    renderApp();
+    const row = await within(sidebar()).findByRole("button", { name: "Spend by teammate" });
+    const workers = tab("workers");
+    expect(workers.contains(row)).toBe(true);
+    // After the team list's rows.
+    const lead = within(workers).getByRole("list", { name: "Team" });
+    expect(lead.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(row);
+    expect(await within(await screen.findByRole("dialog", { name: "Spend" })).findByText("Lead spent $8, Researcher $4.")).toBeTruthy();
+  });
+
+  it("leaves out a built-in tab the app withholds, and draws the rest as before", async () => {
+    setUiFills([], ["contributors"]);
+    renderApp();
+    // The team list as it is with Contributors drawn: the lead, who hands work on.
+    await waitFor(() => expect([...within(tab("workers")).getByRole("list", { name: "Team" }).querySelectorAll<HTMLElement>("[data-worker]")].map((el) => el.dataset.worker)).toEqual(["Lead"]));
+    expect(tabKeys()).toEqual(["workers"]);
+    expect(within(sidebar()).queryByRole("button", { name: /^Contributors/ })).toBeNull();
+  });
+
+  it("doesn't draw an item whose tab isn't drawn, and says so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    setUiFills([{ slot: "tabItems", key: "contributors/spend", component: spendRow }], ["contributors"]);
+    renderApp();
+    await waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('"contributors/spend" names a tab that isn\'t drawn')));
+    expect(screen.queryByText("Spend by teammate")).toBeNull();
+    warn.mockRestore();
+  });
+
+  it("draws a plugin tab that throws as its error inside its own frame, and the team list carries on", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    setUiFills([
+      {
+        slot: "tabs",
+        key: "broken",
+        title: "Broken",
+        component: () => {
+          throw new Error("the plugin's tab blew up");
+        },
+      },
+    ]);
+    renderApp();
+    const alert = await within(sidebar()).findByRole("alert");
+    expect(alert.closest("[data-sidebar-section]")?.getAttribute("data-sidebar-section")).toBe("broken");
+    expect(alert.textContent).toContain("the plugin's tab blew up");
+    expect(within(tab("workers")).getByRole("list", { name: "Team" })).toBeTruthy();
+    vi.mocked(console.error).mockRestore();
+  });
+});

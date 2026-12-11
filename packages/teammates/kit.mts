@@ -1,0 +1,43 @@
+/**
+ * `@flow-state-dev/teammates/kit`: `teammates`, whose UI slots are where a plugin adds to the screen
+ * (`tabs`: a sidebar tab's title, order and body; `tabItems`, keyed `<tab>/<item>`: a row that may
+ * name the sheet it opens; `sheets`), and `teammatesSidebar`, which fills `tabs` with the built-in
+ * ones. Teammates draws every tab's frame. An app withholds a built-in with
+ * `teammatesSidebar().without(teammates.slots.tabs, key)`; only a kit that requires `teammates` fills it.
+ */
+import { join } from "node:path";
+import { defineKit, slot } from "@flow-state-dev/core";
+import { uiSlotValue, uiSlotValueWith } from "@flow-state-dev/app/kit";
+import { z } from "zod";
+import { packageRoot } from "./server/package-root.ts";
+
+/** What a tab's body is drawn with; items and sheets get no props. `collapsed`: the sidebar is its rail. */
+export interface TeammatesTabProps {
+  readonly collapsed: boolean;
+}
+
+/** Teammates' kit. Tabs go lowest `order` first, unordered ones last in install order. */
+export const teammates = defineKit({
+  name: "teammates",
+  slots: {
+    tabs: slot.keyed(uiSlotValueWith({ title: z.string().min(1), order: z.number().optional() })),
+    tabItems: slot.keyed(uiSlotValueWith({ opens: z.string().min(1).optional() })),
+    sheets: slot.keyed(uiSlotValue),
+  },
+  install: () => ({ flows: [] }),
+});
+
+const fill = (name: string) => join(packageRoot(import.meta.url), "src", "sidebar-fills", `${name}.ts`);
+/** The built-in tabs, by the public key an app withholds one by: the team list, and the teammates that hand no work on. */
+export const BUILT_IN_TABS = Object.freeze({
+  workers: { title: "Team", order: 10, entry: fill("workers") },
+  contributors: { title: "Contributors", order: 20, entry: fill("contributors") },
+});
+
+/** Fills `teammates`' tabs with {@link BUILT_IN_TABS}. */
+export const teammatesSidebar = defineKit({
+  name: "teammates-sidebar",
+  requires: [teammates],
+  contributes: () => ({ [teammates.slots.tabs]: { ...BUILT_IN_TABS } }),
+  install: () => ({ flows: [] }),
+});

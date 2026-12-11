@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Refuses to publish Teammates without its build: the pages (`dist-client/`), the command, the
- * server and its fsdev config (`dist/`). A tarball without them still packs and installs, and
- * its `teammates` command then fails on first run. Runs as `prepublishOnly`.
+ * server, its fsdev config and its kit (`dist/`), and the built-in sidebar tabs' fills. A tarball
+ * without them still packs and installs, and its `teammates` command then fails on first run. Runs as `prepublishOnly`.
  *
  * `--root <dir>` checks another copy of the package, for a test. No dependencies.
  */
@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const flag = process.argv.indexOf("--root");
 const root = flag === -1 ? resolve(dirname(fileURLToPath(import.meta.url)), "..") : resolve(process.argv[flag + 1]);
-const required = ["dist-client/index.html", "dist/cli/bin.js", "dist/cli/index.js", "dist/server/main.js", "dist/fsdev.config.mjs", "dist/host.mjs", "workforce"];
+const required = ["dist-client/index.html", "dist/cli/bin.js", "dist/cli/index.js", "dist/server/main.js", "dist/fsdev.config.mjs", "dist/host.mjs", "dist/kit.mjs", "workforce", "src/sidebar-fills/workers.ts"];
 const missing = required.filter((file) => !existsSync(resolve(root, file)));
 if (missing.length > 0) {
   console.error(`@flow-state-dev/teammates: refusing to publish without its build.\n  missing: ${missing.join(", ")}\n  build it: pnpm --filter @flow-state-dev/teammates build`);

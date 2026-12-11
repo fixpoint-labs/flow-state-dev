@@ -31,6 +31,8 @@ import { StreamingIndicator } from "@flow-state-dev/ui/components/streaming-indi
 import { TaskActions, type TaskActionCalls, type TaskRerunOption } from "@flow-state-dev/ui/components/task-actions.tsx";
 import { workingStatus } from "@flow-state-dev/ui/components/working-status.ts";
 import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
+import { UiFill, useUiSlot } from "@flow-state-dev/app/react";
+import { TEAMMATES_KIT } from "./SidebarTabs";
 import { RunningChanges } from "./RunningChanges";
 import { useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
@@ -44,13 +46,15 @@ import { knownToolVerbs } from "@flow-state-dev/ui/components/tool-grouping.ts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
- * What a popup shows: a task one conversation filed, or one message a worker sent.
+ * What a popup shows: a task one conversation filed, one message a worker sent, or a sheet a
+ * sidebar tab's item opens (a fill of the `teammates` kit's `sheets` slot, by its key).
  * A task popup docks beside the panel while the panel shows a card or row for its task
  * (`task-anchors`), and floats centred over the conversation otherwise, whatever opened it.
  */
 export type Popup =
   | { kind: "task"; sessionId: string; taskId: string }
-  | { kind: "message"; from: string; to: string; messageId: string; text: string };
+  | { kind: "message"; from: string; to: string; messageId: string; text: string }
+  | { kind: "sheet"; sheet: string };
 
 /** A failed or cancelled task's reason, its first line only; the popup has the whole. */
 export function reasonLine(task: Pick<CodingBoardTask, "error">): string | undefined {
@@ -159,11 +163,28 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, harnesses, followUp
   /** Open another popup in this one's place: an earlier task of the same run, from its line. */
   onOpen?: (next: Popup) => void;
 }) {
+  if (popup.kind === "sheet") return <SheetPopup sheet={popup.sheet} onClose={onClose} />;
   return popup.kind === "task" ? (
     // Keyed by conversation: a switch never judges the task against the last conversation's rows.
     <TaskPopup key={popup.sessionId} popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} harnesses={harnesses} followUp={followUp} onClose={onClose} onMissing={onMissing} onOpen={onOpen} />
   ) : (
     <MessagePopup popup={popup} nameOf={nameOf} lookOf={lookOf} onClose={onClose} />
+  );
+}
+
+/** A sheet a sidebar item opens, drawn as a task's sheet is: over the conversation, which blurs behind it. */
+function SheetPopup({ sheet, onClose }: { sheet: string; onClose: () => void }) {
+  const { settled, fills } = useUiSlot(TEAMMATES_KIT, "sheets");
+  const fill = fills.find((f) => f.key === sheet);
+  const title = fill?.title ?? sheet;
+  return (
+    <SessionOverlay variant="sheet" label={title} title={title} onClose={onClose}>
+      {fill !== undefined ? (
+        <UiFill fill={fill} where={`${TEAMMATES_KIT}.sheets`} />
+      ) : settled ? (
+        <p className="text-sm text-muted-foreground">No sheet "{sheet}" is installed.</p>
+      ) : null}
+    </SessionOverlay>
   );
 }
 
