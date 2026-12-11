@@ -471,7 +471,7 @@ mechanisms:
     doc: docs/architecture/inbound-transports.md
 
   - id: authentication
-    job: Resolve the principal a transport carries. The host checks credentials; a flow never reads a caller-supplied user id as identity. An adapter's own route with no session resolves its caller at a flow's address through resolveFlowCaller (./host), which hands a claimed user id to the development resolver alone and applies the instance's pin.
+    job: Resolve the principal a transport carries. The host checks credentials; a flow never reads a caller-supplied user id as identity. An adapter's own route with no session resolves its caller at a flow's address through resolveFlowCaller (./internal, for FSD's own packages), which hands a claimed user id to the development resolver alone and applies the instance's pin.
     package: "@flow-state-dev/engine"
     anchor: createBearerSecretPrincipalResolver
     file: packages/engine/src/transports/auth/createBearerSecretPrincipalResolver.ts
