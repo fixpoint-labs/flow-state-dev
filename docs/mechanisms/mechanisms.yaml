@@ -108,6 +108,53 @@ mechanisms:
     status: canonical
     doc: docs/architecture/kits.md
 
+  # The app kit's readers of an app's .flow-state/ folder (@flow-state-dev/app/host, FIX-3176).
+  - id: app-folder-scopes
+    job: Where an app's .flow-state/ folder is read. The user scope (~/.flow-state/, or the principal's own folder on a multi-principal host) comes first, then the working root's .flow-state/. dataDir gives each app its data root under data/<app>/.
+    package: "@flow-state-dev/app"
+    anchor: resolveScopes
+    file: packages/app/src/scopes.ts
+    builtOn: [workspace]
+    overlaps:
+      - { id: workspace, relation: distinct-jobs, note: "scopeFolder names the folder for a state scope's run files. This names a settings scope. The per-principal folder reuses scopeFolder's encoder, through workspace's principalFolder." }
+      - { id: kit-folder, relation: distinct-jobs, note: "kit-folder walks the folder an app hands a kit. This names the app's own .flow-state/ folder and its data root." }
+    status: canonical
+    doc: specs/issues/FIX-3176/SPEC.md
+
+  - id: app-kit-settings
+    job: An app's settings are its kit's config, kept in settings.json under the kit's name. They are read user scope first, then the folder over it, and written one scope at a time. trustedOnly marks a field the host acts on with authority (a command, an identity, a path, the harness), and an untrusted folder never sets one.
+    package: "@flow-state-dev/app"
+    anchor: kitSettings
+    file: packages/app/src/settings.ts
+    builtOn: [kit, app-folder-scopes, app-folder-trust]
+    overlaps:
+      - { id: kit, relation: distinct-jobs, note: "A kit's factory checks the config an app passes at install. This reads the same schema (configSchema) from settings.json without installing the kit. Teammates' server/settings.ts does the same job and goes in FIX-3169." }
+    status: canonical
+    doc: specs/issues/FIX-3176/SPEC.md
+
+  - id: app-keys
+    job: The one .env loader. Highest first, it reads the launch environment (snapshotted before any file is read), --dotenv files, the user .env, then, only once the folder is trusted, the folder .env and fsdev's .env.local walk-up. A found file fills only unset names and never sets a proxy or a provider base URL. writeKey changes one key in a scope's .env. The loader never assigns process.env.
+    package: "@flow-state-dev/app"
+    anchor: readKeys
+    file: packages/app/src/keys.ts
+    builtOn: [app-folder-scopes, app-folder-trust]
+    overlaps:
+      - { id: fsdev, relation: distinct-jobs, note: "fsdev's own loader (load-env.ts, an unrestricted .env.local walk-up) moved here and was deleted. fsdev now applies readKeys' result to process.env at one site. Teammates' server/env-file.ts is the same job as this row and goes in FIX-3169." }
+      - { id: coding-harness, relation: distinct-jobs, note: "harnessEnv decides which names a harness child sees. This decides which values the host process holds. The proxy names are one list (PROXY_ENV_NAMES) shared by both." }
+    status: canonical
+    doc: specs/issues/FIX-3176/SPEC.md
+
+  - id: app-folder-trust
+    job: The host OS user's one allow file, ~/.flow-state/trust.json. Each entry is keyed by a folder's real path. It records folder trust, which only grantTrust writes and only after the operator confirms, with trustedOnlyHash, one hash per settings key of the kits' trustedOnly values shown at that grant (resolveTrust(workingRoot, kits) reports each kit confirmed only while its hash matches; a kit not confirmed reads those fields as untrusted until a new grant), and each scope's plugin enables (enablePlugin, readEnables). Writes are atomic under a lock.
+    package: "@flow-state-dev/app"
+    anchor: resolveTrust
+    file: packages/app/src/trust.ts
+    builtOn: []
+    overlaps:
+      - { id: app-folder-scopes, relation: distinct-jobs, note: "Trust is the host OS user's, never a principal's, so it is not a settings scope even though both live under ~/.flow-state/." }
+    status: canonical
+    doc: specs/issues/FIX-3176/SPEC.md
+
   - id: view
     job: Compute an answer a screen watches, at the scope its data lives in (no session at user or org), typed by its block's output schema and optionally keyed. It writes nothing and calls no model; each run records what it read, and the answer names the change topics a watcher listens to and, under each, which notices may change it (`hears`); a task board read through its task collection is recorded there as its board's notices (`recordBoardRead`). A session or user view also reads the caller's own sessions through the request host (`sessions.list`, `sessions.turns`, `sessions.read`), admitted as the HTTP session list admits them and heard on the notices that change each, never `items`. It replaced flow reads and a scope's client.derived.
     package: "@flow-state-dev/core"
@@ -869,7 +916,7 @@ mechanisms:
     doc: packages/harness-manager/README.md
 
   - id: workspace
-    job: Project file content between resource collections and the directory an agent works in, and run commands there. localWorkspaceHost is the host.
+    job: Project file content between resource collections and the directory an agent works in, and run commands there. localWorkspaceHost is the host. Its two path encoders (scopeFolder, and principalFolder on ./internal for the app kit's per-principal user scope) are the only places an identity becomes a directory name.
     package: "@flow-state-dev/workspace"
     anchor: localWorkspaceHost
     file: packages/workspace/src/local-host.ts

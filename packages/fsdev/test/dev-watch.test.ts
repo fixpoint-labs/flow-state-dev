@@ -18,6 +18,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { grantTrust } from "@flow-state-dev/app/host";
 
 const cli = resolve(import.meta.dirname, "..");
 const packages = resolve(cli, "..");
@@ -92,6 +93,16 @@ async function makeLab(): Promise<string> {
   await mkdir(join(lab, ".fsdev"));
   await writeFile(join(lab, ".fsdev", "state.json"), "{}");
   await writeFile(join(lab, ".env.local"), "LAB_KEY=a\n");
+  // The walk-up reads a .env.local only in a trusted folder: trust the Lab in its own home.
+  const home = `${lab}-home`;
+  await mkdir(home);
+  const realHome = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    await grantTrust(lab, []);
+  } finally {
+    process.env.HOME = realHome;
+  }
   return lab;
 }
 
@@ -107,7 +118,7 @@ async function startWatch(cwd: string, args: string[]): Promise<Run> {
   const proc = spawn(
     process.execPath,
     ["--import", tsxLoader, join(cli, "src", "bin.ts"), "dev", "--watch", "--port", "0", "--no-open", ...args],
-    { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FORCE_COLOR: "0" } },
+    { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOME: `${cwd}-home`, FORCE_COLOR: "0" } },
   );
   const run: Run = { proc, output: "", url: "" };
   proc.stdout!.on("data", (d) => (run.output += String(d)));

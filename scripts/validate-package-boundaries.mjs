@@ -4,7 +4,7 @@ import { compilerDeclarationErrors } from "./compiler-declarations.mjs";
 import { workspaceManifests } from "./workspace-members.mjs";
 
 const rootDir = process.cwd();
-const packages = ["contracts", "core", "engine", "client", "react", "testing", "fsdev", "store-sqlite", "store-postgres", "orchestration", "patterns", "workforce"];
+const packages = ["contracts", "core", "engine", "client", "react", "testing", "fsdev", "store-sqlite", "store-postgres", "orchestration", "patterns", "workforce", "app"];
 
 const packageRules = {
   // The zero-dependency shared layer: imports no workspace package. Its
@@ -46,8 +46,17 @@ const packageRules = {
   // the CLI ships, and it grows as commands do. Contrast the entries above and
   // below, whose `deny` sets encode a refusal; this one encodes none.
   fsdev: {
-    allow: new Set(["contracts", "core", "engine", "testing", "store-sqlite", "workforce"]),
+    allow: new Set(["contracts", "core", "engine", "testing", "store-sqlite", "workforce", "app"]),
     typeOnly: new Set([])
+  },
+  // The app kit: the runtime readers of an app's `.flow-state/` folder. fsdev
+  // calls it, so it never imports fsdev; from the engine it takes only the
+  // host's atomic write.
+  app: {
+    allow: new Set(["contracts", "core", "engine"]),
+    typeOnly: new Set([]),
+    deny: new Set(["fsdev", "client", "react"]),
+    onlySpecifiers: { engine: new Set(["@flow-state-dev/engine/host"]) }
   },
   "store-sqlite": {
     allow: new Set(["contracts", "core", "engine"]),
