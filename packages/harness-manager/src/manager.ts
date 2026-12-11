@@ -2320,6 +2320,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
       // **No branch that changes `.flow-state/` settles, in any arm**: what keeps a
       // question or a reply out of a commit is a rule a run can reach (epic D6).
+      // A files-only run has no branch to check: it is pinned `{ filesOnly: true }`
+      // only when its place has no repository (the pin above), so it has no git,
+      // no commits and no base (`settleCut` gives null, which this check refuses).
+      // Its run-file folder is kept out of its saved files instead (`leavingOut`
+      // in workspace's `provisionFiles`).
       if (state.filesOnly !== true) {
         const changed = await flowStateChangeProblem(state.workspacePath, await settleCut());
         if (changed !== undefined) throw new HarnessAttemptFailed(changed);
