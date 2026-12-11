@@ -57,9 +57,9 @@ export async function pluginFiles(dir: string): Promise<readonly string[]> {
   return files;
 }
 
-/** `path` with each terminal control character written as `\xHH`, or `\uHHHH` above 0xFF. */
-function escapeControls(path: string): string {
-  return path.replace(new RegExp(TERMINAL_CONTROL.source, "gu"), (char) => {
+/** `text` with each terminal control character written as `\xHH`, or `\uHHHH` above 0xFF: safe to print. */
+export function escapeControls(text: string): string {
+  return text.replace(new RegExp(TERMINAL_CONTROL.source, "gu"), (char) => {
     const code = char.codePointAt(0)!;
     return code <= 0xff ? `\\x${code.toString(16).padStart(2, "0")}` : `\\u${code.toString(16).toUpperCase().padStart(4, "0")}`;
   });

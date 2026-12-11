@@ -9,8 +9,9 @@
  */
 import { resolve } from "node:path";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { checkRemoteShape } from "@flow-state-dev/workspace/internal";
 import { addPlugin, type PluginShown } from "../plugins/add";
-import { packPlugin, sharePlugin } from "../plugins/pack";
+import { escapeControls, packPlugin, sharePlugin } from "../plugins/pack";
 import { AppHostError } from "../server/host-error";
 import type { AppCliIo, AppCommand } from "./cli";
 import { resolveFolder } from "./folder";
@@ -38,24 +39,21 @@ export function pluginCommands({ app, defaultFolder }: PluginCommandsOptions): R
         const scope = values.scope ?? "folder";
         if (scope !== "folder" && scope !== "user") throw new AppHostError(`Invalid scope: ${String(scope)}. It is folder or user`, EXIT_USAGE);
         const { workingRoot } = resolveFolder({ folder, cwd: io.cwd, defaultFolder });
-        let asked = true;
+        const canAsk = io.prompt !== undefined;
         const added = await plugin(() =>
           addPlugin(source, {
             workingRoot,
             scope,
             allow: async (shown) => {
               writeShown(shown, io);
-              if (io.prompt === undefined) {
-                asked = false;
-                return false;
-              }
-              return /^y(es)?$/i.test((await io.prompt("Enable this tree? [y/N] ")).trim());
+              if (!canAsk) return false;
+              return /^y(es)?$/i.test((await io.prompt!("Enable this tree? [y/N] ")).trim());
             },
           }),
         );
         if (!added.added) {
-          io.write(asked ? "Nothing added." : "Nothing added: there is no terminal to ask on.");
-          return asked ? 0 : 1;
+          io.write(canAsk ? "Nothing added." : "Nothing added: there is no terminal to ask on.");
+          return canAsk ? 0 : 1;
         }
         io.write(`Added ${added.name} to ${added.path}, enabled at ${added.hash}.`);
         return 0;
@@ -78,8 +76,12 @@ export function pluginCommands({ app, defaultFolder }: PluginCommandsOptions): R
         const { dir, outDir } = packArgs("share", positionals, values.out, io);
         const shared = await plugin(() => sharePlugin(dir, outDir));
         io.write(`Packed: ${shared.file}`);
-        io.write(`Add it from the file: ${app} add ${shared.file}`);
-        if (shared.remote !== undefined) io.write(`Add it from git: ${app} add ${shared.remote}`);
+        io.write(`Add it from the file: ${app} add ${shellQuote(shared.file)}`);
+        if (shared.remote === undefined) return 0;
+        // The remote is whatever `origin` says: printed as a command only in a shape `add` admits, and quoted.
+        const judged = checkRemoteShape(shared.remote);
+        if ("reason" in judged) io.write(`The folder's git remote can't be shared as a command: ${escapeControls(judged.message)}`);
+        else io.write(`Add it from git: ${app} add ${shellQuote(shared.remote)}`);
         return 0;
       },
     },
@@ -101,11 +103,17 @@ function writeShown(shown: PluginShown, io: AppCliIo): void {
   if (shown.replaces !== undefined) io.write(`Replaces the enabled tree: ${shown.replaces}`);
 }
 
-/** A plugin function's refusal, printed as it is: exit 1. */
+/** A plugin function's refusal, printed as it is: exit 1, or the exit code an `AppHostError` carries. */
 async function plugin<T>(call: () => Promise<T>): Promise<T> {
   try {
     return await call();
   } catch (error) {
+    if (error instanceof AppHostError) throw error;
     throw new AppHostError(errorText(error), 1);
   }
+}
+
+/** `value` as one POSIX shell argument: single-quoted, each `'` written `'\''`. */
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
 }
