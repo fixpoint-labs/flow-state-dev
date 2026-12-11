@@ -38,7 +38,7 @@ export const APP_ADMIN_KEYS_PATH = "/api/flows/app-admin-keys";
  * on a folder the operator hasn't trusted: nothing in it is read),
  * `not-enabled` (its files aren't the ones enabled) or `unreadable`.
  */
-export const listedPlugin = z.object({
+const listedPlugin = z.object({
   name: z.string(),
   scope: z.enum(["user", "folder"]),
   /** Its settings' key in `settings.json`: `plugins.<name>`. */

@@ -102,7 +102,7 @@ function isRecord(value: unknown): value is Draft {
  * The value to save from what was typed: a number's text as a number, a list's
  * lines as items, an emptied field unset. Keys no field draws are kept.
  */
-export function readBack(fields: readonly SettingsField[], draft: Draft): Draft {
+function readBack(fields: readonly SettingsField[], draft: Draft): Draft {
   const out: Draft = { ...draft };
   for (const field of fields) {
     const typed = out[field.key];
