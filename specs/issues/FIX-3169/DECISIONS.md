@@ -77,9 +77,9 @@ loopback instead of Teammates' supervisor.
   It stops writing `last-failure.json`: the kit's `start` (`recordFailure`, #6358) is the one
   writer, and a failure it doesn't see is recorded by calling `recordFailure`, never the file.
 - **FIX-3177 (#6369) carries `createAppCli({ oldLayout })`**: `/`-separated paths where a `*`
-  segment matches one entry, so Teammates passes `kits/*/kit.json` as it is. If #6369 drops the
-  matcher before it merges, the matcher moves to FIX-3169. `.fsdev/` is always in the list,
-  checked by `init`, `start` and `doctor`. `init` doesn't run the refusal today
+  segment matches one entry. If #6369 drops the matcher before it merges, it still belongs in
+  #6369 (FIX-3177 owns `oldLayoutProblem`); FIX-3169 only passes `kits/*/kit.json`. `.fsdev/` is
+  always in the list, checked by `init`, `start` and `doctor`. `init` doesn't run the refusal today
   (`packages/app/src/host/cli/cli.ts:101-121`), so that is new work there. No `.fsdev` spelling
   changes here.
 - **FIX-3173's second PR, #6359 (`fix/fix-3173-cli-mount`, open)**, carries
