@@ -43,13 +43,13 @@ function folderWith(files: Record<string, string>): string {
 }
 
 /** A notes kit: one keyed slot filled from `notes/*.md`, each file one note under its base name. */
-function notesKit(options: { required?: boolean; read?: (file: SlotFile) => Promise<Record<string, string>> } = {}) {
+function notesKit(options: { files?: string; required?: boolean; read?: (file: SlotFile) => Promise<Record<string, string>> } = {}) {
   const seen: { notes?: Readonly<Record<string, string>> } = {};
   const kit = defineKit({
     name: "notes",
     slots: {
       notes: slot.keyed(z.string(), {
-        files: "notes/*.md",
+        files: options.files ?? "notes/*.md",
         read: options.read ?? (async (file) => ({ [file.path.slice("notes/".length, -".md".length)]: `${file.scope}: ${file.text.trim()}` })),
         ...(options.required ? { required: true } : {}),
       }),
@@ -155,6 +155,15 @@ describe("slots filled from files", () => {
       expect(changed.installReport.notEnabled).toMatchObject([{ name: "p", reason: expect.stringMatching(/changed since it was added/) }]);
     });
 
+    it("are reported as not enabled, unread, when never added, even holding a symlink", async () => {
+      const { kit, seen } = notesKit();
+      const { repoPath, folders } = scopes({}, plugin);
+      symlinkSync(join(repoPath, "plugins", "p", "plugin.json"), join(repoPath, "plugins", "p", "notes", "linked.md"));
+      const runtime = await start([kit], folders({ enables: () => ({}), plugin: () => ({ fills: true }) }));
+      expect(seen.notes).toEqual({});
+      expect(runtime.installReport.notEnabled).toMatchObject([{ name: "p", reason: expect.stringMatching(/never added/) }]);
+    });
+
     it("are reported with the host's reason when it refuses the manifest", async () => {
       const { kit } = notesKit();
       const { repoPath, folders } = scopes({}, plugin);
@@ -228,6 +237,19 @@ describe("slots filled from files", () => {
       await expect(start([kit], folders())).rejects.toThrow(refusal);
       expect(JSON.stringify(seen.notes ?? {})).not.toContain("secret");
     });
+  });
+
+  it.each([
+    ["a plugin nobody enabled", "plugins/p/notes/secret.md"],
+    ["the scope's .env", ".env"],
+    ["the scope's data", "data/secret.txt"],
+  ])("is refused %s as a neighbour of a file at the scope's top, even when it swallows the refusal", async (_, asked) => {
+    const { kit, seen } = notesKit({ files: "*.md", read: async (file) => ({ n: await file.neighbour(asked).catch(() => "swallowed") }) });
+    const { folders } = scopes({}, { "top.md": "body", [asked]: "secret" });
+    await expect(start([kit], folders({ enables: () => ({}), plugin: () => ({ fills: true }) }))).rejects.toThrow(
+      new RegExp(`asked for "${asked.replace(/\./g, "\\.")}": .*the host's`),
+    );
+    expect(JSON.stringify(seen.notes ?? {})).not.toContain("secret");
   });
 
   it("stops the install on a symlink in a scope, as a kit's folder does", async () => {

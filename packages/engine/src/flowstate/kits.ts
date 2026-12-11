@@ -347,9 +347,10 @@ function fileContributions(
   problems: string[],
 ): FileContributions {
   const contributions = new Map<string, { from: string; value: unknown }[]>();
+  const kits = new Map(plan.order.map((kit) => [kit.kitName, kit]));
   for (const [key, given] of fills) {
     const [kitName, name] = key.split(".") as [string, string];
-    const declaration = (plan.order.find((kit) => kit.kitName === kitName)!.definition.slots as Record<string, SlotDeclaration>)[name]!;
+    const declaration = (kits.get(kitName)!.definition.slots as Record<string, SlotDeclaration>)[name]!;
     if (declaration.kind !== "keyed") {
       contributions.set(key, given.map(({ from, value }) => ({ from, value })));
       continue;

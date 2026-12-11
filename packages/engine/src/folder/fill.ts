@@ -13,7 +13,7 @@
  *   `enables` or no `plugin`, no plugin is read.
  *
  * A root that fails the gate is listed in the report and never opened. Every
- * root that passes is opened through `openKitFolder` and listed once; each
+ * root that passes is opened through `openRoot` and listed once; each
  * real file is matched against every slot's `files` pattern and handed, one at
  * a time, to the matching slot's reader. A file no slot reads is a report line,
  * grouped by folder; a link or an unreadable entry, a reader that rejects, a
@@ -22,7 +22,7 @@
  *
  * The scope's own layout (`settings.json`, the keys file, `data/`, the trust
  * record, `plugins/` itself) and a plugin's (`plugin.json`, `kit/`) are the
- * host's, so they are neither read nor reported.
+ * host's, so they are neither read, reported, nor reachable as a neighbour.
  *
  * Node-only (`node:fs`).
  */
@@ -39,9 +39,8 @@ import {
   SETTINGS_FILE,
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
-import { openKitFolder } from "./claim";
 import { listFiles, treeHash } from "./tree";
-import { IGNORED_ENTRIES, classify, openStructuralDirectory, refusedSymlink } from "./walk";
+import { IGNORED_ENTRIES, classify, openRoot, openStructuralDirectory, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
 export interface FolderScope {
@@ -160,7 +159,7 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
     const where = root.plugin === undefined ? `${root.scope.scope} scope folder` : `plugin "${root.plugin}"`;
     let files: readonly string[];
     try {
-      await openKitFolder(root.path, where);
+      await openRoot(root.path, where);
       const listed = await listFiles(root.path, root.skip);
       for (const report of listed.refused) problems.push(`${where}: ${report.error.message} (${root.path})`);
       files = listed.files;
@@ -188,7 +187,7 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
             text: await fs.readFile(absolute, "utf8"),
             neighbour: async (asked) => {
               try {
-                const rel = neighbourPath(file, asked);
+                const rel = neighbourPath(file, asked, root.skip);
                 const text = await fs.readFile(await confined(root.path, realRoot, rel), "utf8");
                 read.add(rel);
                 return text;
@@ -215,7 +214,7 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
     for (const file of files) {
       if (read.has(file)) continue;
       const folder = path.join(root.path, ...path.posix.dirname(file).split("/").filter((segment) => segment !== "."));
-      skipped.set(folder, [...(skipped.get(folder) ?? []), path.posix.basename(file)]);
+      (skipped.get(folder) ?? skipped.set(folder, []).get(folder)!).push(path.posix.basename(file));
     }
   }
 
@@ -253,11 +252,22 @@ async function pluginRoots(
     }
     if (entry.kind !== "directory") {
       // A file beside the plugins is not one: listed like any file no slot reads.
-      if (entry.kind === "file") skipped.set(dir, [...(skipped.get(dir) ?? []), name]);
+      if (entry.kind === "file") (skipped.get(dir) ?? skipped.set(dir, []).get(dir)!).push(name);
       else if (entry.kind === "unreadable") problems.push(`Entry "${name}" could not be read (${dir})`);
       continue;
     }
     const refuse = (reason: string) => notEnabled.push({ name, path: pluginPath, scope: scope.scope, reason });
+    enables ??= sources.enables === undefined ? {} : await sources.enables(scope.path);
+    const enabled = Object.hasOwn(enables, name) ? enables[name] : undefined;
+    if (enabled === undefined) {
+      refuse("it was never added here; add it to enable it");
+      continue;
+    }
+    if (sources.plugin === undefined) {
+      refuse("this host does not check plugin manifests");
+      continue;
+    }
+    // Hashed only once it could pass: a plugin that can't is never read.
     let hash: string;
     try {
       hash = await treeHash(pluginPath);
@@ -265,18 +275,8 @@ async function pluginRoots(
       problems.push(`plugin "${name}": ${(err as Error).message}`);
       continue;
     }
-    enables ??= sources.enables === undefined ? {} : await sources.enables(scope.path);
-    const enabled = Object.hasOwn(enables, name) ? enables[name] : undefined;
-    if (enabled === undefined) {
-      refuse("it was never added here; add it to enable it");
-      continue;
-    }
     if (enabled.hash !== hash) {
       refuse("its files changed since it was added; add it again to see the change and enable it");
-      continue;
-    }
-    if (sources.plugin === undefined) {
-      refuse("this host does not check plugin manifests");
       continue;
     }
     const answer = await sources.plugin({ name, path: pluginPath, scope: scope.scope });
@@ -297,17 +297,20 @@ function labelOf(root: OpenRoot, file: string): string {
 
 /**
  * A neighbour's path under the root, from a path relative to `file`'s folder.
- * Refuses an absolute path and any `..`: a reader reaches only what is beside
- * or below the file it was handed.
+ * Refuses an absolute path, any `..`, and the root's own layout (`skip`: a
+ * scope's `plugins/`, `.env`, `data/`, a plugin's manifest): a reader reaches
+ * only what is beside or below the file it was handed, and only what a slot could.
  */
-function neighbourPath(file: string, asked: string): string {
+function neighbourPath(file: string, asked: string, skip: ReadonlySet<string>): string {
   if (typeof asked !== "string" || asked.length === 0 || path.isAbsolute(asked) || /^[A-Za-z]:/.test(asked)) {
     throw new Error(`a neighbour is a path relative to the file's folder; "${String(asked)}" is refused.`);
   }
   const segments = asked.split(/[\\/]/).filter((segment) => segment !== "" && segment !== ".");
   if (segments.includes("..")) throw new Error(`"${asked}" steps out of the file's folder with ".." — refused.`);
   const folder = path.posix.dirname(file);
-  return [...(folder === "." ? [] : folder.split("/")), ...segments].join("/");
+  const rel = [...(folder === "." ? [] : folder.split("/")), ...segments];
+  if (skip.has((rel[0] ?? "").toLowerCase())) throw new Error(`"${asked}" is the host's, not a slot's to read — refused.`);
+  return rel.join("/");
 }
 
 /**
