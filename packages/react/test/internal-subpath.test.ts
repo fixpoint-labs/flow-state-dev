@@ -19,8 +19,8 @@ const manifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json"
 };
 
 describe("@flow-state-dev/react/internal", () => {
-  it("carries the read fence, the suspension reduction, the client and fenced read workforce's components use, the words a failed read is shown in, and the renderer merge the app kit's UiRenderers uses", () => {
-    expect(Object.keys(internal).sort()).toEqual(["deriveSuspensions", "failureOf", "mergeRenderers", "useClient", "useFencedRead", "useReadFence"]);
+  it("carries the read fence, the suspension reduction, the client and fenced read workforce's components use, the words a failed read is shown in, and the renderer merge and renderers-only provider the app kit's UiRenderers uses", () => {
+    expect(Object.keys(internal).sort()).toEqual(["RenderersProvider", "deriveSuspensions", "failureOf", "mergeRenderers", "useClient", "useFencedRead", "useReadFence"]);
   });
 
   it("is gone from the root, with no alias", () => {

@@ -12,6 +12,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { createElement, type ComponentType } from "react";
 import { FlowProvider, ItemRenderer } from "@flow-state-dev/react";
+import { useClient } from "@flow-state-dev/react/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListedUiFill } from "../src/ui/contract";
 
@@ -129,6 +130,24 @@ describe("UiRenderers", () => {
     // The app's own renderer keeps the last word.
     expect(screen.getByText("app's table")).toBeTruthy();
     expect(screen.queryByText("fill's table")).toBeNull();
+  });
+
+  it("shares the outer provider's client with everything under it, so the page holds one connection", () => {
+    const seen: unknown[] = [];
+    const Probe = () => {
+      seen.push(useClient());
+      return null;
+    };
+    render(createElement(FlowProvider, null, createElement(Probe), createElement(UiRenderers, null, createElement(Probe))));
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toBe(seen[0]);
+  });
+
+  it("draws with the renderers slot under no provider at all, as a provider of its own", async () => {
+    listed = { "item-renderers.renderers": [fillAt("item-renderers.renderers", "data:chart", { url: "/f/data:chart.js?v=3" })] };
+    render(createElement(UiRenderers, null, createElement(ItemRenderer, { item: dataItem as never })));
+    await resolveFill("/f/data:chart.js?v=3", () => createElement("p", null, "chart alone"));
+    expect(screen.getByText("chart alone")).toBeTruthy();
   });
 
   it("keeps a renderer fill that throws in its own item's place", async () => {

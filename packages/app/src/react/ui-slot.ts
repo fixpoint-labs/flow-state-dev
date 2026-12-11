@@ -12,8 +12,8 @@
 import { Component, createElement, Fragment, useEffect, useMemo, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { viewRef, type ViewRef } from "@flow-state-dev/client";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { FlowProvider, useView, type BlockComponentType, type RendererRegistry } from "@flow-state-dev/react";
-import { mergeRenderers } from "@flow-state-dev/react/internal";
+import { FlowProvider, useFlowContext, useView, type BlockComponentType, type RendererRegistry } from "@flow-state-dev/react";
+import { mergeRenderers, RenderersProvider } from "@flow-state-dev/react/internal";
 import { ITEM_RENDERERS_KIT, ITEM_RENDERERS_SLOT, UI_FILLS_FLOW, UI_FILLS_VIEW, type ListedUiFill } from "../ui/contract";
 import { hostLibraryTable } from "./host-libraries";
 import { importFill } from "./load-fill";
@@ -163,7 +163,8 @@ export interface UiRenderersProps {
 /**
  * The renderers slot (`itemRenderers`) as the registry the items under it
  * draw with, the app's own `renderers` over it. Until a renderer fill loads,
- * the built-in fallback draws its items. Put it under the app's `FlowProvider`.
+ * the built-in fallback draws its items. Under the app's `FlowProvider` it sets
+ * only the renderers, so everything under it shares that provider's clients.
  */
 export function UiRenderers({ renderers, children }: UiRenderersProps): ReactNode {
   const { fills } = useUiSlot(ITEM_RENDERERS_KIT, ITEM_RENDERERS_SLOT);
@@ -189,5 +190,8 @@ export function UiRenderers({ renderers, children }: UiRenderersProps): ReactNod
     for (const problem of problems) console.error(problem);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reported once per distinct set.
   }, [problemsKey]);
-  return createElement(FlowProvider, { renderers: registry, children });
+  // Under a provider, only the renderers change: the hooks below keep its clients. With none, a
+  // provider of its own.
+  const underProvider = useFlowContext().clients !== undefined;
+  return createElement(underProvider ? RenderersProvider : FlowProvider, { renderers: registry, children });
 }

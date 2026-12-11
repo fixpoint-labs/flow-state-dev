@@ -23,3 +23,5 @@
 | 2026-12-10 | feat/FIX-3178-ui-slots (pre-push, mutation) | n/a | FAIL (expected) | `react` and `react/jsx-runtime` taken out of `HOST_LIBRARIES` by hand, then restored: a:good ("Cannot read properties of null (reading 'useState')" drawn in the good fill's place), a:one-react, a:bundled |
 | 2026-12-11 | feat/FIX-3178-ui-slots, Codex round 1 (pre-push) | n/a | PASS | after the host-library shim became an ES module over the page's (default imports read `default`) and fill addresses read against the origin: same page text, alert and late fill; page bundle unchanged |
 | 2026-12-11 | feat/FIX-3178-ui-slots, Codex round 1 (pre-push) | n/a | FAIL (expected) | `no-import`: a:good, a:one-react, a:bundled, a:in-place, b:late |
+| 2026-12-11 | feat/FIX-3178-ui-slots, UiRenderers on the parent's clients (pre-push) | n/a | PASS | same readings as above |
+| 2026-12-11 | feat/FIX-3178-ui-slots, UiRenderers on the parent's clients (pre-push) | n/a | FAIL (expected) | `no-import`: a:good, a:one-react, a:bundled, a:in-place, b:late |
