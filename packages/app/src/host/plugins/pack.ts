@@ -16,14 +16,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { create } from "tar";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { PLUGIN_KIT_DIR, PLUGIN_MANIFEST } from "@flow-state-dev/core/flow-state-dir";
+import { inlinedJsonSchema } from "@flow-state-dev/core/internal";
 import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { withoutCredential } from "@flow-state-dev/workspace/internal";
 import { TRUSTED_ONLY_MARK } from "../../trusted-only";
 import { bundleEntry } from "../../ui/bundle-entry";
-import { PLUGIN_BUNDLE, readPluginManifest, type PluginKit } from "./manifest";
+import { PLUGIN_BUNDLE, importKit, readPluginManifest } from "./manifest";
 
 /** The extension of a packed plugin, the file you send. */
 export const PLUGIN_ARCHIVE_EXTENSION = ".fsd-plugin.tgz";
@@ -91,24 +91,14 @@ async function buildKit(dir: string): Promise<void> {
   } finally {
     await rm(outDir, { recursive: true, force: true });
   }
-  const url = `${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`;
-  const kit = ((await import(url)) as { default?: PluginKit["kit"] }).default;
-  if (typeof kit !== "function" || typeof kit.kitName !== "string") {
-    throw new Error(`${join(dir, PLUGIN_KIT_DIR, "index.ts")}: its default export is not a kit. Export the kit's defineKit().`);
-  }
+  const kit = await importKit(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, join(dir, PLUGIN_KIT_DIR, "index.ts"));
   if (kit.configSchema === undefined) return;
   const manifestFile = join(dir, PLUGIN_MANIFEST);
   const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as Record<string, unknown>;
-  manifest.config = configJsonSchema(kit.configSchema);
+  // Each field marked `trustedOnly` carries `"x-fsd-trustedOnly": true`, so a settings page labels it without loading the plugin's code.
+  const { $schema: _draft, ...config } = inlinedJsonSchema(kit.configSchema as never, {
+    extend: (def) => ((def as Record<string, unknown> | undefined)?.[TRUSTED_ONLY_MARK] === true ? { [TRUSTED_ONLY_MARK]: true } : undefined),
+  });
+  manifest.config = config;
   await writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
-}
-
-/** A kit's `configSchema` as JSON Schema, each field marked `trustedOnly` carrying `"x-fsd-trustedOnly": true`. */
-function configJsonSchema(schema: unknown): Record<string, unknown> {
-  const { $schema: _draft, ...json } = zodToJsonSchema(schema as never, {
-    target: "jsonSchema7",
-    $refStrategy: "none",
-    postProcess: (out, def) => ((def as Record<string, unknown> | undefined)?.[TRUSTED_ONLY_MARK] === true && out ? { ...out, [TRUSTED_ONLY_MARK]: true } : out),
-  }) as Record<string, unknown>;
-  return json;
 }

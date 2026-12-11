@@ -118,11 +118,20 @@ export async function pluginKits(sources: FolderSources): Promise<PluginKit[]> {
   for (const root of await passedPlugins(sources)) {
     const bundle = join(root.path, PLUGIN_BUNDLE);
     if (!existsSync(bundle)) continue;
-    const kit = ((await import(pathToFileURL(bundle).href)) as { default?: PluginKit["kit"] }).default;
-    if (typeof kit !== "function" || typeof kit.kitName !== "string") {
-      throw new Error(`${bundle}: its default export is not a kit. Export the kit's defineKit() from kit/index.ts and pack it again.`);
-    }
-    kits.push({ name: root.name, scope: root.scope, kit });
+    kits.push({ name: root.name, scope: root.scope, kit: await importKit(pathToFileURL(bundle).href, bundle) });
   }
   return kits;
+}
+
+/**
+ * The kit a built bundle default-exports, imported from `url`.
+ *
+ * @throws Error naming `file` when its default export is not a kit factory.
+ */
+export async function importKit(url: string, file: string): Promise<PluginKit["kit"]> {
+  const kit = ((await import(url)) as { default?: PluginKit["kit"] }).default;
+  if (typeof kit !== "function" || typeof kit.kitName !== "string") {
+    throw new Error(`${file}: its default export is not a kit. Export the kit's defineKit() from kit/index.ts, then pack it.`);
+  }
+  return kit;
 }
