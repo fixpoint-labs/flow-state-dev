@@ -102,6 +102,31 @@ describe("UiSlot", () => {
     render(createElement(UiSlot, { kit: "my-app", slot: "panels" }));
     expect([...pending.keys()]).toEqual(["/f/mine.js?v=1"]);
   });
+
+  it("imports each fill as the page's user, the one its view read names, since an import carries no body", () => {
+    listed = { "my-app.panels": [fillAt("my-app.panels", "as-ada")] };
+    render(createElement(FlowProvider, { userId: "ada", children: createElement(UiSlot, { kit: "my-app", slot: "panels" }) }));
+    expect([...pending.keys()]).toEqual(["/f/as-ada.js?v=1&userId=ada"]);
+  });
+
+  it("forgets an address the view no longer lists: listed again, it is imported again", async () => {
+    const at = (v: number) => fillAt("my-app.panels", "rebuilt", { url: `/f/rebuilt.js?v=${v}` });
+    const draw = () => createElement(UiSlot, { kit: "my-app", slot: "panels" });
+    listed = { "my-app.panels": [at(10)] };
+    const { rerender } = render(draw());
+    await resolveFill("/f/rebuilt.js?v=10", () => createElement("p", null, "build ten"));
+    expect(screen.getByText("build ten")).toBeTruthy();
+
+    // The host restarted with a new build, then went back to the first.
+    listed = { "my-app.panels": [at(11)] };
+    rerender(draw());
+    expect(screen.queryByText("build ten")).toBeNull();
+    pending.clear();
+    listed = { "my-app.panels": [at(10)] };
+    rerender(draw());
+    expect([...pending.keys()]).toEqual(["/f/rebuilt.js?v=10"]);
+    expect(screen.queryByText("build ten")).toBeNull();
+  });
 });
 
 describe("UiRenderers", () => {

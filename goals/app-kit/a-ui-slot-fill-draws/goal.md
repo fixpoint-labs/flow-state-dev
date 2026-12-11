@@ -2,7 +2,7 @@
 
 **Issue:** FIX-3178
 **Outcome:** A plugin adds a component to an app's screen without the app's code changing or its page being rebuilt, and a broken one breaks only its own place.
-**Input:** `fixtures/`: a kit (`goal-app`) declaring `panels: slot.keyed(uiSlotValue)`, one plugin kit per fill, each with its own entry under `ui/` (`good` reads a hook and the page's `FlowProvider` user and imports `clsx`; `bad` throws as it draws; `late` is installed only after a restart), a host that builds and serves the fills at start, and a page that draws `<UiSlot kit="goal-app" slot="panels" />` and knows no fill. Held-out: any other fill text, title or non-host library must pass too.
+**Input:** `fixtures/`: a kit (`goal-app`) declaring `panels: slot.keyed(uiSlotValue)`, one plugin kit per fill, each with its own entry under `ui/` (`good` reads a hook and the page's `FlowProvider` user and imports `clsx`; `bad` throws as it draws; `late` is installed only after a restart), a host that signs its callers in by a cookie the page's browser holds and builds and serves the fills at start (a fill's file only to a caller the fills view admits), and a page that draws `<UiSlot kit="goal-app" slot="panels" />` and knows no fill. Held-out: any other fill text, title or non-host library must pass too.
 **Signal:**
 - `a:good`: the good fill's text is on the page.
 - `a:in-place`: the throwing fill's error is drawn, naming its title, while the good fill stays.
@@ -27,3 +27,7 @@
 | 2026-12-11 | feat/FIX-3178-ui-slots, UiRenderers on the parent's clients (pre-push) | n/a | FAIL (expected) | `no-import`: a:good, a:one-react, a:bundled, a:in-place, b:late |
 | 2026-12-11 | feat/FIX-3178-ui-slots, architect's reuse cuts (pre-push) | n/a | PASS | same readings as above |
 | 2026-12-11 | feat/FIX-3178-ui-slots, architect's reuse cuts (pre-push) | n/a | FAIL (expected) | `no-import`: a:good, a:one-react, a:bundled, a:in-place, b:late |
+| 2026-12-11 | feat/FIX-3178-ui-slots, security round (pre-push) | n/a | PASS | the host now signs callers in by a `goal-session` cookie, and a fill's file is served only to a caller the fills view admits: same page text, alert and late fill; page bundle unchanged |
+| 2026-12-11 | feat/FIX-3178-ui-slots, security round (pre-push) | n/a | FAIL (expected) | `no-import`: a:good, a:one-react, a:bundled, a:in-place, b:late |
+| 2026-12-11 | feat/FIX-3178-ui-slots, security round (pre-push, mutation) | n/a | FAIL (expected) | cookie scoped by hand to the view's path, so the view admits the page and its fill imports carry no cookie (only `?userId=`): every fill drawn as "didn't load", a:good, a:one-react, a:bundled, a:in-place, b:late |
+| 2026-12-11 | feat/FIX-3178-ui-slots, security round (pre-push, mutation) | n/a | PASS | the host's resolver taken out by hand (no authentication, the framework's development resolver): fills load on the page's `?userId=`, same readings |

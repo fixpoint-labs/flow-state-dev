@@ -65,7 +65,10 @@ describe("buildUiFills", () => {
       { root: box.root },
     );
     expect(fills.listed.find((fill) => fill.key === "good")).toMatchObject({ url: expect.any(String) });
-    expect(fills.listed.find((fill) => fill.key === "bad")).toMatchObject({ error: expect.stringMatching(/bad\.tsx:1/) });
+    const bad = fills.listed.find((fill) => fill.key === "bad");
+    expect(bad).toMatchObject({ error: expect.stringMatching(/bad\.tsx:1/) });
+    // Every viewer of the slot reads this: it names the file, never where the host keeps it.
+    expect(bad && "error" in bad ? bad.error : "").not.toContain(box.root);
   });
 
   it("builds only UI slots: a keyed slot of another schema is not a screen", async () => {
@@ -95,33 +98,107 @@ describe("buildUiFills", () => {
 });
 
 describe("serveUiFills", () => {
-  it("answers a slot's fills through the view, and the built file at its address", async () => {
+  const buildUsage = async () => {
     box.plant(box.root, { "ui/usage.tsx": `export default function Usage() { return "usage-fill"; }` });
-    const fills = await buildUiFills([myApp(), pluginKit("p", { usage: { entry: "./ui/usage.tsx" } })], join(box.root, "built"), { root: box.root });
-    const served = serveUiFills(fills);
+    return buildUiFills([myApp(), pluginKit("p", { usage: { entry: "./ui/usage.tsx" } })], join(box.root, "built"), { root: box.root });
+  };
+  const listFills = async (fetch: typeof globalThis.fetch, slotKey: string, init: { userId?: string; cookie?: string } = {}) => {
+    const response = await fetch("http://local/api/flows/app-ui/views/fills", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(init.cookie !== undefined ? { cookie: init.cookie } : {}) },
+      body: JSON.stringify({ ...(init.userId !== undefined ? { userId: init.userId } : {}), input: { slot: slotKey } }),
+    });
+    if (response.status !== 200) throw new Error(await response.text());
+    return ((await response.json()) as { output: { key: string; url: string }[] }).output;
+  };
+
+  it("answers a slot's fills through the view, and the built file at its address to the caller the view admits", async () => {
+    const served = serveUiFills(await buildUsage());
     const flowState = createFlowState({ kits: [served.kit], adapters: [served.adapter] });
     const fetch = createInProcessFetch(flowState);
-    const read = async (slotKey: string) => {
-      const response = await fetch("http://local/api/flows/app-ui/views/fills", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ userId: "u1", input: { slot: slotKey } }),
-      });
-      if (response.status !== 200) throw new Error(await response.text());
-      return ((await response.json()) as { output: { key: string; url: string }[] }).output;
-    };
     try {
-      const listed = await read("my-app.panels");
+      const listed = await listFills(fetch, "my-app.panels", { userId: "u1" });
       expect(listed.map((fill) => fill.key)).toEqual(["usage"]);
-      expect(await read("my-app.notes")).toEqual([]);
+      expect(await listFills(fetch, "my-app.notes", { userId: "u1" })).toEqual([]);
 
-      const file = await fetch(`http://local${listed[0]!.url}`);
+      // With no resolver configured, the caller names itself as it does to the view: the page's user rides on the address.
+      const file = await fetch(`http://local${listed[0]!.url}&userId=u1`);
       expect(file.status).toBe(200);
       expect(file.headers.get("content-type")).toMatch(/javascript/);
-      expect(await file.text()).toContain("usage-fill");
-      expect((await fetch(`http://local${UI_FILLS_PATH}9/nope.js`)).status).toBe(404);
+      // Per caller: no shared cache keeps a fill one caller was allowed.
+      expect(file.headers.get("cache-control")).toMatch(/^private\b/);
+      const text = await file.text();
+      expect(text).toContain("usage-fill");
+      // The browser's bundle carries no source map, so not the fill's original source.
+      expect(text).not.toMatch(/sourceMappingURL/);
+      expect((await fetch(`http://local${UI_FILLS_PATH}9/nope.js?userId=u1`)).status).toBe(404);
     } finally {
       await flowState.dispose();
     }
+  });
+
+  it("refuses a caller the view would refuse, with the answer an unused address gets", async () => {
+    const served = serveUiFills(await buildUsage());
+    const flowState = createFlowState({ kits: [served.kit], adapters: [served.adapter] });
+    const fetch = createInProcessFetch(flowState);
+    try {
+      const [fill] = await listFills(fetch, "my-app.panels", { userId: "u1" });
+      const unused = await fetch(`http://local${UI_FILLS_PATH}9/nope.js?userId=u1`);
+      const anonymous = await fetch(`http://local${fill!.url}`);
+      expect(anonymous.status).toBe(unused.status);
+      expect(await anonymous.text()).toBe(await unused.text());
+    } finally {
+      await flowState.dispose();
+    }
+  });
+
+  describe("on a host whose resolver reads the page's cookie", () => {
+    // What a same-origin `import()` presents: the page's cookie, never an Authorization header.
+    const cookieResolver = ({ request }: { request?: Request }) => {
+      const who = /(?:^|;\s*)who=([^;]+)/.exec(request?.headers.get("cookie") ?? "")?.[1];
+      return who === undefined ? null : { userId: who, orgId: "acme" };
+    };
+    const pinnedHost = async (pin: { orgId: string; userId?: string }) => {
+      const served = serveUiFills(await buildUsage());
+      const { flows } = await served.kit.definition.install({ config: undefined, folder: undefined, slots: {} });
+      const flowState = createFlowState({ adapters: [served.adapter], resolvePrincipal: cookieResolver });
+      flowState.register(flows[0]!, { pin });
+      return flowState;
+    };
+
+    it("serves the file to a caller inside the app-ui instance's pin, on its cookie", async () => {
+      const flowState = await pinnedHost({ orgId: "acme", userId: "alice" });
+      const fetch = createInProcessFetch(flowState);
+      try {
+        const [fill] = await listFills(fetch, "my-app.panels", { cookie: "who=alice" });
+        const file = await fetch(`http://local${fill!.url}`, { headers: { cookie: "who=alice" } });
+        expect(file.status).toBe(200);
+        expect(await file.text()).toContain("usage-fill");
+      } finally {
+        await flowState.dispose();
+      }
+    });
+
+    it("refuses an anonymous caller and one outside the pin with one answer, the unused address's", async () => {
+      const flowState = await pinnedHost({ orgId: "acme", userId: "alice" });
+      const fetch = createInProcessFetch(flowState);
+      try {
+        const [fill] = await listFills(fetch, "my-app.panels", { cookie: "who=alice" });
+        const unused = await fetch(`http://local${UI_FILLS_PATH}9/nope.js`, { headers: { cookie: "who=alice" } });
+        const unusedText = await unused.text();
+        // A claimed user in the address is no credential on this host.
+        for (const request of [
+          fetch(`http://local${fill!.url}`),
+          fetch(`http://local${fill!.url}&userId=alice`),
+          fetch(`http://local${fill!.url}`, { headers: { cookie: "who=mallory" } }),
+        ]) {
+          const refused = await request;
+          expect(refused.status).toBe(unused.status);
+          expect(await refused.text()).toBe(unusedText);
+        }
+      } finally {
+        await flowState.dispose();
+      }
+    });
   });
 });

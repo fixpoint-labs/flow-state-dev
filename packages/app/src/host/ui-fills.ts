@@ -13,11 +13,11 @@ import { readFile, rm } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineFlow, defineKit, defineView, handler, type KitInstance, type SlotDeclaration } from "@flow-state-dev/core";
-import type { InboundTransportAdapter } from "@flow-state-dev/engine/host";
-import { planKits, rootPath } from "@flow-state-dev/engine/internal";
+import { pinRejectsCaller, type InboundTransportAdapter, type InboundTransportHost } from "@flow-state-dev/engine/host";
+import { planKits, PrincipalResolutionError, rootPath } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
 import { bundleEntry } from "../ui/bundle-entry";
-import { UI_FILLS_FLOW, UI_FILLS_PATH, UI_FILLS_VIEW, type ListedUiFill } from "../ui/contract";
+import { listedUiFill, UI_FILLS_FLOW, UI_FILLS_PATH, UI_FILLS_VIEW, type ListedUiFill } from "../ui/contract";
 import { uiSlotValue, type UiSlotValue } from "../ui/slot-value";
 
 /** Every UI slot's fills, built: what the view lists, and the files behind their addresses. */
@@ -76,18 +76,42 @@ export async function buildUiFills(kits: readonly KitInstance[], outDir: string,
   return { listed, file: (path) => files.get(path) };
 }
 
-const listedFillSchema = z.union([
-  z.object({ slot: z.string(), key: z.string(), title: z.string().optional(), url: z.string() }),
-  z.object({ slot: z.string(), key: z.string(), title: z.string().optional(), error: z.string() }),
-]);
-
 const CONTENT_TYPES: Readonly<Record<string, string>> = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8" };
+
+/**
+ * Whether the caller of a fill's file is one the fills view admits: resolved
+ * at `app-ui`'s address through `host.resolvePrincipal`, which picks that
+ * flow's resolver as it does for the view, and inside the instance's owner pin
+ * (`pinRejectsCaller`), as `handleRunView` (engine `routes/view-routes.ts`)
+ * checks before it answers. A page's `import()` sends its cookies and no body,
+ * so a resolver reads the request as it does on any GET. `?userId=` is the
+ * address's stand-in for the body the view gets: only the framework's
+ * development resolver reads it, as it reads `body.userId` there.
+ */
+async function admitsCaller(host: InboundTransportHost, request: Request): Promise<boolean> {
+  const flow = host.registry.get(UI_FILLS_FLOW);
+  if (flow === undefined) return false;
+  const userId = new URL(request.url).searchParams.get("userId");
+  try {
+    const principal = await host.resolvePrincipal({
+      source: "http",
+      request,
+      envelope: { flowKind: flow.id, action: UI_FILLS_VIEW, metadata: userId ? { body: { userId } } : {}, input: undefined },
+    });
+    return !pinRejectsCaller(flow.ownerPin, principal);
+  } catch (error) {
+    if (error instanceof PrincipalResolutionError) return false;
+    throw error;
+  }
+}
 
 /**
  * What a host installs to serve `fills`: a kit whose flow lists one slot's
  * fills through a view (`app-ui`'s `fills`, input `{ slot }`), and an adapter
- * that answers each built file at its address, cached for good since the
- * address carries its hash.
+ * that answers each built file at its address to a caller that view admits.
+ * The caller it doesn't admit gets what an unused address gets, so a name
+ * can't be probed. The file is cached by the caller's browser alone, for good
+ * since the address carries its hash.
  */
 export function serveUiFills(fills: UiFills): { readonly kit: KitInstance; readonly adapter: InboundTransportAdapter } {
   const flow = defineFlow({
@@ -101,7 +125,7 @@ export function serveUiFills(fills: UiFills): { readonly kit: KitInstance; reado
         block: handler({
           name: "ui-fills",
           inputSchema: z.object({ slot: z.string() }),
-          outputSchema: z.array(listedFillSchema),
+          outputSchema: z.array(listedUiFill),
           execute: ({ slot }) => fills.listed.filter((fill) => fill.slot === slot),
         }),
       }),
@@ -110,18 +134,18 @@ export function serveUiFills(fills: UiFills): { readonly kit: KitInstance; reado
   const kit = defineKit({ name: UI_FILLS_FLOW, install: () => ({ flows: [flow] }) })();
   const adapter: InboundTransportAdapter = {
     source: "app-ui-fills",
-    createBindings: () => ({
+    createBindings: (host) => ({
       routes: [
         {
           method: "GET",
           path: `${UI_FILLS_PATH}:fill/:file`,
-          handler: async (_req, { params }) => {
-            const path = fills.file(`${params.fill}/${params.file}`);
+          handler: async (request, { params }) => {
+            const path = (await admitsCaller(host, request)) ? fills.file(`${params.fill}/${params.file}`) : undefined;
             if (path === undefined) return new Response("No such fill.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
             return new Response(await readFile(path), {
               headers: {
                 "content-type": CONTENT_TYPES[path.slice(path.lastIndexOf(".") + 1)] ?? "application/octet-stream",
-                "cache-control": "public, max-age=31536000, immutable",
+                "cache-control": "private, max-age=31536000, immutable",
               },
             });
           },

@@ -1,9 +1,12 @@
 /**
  * What the host and the page agree on for UI slots: the libraries the page
  * supplies to every fill, the global it puts them on, the view that lists a
- * slot's fills and the address a built fill is served from. A leaf with no
- * imports, so the bundler (Node) and `UiSlot` (the page) read the same names.
+ * slot's fills, the shape of each fill it lists and the address a built fill
+ * is served from. A leaf that imports only zod (a host library), so the
+ * bundler (Node) and `UiSlot` (the page) read the same names.
  */
+import { z } from "zod";
+
 
 /**
  * The libraries the page supplies and a fill never bundles: React, React DOM,
@@ -41,8 +44,12 @@ export const ITEM_RENDERERS_SLOT = "renderers";
  * One fill as the view lists it: its slot (`<kit>.<slot>`), its key in the
  * slot and its title, then the address of its built module, carrying the
  * build's hash so a rebuilt fill is never read from a cache, or why it
- * didn't build.
+ * didn't build. The view's output schema; {@link ListedUiFill} is its type.
  */
-export type ListedUiFill =
-  | { readonly slot: string; readonly key: string; readonly title?: string; readonly url: string }
-  | { readonly slot: string; readonly key: string; readonly title?: string; readonly error: string };
+export const listedUiFill = z.union([
+  z.object({ slot: z.string(), key: z.string(), title: z.string().optional(), url: z.string() }),
+  z.object({ slot: z.string(), key: z.string(), title: z.string().optional(), error: z.string() }),
+]);
+
+/** One fill as the view lists it: {@link listedUiFill}'s type. */
+export type ListedUiFill = Readonly<z.infer<typeof listedUiFill>>;

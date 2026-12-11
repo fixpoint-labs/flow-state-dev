@@ -110,6 +110,15 @@ describe("bundleEntry", () => {
     expect(built.ok).toBe(false);
     if (built.ok) return;
     expect(built.error).toMatch(/broken\.tsx:1/);
+    expect(built.error).not.toContain(box.root);
+  });
+
+  it("builds a browser fill with no source map: the page is served neither the fill's source nor the host's paths", async () => {
+    box.plant(box.root, { "ui/plain.tsx": `export default function Plain() { return <p>plain</p>; }` });
+    const built = await bundleEntry({ entry: join(box.root, "ui/plain.tsx"), platform: "browser", outDir: join(box.root, "out") });
+    if (!built.ok) throw new Error(built.error);
+    for (const file of built.files) expect(readFileSync(file, "utf8")).not.toMatch(/sourceMappingURL/);
+    expect(built.files.some((file) => file.endsWith(".map"))).toBe(false);
   });
 
   it("returns a missing entry as an error", async () => {

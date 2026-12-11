@@ -11,6 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
+import { basename } from "node:path";
 import type { Plugin } from "esbuild";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { HOST_LIBRARIES_GLOBAL, isHostLibrary } from "./contract";
@@ -86,7 +87,8 @@ export async function bundleEntry(options: {
       target: options.platform === "node" ? "node22" : "es2022",
       jsx: "automatic",
       logLevel: "silent",
-      sourcemap: "inline",
+      // A browser fill is served to the page: an inline map would hand it the fill's source and the host's paths.
+      sourcemap: options.platform === "node" ? "inline" : false,
       plugins: [hostLibraries(options.platform)],
     });
     outputs = result.outputFiles;
@@ -102,9 +104,13 @@ export async function bundleEntry(options: {
   return { ok: true, files: outputs.map((output) => output.path), hash: hash.digest("hex").slice(0, 16) };
 }
 
-/** esbuild's first error as `file:line: text`, or the error's message. */
+/**
+ * esbuild's first error as `file:line: text`, or the error's message. The file
+ * is its name alone: every viewer of the slot reads this, and where the host
+ * keeps the file is none of theirs.
+ */
 function buildErrorText(error: unknown): string {
   const first = (error as { errors?: { text: string; location?: { file: string; line: number } | null }[] }).errors?.[0];
   if (first === undefined) return errorText(error);
-  return first.location ? `${first.location.file}:${first.location.line}: ${first.text}` : first.text;
+  return first.location ? `${basename(first.location.file)}:${first.location.line}: ${first.text}` : first.text;
 }
