@@ -49,9 +49,10 @@ loopback instead of Teammates' supervisor.
 - **A command setting saved on the Settings screen is held until `init`**, as any other change
   to it is. Whether the operator's save may re-record trust is FIX-3180's question.
 - **The old layout is refused by name; no dual-read, no migration** (BP-034; FIX-3151's
-  amendment). Teammates adds `teammates.json`, `.teammates/`, and `kits/` only when it holds a
-  `*/kit.json` (#6284's draft; FIX-3166 assigns this refusal here) to the app kit's old-layout
-  list. A bare `kits/` is ordinary in a repository.
+  amendment). Teammates passes `teammates.json`, `.teammates` and `kits/*/kit.json` (#6284's draft; FIX-3166
+  assigns this refusal here) through `createAppCli({ oldLayout })` (FIX-3177, #6369), which takes
+  plain paths; FIX-3169 adds `*`-segment matching to `oldLayoutProblem`. A bare `kits/` is
+  ordinary in a repository.
 - **Every `TEAMMATES_*` variable comes from `launchEnv`.** A trusted folder's `.env` reaches
   `process.env` at start, outside the trust fingerprint, so `TEAMMATES_CHECKS` there would run an
   unconfirmed command. `serve`'s opt-ins and hash come from it too; #6322's `startedWith` goes,
@@ -76,7 +77,7 @@ loopback instead of Teammates' supervisor.
   `recoverFromFailedStart` stay until it lands, the latter only restoring the last good settings.
   It stops writing `last-failure.json`: the kit's `start` (`recordFailure`, #6358) is the one
   writer, and a failure it doesn't see is recorded by calling `recordFailure`, never the file.
-- **FIX-3177 carries the extensible old-layout list on `createAppCli`**, `.fsdev/` always in it,
+- **FIX-3177 (#6369) carries `createAppCli({ oldLayout })`**, plain paths, `.fsdev/` always in it,
   checked by `init`, `start` and `doctor`. `init` doesn't run the refusal today
   (`packages/app/src/host/cli/cli.ts:101-121`), so that is new work there. No `.fsdev` spelling
   changes here.
