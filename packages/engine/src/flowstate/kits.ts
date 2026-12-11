@@ -192,7 +192,9 @@ function settleSlots(
       problems.push(`${contribution.from} fills slot "${key}", but does not require kit "${target.owner}", which declares it.`);
       return;
     }
-    pending.set(key, pending.get(key) ?? []).get(key)!.push(contribution);
+    const list = pending.get(key) ?? [];
+    list.push(contribution);
+    pending.set(key, list);
   };
 
   /** Merge every contribution to one slot, in install order, the app's last. */
@@ -382,7 +384,9 @@ function fileContributions(
             continue;
           }
           const pointKey = `${key}.${point}`;
-          contributions.set(pointKey, contributions.get(pointKey) ?? []).get(pointKey)!.push({ from, value: blocks, origin, required });
+          const list = contributions.get(pointKey) ?? [];
+          list.push({ from, value: blocks, origin, required });
+          contributions.set(pointKey, list);
         }
       }
       continue;
@@ -423,7 +427,7 @@ function fileContributions(
  * with one `FlowStateConfigError` naming every problem, across every kit,
  * before any install runs. Once every install has run, rejects again,
  * naming each hook fill no flow of its kit runs that was given in code or
- * * that its plugin requires: only the flows say what joined.
+ * that its plugin requires: only the flows say what joined.
  * The install report prints either way.
  *
  * @param folders The host's scopes and its answers about them. Omitted: no
