@@ -18,3 +18,5 @@
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-11 | feat/FIX-3179-teammates-ui-slots (pre-push) | n/a | PASS | tabs workers, usage, contributors; Usage's header is Team's frame; the usage item opens "Spend this week" with its text; the team-notes item is in Team after its rows and opens "Team notes"; withheld: tabs workers, usage; Team and Usage read as before |
+| 2026-12-11 | feat/FIX-3179-teammates-ui-slots (pre-push) | n/a | FAIL (expected) | `hand-drawn-built-ins`: b:withheld, "the withheld Contributors tab is still drawn: [workers, usage, contributors]" |
