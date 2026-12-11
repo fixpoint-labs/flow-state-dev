@@ -277,7 +277,8 @@ export function hookHandlerOf(hook: HookDefinition<any, any>, config: HookHandle
   if (typeof config?.execute !== "function") {
     throw new Error(`${hook.name}.handler(): needs an execute(input, ctx, { fills, hook }).`);
   }
-  const authored = config.execute;
+  // The author's execute, read at the widest context: it runs with this block's own.
+  const authored = config.execute as (input: unknown, ctx: BlockContext, placement: HookPlacement<ZodTypeAny, ZodTypeAny | undefined>) => unknown;
   return buildHandler(
     {
       ...config,
@@ -288,7 +289,7 @@ export function hookHandlerOf(hook: HookDefinition<any, any>, config: HookHandle
     },
     {
       hookPlacement: { hook, isDefault: false },
-      execute: (input, ctx, self) => authored(input, ctx as never, placementOf(hook, ctx, self) as never)
+      execute: (input, ctx, self) => authored(input, ctx, placementOf(hook, ctx, self))
     }
   );
 }

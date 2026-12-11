@@ -6,7 +6,7 @@
  * identity: no module-global state.
  *
  * A hook is placed as a block (`h.block`, `h.handler()`), and each placement
- * gets its own fills, in one order (epic ER-2, FIX-3196 D1): the placing
+ * gets its own fills, in one order (epic ER-2): the placing
  * block's own `hooks` config, then the capabilities its own `uses` lists, in
  * `uses` order ({@link hookSourcesOf}), then a kit's fills (in install order,
  * the app's last), which reach the flow on its session config
