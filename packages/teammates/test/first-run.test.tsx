@@ -191,11 +191,11 @@ describe("the context strip", () => {
       ...lab.client,
       view: async (ref: { view: string }, input: unknown, options?: unknown) => {
         const read = await lab.client.view(ref as never, input as never, options as never);
-        return ref.view === "context" ? { ...read, value: { ...(read.value as object), folderProblem: "the repository does not ignore .fsdev/ask" } } : read;
+        return ref.view === "context" ? { ...read, value: { ...(read.value as object), folderProblem: "the repository does not ignore .flow-state/data/harness-manager/ask" } } : read;
       },
     } as unknown as Client;
     render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
-    expect((await screen.findByTestId("context-folder-problem")).textContent).toContain("does not ignore .fsdev/ask");
+    expect((await screen.findByTestId("context-folder-problem")).textContent).toContain("does not ignore .flow-state/data/harness-manager/ask");
   });
 });
 

@@ -750,7 +750,7 @@ describe("fsdev run with fsdev.config.ts", () => {
     const stashes = globalThis as unknown as ConfigStashes;
     expect(stashes.__fsdevTestStores).toBeDefined();
     // The run's session landed in the registry the config's adapter resolved —
-    // the in-miniature form of "CLI runs appear in the app's .fsdev/data".
+    // the in-miniature form of "CLI runs appear in the app's own data".
     const persisted = await stashes.__fsdevTestStores!.session.get("shared-sess");
     expect(persisted).toBeDefined();
   });

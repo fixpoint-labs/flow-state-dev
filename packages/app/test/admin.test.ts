@@ -1,0 +1,426 @@
+// FIX-3180: the app kit's admin flow, over HTTP as a Settings screen calls it. A plugin's settings
+// save to the scope it is installed in, checked against its plugin.json config, and read back through
+// kitSettings as the plugin reads them. Keys go through a route of their own, which never answers a
+// value and keeps none in the store. Only the folder's operator reaches any of it (FIX-3151's
+// conditions (a)-(d); the key-write limits are ported from #6321's teammates-admin tests).
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { createClient, viewRef } from "@flow-state-dev/client";
+import { createFlowState, createInProcessFetch, PrincipalResolutionError } from "@flow-state-dev/engine";
+import { treeHash } from "@flow-state-dev/engine/internal";
+import { APP_ADMIN_FLOW, APP_ADMIN_KEYS_PATH, APP_ADMIN_KEYS_VIEW, APP_ADMIN_SETTINGS_VIEW } from "../src/admin/contract";
+import { appAdmin, enablePlugin, grantTrust, kitSettings, readKeys, resolveTrust } from "../src/host/index";
+import { recordFailure } from "../src/host/server/last-failure";
+import { trustedOnly } from "../src/kit/index";
+import { useSandbox } from "./helpers";
+
+const box = useSandbox();
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+const OPERATOR = "operator";
+const KEY = "APP_ADMIN_TEST_KEY";
+
+/** A plugin.json config with every kind the page draws, and one it can't. */
+const CONFIG = {
+  type: "object",
+  properties: {
+    greeting: { type: "string" },
+    tone: { type: "string", enum: ["warm", "dry"] },
+    retries: { type: "integer", minimum: 0 },
+    limits: { type: "object", properties: { perHour: { type: "number" }, burst: { type: "number" } } },
+    tags: { type: "array", items: { type: "string" } },
+    setup: { type: "string", "x-fsd-trustedOnly": true },
+  },
+  additionalProperties: false,
+};
+
+/** The plugin's own reader: its zod config, at `plugins.<name>`. */
+const pluginKit = (name: string) => ({
+  kitName: name,
+  configSchema: z.object({
+    greeting: z.string().optional(),
+    tone: z.enum(["warm", "dry"]).optional(),
+    retries: z.number().int().optional(),
+    limits: z.object({ perHour: z.number().optional(), burst: z.number().optional() }).optional(),
+    tags: z.array(z.string()).optional(),
+    setup: z.string().optional(),
+  }),
+});
+
+/** Put plugin `name` in `scopePath`'s `plugins/`, and enable it there unless `enable` is false. */
+async function installPlugin(scopePath: string, name: string, enable = true): Promise<void> {
+  box.plant(join(scopePath, "plugins", name), { "plugin.json": JSON.stringify({ name, config: CONFIG }) });
+  // Setup only: the enable a trusted folder's `add` records. The admin flow reads it; it never writes one.
+  const scope = scopePath === folderScope() ? "folder" : "user";
+  if (enable) await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, scope, name, await treeHash(join(scopePath, "plugins", name)));
+}
+
+/** The app's own kit: `setup` marked trustedOnly, as a host command is. */
+const appKit = { kitName: "note-app", configSchema: z.object({ title: z.string().min(1).optional(), setup: trustedOnly(z.string()).optional() }).strict() };
+
+async function open({ trusted = true, restart, dataRoot }: { trusted?: boolean; restart?: () => void; dataRoot?: string } = {}) {
+  box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+  if (trusted) await grantTrust(box.root, []);
+  const admin = appAdmin({ workingRoot: box.root, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }) });
+  const state = createFlowState({
+    flows: [admin.flow],
+    adapters: [admin.adapter],
+    resolvePrincipal: ({ request }) => {
+      const who = request?.headers.get("x-user");
+      if (who === undefined || who === null) throw new PrincipalResolutionError("Sign in.", { status: 401 });
+      return { userId: who, orgId: "test-org" };
+    },
+  });
+  cleanups.push(() => state.dispose());
+  const inProcess = createInProcessFetch(state as never) as unknown as typeof fetch;
+  const as = (userId: string) => {
+    const fetcher = ((input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("x-user", userId);
+      return inProcess(input, { ...init, headers });
+    }) as typeof fetch;
+    const client = createClient({ userId, baseUrl: "", fetcher });
+    const flow = client.flow(APP_ADMIN_FLOW);
+    return {
+      plugins: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW))).value as { app: { key: string; user: unknown; folder: unknown } | null; plugins: Array<Record<string, unknown>>; changed: boolean; canRestart: boolean; lastFailure: { message: string; at: string } | null },
+      keys: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: Array<{ name: string; from: string | null }> },
+      send: async (action: string, input: unknown) => {
+        const { id: sessionId } = await flow.createSession();
+        return (await (await flow.send(action as never, input as never, { sessionId })).result()) as { status: string; output?: { needsInit?: boolean }; error?: { message: string } };
+      },
+      setKeys: (body: unknown, init: RequestInit = {}) =>
+        fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", body: JSON.stringify(body), ...init, headers: { "content-type": "application/json", ...init.headers } }),
+      viewFails: () => client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW)),
+    };
+  };
+  return { as, inProcess };
+}
+
+const folderScope = () => join(box.root, ".flow-state");
+const userScope = () => join(box.home, ".flow-state");
+const folderSettings = () => join(folderScope(), "settings.json");
+const userSettings = () => join(userScope(), "settings.json");
+
+describe("a plugin's settings, saved by the operator", () => {
+  it("lands in its install scope, nested values included, and is what the plugin's own reader returns", async () => {
+    await installPlugin(folderScope(), "team-plugin");
+    await installPlugin(userScope(), "my-plugin");
+    const { as } = await open();
+    const op = as(OPERATOR);
+
+    const listed = (await op.plugins()).plugins;
+    expect(listed.map((p) => [p.name, p.scope, p.state])).toEqual([
+      ["my-plugin", "user", "ready"],
+      ["team-plugin", "folder", "ready"],
+    ]);
+    expect(listed[1]!.config).toEqual(CONFIG);
+
+    const value = { greeting: "hi", tone: "dry", retries: 3, limits: { perHour: 10, burst: 2 }, tags: ["a", "b"] };
+    expect((await op.send("saveSettings", { plugin: "team-plugin", scope: "folder", value })).status).toBe("completed");
+    expect(JSON.parse(readFileSync(folderSettings(), "utf8")).plugins["team-plugin"]).toEqual(value);
+    const trust = await resolveTrust(box.root, []);
+    expect(await kitSettings(pluginKit("team-plugin"), { key: "plugins.team-plugin" }).read({ workingRoot: box.root, trust })).toEqual(value);
+
+    // D2: a user plugin's values are the user's own file.
+    expect((await op.send("saveSettings", { plugin: "my-plugin", scope: "user", value: { setup: "make" } })).status).toBe("completed");
+    expect(JSON.parse(readFileSync(userSettings(), "utf8")).plugins["my-plugin"]).toEqual({ setup: "make" });
+    expect(JSON.parse(readFileSync(folderSettings(), "utf8")).plugins["my-plugin"]).toBeUndefined();
+
+    const after = await op.plugins();
+    expect(after.plugins.find((p) => p.name === "team-plugin")!.value).toEqual(value);
+    expect(after.changed).toBe(true);
+  });
+
+  it("refuses a value the plugin's config refuses, and a plugin saved to a scope it isn't installed in, writing nothing", async () => {
+    await installPlugin(folderScope(), "team-plugin");
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const before = readFileSync(folderSettings(), "utf8");
+    const bad = await op.send("saveSettings", { plugin: "team-plugin", scope: "folder", value: { retries: "three", limits: { perHour: "x" } } });
+    expect(bad.status).toBe("failed");
+    expect(bad.error?.message).toContain("plugins.team-plugin.retries");
+    expect(bad.error?.message).toContain("plugins.team-plugin.limits.perHour");
+    const extra = await op.send("saveSettings", { plugin: "team-plugin", scope: "folder", value: { nope: 1 } });
+    expect(extra.status).toBe("failed");
+    const wrongScope = await op.send("saveSettings", { plugin: "team-plugin", scope: "user", value: {} });
+    expect(wrongScope.error?.message).toContain('No plugin "team-plugin" is installed in the user scope');
+    expect(readFileSync(folderSettings(), "utf8")).toBe(before);
+  });
+
+  it("lists a folder's plugins as untrusted on a folder nobody trusted, reading nothing in them, and saves none", async () => {
+    await installPlugin(folderScope(), "team-plugin", false);
+    // An untrusted folder's plugins/ is never read: a broken manifest there changes nothing.
+    box.plant(folderScope(), { "plugins/team-plugin/plugin.json": "not json" });
+    const { as } = await open({ trusted: false });
+    const op = as(OPERATOR);
+    const [listed] = (await op.plugins()).plugins;
+    expect(listed).toMatchObject({ name: "team-plugin", scope: "folder", state: "untrusted", config: null, value: null });
+    const saved = await op.send("saveSettings", { plugin: "team-plugin", scope: "folder", value: {} });
+    expect(saved.status).toBe("failed");
+    expect(readFileSync(folderSettings(), "utf8")).toBe("{}\n");
+  });
+
+  it("lists a plugin whose files aren't the ones enabled as not enabled, without its config", async () => {
+    await installPlugin(folderScope(), "team-plugin");
+    box.plant(folderScope(), { "plugins/team-plugin/extra.md": "changed since it was enabled" });
+    const { as } = await open();
+    const [listed] = (await as(OPERATOR).plugins()).plugins;
+    expect(listed).toMatchObject({ state: "not-enabled", config: null });
+  });
+});
+
+describe("the app's own settings, saved by the operator", () => {
+  it("writes the app kit's key through the same action, validated by its config, and never grants trust", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    expect((await op.send("saveSettings", { scope: "folder", value: { title: "Notes" } })).output?.needsInit).toBe(false);
+    expect(JSON.parse(readFileSync(folderSettings(), "utf8"))["note-app"]).toEqual({ title: "Notes" });
+    expect((await op.plugins()).app).toEqual({ key: "note-app", user: null, folder: { title: "Notes" } });
+    const bad = await op.send("saveSettings", { scope: "folder", value: { title: "" } });
+    expect(bad.status).toBe("failed");
+    expect(bad.error?.message).toContain('"note-app.title"');
+    // A field that runs on this machine, saved to the folder: the save says init must confirm it, and confirms nothing itself.
+    const hashBefore = readFileSync(join(box.home, ".flow-state", "trust.json"), "utf8");
+    expect((await op.send("saveSettings", { scope: "folder", value: { title: "Notes", setup: "make" } })).output?.needsInit).toBe(true);
+    expect(readFileSync(join(box.home, ".flow-state", "trust.json"), "utf8")).toBe(hashBefore);
+    const trust = await resolveTrust(box.root, [appKit]);
+    expect(await kitSettings(appKit).read({ workingRoot: box.root, trust })).toEqual({ title: "Notes" });
+    // In the user's own file it applies as saved.
+    expect((await op.send("saveSettings", { scope: "user", value: { setup: "make" } })).output?.needsInit).toBe(false);
+  });
+
+  it("says a plugin's trustedOnly field saved to the folder needs init", async () => {
+    await installPlugin(folderScope(), "team-plugin");
+    const { as } = await open();
+    const op = as(OPERATOR);
+    expect((await op.send("saveSettings", { plugin: "team-plugin", scope: "folder", value: { greeting: "hi" } })).output?.needsInit).toBe(false);
+    expect((await op.send("saveSettings", { plugin: "team-plugin", scope: "folder", value: { setup: "make" } })).output?.needsInit).toBe(true);
+  });
+});
+
+describe("what the settings view says about the server", () => {
+  it("shows the last failed start until it is cleared", async () => {
+    const dataRoot = join(box.root, ".flow-state", "data", "note-app");
+    recordFailure(dataRoot, "settings.json: \"note-app.title\": too short");
+    const { as } = await open({ dataRoot });
+    const op = as(OPERATOR);
+    expect((await op.plugins()).lastFailure).toMatchObject({ message: expect.stringContaining("too short") });
+    expect((await op.send("clearFailure", {})).status).toBe("completed");
+    expect((await op.plugins()).lastFailure).toBeNull();
+  });
+
+  it("says changed once a settings file is edited by hand after start, not before", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    expect((await op.plugins()).changed).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    box.plant(box.root, { ".flow-state/settings.json": '{ "note-app": { "title": "by hand" } }\n' });
+    expect((await op.plugins()).changed).toBe(true);
+  });
+});
+
+describe("the keys route", () => {
+  it("sets a key in the user's .env at 0600 and the view says where from, never sending a value back", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    expect((await op.setKeys({ keys: { [KEY]: "sk-secret 'quoted'" } })).status).toBe(200);
+    const file = join(userScope(), ".env");
+    expect(readFileSync(file, "utf8")).toContain(`${KEY}=sk-secret 'quoted'\n`);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    const view = await op.keys();
+    expect(view.keys.find((k) => k.name === KEY)).toEqual({ name: KEY, from: "user" });
+    expect(JSON.stringify(view)).not.toContain("sk-secret");
+    expect(JSON.stringify(await op.plugins())).not.toContain("sk-secret");
+    expect((await op.setKeys({ keys: { [KEY]: null } })).status).toBe(200);
+    expect(readFileSync(file, "utf8")).not.toContain(KEY);
+  });
+
+  it("refuses a name off the allowlist, a value over 4096 bytes, one that doesn't read back, a cross-site and a non-JSON request, writing nothing", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const file = join(userScope(), ".env");
+    const refused = await op.setKeys({ keys: { HOME: "/" } });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { message: string }).message).toContain("HOME");
+    expect((await op.setKeys({ keys: { [KEY]: "x".repeat(4096) } })).status).toBe(200);
+    expect((await op.setKeys({ keys: { [KEY]: "x".repeat(4097) } })).status).toBe(400);
+    expect((await op.setKeys({ keys: { [KEY]: "é".repeat(2049) } })).status).toBe(400);
+    const kept = readFileSync(file, "utf8");
+    // A batch with one value that wouldn't read back writes none of it.
+    const roundTrip = await op.setKeys({ keys: { OPENAI_API_KEY: "sk-fine", [KEY]: "has # a comment" } });
+    expect(roundTrip.status).toBe(400);
+    expect(((await roundTrip.json()) as { message: string }).message).toContain("doesn't read back");
+    expect((await op.setKeys({ keys: { [KEY]: "sk-elsewhere" } }, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    expect((await op.setKeys({ keys: { [KEY]: "sk-text" } }, { headers: { "content-type": "text/plain" } })).status).toBe(415);
+    expect(readFileSync(file, "utf8")).toBe(kept);
+  });
+
+  it("refuses a folder .env write on a folder nobody trusted", async () => {
+    const { as } = await open({ trusted: false });
+    const answer = await as(OPERATOR).setKeys({ scope: "folder", keys: { [KEY]: "sk-folder" } });
+    expect(answer.status).toBe(400);
+    expect(((await answer.json()) as { message: string }).message).toContain("not a trusted folder");
+  });
+
+  it("refuses a signed-out caller with the sign-in's status, before a malformed tenant header", async () => {
+    const { inProcess } = await open();
+    const signedOutBadTenant = await inProcess(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json", "x-tenant-id": "bad:tenant" }, body: JSON.stringify({ keys: { [KEY]: "sk" } }) });
+    expect(signedOutBadTenant.status).toBe(401);
+    const answer = await inProcess(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: { [KEY]: "sk-signed-out" } }) });
+    expect(answer.status).toBe(401);
+  });
+});
+
+describe("saves at the same time", () => {
+  it("keeps both of two plugins' saves to one folder and both of two key writes", async () => {
+    await installPlugin(folderScope(), "one");
+    await installPlugin(folderScope(), "two");
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const [a, b] = await Promise.all([
+      op.send("saveSettings", { plugin: "one", scope: "folder", value: { greeting: "one" } }),
+      op.send("saveSettings", { plugin: "two", scope: "folder", value: { greeting: "two" } }),
+    ]);
+    expect([a.status, b.status]).toEqual(["completed", "completed"]);
+    expect(JSON.parse(readFileSync(folderSettings(), "utf8")).plugins).toEqual({ one: { greeting: "one" }, two: { greeting: "two" } });
+    await Promise.all([op.setKeys({ keys: { [KEY]: "sk-one" } }), op.setKeys({ keys: { OPENAI_API_KEY: "sk-two" } })]);
+    const keys = readFileSync(join(userScope(), ".env"), "utf8");
+    expect(keys).toMatch(new RegExp(`^${KEY}=sk-one$`, "m"));
+    expect(keys).toMatch(/^OPENAI_API_KEY=sk-two$/m);
+  });
+});
+
+// A verified identity alone is not enough: anyone the host signs in who isn't the operator reads
+// nothing and changes nothing, not a plugin's settings, not a key, not a restart.
+describe("a signed-in caller who isn't the operator", () => {
+  it("is refused every view, every action and the keys route, and nothing is written", async () => {
+    await installPlugin(folderScope(), "team-plugin");
+    let restarted = 0;
+    const { as } = await open({ restart: () => (restarted += 1) });
+    expect((await as(OPERATOR).plugins()).canRestart).toBe(true);
+    const settingsBefore = readFileSync(folderSettings(), "utf8");
+
+    const bob = as("bob");
+    await expect(bob.viewFails()).rejects.toThrow();
+    for (const [action, input] of [["saveSettings", { plugin: "team-plugin", scope: "folder", value: { greeting: "bob" } }], ["clearFailure", {}], ["restart", {}]] as const) {
+      const result = await bob.send(action, input);
+      expect(result.status, action).toBe("failed");
+      expect(result.error?.message, action).toContain("Only this folder's operator");
+    }
+    expect((await bob.setKeys({ keys: { [KEY]: "sk-bob" } })).status).toBe(403);
+
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(restarted).toBe(0);
+    expect(readFileSync(folderSettings(), "utf8")).toBe(settingsBefore);
+    expect(() => readFileSync(join(userScope(), ".env"), "utf8")).toThrow();
+  });
+
+  it("restarts for the operator through the host's hook", async () => {
+    let restarted = 0;
+    const { as } = await open({ restart: () => (restarted += 1) });
+    expect((await as(OPERATOR).send("restart", {})).status).toBe("completed");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(restarted).toBe(1);
+  });
+});
+
+// Codex P2 and Cursor's security review on #6358: on a multi-principal host the operator is one full
+// principal (user, org, tenant), and every path (the views, the actions, the keys route) stores to the
+// same principal folder the runtime's model resolver reads, the request's tenant included.
+describe("a multi-principal host", () => {
+  const PIN = { userId: OPERATOR, orgId: "acme" };
+
+  async function multiHost(pin: unknown) {
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    await grantTrust(box.root, []);
+    const admin = appAdmin({ workingRoot: box.root, operator: pin as never, keys: [KEY], kit: appKit, principals: "multi" });
+    const state = createFlowState({
+      flows: [admin.flow],
+      adapters: [admin.adapter],
+      resolvePrincipal: ({ request }) => ({ userId: request?.headers.get("x-user") ?? "", orgId: request?.headers.get("x-org") ?? "acme" }),
+    });
+    cleanups.push(() => state.dispose());
+    const inProcess = createInProcessFetch(state as never) as unknown as typeof fetch;
+    const as = (who: { user?: string; org?: string; tenant?: string } = {}) => {
+      const fetcher = ((input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("x-user", who.user ?? OPERATOR);
+        if (who.org !== undefined) headers.set("x-org", who.org);
+        if (who.tenant !== undefined) headers.set("x-tenant-id", who.tenant);
+        return inProcess(input, { ...init, headers });
+      }) as typeof fetch;
+      const client = createClient({ userId: OPERATOR, baseUrl: "", fetcher });
+      const flow = client.flow(APP_ADMIN_FLOW);
+      return {
+        setKey: (value: string, headers: Record<string, string> = {}) =>
+          fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ keys: { [KEY]: value } }) }),
+        keyFrom: async () => ((await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: { name: string; from: string | null }[] }).keys.find((k) => k.name === KEY)?.from,
+        view: () => client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW)),
+        save: async (value: unknown) => {
+          const { id: sessionId } = await flow.createSession();
+          return (await (await flow.send("saveSettings" as never, { scope: "folder", value } as never, { sessionId })).result()) as { status: string };
+        },
+        saveUser: async (value: unknown) => {
+          const { id: sessionId } = await flow.createSession();
+          return (await (await flow.send("saveSettings" as never, { scope: "user", value } as never, { sessionId })).result()) as { status: string };
+        },
+      };
+    };
+    return { as };
+  }
+
+  it("refuses to build with an operator named by userId alone", () => {
+    expect(() => appAdmin({ workingRoot: box.root, operator: OPERATOR, principals: "multi" })).toThrow("{ userId, orgId, tenantId? }");
+  });
+
+  const cellOf = async (principal: { userId: string; orgId: string; tenantId?: string }) =>
+    (await import("@flow-state-dev/workspace/internal")).principalFolder(join(userScope(), "principals"), principal);
+
+  it("refuses the operator's userId in another org, and in another tenant, every view, save and key", async () => {
+    const { as } = await multiHost(PIN);
+    for (const who of [{ org: "other-org" }, { tenant: "other-tenant" }]) {
+      const caller = as(who);
+      await expect(caller.view(), JSON.stringify(who)).rejects.toThrow();
+      expect((await caller.save({ title: "theirs" })).status, JSON.stringify(who)).toBe("failed");
+      expect((await caller.setKey("sk-theirs")).status, JSON.stringify(who)).toBe(403);
+    }
+    expect(readFileSync(folderSettings(), "utf8")).toBe("{}\n");
+  });
+
+  // Gitar on #6358: the keys route refuses in the order the PR documents: the guard (cross-site,
+  // signed out, not JSON), the operator's user and org, a malformed tenant header, the pinned tenant.
+  it("refuses a key in order: the guard, then the operator's user and org, then a malformed tenant, then the pinned tenant", async () => {
+    const { as } = await multiHost({ ...PIN, tenantId: "t1" });
+    const malformed = "bad:tenant";
+    const answer = async (response: Promise<Response>) => {
+      const r = await response;
+      return [r.status, ((await r.json()) as { error: string }).error];
+    };
+    expect(await answer(as({ user: "bob", tenant: malformed }).setKey("sk", { "sec-fetch-site": "cross-site" }))).toEqual([403, "cross-site"]);
+    expect(await answer(as({ user: "bob", tenant: malformed }).setKey("sk", { "content-type": "text/plain" }))).toEqual([415, "unsupported-media-type"]);
+    expect(await answer(as({ user: "bob", tenant: malformed }).setKey("sk"))).toEqual([403, "forbidden"]);
+    expect(await answer(as({ org: "other-org", tenant: malformed }).setKey("sk"))).toEqual([403, "forbidden"]);
+    expect(await answer(as({ tenant: malformed }).setKey("sk"))).toEqual([400, "invalid-tenant"]);
+    expect(await answer(as({ tenant: "t2" }).setKey("sk"))).toEqual([403, "forbidden"]);
+    expect(await answer(as({ tenant: "t1" }).setKey("sk-ok"))).toEqual([200, undefined]);
+  });
+
+  it("stores the matching principal's key and settings in the cell the model resolver reads, tenant included", async () => {
+    const { as } = await multiHost({ ...PIN, tenantId: "t1" });
+    const op = as({ tenant: "t1" });
+    expect((await op.setKey("sk-t1")).status).toBe(200);
+    expect(await op.keyFrom()).toBe("user");
+    expect((await op.saveUser({ title: "mine" })).status).toBe("completed");
+    const principal = { userId: OPERATOR, orgId: "acme", tenantId: "t1" };
+    const cell = await cellOf(principal);
+    expect(JSON.parse(readFileSync(join(cell, "settings.json"), "utf8"))["note-app"]).toEqual({ title: "mine" });
+    // What principalModelResolver reads for this principal's model calls.
+    const { keys } = await readKeys({ workingRoot: box.root, principal, principals: "multi", trust: await resolveTrust(box.root, []) }, { launchEnv: {} });
+    expect(keys[KEY]).toBe("sk-t1");
+  });
+});

@@ -92,6 +92,13 @@ export interface LandTarget {
    * refused `foreign-pull-request`. Absent: none is.
    */
   readonly ownPullRequests?: readonly string[] | null;
+  /**
+   * The commit a check of the run's work passed (harness-manager's settlement
+   * check). What would land must be exactly this commit: a branch that moved
+   * past it since is refused `moved-since-check`, and nothing moves. Absent:
+   * whatever the branch holds lands.
+   */
+  readonly checkedCommit?: string | null;
 }
 
 /** How a run's accepted work lands. */
@@ -326,6 +333,7 @@ export async function landRun(host: LandHost, target: LandTarget, request: LandR
   const git = hostGitText(left, host.env);
   const restoreGit = hostGitText(() => RESTORE_TIMEOUT_MS, host.env);
   const { branch, moved, catchUp } = await branchToLand(git, target);
+  if (target.checkedCommit != null) await refuseUnchecked(git, target, catchUp?.tip ?? `refs/heads/${branch}`, target.checkedCommit);
   const landing = { ...target, branch };
   const place = await pullRequestPlace(git, host, target.baseRef);
   if (request.kind === "merge" && moved) await refuseUnrenamed(git, target, branch);
@@ -335,13 +343,24 @@ export async function landRun(host: LandHost, target: LandTarget, request: LandR
   // Caught up, the branch holds HEAD's commits over it, so it isn't empty.
   if (catchUp === undefined) await refuseEmpty(git, target, branch);
   // Before anything moves, on what lands: HEAD's commit when the branch is caught up to it.
-  await refuseCorruptObjects(git, gitErr, target, branch, place.base, catchUp?.tip);
+  await refuseCorruptObjects(git, gitErr, target, branch, place.base, target.checkedCommit ?? catchUp?.tip);
   if (request.kind === "merge") {
-    const merging = () => merge(git, restoreGit, host.repo, place.base, landing.branch, childEnv({ pass: HOST_GIT_PASS, env: host.env }));
+    const merging = () => merge(git, restoreGit, host.repo, place.base, landing.branch, childEnv({ pass: HOST_GIT_PASS, env: host.env }), target.checkedCommit ?? undefined);
     return catchUp === undefined ? await merging() : await movedUpFor(git, target, catchUp, merging);
   }
   // A pull request moves the branch only once it is known the run opened none from its own (see `openPullRequest`).
   return await openPullRequest(git, host, landing, moved ? target.branch : undefined, place, request, left, catchUp);
+}
+
+/** Refuse when `landing` (what would land) is no longer the commit a check passed. */
+async function refuseUnchecked(git: Git, target: LandTarget, landing: string, checked: string): Promise<void> {
+  const tip = await git(target.cwd, ["rev-parse", "--verify", "--quiet", `${landing}^{commit}`]).catch(() => "");
+  if (tip === checked) return;
+  throw new WorkspaceRefusedError(
+    "moved-since-check",
+    `The run's branch moved since its work was checked (checked ${checked.slice(0, 12)}, now ${tip === "" ? "unreadable" : tip.slice(0, 12)}), so nothing was landed. ` +
+      `Send it back to the run, which settles it again.`,
+  );
 }
 
 /**
@@ -733,6 +752,7 @@ async function merge(
   resolved: Base,
   from: string,
   inherited: Record<string, string | undefined>,
+  checked?: string,
 ): Promise<Landed> {
   const base = resolved.local;
   if (base === undefined) {
@@ -777,6 +797,7 @@ async function merge(
     );
   }
   const merged = await mergeInCheckout(checkoutGit, restoreGit, checkout, from, {
+    ...(checked === undefined ? {} : { commit: checked }),
     notRestored: (before, error) => notRestored(checkout, base, from, before, error),
   });
   if (merged.kind === "conflict") {
@@ -878,9 +899,15 @@ export async function mergeInCheckout(
   restoreGit: Git,
   checkout: string,
   from: string,
-  options: { noFastForward?: boolean; replayResolutions?: (fromCommit: string, files: string[]) => Promise<boolean>; notRestored: (before: string, error: unknown) => Error },
+  options: {
+    noFastForward?: boolean;
+    replayResolutions?: (fromCommit: string, files: string[]) => Promise<boolean>;
+    notRestored: (before: string, error: unknown) => Error;
+    /** Merge this commit of `from`, never `from`'s tip as it reads now: a branch moved since a check isn't merged past it. */
+    commit?: string;
+  },
 ): Promise<CheckoutMerge> {
-  const fromCommit = await git(checkout, ["rev-parse", "--verify", `refs/heads/${from}^{commit}`]);
+  const fromCommit = options.commit ?? (await git(checkout, ["rev-parse", "--verify", `refs/heads/${from}^{commit}`]));
   const before = await git(checkout, ["rev-parse", "--verify", "HEAD"]);
   const changes = await git(checkout, ["status", "--porcelain", "--untracked-files=no"]);
   try {
@@ -894,7 +921,7 @@ export async function mergeInCheckout(
       "--no-squash",
       "--no-overwrite-ignore",
       ...(options.noFastForward === true ? ["--no-ff"] : []),
-      from,
+      ...(options.commit === undefined ? [from] : ["-m", `Merge branch '${from}'`, options.commit]),
     ]);
   } catch (error) {
     // The index's unmerged entries, not git's wording: `<mode> <object> <stage>\t<path>` per stage.
@@ -1588,7 +1615,8 @@ async function push(
   left: () => number,
   onlyNew?: string,
 ): Promise<void> {
-  const commit = await git(target.cwd, ["rev-parse", "--verify", `refs/heads/${target.branch}^{commit}`]);
+  // The commit a check passed, when one did: the branch is never read again, so a commit made since doesn't go.
+  const commit = target.checkedCommit ?? (await git(target.cwd, ["rev-parse", "--verify", `refs/heads/${target.branch}^{commit}`]));
   // Pushed from an empty repository of its own over the person's objects: the
   // repository's config, which the run can rewrite, is never read.
   let scratch: string | undefined;

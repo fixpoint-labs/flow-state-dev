@@ -24,7 +24,7 @@ const kit = {
   configSchema: z.object({ title: z.string().default("Notes"), setup: trustedOnly(z.string()).optional() }).strict(),
 };
 
-function cli(extra: { readiness?: () => Promise<readonly { label: string; ready: boolean; reason: string | null; remedy: string | null }[]> } = {}) {
+function cli(extra: { readiness?: () => Promise<readonly { label: string; ready: boolean; reason: string | null; remedy: string | null }[]>; oldLayout?: readonly string[] } = {}) {
   return createAppCli({
     app: "note-app",
     kit,
@@ -109,6 +109,40 @@ describe("init", () => {
   it("with no folder named, makes the app's default folder", async () => {
     expect(await cli().run(["init"], io())).toBe(0);
     expect(existsSync(join(box.home, "NoteApp/.flow-state/settings.json"))).toBe(true);
+  });
+});
+
+// Epic FIX-3165 ER-4: an old layout is refused by name and never read; `.fsdev/` for every app, and
+// each app's own old paths beside it, so a folder half-moved never runs on stale data.
+describe("the old layout", () => {
+  it("init refuses a folder holding the app's own old path, naming it, and makes nothing", async () => {
+    box.plant(box.root, { "notes.json": "{}" });
+    const out = io();
+    expect(await cli({ oldLayout: ["notes.json"] }).run(["init", box.root], out)).not.toBe(0);
+    expect(out.lines.join("\n")).toContain(join(box.root, "notes.json"));
+    expect(existsSync(join(box.root, ".flow-state"))).toBe(false);
+  });
+
+  it("init refuses .fsdev/ whatever the app adds", async () => {
+    box.plant(box.root, { ".fsdev/data/x": "" });
+    const out = io();
+    expect(await cli().run(["init", box.root], out)).not.toBe(0);
+    expect(out.lines.join("\n")).toContain(join(box.root, ".fsdev"));
+  });
+
+  it("doctor fails on it, naming every old path found", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}", ".fsdev/x": "", ".notes/y": "" });
+    const out = io();
+    expect(await cli({ oldLayout: [".notes"] }).run(["doctor", box.root], out)).toBe(1);
+    const said = out.lines.join("\n");
+    expect(said).toContain(join(box.root, ".fsdev"));
+    expect(said).toContain(join(box.root, ".notes"));
+  });
+
+  it("leaves a folder with none of them alone", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}" });
+    const out = io();
+    expect(await cli({ oldLayout: ["notes.json"] }).run(["doctor", box.root], out)).toBe(0);
   });
 });
 

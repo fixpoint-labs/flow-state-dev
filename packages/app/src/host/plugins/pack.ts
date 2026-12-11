@@ -21,7 +21,7 @@ import { inlinedJsonSchema } from "@flow-state-dev/core/internal";
 import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { withoutCredential } from "@flow-state-dev/workspace/internal";
-import { TRUSTED_ONLY_MARK } from "../../trusted-only";
+import { TRUSTED_ONLY_MARK } from "@flow-state-dev/contracts/types/suspension";
 import { bundleEntry } from "../../ui/bundle-entry";
 import { PLUGIN_BUNDLE, importKit, readPluginManifest } from "./manifest";
 

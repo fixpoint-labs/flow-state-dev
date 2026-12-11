@@ -47,7 +47,6 @@ import { defineTaskCollection, type SuspensionHold, type Task } from "@flow-stat
 import { taskBoard } from "@flow-state-dev/orchestration/task-board";
 import { taskSettledEntry } from "@flow-state-dev/orchestration";
 import {
-  ASK_MARKER_IGNORE_RULE,
   commandCheck,
   harnessManager,
   harnessSessionFlow,
@@ -118,7 +117,6 @@ function scratchRepo(label: string): string {
   const repo = join(SCRATCH, `${label}-${RUN_STAMP}`, "repo");
   mkdirSync(repo, { recursive: true });
   git(repo, "init", "-q", "--initial-branch=main", ".");
-  writeFileSync(join(repo, ".gitignore"), `${ASK_MARKER_IGNORE_RULE}\n`);
   writeFileSync(
     join(repo, "check.mjs"),
     `import { readFileSync } from "node:fs";\n` +

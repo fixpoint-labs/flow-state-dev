@@ -25,7 +25,7 @@ import { DEFAULT_ORG_ID, handler, sequencer } from "@flow-state-dev/core";
 import { harnessRunInputSchema, type Harness, type HarnessFeeds, type HarnessModel } from "@flow-state-dev/core/harness";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
-import { ASK_MARKER_IGNORE_RULE, commitScriptedWork, harnessStub, type CompletionRunContext, type HarnessStub, type PromptRunContext, type StubRun } from "@flow-state-dev/harness-manager";
+import { commitScriptedWork, harnessStub, type CompletionRunContext, type HarnessStub, type PromptRunContext, type StubRun } from "@flow-state-dev/harness-manager";
 import { harnesses, type CoderFlowOptions } from "@flow-state-dev/harness-manager/kit";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { filingConversationBoard, workerConfigOf } from "@flow-state-dev/workforce";
@@ -104,7 +104,6 @@ export async function boot(options: BootOptions) {
     mkdirSync(repo, { recursive: true });
     git(repo, "init", "-q", "--initial-branch=main", ".");
     writeFileSync(join(repo, "tracked.txt"), "content\n");
-    writeFileSync(join(repo, ".gitignore"), `${ASK_MARKER_IGNORE_RULE}\n`);
     git(repo, "add", ".");
     git(repo, "-c", "user.email=g@example.test", "-c", "user.name=g", "commit", "-q", "-m", "root");
   }

@@ -24,7 +24,7 @@ const SECRET = "test-secret";
 process.env.KH_MCP_SECRET = SECRET;
 
 // Isolate the filesystem store root so this never writes into a developer's
-// real .fsdev/data inbox (the config roots the store at process.cwd()).
+// real .flow-state/data/app inbox (the config roots the store at process.cwd()).
 const storeDir = await mkdtemp(join(tmpdir(), "kh-goal-fix897-"));
 const cwdBefore = process.cwd();
 process.chdir(storeDir);

@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
-import { ENV_FILE, FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
+import { ENV_FILE, FLOW_STATE_DIR, flowStateDataPath, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { hostGit } from "@flow-state-dev/workspace/internal";
 import { readKeys } from "../../keys";
@@ -23,6 +23,7 @@ import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
 import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
 import { AppHostError } from "../server/host-error";
+import { recordFailure } from "../server/last-failure";
 import { runAppHost } from "../server/serve-host";
 
 /** One coding harness's readiness, as `harnessReadiness(...).read()` (`@flow-state-dev/harness-manager`) returns it. */
@@ -39,8 +40,17 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   readonly app: string;
   /** The kit whose `config` is the app's settings. */
   readonly kit: SettingsKit<C>;
+  /**
+   * Paths, relative to a folder, of the app's own layout before `.flow-state/`
+   * (`teammates.json`, `.teammates/`), `/`-separated, a `*` segment matching any
+   * one entry (`oldLayoutProblem`). `init`, `start` and `doctor` refuse a folder
+   * holding one by name, as they refuse core's `OLD_LAYOUT`; nothing reads them.
+   */
+  readonly oldLayout?: readonly string[];
   /** Other kits whose settings the folder holds: `init` confirms their `trustedOnly` values too. */
   readonly kits?: readonly TrustedKit[];
+  /** The port `start` listens on when `--port` names none. Default: a free one. */
+  readonly defaultPort?: number;
   /** The folder `start` and `init` open when none is named and this one isn't an app's (D1). `~` is the home folder. */
   readonly defaultFolder: string;
   /**
@@ -56,7 +66,8 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * `createFlowState({ dataRoot: opened.dataRoot, modelResolver: opened.models(...) })`.
    * Read the launch environment from `opened.launchEnv`, never `process.env`.
    * Its kits' UI slots draw only once `opened.uiFills(kits)` has built them and
-   * its `kit` and `adapter` are installed.
+   * its `kit` and `adapter` are installed; its Settings screen reads and saves
+   * through `opened.admin({ operator })`, its `flow` and `adapter` installed.
    */
   readonly start: (opened: OpenedFolder<z.output<C>>) => FlowState | Promise<FlowState>;
   /**
@@ -167,6 +178,9 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
   async function init(argv: readonly string[], io: AppCliIo): Promise<number> {
     const { values, positionals } = args(argv, { trust: { type: "boolean" } });
     const { workingRoot } = folderOf(positionals, io);
+    // Before anything is made: a folder still on the old layout isn't made an app's.
+    const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
+    if (oldLayout !== undefined) throw new AppHostError(oldLayout);
     const folder = join(workingRoot, FLOW_STATE_DIR);
     mkdirSync(folder, { recursive: true });
     if (!existsSync(join(folder, SETTINGS_FILE))) writeFileSync(join(folder, SETTINGS_FILE), "{}\n");
@@ -224,8 +238,8 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       "no-open": { type: "boolean" },
       dotenv: { type: "string", multiple: true },
     });
-    const port = values.port === undefined ? 0 : Number(values.port);
-    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
+    const port = values.port === undefined ? (options.defaultPort ?? 0) : Number(values.port);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port ?? options.defaultPort}`);
     const { workingRoot, choice } = folderOf(positionals, io);
     const check = () => {
       if (!existsSync(join(workingRoot, FLOW_STATE_DIR, SETTINGS_FILE))) {
@@ -244,16 +258,22 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       check,
       runtime: async () => {
         check();
-        const opened = await openAppFolder({ app, kit: options.kit, workingRoot, principals, dotenv: values.dotenv ?? [] });
-        const flowState = await options.start(opened);
-        let flowNames: string[];
         try {
-          flowNames = (await flowState.getRuntime()).registry.list().map((flow) => flow.id);
+          const opened = await openAppFolder({ app, kit: options.kit, workingRoot, principals, dotenv: values.dotenv ?? [], oldLayout: options.oldLayout ?? [] });
+          const flowState = await options.start(opened);
+          let flowNames: string[];
+          try {
+            flowNames = (await flowState.getRuntime()).registry.list().map((flow) => flow.id);
+          } catch (error) {
+            await flowState.dispose().catch(() => {});
+            throw new AppHostError(`${app} failed to start: ${errorText(error)}`);
+          }
+          return { serveApp: flowState, flowNames, dataLine: opened.dataRoot, releaseRuntime: () => flowState.dispose() };
         } catch (error) {
-          await flowState.dispose().catch(() => {});
-          throw new AppHostError(`${app} failed to start: ${errorText(error)}`);
+          // The next start's Settings screen shows what failed, and when (the admin flow's lastFailure).
+          recordFailure(flowStateDataPath(workingRoot, app), errorText(error));
+          throw error;
         }
-        return { serveApp: flowState, flowNames, dataLine: opened.dataRoot, releaseRuntime: () => flowState.dispose() };
       },
     });
     return host.exited;
@@ -268,6 +288,8 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       io.write(`${status.padEnd(5)} ${name.padEnd(14)} ${detail}${fix === undefined ? "" : `\n      ${"".padEnd(14)} ${fix}`}`);
     };
     io.write(folderLine(workingRoot, choice));
+    const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
+    if (oldLayout !== undefined) line("fail", "Old layout", oldLayout);
     if (!existsSync(join(workingRoot, FLOW_STATE_DIR, SETTINGS_FILE))) {
       line("fail", "Folder", `no ${FLOW_STATE_DIR}/${SETTINGS_FILE}`, `Run: ${app} init${choice === "named" ? ` ${workingRoot}` : ""}`);
       return 1;

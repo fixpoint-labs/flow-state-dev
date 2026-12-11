@@ -36,7 +36,7 @@ import { createModelResolver } from "@flow-state-dev/core";
 import type { DevToolConnectionConfig, FlowApiRouter } from "@flow-state-dev/engine/host";
 import { isLoopbackHost } from "@flow-state-dev/node";
 import { DEFAULT_HOST, reportWatchFiles, runAppHost, type AppHostOptions, type HostRuntime } from "@flow-state-dev/app/host";
-import { openLocalStores, parseStoreFlag, STORE_FLAG_HELP, type LocalStoreKind } from "../local-store";
+import { appDataName, openLocalStores, parseStoreFlag, STORE_FLAG_HELP, type LocalStoreKind } from "../local-store";
 import { declaredDevtoolConfig } from "../devtool-config";
 import { formatFailedImportSection } from "../resolve-flow";
 import { locateConfig } from "../load-config";
@@ -157,7 +157,7 @@ export async function executeDevCommand(options: DevCommandOptions): Promise<Dev
     open: options.open,
     allowUnauthenticated: options.allowUnauthenticated,
     pageMeta: options.pageMeta,
-    ...devHostOptions({ ...options, cwd, host }),
+    ...devHostOptions({ ...options, cwd, host, dataApp: appDataName(options.app) }),
   });
 }
 
@@ -169,7 +169,10 @@ export async function executeDevCommand(options: DevCommandOptions): Promise<Dev
  * command that serves a Lab through the app kit's host does too.
  */
 export function devHostOptions(
-  options: Pick<DevCommandOptions, "cwd" | "config" | "flowDir" | "dotenv" | "model" | "store" | "devtool" | "host">,
+  options: Pick<DevCommandOptions, "cwd" | "config" | "flowDir" | "dotenv" | "model" | "store" | "devtool" | "host"> & {
+    /** The app the local store's data folder is named for, when no config names stores. Default `"fsdev"`. */
+    dataApp?: string;
+  },
 ): Pick<AppHostOptions, "runtime" | "devtool" | "check" | "watchDir"> {
   const cwd = options.cwd ?? process.cwd();
   const host = options.host ?? DEFAULT_HOST;
@@ -197,7 +200,7 @@ export function devHostOptions(
  * Load the config (or discover flows) and resolve the runtime, applying the
  * network-bind guards. Throws a CliError for bad input, as `fsdev dev` reports it.
  */
-async function resolveDevRuntime(options: Pick<DevCommandOptions, "cwd" | "config" | "flowDir" | "dotenv" | "model" | "store" | "devtool">, host: string, loopback: boolean): Promise<HostRuntime> {
+async function resolveDevRuntime(options: Pick<DevCommandOptions, "cwd" | "config" | "flowDir" | "dotenv" | "model" | "store" | "devtool"> & { dataApp?: string }, host: string, loopback: boolean): Promise<HostRuntime> {
   // 0-1. Load .env and resolve the runtime source (shared prelude). With an
   // fsdev.config.*, the dev server serves the app's own router (so the DevTool
   // observes the app's real stores/flows); otherwise it discovers flows and
@@ -325,7 +328,7 @@ async function resolveDevRuntime(options: Pick<DevCommandOptions, "cwd" | "confi
 
     // SQLite by default: the filesystem store's event writes don't hold real
     // load (FIX-406 6A). The file a no-config `fsdev run` writes (FIX-2063 D1).
-    const local = await openLocalStores(storeKind);
+    const local = await openLocalStores(storeKind, options.dataApp);
     const stores = local.stores;
 
     const modelResolver =
@@ -343,6 +346,8 @@ async function resolveDevRuntime(options: Pick<DevCommandOptions, "cwd" | "confi
         // The DevTool observes per-step state snapshots, so the dev server runs
         // at the most verbose tracing level (FIX-406 6H).
         tracingLevel: "verbose",
+        // The data folder the local store sits in, so a block's own files sit beside it (FIX-3177 D1).
+        dataRoot: local.dataRoot,
         // Durable by the one engine rule (FIX-2063 D2): on wherever the stores
         // persist, so a stop is held and this router's sweeper fires its deadline.
         durabilityProvider: resolveDurabilityProvider({ stores }),

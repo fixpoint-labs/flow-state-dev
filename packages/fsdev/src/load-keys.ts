@@ -16,6 +16,7 @@
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { launchEnv, readKeys, resolveTrust } from "@flow-state-dev/app/host";
+import { ENV_FILE, FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { CliError } from "./resolve-block";
 import { EXIT_CONFIG_ERROR } from "./exit-codes";
 
@@ -46,7 +47,7 @@ export async function loadKeys(cwd: string, dotenv: readonly string[] = []): Pro
   for (const file of read.skipped) {
     process.stderr.write(
       `fsdev: skipped ${file}: ${root} is not a trusted folder. Trust it with \`fsdev init --trust\` there. ` +
-        `Pass the file with --dotenv, or move its keys to ~/.flow-state/.env.\n`,
+        `Pass the file with --dotenv, or move its keys to ~/${FLOW_STATE_DIR}/${ENV_FILE}.\n`,
     );
   }
   for (const { name, file } of read.refused) {

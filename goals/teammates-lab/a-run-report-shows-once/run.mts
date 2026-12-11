@@ -169,11 +169,11 @@ async function unfoldRounds(root: Element): Promise<number> {
 
 await runGoal(async (failures, tell) => {
   const notes: string[] = [];
-  // A checkout with one commit, so a run has a HEAD to cut its branch from, that ignores `.fsdev/`.
+  // A checkout with one commit, so a run has a HEAD to cut its branch from, that ignores `.flow-state/data/`.
   const workdir = join(SCRATCH, "workdir");
   mkdirSync(workdir, { recursive: true });
   writeFileSync(join(workdir, "settings.ts"), "export const retry = 3;\n");
-  writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
   git("init", "-q", "-b", "main");
   git("add", ".");

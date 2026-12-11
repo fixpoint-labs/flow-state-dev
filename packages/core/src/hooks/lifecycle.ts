@@ -16,34 +16,37 @@
  * @internal
  */
 import { z } from "zod";
-import { defineHook, toHookDeclaration, type HookDeclaration, type HookDefinition } from "./define-hook";
+import { hookPointOf, lifecycleDeclaration, type HookDeclaration, type HookPoint } from "./define-hook";
+
+/** A lifecycle point: the framework raises it itself, so no flow places it as a block. */
+const definePoint = (config: Parameters<typeof hookPointOf>[0]): HookPoint => Object.freeze(hookPointOf(config));
 import type { BlockDefinition } from "../types/block";
 
 const requestValue = z.object({ requestId: z.string(), actionName: z.string() }).passthrough();
 
 /** Raised before the action's block runs, with `{ requestId, actionName }`. */
-const requestStartedHook = defineHook({ name: "requestStarted", inputSchema: requestValue });
+const requestStartedHook = definePoint({ name: "requestStarted", inputSchema: requestValue });
 /** Raised once a run ends, whatever the ending, with its `status` (and `output` or `error`). */
-const requestFinishedHook = defineHook({ name: "requestFinished", inputSchema: requestValue });
+const requestFinishedHook = definePoint({ name: "requestFinished", inputSchema: requestValue });
 /** Raised when the action's request fails, with `{ requestId, actionName, error }`. */
-const actionErroredHook = defineHook({ name: "actionErrored", inputSchema: requestValue });
+const actionErroredHook = definePoint({ name: "actionErrored", inputSchema: requestValue });
 /** Raised after a block's output passes its schema, with that output. */
-const blockCompletedHook = defineHook({ name: "blockCompleted", inputSchema: z.unknown() });
+const blockCompletedHook = definePoint({ name: "blockCompleted", inputSchema: z.unknown() });
 /** Raised when a block throws anything but a suspension, with the error. */
-const blockErroredHook = defineHook({ name: "blockErrored", inputSchema: z.unknown() });
+const blockErroredHook = definePoint({ name: "blockErrored", inputSchema: z.unknown() });
 
 /** How each lifecycle point runs. The runtime raises each with its own declaration. */
-export const REQUEST_STARTED: HookDeclaration = toHookDeclaration("request", requestStartedHook);
-export const REQUEST_FINISHED: HookDeclaration = toHookDeclaration("request", requestFinishedHook, { rescue: "report" });
-export const ACTION_ERRORED: HookDeclaration = toHookDeclaration("action", actionErroredHook, { rescue: "report" });
-export const BLOCK_COMPLETED: HookDeclaration = toHookDeclaration("block", blockCompletedHook);
-export const BLOCK_ERRORED: HookDeclaration = toHookDeclaration("block", blockErroredHook, { rescue: "report" });
+export const REQUEST_STARTED: HookDeclaration = lifecycleDeclaration(requestStartedHook);
+export const REQUEST_FINISHED: HookDeclaration = lifecycleDeclaration(requestFinishedHook, "report");
+export const ACTION_ERRORED: HookDeclaration = lifecycleDeclaration(actionErroredHook, "report");
+export const BLOCK_COMPLETED: HookDeclaration = lifecycleDeclaration(blockCompletedHook);
+export const BLOCK_ERRORED: HookDeclaration = lifecycleDeclaration(blockErroredHook, "report");
 
 /** The points every block declares without saying so. */
 export const BLOCK_LIFECYCLE_DECLARATIONS: readonly HookDeclaration[] = [BLOCK_COMPLETED, BLOCK_ERRORED];
 
 /** Every lifecycle hook, so a flow refuses a `defineHook` of its own under one of these names. */
-export const LIFECYCLE_HOOKS: readonly HookDefinition[] = [
+export const LIFECYCLE_HOOKS: readonly HookPoint[] = [
   requestStartedHook,
   requestFinishedHook,
   actionErroredHook,
@@ -165,13 +168,13 @@ export type LifecycleFills = {
 export function resolveLifecycleFills(
   request: { hooks?: RequestHooksConfig } | undefined,
   cores: Iterable<readonly [string, { hooks?: EntryHooksConfig }]>,
-  kitFills: readonly { readonly hook: HookDefinition; readonly block: BlockDefinition<any, any> }[] = []
+  kitFills: readonly { readonly hook: HookPoint; readonly block: BlockDefinition<any, any> }[] = []
 ): LifecycleFills {
   const actionErrored = new WeakMap<object, readonly BlockDefinition<any, any>[]>();
   for (const [, core] of cores) {
     if (core.hooks !== undefined) actionErrored.set(core.hooks, [...(core.hooks.actionErrored ?? [])]);
   }
-  const fromKits = (hook: HookDefinition) => kitFills.filter((fill) => fill.hook === hook).map((fill) => fill.block);
+  const fromKits = (hook: HookPoint) => kitFills.filter((fill) => fill.hook === hook).map((fill) => fill.block);
   return {
     requestStarted: [...(request?.hooks?.requestStarted ?? []), ...fromKits(requestStartedHook)],
     requestFinished: [...(request?.hooks?.requestFinished ?? []), ...fromKits(requestFinishedHook)],

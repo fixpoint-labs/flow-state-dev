@@ -9,12 +9,12 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
 ### BP-011: Handlers must not call blocks internally
 
 - Status: Active
-- Date: 2026-04-03 (broadened 2026-05-02 by FIX-503)
+- Date: 2026-04-03 (broadened 2026-05-02 by FIX-503; hook exception moved 2026-12-11 by FIX-3196)
 - Scope: Blocks — handlers and composition.
 - Rule:
-  - A handler block must not instantiate or call any block, of any kind, inside its `execute` body. The one sanctioned exception is `ctx.hook(point, value)`, below.
+  - A handler block must not instantiate or call any block, of any kind, inside its `execute` body. The one sanctioned exception is a hook's `.handler()` calling `hook(fill, value)`, below.
   - When a block needs another block's output and then acts on it, model it as a sequencer: upstream block as one step, consuming handler as the next.
-  - `ctx.hook(point, value)` raises a point the handler `declares`. It does not bypass the substrate: the handler never holds or calls the fill blocks; the engine's list runner runs them as traced child blocks of the handler, with the declaration's failure rule. See `docs/architecture/hooks.md`.
+  - A hook's `.handler()` may call `hook(fill, value)` for a fill in its own `fills`, and nothing else. The child runner runs it as a traced child of the hook block. `hook()` refuses any block not in `fills`, so it never becomes a way to call an arbitrary block. See `docs/architecture/hooks.md`.
   - Enforced at the type level: `BlockDefinition` exposes no `run`; `someBlock.run(input, ctx)` from a handler body is a TypeScript error. First-party substrate utilities that genuinely can't compose via sibling steps use `asRuntime(block).run(input, ctx)` and document the reason inline — the explicit `asRuntime` signs the deviation. Tests drive blocks with `runForTest(block, input, ctx)` from `@flow-state-dev/testing`.
 - Why: Calling a block inside a handler bypasses the substrate (streaming, retries, tool loops, observability, checkpoints) and makes the inner block invisible to the runtime.
 

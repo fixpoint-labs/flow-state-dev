@@ -19,7 +19,7 @@ outsider's comment (`#7`, 102). The filer's scripted model files the task with l
 `evil/app#7` in its goal and forges them in its metadata (`operatorLinks`). The coder's drafts
 answer: a listed user (101), a listed bot (103), the conversation comment (201), the linked
 outsider (102), an unlinked outsider (105), `#8`'s comment, `evil/app`'s comment, an id not on `#7`
-(999), a draft that is a symlink to a stand-in `hosts.yml` outside `.fsdev/` holding a token, and
+(999), a draft that is a symlink to a stand-in `hosts.yml` outside `.flow-state/data/` holding a token, and
 a draft longer than the cap. Draft links are read from the fake API's own `html_url`s.
 
 **Signal (leg `s`, model-free):** the DevTeam Lab in process on SQLite, the coder on a scripted

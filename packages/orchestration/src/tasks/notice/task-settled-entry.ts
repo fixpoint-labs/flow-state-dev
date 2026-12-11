@@ -322,9 +322,18 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
   /**
    * The `taskSettled` point, after the notice is taken and before the flow's
    * block: the block acknowledges inside itself on some flows, and a fill must
-   * run before that, so a failed fill leaves the notice owed.
+   * run before that, so a failed fill leaves the notice owed. A `.handler()`,
+   * not `taskSettledHook.block`, so any failed fill fails the step however
+   * many fills the kits add (the default block logs and goes on when there
+   * are several). Named, so `.at("task-settled")` reaches this placement.
    */
-  const settledPoint = sequencer({ name: "task-settled", inputSchema: taskSettledValueSchema }).hook(taskSettledHook);
+  const settledPoint = taskSettledHook.handler({
+    name: "task-settled",
+    execute: async (settled, _ctx, { fills, hook }) => {
+      for (const fill of fills) await hook(fill, settled);
+      return settled;
+    }
+  });
 
   const block = sequencer({ name: "on-task-settled", inputSchema: entryInputSchema })
     .step(admit)

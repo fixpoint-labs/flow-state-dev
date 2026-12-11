@@ -18,7 +18,7 @@
 import { z } from "zod";
 import type { FlowInstance } from "../types/flow";
 import type { BlockDefinition } from "../types/block";
-import type { HookDefinition } from "../hooks/define-hook";
+import type { HookPoint } from "../hooks/define-hook";
 import { segmentNameProblem } from "../helpers/segment-name";
 
 /**
@@ -98,10 +98,10 @@ export interface SlotOptions<Fill> {
  * A slot of hook fills: blocks other kits and the app put on the points the
  * kit names, each point a list in install order, the app's last. A
  * contribution goes under one point's key (`workforce.slots.hooks.taskSettled`),
- * or under `.at("<block>")` to fill only the one declaring block with that
+ * or under `.at("<block>")` to fill only the one hook block with that
  * name (`workforce.slots.hooks.at("review").taskSettled`).
  */
-export interface HooksSlot<P extends Readonly<Record<string, HookDefinition>> = Readonly<Record<string, HookDefinition>>> {
+export interface HooksSlot<P extends Readonly<Record<string, HookPoint>> = Readonly<Record<string, HookPoint>>> {
   readonly kind: "hooks";
   /** Every entry contributed is checked against it: a block. */
   readonly schema: z.ZodType<BlockDefinition<any, any>, z.ZodTypeDef, unknown>;
@@ -117,9 +117,9 @@ export type HookFileFill = Readonly<Record<string, BlockDefinition<any, any> | r
 /** A slot a kit declares: keyed, list, or hooks. */
 export type SlotDeclaration<T = unknown> = KeyedSlot<T> | ListSlot<T> | HooksSlot;
 
-/** One fill a hooks slot merged: the point it fills, the declaring block it names (if any), and the block. */
+/** One fill a hooks slot merged: the point it fills, the hook block it names (if any), and the block. */
 export interface HookSlotFill {
-  readonly hook: HookDefinition;
+  readonly hook: HookPoint;
   /** Set when the contribution named one declaring block with `.at(name)`. */
   readonly at?: string;
   readonly block: BlockDefinition<any, any>;
@@ -208,7 +208,7 @@ export const slot = {
    * kit runs is an install-report line, and fails the install only when its
    * plugin requires that file.
    */
-  hooks<const P extends Readonly<Record<string, HookDefinition>>>(
+  hooks<const P extends Readonly<Record<string, HookPoint>>>(
     points: P,
     options?: Pick<SlotOptions<HookFileFill>, "files" | "read">,
   ): HooksSlot<P> {
@@ -219,16 +219,16 @@ export const slot = {
 
 /**
  * The keys a hooks slot is filled under: one per point, and `.at(name)` for
- * the same points narrowed to the one declaring block named `name`.
+ * the same points narrowed to the one hook block named `name`.
  *
  * `.at()` sits before the point name because a key is a string, and a
  * string's own `.at()` would answer `slots.hooks.taskSettled.at("x")` with a
  * character.
  */
-export type HookSlotKeys<P extends Readonly<Record<string, HookDefinition>>> = { readonly [K in keyof P]: SlotKey } & {
+export type HookSlotKeys<P extends Readonly<Record<string, HookPoint>>> = { readonly [K in keyof P]: SlotKey } & {
   /**
-   * The same points, filling only the declaring block named `block`. Refused
-   * as the flow is built unless exactly one block in it declares the point
+   * The same points, filling only the hook block named `block`. Refused
+   * as the flow is built unless exactly one hook block in it places the point
    * under that name.
    */
   at(block: string): { readonly [K in keyof P]: SlotKey };
@@ -424,8 +424,8 @@ export type KitFactory<
 /** Any kit factory, for `requires`. */
 export type AnyKitFactory = { readonly kitName: string; readonly slots: Readonly<Record<string, unknown>> };
 
-/** A hooks slot's keys: each point's, and `.at(name)`, which names one declaring block. */
-function hookSlotKeysOf(slotKey: string, declaration: HooksSlot): HookSlotKeys<Readonly<Record<string, HookDefinition>>> {
+/** A hooks slot's keys: each point's, and `.at(name)`, which names one hook block. */
+function hookSlotKeysOf(slotKey: string, declaration: HooksSlot): HookSlotKeys<Readonly<Record<string, HookPoint>>> {
   const points = Object.keys(declaration.points);
   const keysFor = (at?: string) => Object.freeze(Object.fromEntries(points.map((point) => [point, hookSlotKey(slotKey, point, at)])));
   return Object.freeze({

@@ -65,6 +65,7 @@
   "sideEffects": false,
   "dependencies": {
     "@flow-state-dev/client": "workspace:*",
+    "@flow-state-dev/contracts": "workspace:*",
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
     "@flow-state-dev/node": "workspace:*",

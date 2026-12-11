@@ -181,7 +181,7 @@ async function openHost(name: HostName, dir: string, stub: { apiUrl: string }, s
   if (name === "teammates") {
     const workdir = join(dir, "workdir");
     execFileSync("git", ["init", "-q", workdir]);
-    writeFileSync(join(workdir, ".gitignore"), "**/.fsdev/\n");
+    writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
     store = join(dir, "teammates.sqlite");
     clockIndex = join(dir, "teammates-clock.sqlite");
     state = await openTeammates({ store, model: "openai/gpt-6-luna", userId: operator, workdir, runsRoot: join(dir, "runs"), scriptedHarnessStepMs: 50, ...model, ...github } as never);

@@ -811,10 +811,19 @@ export const ENTRIES = [
   },
   {
     term: "Hook",
-    means: "A named point a block declares (`defineHook`; `.hook()` in a sequencer, `declares` and `ctx.hook()` in a handler), filled with an ordered list of blocks from the block's `hooks` config. The declaration fixes how the point runs (wait, or `alongside`) and what a fill's failure does (`rescue`); a fill never chooses. A block on a hook is a *fill*. A hook is not a React hook, a view, a kit's `onStarted`, or the request-end list's type.",
-    decision: "Owner, 2026-12-07 (epic FIX-3130 D4, ER-1 to ER-3); FIX-3133 D1, D2",
+    means: "A named point, placed in a flow as a block (`h.block`, or `h.handler()` for a placement that decides). It declares the value it is raised with and, when its fills answer, the value they return (`outputSchema`). The block that places it fills it from its `hooks` config and the capabilities in its `uses`, then kits fill it; each fill runs as a traced child of the hook block. A block on a hook is a *fill*, and a tap only on a hook with no `outputSchema`. A hook is not a React hook, a view, a kit's `onStarted`, or the request-end list's type.",
+    decision: "Owner, 2026-12-07 (epic FIX-3130 D4, ER-1 to ER-3); FIX-3133 D1, D2; owner, 2026-12-11 (FIX-3196 D1 to D3, O1, O2)",
     // The observers it replaces retire in the PRs that delete them.
     retires: [
+      {
+        // The second set of placement verbs and the handler raise path, removed (FIX-3196): a hook is
+        // placed as a block. Identifiers and call shapes only, so the English verb "declares" and a
+        // React hook pass. A refusal names them with the marker.
+        id: "hook-declarations",
+        check: "sweep",
+        files: CODE,
+        pattern: /\bHookDeclarationOptions\b|\bHookRescue\b|\bHookDeclarationInput\b|\bdeclaredHooks\b|\btoHookDeclaration\b|\bboundHook\b|\braiseHook\b|\bctx\.hook\b|\bdeclares\s*:\s*\[|\)\s*\.hook\(|^\s*\.hook\(/,
+      },
       {
         // The request lifecycle observers and the generator's completion meta, removed (FIX-3133): the
         // lifecycle points are hooks. Identifiers only, never the English words, so a kit's `onStarted`
@@ -950,7 +959,8 @@ export const ENTRIES = [
   // The app kit -------------------------------------------------------------------------------
   // Epic FIX-3165's names. Not published until the children that build them ship (FIX-3176 the
   // folder, FIX-3178 UI slots). Kit and Plugin are FIX-3166's. `.fsdev/` is retired by FIX-3177,
-  // in the PR that removes its last writer (epic ER-4).
+  // which removed its last writer (epic ER-4): packages/core/test/flow-state-spelling.test.ts holds
+  // it out of package source, and the Old layout entry below says what a host does with it.
   {
     term: "App kit",
     means: "The base every FSD app starts from, `@flow-state-dev/app`: it reads the app's `.flow-state/` folder (settings scopes, data, keys), builds and loads UI slot fills, gives each plugin a settings page, and runs the one app host and restart parent that fsdev, Teammates and Shift Manager call. Not a kit: an app's settings are its own kit's `config`.",
@@ -990,6 +1000,13 @@ export const ENTRIES = [
     term: "Folder trust",
     means: "The host OS user's record that a working root's `.flow-state/` may set keys, run commands and load code (`~/.flow-state/trust.json`, keyed by the folder's real path, beside the plugin enables). It also binds the folder's `trustedOnly` values as confirmed at the grant: a later change to one applies only once trust is granted again. Granted only by `init`, after the operator confirms or with `--trust`; nothing else records it. Until then only the folder's `settings.json` is read. Not a settings scope.",
     decision: "Owner, 2026-12-10 (epic FIX-3165 A1; FIX-3176 D1)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Old layout",
+    means: "The paths, relative to a working root, that `.flow-state/` replaced: `.fsdev/` for every app (`OLD_LAYOUT` in `@flow-state-dev/core/flow-state-dir`), plus an app's own, named by `createAppCli`'s `oldLayout`. A folder holding one is refused by name at `init`, `start` and `doctor` (and `.fsdev/` wherever a host starts, a coding run's checkout included); nothing reads, writes or moves them.",
+    decision: "Epic FIX-3165 ER-4; FIX-3177, with FIX-3151",
     published: false,
     retires: [],
   },
