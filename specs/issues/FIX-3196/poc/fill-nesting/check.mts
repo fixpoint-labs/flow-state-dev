@@ -13,7 +13,7 @@
  * (`devtool/src/react/lib/trace-tree.ts`). This runs a real `createFlowState`
  * host and reads those fields off the stored items.
  *
- * Four requests:
+ * Five requests:
  *   - `go`: three placements in one sequencer.
  *     - `seq-hook`: a sequencer's `.hook(h)` step (today's form);
  *     - `raiser`: a handler's `ctx.hook(h, value)` (today's form);
@@ -28,6 +28,11 @@
  *   - `two-fills`: a stand-in with two fills, the first of which throws.
  *     Several fills: the failure is logged once, the next fill runs, and the
  *     hook block succeeds.
+ *   - `zero-fills`: a stand-in for the default block of a hook with an
+ *     `outputSchema` that resolves no fills. It returns `outputSchema.parse({})`,
+ *     and the next step reads it. `strict-schema-cannot-default` records that a
+ *     schema with a required field and no default can't parse `{}`, the case
+ *     the flow refuses at build.
  * The path, the count, the per-count failure rule and the warn are written
  * here by hand: they are the new code `hook()` and the default block must own.
  * The warn goes to `console.warn`, where the request's default logger writes
@@ -139,6 +144,41 @@ const asTwo = handler({
   }
 });
 
+/**
+ * A hook with an `outputSchema`, placed with the default block, that resolves
+ * no fills: the owner's rule is that it returns `outputSchema.parse({})`, the
+ * schema's empty value with its defaults applied.
+ */
+// Today's `defineHook` keeps no `outputSchema` (it is D3's new field), so the
+// stand-in holds the schema the hook would carry.
+const answering = {
+  name: "answering",
+  outputSchema: z.object({ allow: z.boolean().default(true), notes: z.array(z.string()).default([]) })
+};
+const zeroFills: BlockDefinition<any, any>[] = [];
+const asZero = handler({
+  name: "as-zero-fills",
+  inputSchema: z.any(),
+  outputSchema: z.any(),
+  execute: async (input, ctx) => {
+    await runFills(zeroFills, input, ctx, "seq-zero-fills");
+    // No fill answered: the schema's empty value, defaults applied (the owner's rule).
+    return answering.outputSchema.parse({});
+  }
+});
+/** What the next step was handed. */
+let readerGot: unknown;
+const reader = handler({
+  name: "reads-the-answer",
+  inputSchema: z.any(),
+  execute: (input) => {
+    readerGot = input;
+    return null;
+  }
+});
+/** A schema that cannot parse `{}`: a required field with no default. */
+const strict = z.object({ allow: z.boolean() });
+
 const recovered = handler({ name: "recovered", inputSchema: z.any(), execute: () => null });
 const after = handler({ name: "after-recovery", inputSchema: z.any(), execute: () => null });
 
@@ -148,6 +188,7 @@ function flow(): FlowInstance {
     .hook(h)
     .tap(asBlock);
   const fails = sequencer({ name: "seq-fails", inputSchema: z.any() }).tap(asFailing);
+  const zero = sequencer({ name: "seq-zero-fills", inputSchema: z.any() }).step(asZero).step(reader);
   const twoFills = sequencer({ name: "seq-two-fills", inputSchema: z.any() }).tap(asTwo);
   const recovers = sequencer({ name: "seq-recovers", inputSchema: z.any() })
     .tap(asFailing.rescue([{ block: recovered }]))
@@ -158,6 +199,7 @@ function flow(): FlowInstance {
       go: { inputSchema: z.any(), block: go },
       fails: { inputSchema: z.any(), block: fails },
       "two-fills": { inputSchema: z.any(), block: twoFills },
+      "zero-fills": { inputSchema: z.any(), block: zero },
       recovers: { inputSchema: z.any(), block: recovers }
     }
   } as never)() as FlowInstance;
@@ -234,10 +276,13 @@ const go = await run("go");
 const fails = await run("fails");
 const recovers = await run("recovers");
 const two = await run("two-fills");
+const zero = await run("zero-fills");
 show("go", go);
 show("fails", fails);
 show("recovers", recovers);
 show("two-fills", two);
+show("zero-fills", zero);
+console.log(`zero-fills: the next step got ${JSON.stringify(readerGot)}`);
 console.log(`two-fills: warns ${JSON.stringify(warns.filter((warn) => warn.requestId === two.id))}`);
 
 const asBlockNode = named(go.nodes, "as-block")[0];
@@ -286,6 +331,16 @@ const checks: Array<[string, boolean, string]> = [
     "step-recovered",
     recovers.status === "completed" && afterNode?.status === "completed" && named(recovers.nodes, "recovered")[0] !== undefined,
     `request ${recovers.status}; rescue handler ${named(recovers.nodes, "recovered")[0] ? "ran" : "did not run"}; after-recovery ${afterNode?.status ?? "(no node)"}`
+  ],
+  [
+    "zero-fills-returns-defaults",
+    zero.status === "completed" && JSON.stringify(readerGot) === JSON.stringify({ allow: true, notes: [] }),
+    `request ${zero.status}; the next step got ${JSON.stringify(readerGot)}; want {"allow":true,"notes":[]}`
+  ],
+  [
+    "strict-schema-cannot-default",
+    !strict.safeParse({}).success && answering.outputSchema.safeParse({}).success,
+    `strict parses {}: ${strict.safeParse({}).success}; defaulted parses {}: ${answering.outputSchema.safeParse({}).success}`
   ],
   [
     "two-fills-failed-node-shows",

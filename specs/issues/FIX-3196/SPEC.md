@@ -45,7 +45,7 @@ Under the control, the fills still run but have no trace node, and the check mus
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/hooks/a-hook-is-placed-as-a-block/` · model `n/a` · run by the implementer at completion · verdict in the implementation PR. It replaces the `.hook()` and `ctx.hook()` legs of `goals/hooks/a-lifecycle-point-takes-a-list` |
-| **Signal** | **a** on an observe-only hook, `.tap(h.block)` and `.sideChain(h.block)` run every fill in order and the next step gets the value unchanged · **b** on a hook with an `outputSchema`, `.step(h.block)` hands the next step its fill's answer, a `.handler()` combines two fills' answers into its own `outputSchema`, and a fill that answers the wrong shape is refused by name · **c** every fill's trace node has the hook block as parent, at `fill[<fill name>][<n>]` · **d** a kit fill reaches a `.handler()` placement · **e** the old forms and a `hook()` call with a block not in `fills` are refused by name · **f** of two fills, one throws: one `warn` naming the hook, the fill and the placing block, a failed node for that fill, the other fill runs and the hook block succeeds; a single throwing fill fails the hook block, and `.rescue` on the step recovers it |
+| **Signal** | **a** on an observe-only hook, `.tap(h.block)` and `.sideChain(h.block)` run every fill in order and the next step gets the value unchanged · **b** on a hook with an `outputSchema`, `.step(h.block)` hands the next step its fill's answer, a `.handler()` combines two fills' answers into its own `outputSchema`, a fill that answers the wrong shape is refused by name, two fills on the default block are refused at build naming both, and no fills hands the next step the schema's defaults · **c** every fill's trace node has the hook block as parent, at `fill[<fill name>][<n>]` · **d** a kit fill reaches a `.handler()` placement · **e** the old forms and a `hook()` call with a block not in `fills` are refused by name · **f** of two fills, one throws: one `warn` naming the hook, the fill and the placing block, a failed node for that fill, the other fill runs and the hook block succeeds; a single throwing fill fails the hook block, and `.rescue` on the step recovers it |
 | **Input** | Fill names and fill order drawn per run. A placement in a branch arm or a rescue handler must pass too |
 | **Anti-game** | Don't assert on the resolver's output or spy on `hook()`. A fill counts only when it wrote its proof, and nesting counts only from `parentBlockInstanceId` on stored items |
 | **Control that must fail** | `GOAL_CONTROL=raw-fill`: `hook()` calls the fill's body directly. Must FAIL **`c:fill-nests`**. Today's `main` fails every leg: `h.block` does not exist |
@@ -180,10 +180,10 @@ segment come in. If wrong: two ways to place a point, if the old forms are kept 
    block returns it; a `.handler()` may change it.** The owner's call. If wrong: a new public
    field that breaks published fills when it is added to an existing hook.
 
-**Open: two consequences of D3, each with a recommendation.**
-[O1](DECISIONS.md#o1): several fills on a hook with an `outputSchema` in the default block are
-refused when the flow is built, naming the fillers. [O2](DECISIONS.md#o2): no fills on such a hook
-in the default block are refused the same way. Reasoning, what lost and what each locks in:
+**Open: none.** The owner answered D3's two consequences:
+[O1](DECISIONS.md#o1), several fills on the default block of a hook with an `outputSchema` are
+refused when the flow is built, naming the fillers; [O2](DECISIONS.md#o2), no fills returns the
+schema's empty value with its defaults applied. Reasoning, what lost and what each locks in:
 [DECISIONS.md](DECISIONS.md).
 
 Feature · `core` + `engine` + `workforce` + `orchestration` + kitchen-sink · medium (3 public forms removed, 3 added, 5 call sites, 3 goals) · no epic (follows FIX-3130)

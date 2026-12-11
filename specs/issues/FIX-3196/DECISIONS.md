@@ -4,8 +4,8 @@
 
 The owner set the direction on Dec 11: a hook is placed as a block, `.handler()` customises one
 placement, the old forms go, and BP-011 gets one narrow exception. The owner then approved D1,
-approved D2 with an amendment, and added D3. Two consequences of D3 are still open, each with a
-recommendation for the owner to confirm. Everything else here is context.
+approved D2 with an amendment, added D3, and answered D3's two consequences (O1, O2). Everything
+else here is context.
 
 ## The tree
 
@@ -17,12 +17,12 @@ flowchart TD
   D2 -.->|"rejected"| X2["rescue and report as options on .block<br/>the second set of verbs comes back"]
   I --> D3["D3 · outputSchema on defineHook<br/>the default block returns its fill's output"]
   D3 -.->|"rejected"| X3["outputSchema only on a .handler()<br/>a fill can't know what to return"]
-  D3 --> O1["Open · several fills, one return value"]
-  D3 --> O2["Open · no fills, nothing to return"]
+  D3 --> O1["O1 · several fills on the default block<br/>refused at build, naming the fillers"]
+  D3 --> O2["O2 · no fills on the default block<br/>returns outputSchema.parse of an empty object"]
 ```
 
-Solid edges are what the owner signed. Dashed edges lost, and the label says why. The two open
-nodes follow from D3 and wait for the owner.
+Solid edges are what the owner signed. Dashed edges lost, and the label says why. O1 and O2 are
+the owner's answers to what D3 left open.
 
 <a name="d1"></a>
 ## D1 · A hook block takes its fills from the block that places it (its `hooks` config, then the capabilities in its `uses`), then kit fills; `.at(name)` names the hook block
@@ -88,51 +88,25 @@ It comes down to the fill author: only a contract on the hook tells them what to
 **What would change my mind:** no hook ever has fills written apart from the placement that reads
 them. No hook with an `outputSchema` exists yet; the finished-tasks take reads none.
 
-## Open — two consequences of D3, for the owner to confirm
+## D3's consequences — the owner's answers, Dec 11
 
-Both follow from the owner's words but were not stated. Each is a recommendation until the owner
-confirms it on the PR. The spec PR does not merge until then.
+Both follow from D3. Each went to the owner with a recommendation; the owner answered the first as
+recommended and the second differently.
 
 <a name="o1"></a>
-### O1 · A hook with an `outputSchema`, placed with the default block, gets several fills
-
-- **In plain terms.** The default block returns one value: its fill's output. If an app, a
-  capability and a plugin each fill the same point, there are several outputs and one place to
-  put them.
-- **The trade-off.** Refuse it when the flow is built, naming every filler, or pick a rule (the
-  last fill wins, or the first). A rule ships quietly and picks for the author; a refusal makes
-  the author write a `.handler()` that combines the outputs.
-- **Recommendation: refuse it at build, naming the fillers.** The default block takes at most one
-  fill for such a hook, and a `.handler()` is the way to combine several. The owner framed several
-  fills as the error the default resolves by refusing and a custom handler overrides ("instead of
-  raising an error… provide our own logic").
-- **What would change my mind.** A hook whose fills are all of one kind (a list of votes, say)
-  where "collect every output into a list" is the only sensible combination. Then the default
-  could return a list, but that is a second return shape, and I would still refuse first.
-- **If wrong.** A plugin that adds a fill to a point an app already fills stops the app from
-  starting, with a refusal that names both fillers. Loud, early and fixed in one place, which is
-  the cheap way to be wrong. A silent "last wins" would be the expensive way: a decision made by
-  whichever kit installed last.
-
-![O1, several fills on a hook with an outputSchema, in the default block: refuse at build naming the fillers, recommended, beside last fill wins. Decides it: who chooses the value, the author or install order. Price: the author writes a .handler() to combine. Flips if a hook's outputs only ever combine one way](figures/open-several-fills.svg)
-
+- **O1 · Several fills on the default block of a hook with an `outputSchema`: refused when the
+  flow is built, naming every filler.** As recommended. The default block returns one value, and
+  a `.handler()` is the way to combine several. A silent rule (the last fill wins) would let the
+  order kits install in decide the answer. If wrong: a plugin that adds a fill to a point an app
+  already fills stops the app at start-up, with a refusal naming both fillers.
 <a name="o2"></a>
-### O2 · A hook with an `outputSchema`, placed with the default block, gets no fills
-
-- **In plain terms.** The default block has to return the hook's `outputSchema`, and with no fill
-  there is nothing to return.
-- **The trade-off.** Refuse it when the flow is built, or return the input or nothing. Returning
-  the input breaks the type the next step was promised; returning nothing breaks it too.
-- **Recommendation: refuse it at build, naming the hook and the placement.** A `.handler()` can
-  supply its own fallback. A point that may have no fill and still must answer is a `.handler()`
-  placement by nature.
-- **What would change my mind.** A hook whose `outputSchema` has a natural empty value (an empty
-  list, `{ allow: true }`) that every author would choose. Then a default on `defineHook` could
-  supply it, as an explicit field, never an implicit one.
-- **If wrong.** An app that places such a hook before any kit fills it stops at start-up, with the
-  refusal naming the hook. The fix is a fill or a `.handler()` with a fallback. Cheap to be wrong.
-
-![O2, no fills on a hook with an outputSchema, in the default block: refuse at build, recommended, beside pass the input on. Decides it: the next step's type. Price: an app must fill the point or write a handler before it starts. Flips if the hook's schema has an empty value every author would choose](figures/open-no-fills.svg)
+- **O2 · No fills on the default block of a hook with an `outputSchema`: not refused.** The
+  owner's call, against the recommendation to refuse. The default block returns the schema's
+  empty value with its defaults applied: the result of parsing `{}` through `outputSchema`. So a
+  point that nothing fills still answers, with the answer its author wrote into the defaults. The
+  [POC](poc/fill-nesting/OUTPUT.md) shows a stand-in with no fills handing the next step
+  `{ "allow": true, "notes": [] }` from `z.object({ allow: z.boolean().default(true), notes:
+  z.array(z.string()).default([]) })`, red first against a stand-in that passed its input on.
 
 ## Decided, not asked
 
@@ -147,11 +121,19 @@ confirms it on the PR. The spec PR does not merge until then.
   the hook block as parent (guard 2), at `fill[<fill name>][<n>]`, where `n` counts earlier calls
   of that fill name in this run of the hook block (guard 3); checks the output against the hook's
   `outputSchema` (D3); and writes the one `warn` when the fill fails, before it rethrows (D2). The
-  default block then applies D2's count rule. A `.handler()` that catches the failure and carries
+  default block then applies D2's count rule, and O1's and O2's rules for a hook with an
+  `outputSchema`. A `.handler()` that catches the failure and carries
   on does not log it again. FIX-3147's `when`, if it lands, is checked in `hook()` too.
 - **Resume paths change shape.** A request suspended before the upgrade has its fills at
   `hook[…]/fill[i]`. On resume after the upgrade, those fills run again. Before 1.0 an old record
   is abandoned, not migrated (BP-034).
+- **A schema that can't parse `{}` is refused at build, only where O2 would need it.** O2 returns
+  `outputSchema.parse({})` for a default block with no fills. A schema with a required field and
+  no default, or a schema that is not an object, can't produce that value. So the flow refuses at
+  build a placement of the default block that resolves zero fills for such a hook, naming the hook
+  and the placement, and saying to give the fields defaults or place a `.handler()`. A placement
+  with a fill, or a `.handler()`, is not refused: neither needs the empty value. It follows from
+  the owner's rule, so it is not asked; the POC records that such a schema fails to parse `{}`.
 - **Typing.** With no `outputSchema`, `h.block` returns the hook's value (`z.output` of its
   `inputSchema`), so `.step(h.block)` passes it on, typed; `.tap()` is the form the docs show.
   With one, `h.block` returns `z.output` of the hook's `outputSchema`, and `.step(h.block)` is the
@@ -189,6 +171,8 @@ confirms it on the PR. The spec PR does not merge until then.
 | Let `hook()` run any block | That is a handler calling blocks, which BP-011 forbids for good reason |
 | The failed fill fails the hook block whatever the count | The owner's amendment: with several observing fills, one failure must not stop the others |
 | `h.block` passes its input on even when the hook has an `outputSchema` | The coordinator's first reading; the owner corrected it. A hook that declares a return is asked for that return |
+| O1: the last fill wins | Install order would choose the answer, silently |
+| O2: refuse a default block with no fills | The owner chose the schema's defaults instead: a point nothing fills still answers |
 
 ## Settled
 
@@ -265,4 +249,9 @@ Nothing folded. Findings 6 and 7 recorded.
   default block returns and a `.handler()` may transform. O1 and O2 opened as D3's consequences.
   The POC gained the failure checks.
 
-**Open: O1 and O2**, each with a recommendation, for the owner to confirm.
+- **Owner's answers (Dec 11)** — O1 as recommended: several fills on the default block of a hook
+  with an `outputSchema` are refused at build. O2 against the recommendation: no fills returns
+  `outputSchema.parse({})`; a schema that can't parse `{}` is refused at build for that placement
+  only. The POC gained the zero-fills check.
+
+**Open: none.**
