@@ -87,8 +87,9 @@ export async function bundleEntry(options: {
       target: options.platform === "node" ? "node22" : "es2022",
       jsx: "automatic",
       logLevel: "silent",
-      // A browser fill is served to the page: an inline map would hand it the fill's source and the host's paths.
-      sourcemap: options.platform === "node" ? "inline" : false,
+      // No map on either platform: a browser fill is served to the page, and a node bundle is shared in a
+      // plugin's tree; an inline map would hand either one's readers its source and its author's paths.
+      sourcemap: false,
       // Drops esbuild's per-file `// <path>` comments from what the page is served; names stay readable.
       minifyWhitespace: options.platform === "browser",
       plugins: [hostLibraries(options.platform)],

@@ -41,7 +41,7 @@ import {
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
 import { listFiles, treeHash } from "./tree";
-import { IGNORED_ENTRIES, classify, openRoot, openStructuralDirectory, refusedSymlink } from "./walk";
+import { classify, ignoredEntry, openRoot, openStructuralDirectory, refusedIgnoredName, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
 export interface FolderScope {
@@ -153,8 +153,9 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
 
   const roots: OpenRoot[] = [];
   for (const [scopeIndex, scope] of sources.scopes.entries()) {
-    if ((await classify(scope.path)).kind === "absent") continue; // A scope with no folder fills nothing.
-    if (scope.scope === "folder" && (sources.trusted === undefined || !(await sources.trusted(scope.path)))) {
+    const gate = await scopeGate(scope, sources);
+    if (gate === "absent") continue; // A scope with no folder fills nothing.
+    if (gate === "not-trusted") {
       notTrusted.push(scope.path);
       continue;
     }
@@ -234,6 +235,30 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
   };
 }
 
+/**
+ * The plugins the gate passes, in scope order: what a host may import a
+ * plugin's code from (its bundled `kit/`). The same gate the walk runs, so
+ * code loads only from a tree that also fills slots. What it refuses, the
+ * walk reports.
+ */
+export async function passedPlugins(sources: FolderSources): Promise<PluginRoot[]> {
+  const passed: PluginRoot[] = [];
+  for (const [scopeIndex, scope] of sources.scopes.entries()) {
+    if ((await scopeGate(scope, sources)) !== "read") continue;
+    for (const root of await pluginRoots(scope, scopeIndex, sources, [], [], new Map())) {
+      passed.push({ name: root.plugin!, path: root.path, scope: scope.scope });
+    }
+  }
+  return passed;
+}
+
+/** Whether a scope's own folder is read: absent, not trusted (a folder scope the host doesn't trust), or read. */
+async function scopeGate(scope: FolderScope, sources: FolderSources): Promise<"absent" | "not-trusted" | "read"> {
+  if ((await classify(scope.path)).kind === "absent") return "absent";
+  if (scope.scope === "folder" && (sources.trusted === undefined || !(await sources.trusted(scope.path)))) return "not-trusted";
+  return "read";
+}
+
 /** The plugins under a read scope that pass the gate; the rest are reported. */
 async function pluginRoots(
   scope: FolderScope,
@@ -252,9 +277,14 @@ async function pluginRoots(
   const roots: OpenRoot[] = [];
   let enables: Readonly<Record<string, { readonly hash: string }>> | undefined;
   for (const name of (opened.entries ?? []).sort()) {
-    if (IGNORED_ENTRIES.has(name)) continue;
     const pluginPath = path.join(dir, name);
     const entry = await classify(pluginPath);
+    const ignored = ignoredEntry(name, entry);
+    if (ignored === "skip") continue;
+    if (ignored === "refuse") {
+      problems.push(`${refusedIgnoredName(name, entry).message} (${dir})`);
+      continue;
+    }
     if (entry.kind === "symlink") {
       problems.push(`${refusedSymlink("plugin", name).message} (${dir})`);
       continue;

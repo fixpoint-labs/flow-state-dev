@@ -25,7 +25,7 @@ await runGoal(async (failures) => {
   const hit = (what: string, lines: string[]) => {
     if (lines.length > 0) failures.push(`${what}: ${lines.slice(0, 5).join(" | ")}${lines.length > 5 ? ` (+${lines.length - 5})` : ""}`);
   };
-  hit("a `Coding harness:` line in Teammates", rg("Coding harness:", ["labs/teammates"], ["-g", "!**/node_modules/**"]));
+  hit("a `Coding harness:` line in Teammates", rg("Coding harness:", ["packages/teammates"], ["-g", "!**/node_modules/**"]));
   hit("a `coder.mts`", rg(null, CODE, ["--files", "-g", "**/coder.mts", "-g", "!**/node_modules/**"]));
   // A host's code, not a doc comment naming the API or the kit's own test of it.
   const comment = /^[^:]+:\d+:\s*(\*|\/\/)/;
@@ -39,7 +39,7 @@ await runGoal(async (failures) => {
     rg(String.raw`export\s+(type\s+|interface\s+|const\s+|function\s+|\{[^}]*)?\b(harnessFeatureOf|namesHarnessFeature|needsProject)\b`, ["packages"], NOT_DOCS),
   );
   hit("`source` on the run record", rg(String.raw`^\s*(readonly\s+)?source\??:`, ["packages/harness-manager/src/run-record.ts"]));
-  const coders = rg("^flow: *coder", ["labs/teammates"], ["-l", "-g", "WORKER.md"]);
+  const coders = rg("^flow: *coder", ["packages/teammates"], ["-l", "-g", "WORKER.md"]);
   if (coders.length > 1) failures.push(`more than one coding worker in Teammates: ${coders.join(", ")}`);
   const glossary = readFileSync(`${REPO_ROOT}/docs/contributing/glossary.mjs`, "utf8");
   for (const term of ["Run settings", "Mode", "Session field", "Harness"]) {

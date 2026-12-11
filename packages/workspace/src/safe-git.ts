@@ -74,11 +74,25 @@ const TRUE_HISTORY = {
 /** Every transport git knows by name: a lazy fetch in a partial clone would start one. */
 const PROTOCOLS = ["ext", "file", "git", "http", "https", "ssh"];
 
+/**
+ * No host config at all: no system or global file, and no runtime config
+ * pairs from the environment (`GIT_CONFIG_COUNT`, which git applies whatever
+ * the files say; `GIT_CONFIG_PARAMETERS` is never forwarded to a child). A
+ * git that touches what someone else chose (a checkout a run wrote, a
+ * plugin's remote) reads none of the host user's settings, so none of its
+ * filters, headers or programs apply there. Set as a child's `env`, it
+ * overrides whatever its `pass` forwarded.
+ */
+export const NO_HOST_CONFIG: Readonly<Record<string, string>> = Object.freeze({
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: devNull,
+  GIT_CONFIG_COUNT: "0",
+});
+
 /** The settings that would run a command on their own, each off by a fixed key; and no system or global config. */
 const NO_COMMANDS = {
   env: {
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: devNull,
+    ...NO_HOST_CONFIG,
     GIT_NO_LAZY_FETCH: "1",
     GIT_PROTOCOL_FROM_USER: "0",
     GIT_TERMINAL_PROMPT: "0",
@@ -175,7 +189,6 @@ async function isolatedGit(cwd: string, args: readonly string[], options: { time
   const empty = await mkdtemp(join(tmpdir(), "hm-isolated-"));
   const env = {
     ...SAFE_ENV,
-    GIT_CONFIG_COUNT: "0",
     GIT_OBJECT_DIRECTORY: join(common, "objects"),
   };
   const timeoutMs = options.timeoutMs ?? GIT_READ_TIMEOUT_MS;
