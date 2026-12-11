@@ -437,6 +437,24 @@ describe("accepting a run by merging it locally", () => {
     expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
   });
 
+  // FIX-3177: a check of the run's work passed one commit, and that commit lands or nothing does.
+  it("lands the commit a check passed, and refuses a branch that moved past it since, merging nothing", async () => {
+    const { h, place, commit } = await runWithCommit();
+    const before = git(repo, "rev-parse", "main");
+    writeFileSync(join(place.cwd, "later.txt"), "made after the check\n");
+    git(place.cwd, "add", "later.txt");
+    git(place.cwd, "commit", "-q", "-m", "after the check");
+
+    await expect(h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: "HEAD", checkedCommit: commit }, { kind: "merge" })).rejects.toMatchObject({
+      reason: "moved-since-check",
+    });
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+
+    const now = git(place.cwd, "rev-parse", "HEAD");
+    const landed = await h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: "HEAD", checkedCommit: now }, { kind: "merge" });
+    expect(landed).toMatchObject({ kind: "merge", branch: "main" });
+  });
+
   it("stops on a conflict, says which file, and leaves the person's checkout as it was", async () => {
     const { h, place } = await runWithCommit("marker.txt", "the run's marker\n");
     writeFileSync(join(repo, "marker.txt"), "the person's marker\n");

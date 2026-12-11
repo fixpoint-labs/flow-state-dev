@@ -60,7 +60,7 @@ export { fileHeldWorkStore, HeldWorkMismatchError } from "./held-work";
 export type { HeldWork, HeldWorkMismatchField, HeldWorkStore, RecordedHold, SkippedPath } from "./held-work";
 export type { IgnoredDirectory, MovedBack, OffBranch } from "./worktree";
 export type { PlaceSetup, WorkspaceSetup } from "./setup";
-export { isStrictlyInside, writeExcludeRule } from "./worktree";
+export { isStrictlyInside } from "./worktree";
 export { CHECKOUT_CLEANUP_TIMEOUT_MS, GIT_TIMEOUT_MS, run, runBytes } from "./exec";
 export {
   checkCommandsFrom,
@@ -116,7 +116,6 @@ export {
   MAX_PATCH_CHARS,
   headInBase,
   mergedBaseOf,
-  pathsChangedUnder,
   readRunChanges,
   readRunCommits,
   readRunDiff,

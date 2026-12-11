@@ -19,7 +19,9 @@ export { isolatedArchive } from "./safe-git";
 // Reads of a run's checkout that run none of its commands: harness-manager's
 // run-end and plan-run checks. Each git argument they pass is fixed here, in
 // workspace (see `safe-git.ts`). The copy cap is exported for tests.
-export { branchHead } from "./run-commits";
+export { branchHead, pathsCommittedUnder } from "./run-commits";
+// The host's info/exclude line for a run's files, which harness-manager names (FIX-3177).
+export { writeExcludeRule } from "./worktree";
 export { MAX_COPIED_BYTES, treeChangedSince, workingTreeChanged } from "./working-tree";
 
 // The one read of a file a run wrote: no link at its end, a regular file, a byte cap.

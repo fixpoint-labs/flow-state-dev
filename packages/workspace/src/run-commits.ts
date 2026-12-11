@@ -58,13 +58,17 @@ export interface RunCommits {
 
 /**
  * The paths under `dir` (relative to the repository root, `/`-separated,
- * matched ignoring case for a case-folding filesystem) that `cwd`'s HEAD
- * changes against `base`: added, modified, deleted or renamed. A
- * settlement check reads it, so unlike the reads above it throws when git
- * can't answer: an unreadable diff never reads as "touched nothing".
+ * matched ignoring case for a case-folding filesystem) that any commit
+ * reachable from `head` but from none of `exclude` touches: each commit on its
+ * own, so a file added in one and deleted in the next is still named. A merge
+ * names only what differs from every parent (`--cc`), so the base it brings
+ * in is not counted, and what the merge itself adds is. A settlement check
+ * reads it, so unlike the reads above it throws when git can't answer: an
+ * unreadable history never reads as "touched nothing".
  */
-export async function pathsChangedUnder(cwd: string, base: string, dir: string): Promise<string[]> {
-  return pathsOf(await git(cwd, ["diff", "--name-only", "-z", "--no-renames", base, "HEAD", "--", `:(icase)${dir}`]));
+export async function pathsCommittedUnder(cwd: string, head: string, exclude: readonly string[], dir: string): Promise<string[]> {
+  const out = await git(cwd, ["log", "--format=", "--name-only", "-z", "--no-renames", "--cc", head, "--not", ...exclude, "--", `:(icase)${dir}`]);
+  return [...new Set(pathsOf(out.replace(/\n/g, "\0")))];
 }
 
 /** The commit `cwd`'s checkout is on, or `null` when git can't read one there. */

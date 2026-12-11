@@ -92,6 +92,13 @@ export interface LandTarget {
    * refused `foreign-pull-request`. Absent: none is.
    */
   readonly ownPullRequests?: readonly string[] | null;
+  /**
+   * The commit a check of the run's work passed (harness-manager's settlement
+   * check). What would land must be exactly this commit: a branch that moved
+   * past it since is refused `moved-since-check`, and nothing moves. Absent:
+   * whatever the branch holds lands.
+   */
+  readonly checkedCommit?: string | null;
 }
 
 /** How a run's accepted work lands. */
@@ -326,6 +333,7 @@ export async function landRun(host: LandHost, target: LandTarget, request: LandR
   const git = hostGitText(left, host.env);
   const restoreGit = hostGitText(() => RESTORE_TIMEOUT_MS, host.env);
   const { branch, moved, catchUp } = await branchToLand(git, target);
+  if (target.checkedCommit != null) await refuseUnchecked(git, target, catchUp?.tip ?? `refs/heads/${branch}`, target.checkedCommit);
   const landing = { ...target, branch };
   const place = await pullRequestPlace(git, host, target.baseRef);
   if (request.kind === "merge" && moved) await refuseUnrenamed(git, target, branch);
@@ -342,6 +350,17 @@ export async function landRun(host: LandHost, target: LandTarget, request: LandR
   }
   // A pull request moves the branch only once it is known the run opened none from its own (see `openPullRequest`).
   return await openPullRequest(git, host, landing, moved ? target.branch : undefined, place, request, left, catchUp);
+}
+
+/** Refuse when `landing` (what would land) is no longer the commit a check passed. */
+async function refuseUnchecked(git: Git, target: LandTarget, landing: string, checked: string): Promise<void> {
+  const tip = await git(target.cwd, ["rev-parse", "--verify", "--quiet", `${landing}^{commit}`]).catch(() => "");
+  if (tip === checked) return;
+  throw new WorkspaceRefusedError(
+    "moved-since-check",
+    `The run's branch moved since its work was checked (checked ${checked.slice(0, 12)}, now ${tip === "" ? "unreadable" : tip.slice(0, 12)}), so nothing was landed. ` +
+      `Send it back to the run, which settles it again.`,
+  );
 }
 
 /**

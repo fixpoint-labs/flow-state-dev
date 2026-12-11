@@ -26,8 +26,13 @@ const HAND_BUILT = /["'`/]\.flow-state(?=[/"'`])/;
 
 /** The only files that may spell the old folder: the names module, which refuses it by name. */
 const OLD_ALLOWED = new Set(["packages/core/src/flow-state-dir.ts"]);
-/** The only files that may join the folder's names: the names module, and `resolveScopes`/`dataDir`. */
-const BUILD_ALLOWED = new Set(["packages/core/src/flow-state-dir.ts", "packages/app/src/scopes.ts"]);
+/**
+ * The only files that may join the folder's names: the names module, and
+ * `resolveScopes`/`dataDir`. Plus a tool config Node loads itself, which can't
+ * import core's source (its relative imports resolve only through a bundler)
+ * and names the folder to leave it unwatched, never to write it.
+ */
+const BUILD_ALLOWED = new Set(["packages/core/src/flow-state-dir.ts", "packages/app/src/scopes.ts", "packages/shift-manager/vite.config.ts"]);
 
 /** Tracked, non-test source files under `packages/`. */
 function sources(): string[] {

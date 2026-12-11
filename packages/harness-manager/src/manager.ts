@@ -743,6 +743,11 @@ const managerStateSchema = z.object({
       checks: z.array(commandCheckResultSchema).nullable().default(null),
       /** The screenshots the phase's `isDone` took (`commandCheck`'s `screenshots`), for the review's `data`. `null` when it took none. */
       screenshots: screenshotCaptureSchema.nullable().default(null),
+      /**
+       * The commit the `.flow-state/` settlement check passed: landing lands it or
+       * nothing. `null` for a run with no branch.
+       */
+      checked: z.string().nullable(),
     })
     .nullable()
     .default(null),
@@ -2257,10 +2262,32 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                   () => state.baseCommit ?? null,
                 ));
 
+      // Epic FIX-3165 D6.
+      /**
+       * **No branch with a commit that touches `.flow-state/` settles**, in either
+       * arm that settles: what keeps a question or a reply out of a commit is a
+       * rule a run can reach. Run last before the decision is kept, after any
+       * completion command, and the commit it passed is kept with the decision:
+       * landing lands that commit or nothing (`LandTarget.checkedCommit`).
+       *
+       * A files-only run has no branch to check: it is pinned `{ filesOnly: true }`
+       * only when its place has no repository (the first-provision pin), so it has
+       * no git, no commits and no base. Its run-file folder is kept out of its
+       * saved files instead (`leavingOut` in workspace's `provisionFiles`).
+       */
+      const refuseFlowStateChanges = async (): Promise<string | null> => {
+        if (state.filesOnly === true) return null;
+        const head = await headCommit(state.workspacePath);
+        const changed = await flowStateChangeProblem(state.workspacePath, head, [state.baseCommit ?? null, await settleCut()]);
+        if (changed !== undefined) throw new HarnessAttemptFailed(changed);
+        return head;
+      };
+
       /** What this attempt hands back, kept on state for `settle`. */
       const keep = async (
         settle: "asked" | "complete",
         commits: RunCommits,
+        checked: string | null,
         checks: CommandCheckResult[] | null = null,
         screenshots: ScreenshotCapture | null = null,
       ): Promise<null> => {
@@ -2290,7 +2317,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             : null;
         // So a file's patch read later reads as the review's files did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
-        await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots } });
+        await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots, checked } });
         return null;
       };
       // A run of kept files alone has no branch, so nothing on one to review: a verified none.
@@ -2318,18 +2345,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const held = await holdWork(ctx);
       const saved = await saveKeptFiles(ctx);
 
-      // **No branch that changes `.flow-state/` settles, in any arm**: what keeps a
-      // question or a reply out of a commit is a rule a run can reach (epic D6).
-      // A files-only run has no branch to check: it is pinned `{ filesOnly: true }`
-      // only when its place has no repository (the pin above), so it has no git,
-      // no commits and no base (`settleCut` gives null, which this check refuses).
-      // Its run-file folder is kept out of its saved files instead (`leavingOut`
-      // in workspace's `provisionFiles`).
-      if (state.filesOnly !== true) {
-        const changed = await flowStateChangeProblem(state.workspacePath, await settleCut());
-        if (changed !== undefined) throw new HarnessAttemptFailed(changed);
-      }
-
       // **This run's marker path, never a fixed one**: an earlier run's question
       // file survives on disk and would read as this run asking.
       const question = await readAskMarker(state.workspacePath, identity.attempt, state.run!);
@@ -2338,9 +2353,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
       // ── Arm 1: the verdict did NOT fail AND this run asked ──────────────────
       if (succeeded && question !== undefined) {
+        const checked = await refuseFlowStateChanges();
         // Returning normally is the point: the task stays held on the question.
         await holdOnQuestion(ctx, question);
-        return keep("asked", await commitsOf());
+        return keep("asked", await commitsOf(), checked);
       }
 
       // ── Arm 2: succeeded AND done ──────────────────────────────────────────
@@ -2429,8 +2445,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                   `so it is not completed on work that exists only on this machine`,
               );
             }
+            // After the completion check, which may run the project's commands in the checkout.
+            const checked = await refuseFlowStateChanges();
             // Awaited, so a throw inside `keep` reaches the catch.
-            return await keep("complete", await commitsOf(), verdict.checks ?? null, verdict.screenshots ?? null);
+            return await keep("complete", await commitsOf(), checked, verdict.checks ?? null, verdict.screenshots ?? null);
           }
         } catch (error) {
           await discardScreenshots(ctx, verdict.screenshots);
@@ -3519,7 +3537,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // branch is pushed to only when an accept on this task landed on it: one seen
         // on the branch or opened by the coding session may be someone else's, as above.
         const ownPullRequests = (await readRunRecord(ctx, state.topic!))?.landedPullRequests ?? [];
-        const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests };
+        // What lands is the commit settlement checked: a commit made since is refused.
+        if (decision.checked === null) throw new WorkspaceRefusedError("moved-since-check", "the run's branch was never checked for changes to .flow-state/, so nothing lands");
+        const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests, checkedCommit: decision.checked };
         const landed =
           how === "merge"
             ? await host.land(target, { kind: "merge" })
