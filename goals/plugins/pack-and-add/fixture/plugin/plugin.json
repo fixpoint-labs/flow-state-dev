@@ -1,0 +1,6 @@
+{
+  "name": "release-notes",
+  "version": "1.2.0",
+  "host": { "flow-state-dev": ">=0.7.0 <0.8.0" },
+  "required": ["notes/release.md"]
+}

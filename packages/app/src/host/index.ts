@@ -3,8 +3,9 @@
  * app's `.flow-state/` folder (its settings scopes, each app's data folder, its
  * settings, its keys, the host OS user's trust record), the UI slots' fills,
  * built when the host starts and served to the page, the one app host and
- * restart parent that serves it, and `createAppCli`, the `init`, `start` and
- * `doctor` every app on the kit gets.
+ * restart parent that serves it, `createAppCli`, the `init`, `start` and
+ * `doctor` every app on the kit gets, and plugins: the walk's `plugin` answer,
+ * their bundled kits, and `pack`, `share` and `add`.
  *
  * Run on the host only. What a plugin build imports is on `./kit`.
  */
@@ -22,3 +23,7 @@ export { resolvePackageExport } from "./server/package-export";
 // The app CLI (mechanism row app-cli): init, start, doctor, and trust's one confirmation.
 export { createAppCli } from "./cli/cli";
 export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
+// Plugins (FIX-3173): plugin.json and the walk's plugin answer, the bundled kits the gate passed, and pack, share and add.
+export { checkPlugin, pluginKits, type PluginKit } from "./plugins/manifest";
+export { packPlugin, sharePlugin } from "./plugins/pack";
+export { addPlugin, type AddPluginOptions, type PluginShown } from "./plugins/add";

@@ -45,3 +45,11 @@ export {
 // The app kit's per-principal user scope (`@flow-state-dev/app/host`'s `resolveScopes`):
 // scopeFolder's encoder, keyed on tenant, org and user.
 export { principalFolder } from "./segments";
+
+// The app kit's plugin `add` (`@flow-state-dev/app/host`): a remote judged by its
+// shape before any git process starts, the settings its one clone runs under,
+// what that call may see of the host's environment, and a remote `share` prints
+// with any credential in it removed.
+export { checkRemoteShape, withoutCredential, type AllowedRemote } from "./remotes";
+export { remoteCallConfig } from "./host-git";
+export { HOST_REMOTE_PASS } from "./child-env";

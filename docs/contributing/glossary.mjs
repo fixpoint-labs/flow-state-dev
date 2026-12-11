@@ -842,6 +842,13 @@ export const ENTRIES = [
     retires: [],
   },
   {
+    term: "Plugin",
+    means: "A folder that fills an app's slots: a `plugin.json`, convention folders such as `workforce/`, and an optional bundled `kit/`. Added with `add`, which shows the tree and enables that exact tree. Not a kit; it may carry one.",
+    decision: "Owner, 2026-12-10 (epic FIX-3166 ER-6, ER-8); FIX-3173",
+    // Retires no word: kit and plugin are two nouns (FIX-2837, renaming kits to plugins, stays canceled).
+    retires: [],
+  },
+  {
     term: "Slot",
     means: "A typed, named place in a kit that only its owning kit declares, with a schema and a merge policy, and other kits fill at install. The same idea as a block's slot (`ToolsSlot`, `UsesSlot`, the context slot), one level up.",
     decision: "Owner, 2026-11-10 (epic FIX-2618 O1, ER-5); FIX-2619",

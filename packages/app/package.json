@@ -70,7 +70,9 @@
     "@flow-state-dev/node": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
     "esbuild": "0.27.3",
-    "zod": "^3.25.76"
+    "tar": "7.5.24",
+    "zod": "^3.25.76",
+    "zod-to-json-schema": "^3.25.2"
   },
   "peerDependencies": {
     "@flow-state-dev/react": "workspace:*",

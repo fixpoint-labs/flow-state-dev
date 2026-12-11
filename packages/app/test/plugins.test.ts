@@ -1,0 +1,164 @@
+// FIX-3173: a plugin is a folder with `plugin.json`; `pack` bundles its kit
+// and archives it, and `add` enables exactly the tree it showed, in a scope it
+// may write, from a source it judged before anything ran.
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { treeHash } from "@flow-state-dev/engine/folder";
+import { addPlugin, checkPlugin, grantTrust, packPlugin, pluginKits, readEnables, sharePlugin } from "../src/host/index";
+import { useSandbox } from "./helpers";
+
+const box = useSandbox();
+const APP = resolve(import.meta.dirname, "..");
+
+/** A plugin folder, as its author lays it out, under the working root. */
+function plugin(files: Record<string, string> = {}, manifest: Record<string, unknown> = {}): string {
+  const dir = join(box.root, "release-notes");
+  box.plant(dir, {
+    "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" }, ...manifest }),
+    "notes/hello.md": "hello from the plugin\n",
+    ...files,
+  });
+  return dir;
+}
+
+/** The host libraries, where node finds them from the working root, as in a project that installed FSD. */
+function hostLibraries(): void {
+  mkdirSync(join(box.root, "node_modules/@flow-state-dev"), { recursive: true });
+  symlinkSync(join(APP, "node_modules/zod"), join(box.root, "node_modules/zod"));
+  symlinkSync(join(APP, "node_modules/@flow-state-dev/core"), join(box.root, "node_modules/@flow-state-dev/core"));
+  symlinkSync(APP, join(box.root, "node_modules/@flow-state-dev/app"));
+}
+
+const KIT = `
+import { z } from "zod";
+import { defineKit } from "@flow-state-dev/core";
+import { trustedOnly } from "@flow-state-dev/app/kit";
+import { label } from "./label";
+export default defineKit({
+  name: "release-notes",
+  config: z.object({ setup: trustedOnly(z.string()).optional(), model: z.string().optional() }),
+  install: () => ({ flows: [], label }),
+});
+`;
+
+const allow = () => true;
+
+describe("plugin.json, as the walk's gate asks about it", () => {
+  it("fills for a range that holds this FSD, and hands back what it requires", async () => {
+    const dir = plugin({}, { required: ["notes/hello.md"] });
+    expect(await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).toEqual({ fills: true, required: ["notes/hello.md"] });
+  });
+
+  it("fills nothing for a range this FSD is outside, naming the range and the version", async () => {
+    const dir = plugin({}, { host: { "flow-state-dev": ">=9.0.0" } });
+    const answer = await checkPlugin({ name: "release-notes", path: dir, scope: "folder" });
+    expect(answer.fills).toBe(false);
+    expect(answer.reason).toMatch(/not compatible.*>=9\.0\.0.*0\.7\.\d/);
+  });
+
+  it("fills nothing when plugin.json does not read, or names another plugin than its folder", async () => {
+    const unknownKey = plugin({}, { teammates: ">=1" });
+    expect((await checkPlugin({ name: "release-notes", path: unknownKey, scope: "folder" })).reason).toMatch(/"teammates"/);
+    expect((await checkPlugin({ name: "other", path: unknownKey, scope: "folder" })).fills).toBe(false);
+  });
+});
+
+describe("pack", () => {
+  it("bundles kit/ with host libraries left as imports, writes config from its schema, and archives the folder", async () => {
+    hostLibraries();
+    const dir = plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "bundled";` });
+    const packed = await packPlugin(dir, join(box.root, "out"));
+    expect(packed.file).toBe(join(box.root, "out", "release-notes-1.2.0.fsd-plugin.tgz"));
+    const bundle = readFileSync(join(dir, "kit/bundle.mjs"), "utf8");
+    expect(bundle).toMatch(/from\s*"zod"/); // f:bundle: zod is the host's, not a copy
+    expect(bundle).toContain('"bundled"'); // its own files are inside
+    const config = JSON.parse(readFileSync(join(dir, "plugin.json"), "utf8")).config;
+    expect(config.properties.setup["x-fsd-trustedOnly"]).toBe(true);
+    expect(config.properties.model["x-fsd-trustedOnly"]).toBeUndefined();
+  });
+
+  it("share names the archive, and no git remote for a folder that is not a repository", async () => {
+    const shared = await sharePlugin(plugin(), join(box.root, "out"));
+    expect(shared.file).toMatch(/release-notes-1\.2\.0\.fsd-plugin\.tgz$/);
+    expect(shared.remote).toBeUndefined();
+  });
+});
+
+describe("add", () => {
+  it("shows the tree and its hash, and on allow enables exactly that tree in the user scope", async () => {
+    const { file } = await packPlugin(plugin(), join(box.root, "out"));
+    let shown: { hash: string; files: readonly string[] } | undefined;
+    const added = await addPlugin(file, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree), true) });
+    const target = join(box.home, ".flow-state/plugins/release-notes");
+    expect(added).toMatchObject({ added: true, path: target });
+    expect(shown!.files).toEqual(["notes/hello.md", "plugin.json"]);
+    expect(shown!.hash).toBe(await treeHash(target));
+    expect(await readEnables(join(box.home, ".flow-state"))).toMatchObject({ "release-notes": { hash: shown!.hash } });
+  });
+
+  it("writes and records nothing when the person does not allow it", async () => {
+    const { file } = await packPlugin(plugin(), join(box.root, "out"));
+    expect(await addPlugin(file, { workingRoot: box.root, scope: "user", allow: () => false })).toEqual({ added: false });
+    expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
+    expect(await readEnables(join(box.home, ".flow-state"))).toEqual({});
+  });
+
+  it("into an untrusted folder, fails naming the folder and init before anything is fetched", async () => {
+    const { file } = await packPlugin(plugin(), join(box.root, "out"));
+    await expect(addPlugin(file, { workingRoot: box.root, allow })).rejects.toThrow(/\.flow-state.*not trusted.*init/s);
+    expect(existsSync(join(box.root, ".flow-state/plugins"))).toBe(false);
+    expect(existsSync(join(box.home, ".flow-state/trust.json"))).toBe(false);
+  });
+
+  it("into a trusted folder, lands in its plugins/ and records the enable under it", async () => {
+    await grantTrust(box.root, []);
+    const { file } = await packPlugin(plugin(), join(box.root, "out"));
+    await addPlugin(file, { workingRoot: box.root, allow });
+    expect(Object.keys(await readEnables(join(box.root, ".flow-state")))).toEqual(["release-notes"]);
+  });
+
+  it("refuses a plugin for another FSD version, naming both", async () => {
+    const { file } = await packPlugin(plugin({}, { host: { "flow-state-dev": ">=9.0.0" } }), join(box.root, "out"));
+    await expect(addPlugin(file, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/>=9\.0\.0.*0\.7\.\d/);
+  });
+
+  it("refuses a kit/ with no bundle: add never builds", async () => {
+    // Archived by hand, not by pack, which always builds the bundle.
+    const dir = plugin({ "kit/index.ts": `export default 1;` });
+    const tgz = join(box.root, "hand.fsd-plugin.tgz");
+    const { create } = await import("tar");
+    await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["plugin.json", "notes/hello.md", "kit/index.ts"]);
+    await expect(addPlugin(tgz, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/kit\/bundle\.mjs/);
+  });
+
+  it("refuses each hostile or unspoken source by its shape, before any process starts", async () => {
+    const marker = join(box.root, "marker");
+    for (const source of [
+      "-oProxyCommand=touch " + marker,
+      `ext::sh -c touch% ${marker}`,
+      "file:///tmp/plugin.git",
+      "/tmp/plugin.git",
+      "http://example.com/plugin.git",
+      "https://example.com/plugin-1.0.0.fsd-plugin.tgz",
+    ]) {
+      await expect(addPlugin(source, { workingRoot: box.root, scope: "user", allow }), source).rejects.toThrow(/https|ssh|not a usable git remote|archive/);
+    }
+    expect(existsSync(marker)).toBe(false);
+  });
+});
+
+describe("pluginKits", () => {
+  it("imports the bundled kit of a plugin the gate passes, and of no other", async () => {
+    hostLibraries();
+    await grantTrust(box.root, []);
+    const { file } = await packPlugin(plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "x";` }), join(box.root, "out"));
+    await addPlugin(file, { workingRoot: box.root, allow });
+    const folder = join(box.root, ".flow-state");
+    const sources = { scopes: [{ path: folder, scope: "folder" as const }], trusted: () => true, enables: readEnables, plugin: checkPlugin };
+    const kits = await pluginKits(sources);
+    expect(kits.map((kit) => [kit.name, kit.kit.kitName])).toEqual([["release-notes", "release-notes"]]);
+    box.plant(join(folder, "plugins/release-notes"), { "kit/bundle.mjs": "throw new Error('tampered code ran');" });
+    expect(await pluginKits(sources)).toEqual([]);
+  });
+});

@@ -1,0 +1,172 @@
+// FIX-3173 (epic FIX-3166).
+/**
+ * `add`: a plugin from an archive file or a git remote, enabled by the hash of
+ * exactly the tree the person allowed.
+ *
+ * In order, and nothing later runs when an earlier step refuses:
+ *
+ * 1. **The source's shape.** A path ending `.fsd-plugin.tgz` is an archive. Anything
+ *    else is a git remote, judged by `checkRemoteShape` and then admitted only as
+ *    `https` or `ssh`: a leading `-`, a `<name>::` helper, `file://`, a bare path and
+ *    `http` are refused as strings, before any process starts.
+ * 2. **Trust.** Into the folder scope only when the folder is trusted; the user
+ *    scope needs none. `enablePlugin` refuses an untrusted folder too, at write time.
+ * 3. **Fetch** into a temp folder: the archive extracted confined (regular files
+ *    and folders only, no `..`, at most 20 MB and 2,000 files), or a shallow clone,
+ *    its `.git` removed.
+ * 4. **Inspect** the tree: no link, the limits, `plugin.json` reads and its host
+ *    range holds, and a `kit/` carries its built `kit/bundle.mjs`.
+ * 5. **Show** the tree and its hash (and the hash it replaces) to `allow`.
+ * 6. **On allow**, move it to `<scope>/plugins/<name>/` and record the hash.
+ *
+ * `add` never builds or runs the plugin's code: it shows and enables bytes.
+ */
+import { cp, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { extract, list } from "tar";
+import { PLUGIN_KIT_DIR, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
+import { treeHash } from "@flow-state-dev/engine/folder";
+import { run } from "@flow-state-dev/workspace";
+import { HOST_REMOTE_PASS, checkRemoteShape, remoteCallConfig } from "@flow-state-dev/workspace/internal";
+import { resolveScopes } from "../../scopes";
+import { enablePlugin, readEnables, resolveTrust } from "../../trust";
+import { PLUGIN_BUNDLE, readPluginManifest } from "./manifest";
+import { PLUGIN_ARCHIVE_EXTENSION, pluginFiles } from "./pack";
+
+/** The most a plugin may hold. */
+const MAX_PLUGIN_BYTES = 20 * 1024 * 1024;
+const MAX_PLUGIN_FILES = 2000;
+/** The longest a clone may take. */
+const CLONE_TIMEOUT_MS = 120_000;
+
+/** What `add` shows before it enables anything. */
+export interface PluginShown {
+  readonly name: string;
+  readonly version: string;
+  /** Every file in the tree, as the walk lists it. */
+  readonly files: readonly string[];
+  /** The tree's hash: what is enabled. */
+  readonly hash: string;
+  /** Where it would land. */
+  readonly path: string;
+  /** The hash of the plugin by this name already there, which it replaces. */
+  readonly replaces?: string;
+}
+
+/** Where `add` writes, and who allows it. */
+export interface AddPluginOptions {
+  /** The folder the app is opened on; its `.flow-state/` is the folder scope. */
+  readonly workingRoot: string;
+  /** `"folder"` (default): the working root's `.flow-state/`, which must be trusted. `"user"`: the host user's own. */
+  readonly scope?: "folder" | "user";
+  /** Shown the tree and its hash; `true` enables that tree. */
+  readonly allow: (shown: PluginShown) => boolean | Promise<boolean>;
+}
+
+/**
+ * Add the plugin at `source` (an archive file, or an `https` or `ssh` git
+ * remote) to a scope, once `allow` says yes to the tree it shows.
+ *
+ * @throws Error when the source's shape is refused, the folder scope is not
+ *   trusted, the fetch fails, or the tree breaks a rule (each named).
+ */
+export async function addPlugin(source: string, options: AddPluginOptions): Promise<{ added: false } | { added: true; name: string; hash: string; path: string }> {
+  const from = sourceOf(source);
+  const scope = options.scope ?? "folder";
+  const scopePath = resolveScopes({ workingRoot: options.workingRoot }).find((entry) => entry.scope === scope)!.path;
+  if (scope === "folder" && !(await resolveTrust(options.workingRoot, [])).trusted) {
+    throw new Error(`${scopePath} is not trusted, so no plugin is added to it. Run \`init\` to trust the folder, then add again.`);
+  }
+  const work = await mkdtemp(join(tmpdir(), "fsd-plugin-add-"));
+  try {
+    const tree = join(work, "tree");
+    if (from.kind === "archive") await extractArchive(from.file, tree);
+    else await clone(from.url, from.scheme, work, tree);
+    const files = await pluginFiles(tree);
+    const bytes = (await Promise.all(files.map(async (file) => (await stat(join(tree, file))).size))).reduce((sum, size) => sum + size, 0);
+    if (files.length > MAX_PLUGIN_FILES) throw new Error(`${source} holds ${files.length} files; a plugin holds at most ${MAX_PLUGIN_FILES}.`);
+    if (bytes > MAX_PLUGIN_BYTES) throw new Error(`${source} holds more than ${MAX_PLUGIN_BYTES / 1024 / 1024} MB; a plugin holds at most that.`);
+    const manifest = readPluginManifest(tree);
+    if (files.some((file) => file.startsWith(`${PLUGIN_KIT_DIR}/`)) && !files.includes(PLUGIN_BUNDLE)) {
+      throw new Error(`${source} has a kit/ with no ${PLUGIN_BUNDLE}. add never builds a plugin: its author packs it, which builds the bundle.`);
+    }
+    const path = join(scopePath, PLUGINS_DIR, manifest.name);
+    const enabled = (await readEnables(scopePath))[manifest.name];
+    const shown: PluginShown = { name: manifest.name, version: manifest.version, files, hash: await treeHash(tree), path, ...(enabled ? { replaces: enabled.hash } : {}) };
+    if (!(await options.allow(shown))) return { added: false };
+    await rm(path, { recursive: true, force: true });
+    await cp(tree, path, { recursive: true, errorOnExist: true, force: false });
+    await enablePlugin(scopePath, manifest.name, shown.hash);
+    return { added: true, name: manifest.name, hash: shown.hash, path };
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
+/** A source by its shape alone: an archive file, or a remote git may be handed. @throws Error for any other. */
+function sourceOf(source: string): { kind: "archive"; file: string } | { kind: "git"; url: string; scheme: "https" | "ssh" } {
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(source);
+  if (source.endsWith(PLUGIN_ARCHIVE_EXTENSION)) {
+    if (hasScheme || source.startsWith("-")) {
+      throw new Error(`"${source}": an archive is added from a file. Download it, then add the file, or add the plugin from its git remote.`);
+    }
+    return { kind: "archive", file: resolve(source) };
+  }
+  const judged = checkRemoteShape(source);
+  if ("reason" in judged) throw new Error(judged.message);
+  if (judged.scheme === "file") throw new Error(`"${source}": a plugin is added from an https or ssh git remote, or an archive file, not a local repository.`);
+  return { kind: "git", url: judged.url, scheme: judged.scheme };
+}
+
+/** Extract the archive at `file` into `tree`, once every entry is a regular file or folder inside it, within the limits. */
+async function extractArchive(file: string, tree: string): Promise<void> {
+  const problems: string[] = [];
+  let bytes = 0;
+  let count = 0;
+  try {
+    await list({
+      file,
+      onReadEntry: (entry) => {
+        const path = entry.path.replace(/^\.\//, "");
+        if (entry.type !== "File" && entry.type !== "Directory") problems.push(`${entry.path} is a ${entry.type}; a plugin holds files and folders only.`);
+        else if (path.startsWith("/") || /^[a-zA-Z]:/.test(path) || path.split("/").includes("..")) problems.push(`${entry.path} points outside the plugin.`);
+        if (entry.type === "File") count++;
+        bytes += entry.size ?? 0;
+        entry.resume();
+      },
+    });
+  } catch (error) {
+    throw new Error(`${file} is not a ${PLUGIN_ARCHIVE_EXTENSION} archive: ${(error as Error).message}`);
+  }
+  if (count > MAX_PLUGIN_FILES) problems.push(`${file} holds ${count} files; a plugin holds at most ${MAX_PLUGIN_FILES}.`);
+  if (bytes > MAX_PLUGIN_BYTES) problems.push(`${file} holds more than ${MAX_PLUGIN_BYTES / 1024 / 1024} MB; a plugin holds at most that.`);
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+  await mkdir(tree);
+  await extract({ file, cwd: tree, strict: true, preservePaths: false, filter: (_path, entry) => "type" in entry && (entry.type === "File" || entry.type === "Directory") });
+}
+
+/**
+ * A shallow clone of `url` into `tree`, its `.git` removed: git as an argv,
+ * the remote after `--`, under the settings every host remote call runs with
+ * (no hooks, no askpass, only `scheme`), no submodules.
+ */
+async function clone(url: string, scheme: "https" | "ssh", work: string, tree: string): Promise<void> {
+  try {
+    await run(
+      "git",
+      [...remoteCallConfig(scheme, []), "clone", "--quiet", "--depth", "1", "--no-recurse-submodules", "--upload-pack=git-upload-pack", "--", url, tree],
+      {
+        cwd: work,
+        timeoutMs: CLONE_TIMEOUT_MS,
+        env: { GIT_ALLOW_PROTOCOL: scheme, GIT_SSH_COMMAND: "ssh", GIT_TERMINAL_PROMPT: "0" },
+        pass: HOST_REMOTE_PASS,
+        gitCredentials: true,
+      },
+    );
+  } catch (error) {
+    const stderr = (error as { stderr?: string }).stderr?.trim();
+    throw new Error(`could not fetch ${url}: ${stderr || (error as Error).message}`);
+  }
+  await rm(join(tree, ".git"), { recursive: true, force: true });
+}

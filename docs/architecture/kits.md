@@ -108,6 +108,22 @@ flowchart LR
 
 `directory` and the claim pass still read a kit's own folder; FIX-3172 moves Workforce onto `files` and removes `directory`.
 
+## Plugins
+
+A plugin is a folder that fills an app's slots. It is not a kit, and it may carry one. Its code is all in `src/host/plugins/` of `@flow-state-dev/app`, exported from `./host`; `engine` holds no manifest, network or git code.
+
+```
+release-notes/
+  plugin.json        { name, version, host: { "flow-state-dev": "<range>" }, required?: [paths], config?: <JSON Schema> }
+  notes/hello.md     a fill of any slot whose files pattern matches it
+  kit/index.ts       optional; pack bundles it, with every file it imports, to kit/bundle.mjs
+```
+
+- **`plugin.json`** (`manifest.ts`) is the only plugin manifest; unknown keys are refused by name. `host["flow-state-dev"]` is checked against `@flow-state-dev/core`'s installed version by `add` (a refusal) and at every start by `checkPlugin`, the walk's `plugin` answer (a "not enabled" line naming the range and the version). `required` is handed to the walk as the answer's `required`.
+- **`pack`** (`pack.ts`) always rebuilds `kit/bundle.mjs` through `bundleEntry` (platform `node`, `HOST_LIBRARIES` left as imports), then imports it once to write `config` from the kit's `configSchema` as JSON Schema, each `trustedOnly` field carrying `"x-fsd-trustedOnly": true`, and archives the folder (listed by `listFiles`, without `.git` and `node_modules`) as `<name>-<version>.fsd-plugin.tgz`. **`share`** packs and names the folder's `origin` remote too, any credential removed.
+- **`add`** (`add.ts`) judges the source's shape before anything runs: an archive file, or a git remote that `checkRemoteShape` admits as `https` or `ssh` only. Into the folder scope it needs the folder trusted (`resolveTrust`), checked before the fetch. It fetches into a temp folder (archive entries regular files and folders only, no `..`, 20 MB and 2,000 files; a shallow clone under `remoteCallConfig`, its `.git` removed), inspects the tree, shows its files and `treeHash` to `allow`, and on yes copies it to `<scope>/plugins/<name>/` and records the hash with `enablePlugin`. It never builds or imports the plugin's code; a `kit/` without its bundle is refused.
+- **Loading a plugin's kit.** `pluginKits(folders)` imports `kit/bundle.mjs` only for the plugins `passedPlugins` (`engine/folder/fill.ts`) lists: the walk's own gate, so code runs only from a tree whose hash is the one enabled, in a scope the walk reads. The app lists each factory in `createFlowState({ kits })`.
+
 ## The claim pass
 
 `openKitFolder(root, what)` (engine-internal, `engine/folder/claim.ts`) hands the reader a `KitFolder`: `path`, and `claim(relativePath)` for a file or a directory (claiming a directory claims everything under it). `unclaimed()` then walks the folder without following symlinks and reports, by slash path:

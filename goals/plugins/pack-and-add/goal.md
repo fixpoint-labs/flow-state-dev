@@ -1,0 +1,24 @@
+# plugins › packed or pushed, then added
+
+**Issue:** FIX-3173
+**Outcome:** A plugin packed or pushed by one person is added by another from an archive or a git URL, and what it fills appears in their app, with only the tree they allowed running.
+**Input:** The fixture plugin (`fixture/plugin/`): a `plugin.json` that requires `notes/release.md`, that note, and a `kit/` whose flow answers and imports React and zod. App A (a temp folder) packs it, and pushes it to a bare repository a local git server serves over https (`git http-backend` behind a self-signed certificate, which git trusts through `GIT_SSL_CAINFO`). App B (`fixture/fsdev.config.mts`) is a host on `@flow-state-dev/app/host`'s readers: the real `resolveScopes`, the trust record, the enables `add` wrote, `checkPlugin`, and `pluginKits` for the bundled kit; its own `notes` kit has a keyed slot filled from `notes/*.md`. `add` and `pack` run through their exported functions in a process of their own (`fixture/driver.mts`); `HOME` is the goal's, so the trust record is too. It needs no Workforce slot, so it does not wait on FIX-3172. Held out: any plugin with a fill and a kit must pass too.
+**Signal:** Read through `fsdev run`, stdout and stdin not a terminal, against app B after each add.
+- `a:archive`, `b:git`: app B's `notes` slot holds `release` from the plugin, and the bundled kit's `release-notes` flow answers.
+- `c:hostile`: each of `-oProxyCommand=…`, `file://…`, `ext::…`, `http://…` is refused, no git process starts (a shim first on `PATH` records every start), and the marker file the string would write is absent.
+- `d:tamper`: after one byte of the added tree changes, the plugin fills nothing and stderr lists it "not enabled".
+- `e:range`: a plugin for `flow-state-dev >=9.0.0` is refused, naming the range and this version.
+- `f:bundle`: the packed `kit/bundle.mjs` imports `react` and `zod` (the host's) and carries the kit's own file.
+- `g:untrusted`: `add` into an untrusted `.flow-state/` fails naming the folder and `init`; nothing lands in `plugins/`, and `trust.json` is unchanged.
+**Anti-game:** What app B serves is read from its run, never from `add`'s return. The git leg fetches from a real git server over https; nothing in `add` is patched to reach it. A process start is read from a shim, not inferred from the error text.
+**Model:** n/a (no model is called)
+**Run:** `pnpm tsx goals/plugins/pack-and-add/run.mts`
+**Controls:** each patches the code as the driver or the app loads it (`goals/lib/module-patch`), so nothing is written to the checkout.
+- `GOAL_CONTROL=ignore-enable`: the walk ignores the enable's hash. Must fail `d:tamper`.
+- `GOAL_CONTROL=no-remote-shape`: `add` hands any source to git unjudged. Must fail `c:hostile`.
+- `GOAL_CONTROL=no-trust-check`: `add` never asks whether the folder is trusted. Must fail `g:untrusted`.
+- Today's `main` fails `a:archive`: `@flow-state-dev/app/host` exports no `packPlugin` or `addPlugin`.
+
+## Verdict log
+| Date | Commit | Model | Verdict | Notes |
+|------|--------|-------|---------|-------|
