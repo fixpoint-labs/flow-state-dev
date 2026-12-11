@@ -236,6 +236,7 @@ export {
 } from "./context/binding-errors";
 export { type OwnedRecord, ownsRecord } from "./context/record-owner";
 export { type InstancePinCaller, pinRejectsCaller } from "./context/instance-pin";
+export { resolveFlowCaller } from "./resources/scope-address";
 export { isOrgAttributed, UnattributedOrgError } from "./context/org-attribution";
 export { LEGACY_SESSIONLESS_REQUEST, LegacySessionlessRequestError } from "./context/record-session";
 export {

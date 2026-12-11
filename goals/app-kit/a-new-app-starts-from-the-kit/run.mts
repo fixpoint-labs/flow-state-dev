@@ -1,28 +1,51 @@
 /**
  * Goal check: a new app gets `init`, `start` and `doctor` from the app kit
  * alone, served by the one host under the one restart parent, and fsdev and
- * Shift Manager serve through that same host (FIX-3181).
+ * Shift Manager serve through that same host (FIX-3181). The app's start hook
+ * builds its kits' UI fills from the folder it opened, and its page draws a
+ * plugin's fill in a real browser (FIX-3189).
  *
  * Model-free. Runs the fixture app's own command (`fixture/note-app/bin.mts`,
  * built only on `createAppCli`) and `fsdev dev --app` as real processes against
  * a temp home and working root, and reads the running servers, the trust record
  * and the disk, never the CLI's return value.
  *
- * Run: pnpm tsx goals/app-kit/a-new-app-starts-from-the-kit/run.mts
- * Controls: GOAL_CONTROL=init-trusts-unasked (see goal.md)
+ * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-new-app-starts-from-the-kit/run.mts
+ * Controls: GOAL_CONTROL=init-trusts-unasked, GOAL_CONTROL=no-ui-fills (see goal.md)
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { freePort, REPO_ROOT } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
+import { launchChromium } from "../../lib/playwright.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const APP_DIR = join(HERE, "fixture", "note-app");
 const BIN = join(APP_DIR, "bin.mts");
 const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
 const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
+
+/** Build the app's pages into its `dist/`, which `getAssetPath()` names: a page that draws the app's panels and knows no fill. */
+async function buildPages(): Promise<void> {
+  const dist = join(APP_DIR, "dist");
+  await build({
+    entryPoints: [join(APP_DIR, "page.tsx")],
+    bundle: true,
+    outfile: join(dist, "app.js"),
+    format: "esm",
+    platform: "browser",
+    jsx: "automatic",
+    define: { "process.env.NODE_ENV": '"production"' },
+    logLevel: "silent",
+  });
+  writeFileSync(
+    join(dist, "index.html"),
+    `<!doctype html><html><head><meta charset="utf-8"><meta name="app" content="goal-note-app-page"><title>Notes</title></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
+  );
+}
 
 /** The trust record's entry for `root`, as on disk under `home`. */
 function trustEntry(home: string, root: string): { trusted?: boolean } | undefined {
@@ -61,7 +84,15 @@ await goal("app-kit › it starts a new app from the kit", { model: "n/a", issue
     mustFail: ["a:untrusted"],
     alsoRed: ["a:says-how"],
   })
-  .setup(({ scratch }) => {
+  // The app's start hook never takes the kit's fills step: its kits' fills are neither built nor served.
+  .control("no-ui-fills", {
+    patches: [
+      { module: "goals/app-kit/a-new-app-starts-from-the-kit/fixture/note-app/app.mts", from: "const fills = await opened\\.uiFills\\(kits, \\{ root: import\\.meta\\.url \\}\\);", to: "" },
+      { module: "goals/app-kit/a-new-app-starts-from-the-kit/fixture/note-app/app.mts", from: "kits: \\[\\.\\.\\.kits, fills\\.kit\\],\\s*adapters: \\[fills\\.adapter\\],", to: "kits," },
+    ],
+    mustFail: ["c:fill"],
+  })
+  .setup(async ({ scratch, defer }) => {
     const home = join(scratch, "home");
     const root = join(scratch, "work", "notes");
     mkdirSync(home, { recursive: true });
@@ -75,7 +106,10 @@ await goal("app-kit › it starts a new app from the kit", { model: "n/a", issue
       const ran = spawnSync(TSX, [BIN, ...args], { cwd, env, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 60_000 });
       return { status: ran.status ?? 1, out: `${ran.stdout}${ran.stderr}` };
     };
-    return { home, root, env, app };
+    await buildPages();
+    const browser = await launchChromium();
+    defer(() => browser.close());
+    return { home, root, env, app, browser };
   })
   .it("the app is built on the kit alone", ({ check }) => {
     for (const file of readdirSync(APP_DIR).filter((f) => /\.(m?ts|mjs)$/.test(f))) {
@@ -94,7 +128,7 @@ await goal("app-kit › it starts a new app from the kit", { model: "n/a", issue
     check("trusted", trustEntry(home, root)?.trusted === true, "init --trust recorded no trust");
     writeFileSync(join(root, ".flow-state", "settings.json"), JSON.stringify({ "note-app": { title: "Goal notes" } }));
   })
-  .leg("c", "start, run inside the folder, serves its settings and data root, and restarts on exit 75", async ({ host, env, root, check, evidence, until }) => {
+  .leg("c", "start, run inside the folder, serves its settings, data root and a plugin's UI fill, and restarts on exit 75", async ({ host, env, root, browser, check, evidence, until }) => {
     const port = await freePort();
     const started = await host({ name: "c: note-app start", command: TSX, args: [BIN, "start", "--port", String(port), "--no-open"], cwd: root, env, port, readyLog: /API:/ });
     check("pages", (await (await fetch(`${started.origin}/`)).text()).includes("goal-note-app-page"), "the app's own pages are not at the root");
@@ -104,6 +138,16 @@ await goal("app-kit › it starts a new app from the kit", { model: "n/a", issue
     check("settings", first.title === "Goal notes", `title ${JSON.stringify(first.title)}, not settings.json's`);
     check("data", first.dataRoot === dataRoot && existsSync(join(dataRoot, "notes.sqlite")), `data root ${JSON.stringify(first.dataRoot)}, store at ${dataRoot}: ${existsSync(join(dataRoot, "notes.sqlite"))}`);
     evidence(`${started.origin} answered ${JSON.stringify(first)}`);
+
+    // The page knows no fill: the plugin's draws only if the start hook built and served it.
+    const page = await browser.newPage();
+    await page.goto(started.origin);
+    await page.getByText("pinned notes for").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
+    const drawn = await page.locator("main").innerText();
+    await page.close();
+    if (check("fill", drawn.includes("pinned notes for goal-user"), `the plugin's fill isn't drawn on the app's page; it shows: ${JSON.stringify(drawn)}`)) {
+      evidence(`the page drew ${JSON.stringify(drawn)}`);
+    }
 
     await action(started.origin, "notes", "restart");
     const after = await until(

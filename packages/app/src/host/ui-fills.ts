@@ -14,7 +14,7 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineFlow, defineKit, defineView, handler, type KitInstance, type SlotDeclaration } from "@flow-state-dev/core";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { pinRejectsCaller, type InboundTransportAdapter, type InboundTransportHost } from "@flow-state-dev/engine/host";
+import { resolveFlowCaller, type InboundTransportAdapter, type InboundTransportHost } from "@flow-state-dev/engine/host";
 import { planKits, rootPath } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
 import { bundleEntry } from "../ui/bundle-entry";
@@ -81,35 +81,36 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = { js: "text/javascript; 
 
 /**
  * Whether the caller of a fill's file is one the fills view admits: resolved
- * at `app-ui`'s address through `host.resolvePrincipal`, which picks that
- * flow's resolver as it does for the view, and inside the instance's owner pin
- * (`pinRejectsCaller`), as `handleRunView` (engine `routes/view-routes.ts`)
- * checks before it answers. A page's `import()` sends its cookies and no body,
+ * at `app-ui`'s address by the engine's `resolveFlowCaller`, the one door a
+ * no-session route asks through, which picks that flow's resolver and applies
+ * the instance's owner pin. A page's `import()` sends its cookies and no body,
  * so a resolver reads the request as it does on any GET. `?userId=` is the
- * address's stand-in for the body the view gets: only the framework's
- * development resolver reads it, as it reads `body.userId` there.
+ * address's stand-in for the body the view gets, and reaches only the
+ * framework's development resolver; a configured one never sees it.
  *
- * Fails closed: whatever the resolver throws refuses the caller. A refusal it
- * meant (a `PrincipalResolutionError`, by name) is quiet; anything else is a
+ * Fails closed: a host that doesn't name its resolver, or a resolver that
+ * throws, refuses the caller. A refusal it meant is quiet; anything else is a
  * fault in the resolver, reported on the host's error log.
  */
 async function admitsCaller(host: InboundTransportHost, request: Request): Promise<boolean> {
   const flow = host.registry.get(UI_FILLS_FLOW);
-  if (flow === undefined) return false;
-  const userId = new URL(request.url).searchParams.get("userId");
+  const hostResolver = host.resolvers?.principal;
+  if (flow === undefined || hostResolver === undefined) return false;
   try {
-    const principal = await host.resolvePrincipal({
-      source: "http",
+    const caller = await resolveFlowCaller({
+      host,
+      registry: host.registry,
+      hostResolver,
       request,
-      envelope: { flowKind: flow.id, action: UI_FILLS_VIEW, metadata: userId ? { body: { userId } } : {}, input: undefined },
+      flow,
+      action: UI_FILLS_VIEW,
+      claimedUserId: new URL(request.url).searchParams.get("userId") || undefined,
     });
-    return !pinRejectsCaller(flow.ownerPin, principal);
+    return !("refused" in caller);
   } catch (error) {
-    if (!(error instanceof Error && error.name === "PrincipalResolutionError")) {
-      const report = { flowKind: flow.id, error: errorText(error) };
-      if (host.logger?.error !== undefined) host.logger.error("[flow-state] the resolver threw on a fill's request; the caller is refused", report);
-      else console.error("[flow-state] the resolver threw on a fill's request; the caller is refused", report);
-    }
+    const report = { flowKind: flow.id, error: errorText(error) };
+    if (host.logger?.error !== undefined) host.logger.error("[flow-state] the resolver threw on a fill's request; the caller is refused", report);
+    else console.error("[flow-state] the resolver threw on a fill's request; the caller is refused", report);
     return false;
   }
 }

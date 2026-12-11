@@ -1,16 +1,17 @@
 /**
  * A new app on the app kit, for the goal check: one kit whose `config` is its
- * settings, one flow that answers what the server opened, and a way to ask for
- * a restart. It imports the kit, core, engine and a store, and nothing from
- * Teammates or fsdev.
+ * settings and which declares a UI slot, a plugin kit that fills it, one flow
+ * that answers what the server opened, and a way to ask for a restart. It
+ * imports the kit, core, engine and a store, and nothing from Teammates or fsdev.
  */
 import { z } from "zod";
 import { join } from "node:path";
-import { defineFlow, defineKit, handler } from "@flow-state-dev/core";
+import { defineFlow, defineKit, handler, slot, type KitInstance } from "@flow-state-dev/core";
 import { createFlowState, type FlowState } from "@flow-state-dev/engine";
+import type { InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { requestRestart } from "@flow-state-dev/app/host";
-import { trustedOnly } from "@flow-state-dev/app/kit";
+import { trustedOnly, uiSlotValue } from "@flow-state-dev/app/kit";
 
 export const noteKit = defineKit({
   name: "note-app",
@@ -18,6 +19,15 @@ export const noteKit = defineKit({
     title: z.string().default("Notes"),
     setup: trustedOnly(z.string()).optional(),
   }),
+  slots: { panels: slot.keyed(uiSlotValue) },
+  install: () => ({ flows: [] }),
+});
+
+/** A plugin: one fill of the app's panels, from its own entry. */
+const pinnedNotes = defineKit({
+  name: "pinned-notes",
+  requires: [noteKit],
+  contributes: () => ({ [noteKit.slots.panels]: { pinned: { entry: "./ui/pinned.tsx", title: "Pinned notes" } } }),
   install: () => ({ flows: [] }),
 });
 
@@ -50,9 +60,20 @@ function notesFlow(opened: { title: string; dataRoot: string }) {
   })();
 }
 
-/** The server for an opened folder. */
-export function noteHost(opened: { settings: { title: string }; dataRoot: string }): FlowState {
+/** What the server is built from: the folder `start` opened. */
+interface Opened {
+  settings: { title: string };
+  dataRoot: string;
+  uiFills(kits: readonly KitInstance[], options: { root: string }): Promise<{ kit: KitInstance; adapter: InboundTransportAdapter }>;
+}
+
+/** The server for an opened folder, its kits' fills built and served. */
+export async function noteHost(opened: Opened): Promise<FlowState> {
+  const kits = [noteKit(opened.settings), pinnedNotes()];
+  const fills = await opened.uiFills(kits, { root: import.meta.url });
   return createFlowState({
+    kits: [...kits, fills.kit],
+    adapters: [fills.adapter],
     flows: [notesFlow({ title: opened.settings.title, dataRoot: opened.dataRoot })],
     root: import.meta.url,
     stores: sqliteStores({ filename: join(opened.dataRoot, "notes.sqlite") }),
