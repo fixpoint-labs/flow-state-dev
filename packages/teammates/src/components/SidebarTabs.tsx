@@ -61,13 +61,13 @@ export function SidebarTabs({ collapsed, frames = {}, onOpenSheet }: {
         const frame = frames[tab.key];
         if (frame?.hidden === true) return null;
         const title = tab.title ?? tab.key;
-        const rows = items.fills.filter((item) => tabOf(item) === tab.key);
+        const inTab = items.fills.filter((item) => tabOf(item) === tab.key);
         return (
           <SidebarSection key={tab.key} sectionId={tab.key} title={title} testId={`sidebar-${tab.key}`} bare={collapsed} folded={frame?.folded}>
             <UiFill fill={tab} where={`${TEAMMATES_KIT}.${TABS}`} props={props} />
-            {rows.length === 0 ? null : (
+            {inTab.length === 0 ? null : (
               <ul aria-label={`${title} items`} className="mt-0.5 flex flex-col gap-0.5">
-                {rows.map((item) => (
+                {inTab.map((item) => (
                   <li key={item.key} data-tab-item={item.key}>
                     <TabItem item={item} onOpenSheet={onOpenSheet} />
                   </li>

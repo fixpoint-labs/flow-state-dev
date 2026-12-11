@@ -1,6 +1,6 @@
 /**
  * `@flow-state-dev/teammates/kit`: `teammates`, whose UI slots are where a plugin adds to the screen
- * (`tabs`: a sidebar tab's title, order and body; `tabItems`, keyed `<tab>/<item>`: a row that may
+ * (`tabs`: a sidebar tab's title, order and body; `tabItems`, keyed `<tab>/<item>`: an item that may
  * name the sheet it opens; `sheets`), and `teammatesSidebar`, which fills `tabs` with the built-in
  * ones. Teammates draws every tab's frame. An app withholds a built-in with
  * `teammatesSidebar().without(teammates.slots.tabs, key)`; only a kit that requires `teammates` fills it.

@@ -33,7 +33,7 @@ function renderApp() {
 }
 
 const usageTab = () => <p>Spend this week: $12</p>;
-const spendRow = () => <span>Spend by teammate</span>;
+const spendItem = () => <span>Spend by teammate</span>;
 const spendSheet = () => <p>Lead spent $8, Researcher $4.</p>;
 
 describe("the sidebar's tabs", () => {
@@ -53,30 +53,30 @@ describe("the sidebar's tabs", () => {
   it("opens the sheet a plugin tab's item names, as a sheet over the conversation", async () => {
     setUiFills([
       { slot: "tabs", key: "usage", title: "Usage", component: usageTab },
-      { slot: "tabItems", key: "usage/spend", fields: { opens: "usage/spend" }, component: spendRow },
+      { slot: "tabItems", key: "usage/spend", fields: { opens: "usage/spend" }, component: spendItem },
       { slot: "sheets", key: "usage/spend", title: "Spend", component: spendSheet },
     ]);
     renderApp();
-    const row = await within(sidebar()).findByRole("button", { name: "Spend by teammate" });
-    expect(row.closest("[data-sidebar-section]")?.getAttribute("data-sidebar-section")).toBe("usage");
-    fireEvent.click(row);
+    const item = await within(sidebar()).findByRole("button", { name: "Spend by teammate" });
+    expect(item.closest("[data-sidebar-section]")?.getAttribute("data-sidebar-section")).toBe("usage");
+    fireEvent.click(item);
     const sheet = await screen.findByRole("dialog", { name: "Spend" });
     expect(await within(sheet).findByText("Lead spent $8, Researcher $4.")).toBeTruthy();
   });
 
   it("draws a plugin's item in a built-in tab, under that tab's own rows", async () => {
     setUiFills([
-      { slot: "tabItems", key: "workers/spend", fields: { opens: "usage/spend" }, component: spendRow },
+      { slot: "tabItems", key: "workers/spend", fields: { opens: "usage/spend" }, component: spendItem },
       { slot: "sheets", key: "usage/spend", title: "Spend", component: spendSheet },
     ]);
     renderApp();
-    const row = await within(sidebar()).findByRole("button", { name: "Spend by teammate" });
+    const item = await within(sidebar()).findByRole("button", { name: "Spend by teammate" });
     const workers = tab("workers");
-    expect(workers.contains(row)).toBe(true);
+    expect(workers.contains(item)).toBe(true);
     // After the team list's rows.
     const lead = within(workers).getByRole("list", { name: "Team" });
-    expect(lead.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(row);
+    expect(lead.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(item);
     expect(await within(await screen.findByRole("dialog", { name: "Spend" })).findByText("Lead spent $8, Researcher $4.")).toBeTruthy();
   });
 
@@ -91,7 +91,7 @@ describe("the sidebar's tabs", () => {
 
   it("doesn't draw an item whose tab isn't drawn, and says so", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    setUiFills([{ slot: "tabItems", key: "contributors/spend", component: spendRow }], ["contributors"]);
+    setUiFills([{ slot: "tabItems", key: "contributors/spend", component: spendItem }], ["contributors"]);
     renderApp();
     await waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('"contributors/spend" names a tab that isn\'t drawn')));
     expect(screen.queryByText("Spend by teammate")).toBeNull();

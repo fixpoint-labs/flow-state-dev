@@ -26,7 +26,7 @@ const PLUGINS = {
     requires: [teammates],
     contributes: () => ({
       [teammates.slots.tabs]: { usage: { title: "Usage", order: 15, entry: ui("usage-tab") } },
-      [teammates.slots.tabItems]: { "usage/spend": { entry: ui("spend-row"), opens: "usage/spend" } },
+      [teammates.slots.tabItems]: { "usage/spend": { entry: ui("spend-item"), opens: "usage/spend" } },
       [teammates.slots.sheets]: { "usage/spend": { title: "Spend this week", entry: ui("spend-sheet") } },
     }),
     install: () => ({ flows: [] }),
@@ -35,7 +35,7 @@ const PLUGINS = {
     name: "team-notes",
     requires: [teammates],
     contributes: () => ({
-      [teammates.slots.tabItems]: { "workers/notes": { entry: ui("notes-row"), opens: "team-notes/notes" } },
+      [teammates.slots.tabItems]: { "workers/notes": { entry: ui("notes-item"), opens: "team-notes/notes" } },
       [teammates.slots.sheets]: { "team-notes/notes": { title: "Team notes", entry: ui("notes-sheet") } },
     }),
     install: () => ({ flows: [] }),

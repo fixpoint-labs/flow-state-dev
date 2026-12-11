@@ -133,9 +133,9 @@ async function readSidebar(page: Page): Promise<{ key: string; header: string | 
   );
 }
 
-/** Click the sidebar row named `row`, and read the sheet named `sheet` it opens; `undefined` when none opens. */
-async function openSheet(page: Page, row: string, sheet: string): Promise<string | undefined> {
-  await page.getByRole("navigation", { name: "Workers" }).getByRole("button", { name: row }).click({ timeout: 10_000 });
+/** Click the sidebar item named `item`, and read the sheet named `sheet` it opens; `undefined` when none opens. */
+async function openSheet(page: Page, item: string, sheet: string): Promise<string | undefined> {
+  await page.getByRole("navigation", { name: "Workers" }).getByRole("button", { name: item }).click({ timeout: 10_000 });
   const dialog = page.getByRole("dialog", { name: sheet });
   const opened = await dialog.waitFor({ timeout: 10_000 }).then(() => true, () => false);
   if (!opened) return undefined;
@@ -181,9 +181,9 @@ await runGoal(async (failures, tell) => {
       .getByRole("navigation", { name: "Workers" })
       .locator('[data-sidebar-section="workers"]')
       .evaluate((tab) => {
-        const row = [...tab.querySelectorAll("button")].find((b) => b.textContent === "Team notes");
+        const item = [...tab.querySelectorAll("button")].find((b) => b.textContent === "Team notes");
         const lastTeammate = [...tab.querySelectorAll("[data-worker]")].at(-1);
-        return row === undefined ? "absent" : lastTeammate === undefined || lastTeammate.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING ? "after" : "before";
+        return item === undefined ? "absent" : lastTeammate === undefined || lastTeammate.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING ? "after" : "before";
       })
       .catch(() => "absent");
     if (placed === "absent") failures.push(`a:item-only: the team-notes item isn't in the Team tab; it reads ${JSON.stringify(team?.text)}`);
