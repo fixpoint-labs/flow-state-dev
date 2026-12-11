@@ -105,7 +105,7 @@ One folder in place of two, and the app kit's code in place of Teammates' copies
 | The debt | |
 |---|---|
 | **Removes** | About 1,200 lines of Teammates copies; the `workdir` and `port` settings; `TEAMMATES_WORKDIR`, `TEAMMATES_APP`, `TEAMMATES_PORT` |
-| **Adds** | Teammates' old-layout names (permanent before 1.0, BP-034; shared helper FIX-2352). `serve` and `hash-password` routed beside `createAppCli` until a command mount lands |
+| **Adds** | Teammates' old-layout names (permanent before 1.0, BP-034; shared helper FIX-2352). A few lines of argv switch in `cli/bin.ts` routing `serve` and `hash-password`, until `createAppCli`'s command mount lands; FIX-3173 builds it and deletes the switch |
 | **Leaves** | `serve`'s gateway (pending the PM); `recover.ts` until FIX-3191 |
 
 **Net: down.**

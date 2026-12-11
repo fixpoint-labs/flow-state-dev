@@ -58,8 +58,10 @@ loopback instead of Teammates' supervisor.
   and the folder-file refusal test stays. `TEAMMATES_WORKDIR`, `_APP` and `_PORT` go.
 - **Docker sets `HOME=/data/home`**, so trust and the operator's key scope survive a new
   container. The entrypoint runs `init --trust` only when it makes the folder; `install.sh` too.
-- **`serve` and `hash-password`** are routed by Teammates' entry beside `createAppCli` until a
-  command mount lands. `doctor`'s git and GitHub lines become `readiness` rows.
+- **`serve` and `hash-password`** go through `createAppCli`'s one command mount, which the plugin
+  commands (`add`, `pack`, `share`) use too. Until it lands, a few lines of argv switch in
+  `cli/bin.ts` route them, and FIX-3173 deletes the switch. `doctor`'s git and GitHub
+  lines become `readiness` rows.
 
 ## Dependencies
 
@@ -75,10 +77,11 @@ loopback instead of Teammates' supervisor.
   checked by `init`, `start` and `doctor`. `init` doesn't run the refusal today
   (`packages/app/src/host/cli/cli.ts:101-121`), so that is new work there. No `.fsdev` spelling
   changes here.
+- **`createAppCli`'s command mount is FIX-3173's** (#6353: a `commands` option, final names with
+  it). If it lands before FIX-3169 is built, Teammates uses it directly and writes no switch.
 - **An `init` hook on `createAppCli` for D1's `git init`** has no carrier yet.
 - **FIX-3173 (#6353).** Builds on `resolveTrust`, `grantTrust`, `trustedOnly` as on `main` at
-  `8128b0e`; a changed signature or fingerprint is followed here. A command mount, when one lands,
-  takes `serve` and `hash-password`. **FIX-3170:** the second to touch the goals rebases.
+  `8128b0e`; a changed signature or fingerprint is followed here. **FIX-3170:** the second to touch the goals rebases.
 
 ## Implementer notes
 
