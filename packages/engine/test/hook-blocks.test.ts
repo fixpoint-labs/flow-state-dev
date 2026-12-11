@@ -535,23 +535,23 @@ describe("resolving placements as the flow is built", () => {
 
 describe("the retired forms", () => {
   it("refuses a sequencer's .hook() by name, naming h.block", () => {
-    expect(() => (sequencer({ name: "old" }).step(judge) as unknown as { hook(h: unknown): unknown }).hook(reviewed)).toThrow(
+    expect(() => (sequencer({ name: "old" }).step(judge) as unknown as { hook(h: unknown): unknown }).hook(reviewed)).toThrow( // retired-name-refusal
       /\.hook\(\) was removed.*h\.block/
     );
   });
 
   it("refuses a handler's declares by name, naming h.handler()", () => {
-    expect(() => handler({ name: "old", inputSchema: z.any(), declares: [reviewed], execute: () => ({}) } as never)).toThrow(
+    expect(() => handler({ name: "old", inputSchema: z.any(), declares: [reviewed], execute: () => ({}) } as never)).toThrow( // retired-name-refusal
       /declares was removed.*h\.handler\(\{ execute/
     );
   });
 
-  it("refuses ctx.hook() by name, naming h.handler()", async () => {
+  it("refuses ctx.hook() by name, naming h.handler()", async () => { // retired-name-refusal
     const old = handler({
       name: "old",
       inputSchema: z.any(),
       execute: async (_input, ctx) => {
-        await (ctx as unknown as { hook(h: unknown, v: unknown): Promise<void> }).hook(reviewed, { verdict: "x" });
+        await (ctx as unknown as { hook(h: unknown, v: unknown): Promise<void> }).hook(reviewed, { verdict: "x" }); // retired-name-refusal
         return {};
       }
     });
