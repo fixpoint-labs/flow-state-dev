@@ -74,11 +74,17 @@ const TRUE_HISTORY = {
 /** Every transport git knows by name: a lazy fetch in a partial clone would start one. */
 const PROTOCOLS = ["ext", "file", "git", "http", "https", "ssh"];
 
+/**
+ * No system or global config: a git that touches what someone else chose (a
+ * checkout a run wrote, a plugin's remote) reads none of the host user's
+ * settings, so none of its filters, headers or programs apply there.
+ */
+export const NO_HOST_CONFIG: Readonly<Record<string, string>> = Object.freeze({ GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: devNull });
+
 /** The settings that would run a command on their own, each off by a fixed key; and no system or global config. */
 const NO_COMMANDS = {
   env: {
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: devNull,
+    ...NO_HOST_CONFIG,
     GIT_NO_LAZY_FETCH: "1",
     GIT_PROTOCOL_FROM_USER: "0",
     GIT_TERMINAL_PROMPT: "0",

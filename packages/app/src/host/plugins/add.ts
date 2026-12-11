@@ -29,7 +29,7 @@ import { extract, list } from "tar";
 import { PLUGIN_KIT_DIR, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
-import { HOST_REMOTE_PASS, checkRemoteShape, remoteCallConfig } from "@flow-state-dev/workspace/internal";
+import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, readCredentialHelpers, remoteCallConfig } from "@flow-state-dev/workspace/internal";
 import { resolveScopes } from "../../scopes";
 import { enablePlugin, readEnables, resolveTrust } from "../../trust";
 import { PLUGIN_BUNDLE, readPluginManifest } from "./manifest";
@@ -156,19 +156,22 @@ async function extractArchive(file: string, tree: string): Promise<void> {
 /**
  * A shallow clone of `url` into `tree` (its `.git` is dropped with the rest of `NOT_PACKED`): git as an argv,
  * the remote after `--`, under the settings every host remote call runs with
- * (no hooks, no askpass, only `scheme`), no submodules.
+ * (no hooks, no askpass, only `scheme`), no submodules, and none of the host
+ * user's system or global git config: only their credential helpers, read
+ * outside any repository (`readCredentialHelpers`), are replayed.
  */
 async function clone(url: string, scheme: "https" | "ssh", work: string, tree: string): Promise<void> {
   try {
     await run(
       "git",
-      [...remoteCallConfig(scheme, []), "clone", "--quiet", "--depth", "1", "--no-recurse-submodules", "--upload-pack=git-upload-pack", "--", url, tree],
+      [...remoteCallConfig(scheme, readCredentialHelpers(work)), "clone", "--quiet", "--depth", "1", "--no-recurse-submodules", "--upload-pack=git-upload-pack", "--", url, tree],
       {
         cwd: work,
         timeoutMs: CLONE_TIMEOUT_MS,
-        env: { GIT_ALLOW_PROTOCOL: scheme, GIT_SSH_COMMAND: "ssh", GIT_TERMINAL_PROMPT: "0" },
+        // None of the host user's git config is read for a remote someone else chose: no global header
+        // is sent to it, and no filter its .gitattributes names runs. Their credential helpers are replayed.
+        env: { ...NO_HOST_CONFIG, GIT_ALLOW_PROTOCOL: scheme, GIT_SSH_COMMAND: "ssh", GIT_TERMINAL_PROMPT: "0" },
         pass: HOST_REMOTE_PASS,
-        gitCredentials: true,
       },
     );
   } catch (error) {

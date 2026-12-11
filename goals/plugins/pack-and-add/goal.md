@@ -10,6 +10,7 @@
 - `e:range`: a plugin for `flow-state-dev >=9.0.0` is refused, naming the range and this version.
 - `f:bundle`: the packed `kit/bundle.mjs` imports `react` and `zod` (the host's) and carries the kit's own file.
 - `g:untrusted`: `add` into an untrusted `.flow-state/` fails naming the folder and `init`; nothing lands in `plugins/`, and `trust.json` is unchanged.
+- `h:host-config`: with a global `~/.gitconfig` holding a smudge filter and an `http.extraHeader`, adding from a repository whose `.gitattributes` names that filter runs no smudge (its marker file is absent), and the git server sees no `X-Operator-Token` header.
 **Anti-game:** What app B serves is read from its run, never from `add`'s return. The git leg fetches from a real git server over https; nothing in `add` is patched to reach it. A process start is read from a shim, not inferred from the error text.
 **Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/plugins/pack-and-add/run.mts`
@@ -17,6 +18,7 @@
 - `GOAL_CONTROL=ignore-enable`: the walk ignores the enable's hash. Must fail `d:tamper`.
 - `GOAL_CONTROL=no-remote-shape`: `add` hands any source to git unjudged. Must fail `c:hostile`.
 - `GOAL_CONTROL=no-trust-check`: `add` never asks whether the folder is trusted. Must fail `g:untrusted`.
+- `GOAL_CONTROL=host-config`: `add`'s clone reads the host user's global git config. Must fail `h:host-config`.
 - Today's `main` fails `a:archive`: `@flow-state-dev/app/host` exports no `packPlugin` or `addPlugin`.
 
 ## Verdict log
@@ -32,3 +34,6 @@
 | 2026-12-11 | fix/fix-3173 (round 2, pre-push) | n/a | FAIL (expected) | `ignore-enable`: d:tamper filled. `no-remote-shape`: c:hostile, git started. `no-trust-check`: g:untrusted, the tree landed in `plugins/` |
 | 2026-12-11 | fix/fix-3173 (round 3, pre-push) | n/a | PASS | as round 2; `treeHash` reads OS-dropping files too, and `add` shows and installs exactly that set |
 | 2026-12-11 | fix/fix-3173 (round 3, pre-push) | n/a | FAIL (expected) | `ignore-enable`: d:tamper. `no-remote-shape`: c:hostile. `no-trust-check`: g:untrusted |
+| 2026-12-11 | fix/fix-3173 @ 0a13735 | n/a | FAIL | new leg `h:host-config` (pre-fix): the operator's global smudge filter ran on the plugin's checkout, and its `http.extraHeader` reached the plugin's host |
+| 2026-12-11 | fix/fix-3173 (round 5, pre-push) | n/a | PASS | every leg; h:host-config: no smudge ran, no operator header among 20 seen |
+| 2026-12-11 | fix/fix-3173 (round 5, pre-push) | n/a | FAIL (expected) | `host-config`: h:host-config, both. `ignore-enable`: d:tamper. `no-remote-shape`: c:hostile. `no-trust-check`: g:untrusted |

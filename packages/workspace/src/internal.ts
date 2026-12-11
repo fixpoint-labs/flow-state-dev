@@ -53,3 +53,6 @@ export { principalFolder } from "./segments";
 export { checkRemoteShape, withoutCredential, type AllowedRemote } from "./remotes";
 export { remoteCallConfig } from "./host-git";
 export { HOST_REMOTE_PASS } from "./child-env";
+// Its clone reads none of the host user's git config, and replays only their credential helpers, read outside any repository.
+export { NO_HOST_CONFIG } from "./safe-git";
+export { readCredentialHelpers } from "./repository";

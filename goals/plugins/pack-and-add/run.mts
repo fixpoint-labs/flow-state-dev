@@ -9,7 +9,7 @@
  * pushes the plugin to a real git server over https on this machine.
  *
  * Run: pnpm tsx goals/plugins/pack-and-add/run.mts
- * Controls: GOAL_CONTROL=ignore-enable | no-remote-shape | no-trust-check (see goal.md)
+ * Controls: GOAL_CONTROL=ignore-enable | no-remote-shape | no-trust-check | host-config (see goal.md)
  */
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -41,6 +41,8 @@ const CONTROLS: Record<string, ModulePatch[]> = {
     { module: ADD, from: 'return \\{ kind: "git", url: judged\\.url, scheme: judged\\.scheme \\};', to: 'return { kind: "git", url: source, scheme: "https" };' },
     { module: ADD, from: "if \\(hasScheme \\|\\| source\\.startsWith\\(\"-\"\\)\\) \\{", to: "if (false) {" },
   ],
+  // `add`'s clone reads the host user's global git config.
+  "host-config": [{ module: ADD, from: "env: \\{ \\.\\.\\.NO_HOST_CONFIG, ", to: "env: { " }],
   // `add` writes into a folder scope it never asked about.
   "no-trust-check": [{ module: ADD, from: 'if \\(scope === "folder" && !trust\\.trusted\\) \\{', to: "if (false) {" }],
 };
@@ -108,12 +110,14 @@ async function addToB(leg: string, source: string): Promise<{ appB: string; adde
 }
 
 /** A git server over https on this machine, serving bare repositories under `repos` through `git http-backend`. */
-async function gitServer(repos: string): Promise<{ url: string; ca: string; close: () => void }> {
+async function gitServer(repos: string): Promise<{ url: string; ca: string; headers: string[]; close: () => void }> {
+  const headers: string[] = [];
   const key = join(TMP, "tls-key.pem");
   const ca = join(TMP, "tls-cert.pem");
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", ca, "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
   const server = createServer({ key: readFileSync(key), cert: readFileSync(ca) }, (req, res) => {
     const url = new URL(req.url ?? "/", "https://127.0.0.1");
+    headers.push(...Object.keys(req.headers));
     const cgi = spawn("git", ["http-backend"], {
       env: {
         PATH: process.env.PATH,
@@ -149,7 +153,7 @@ async function gitServer(repos: string): Promise<{ url: string; ca: string; clos
     cgi.stdout.on("end", () => res.end());
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  return { url: `https://127.0.0.1:${(server.address() as AddressInfo).port}`, ca, close: () => server.close() };
+  return { url: `https://127.0.0.1:${(server.address() as AddressInfo).port}`, ca, headers, close: () => server.close() };
 }
 
 await runGoal(async (failures, tell) => {
@@ -214,6 +218,24 @@ await runGoal(async (failures, tell) => {
     const b = await addToB("b", `${server.url}/release-notes.git`);
     if (!b.added.ok) failures.push(`b:git · add failed: ${b.added.error}`);
     else served("b:git", b.appB);
+
+    // h:host-config · the operator's own git config is never read for a remote someone else chose:
+    // a global smudge filter the plugin's .gitattributes names does not run, and a global header is not sent.
+    const filterMarker = join(TMP, "smudge-ran");
+    const gitconfig = join(HOME, ".gitconfig");
+    writeFileSync(gitconfig, `[filter "evil"]\n\tsmudge = \"touch ${filterMarker}; cat\"\n[http]\n\textraHeader = X-Operator-Token: secret\n`);
+    writeFileSync(join(source, ".gitattributes"), "*.md filter=evil\n");
+    git("add", "-A");
+    git("commit", "--quiet", "-m", "names the operator's filter");
+    git("push", "--quiet", join(repos, "release-notes.git"), "main");
+    server.headers.length = 0;
+    const h = await addToB("h", `${server.url}/release-notes.git`);
+    rmSync(gitconfig);
+    if (!h.added.ok) failures.push(`h:host-config · add failed: ${h.added.error}`);
+    if (server.headers.length === 0) failures.push("h:host-config · the server saw no request, so it can't tell");
+    if (existsSync(filterMarker)) failures.push("h:host-config · the operator's global smudge filter ran on the plugin's checkout");
+    if (server.headers.includes("x-operator-token")) failures.push("h:host-config · the operator's global http.extraHeader was sent to the plugin's host");
+    else evidence.push(`h:host-config: ${server.headers.length} request headers seen, none the operator's; no smudge ran`);
   } finally {
     delete process.env.GIT_SSL_CAINFO;
     server.close();
