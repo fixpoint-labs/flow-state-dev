@@ -45,7 +45,7 @@ const CHILD_ENV = "FSDEV_DEV_WATCH_CHILD";
 
 // FIX-3151 D7.
 /** The exit code that asks the restart parent to start the child again: `EX_TEMPFAIL`. */
-export const RESTART_EXIT_CODE = 75;
+const RESTART_EXIT_CODE = 75;
 
 
 /** The meta tag carrying the boot id of the server that rendered the page. */
