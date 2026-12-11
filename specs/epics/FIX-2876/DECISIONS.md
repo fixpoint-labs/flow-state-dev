@@ -306,7 +306,7 @@ FIX-2627 kept Shift Manager's flow on purpose; both folded. The lab's carrier bu
   (ER-9), filer-written but lockable (ER-10, ER-11), frozen and never inherited (ER-2). On its own
   PR from `main`, for renewed approval.
 
-- **Amendment after merge (Dec 11)** — lock on hire and the person's assignment, dated in [Decided in review](#decided-in-review); its own PR from `main`, for renewed approval.
+- **Amendment after merge (Dec 11)** — lock on hire and the person's assignment, recorded once, in the 2026-11-30 and 2026-12-08 bullet of [Decided in review](#decided-in-review); its own PR from `main`, for renewed approval.
 - **Wrap lesson** ([FIX-2876 wrap analysis](https://linear.app/fixpoint-labs/issue/FIX-2876#comment-8497b101)):
   the closure ran after the children, so it gated none of the late fixes; run each closure leg as
   its child merges. ER-12's plan-run read-only guard cost [#6025](https://github.com/fixpoint-labs/flow-state-dev/pull/6025)
