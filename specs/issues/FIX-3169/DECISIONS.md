@@ -79,9 +79,9 @@ loopback instead of Teammates' supervisor.
   changes here.
 - **`createAppCli`'s command mount is FIX-3173's** (#6353: a `commands` option, final names with
   it). If it lands before FIX-3169 is built, Teammates uses it directly and writes no switch.
-- **D1's `git init` is the app kit's `init`**: when no repository holds the working root, its
-  confirmation says the folder becomes one, and it makes it. Carrier: FIX-3173's command-mount PR.
-  Teammates adds no `init` code.
+- **D1 is `createAppCli({ gitRepository: true })`**: the kit's `init` runs `git init` when no
+  repository holds the working root, and its confirmation says so. Teammates adds no `init` code.
+  Carrier: FIX-3173's command-mount PR, fallback FIX-3180; final names with it.
 - **FIX-3173 (#6353).** Builds on `resolveTrust`, `grantTrust`, `trustedOnly` as on `main` at
   `8128b0e`; a changed signature or fingerprint is followed here. **FIX-3170:** the second to touch the goals rebases.
 

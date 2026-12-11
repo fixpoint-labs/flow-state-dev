@@ -67,7 +67,7 @@ One folder in place of two, and the app kit's code in place of Teammates' copies
 ```diff
 - // cli/bin.ts over server/{init,doctor,settings,env-file,supervise}.ts
 + const teammates = defineKit({ name: "teammates", config: z.object({ checks: trustedOnly(z.array(z.string())).optional(), /* … */ }) });
-+ createAppCli({ app: "teammates", kit: teammates, defaultFolder: "~/Teammates", defaultPort: 4400, start: (opened) => openTeammates(…) });
++ createAppCli({ app: "teammates", kit: teammates, defaultFolder: "~/Teammates", defaultPort: 4400, gitRepository: true, start: (opened) => openTeammates(…) });
 ```
 
 **Docs:** no reader-facing page in this PR. The changeset names the layout break; at release
@@ -101,7 +101,7 @@ One folder in place of two, and the app kit's code in place of Teammates' copies
 |---|---|---|
 | The `teammates` kit's `config` | `kit` · FIX-3165 D5 | Composed: D5 names it; FIX-3179 may declare the kit first |
 | `createAppCli({ defaultPort })` (FIX-3180 builds it) | `app-cli` · `--port`, default `0` | Extends: a free port each start loses the address people keep |
-| The kit's `init` runs `git init` when no repository holds the working root, its confirmation saying so (FIX-3173's command-mount PR) | `app-cli` · `init` | Extends: [D1](DECISIONS.md#d1) happens where the person confirms; Teammates adds no `init` code |
+| `createAppCli({ gitRepository })`, default false: when true and no repository holds the working root, the kit's `init` runs `git init` and its confirmation says so (FIX-3173's command-mount PR, fallback FIX-3180) | `app-cli` · `init` | Extends: [D1](DECISIONS.md#d1) happens where the person confirms. Teammates passes `true` and adds no `init` code |
 
 | The debt | |
 |---|---|
@@ -117,7 +117,7 @@ One folder in place of two, and the app kit's code in place of Teammates' copies
 second loader a cloned repository can steer.
 
 **[The debt](#whats-already-here-and-the-debt), net down:** Teammates' copies go; two `createAppCli`
-additions (`defaultPort`, `git init` in `init`) and a refusal list come. If wrong: Teammates keeps a copy
+options (`defaultPort`, `gitRepository`) and a refusal list come. If wrong: Teammates keeps a copy
 and leg b fails.
 
 1. **[D1](DECISIONS.md#d1) · The folder you `init` becomes a git repository if it isn't one.** If
