@@ -39,21 +39,21 @@ export function pluginCommands({ app, defaultFolder }: PluginCommandsOptions): R
         const scope = values.scope ?? "folder";
         if (scope !== "folder" && scope !== "user") throw new AppHostError(`Invalid scope: ${String(scope)}. It is folder or user`, EXIT_USAGE);
         const { workingRoot } = resolveFolder({ folder, cwd: io.cwd, defaultFolder });
-        const canAsk = io.prompt !== undefined;
+        const canPrompt = io.prompt !== undefined;
         const added = await plugin(() =>
           addPlugin(source, {
             workingRoot,
             scope,
             allow: async (shown) => {
               writeShown(shown, io);
-              if (!canAsk) return false;
+              if (!canPrompt) return false;
               return /^y(es)?$/i.test((await io.prompt!("Enable this tree? [y/N] ")).trim());
             },
           }),
         );
         if (!added.added) {
-          io.write(canAsk ? "Nothing added." : "Nothing added: there is no terminal to ask on.");
-          return canAsk ? 0 : 1;
+          io.write(canPrompt ? "Nothing added." : "Nothing added: there is no terminal to ask on.");
+          return canPrompt ? 0 : 1;
         }
         io.write(`Added ${added.name} to ${added.path}, enabled at ${added.hash}.`);
         return 0;
