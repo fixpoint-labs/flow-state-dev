@@ -17,7 +17,8 @@
  *
  * A found file only fills names still unset, and never sets a
  * {@link FOLDER_ENV_REFUSED} name: a cloned repository must not choose the
- * person's key, the proxy every child goes through, or where prompts are sent.
+ * person's key, the proxy every child goes through, where prompts are sent, or
+ * what a child process loads and runs.
  * The first two sources are the operator's own and stay unrestricted.
  *
  * This module never assigns `process.env`. A host that wants the keys in its
@@ -38,15 +39,63 @@ import type { FolderTrust, ReadFrom, SettingsScope } from "./where";
 /** The file the walk-up looks for in each directory (fsdev's, today). */
 const WALK_UP_FILE = ".env.local";
 
-/** Never set from a discovered env file, compared case-insensitively: proxies and provider base URLs. */
+/**
+ * Never set from a discovered env file, compared case-insensitively: what a
+ * cloned repository must not choose for this process and every child it
+ * starts (node, git, npm, a shell, an agent).
+ */
 export const FOLDER_ENV_REFUSED = {
-  names: [...PROXY_ENV_NAMES] as const,
-  /** `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `OPENAI_API_BASE`, and every other provider's. */
-  pattern: /_(BASE_URL|API_BASE)$/i,
+  names: [
+    // The proxy every child goes through.
+    ...PROXY_ENV_NAMES,
+    // What a node child loads first, or where it resolves modules from.
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    // Whose certificates a child trusts, or whether it checks them (node, git, Codex, openssl).
+    "NODE_EXTRA_CA_CERTS",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "CODEX_CA_CERTIFICATE",
+    // Where git reads its global config: `core.fsmonitor` and `core.sshCommand` there run programs.
+    "XDG_CONFIG_HOME",
+    // Programs git runs: to edit a message, page output, or ask for a password.
+    "EDITOR",
+    "VISUAL",
+    "PAGER",
+    "SSH_ASKPASS",
+    // A file a shell runs before its command, or a startup trace that runs one (`PS4` under `SHELLOPTS=xtrace`).
+    "BASH_ENV",
+    "ENV",
+    "ZDOTDIR",
+    "SHELLOPTS",
+    "BASHOPTS",
+    "PS4",
+    // What a Python, Perl or Ruby child loads first, or where it resolves modules from.
+    "PYTHONPATH",
+    "PYTHONSTARTUP",
+    "PYTHONHOME",
+    "PERL5OPT",
+    "PERL5LIB",
+    "PERLLIB",
+    "RUBYOPT",
+    "RUBYLIB",
+  ] as const,
+  /**
+   * Every provider's base URL (`OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`,
+   * `OPENAI_API_BASE`); the dynamic loader's (`LD_PRELOAD`, every `LD_*` and
+   * `DYLD_*`); git's (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_SSH_COMMAND`,
+   * `GIT_CONFIG_*`, every `GIT_*`); npm's and pnpm's config
+   * (`npm_config_node_options`, `npm_config_script_shell`, every
+   * `npm_config_*`); and Corepack's, which chooses where the package manager
+   * itself is downloaded from (every `COREPACK_*`).
+   */
+  pattern: /_(BASE_URL|API_BASE)$|^(LD|DYLD|GIT|NPM_CONFIG|COREPACK)_/i,
 } as const;
 
 function refusedFromFolder(name: string): boolean {
-  return (FOLDER_ENV_REFUSED.names as readonly string[]).includes(name.toLowerCase()) || FOLDER_ENV_REFUSED.pattern.test(name);
+  const lower = name.toLowerCase();
+  return FOLDER_ENV_REFUSED.names.some((refused) => refused.toLowerCase() === lower) || FOLDER_ENV_REFUSED.pattern.test(name);
 }
 
 const launch: Readonly<Record<string, string>> = Object.freeze(definedOnly(process.env));

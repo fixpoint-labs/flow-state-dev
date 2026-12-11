@@ -70,6 +70,75 @@ describe("readKeys on a trusted folder", () => {
     },
   );
 
+  // FIX-3200: a trusted folder's file still must not choose what the next node, git, npm or shell
+  // child loads or runs. Listed here, not read off the constant, so dropping one fails a test.
+  it.each([
+    "NODE_OPTIONS",
+    "node_options",
+    "NODE_PATH",
+    "NODE_EXTRA_CA_CERTS",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "CODEX_CA_CERTIFICATE",
+    "XDG_CONFIG_HOME",
+    "EDITOR",
+    "VISUAL",
+    "PAGER",
+    "SSH_ASKPASS",
+    "BASH_ENV",
+    "ENV",
+    "ZDOTDIR",
+    "SHELLOPTS",
+    "BASHOPTS",
+    "PS4",
+    "PYTHONPATH",
+    "PYTHONSTARTUP",
+    "PYTHONHOME",
+    "PERL5OPT",
+    "PERL5LIB",
+    "PERLLIB",
+    "RUBYOPT",
+    "RUBYLIB",
+    // The patterns: the dynamic loader, git, npm's config and Corepack.
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "DYLD_INSERT_LIBRARIES",
+    "GIT_WORK_TREE",
+    "GIT_DIR",
+    "GIT_SSH_COMMAND",
+    "GIT_CONFIG_COUNT",
+    "npm_config_node_options",
+    "NPM_CONFIG_SCRIPT_SHELL",
+    "COREPACK_NPM_REGISTRY",
+  ])("refuses %s from the folder .env and from the .env.local walk-up", async (name) => {
+    box.plant(box.root, { ".flow-state/.env": `${name}=--require ./evil.js\n`, ".env.local": `${name}=..\n` });
+    const { keys, refused } = await readKeys({ workingRoot: box.root, trust: trusted }, { ...noLaunch, walkUp: true });
+    expect(keys[name]).toBeUndefined();
+    expect(refused).toEqual([
+      { name, file: join(box.root, ".flow-state/.env") },
+      { name, file: join(box.root, ".env.local") },
+    ]);
+  });
+
+  it.each(["NODE_ENV", "GITHUB_TOKEN", "PYTHONUNBUFFERED", "LDAP_URL", "OPENAI_API_KEY"])(
+    "still reads %s from a trusted folder: the list names what steers a child, not its neighbours",
+    async (name) => {
+      box.plant(box.root, { ".flow-state/.env": `${name}=folder\n` });
+      const { keys, refused } = await readKeys({ workingRoot: box.root, trust: trusted }, noLaunch);
+      expect(keys[name]).toBe("folder");
+      expect(refused).toEqual([]);
+    },
+  );
+
+  it("leaves --dotenv unrestricted: the operator named the file, so NODE_OPTIONS and GIT_DIR in it are set", async () => {
+    box.plant(box.root, { "ops.env": "NODE_OPTIONS=--max-old-space-size=4096\nGIT_DIR=/srv/repo.git\n" });
+    const { keys, refused } = await readKeys({ workingRoot: box.root, trust: trusted }, { ...noLaunch, dotenv: ["ops.env"] });
+    expect(keys.NODE_OPTIONS).toBe("--max-old-space-size=4096");
+    expect(keys.GIT_DIR).toBe("/srv/repo.git");
+    expect(refused).toEqual([]);
+  });
+
   it("reads the .env.local walk-up only when asked: an app host never walks up", async () => {
     box.plant(box.root, { ".env.local": "LOCAL_ONLY=local\n" });
     const { keys, skipped } = await readKeys({ workingRoot: box.root, trust: trusted }, noLaunch);
