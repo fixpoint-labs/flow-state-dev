@@ -1,7 +1,7 @@
 {
   "name": "@flow-state-dev/app",
   "version": "0.0.0",
-  "description": "The app kit: an FSD app's .flow-state/ folder — settings scopes, keys, each app's data folder and folder trust.",
+  "description": "The app kit: an FSD app's .flow-state/ folder (settings scopes, keys, each app's data folder, folder trust) and its UI slots, built when the host starts and drawn by UiSlot.",
   "keywords": [
     "ai",
     "agents",
@@ -31,6 +31,10 @@
     "./kit": {
       "types": "./dist/kit/index.d.ts",
       "default": "./src/kit/index.ts"
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "default": "./src/react/index.ts"
     }
   },
   "license": "MIT",
@@ -48,6 +52,10 @@
       "./kit": {
         "types": "./dist/kit/index.d.ts",
         "default": "./dist/kit/index.js"
+      },
+      "./react": {
+        "types": "./dist/react/index.d.ts",
+        "default": "./dist/react/index.js"
       }
     }
   },
@@ -56,13 +64,38 @@
   },
   "sideEffects": false,
   "dependencies": {
+    "@flow-state-dev/client": "workspace:*",
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
+    "esbuild": "0.27.3",
     "zod": "^3.25.76"
   },
+  "peerDependencies": {
+    "@flow-state-dev/react": "workspace:*",
+    "react": "^18.0.0 || ^19.0.0",
+    "react-dom": "^18.0.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@flow-state-dev/react": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@flow-state-dev/react": "workspace:*",
+    "@testing-library/react": "^16.3.2",
     "@types/node": "^22.0.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "happy-dom": "21.0.4",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
     "vitest": "^3.0.0"
   },
   "scripts": {
