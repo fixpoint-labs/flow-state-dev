@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D2, what a failing fill does in the default hook block. Chosen: it fails the block, as a tap step fails, and the placement recovers with .rescue; per-fill isolation is a handler placement. Instead of: report and per-fill rescue kept as options on the block. It comes down to the first row: options on the block bring back the second set of verbs this issue removes. The price is the second row: a recovered placement stops at the first failed fill, and per-fill isolation is five lines the author writes. The third row is a tie: engine-raised points keep report either way. Locks in: .rescue stops at the first failed fill. Flips if: many placements write the same log-and-continue handler."
+<svg viewBox="0 0 940 420" role="img" aria-label="D2, what a failed fill does in the default hook block. Chosen: it is logged once and its own node shows failed; with several fills the others still run and the block succeeds, and with one fill its failure fails the block and .rescue on the step recovers. Instead of: report and per-fill rescue kept as options on the block. It comes down to the first row: options on the block bring back the second set of verbs this issue removes. The price is the second row: what a failure does depends on how many fills the point has. The third row is a tie: a failed fill is logged and shown failed either way. Locks in: every failed fill is logged once and shown failed. Flips if: authors are surprised when a second fill changes the first one's failure."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -30,17 +30,18 @@
     .c-mute { fill:var(--ink-3); }
     .c-lost { fill:var(--ink-2); }
     .c-acc  { fill:var(--accent); }
+    .rec { stroke-dasharray:5 4; }
   </style>
   <rect class="bg" x="0" y="0" width="940" height="420"/>
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D2 · THE CALL</text>
-    <text class="t-q" x="32" y="52">What does a failing fill do in the default block?</text>
+    <text class="t-q" x="32" y="52">What does a failed fill do in the default block?</text>
   </g>
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Fails the block; .rescue recovers</text>
+    <text class="t-h c-code" x="228" y="112">Logged; several run on, one fails</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">report and rescue as options</text>
@@ -59,35 +60,35 @@
     <text class="t-s" x="612" y="179">the options this issue removes</text>
   </g>
   <g id="row-1">
-    <text class="t-lbl" x="32" y="236">PER-FILL ISOLATION</text>
+    <text class="t-lbl" x="32" y="236">WHAT A FAILURE DOES</text>
     <text class="mark minus" x="228" y="238">−</text>
-    <text class="t-b" x="248" y="237">A .handler() the author writes</text>
-    <text class="t-s" x="248" y="255">about five lines; Workforce writes one</text>
+    <text class="t-b" x="248" y="237">Depends on the fill count</text>
+    <text class="t-s" x="248" y="255">several: the rest run · one: the block fails</text>
     <text class="mark plus" x="592" y="238">+</text>
-    <text class="t-b" x="612" y="237">One option</text>
-    <text class="t-s" x="612" y="255">rescue: "report"</text>
+    <text class="t-b" x="612" y="237">Set by the placement</text>
+    <text class="t-s" x="612" y="255">one option, the same for any count</text>
     <line class="row" x1="16" y1="270" x2="924" y2="270"/>
   </g>
   <g id="row-2">
-    <text class="t-lbl" x="32" y="294">ENGINE POINTS</text>
+    <text class="t-lbl" x="32" y="294">A FAILED FILL</text>
     <text class="mark tie" x="228" y="296">=</text>
-    <text class="t-b" x="248" y="295">Keep report</text>
-    <text class="t-s" x="248" y="313">requestFinished, blockErrored, actionErrored</text>
+    <text class="t-b" x="248" y="295">One warn, a failed node</text>
+    <text class="t-s" x="248" y="313">naming the hook, the fill, the placing block</text>
     <text class="mark tie" x="592" y="296">=</text>
-    <text class="t-b" x="612" y="295">Keep report</text>
-    <text class="t-s" x="612" y="313">the same</text>
+    <text class="t-b" x="612" y="295">One warn, a failed node</text>
+    <text class="t-s" x="612" y="313">with report; silent without it</text>
     <line class="row" x1="16" y1="328" x2="924" y2="328"/>
   </g>
   <g id="locks-in">
     <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="351">LOCKS IN</text>
-    <text class="t-b" x="32" y="371">.rescue stops at the first failed fill</text>
-    <text class="t-s" x="32" y="389">later fills don't run on that placement</text>
+    <text class="t-b" x="32" y="371">Every failed fill: one warn, a failed node</text>
+    <text class="t-s" x="32" y="389">a second fill changes what the first one's failure does</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="351">FLIPS IF</text>
-    <text class="t-b" x="494" y="371">Three placements write the same handler</text>
-    <text class="t-s" x="494" y="389">then it ships as a helper, still not an option</text>
+    <text class="t-b" x="494" y="371">Authors trip over the count rule</text>
+    <text class="t-s" x="494" y="389">then always report, and one-fill points that must fail use a .handler()</text>
   </g>
 </svg>
