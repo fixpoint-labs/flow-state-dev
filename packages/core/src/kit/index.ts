@@ -7,6 +7,7 @@ export {
   slot,
   type AnyKitFactory,
   type HooksSlot,
+  type HookFileFill,
   type HookSlotFill,
   type HookSlotKeys,
   type KeyedSlot,

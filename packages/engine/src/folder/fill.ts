@@ -92,6 +92,8 @@ export interface InstallReport {
   readonly notTrusted: readonly string[];
   /** Plugins not read, each with why. */
   readonly notEnabled: readonly { readonly name: string; readonly path: string; readonly scope: "user" | "folder"; readonly reason: string }[];
+  /** Hook fills from files that never run: the point is not the slot's, or no installed flow of its kit declares it. */
+  readonly deadHookFills: readonly { readonly slot: string; readonly point: string; readonly from: string; readonly reason: string }[];
 }
 
 /** One slot with `files`, by its slot key. */
@@ -105,6 +107,10 @@ export interface FileFill {
   readonly from: string;
   readonly scopeIndex: number;
   readonly value: unknown;
+  /** Where the walk found the file. */
+  readonly origin: Pick<SlotFile, "path" | "scope" | "plugin">;
+  /** Whether its plugin requires the file to fill a slot here. */
+  readonly required: boolean;
 }
 
 /** What {@link fillFromFiles} hands back. */
@@ -183,10 +189,9 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
         const label = labelOf(root, file);
         try {
           const absolute = await confined(root.path, realRoot, file);
+          const origin = { path: file, scope: root.scope.scope, ...(root.plugin !== undefined ? { plugin: root.plugin } : {}) };
           const handed: SlotFile = {
-            path: file,
-            scope: root.scope.scope,
-            ...(root.plugin !== undefined ? { plugin: root.plugin } : {}),
+            ...origin,
             text: await fs.readFile(absolute, "utf8"),
             neighbour: async (asked) => {
               try {
@@ -204,7 +209,7 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
             },
           };
           const value = await entry.files.read(handed);
-          fills.get(entry.key)!.push({ from: label, scopeIndex: root.scopeIndex, value });
+          fills.get(entry.key)!.push({ from: label, scopeIndex: root.scopeIndex, value, origin, required: root.required.includes(file) });
         } catch (err) {
           if (!named.has(err as object)) problems.push(`slot "${entry.key}": the reader of ${label} failed: ${(err as Error).message}`);
         }
@@ -224,7 +229,7 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
 
   return {
     fills,
-    report: { skipped: [...skipped].map(([folder, names]) => ({ folder, files: names })), notTrusted, notEnabled },
+    report: { skipped: [...skipped].map(([folder, names]) => ({ folder, files: names })), notTrusted, notEnabled, deadHookFills: [] },
     problems,
   };
 }
@@ -337,10 +342,16 @@ async function confined(root: string, realRoot: string, rel: string): Promise<st
   return absolute;
 }
 
+/** A hook fill from a file that never runs, as one line names it. */
+export function deadHookLine(fill: InstallReport["deadHookFills"][number]): string {
+  return `${fill.from} fills "${fill.point}" on hooks slot "${fill.slot}", ${fill.reason}`;
+}
+
 /**
  * The report as people read it: nothing when there is nothing to say;
- * otherwise each folder not read, each plugin not enabled, and each folder of
- * files no slot reads, with a count and the first few names.
+ * otherwise each folder not read, each plugin not enabled, each folder of
+ * files no slot reads, with a count and the first few names, and each hook
+ * fill from a file that never runs.
  */
 export function formatInstallReport(report: InstallReport): string | undefined {
   const lines: string[] = [];
@@ -355,5 +366,6 @@ export function formatInstallReport(report: InstallReport): string | undefined {
     const more = files.length > 3 ? `, and ${files.length - 3} more` : "";
     lines.push(`  no slot reads ${files.length} file${files.length === 1 ? "" : "s"} in ${folder}: ${shown}${more}`);
   }
+  for (const fill of report.deadHookFills) lines.push(`  never runs: ${deadHookLine(fill)}`);
   return lines.length === 0 ? undefined : `[flowstate] install report:\n${lines.join("\n")}`;
 }

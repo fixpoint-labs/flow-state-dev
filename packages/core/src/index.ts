@@ -110,6 +110,7 @@ export { defineKit, slot } from "./kit";
 export type {
   AnyKitFactory,
   HooksSlot,
+  HookFileFill,
   HookSlotFill,
   HookSlotKeys,
   KeyedSlot,
