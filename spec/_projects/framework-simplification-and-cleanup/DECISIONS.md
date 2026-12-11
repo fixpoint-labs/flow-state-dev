@@ -76,6 +76,25 @@ carries where it was settled.
     [FIX-3143](https://linear.app/fixpoint-labs/issue/FIX-3143), which removes it. No other
     board import of the reporter is allowed, and subscriptions stay barred from the board.
     *Owner, Dec 7; FIX-3130 (FIX-3135). How FIX-3143 removes it is open, below.*
+16. **A coding task carries its run settings, and the harness kit's one `coder` flow is the only
+    coding worker.** `harness`, `model` and `plan` are fields of the task's input, written by the
+    server and never by the filer (BP-031); a run freezes them at its first claim, so a coder switch
+    is a new task, never an edit. No app forks the coding flow: an app sets its default coder in
+    one place, the kit's `defaultHarness`, and what it needs beyond that is an option or a slot on
+    the flow. Binds any epic that files or routes a coding task, the Claude Code-style lab's picker
+    ([FIX-2598](https://linear.app/fixpoint-labs/issue/FIX-2598)) and plan mode ([FIX-2599](https://linear.app/fixpoint-labs/issue/FIX-2599)) included: they read these
+    run settings and add no second carrier. *FIX-2876, wrapped Dec 11.*
+17. **A person's "Code with" pick is structured turn state, never message text.** It is the harness
+    kit's `codeWith`, sent with the turn and kept on the session; it is not carried at hand-over.
+    A filing from another linked session reads the root conversation's current pick, and a filing
+    inside or below a coding run takes that run's frozen settings, which win over any pick. Binds
+    any epic that adds a way to choose a coder or model. *FIX-2876.*
+18. **A worker can lock its server-owned run settings, and a lock is checked at claim.** A task
+    whose frozen settings differ on a locked field is refused by name, never run on something else.
+    The one exception is a person's own board assignment to a locked coder: the assignment is the
+    pick, so the task takes that worker's `lock.harness`.
+    Binds any epic that adds a worker or a way to assign a task. *Owner's call on
+    FIX-3142; FIX-2876, ER-10 step 2a and ER-11.*
 
 The source reports the original description names, a team synthesis and a validation synthesis
 under `docs/internal/review*`, are not on `main` today. Where they disagreed, the validation
