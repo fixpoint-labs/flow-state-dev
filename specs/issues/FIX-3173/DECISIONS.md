@@ -149,10 +149,12 @@ Run over the set, not per member: see the spec-set PR body.
   commit has no HEAD, so the first coding task failed with "no HEAD to cut the run's branch
   from" (#6378), and [FIX-3169 D1](../FIX-3169/DECISIONS.md#d1) locks in a repository whose
   first commit holds the settings. Teammates has no `init` of its own, so the commit is the
-  kit's. The operator's git identity when their git names a `user.email`, else the host author
-  turn commits use (`fsdev host <host@fsdev.invalid>`, workspace's one fallback for host-made
-  commits), in that command's env, written to no config. Like every host git call, the commit
-  runs no hooks; the operator's signing config applies. A failed commit exits 1 naming it and
-  keeps the repository. D1 to D3 unchanged.
+  kit's. The commit falls back to the host author turn commits use (`fsdev host
+  <host@fsdev.invalid>`, workspace's one fallback for host-made commits) unless the host's git
+  names both `user.name` and `user.email`; it is set in that command's env and written to no
+  config. Like every host git call, the commit runs no hooks; the operator's signing config
+  applies. A `.flow-state/` that is a link, or a settings file or `.gitignore` that is, fails it
+  by name: git would commit the link. A failed commit exits 1 naming it and keeps the
+  repository. D1 to D3 unchanged.
 
 **Open: none.**

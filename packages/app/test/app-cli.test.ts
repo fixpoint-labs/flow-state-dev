@@ -305,6 +305,12 @@ describe("init with gitRepository", () => {
     expect(() => git(box.root, "config", "--get-regexp", "^user\\.")).toThrow();
   });
 
+  it("commits as the host author when the operator's git names an email but no name", async () => {
+    isolateGit("[user]\n\temail = ada@example.com\n");
+    expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+    expect(git(box.root, "log", "-1", "--format=%an <%ae>|%cn <%ce>")).toBe("fsdev host <host@fsdev.invalid>|fsdev host <host@fsdev.invalid>");
+  });
+
   it("exits 1 naming the failure when the commit fails, and keeps the repository and the trust", async () => {
     // The operator's signing config is obeyed, so a signer that fails fails the commit.
     isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n");
@@ -331,6 +337,46 @@ describe("init with gitRepository", () => {
     expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
     expect(git(box.root, "rev-parse", "HEAD")).toBe(head);
     expect(git(box.root, "rev-list", "--count", "HEAD")).toBe("1");
+  });
+
+  describe("commits no link: a .flow-state/ that isn't a real folder, or settings files that aren't real files, fail init and commit nothing", () => {
+    /** init exits 1 naming `path`, keeps the repository, and makes no commit at all. */
+    const refusesLink = async (path: string, kind: "directory" | "file") => {
+      isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n");
+      const out = io();
+      expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+      expect(out.lines.at(-1)).toBe(`${path} isn't a real ${kind}; replace it with one, then run init again`);
+      expect(git(box.root, "rev-parse", "--show-toplevel")).toBe(box.root);
+      expect(git(box.root, "rev-list", "--all")).toBe("");
+    };
+
+    it(".flow-state/ a link to a folder outside", async () => {
+      const outside = join(box.home, "outside");
+      mkdirSync(outside);
+      symlinkSync(outside, join(box.root, FLOW_STATE_DIR));
+      await refusesLink(join(box.root, FLOW_STATE_DIR), "directory");
+    });
+
+    it("settings.json a link to a file outside", async () => {
+      box.plant(box.home, { "outside.json": "{}\n" });
+      mkdirSync(join(box.root, FLOW_STATE_DIR));
+      symlinkSync(join(box.home, "outside.json"), join(box.root, FLOW_STATE_DIR, "settings.json"));
+      await refusesLink(join(box.root, FLOW_STATE_DIR, "settings.json"), "file");
+    });
+
+    it(".gitignore a link to a file outside", async () => {
+      box.plant(box.home, { "outside-ignore": `${ENV_FILE}\n` });
+      mkdirSync(join(box.root, FLOW_STATE_DIR));
+      symlinkSync(join(box.home, "outside-ignore"), join(box.root, FLOW_STATE_DIR, ".gitignore"));
+      await refusesLink(join(box.root, FLOW_STATE_DIR, ".gitignore"), "file");
+    });
+  });
+
+  it("keeps the keys file out even when the folder's .gitignore un-ignores it later", async () => {
+    isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n");
+    box.plant(box.root, { [`${FLOW_STATE_DIR}/.gitignore`]: `${ENV_FILE}\n!${ENV_FILE}\n`, [`${FLOW_STATE_DIR}/${ENV_FILE}`]: "OPENAI_API_KEY=sk-dummy\n" });
+    expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+    expect(git(box.root, "ls-tree", "-r", "--name-only", "HEAD").split("\n")).toEqual([".flow-state/.gitignore", ".flow-state/settings.json"]);
   });
 
   describe("runs no program from git config: no hook, no fsmonitor", () => {
