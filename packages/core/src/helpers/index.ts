@@ -33,7 +33,6 @@ export {
   getZodIntersectionSides,
   getZodInnerType,
   getZodInputInnerType,
-  unwrapToZodObject,
   getReadonlyStateKeys,
   compareZodSchemasStructurally,
   containsZodLazy,

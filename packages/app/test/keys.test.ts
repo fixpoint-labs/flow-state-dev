@@ -87,6 +87,16 @@ describe("readKeys on a trusted folder", () => {
     expect(keys.SHARED).toBe("near");
     expect(keys.ROOT_ONLY).toBe("root");
   });
+
+  it("walks up through a folder whose name starts with two dots", async () => {
+    // `..cache` is a child of the root, not its parent: the walk must not stop there.
+    const app = join(box.root, "..cache", "web");
+    box.plant(box.root, { ".env.local": "ROOT_ONLY=root\n" });
+    box.plant(app, { "keep.txt": "" });
+    await grantTrust(box.root, []);
+    const { keys } = await readKeys({ workingRoot: app, trust: await resolveTrust(box.root, []) }, { ...noLaunch, walkUp: true });
+    expect(keys.ROOT_ONLY).toBe("root");
+  });
 });
 
 // Cursor's security review on #6331 (H1): trust is granted to one folder, so no file outside it

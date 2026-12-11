@@ -27,8 +27,6 @@ export type FolderTrust = {
   root?: string;
   /** By settings key: whether that kit's `trustedOnly` values still hash to what the grant recorded. */
   confirmed?: Readonly<Record<string, boolean>>;
-  /** Set when any kit asked about isn't confirmed: what `init` asks about again. */
-  trustedOnlyChanged?: boolean;
 };
 
 /** The working root, and who the read is for. */

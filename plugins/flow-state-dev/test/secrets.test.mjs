@@ -9,7 +9,7 @@
  * project where the line to fill is an ancestor's, and the developer then pastes a live key into
  * a committed file because we pointed at it.
  */
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { buildReport } from "../skills/install-fsd/detect/report.mjs";
@@ -17,6 +17,8 @@ import { resolveForCli, resolveForNextDev, resolveSecrets } from "../skills/inst
 import { cleanupTrees, initGit, makeTree, manifest, nextManifest, trustedEnv } from "./helpers.mjs";
 
 afterAll(cleanupTrees);
+// The first `trustedEnv` loads the app package, which can take most of a test's 5s budget.
+beforeAll(() => import("@flow-state-dev/app/host"), 30_000);
 
 const codes = (report) => report.refusals.map((r) => r.code);
 const page = "export default function Page() { return null }\n";
@@ -96,6 +98,18 @@ describe("the two runtimes search differently, and the report says so", () => {
     expect(secrets[KEY].cli.status).toBe("non-empty");
     expect(secrets[KEY].next).toBe(null);
     expect(secrets[KEY].divergent).toBe(false);
+  });
+
+  it("walks up through a folder whose name starts with two dots, in a trusted repository", async () => {
+    // `..cache` is a child of the repository, not its parent: the walk must not stop there.
+    const root = makeTree({
+      ".env.local": `${KEY}=parent-secret\n`,
+      "package.json": manifest({ workspaces: ["..cache/*"] }),
+      "..cache/api/package.json": manifest({ packageManager: "npm@10.0.0" }),
+    });
+    initGit(root);
+    const secrets = resolveSecrets(join(root, "..cache/api"), "node", await trustedEnv(root));
+    expect(secrets[KEY].cli).toMatchObject({ status: "non-empty", path: join(root, ".env.local") });
   });
 
   it("reports a variable exported in the shell as configured for this shell, not absent", () => {
