@@ -51,7 +51,7 @@ flowchart LR
 
 ## What changes
 
-![Today: an app folder with teammates.json, .env.local and .teammates, a workdir setting that points at a separate checkout, and Teammates' own copies of init, doctor, settings, keys, supervise and admin (recover.ts until FIX-3191). After: the repository is the working root, its .flow-state holds settings under teammates, a .env and data/teammates; the person's own key scope holds defaults, keys and the trust record; Teammates calls the app kit and keeps only its kit, its start hook and serve](figures/what-changes.svg)
+![Today: an app folder with teammates.json, .env.local and .teammates, a workdir setting that points at a separate checkout, and Teammates' own copies of init, doctor, settings, keys, supervise, admin, keys adapter, failure-record reads and folder fingerprint; recover.ts' rollback stays until FIX-3191. After: the repository is the working root, its .flow-state holds settings under teammates, a .env and data/teammates; the person's own key scope holds defaults, keys and the trust record; Teammates calls the app kit, whose start is the one failure-record writer and whose keys route and view Settings uses, and keeps only its kit, its start hook, serve and the keys UI](figures/what-changes.svg)
 
 One folder in place of two, and the app kit's code in place of Teammates' copies. Settings' keys
 section moves onto the app kit's keys route and view, which #6358 adds with no UI.
@@ -124,6 +124,6 @@ Teammates keeps a copy and leg b fails.
    wrong: someone's `teammates init ~/Documents` puts their documents under git.
 
 **Open in this spec: none.** Out of scope, pending the product owner: [what `serve` becomes](DECISIONS.md#out-of-scope).
-Epic amendment: FIX-3151 ER-5's wording.
+No epic amendment: ER-5 was reworded on main in #6356.
 
 Feature · `teammates` + `app` · large · epic [FIX-3151](../../epics/FIX-3151/SPEC.md)
