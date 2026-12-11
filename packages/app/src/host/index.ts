@@ -4,7 +4,8 @@
  * settings, its keys, the host OS user's trust record), the UI slots' fills,
  * built when the host starts and served to the page, the one app host and
  * restart parent that serves it, and `createAppCli`, the `init`, `start` and
- * `doctor` every app on the kit gets.
+ * `doctor` every app on the kit gets, beside the commands an app mounts
+ * (`AppCommand`).
  *
  * Run on the host only. What a plugin build imports is on `./kit`.
  */
@@ -20,5 +21,5 @@ export { runAppHost, DEFAULT_HOST, type AppHostOptions, type HostRuntime } from 
 export { requestRestart, reportWatchFiles } from "./server/restart-parent";
 export { resolvePackageExport } from "./server/package-export";
 // The app CLI (mechanism row app-cli): init, start, doctor, and trust's one confirmation.
-export { createAppCli } from "./cli/cli";
+export { createAppCli, type AppCommand, type AppCommandArgs } from "./cli/cli";
 export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";

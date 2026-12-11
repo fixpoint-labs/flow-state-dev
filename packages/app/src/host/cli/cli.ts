@@ -4,6 +4,9 @@
  * (the one named, else this one when it holds `.flow-state/settings.json`, else
  * the app's default) and serves the app's `start` hook through the one host;
  * `doctor` only reads. Settings are the kit's `config`, so it takes no others.
+ * An app adds its own commands through `commands`, parsed and listed in the
+ * help as the built-ins are. With `gitRepository`, `init` also makes a folder
+ * it trusts a git repository, when none holds it.
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -12,6 +15,7 @@ import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
 import { ENV_FILE, FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { hostGit } from "@flow-state-dev/workspace/internal";
 import { readKeys } from "../../keys";
 import { SettingsError, kitSettings } from "../../settings";
 import { resolveTrust, type TrustedKit } from "../../trust";
@@ -55,6 +59,45 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * its `kit` and `adapter` are installed.
    */
   readonly start: (opened: OpenedFolder<z.output<C>>) => FlowState | Promise<FlowState>;
+  /**
+   * The app's own commands, by the name typed after the app's. Each is parsed
+   * and listed in the help as `init`, `start` and `doctor` are. A name that is
+   * a built-in's (`init`, `start`, `doctor`, `help`) throws when the CLI is made.
+   */
+  readonly commands?: Readonly<Record<string, AppCommand>>;
+  /**
+   * `true`: when no git repository holds the folder (`git rev-parse
+   * --show-toplevel` fails there), `init` says so before trust is confirmed,
+   * and runs `git init` in it once `.flow-state/` is written and trust is
+   * granted. A repository that holds it, a parent's included, is left alone; a
+   * folder already trusted, or left untrusted, gets none. A failed `git init`
+   * exits 1 with git's message, and the trust just granted stays. Default `false`.
+   */
+  readonly gitRepository?: boolean;
+}
+
+/**
+ * A command an app mounts on {@link createAppCli} through `commands`. Its
+ * arguments are parsed with `parseArgs` as the built-ins' are: positionals
+ * allowed, an option it doesn't declare refused as a usage error (exit 2).
+ */
+export interface AppCommand {
+  /** One line for the help, beside the command's name. */
+  readonly summary: string;
+  /** The options it takes, as `parseArgs` reads them. Absent: none, positionals only. */
+  readonly options?: ParseArgsOptionsConfig;
+  /**
+   * Run it with the parsed arguments, writing through `io` (the process's, or
+   * the one a test hands to `run`). Resolves with the exit code. A throw exits
+   * 1 with its message, as a built-in's does.
+   */
+  run(args: AppCommandArgs, io: AppCliIo): Promise<number>;
+}
+
+/** What {@link AppCommand.run} is handed: `parseArgs`'s `values` and `positionals`. */
+export interface AppCommandArgs {
+  readonly values: { readonly [option: string]: string | boolean | (string | boolean)[] | undefined };
+  readonly positionals: readonly string[];
 }
 
 /** Where a command reads and writes: the process's, unless a test hands in its own. */
@@ -80,9 +123,23 @@ const EXIT_USAGE = 2;
 
 class UsageError extends Error {}
 
-/** An app's `init`, `start` and `doctor`. */
+/** The most a local `git rev-parse` or `git init` may take. */
+const LOCAL_GIT_TIMEOUT_MS = 30_000;
+
+/** The commands every app has; an app's own may not take these names. */
+const BUILT_IN_COMMANDS = ["init", "start", "doctor", "help"] as const;
+
+/**
+ * An app's `init`, `start` and `doctor`, and its own `commands`.
+ *
+ * @throws Error when one of `commands` takes a built-in command's name.
+ */
 export function createAppCli<C extends z.ZodTypeAny>(options: AppCliOptions<C>): AppCli {
   const { app } = options;
+  const commands = options.commands ?? {};
+  for (const name of BUILT_IN_COMMANDS) {
+    if (Object.hasOwn(commands, name)) throw new Error(`${app}: the command "${name}" is a built-in one; give the app's own another name`);
+  }
   const principals = options.principals ?? "single";
   const kits: readonly TrustedKit[] = [options.kit, ...(options.kits ?? [])];
   const help = `${app}
@@ -91,7 +148,9 @@ Usage:
   ${app} init [folder] [--trust]     Make an app folder and trust it
   ${app} start [folder]              Open the app (--port n, --host h, --no-open, --dotenv file)
   ${app} doctor [folder]             Check what the folder needs
-
+${Object.entries(commands)
+  .map(([name, command]) => `  ${app} ${name.padEnd(27)} ${command.summary}\n`)
+  .join("")}
 With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${options.defaultFolder}.
 `;
 
@@ -109,14 +168,25 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     const ignored = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
     if (!ignored.split("\n").includes(ENV_FILE)) writeFileSync(ignore, `${ignored}${ignored === "" || ignored.endsWith("\n") ? "" : "\n"}${ENV_FILE}\n`);
     io.write(`${app} folder: ${workingRoot}`);
-    await confirmTrust({
+    const makeRepository = options.gitRepository === true && !(await inRepository(workingRoot));
+    const outcome = await confirmTrust({
       workingRoot,
       kits,
       trust: values.trust === true,
       prompt: io.prompt,
       trustCommand: `${app} init --trust ${workingRoot}`,
       write: io.write,
+      ...(makeRepository ? { grantNote: `No git repository holds ${workingRoot}: trusting it makes one there (git init).` } : {}),
     });
+    if (makeRepository && outcome === "granted") {
+      try {
+        await hostGit(["init", "--quiet"], { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
+      } catch (error) {
+        // Trust stays: it was confirmed, and the repository is a separate step.
+        throw new AppHostError(`git init in ${workingRoot} failed: ${errorText(error)}`, 1);
+      }
+      io.write(`Made ${workingRoot} a git repository.`);
+    }
     return 0;
   }
 
@@ -223,6 +293,11 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             code = await doctor(rest, io);
             break;
           default:
+            if (command !== undefined && Object.hasOwn(commands, command)) {
+              const mounted = commands[command]!;
+              code = await mounted.run(args(rest, mounted.options ?? {}), io);
+              break;
+            }
             throw new UsageError(`Unknown command "${command}". Run: ${app} help`);
         }
       } catch (error) {
@@ -241,6 +316,16 @@ function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], c
     return parseArgs({ args: [...argv], options: config, allowPositionals: true, strict: true });
   } catch (error) {
     throw new UsageError(errorText(error));
+  }
+}
+
+/** Whether a git repository holds `folder`, its own or a parent's. */
+async function inRepository(folder: string): Promise<boolean> {
+  try {
+    await hostGit(["rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
+    return true;
+  } catch {
+    return false;
   }
 }
 

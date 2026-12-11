@@ -6,11 +6,12 @@
  * records covers the `trustedOnly` values it showed. `doctor` reports trust but
  * fails only on a real problem.
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createAppCli, type AppCliIo } from "../src/host/cli/cli";
+import { createAppCli, type AppCliIo, type AppCommand } from "../src/host/cli/cli";
 import { resolveFolder } from "../src/host/cli/folder";
 import { resolveTrust } from "../src/trust";
 import { trustedOnly } from "../src/trusted-only";
@@ -154,5 +155,128 @@ describe("commands", () => {
   it("refuses an unknown command with exit 2", async () => {
     const out = io();
     expect(await cli().run(["frobnicate"], out)).toBe(2);
+  });
+
+  it("refuses an unknown command with exit 2, naming it, when the app mounts others", async () => {
+    const out = io();
+    expect(await cliWith({ greet }).run(["frobnicate"], out)).toBe(2);
+    expect(out.lines.join("\n")).toContain(`Unknown command "frobnicate"`);
+  });
+});
+
+/** A mounted command that echoes what it was parsed with, and exits with the code it is told. */
+const greet: AppCommand = {
+  summary: "Greet someone by name",
+  options: { loud: { type: "boolean" }, code: { type: "string" } },
+  async run({ values, positionals }, out) {
+    out.write(`${values.loud === true ? "HELLO" : "hello"} ${positionals.join(" ")} from ${out.cwd}`);
+    return values.code === undefined ? 0 : Number(values.code);
+  },
+};
+
+function cliWith(commands: Record<string, AppCommand>) {
+  return createAppCli({
+    app: "note-app",
+    kit,
+    defaultFolder: join(box.home, "NoteApp"),
+    start: () => {
+      throw new Error("not started in these tests");
+    },
+    commands,
+  });
+}
+
+describe("an app's own commands", () => {
+  it("runs a mounted command with its parsed options and positionals, on the io handed in, and returns its exit code", async () => {
+    const out = io();
+    expect(await cliWith({ greet }).run(["greet", "ada", "--loud", "--code", "3"], out)).toBe(3);
+    expect(out.lines).toEqual([`HELLO ada from ${box.root}`]);
+  });
+
+  it("refuses an option the command didn't declare as a usage error, as the built-ins do", async () => {
+    const out = io();
+    expect(await cliWith({ greet }).run(["greet", "--shout"], out)).toBe(2);
+    expect(out.lines.join("\n")).toMatch(/shout/);
+  });
+
+  it("lists each mounted command in the help with its summary, beside the built-ins", async () => {
+    const out = io();
+    expect(await cliWith({ greet }).run(["help"], out)).toBe(0);
+    const help = out.lines.join("\n");
+    expect(help).toMatch(/note-app init /);
+    expect(help).toMatch(/note-app greet +Greet someone by name/);
+  });
+
+  it("refuses, when the cli is made, a command that takes a built-in's name, naming it", () => {
+    expect(() => cliWith({ init: greet })).toThrow(/"init"/);
+  });
+});
+
+describe("init with gitRepository", () => {
+  const repoCli = (gitRepository?: boolean) =>
+    createAppCli({
+      app: "note-app",
+      kit,
+      defaultFolder: join(box.home, "NoteApp"),
+      start: () => {
+        throw new Error("not started in these tests");
+      },
+      ...(gitRepository === undefined ? {} : { gitRepository }),
+    });
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const isRepository = (dir: string) => existsSync(join(dir, ".git"));
+
+  it("makes the trusted folder a git repository when none holds it", async () => {
+    const out = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(0);
+    expect(git(box.root, "rev-parse", "--show-toplevel")).toBe(box.root);
+    expect((await resolveTrust(box.root, [kit])).trusted).toBe(true);
+  });
+
+  it("says, before trust is confirmed, that trusting makes the repository", async () => {
+    const questions: string[] = [];
+    const out = { ...io(), prompt: async (question: string) => (questions.push(question), "y") };
+    expect(await repoCli(true).run(["init", box.root], out)).toBe(0);
+    expect([...out.lines, ...questions].join("\n")).toMatch(/git repository/);
+  });
+
+  it("leaves a repository that already holds the folder alone, its own or a parent's", async () => {
+    git(box.root, "init", "-q");
+    const own = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], own)).toBe(0);
+    expect(own.lines.join("\n")).not.toMatch(/git repository/);
+
+    const child = join(box.root, "notes");
+    const nested = io();
+    expect(await repoCli(true).run(["init", child, "--trust"], nested)).toBe(0);
+    expect(isRepository(child)).toBe(false);
+    expect(git(child, "rev-parse", "--show-toplevel")).toBe(box.root);
+    expect(nested.lines.join("\n")).not.toMatch(/git repository/);
+  });
+
+  it("makes none with the option off", async () => {
+    const out = io();
+    expect(await repoCli().run(["init", box.root, "--trust"], out)).toBe(0);
+    expect(isRepository(box.root)).toBe(false);
+    expect(out.lines.join("\n")).not.toMatch(/git repository/);
+  });
+
+  it("makes none when trust is declined, or init is refused", async () => {
+    expect(await repoCli(true).run(["init", box.root], io("n"))).toBe(0);
+    expect(isRepository(box.root)).toBe(false);
+    expect(await repoCli(true).run(["init", box.root], io())).toBe(0);
+    expect(isRepository(box.root)).toBe(false);
+    expect(await repoCli(true).run(["init", box.root, "--trusty"], io())).toBe(2);
+    expect(isRepository(box.root)).toBe(false);
+  });
+
+  it("exits non-zero with git's message when git init fails, and keeps the trust it recorded", async () => {
+    // A `.git` file that is no gitfile: no repository holds the folder, and git init refuses it.
+    box.plant(box.root, { ".git": "not a gitfile\n" });
+    const out = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+    expect(out.lines.join("\n")).toMatch(/git init/);
+    expect(out.lines.join("\n")).toMatch(/gitfile/);
+    expect((await resolveTrust(box.root, [kit])).trusted).toBe(true);
   });
 });
