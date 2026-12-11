@@ -6,7 +6,7 @@
  *   text starts `REJECT` makes the reader reject; a line `see: <path>` makes it
  *   ask for that neighbour and append its text. It also declares a hooks slot
  *   filled from `hooks/*.json` (`{ <point>: <label> }`), each label a block
- *   that records it ran. Its one flow declares `noted` only, and answers with
+ *   that records it ran. Its one flow places `noted` only, and answers with
  *   the notes, the labels that ran, and where each hook fill came from.
  * - `strict` (listed when `GOAL_CASE=required-slot`) declares a required slot
  *   nothing fills.
@@ -55,7 +55,7 @@ export const notes = defineKit({
         session: { [SESSION_HOOK_FILLS]: slots.hooks },
         actions: {
           read: sequencer({ name: "read", inputSchema: z.object({}).passthrough() })
-            .hook(noted)
+            .tap(noted.block)
             .step(
               handler({
                 name: "served",

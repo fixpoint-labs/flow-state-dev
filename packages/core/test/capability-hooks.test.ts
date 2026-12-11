@@ -103,7 +103,7 @@ describe("splitHookCapabilities", () => {
     expect(declaring.map((ref) => [getBaseCapability(ref).name, active(ref)])).toEqual([["remembering", ["record"]]]);
 
     const answer = generator({ name: "answer", model: "intent/utility", prompt: "p", uses: answering });
-    const run = sequencer({ name: "run", uses: declaring }).step(answer).hook(answerCompleted);
+    const run = sequencer({ name: "run", uses: declaring }).step(answer).tap(answerCompleted.block);
     expect(() => defineFlow({ kind: "bundled", actions: { run: { block: run } } } as never)()).not.toThrow();
     // And the generator's own merge keeps the copy with capture off.
     expect(answer.capabilityHooks).toBeUndefined();

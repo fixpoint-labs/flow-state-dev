@@ -40,7 +40,7 @@ ambiguous.
 | `providerOptions` | generator only | Singleton, last-wins; block-level wins |
 | `caching` | generator only | Singleton, last-wins; block-level wins |
 | `fns` | all | Exposed at `ctx.cap.{name}` with TypeScript inference |
-| `hooks` | all | Fills for points the consuming block declares, in `uses` order after the block's own `hooks` config. A fill reaches only a block whose own `uses` lists the capability and that declares the point; any other placement is refused as the flow is built, naming the capability, the preset and the point. Presets only (a config resolver's `hooks` is refused). See [hooks.md](hooks.md) |
+| `hooks` | all | Fills for the hook blocks the consuming block places, in `uses` order after the block's own `hooks` config. A fill reaches only a block whose own `uses` lists the capability and that places the point; any other placement is refused as the flow is built, naming the capability, the preset and the point. Presets only (a config resolver's `hooks` is refused). See [hooks.md](hooks.md) |
 
 ## The tools fence (FIX-1393)
 

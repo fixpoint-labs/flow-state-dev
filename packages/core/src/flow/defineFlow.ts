@@ -1464,11 +1464,12 @@ function normalizeFlowConfig(
   // into the schema each scope's reads fill defaults from. Refuses here, at
   // definition, when two of them disagree on a field.
   const scopeStateSchemas = mergeFlowScopeStateSchemas(kind, { session, user, org }, declaredReachable);
-  // Off the same walk: every hook the flow reaches, registered by identity,
-  // and each declaration's fills in order. Refuses here, at definition, a
-  // second hook with one name and a fill on a block that does not declare it.
-  // A request-point fill runs in every flow, so it is joined wherever it rides.
-  const { fills: hookFills, joined } = resolveHookFills(kind, declaredReachable, kitBlockFills);
+  // Off the same walk: every hook block the flow reaches, registered by
+  // identity, and each placement's fills in order. Refuses here, at
+  // definition, a second hook with one name and a fill for a hook its block
+  // places nowhere. A request-point fill runs in every flow, so it is joined
+  // wherever it rides.
+  const { fills: hookFills, placers: hookPlacers, joined } = resolveHookFills(kind, declaredReachable, kitBlockFills);
   const joinedKitFills = new Set([...kitRequestFills, ...joined]);
   const flowOwnResources = options?.resources ?? definition.resources;
   // Accessor keys declared in the flow's OWN `resources` map, captured before
@@ -1542,6 +1543,7 @@ function normalizeFlowConfig(
     isolateOrgState,
     scopeStateSchemas,
     hookFills,
+    hookPlacers,
     joinedKitFills,
     lifecycleFills
   };
@@ -1636,6 +1638,7 @@ export function defineFlow<
     // fills its blocks' defaults like a minted copy does.
     scopeStateSchemas: baseInstance.scopeStateSchemas,
     ...(baseInstance.hookFills !== undefined ? { hookFills: baseInstance.hookFills } : {}),
+    ...(baseInstance.hookPlacers !== undefined ? { hookPlacers: baseInstance.hookPlacers } : {}),
     ...(baseInstance.joinedKitFills !== undefined ? { joinedKitFills: baseInstance.joinedKitFills } : {}),
     ...(baseInstance.lifecycleFills !== undefined ? { lifecycleFills: baseInstance.lifecycleFills } : {})
   });

@@ -33,7 +33,7 @@ function turnWith(uses: unknown[]) {
         },
       }),
     )
-    .hook(answerCompleted)
+    .tap(answerCompleted.block)
 }
 
 async function observerCalls(uses: unknown[]) {
@@ -80,12 +80,12 @@ describe("system()'s capability", () => {
     expect(calls).toBe(0)
   })
 
-  it('is refused as the flow is built on a generator that declares no answer point, naming memory and answerCompleted', () => {
+  it('is refused as the flow is built on a generator that places no answer point, naming memory and answerCompleted', () => {
     const mem = system({ model: MODEL, working: true })
     const answer = generator({ name: 'answer', model: MODEL, prompt: 'p', uses: [mem.capability] })
     expect(() =>
       defineFlow({ kind: 'capture-misplaced', actions: { say: { block: answer } } } as any)(),
-    ).toThrow(/capability "memory" \(preset "capture"\).*fills hook "answerCompleted", but "answer" does not declare/)
+    ).toThrow(/capability "memory" \(preset "capture"\).*fills hook "answerCompleted", but "answer" places no "answerCompleted" hook block/)
   })
 
   it('builds on a generator with .with({ capture: false })', () => {
