@@ -97,7 +97,7 @@ export type { WorktreeAttached, WorktreeCollection, WorktreeOwner, WorktreePullR
 export { acquireLock, refreshLock, releaseLock, tryAcquireLock } from "./lock";
 export { privateTempRoot } from "./private-temp";
 export { stopProcessGroups } from "./process-group";
-export { declaredProcesses } from "./processes";
+export { declaredProcesses, freePort } from "./processes";
 export type { HostProcess, WorkspaceProcess } from "./processes";
 export { checkedOutBranch, occupyWorktree, worktreeLockPath } from "./occupancy";
 export type { AcquireOptions, LockBounds, LockHolder, LockLease } from "./lock";

@@ -4,14 +4,15 @@
  * default. A setting a variable pins (`TEAMMATES_*` where Teammates was started) is shown but not
  * offered, naming the variable. A key is shown as set or not and where from, never its value; one
  * the environment sets wins over the file, so the screen says so instead of offering to change it.
- * Every change applies on a restart (`AppScreen`'s banner).
+ * Every change applies on a restart (`AppScreen`'s banner). Behind `teammates serve`'s sign-in it
+ * also offers Sign out.
  */
 import { useMemo, useState, type FormEvent } from "react";
 import { useView } from "@flow-state-dev/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
-import { ADMIN_KEYS_PATH, adminSettingsView } from "../../server/admin-ref.ts";
+import { ADMIN_KEYS_PATH, adminSettingsView, SIGN_IN_META } from "../../server/admin-ref.ts";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useAdminAction } from "./AppScreen";
 import { Field, field, plain, primary } from "./TeammateForms";
@@ -67,6 +68,7 @@ export function SettingsScreen() {
             <SettingsGroup key={group.title} group={group} value={value} onSaved={read.refresh} />
           ))}
           <KeysGroup value={value} onSaved={read.refresh} />
+          {behindSignIn() ? <SignOut /> : null}
         </>
       )}
     </ScreenFrame>
@@ -288,5 +290,21 @@ function KeyRow({ entry, onSaved }: { entry: View["keys"][number]; onSaved: () =
         </p>
       )}
     </li>
+  );
+}
+
+/** Whether the page was served behind `teammates serve`'s sign-in, which writes a meta tag saying so. */
+const behindSignIn = () => document.querySelector(`meta[name="${SIGN_IN_META}"]`) !== null;
+
+/** Sign out of this server: the sign-in's own route, which clears its cookie and shows the sign-in page. */
+function SignOut() {
+  return (
+    <ScreenSection title="Sign-in" description="This server keeps only a hash of its password, TEAMMATES_PASSWORD_HASH, set where teammates serve was started (never in .env.local). Make one with teammates hash-password. A new password, and every restart of teammates serve, signs everyone out.">
+      <form method="post" action="sign-out" className="flex justify-end">
+        <button type="submit" className={plain}>
+          Sign out
+        </button>
+      </form>
+    </ScreenSection>
   );
 }

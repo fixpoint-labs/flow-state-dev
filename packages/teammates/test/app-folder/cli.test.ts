@@ -42,3 +42,20 @@ describe("teammates start", () => {
     expect(run.stderr).toMatch(/--host/);
   }, 60_000);
 });
+
+describe("teammates serve", () => {
+  // A host or a compose file can set PORT to nothing; that means "no port given", so the person
+  // hears what actually stops the start (no password), not a port error they never typed.
+  it("reads an empty PORT as unset, so the missing password is what it reports", () => {
+    const parent = mkdtempSync(join(tmpdir(), "teammates-cli-"));
+    dirs.push(parent);
+    const appDir = join(parent, "my-team");
+    const env = { PATH: process.env.PATH, NO_COLOR: "1" };
+    expect(spawnSync(process.execPath, [BIN, "init", appDir, "--yes"], { encoding: "utf8", env }).status).toBe(0);
+    const run = spawnSync(process.execPath, [BIN, "serve", appDir], { encoding: "utf8", env: { ...env, PORT: "" }, timeout: 20_000 });
+    expect(run.signal, "it started a server instead of refusing").toBeNull();
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toMatch(/TEAMMATES_PASSWORD/);
+    expect(run.stderr).not.toMatch(/--port/);
+  }, 60_000);
+});
