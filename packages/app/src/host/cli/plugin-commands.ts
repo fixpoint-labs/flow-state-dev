@@ -9,8 +9,7 @@
  */
 import { resolve } from "node:path";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { checkRemoteShape } from "@flow-state-dev/workspace/internal";
-import { addPlugin, type PluginShown } from "../plugins/add";
+import { addPlugin, admittedRemote, type PluginShown } from "../plugins/add";
 import { escapeControls, packPlugin, sharePlugin } from "../plugins/pack";
 import { AppHostError } from "../server/host-error";
 import type { AppCliIo, AppCommand } from "./cli";
@@ -78,9 +77,9 @@ export function pluginCommands({ app, defaultFolder }: PluginCommandsOptions): R
         io.write(`Packed: ${shared.file}`);
         io.write(`Add it from the file: ${app} add ${shellQuote(shared.file)}`);
         if (shared.remote === undefined) return 0;
-        // The remote is whatever `origin` says: printed as a command only in a shape `add` admits, and quoted.
-        const judged = checkRemoteShape(shared.remote);
-        if ("reason" in judged) io.write(`The folder's git remote can't be shared as a command: ${escapeControls(judged.message)}`);
+        // The remote is whatever `origin` says: printed as a command only when `add` admits it, and quoted.
+        const admitted = admittedRemote(shared.remote);
+        if ("refused" in admitted) io.write(`The folder's git remote can't be shared as a command: ${escapeControls(admitted.refused)}`);
         else io.write(`Add it from git: ${app} add ${shellQuote(shared.remote)}`);
         return 0;
       },
