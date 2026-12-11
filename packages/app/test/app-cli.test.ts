@@ -7,7 +7,7 @@
  * fails only on a real problem.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -297,10 +297,10 @@ describe("init with gitRepository", () => {
     expect(out.lines).toEqual(expect.arrayContaining([`Created a git repository in ${box.root}.`, "Committed the folder's settings."]));
   });
 
-  it("commits as the app, on that commit alone, when the operator has no git identity, and writes it to no config", async () => {
+  it("commits as the host author turn commits use when the operator has no git identity, and writes it to no config", async () => {
     const global = isolateGit("");
     expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
-    expect(git(box.root, "log", "-1", "--format=%an <%ae>|%cn <%ce>")).toBe("note-app <note-app@localhost>|note-app <note-app@localhost>");
+    expect(git(box.root, "log", "-1", "--format=%an <%ae>|%cn <%ce>")).toBe("fsdev host <host@fsdev.invalid>|fsdev host <host@fsdev.invalid>");
     expect(readFileSync(global, "utf8")).toBe("");
     expect(() => git(box.root, "config", "--get-regexp", "^user\\.")).toThrow();
   });
@@ -331,6 +331,40 @@ describe("init with gitRepository", () => {
     expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
     expect(git(box.root, "rev-parse", "HEAD")).toBe(head);
     expect(git(box.root, "rev-list", "--count", "HEAD")).toBe("1");
+  });
+
+  describe("runs no program from git config: no hook, no fsmonitor", () => {
+    /** Hooks in `dir` and an fsmonitor script, each touching a marker under the test's home. Returns the markers' folder. */
+    const plantPrograms = (dir: string) => {
+      const markers = join(box.home, "markers");
+      mkdirSync(markers, { recursive: true });
+      const script = (name: string) => {
+        const path = join(dir, name);
+        box.plant(dir, { [name]: `#!/bin/sh\ntouch "${markers}/${name}"\n` });
+        chmodSync(path, 0o755);
+        return path;
+      };
+      script("pre-commit");
+      script("post-commit");
+      return { markers, fsmonitor: script("fsmonitor") };
+    };
+
+    it("from the operator's global config, on the repository init makes and commits into", async () => {
+      const { markers, fsmonitor } = plantPrograms(join(box.home, "hooks"));
+      isolateGit(`[user]\n\tname = Ada\n\temail = ada@example.com\n[core]\n\thooksPath = ${join(box.home, "hooks")}\n\tfsmonitor = ${fsmonitor}\n`);
+      expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+      expect(git(box.root, "rev-parse", "--verify", "--quiet", "HEAD")).toMatch(/^[0-9a-f]{40}$/);
+      expect(readdirSync(markers)).toEqual([]);
+    });
+
+    it("from a repository that was there already, which init only probes", async () => {
+      isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n");
+      git(box.root, "init", "-q");
+      const { markers, fsmonitor } = plantPrograms(join(box.root, ".git", "hooks"));
+      git(box.root, "config", "core.fsmonitor", fsmonitor);
+      expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+      expect(readdirSync(markers)).toEqual([]);
+    });
   });
 
   it("says, before trust is confirmed, that trusting makes the repository", async () => {

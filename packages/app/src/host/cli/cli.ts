@@ -15,7 +15,7 @@ import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
 import { ENV_FILE, FLOW_STATE_DIR, flowStateDataPath, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { hostGit } from "@flow-state-dev/workspace/internal";
+import { hostAuthorEnv, hostGit } from "@flow-state-dev/workspace/internal";
 import { readKeys } from "../../keys";
 import { SettingsError, kitSettings } from "../../settings";
 import { resolveTrust, type TrustedKit } from "../../trust";
@@ -87,9 +87,9 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * commits `.flow-state/settings.json` and `.flow-state/.gitignore`, and
    * nothing else, as `<app> init: folder settings`, so the repository has a
    * HEAD a coding run can branch from, and prints `Committed the folder's
-   * settings.`. The commit is the operator's when their git `user.name` and
-   * `user.email` are set, else `<app> <<app>@localhost>`'s, set on that command
-   * alone. Like every host git call it runs no hooks; the operator's signing
+   * settings.`. The commit is the operator's when their git names a
+   * `user.email`, else the host author turn commits use (`fsdev host
+   * <host@fsdev.invalid>`), set in that command's env alone. Like every host git call it runs no hooks; the operator's signing
    * config applies. A failed commit
    * exits 1 naming it, and the repository and the trust stay. A repository
    * that holds the folder, a parent's included, is left alone: nothing is
@@ -403,25 +403,11 @@ async function inRepository(folder: string): Promise<boolean> {
   }
 }
 
-/**
- * `gitRepository`'s first commit in `workingRoot`, quiet. The fallback
- * identity goes on the commit's own argv as `-c`, so no config is written.
- */
+/** `gitRepository`'s first commit in `workingRoot`, quiet, under {@link hostAuthorEnv}. */
 async function commitSettings(workingRoot: string, app: string): Promise<void> {
-  const git = (args: string[]) => hostGit(args, { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
-  const identity = (await isSet(git, "user.name")) && (await isSet(git, "user.email")) ? [] : ["-c", `user.name=${app}`, "-c", `user.email=${app}@localhost`];
+  const git = (args: string[], env?: Record<string, string>) => hostGit(args, { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS, ...(env ? { env } : {}) });
   await git(["add", "--", `${FLOW_STATE_DIR}/${SETTINGS_FILE}`, `${FLOW_STATE_DIR}/.gitignore`]);
-  await git([...identity, "commit", "--quiet", "-m", `${app} init: folder settings`]);
-}
-
-/** Whether git config sets `key` to a non-empty value: `git config --get` exits 1 when it's unset. */
-async function isSet(git: (args: string[]) => Promise<{ stdout: string }>, key: string): Promise<boolean> {
-  try {
-    return (await git(["config", "--get", key])).stdout.trim() !== "";
-  } catch (error) {
-    if ((error as { code?: unknown }).code === 1) return false;
-    throw error;
-  }
+  await git(["commit", "--quiet", "-m", `${app} init: folder settings`], await hostAuthorEnv(workingRoot));
 }
 
 /** The folder's `.git` path. */

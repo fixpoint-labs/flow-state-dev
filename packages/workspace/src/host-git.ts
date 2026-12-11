@@ -10,7 +10,7 @@
  * own runner.
  */
 import { HOST_GIT_PASS } from "./child-env";
-import { run, type RunOptions } from "./exec";
+import { GIT_TIMEOUT_MS, run, type RunOptions } from "./exec";
 import type { Git } from "./land";
 
 /**
@@ -35,6 +35,31 @@ export async function hostGit(args: string[], options: Omit<RunOptions, "pass" |
 /** `hostGit` as a `Git`: trimmed stdout, each call bounded by `timeoutMs()` (a fixed budget or a deadline), `env` under each call's own. */
 export function hostGitText(timeoutMs: () => number, env: Record<string, string> = {}): Git {
   return async (cwd, args, extra = {}) => (await hostGit(args, { cwd, timeoutMs: timeoutMs(), env: { ...env, ...extra } })).stdout.trim();
+}
+
+/** The author a host-made commit names when this host's git names none. */
+const HOST_AUTHOR = { name: "fsdev host", email: "host@fsdev.invalid" } as const;
+
+/**
+ * The author and committer env for a host-made commit in `cwd`: `{}` when
+ * `git` reads a `user.email` there, else {@link HOST_AUTHOR}'s, so the commit
+ * doesn't fail for want of one. Set in the commit's env, it is written to no
+ * config.
+ */
+export async function authorEnv(git: Git, cwd: string): Promise<Record<string, string>> {
+  const email = await git(cwd, ["config", "user.email"]).catch(() => "");
+  if (email !== "") return {};
+  return {
+    GIT_AUTHOR_NAME: HOST_AUTHOR.name,
+    GIT_AUTHOR_EMAIL: HOST_AUTHOR.email,
+    GIT_COMMITTER_NAME: HOST_AUTHOR.name,
+    GIT_COMMITTER_EMAIL: HOST_AUTHOR.email,
+  };
+}
+
+/** {@link authorEnv} read through {@link hostGit}: the env for a commit the host makes in `cwd`. */
+export async function hostAuthorEnv(cwd: string): Promise<Record<string, string>> {
+  return await authorEnv(hostGitText(() => GIT_TIMEOUT_MS), cwd);
 }
 
 /**
