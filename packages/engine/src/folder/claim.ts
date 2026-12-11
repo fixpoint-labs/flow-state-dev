@@ -4,7 +4,7 @@
  * A kit's reader is handed a {@link KitFolder} and claims each file or
  * directory it consumed. When it is done, {@link OpenedKitFolder.unclaimed}
  * walks the folder and reports everything nobody claimed, by path, all at
- * once. The only pass is an {@link IGNORED_ENTRIES} file (a folder by that name is refused), the names that never mean
+ * once. The only pass is an `IGNORED_ENTRIES` file (a folder by that name is refused), the names that never mean
  * anything. A file the docs don't name therefore can't load nothing and say
  * nothing: the engine refuses to start the app and names it.
  *
@@ -19,7 +19,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { KitFolder } from "@flow-state-dev/core";
-import { IGNORED_ENTRIES, classify, ignoredEntry, openRoot, refusedIgnoredName, refusedSymlink, unreadable, type PathReport } from "./walk";
+import { classify, ignoredEntry, openRoot, refusedIgnoredName, refusedSymlink, unreadable, type PathReport } from "./walk";
 
 /** Why an entry in a kit's folder was refused. */
 export type FolderRefusalKind = "unclaimed" | "symlink" | "unreadable" | "ignored-name";

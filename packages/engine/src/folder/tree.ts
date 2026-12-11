@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { IGNORED_ENTRIES, classify, ignoredEntry, openRoot, refusedIgnoredName, refusedSymlink, unreadable, type PathReport } from "./walk";
+import { classify, ignoredEntry, openRoot, refusedIgnoredName, refusedSymlink, unreadable, type PathReport } from "./walk";
 
 /** Why an entry under a root can't be read: a link, a failure to read it, or an ignored name that is not a file. */
 export type TreeRefusalKind = "symlink" | "unreadable" | "ignored-name";
@@ -26,12 +26,15 @@ export interface ListedTree {
 }
 
 /**
- * List every real file under `root`, past {@link IGNORED_ENTRIES} files (a folder or link by one of those names is refused, {@link ignoredEntry}) and the
+ * List every real file under `root`, past `IGNORED_ENTRIES` files (a folder or link by one of those names is refused, {@link ignoredEntry}) and the
  * top-level names in `skip` (lowercase; matched whatever the entry's case, since
  * on a case-insensitive file system `PLUGINS/` is `plugins/`). Does not open the root: callers open it first
  * (`openRoot`, `openKitFolder`), which refuses a linked root.
+ *
+ * With `droppings`, those ignored files are listed too: what {@link treeHash}
+ * reads, and what `add` shows and installs. Only filling slots passes over them.
  */
-export async function listFiles(root: string, skip: ReadonlySet<string> = new Set()): Promise<ListedTree> {
+export async function listFiles(root: string, skip: ReadonlySet<string> = new Set(), { droppings = false }: { droppings?: boolean } = {}): Promise<ListedTree> {
   const files: string[] = [];
   const refused: PathReport<TreeRefusalKind>[] = [];
   async function walk(dir: string, prefix: string): Promise<void> {
@@ -47,7 +50,7 @@ export async function listFiles(root: string, skip: ReadonlySet<string> = new Se
       const rel = prefix === "" ? name : `${prefix}/${name}`;
       const entry = await classify(path.join(dir, name));
       const ignored = ignoredEntry(name, entry);
-      if (ignored === "skip") continue;
+      if (ignored === "skip" && !droppings) continue;
       if (ignored === "refuse") refused.push({ path: rel, kind: "ignored-name", error: refusedIgnoredName(rel, entry) });
       else if (entry.kind === "symlink") refused.push({ path: rel, kind: "symlink", error: refusedSymlink("entry", rel) });
       else if (entry.kind === "unreadable") refused.push({ path: rel, kind: "unreadable", error: unreadable("Entry", rel, entry.error) });
@@ -60,16 +63,18 @@ export async function listFiles(root: string, skip: ReadonlySet<string> = new Se
 }
 
 /**
- * The sha256 of the tree at `root`: every file's path and bytes, in path
- * order, past {@link IGNORED_ENTRIES}. A plugin is enabled by this hash, and
- * `add` records it, so a changed byte, an added file or a rename all change it.
+ * The sha256 of the tree at `root`: every regular file's path and bytes, in
+ * path order, `IGNORED_ENTRIES` files included, since a plugin's code can
+ * load a file by any name. A plugin is enabled by this hash, and `add` records
+ * it, so a changed byte, an added file (an OS dropping too) or a rename all
+ * change it.
  *
  * @throws Error when the root is a link or unreadable, or when anything under
  *   it is a link or can't be read: such a tree is never enabled.
  */
 export async function treeHash(root: string): Promise<string> {
   await openRoot(root, "plugin folder");
-  const { files, refused } = await listFiles(root);
+  const { files, refused } = await listFiles(root, new Set(), { droppings: true });
   if (refused.length > 0) {
     throw new Error(`${refused.map((report) => report.error.message).join("; ")} (${root})`);
   }

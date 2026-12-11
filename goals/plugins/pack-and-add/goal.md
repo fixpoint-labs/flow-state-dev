@@ -30,3 +30,5 @@
 | 2026-12-11 | fix/fix-3173 (round 1, pre-push) | n/a | FAIL (expected) | `ignore-enable`: d:tamper filled. `no-remote-shape`: c:hostile, git started. `no-trust-check` (retargeted at the moved line): g:untrusted, the tree landed in `plugins/` before `enablePlugin`'s backstop refused the enable; `trust.json` unchanged |
 | 2026-12-11 | fix/fix-3173 (round 2, pre-push) | n/a | PASS | as round 1; `listFiles` refuses an ignored name that is a folder, and `add` copies exactly the listed files |
 | 2026-12-11 | fix/fix-3173 (round 2, pre-push) | n/a | FAIL (expected) | `ignore-enable`: d:tamper filled. `no-remote-shape`: c:hostile, git started. `no-trust-check`: g:untrusted, the tree landed in `plugins/` |
+| 2026-12-11 | fix/fix-3173 (round 3, pre-push) | n/a | PASS | as round 2; `treeHash` reads OS-dropping files too, and `add` shows and installs exactly that set |
+| 2026-12-11 | fix/fix-3173 (round 3, pre-push) | n/a | FAIL (expected) | `ignore-enable`: d:tamper. `no-remote-shape`: c:hostile. `no-trust-check`: g:untrusted |

@@ -31,10 +31,14 @@ export const PLUGIN_ARCHIVE_EXTENSION = ".fsd-plugin.tgz";
 /** A plugin's own top-level entries that are never part of its tree: its repository, and installed packages. */
 export const NOT_PACKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
 
-/** Every file of the plugin at `dir`, as the walk lists it. @throws Error naming each link or unreadable entry. */
+/**
+ * Every file of the plugin at `dir`, OS droppings included: the set `treeHash`
+ * hashes, which `pack` archives and `add` shows and installs.
+ * @throws Error naming each link or unreadable entry.
+ */
 export async function pluginFiles(dir: string): Promise<readonly string[]> {
   await openRoot(dir, "plugin folder");
-  const { files, refused } = await listFiles(dir, NOT_PACKED);
+  const { files, refused } = await listFiles(dir, NOT_PACKED, { droppings: true });
   if (refused.length > 0) throw new Error(`${refused.map((entry) => entry.error.message).join("; ")} (${dir})`);
   return files;
 }

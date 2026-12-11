@@ -156,15 +156,16 @@ describe("add", () => {
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
   });
 
-  it("installs exactly the files it listed: an OS dropping it skipped is not copied", async () => {
+  // Codex 4883027292: an OS dropping in an archive is shown, hashed and installed like any file.
+  it("shows, hashes and installs a regular .DS_Store: the installed hash is the shown hash", async () => {
     const dir = plugin({ "notes/.DS_Store": "a dropping" });
     const tgz = join(box.root, "with-dropping.fsd-plugin.tgz");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes"]);
-    let shown: readonly string[] = [];
-    const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree.files), true) });
+    let shown: { files: readonly string[]; hash: string } | undefined;
+    const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
-    expect(shown).toEqual(["notes/hello.md", "plugin.json"]);
-    expect(existsSync(join(added.path, "notes/.DS_Store"))).toBe(false);
+    expect(shown!.files).toEqual(["notes/.DS_Store", "notes/hello.md", "plugin.json"]);
+    expect(await treeHash(added.path)).toBe(shown!.hash);
   });
 
   it("refuses an archive holding a link or a path outside the plugin, extracting nothing", async () => {

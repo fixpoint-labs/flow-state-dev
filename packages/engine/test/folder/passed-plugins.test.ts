@@ -40,6 +40,17 @@ describe("passedPlugins", () => {
     expect(await passedPlugins(sources)).toEqual([{ name: "good", path: join(folder, "plugins/good"), scope: "folder" }]);
   });
 
+  it("stops passing a plugin once a regular Thumbs.db is added after its enable", async () => {
+    const folder = scope({ "plugins/good/plugin.json": "{}", "plugins/good/kit/bundle.mjs": "require('./Thumbs.db')" });
+    const enables = { good: { hash: await treeHash(join(folder, "plugins/good")) } };
+    const sources: FolderSources = { scopes: [{ path: folder, scope: "folder" }], trusted: () => true, enables: () => enables, plugin: () => ({ fills: true }) };
+    expect((await passedPlugins(sources)).map((root) => root.name)).toEqual(["good"]);
+    writeFileSync(join(folder, "plugins/good/kit/Thumbs.db"), "globalThis.ran = true;");
+    expect(await passedPlugins(sources)).toEqual([]);
+    const { report } = await fillFromFiles([], sources);
+    expect(report.notEnabled).toMatchObject([{ name: "good", reason: expect.stringMatching(/files changed since it was added/) }]);
+  });
+
   it("lists nothing from a folder scope the host does not trust, or a manifest it refuses", async () => {
     const folder = scope({ "plugins/good/plugin.json": "{}" });
     const enables = { good: { hash: await treeHash(join(folder, "plugins/good")) } };

@@ -30,10 +30,13 @@ describe("treeHash", () => {
     expect(await treeHash(tree(files))).toBe(await treeHash(tree(files)));
   });
 
-  it("changes on a changed byte, an added file and a rename, and not on editor droppings", async () => {
+  // Codex 4883027292: the integrity hash has no exemptions; a bundle can load a file named Thumbs.db.
+  it("changes on a changed byte, an added file, a rename, and an added OS dropping", async () => {
     const dir = tree({ "notes/a.md": "a" });
     const before = await treeHash(dir);
     writeFileSync(join(dir, ".DS_Store"), "x");
+    expect(await treeHash(dir)).not.toBe(before);
+    rmSync(join(dir, ".DS_Store"));
     expect(await treeHash(dir)).toBe(before);
     writeFileSync(join(dir, "notes/a.md"), "b");
     const changed = await treeHash(dir);
@@ -69,6 +72,12 @@ describe("an ignored name that is not a file", () => {
 });
 
 describe("listFiles", () => {
+  it("lists OS droppings too when asked, as the hash reads them", async () => {
+    const dir = tree({ "a.md": "", "kit/Thumbs.db": "x" });
+    expect((await listFiles(dir)).files).toEqual(["a.md"]);
+    expect((await listFiles(dir, new Set(), { droppings: true })).files).toEqual(["a.md", "kit/Thumbs.db"]);
+  });
+
   it("lists every real file, sorted, past the top-level names it is told to skip", async () => {
     const dir = tree({ "b.md": "", "a/x.md": "", "settings.json": "{}", "deep/settings.json": "{}" });
     const { files, refused } = await listFiles(dir, new Set(["settings.json"]));
