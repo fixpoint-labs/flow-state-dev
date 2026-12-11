@@ -46,7 +46,7 @@ const pluginManifestSchema = z
 type PluginManifest = z.infer<typeof pluginManifestSchema>;
 
 /** The FSD version this host runs: `@flow-state-dev/core`'s. */
-export function fsdVersion(): string {
+function fsdVersion(): string {
   const installed = readInstalledSdkVersion("@flow-state-dev/core", import.meta.url);
   if (installed.kind !== "version") throw new Error("the installed @flow-state-dev/core version could not be read.");
   return installed.version;
