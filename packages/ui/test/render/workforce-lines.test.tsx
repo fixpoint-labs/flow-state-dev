@@ -184,6 +184,24 @@ describe("workforce's lines", () => {
     expect(opened).toEqual([]);
   });
 
+  // FIX-3159: a pause is the workforce stopping a loop, not an error the user must read: one quiet row, the words
+  // only when asked for, and never the reason written for the model.
+  const pauses: [string, SentMessageValue, string][] = [
+    ["no_progress", { to: "ada", text: long, refused: "paused: the last messages made no progress. Nothing was sent.", paused: "no_progress" }, "Paused: agents were going in circles, so reply to continue"],
+    ["limit", { to: "ada", text: long, refused: "budget: this would be message 61. Nothing was sent.", paused: "limit" }, "Paused: agents reached their message limit, so reply to continue"],
+  ];
+  it.each(pauses)("draw a paused send (%s) as one muted row that unfolds to its words and no reason", (_, value, words) => {
+    const { container } = draw([sendCall("c", "tc"), sentIn("p", "tc", value)], { openMessage: () => undefined });
+    const drawn = container.querySelector('[data-line="sent"]')!;
+    expect(drawn.getAttribute("data-state")).toBe("paused");
+    expect(drawn.textContent).toBe(words);
+    expect(drawn.querySelector(".text-destructive")).toBeNull();
+    fireEvent.click(within(drawn as HTMLElement).getByRole("button", { name: words }));
+    expect(drawn.querySelector('[data-part="full-text"]')!.textContent).toBe(long);
+    expect(drawn.querySelector('[data-part="reason"]')).toBeNull();
+    expect(drawn.textContent).not.toContain(value.refused!);
+  });
+
   it("open a send's exchange from its row, and unfold its answer beside it", () => {
     const opened: unknown[] = [];
     const asked = sentIn("a", "tc_A", { to: "bo", text: "Codename?", messageId: "msg_2", wait: { status: "answered", reply: "Bluebird." } });
