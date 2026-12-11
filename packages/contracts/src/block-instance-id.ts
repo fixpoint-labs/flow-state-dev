@@ -133,17 +133,6 @@ export function blockPathObserver(hook: string): string {
   return `observer[${escapeSegmentValue(hook)}]`;
 }
 
-/**
- * Formats a hook fill's segment under the hook block that runs it:
- * `fill[<fill name>][<n>]`, where `n` counts earlier calls of that fill name
- * in this run of the hook block. Keyed by name, as a tool call is, so a fill
- * a later deploy adds never lands on an earlier fill's recorded output when a
- * request resumes. The name is percent-escaped (it is user-controlled).
- */
-export function blockPathFill(fillName: string, call: number): string {
-  return `fill[${escapeSegmentValue(fillName)}][${call}]`;
-}
-
 // FIX-814.
 /**
  * Formats a generator-tool segment. Each tool call gets its own path step

@@ -41,7 +41,7 @@ import type {
 import type { HookDefinition } from "../hooks/define-hook";
 import { SuspensionError } from "../errors/suspension-error";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
-import { blockPathFill, extendBlockPath, ROOT_BLOCK_PATH } from "./internal/block-instance-id";
+import { blockPathBranch, extendBlockPath, ROOT_BLOCK_PATH } from "./internal/block-instance-id";
 import { buildHandler, type HandlerConfig } from "./handler";
 import { executeBlock as executeChildBlock } from "./sequencer";
 
@@ -153,6 +153,17 @@ export type HookHandlerBuilder<TSchema extends ZodTypeAny, THookOutputSchema ext
     TResourceDefs, TUses, TStateSchema, TFlowConfigSchema
   >
 ) => BlockDefinition<TInputSchema, TOutputSchema>;
+
+/**
+ * A fill's path segment under its hook block: `fill[<fill name>][<n>]`, where
+ * `n` counts earlier calls of that fill name in this run of the hook block.
+ * Keyed by name, as a tool call is, so a fill a later deploy adds never lands
+ * on an earlier fill's recorded output when a request resumes. The name is
+ * escaped as a branch name is (`blockPathBranch`'s escaping, reused).
+ */
+function blockPathFill(fillName: string, call: number): string {
+  return `fill${blockPathBranch(fillName).slice("branch".length)}[${call}]`;
+}
 
 /** The message a failed fill writes, once, on the request's logger. */
 export const HOOK_FILL_FAILED = "[flow-state] a hook fill failed";
