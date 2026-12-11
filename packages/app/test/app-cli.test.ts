@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createAppCli, type AppCliIo, type AppCommand } from "../src/host/cli/cli";
 import { resolveFolder } from "../src/host/cli/folder";
@@ -312,12 +312,23 @@ describe("init with gitRepository", () => {
   });
 
   it("exits non-zero with git's message when git init fails, and keeps the trust it recorded", async () => {
-    // A `.git` file that is no gitfile: no repository holds the folder, and git init refuses it.
-    box.plant(box.root, { ".git": "not a gitfile\n" });
+    // A branch name git refuses: `rev-parse` still says "not a git repository", and `git init` fails.
+    vi.stubEnv("GIT_CONFIG_COUNT", "1");
+    vi.stubEnv("GIT_CONFIG_KEY_0", "init.defaultBranch");
+    vi.stubEnv("GIT_CONFIG_VALUE_0", "bad..name");
     const out = io();
     expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
     expect(out.lines.join("\n")).toMatch(/git init/);
-    expect(out.lines.join("\n")).toMatch(/gitfile/);
+    expect(out.lines.join("\n")).toMatch(/invalid branch name/);
     expect((await resolveTrust(box.root, [kit])).trusted).toBe(true);
+  });
+
+  it("fails before asking when git can't say whether a repository holds the folder, rather than guessing none", async () => {
+    // A `.git` file that is no gitfile: `rev-parse` fails, but not with "not a git repository".
+    box.plant(box.root, { ".git": "not a gitfile\n" });
+    const out = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+    expect(out.lines.join("\n")).toMatch(/gitfile/);
+    expect((await resolveTrust(box.root, [kit])).trusted).toBe(false);
   });
 });

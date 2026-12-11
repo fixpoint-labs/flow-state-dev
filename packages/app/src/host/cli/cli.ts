@@ -322,13 +322,20 @@ function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], c
   }
 }
 
-/** Whether a git repository holds `folder`, its own or a parent's. */
+/**
+ * Whether a git repository holds `folder`, its own or a parent's. Only git's
+ * own answer, exit 128 with "not a git repository", means none.
+ *
+ * @throws AppHostError when git can't answer (a timeout, no git, a `.git` it can't read).
+ */
 async function inRepository(folder: string): Promise<boolean> {
   try {
     await hostGit(["rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    const { code, stderr } = error as { code?: unknown; stderr?: unknown };
+    if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return false;
+    throw new AppHostError(`git can't tell whether a repository holds ${folder}: ${errorText(error)}`, 1);
   }
 }
 

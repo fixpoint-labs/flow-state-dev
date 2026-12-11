@@ -21,5 +21,5 @@ export { runAppHost, DEFAULT_HOST, type AppHostOptions, type HostRuntime } from 
 export { requestRestart, reportWatchFiles } from "./server/restart-parent";
 export { resolvePackageExport } from "./server/package-export";
 // The app CLI (mechanism row app-cli): init, start, doctor, and trust's one confirmation.
-export { createAppCli, type AppCommand, type AppCommandArgs } from "./cli/cli";
+export { createAppCli, type AppCliIo, type AppCommand, type AppCommandArgs } from "./cli/cli";
 export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
