@@ -181,6 +181,8 @@ Worth knowing before you build on this
   Where a command above passes --dotenv .env.local, it is because the CLI
   reads a repository's .env.local on its own only once the repository is
   trusted, and this one is not yet. A file named with --dotenv is always read.
+  To trust it, run fsdev init --trust at the repository root; the commands
+  then work without --dotenv.
 
   Sessions are kept on disk by the development file store. It expects one
   process at a time: two FSD servers over the same data directory can each
@@ -243,7 +245,7 @@ function hostPortOf(devUrl: string | undefined): number | null {
  * `fsdev` subcommands that start no listener. **Default-deny**: anything not named here has to
  * bind explicitly, so a subcommand added later is covered without anyone remembering to add it.
  */
-const NON_BINDING_SUBCOMMANDS = new Set(["run", "block", "chat", "benchmark"]);
+const NON_BINDING_SUBCOMMANDS = new Set(["run", "block", "chat", "benchmark", "init"]);
 
 /**
  * Every `fsdev` command line in the block, so the invariant can be checked over the source.

@@ -3132,9 +3132,16 @@ export async function createExecutionContext<
     : (options.modelResolver ?? createModelResolver());
   const tokenCounter: TokenCounter = flow.tokenCounter ?? estimateTokenCounter;
   const resolvedModelStorage = createScopedAsyncStorage<string>();
+  // The run's verified identity goes with every model call, so a resolver that
+  // serves more than one principal reads this principal's keys (FIX-3181).
+  const principal = {
+    userId,
+    ...(options.orgId === undefined ? {} : { orgId: options.orgId }),
+    ...(options.tenantId === undefined ? {} : { tenantId: options.tenantId }),
+  };
   const resolveModel = ((modelId: string, blockName?: string) => {
     resolvedModelStorage.enterWith(modelId);
-    return modelResolver(modelId, blockName);
+    return modelResolver(modelId, blockName, { principal });
   }) as ModelResolver;
   resolveModel.resolveId = (modelId: string) => modelResolver.resolveId(modelId);
   const providerOf = modelResolver.providerOf;

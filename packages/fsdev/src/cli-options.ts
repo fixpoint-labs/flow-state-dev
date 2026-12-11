@@ -6,7 +6,7 @@
  * each command (`run` / `dev` / `chat` / `serve`), and the action wrapper that
  * maps a thrown error to an exit code lives in one place too.
  */
-import { CliError } from "./resolve-block";
+import { AppHostError } from "@flow-state-dev/app/host";
 import { EXIT_INTERNAL_ERROR } from "./exit-codes";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -16,7 +16,8 @@ export function collectValues(value: string, previous: string[] | undefined): st
 }
 
 /**
- * Wrap a command's `.action` body: a thrown `CliError` prints its message and
+ * Wrap a command's `.action` body: a thrown `CliError`, or the app host's
+ * `AppHostError` it extends, prints its message and
  * sets its exit code; anything else prints "Unexpected error" and exits with
  * `EXIT_INTERNAL_ERROR`.
  */
@@ -27,7 +28,7 @@ export function cliAction<TArgs extends unknown[]>(
     try {
       await fn(...args);
     } catch (err) {
-      if (err instanceof CliError) {
+      if (err instanceof AppHostError) {
         process.stderr.write(err.message + "\n");
         process.exitCode = err.exitCode;
         return;

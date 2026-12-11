@@ -1,7 +1,7 @@
 // FIX-3176 (epic FIX-3165).
 /**
  * Who and where a read of the `.flow-state/` folder is for: the types every
- * reader of the folder takes.
+ * reader of the folder takes, and the one rule for a kit's confirmed trust.
  */
 
 /** Where a setting or key is read from: the user's own scope, or the working root's folder. Not a state scope. */
@@ -48,4 +48,14 @@ export interface Where {
 /** A read of folder files: {@link Where}, plus the folder's trust, from `resolveTrust`. */
 export interface ReadFrom extends Where {
   trust: FolderTrust;
+}
+
+/**
+ * Whether `kit`'s `trustedOnly` values in this folder were confirmed by the
+ * operator: the folder is trusted and the grant's hash for the kit's settings
+ * key (`key`, else `kitName`) still matches. The one rule `init`, `doctor` and
+ * the settings read share.
+ */
+export function isKitConfirmed(trust: FolderTrust, kit: { readonly kitName: string; readonly key?: string }): boolean {
+  return trust.trusted && trust.confirmed?.[kit.key ?? kit.kitName] === true;
 }

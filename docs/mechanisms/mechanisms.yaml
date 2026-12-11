@@ -168,6 +168,30 @@ mechanisms:
     status: canonical
     doc: specs/issues/FIX-3178/SPEC.md
 
+  # The app kit's host and command line (@flow-state-dev/app/host, FIX-3181).
+  - id: app-host
+    job: Serve an app's runtime (its flow API under /api/flows, its pages at the root, the DevTool beside them) under the one restart parent. The parent re-runs the command as a child on fixed ports, restarts it on exit 75 always (requestRestart) and on a file change only under --watch (fsdev dev, Shift Manager's --dev; an app's start never watches), opens the browser once and drains on SIGTERM. fsdev dev and Shift Manager hand it their runtime; an app's start does through app-cli. AppHostError, reportWatchFiles and resolvePackageExport are its pieces.
+    package: "@flow-state-dev/app"
+    anchor: runAppHost
+    file: packages/app/src/host/server/serve-host.ts
+    builtOn: [host]
+    overlaps:
+      - { id: host, relation: distinct-jobs, note: "host is the process that holds createFlowState and answers a platform; node's serve() is its adapter. This decides which process serves (parent or child), restarts it and serves an app's pages beside the API, through that adapter." }
+      - { id: fsdev, relation: distinct-jobs, note: "fsdev dev was the host; it now resolves only its runtime (a config, or discovered flows) and hands it here. Teammates' server/supervise.ts is a second restart parent and goes in FIX-3169." }
+    status: canonical
+    doc: specs/issues/FIX-3181/SPEC.md
+
+  - id: app-cli
+    job: The command line every app on the kit gets, init, start and doctor, from createAppCli. init makes the folder's .flow-state/ and is trust's one confirmation (confirmTrust, which fsdev init calls too, asking through terminalPrompt) - a terminal's yes or --trust, over every kit, asking again for each kit not confirmed. start opens a folder (the one named, this one when it holds settings.json, else the app's own) in the spec's order and serves the app's start hook through app-host; on a multi-principal host each model call resolves with its principal's keys. doctor reads and reports.
+    package: "@flow-state-dev/app"
+    anchor: createAppCli
+    file: packages/app/src/host/cli/cli.ts
+    builtOn: [app-host, app-folder-scopes, app-kit-settings, app-keys, app-folder-trust]
+    overlaps:
+      - { id: app-folder-trust, relation: distinct-jobs, note: "app-folder-trust records and reads trust (grantTrust, resolveTrust). This is the one place that asks the operator before grantTrust is called." }
+    status: canonical
+    doc: specs/issues/FIX-3181/SPEC.md
+
   - id: view
     job: Compute an answer a screen watches, at the scope its data lives in (no session at user or org), typed by its block's output schema and optionally keyed. It writes nothing and calls no model; each run records what it read, and the answer names the change topics a watcher listens to and, under each, which notices may change it (`hears`); a task board read through its task collection is recorded there as its board's notices (`recordBoardRead`). A session or user view also reads the caller's own sessions through the request host (`sessions.list`, `sessions.turns`, `sessions.read`), admitted as the HTTP session list admits them and heard on the notices that change each, never `items`. It replaced flow reads and a scope's client.derived.
     package: "@flow-state-dev/core"

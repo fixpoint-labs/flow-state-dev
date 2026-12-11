@@ -1,7 +1,7 @@
 {
   "name": "@flow-state-dev/app",
   "version": "0.0.0",
-  "description": "The app kit: an FSD app's .flow-state/ folder (settings scopes, keys, each app's data folder, folder trust) and its UI slots, built when the host starts and drawn by UiSlot.",
+  "description": "The app kit: an FSD app's .flow-state/ folder (settings scopes, keys, each app's data folder, folder trust), its UI slots, and the one app host and command line that serve it.",
   "keywords": [
     "ai",
     "agents",
@@ -67,6 +67,7 @@
     "@flow-state-dev/client": "workspace:*",
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
+    "@flow-state-dev/node": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
     "esbuild": "0.27.3",
     "zod": "^3.25.76"

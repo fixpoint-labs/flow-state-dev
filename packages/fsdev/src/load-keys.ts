@@ -45,8 +45,8 @@ export async function loadKeys(cwd: string, dotenv: readonly string[] = []): Pro
 
   for (const file of read.skipped) {
     process.stderr.write(
-      `fsdev: skipped ${file}: ${root} is not a trusted folder. Pass the file with --dotenv, ` +
-        `or move its keys to ~/.flow-state/.env.\n`,
+      `fsdev: skipped ${file}: ${root} is not a trusted folder. Trust it with \`fsdev init --trust\` there. ` +
+        `Pass the file with --dotenv, or move its keys to ~/.flow-state/.env.\n`,
     );
   }
   for (const { name, file } of read.refused) {

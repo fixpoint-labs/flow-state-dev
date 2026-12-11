@@ -1246,6 +1246,9 @@ importers:
       '@flow-state-dev/engine':
         specifier: workspace:*
         version: link:../engine
+      '@flow-state-dev/node':
+        specifier: workspace:*
+        version: link:../node
       '@flow-state-dev/workspace':
         specifier: workspace:*
         version: link:../workspace
@@ -1915,6 +1918,9 @@ importers:
 
   packages/shift-manager:
     dependencies:
+      '@flow-state-dev/app':
+        specifier: workspace:*
+        version: link:../app
       '@flow-state-dev/devtool':
         specifier: workspace:*
         version: link:../devtool
