@@ -46,7 +46,7 @@ hostile string would write exists.
 
 | How we verify | |
 |---|---|
-| **Goal check** | `goals/plugins/pack-and-add/` · model n/a · run by the implementer at completion · verdict in the implementation PR. It calls the exported functions; the closure repeats it through the commands, as FIX-3181's `createAppCli` mounts them |
+| **Goal check** | `goals/plugins/pack-and-add/` · model n/a · run by the implementer at completion · verdict in the implementation PR. It calls the exported functions; the closure repeats it through the commands, as `createAppCli({ commands })` mounts them |
 | **Signal** | `a:archive` and `b:git` app B's fixture kit serves the plugin's fill, and its bundled kit's flow answers. `c:hostile` each of `-o…`, `file://`, `ext::`, `http://` is refused and the marker file is absent. `d:tamper` after one byte changes, the plugin fills nothing and is listed "not enabled". `e:range` a plugin for another FSD version is refused, naming both. `f:bundle` the bundled kit imports React and zod from the host. `g:untrusted` `add` into a fixture repo's untrusted `.flow-state/` fails naming the folder and `init`; nothing is fetched, nothing lands in `plugins/`, and `trust.json` is unchanged |
 | **Input** | A fixture plugin with a `notes/` fill of a fixture kit's `files` slot (FIX-3171), a block beside it, and a `kit/`. It needs no Workforce slot, so this check does not wait on FIX-3172; the closure adds a plugin's worker. Any plugin with a fill and a kit must pass too |
 | **Anti-game** | Read what app B serves from its run, not from `add`'s return. The git leg runs against a real git server over https; only the public-address check is patched to admit it, never the shape checks |
@@ -72,7 +72,7 @@ copy-and-merge and `kit.json` go.
 +   kit/index.ts                               optional; bundled at pack, with that code, to kit/bundle.mjs
 ```
 
-**And as a friend adds it** (the `add` command, which FIX-3181's `createAppCli` mounts, calls these):
+**And as a friend adds it** (the `add` command, mounted through `createAppCli({ commands })`, calls these):
 
 ```diff
 + add("https://github.com/someone/release-notes.git")   // folder scope by default
@@ -108,13 +108,14 @@ release, from the changeset. In this PR: the glossary's *Plugin* entry, and
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | `plugin.json` | #6284's `kit.json`; `package.json` | Composed from #6284's schema code. Not `package.json`: a plugin needs no package ([ER-6](../../epics/FIX-3166/DECISIONS.md#who-owns-what)) |
-| `pack`, `add`, `share` | #6284's `share.ts` | Ported as functions in `src/host/plugins/`, exported from `./host`, and the commands this issue owns, which FIX-3181's `createAppCli` mounts: not a second CLI. The enable is FIX-3165's record, not #6284's `kits.lock.json` |
+| `pack`, `add`, `share` | #6284's `share.ts` | Ported as functions in `src/host/plugins/`, exported from `./host`, and the commands this issue owns, mounted through `createAppCli({ commands })`: not a second CLI. The enable is FIX-3165's record, not #6284's `kits.lock.json` |
+| `createAppCli({ commands })` and `createAppCli({ gitRepository })` | FIX-3181's `createAppCli` (`app/src/host/cli/cli.ts`), merged with no way to add a command | **Extended**, not a second CLI. `commands` is the one mount: an `AppCommand` is parsed and listed in the help as `init`, `start` and `doctor` are; `add`, `pack` and `share` use it, and so do apps such as Teammates (`serve`, `hash-password`). `gitRepository` (from FIX-3151, through FIX-3165): `init` runs `git init` in a folder it has just trusted when no repository holds it, and leaves an existing one alone |
 | The `config` schema generator | None on `main` | Turns the kit's `configSchema` into JSON Schema, marking each host-authority field with the JSON Schema key `"x-fsd-trustedOnly": true` (the TypeScript helper is `trustedOnly`). The marker and its field set (commands, `user`, `workdir`, `harness`) are FIX-3165's, renamed from `hostCommand` and widened, merged in #6328 at `296060a` ([FIX-3176 D:101](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L101), [FIX-3165 D:250](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/epics/FIX-3165/DECISIONS.md#L250)) |
 
 | The debt | |
 |---|---|
 | **Removes** | #6284's copy-and-merge, before it lands; FIX-3153 and #6284 close as superseded when this spec merges |
-| **Adds** | `plugin.json`, a public format, in the measure. Pack, add and share, printed beside the measure ([ER-4](../../epics/FIX-3166/DECISIONS.md#who-owns-what)). A built bundle that lives in a plugin's tree |
+| **Adds** | `plugin.json`, a public format, in the measure. Pack, add and share, printed beside the measure ([ER-4](../../epics/FIX-3166/DECISIONS.md#who-owns-what)). A built bundle that lives in a plugin's tree. Two `createAppCli` options, `commands` and `gitRepository` |
 | **Leaves** | Teammates' `kits/` folder, which FIX-3169 refuses by name |
 
 **Net: up, by one public format and the sharing code.** It is the epic's stated cost; the walks

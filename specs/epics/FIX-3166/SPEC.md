@@ -139,7 +139,8 @@ closure. This epic blocks FIX-3167.
 
 - Finding `.flow-state/`, scope order, `settings.json`, `data/<app>/`, the UI slot kind and
   its build, and the CLI host, `createAppCli`. These belong to the FIX-3165 epic; its child
-  FIX-3181 builds `createAppCli` and mounts FIX-3173's `add`, `pack` and `share`. FIX-3173 owns
+  FIX-3181 builds `createAppCli`. FIX-3173 owns its one mount, `createAppCli({ commands })`,
+  through which `add`, `pack` and `share` are mounted, `createAppCli({ gitRepository })`, and
   what those commands do ([the seam](DECISIONS.md#coordination-seams)).
 - The readers and schemas of each convention. They move onto the walk without change.
 - `fsdev gen` code discovery, for an app's own folder. Code in a plugin is bundled instead
@@ -166,7 +167,7 @@ closure. This epic blocks FIX-3167.
 | `required` and the install report | The claim pass's `unclaimed()` report | A new policy layer that reuses the claim-coverage machinery. Not a softened `unclaimed()`, which today stops the app ([ER-5](DECISIONS.md#who-owns-what)) |
 | `plugin.json` | #6284's `kit.json`; `package.json` | Reuses #6284's manifest code. Not `package.json`, because a plugin needs no package. It carries a host range, checked at install ([ER-6](DECISIONS.md#who-owns-what)) |
 | `kit/` bundling | None on `main`; FIX-3165's UI build | Calls FIX-3165's `bundleEntry` with platform `node`, not a second bundler |
-| Pack, add, share | #6284's `share.ts`; its `walkKit()`; `workspace`'s remote guard | `share.ts` reused, as the `add`, `pack` and `share` commands FIX-3173 owns and FIX-3181's `createAppCli` mounts, and its `installKitFile` pattern (stage, hash, allow, rename) becomes the enable. A git remote reuses `checkRemoteShape` and `remoteCallConfig` ([ER-7](DECISIONS.md#who-owns-what)). Pack and add enumerate with the shared walk primitive. `walkKit()` is not ported |
+| Pack, add, share | #6284's `share.ts`; its `walkKit()`; `workspace`'s remote guard | `share.ts` reused, as the `add`, `pack` and `share` commands FIX-3173 owns and mounts through `createAppCli({ commands })`, and its `installKitFile` pattern (stage, hash, allow, rename) becomes the enable. A git remote reuses `checkRemoteShape` and `remoteCallConfig` ([ER-7](DECISIONS.md#who-owns-what)). Pack and add enumerate with the shared walk primitive. `walkKit()` is not ported |
 
 | The debt | |
 |---|---|

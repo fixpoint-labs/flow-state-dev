@@ -77,7 +77,7 @@
     <text class="t-b" x="644" y="88">· the host&#x27;s shared libraries</text>
     <text class="t-b" x="644" y="114">· the UI slot kind and its build</text>
     <text class="t-b" x="644" y="140">· a settings page per plugin.json</text>
-    <text class="t-b" x="644" y="166">· createAppCli, mounting pack and add</text>
+    <text class="t-b" x="644" y="166">· createAppCli; its mount is FIX-3173&#x27;s</text>
   </g>
   <g id="optional">
     <rect class="opt" x="628" y="216" width="296" height="100" rx="7"/>
