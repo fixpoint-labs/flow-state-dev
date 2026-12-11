@@ -7,7 +7,7 @@
  * fails only on a real problem.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -320,6 +320,8 @@ describe("init with gitRepository", () => {
     expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
     expect(out.lines.join("\n")).toMatch(/git init/);
     expect(out.lines.join("\n")).toMatch(/invalid branch name/);
+    // The `.git` init reserved for git is removed, not left half-made.
+    expect(existsSync(join(box.root, ".git"))).toBe(false);
     expect((await resolveTrust(box.root, [kit])).trusted).toBe(true);
   });
 
@@ -347,6 +349,24 @@ describe("init with gitRepository", () => {
       refused(out);
       expect(readdirSync(outside)).toEqual([]);
       expect((await resolveTrust(box.root, [kit])).trusted).toBe(false);
+    });
+
+    it("a .git link made while trust is being asked, after the first check", async () => {
+      const outside = join(box.home, "outside");
+      mkdirSync(outside);
+      const out = {
+        ...io(),
+        prompt: async () => {
+          symlinkSync(outside, join(box.root, ".git"));
+          return "y";
+        },
+      };
+      expect(await repoCli(true).run(["init", box.root], out)).toBe(1);
+      refused(out);
+      expect(readdirSync(outside)).toEqual([]);
+      expect(lstatSync(join(box.root, ".git")).isSymbolicLink()).toBe(true);
+      // The confirmation came first, so the trust stays.
+      expect((await resolveTrust(box.root, [kit])).trusted).toBe(true);
     });
 
     it("a dangling .git link", async () => {

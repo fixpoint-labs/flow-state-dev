@@ -8,7 +8,7 @@
  * help as the built-ins are. With `gitRepository`, `init` also makes a folder
  * it trusts a git repository, when none holds it.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
@@ -74,8 +74,9 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * was trusted already. When `init` asks, it says first that it makes one;
    * either way it prints `Created a git repository in <folder>.`. A repository
    * that holds the folder, a parent's included, is left alone. A `.git` that
-   * is there but is no repository fails `init` (exit 1) before trust is asked,
-   * naming it, and is left untouched. A confirmation declined, or an `init`
+   * is there but is no repository fails `init` (exit 1), naming it, and is left
+   * untouched: before trust is asked, or after, with the trust kept, when it
+   * appears while trust is being asked. A confirmation declined, or an `init`
    * refused, makes none. A failed `git init` exits 1 with git's message, and
    * the folder's trust stays. Default `false`.
    */
@@ -178,8 +179,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     if (options.gitRepository === true && !(await inRepository(workingRoot))) {
       // `git init` would adopt a `.git` git doesn't read as a repository (no HEAD, a link
       // elsewhere), keeping a planted config or hooks, or writing through the link.
-      const dotGit = join(workingRoot, ".git");
-      if (pathTaken(dotGit)) throw new AppHostError(`${dotGit} exists but isn't a repository; remove or fix it, then run init again`, 1);
+      if (pathTaken(dotGitOf(workingRoot))) throw notRepository(workingRoot);
       makeRepository = true;
     }
     const outcome = await confirmTrust({
@@ -192,9 +192,23 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       ...(makeRepository ? { grantNote: `No git repository holds ${workingRoot}: init makes one there (git init) if you confirm.` } : {}),
     });
     if (makeRepository && (outcome === "granted" || outcome === "already")) {
+      // The check above ran before the prompt, so a `.git` could appear since. Reserve the path:
+      // `mkdir` without `recursive` fails on anything there, a link included, and follows none.
+      // `git init` then fills this empty folder, the operator's own at 0700, so another user
+      // can't plant into it. A process running as the operator is outside this guard: it can
+      // already do anything the operator can.
+      const dotGit = dotGitOf(workingRoot);
+      try {
+        mkdirSync(dotGit, { mode: 0o700 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") throw notRepository(workingRoot);
+        throw error;
+      }
       try {
         await hostGit(["init", "--quiet"], { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
       } catch (error) {
+        // Remove only the folder made above, and only while it is still a folder, never a link.
+        if (lstatSync(dotGit, { throwIfNoEntry: false })?.isDirectory() === true) rmSync(dotGit, { recursive: true, force: true });
         // Trust stays: it was confirmed, and the repository is a separate step.
         throw new AppHostError(`git init in ${workingRoot} failed: ${errorText(error)}`, 1);
       }
@@ -349,6 +363,16 @@ async function inRepository(folder: string): Promise<boolean> {
     if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return false;
     throw new AppHostError(`git can't tell whether a repository holds ${folder}: ${errorText(error)}`, 1);
   }
+}
+
+/** The folder's `.git` path. */
+function dotGitOf(workingRoot: string): string {
+  return join(workingRoot, ".git");
+}
+
+/** `init`'s refusal of a `.git` git doesn't read as a repository: exit 1, naming it. */
+function notRepository(workingRoot: string): AppHostError {
+  return new AppHostError(`${dotGitOf(workingRoot)} exists but isn't a repository; remove or fix it, then run init again`, 1);
 }
 
 /** Whether anything is at `path`, a link included, dangling or not: `lstat`, never following it. */
