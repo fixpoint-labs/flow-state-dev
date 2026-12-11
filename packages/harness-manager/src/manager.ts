@@ -662,6 +662,47 @@ const EMPTY_APPROVALS = managerApprovalSchema.parse({});
  * The manager's per-run values. Sequencer state, not session state: a
  * dispatched worker's entry may share a child session with other rows.
  */
+/**
+ * What `decide` decided, for the step that settles it: the output, and `asked`
+ * (held on a question) or `complete`. Exported for its test.
+ */
+export const decidedSchema = z.object({
+  settle: z.enum(["asked", "complete"]),
+  output: managerOutputSchema,
+  /** The commits `decide` read once; the review is skipped only on a verified zero. */
+  changes: z
+    .object({ count: z.number().int().nonnegative(), subjects: z.array(z.string()), log: z.array(runCommitEntrySchema).optional(), verified: z.boolean() })
+    .nullable()
+    .default(null),
+  /** What those commits changed, file by file, read once when the run will be reviewed. */
+  diff: runDiffSchema.nullable().default(null),
+  /** This round's commits, when the branch had commits before it and a review reads them. */
+  round: z
+    .object({ count: z.number().int().nonnegative(), subjects: z.array(z.string()), log: z.array(runCommitEntrySchema).optional(), verified: z.boolean() })
+    .nullable()
+    .default(null),
+  /**
+   * How this decision's review ended: `accepted` or `deadline` settle on
+   * it; `revise` and `cancelled` must not complete the run. `null` when no
+   * person reviewed it.
+   */
+  reviewed: z.enum(["accepted", "deadline", "revise", "cancelled"]).nullable().default(null),
+  /** The user's accept closed the task at once: it settles without waiting on its pull requests. */
+  closed: z.boolean().default(false),
+  /** Where an accept that named a way to land sent the work. `null` otherwise. */
+  landed: landedSchema.nullable().default(null),
+  /** The checks the phase's `isDone` ran (`commandCheck`), for the review's `data`. `null` when it ran none. */
+  checks: z.array(commandCheckResultSchema).nullable().default(null),
+  /** The screenshots the phase's `isDone` took (`commandCheck`'s `screenshots`), for the review's `data`. `null` when it took none. */
+  screenshots: screenshotCaptureSchema.nullable().default(null),
+  /**
+   * The commit the `.flow-state/` settlement check passed: landing lands it or
+   * nothing. `null` for a run with no branch, and on a decision stored before
+   * the check existed, which landing refuses (`refuseUncheckedDecision`).
+   */
+  checked: z.string().nullable().default(null),
+});
+
 const managerStateSchema = z.object({
   /** The board this run's task was claimed on, when read from the claim; every board read and write goes through it. */
   claim: stateClaimSchema.nullable().default(null),
@@ -712,45 +753,8 @@ const managerStateSchema = z.object({
   steerSteps: z.number().nullable().default(null),
   /** This try's tool approvals (`approveTools`): the held call, the grants (per try, never on the task), the resumed steps. */
   approvals: managerApprovalSchema.nullable().default(null),
-  /** What `decide` decided, for the step that settles it: the output, and `asked` (held on a question) or `complete`. */
-  decided: z
-    .object({
-      settle: z.enum(["asked", "complete"]),
-      output: managerOutputSchema,
-      /** The commits `decide` read once; the review is skipped only on a verified zero. */
-      changes: z
-        .object({ count: z.number().int().nonnegative(), subjects: z.array(z.string()), log: z.array(runCommitEntrySchema).optional(), verified: z.boolean() })
-        .nullable()
-        .default(null),
-      /** What those commits changed, file by file, read once when the run will be reviewed. */
-      diff: runDiffSchema.nullable().default(null),
-      /** This round's commits, when the branch had commits before it and a review reads them. */
-      round: z
-        .object({ count: z.number().int().nonnegative(), subjects: z.array(z.string()), log: z.array(runCommitEntrySchema).optional(), verified: z.boolean() })
-        .nullable()
-        .default(null),
-      /**
-       * How this decision's review ended: `accepted` or `deadline` settle on
-       * it; `revise` and `cancelled` must not complete the run. `null` when no
-       * person reviewed it.
-       */
-      reviewed: z.enum(["accepted", "deadline", "revise", "cancelled"]).nullable().default(null),
-      /** The user's accept closed the task at once: it settles without waiting on its pull requests. */
-      closed: z.boolean().default(false),
-      /** Where an accept that named a way to land sent the work. `null` otherwise. */
-      landed: landedSchema.nullable().default(null),
-      /** The checks the phase's `isDone` ran (`commandCheck`), for the review's `data`. `null` when it ran none. */
-      checks: z.array(commandCheckResultSchema).nullable().default(null),
-      /** The screenshots the phase's `isDone` took (`commandCheck`'s `screenshots`), for the review's `data`. `null` when it took none. */
-      screenshots: screenshotCaptureSchema.nullable().default(null),
-      /**
-       * The commit the `.flow-state/` settlement check passed: landing lands it or
-       * nothing. `null` for a run with no branch.
-       */
-      checked: z.string().nullable(),
-    })
-    .nullable()
-    .default(null),
+  /** What `decide` decided, for the step that settles it. */
+  decided: decidedSchema.nullable().default(null),
   /** A failed accepted landing handed to the coding session; the review retries it, unasked, when the step comes back. */
   landing: z
     .object({
@@ -3538,7 +3542,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // on the branch or opened by the coding session may be someone else's, as above.
         const ownPullRequests = (await readRunRecord(ctx, state.topic!))?.landedPullRequests ?? [];
         // What lands is the commit settlement checked: a commit made since is refused.
-        if (decision.checked === null) throw new WorkspaceRefusedError("moved-since-check", "the run's branch was never checked for changes to .flow-state/, so nothing lands");
+        refuseUncheckedDecision(decision);
         const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests, checkedCommit: decision.checked };
         const landed =
           how === "merge"
@@ -4338,6 +4342,23 @@ function refusedMessage(by: "source" | "host", refusal: { reason: string; messag
 
 /** How often a running step's row is read for a steer. */
 export const STEER_POLL_MS = 1_000;
+
+// BP-034: a decision stored before the settlement check is refused by name, never landed unchecked.
+/**
+ * Refuse to land a decision whose branch no settlement check passed: one
+ * stored before the check existed reads `checked` as `null`. The run must be
+ * decided again, which checks it.
+ *
+ * @throws WorkspaceRefusedError `decided-before-check`.
+ */
+export function refuseUncheckedDecision(decision: { readonly checked: string | null }): void {
+  if (decision.checked !== null) return;
+  throw new WorkspaceRefusedError(
+    "decided-before-check",
+    "this run's decision was stored before its branch was checked for changes to .flow-state/, so nothing lands. " +
+      "Send it back to the run so it is decided again.",
+  );
+}
 
 /** What a harness step stopped for a steer hands on, in place of a handle. */
 const STOPPED_FOR_STEER = "harness-manager:stopped-for-steer";
