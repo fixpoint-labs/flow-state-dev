@@ -52,6 +52,13 @@ describe("the claim pass", () => {
     expect(await opened.unclaimed()).toEqual([]);
   });
 
+  it("refuses an ignored name that is a directory, rather than pass over what it holds", async () => {
+    const dir = folderWith(["sub/used.md", "sub/.DS_Store/payload.mjs"]);
+    const opened = await openKitFolder(dir, "folder");
+    opened.folder.claim("sub");
+    expect((await opened.unclaimed()).map((report) => [report.path, report.kind])).toEqual([["sub/.DS_Store", "ignored-name"]]);
+  });
+
   it("claims a directory with everything under it, however the path is spelled", async () => {
     const dir = folderWith(["teams/eng/team.md", "teams/ops/team.md"]);
     const opened = await openKitFolder(dir, "folder");

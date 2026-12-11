@@ -159,5 +159,7 @@ describe("bundleEntry", () => {
     const text = readFileSync(built.files.find((file) => file.endsWith(".js"))!, "utf8");
     expect(text).toMatch(/from\s*"zod"/);
     expect(text).not.toContain(HOST_LIBRARIES_GLOBAL);
+    // A node bundle is shared in a plugin's tree: no map carrying its source and the author's paths.
+    expect(text).not.toMatch(/sourceMappingURL/);
   });
 });

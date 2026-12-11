@@ -52,7 +52,9 @@ const packageRules = {
   // The app kit: the runtime readers of an app's `.flow-state/` folder. fsdev
   // calls it, so it never imports fsdev; from the engine it takes the host's
   // atomic write and inbound route contract, and `planKits` (`engine/internal`),
-  // so the UI fills it builds are merged exactly as the running app's slots.
+  // so the UI fills it builds are merged exactly as the running app's slots,
+  // and the walk's own listing, tree hash and plugin gate (`engine/folder`), so
+  // the tree a plugin's `add` shows and enables is the tree the walk reads.
   //
   // The client and React are reached only from its `./react` entry
   // (`src/react/`), the page's half of UI slots, as workforce's are.
@@ -60,7 +62,7 @@ const packageRules = {
     allow: new Set(["contracts", "core", "engine"]),
     typeOnly: new Set([]),
     deny: new Set(["fsdev", "client", "react"]),
-    onlySpecifiers: { engine: new Set(["@flow-state-dev/engine/host", "@flow-state-dev/engine/internal"]) },
+    onlySpecifiers: { engine: new Set(["@flow-state-dev/engine/host", "@flow-state-dev/engine/internal", "@flow-state-dev/engine/folder"]) },
     allowUnder: {
       dir: "src/react",
       specifiers: new Set(["@flow-state-dev/react", "@flow-state-dev/react/internal", "@flow-state-dev/client"])
