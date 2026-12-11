@@ -13,9 +13,10 @@
  *   the host's folders through the shared walk (`../folder/fill`), merge those
  *   fills in again, check every `required` slot, read every kit's folder
  *   through the claim pass, and refuse the app if anything failed (every
- *   problem named, all at once). Then run each install in order, list each
- *   hook fill from a file that none of its kit's flows runs, print the install
- *   report, and hand back the flows.
+ *   problem named, all at once). Then run each install in order, find each
+ *   hook fill none of its kit's flows runs, print the install report, and
+ *   refuse the app for every such fill given in code or required by its
+ *   plugin, all at once.
  *
  * Every contribution is merged before any install runs, so a kit's install
  * receives its own slots fully filled by the kits that require it, as its
@@ -52,8 +53,8 @@ export interface KitPlan {
   readonly appFill: Readonly<Record<string, unknown>> | undefined;
 }
 
-/** A slot's fills read from files, ready to merge: who gave each, what, and the file's origin for a hook fill. */
-type FileContributions = ReadonlyMap<string, readonly { readonly from: string; readonly value: unknown; readonly origin?: FileFill["origin"] }[]>;
+/** A slot's fills read from files, ready to merge: who gave each, what, and for a hook fill the file's origin and whether its plugin requires it. */
+type FileContributions = Map<string, ({ readonly from: string; readonly value: unknown } & Partial<Pick<FileFill, "origin" | "required">>)[]>;
 
 /** A hook fill from a file that never runs. */
 type DeadHookFill = InstallReport["deadHookFills"][number];
@@ -68,6 +69,9 @@ export function rootPath(root: string | URL | undefined): string {
   // As written: a `..` in it reaches the root check unnormalized.
   return root;
 }
+
+/** Names as a message lists them: `"a", "b"`. */
+const quoted = (names: Iterable<string>): string => [...names].map((name) => `"${name}"`).join(", ");
 
 function refuse(problems: readonly string[]): never {
   throw new FlowStateConfigError(
@@ -155,8 +159,9 @@ function settleSlots(
     /** On a hooks slot: the point filled, and the declaring block `.at()` named. */
     point?: string;
     at?: string;
-    /** On a hooks slot, for a fill from a file: where the walk found it. */
+    /** On a hooks slot, for a fill from a file: where the walk found it, and whether its plugin requires it. */
     origin?: FileFill["origin"];
+    required?: boolean;
   }
   const pending = new Map<string, Pending[]>();
 
@@ -169,11 +174,9 @@ function settleSlots(
     if (hookKey !== undefined && declared.get(hookKey.slot)?.slot.kind === "hooks") {
       key = hookKey.slot;
       target = declared.get(key)!;
-      const points = Object.keys((target.slot as HooksSlot).points);
-      if (!points.includes(hookKey.point)) {
-        problems.push(
-          `${contribution.from} fills "${hookKey.point}" on hooks slot "${key}", which takes ${points.map((point) => `"${point}"`).join(", ")}.`,
-        );
+      const points = (target.slot as HooksSlot).points;
+      if (!Object.hasOwn(points, hookKey.point)) {
+        problems.push(`${contribution.from} fills "${hookKey.point}" on hooks slot "${key}", which takes ${quoted(Object.keys(points))}.`);
         return;
       }
       contribution = { ...contribution, point: hookKey.point, ...(hookKey.at !== undefined ? { at: hookKey.at } : {}) };
@@ -189,7 +192,9 @@ function settleSlots(
       problems.push(`${contribution.from} fills slot "${key}", but does not require kit "${target.owner}", which declares it.`);
       return;
     }
-    pending.set(key, [...(pending.get(key) ?? []), contribution]);
+    const list = pending.get(key) ?? [];
+    list.push(contribution);
+    pending.set(key, list);
   };
 
   /** Merge every contribution to one slot, in install order, the app's last. */
@@ -205,12 +210,13 @@ function settleSlots(
     };
     if (slot.kind === "hooks") {
       const fills: HookSlotFill[] = [];
-      for (const { from, value, point, at, origin } of given) {
+      for (const { from, value, point, at, origin, required } of given) {
         for (const entry of Array.isArray(value) ? value : [value]) {
           const parsed = check(entry, from, `a fill of "${point}"`);
           if (parsed === NOT_PARSED) continue;
           const block = parsed as HookSlotFill["block"];
-          fills.push({ hook: slot.points[point!]!, ...(at !== undefined ? { at } : {}), block, ...(origin !== undefined ? { origin } : {}) });
+          // A fill in code must run; a file's, when its plugin requires it.
+          fills.push({ hook: slot.points[point!]!, ...(at !== undefined ? { at } : {}), block, ...(origin !== undefined ? { origin } : {}), from, required: required ?? true });
         }
       }
       return fills;
@@ -266,8 +272,8 @@ function settleSlots(
   }
   // Files fill after every kit and before the app, as one more contributor.
   for (const [key, given] of fileFills) {
-    for (const { from, value, origin } of given) {
-      record(key, { from, rank: order.length, value, dropped: new Set(), ...(origin !== undefined ? { origin } : {}) }, null);
+    for (const { from, value, origin, required } of given) {
+      record(key, { from, rank: order.length, value, dropped: new Set(), ...(origin !== undefined ? { origin, required } : {}) }, null);
     }
   }
 
@@ -356,27 +362,31 @@ function fileContributions(
   plan: KitPlan,
   fills: ReadonlyMap<string, readonly FileFill[]>,
   problems: string[],
-  dead: (fill: DeadHookFill, required: boolean) => void,
+  dead: (fill: DeadHookFill, given: FileFill, problems: string[]) => void,
 ): FileContributions {
-  const contributions = new Map<string, { from: string; value: unknown; origin?: FileFill["origin"] }[]>();
+  const contributions: FileContributions = new Map();
   const kits = new Map(plan.order.map((kit) => [kit.kitName, kit]));
   for (const [key, given] of fills) {
     const [kitName, name] = key.split(".") as [string, string];
     const declaration = (kits.get(kitName)!.definition.slots as Record<string, SlotDeclaration>)[name]!;
     if (declaration.kind === "hooks") {
-      const points = Object.keys(declaration.points);
-      for (const { from, value, origin, required } of given) {
+      const points = new Set(Object.keys(declaration.points));
+      for (const fill of given) {
+        const { from, value, origin, required } = fill;
         if (typeof value !== "object" || value === null || Array.isArray(value)) {
           problems.push(`slot "${key}" is a hooks slot, but the reader of ${from} returned something other than blocks by point.`);
           continue;
         }
         for (const [point, blocks] of Object.entries(value)) {
-          if (!points.includes(point)) {
-            dead({ slot: key, point, from, reason: `which takes ${points.map((taken) => `"${taken}"`).join(", ")}` }, required);
+          // Known before any install, so refused (if required) with the slots' problems.
+          if (!points.has(point)) {
+            dead({ slot: key, point, from, reason: `which takes ${quoted(points)}` }, fill, problems);
             continue;
           }
           const pointKey = `${key}.${point}`;
-          contributions.set(pointKey, [...(contributions.get(pointKey) ?? []), { from, value: blocks, origin }]);
+          const list = contributions.get(pointKey) ?? [];
+          list.push({ from, value: blocks, origin, required });
+          contributions.set(pointKey, list);
         }
       }
       continue;
@@ -415,9 +425,10 @@ function fileContributions(
  * Fill every slot that names `files` from `folders`, check every `required`
  * slot, read every kit's folder, then install every kit, in order. Rejects
  * with one `FlowStateConfigError` naming every problem, across every kit,
- * before any install runs; after the installs, rejects only for a hook fill
- * from a file that no flow runs and its plugin requires. The install report
- * prints either way.
+ * before any install runs. Once every install has run, rejects again,
+ * naming each hook fill no flow of its kit runs that was given in code or
+ * that its plugin requires: only the flows say what joined.
+ * The install report prints either way.
  *
  * @param folders The host's scopes and its answers about them. Omitted: no
  *   slot is filled from files, and nothing is walked.
@@ -426,14 +437,13 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
   const fillProblems: string[] = [];
   let slots: ReadonlyMap<string, unknown> = plan.slots;
   let report = EMPTY_REPORT;
-  /** Each hook fill from a file that never runs; one its plugin requires also fails the install. */
+  /** Each hook fill from a file that never runs, for the report. */
   const deadHookFills: DeadHookFill[] = [];
-  const dead = (fill: DeadHookFill, required: boolean): void => {
-    deadHookFills.push(fill);
-    if (required) fillProblems.push(`${deadHookLine(fill)}, and its plugin requires that file.`);
+  /** A hook fill that never runs: a file's is a report line; a required one (every fill in code) is one of `problems`. */
+  const dead = (fill: DeadHookFill, given: Pick<HookSlotFill, "origin" | "required">, problems: string[]): void => {
+    if (given.origin !== undefined) deadHookFills.push(fill);
+    if (given.required) problems.push(given.origin === undefined ? `${deadHookLine(fill)}.` : `${deadHookLine(fill)}, and its plugin requires that file.`);
   };
-  /** Each file's fill, by the origin its merged hook fills carry. */
-  const fileOf = new Map<object, FileFill>();
   if (folders !== undefined) {
     const fileSlots: FileSlot[] = plan.order.flatMap((kit) =>
       Object.entries((kit.definition.slots ?? {}) as Record<string, SlotDeclaration>).flatMap(([name, declaration]) =>
@@ -443,7 +453,6 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
     const walked = await fillFromFiles(fileSlots, folders);
     report = walked.report;
     fillProblems.push(...walked.problems);
-    for (const fill of [...walked.fills.values()].flat()) fileOf.set(fill.origin, fill);
     const settled = settleSlots(plan.order, plan.appFill, fileContributions(plan, walked.fills, fillProblems, dead));
     fillProblems.push(...settled.problems);
     slots = settled.slots;
@@ -479,6 +488,8 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
 
   const flows: FlowInstance<any, any>[] = [];
   const started: InstalledKits["started"][number][] = [];
+  /** The required hook fills no flow of their kit joined, refused together after the last install (D1). */
+  const unrun: string[] = [];
   try {
     if (problems.length > 0 || fillProblems.length > 0) {
       throw new FlowStateConfigError(
@@ -495,20 +506,30 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
       const installed = await kit.definition.install({ config: kit.config, folder: read.get(kit.kitName), slots: own as never });
       flows.push(...installed.flows);
       if (installed.onStarted !== undefined) started.push({ kitName: kit.kitName, onStarted: installed.onStarted });
-      // A hook fill from a file runs only where one of this kit's flows declares its point (a request point, in any of them).
+      // A hook fill runs only where one of this kit's flows joined it, as each flow's resolver says.
+      const joined = new Set(installed.flows.flatMap((flow) => [...(flow.joinedKitFills ?? [])]));
+      // For the refusal: the points its flows declare (a request point, in any of them).
       const declared = new Set(
         installed.flows.flatMap((flow) => [...(flow.hookFills?.values() ?? [])].flatMap((byDeclaration) => [...byDeclaration.keys()].map(({ hook }) => hook))),
       );
       if (installed.flows.length > 0) declared.add(REQUEST_STARTED.hook).add(REQUEST_FINISHED.hook);
       for (const [name, declaration] of Object.entries((kit.definition.slots ?? {}) as Record<string, SlotDeclaration>)) {
         if (declaration.kind !== "hooks") continue;
-        for (const fill of own[name] as readonly HookSlotFill[]) {
-          if (fill.origin === undefined || declared.has(fill.hook)) continue;
-          const point = Object.keys(declaration.points).find((taken) => declaration.points[taken] === fill.hook)!;
-          const file = fileOf.get(fill.origin)!;
-          dead({ slot: `${kit.kitName}.${name}`, point, from: file.from, reason: `which no flow kit "${kit.kitName}" installed declares` }, file.required);
+        const points = Object.entries(declaration.points);
+        const live = quoted(points.filter(([, hook]) => declared.has(hook)).map(([point]) => point)) || "none";
+        const reason = `which no flow kit "${kit.kitName}" installed declares; its flows declare ${live}`;
+        for (const [point, hook] of points) {
+          for (const fill of own[name] as readonly HookSlotFill[]) {
+            if (fill.hook !== hook || joined.has(fill)) continue;
+            const block = fill.origin === undefined ? { block: fill.block.name } : {};
+            dead({ slot: `${kit.kitName}.${name}`, point, from: fill.from!, ...block, reason }, fill, unrun);
+          }
         }
       }
+    }
+    // Reached only once every install ran, so it never hides an install's own error.
+    if (unrun.length > 0) {
+      throw new FlowStateConfigError(`createFlowState: the app can't start; hook fills no flow runs:\n${unrun.map((problem) => `  - ${problem}`).join("\n")}`);
     }
   } finally {
     // Printed with or without a terminal, and whether or not the app starts:
@@ -517,11 +538,6 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
     const printed = formatInstallReport(report);
     // eslint-disable-next-line no-console
     if (printed !== undefined) console.error(printed);
-  }
-  if (fillProblems.length > 0) {
-    throw new FlowStateConfigError(
-      `createFlowState: the app can't start; a plugin requires hook fills no flow runs:\n${fillProblems.map((problem) => `  - ${problem}`).join("\n")}`,
-    );
   }
   return { flows, started, report };
 }

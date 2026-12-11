@@ -37,3 +37,5 @@
 | 2026-12-11 | fix/fix-3171-hooks (pre-push) | n/a | FAIL (expected) | `unconfined-neighbour`: c:escape (..) started, `SECRET-OUTSIDE` in the fill. Control fixed here: on `main` it passed, since the listed-file check refused the neighbour |
 | 2026-12-11 | fix/fix-3171-hooks (pre-push) | n/a | FAIL (expected) | `no-walk`: a:fills and every other leg |
 | 2026-12-11 | fix/fix-3171-hooks (pre-push) | n/a | FAIL (expected) | `no-hook-files`: d:fills ran nothing, d:report listed nothing, d:required refused for a file no slot reads, not the dead point |
+| 2026-12-11 | fix/fix-3185 (pre-push) | n/a | PASS | every leg as before; `d:required` now also names the points the kit's flows declare (`"noted"`), as every dead hook fill does after FIX-3185 |
+| 2026-12-11 | fix/fix-3185 (pre-push) | n/a | FAIL (expected) | `no-required` (its third patch re-pointed at `if (given.required) problems.push`): b:required-slot, b:required-fill and d:required started; `no-hook-files`: d:fills, d:report and d:required red |

@@ -155,7 +155,9 @@ framework-only `SESSION_HOOK_FILLS` (`core/src/hooks/kit-fills.ts`), and
 `defineFlow` reads them there. Workforce's `installation.session()`, which every
 worker flow spreads, carries Workforce's own fills, then the slot's. A kit's
 request-point fills join `lifecycleFills` after the flow's own `request.hooks`;
-the rest join each declaring block's list after its own config. A kit's slot
+the rest join each declaring block's list after its own config. The flow keeps
+the kit fills it joined (`joinedKitFills`); a fill none of its kit's flows
+joined refuses start-up ([`kits.md`](./kits.md)). A kit's slot
 takes only points no capability sits under: the request points and its own
 (epic ER-5). An answer point comes through a capability instead.
 
