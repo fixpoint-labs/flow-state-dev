@@ -1,5 +1,5 @@
 /**
- * The Teammates lab leg a serves: the lab's own host (`labs/teammates/host.mts`)
+ * The Teammates lab leg a serves: the lab's own host (`packages/teammates/host.mts`)
  * on its own workers, with every coding harness scripted (two models each, its
  * answer naming the harness, model and access it ran with), the app's one
  * default coder read from `TEAMMATES_HARNESS`, and each request taken as the
@@ -8,7 +8,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { openTeammates } from "../../../../labs/teammates/host.mts";
+import { openTeammates } from "../../../../packages/teammates/host.mts";
 import { signedInUser } from "../../../teammates-lab/lab.mts";
 
 const need = (key: string) => {

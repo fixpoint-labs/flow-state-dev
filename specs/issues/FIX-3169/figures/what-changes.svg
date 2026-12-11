@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="What changes. Today: an app folder holds teammates.json, .env.local and .teammates with the store, runs, a hidden workspace and last-good.json; a workdir setting points at a separate checkout; Teammates keeps its own init, doctor, settings, env-file, supervise and admin (recover.ts until FIX-3191). After: the repository is the working root; its .flow-state holds settings.json under teammates (committed), .env and data/teammates with the store and runs (ignored); the person's own key scope holds defaults, keys and the trust record; Teammates keeps only its kit, its start hook and serve, and calls the app kit's createAppCli, kitSettings, readKeys, dataDir and admin flow."
+<svg viewBox="0 0 940 420" role="img" aria-label="What changes. Today: an app folder holds teammates.json, .env.local and .teammates with the store, runs, a hidden workspace and last-good.json; a workdir setting points at a separate checkout; Teammates keeps its own init, doctor, settings, env-file, supervise, admin, keys adapter, and recover.ts' readLastFailure, clearLastFailure and folderFingerprint, all removed; recover.ts' rollback, recordGoodStart and recoverFromFailedStart, stays until FIX-3191 and writes no failure record. After: the repository is the working root; its .flow-state holds settings.json under teammates (committed), .env and data/teammates with the store and runs (ignored); the person's own key scope holds defaults, keys and the trust record; Teammates keeps only its kit, its start hook and serve, and calls the app kit's createAppCli, kitSettings, readKeys, dataDir and admin flow. The kit's start, through recordFailure, is the only writer of the failure record, and Settings' keys section uses the kit's keys route and view."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -36,12 +36,13 @@
     <text class="t-s" x="300" y="82">a separate checkout</text>
     <text class="t-x" x="300" y="100">named by "workdir"</text>
     <path class="arrow" d="M266 80 L284 80"/>
-    <rect class="gone" x="16" y="204" width="430" height="110" rx="5"/>
+    <rect class="gone" x="16" y="204" width="430" height="130" rx="5"/>
     <text class="t-b" x="30" y="226">Teammates' own copies</text>
-    <text class="t-x" x="30" y="250">init · doctor · settings · env-file</text>
-    <text class="t-x" x="30" y="268">supervise · main · start (recover: FIX-3191)</text>
-    <text class="t-x" x="30" y="286">teammates-admin · keys adapter</text>
-    <text class="t-x" x="30" y="304">#6322's startedWith snapshot</text>
+    <text class="t-x" x="30" y="250">init · doctor · settings · env-file · supervise</text>
+    <text class="t-x" x="30" y="268">main · start · teammates-admin · keys adapter</text>
+    <text class="t-x" x="30" y="286">recover.ts: readLastFailure · clearLastFailure</text>
+    <text class="t-x" x="30" y="304">folderFingerprint · #6322's startedWith</text>
+    <text class="t-s" x="30" y="322">until FIX-3191: recordGoodStart · recoverFromFailedStart</text>
   </g>
   <g id="after">
     <text class="t-lbl" x="494" y="24">AFTER</text>
@@ -57,24 +58,25 @@
     <text class="t-b" x="778" y="58">~/.flow-state/</text>
     <text class="t-s" x="778" y="82">defaults · keys</text>
     <text class="t-s" x="778" y="100">trust.json</text>
-    <rect class="kit" x="494" y="204" width="430" height="110" rx="5"/>
+    <rect class="kit" x="494" y="204" width="430" height="130" rx="5"/>
     <text class="t-b" x="508" y="226">The app kit, called by Teammates</text>
     <text class="t-k" x="508" y="250">createAppCli · init, start, doctor</text>
-    <text class="t-k" x="508" y="268">kitSettings · readKeys · launchEnv · dataDir</text>
-    <text class="t-k" x="508" y="286">trust · old-layout refusal · admin flow</text>
-    <text class="t-s" x="508" y="304">Teammates keeps: its kit, its start hook, serve</text>
+    <text class="t-k" x="508" y="268">start → recordFailure: the one failure writer</text>
+    <text class="t-k" x="508" y="286">kitSettings · readKeys · launchEnv · dataDir</text>
+    <text class="t-k" x="508" y="304">trust · old-layout refusal · admin flow · keys</text>
+    <text class="t-s" x="508" y="322">Teammates keeps: kit, start hook, serve, keys UI</text>
   </g>
   <g id="arrow">
     <path class="arrow" d="M456 180 L484 180"/>
     <path class="arrow" d="M478 175 L484 180 L478 185"/>
   </g>
   <g id="legend">
-    <rect class="gone" x="16" y="346" width="16" height="12" rx="2"/>
-    <text class="t-s" x="40" y="356">removed, or refused by name</text>
-    <rect class="done" x="250" y="346" width="16" height="12" rx="2"/>
-    <text class="t-s" x="274" y="356">the folder Teammates works in</text>
-    <rect class="kit" x="494" y="346" width="16" height="12" rx="2"/>
-    <text class="t-s" x="518" y="356">shipped by FIX-3165, composed in</text>
-    <text class="t-s" x="16" y="392">A pre-1.0 folder (teammates.json, .teammates/, a draft kits/) is refused by every command. Nothing is moved.</text>
+    <rect class="gone" x="16" y="356" width="16" height="12" rx="2"/>
+    <text class="t-s" x="40" y="366">removed, or refused by name</text>
+    <rect class="done" x="250" y="356" width="16" height="12" rx="2"/>
+    <text class="t-s" x="274" y="366">the folder Teammates works in</text>
+    <rect class="kit" x="494" y="356" width="16" height="12" rx="2"/>
+    <text class="t-s" x="518" y="366">shipped by FIX-3165, composed in</text>
+    <text class="t-s" x="16" y="402">A pre-1.0 folder (teammates.json, .teammates/, a draft kits/) is refused by every command. Nothing is moved.</text>
   </g>
 </svg>
