@@ -330,7 +330,9 @@ function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], c
  */
 async function inRepository(folder: string): Promise<boolean> {
   try {
-    await hostGit(["rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
+    // The match below is on git's English message: `LC_ALL=C` overrides the host's `LANG`/`LC_*`
+    // that `hostGit` passes, and under C gettext ignores `LANGUAGE` (which isn't passed anyway).
+    await hostGit(["rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: LOCAL_GIT_TIMEOUT_MS, env: { LC_ALL: "C" } });
     return true;
   } catch (error) {
     const { code, stderr } = error as { code?: unknown; stderr?: unknown };
