@@ -9,7 +9,7 @@
  * project where the line to fill is an ancestor's, and the developer then pastes a live key into
  * a committed file because we pointed at it.
  */
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { buildReport } from "../skills/install-fsd/detect/report.mjs";
@@ -17,6 +17,8 @@ import { resolveForCli, resolveForNextDev, resolveSecrets } from "../skills/inst
 import { cleanupTrees, initGit, makeTree, manifest, nextManifest, trustedEnv } from "./helpers.mjs";
 
 afterAll(cleanupTrees);
+// The first `trustedEnv` loads the app package, which can take most of a test's 5s budget.
+beforeAll(() => import("@flow-state-dev/app/host"), 30_000);
 
 const codes = (report) => report.refusals.map((r) => r.code);
 const page = "export default function Page() { return null }\n";

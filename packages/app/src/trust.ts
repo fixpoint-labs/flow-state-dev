@@ -31,7 +31,7 @@
  * the folder's code and commands run as that user, so no principal grants or
  * revokes it.
  */
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -40,6 +40,7 @@ import { segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { acquireLock, releaseLock, type LockBounds } from "@flow-state-dev/workspace";
 import { valueHash } from "./confirmed";
+import { realOrResolved } from "./real-path";
 import { hostUserFolder } from "./scopes";
 import { getAt, readSettingsFile } from "./settings";
 import { trustedOnlyValues } from "./trusted-only";
@@ -73,14 +74,7 @@ function trustFile(): string {
  * given, made absolute.
  */
 function recordKey(scopePath: string): string {
-  const parent = dirname(resolve(scopePath));
-  let real = parent;
-  try {
-    real = realpathSync(parent);
-  } catch {
-    // Not on disk yet: nothing to resolve.
-  }
-  return join(real, basename(scopePath));
+  return join(realOrResolved(dirname(resolve(scopePath))), basename(scopePath));
 }
 
 /** @throws Error naming the file when it isn't the allow file's shape: an unreadable record trusts nothing. */
@@ -134,14 +128,6 @@ function trustedOnlyHashes(folder: string, kits: readonly TrustedKit[]): Record<
   return hashes;
 }
 
-/** The real path of `path`, or `path` made absolute when it isn't on disk. */
-function realOrResolved(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
-}
 
 /**
  * Whether the host OS user granted trust to `workingRoot`'s `.flow-state/`
@@ -155,8 +141,8 @@ function realOrResolved(path: string): string {
  *
  * For a trusted folder, `confirmed` says, for each of `kits` by its settings
  * key, whether its `trustedOnly` values still hash to what the grant recorded
- * for that key; a key the grant didn't record is `false`. `trustedOnlyChanged`
- * is set when any of them isn't confirmed: what `init` asks about again.
+ * for that key; a key the grant didn't record is `false`. A kit `confirmed`
+ * `false` is what `init` asks about again.
  * `kits` is required, so leaving it out is a type error rather than a skipped
  * check. A caller that needs only `trusted` (fsdev's keys) passes `[]`. A
  * settings file that no longer reads confirms nothing.
@@ -180,7 +166,7 @@ export async function resolveTrust(workingRoot: string, kits: readonly TrustedKi
     const key = kit.key ?? kit.kitName;
     confirmed[key] = now[key] !== undefined && recorded[key] === now[key];
   }
-  return { trusted: true, root, confirmed, trustedOnlyChanged: Object.values(confirmed).includes(false) };
+  return { trusted: true, root, confirmed };
 }
 
 /**

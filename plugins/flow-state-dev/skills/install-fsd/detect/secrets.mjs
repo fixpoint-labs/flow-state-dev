@@ -29,7 +29,7 @@
  */
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import {
   CLI_ENV_FILE,
   DEMO_TOKEN_KEY,
@@ -62,12 +62,7 @@ function homeOf(env) {
  */
 export function cliTrust(writeRoot, env) {
   const root = ancestorsFrom(writeRoot).find((dir) => existsSync(join(dir, ".git"))) ?? resolve(writeRoot);
-  let real = root;
-  try {
-    real = realpathSync(root);
-  } catch {
-    // Not on disk: nothing to resolve.
-  }
+  const real = realOrResolved(root);
   const content = readIfPresent(join(homeOf(env), FLOW_STATE_DIR, FLOW_STATE_TRUST_FILE));
   if (content === null) return { trusted: false, root };
   try {
@@ -88,9 +83,9 @@ function realOrResolved(path) {
 
 /** Whether `path`'s real path is `root`'s or inside it: the containment fsdev's `readKeys` applies. */
 function insideRoot(path, root) {
-  const real = realOrResolved(path);
   const base = realOrResolved(root);
-  return real === base || real.startsWith(base + sep);
+  const real = realOrResolved(path);
+  return real === base || isInside(base, real);
 }
 
 /** The value of `key` in the env file at `path`, as our CLI parses it; `undefined` when it isn't set there. */

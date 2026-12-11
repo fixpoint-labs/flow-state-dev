@@ -159,17 +159,14 @@ export function getReadonlyStateKeys(schema: ZodTypeAny | undefined): string[] {
  * a schema until a `ZodObject` is reached, and return it — or `undefined` when
  * the schema isn't object-shaped (scalar/array/record). Handles the dominant
  * `z.object({...}).default({})` config pattern that a single-layer unwrap misses.
- * With `throughInput`, it also peels a `.brand()` and a `.pipe()` to its input
- * ({@link getZodInputInnerType}).
  */
-export function unwrapToZodObject(schema: ZodTypeAny, options: { throughInput?: boolean } = {}): ZodTypeAny | undefined {
-  const next = options.throughInput === true ? getZodInputInnerType : getZodInnerType;
+export function unwrapToZodObject(schema: ZodTypeAny): ZodTypeAny | undefined {
   let s: ZodTypeAny | undefined = schema;
   const seen = new Set<unknown>();
   while (s && !seen.has(s)) {
     seen.add(s);
     if (isZodObject(s)) return s;
-    s = next(s);
+    s = getZodInnerType(s);
   }
   return undefined;
 }

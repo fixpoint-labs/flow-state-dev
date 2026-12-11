@@ -91,7 +91,7 @@ describe("a trustedOnly mark inside a container", () => {
 
     writeFileSync(join(box.root, ".flow-state/settings.json"), JSON.stringify({ app: { model: "m", [field]: CHANGED[field] } }));
     const trust = await resolveTrust(box.root, [kit]);
-    expect(trust.trustedOnlyChanged).toBe(true);
+    expect(trust.confirmed).toEqual({ app: false });
     const read = (await settings.read({ workingRoot: box.root, trust })) as Record<string, unknown>;
     expect(JSON.stringify(read[field] ?? null)).not.toMatch(/curl|pnpm/);
     expect(read.model).toBe("m");

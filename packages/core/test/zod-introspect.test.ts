@@ -18,7 +18,6 @@ import {
   compareZodSchemasStructurally,
   compareStateFieldKinds,
   mapZodObjectRoot,
-  unwrapToZodObject,
 } from "../src/helpers/zod-introspect";
 import { execSync } from "child_process";
 import { existsSync } from "fs";
@@ -192,9 +191,6 @@ describe("getZodInnerType", () => {
     expect(getZodInputInnerType(inner.pipe(z.string().min(1)))).toBe(inner);
     expect(getZodInputInnerType(inner.optional())).toBe(inner);
     expect(getZodInputInnerType(z.array(inner))).toBeUndefined();
-    const object = z.object({ a: z.string() });
-    expect(unwrapToZodObject(object.pipe(z.object({ a: z.string() })))).toBeUndefined();
-    expect(unwrapToZodObject(object.pipe(z.object({ a: z.string() })), { throughInput: true })).toBe(object);
   });
 });
 

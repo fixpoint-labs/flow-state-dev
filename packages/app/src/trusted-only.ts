@@ -104,13 +104,15 @@ export function withoutTrustedOnly(schema: unknown, value: unknown): unknown {
   const kind = getZodTypeName(core);
   if (kind === "ZodLazy") return undefined;
   const shape = getZodObjectShape(core);
-  if (shape !== undefined) {
+  const recordValue = getZodRecordValueType(core);
+  if (shape !== undefined || recordValue !== undefined) {
     if (!isPlainObject(value)) return value;
     const kept: Record<string, unknown> = {};
     for (const [key, field] of Object.entries(value)) {
       // `kept.__proto__ = …` would set the prototype, and a schema would read the inherited value.
       if (isUnsafeObjectKey(key)) continue;
-      const fieldSchema = shape[key];
+      // An object keeps a key it doesn't declare as it is; a record's every value is its value type.
+      const fieldSchema = shape === undefined ? recordValue : shape[key];
       const next = fieldSchema === undefined ? field : withoutTrustedOnly(fieldSchema, field);
       if (next !== undefined) kept[key] = next;
     }
@@ -122,17 +124,6 @@ export function withoutTrustedOnly(schema: unknown, value: unknown): unknown {
     if (!Array.isArray(value)) return value;
     const next = value.map((part, i) => withoutTrustedOnly(element ?? items![i], part));
     return next.some((part, i) => part === undefined && value[i] !== undefined) ? undefined : next;
-  }
-  const recordValue = getZodRecordValueType(core);
-  if (recordValue !== undefined) {
-    if (!isPlainObject(value)) return value;
-    const kept: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value)) {
-      if (isUnsafeObjectKey(key)) continue;
-      const next = withoutTrustedOnly(recordValue, entry);
-      if (next !== undefined) kept[key] = next;
-    }
-    return kept;
   }
   return holdsTrustedOnly(core) ? undefined : value;
 }
