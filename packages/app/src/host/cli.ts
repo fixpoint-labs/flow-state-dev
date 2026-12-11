@@ -195,7 +195,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       return 1;
     }
     const trust = await resolveTrust(workingRoot, kits);
-    const changed = Array.isArray(trust.trustedOnlyChanged) ? trust.trustedOnlyChanged.length > 0 : trust.trustedOnlyChanged === true;
+    const changed = kits.some((kit) => trust.confirmed?.[kit.key ?? kit.kitName] !== true);
     // Untrusted is a choice, not a problem: the app runs on the user's own settings and keys.
     if (!trust.trusted) line("off", "Trust", "not trusted: its settings that run commands, and its .env, are unused", `To use them: ${app} init --trust`);
     else if (changed) line("warn", "Trust", "trusted, but values only a trusted folder may set changed since", `Confirm them: ${app} init`);

@@ -4,8 +4,10 @@
  * on yes, or on `--trust`. Without a terminal and without `--trust`, the
  * folder stays untrusted and `init` says how to trust it later.
  *
- * A trusted folder whose `trustedOnly` values changed since the grant (A1 (b))
- * is asked about again, with the values it now holds; `--trust` accepts them.
+ * A trusted folder with a kit whose `trustedOnly` values aren't confirmed (they
+ * changed since the grant, A1 (b), or the kit is new to it) is asked about
+ * again, with that kit's values as the folder holds them; `--trust` accepts
+ * them. A grant always covers every kit passed.
  *
  * An app's `init` (`createAppCli`) and `fsdev init` both call it; nothing else
  * grants trust.
@@ -47,15 +49,16 @@ export type TrustOutcome = "already" | "granted" | "declined" | "unasked";
  */
 export async function confirmTrust(o: ConfirmTrustOptions): Promise<TrustOutcome> {
   const now = await resolveTrust(o.workingRoot, o.kits);
-  // Truthy whatever shape `trustedOnlyChanged` takes (a flag, or the keys that changed).
-  const changed = now.trusted && o.kits.length > 0 && isSet(now.trustedOnlyChanged);
+  // Each kit whose key the grant didn't record, or whose values changed since: a plugin added after the grant counts.
+  const unconfirmed = now.trusted ? o.kits.filter((kit) => now.confirmed?.[kit.key ?? kit.kitName] !== true) : [];
+  const changed = unconfirmed.length > 0;
   if (now.trusted && !changed) {
     o.write(`${o.workingRoot} is trusted.`);
     return "already";
   }
-  const values = changed ? heldValues(o.workingRoot, o.kits) : {};
+  const values = changed ? heldValues(o.workingRoot, unconfirmed) : {};
   if (changed) {
-    o.write(`${o.workingRoot} is trusted, but values only a trusted folder may set changed since. They now read:`);
+    o.write(`${o.workingRoot} is trusted, but values only a trusted folder may set are not confirmed (changed since, or new). They now read:`);
     for (const [key, value] of Object.entries(values)) o.write(`  ${key} = ${JSON.stringify(value)}`);
     o.write(`Until you confirm them, the app uses your own settings or the defaults for these.`);
   }
@@ -72,10 +75,6 @@ export async function confirmTrust(o: ConfirmTrustOptions): Promise<TrustOutcome
   await grantTrust(o.workingRoot, o.kits);
   o.write(`${o.workingRoot} is trusted.`);
   return "granted";
-}
-
-function isSet(changed: unknown): boolean {
-  return Array.isArray(changed) ? changed.length > 0 : changed === true;
 }
 
 /** The `trustedOnly` values `kits` read from the folder's `settings.json` now, by dotted key. */
