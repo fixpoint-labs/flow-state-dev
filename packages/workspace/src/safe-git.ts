@@ -202,6 +202,18 @@ export async function isolatedMergeTree(cwd: string, ours: string, theirs: strin
 }
 
 /**
+ * The paths under `pathspec` each two-parent merge of `merges` changed beyond
+ * what git's own merge of its parents gives (`git log --remerge-diff`), in
+ * {@link isolatedGit}: the merge redone here would run a merge driver the
+ * checkout names. A clean merge names nothing; a resolution names what it
+ * edited, a conflicted one every path it settled.
+ */
+export async function isolatedRemergePaths(cwd: string, merges: readonly string[], pathspec: readonly string[]): Promise<string[]> {
+  if (merges.length === 0) return [];
+  return pathsOf(await isolatedGit(cwd, ["log", ...NO_DRIVERS, "--remerge-diff", "--format=", "--name-only", "-z", "--no-renames", "--no-walk", ...merges, ...pathspec]));
+}
+
+/**
  * `git archive --format=tar` of `commit`, from `cwd`'s objects, into the file
  * `out`, in {@link isolatedGit}: an archive in the checkout would run a smudge
  * filter its config names, or a partial clone's lazy fetch for a missing

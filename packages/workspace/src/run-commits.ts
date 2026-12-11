@@ -23,7 +23,7 @@
  * is read by `working-tree.ts`, never through git's filters.
  */
 import { z } from "zod";
-import { checkoutGit as git, checkoutGitBytes, isolatedMergeTree, pathsOf } from "./safe-git";
+import { checkoutGit as git, checkoutGitBytes, isolatedMergeTree, isolatedRemergePaths, pathsOf } from "./safe-git";
 import { countLines, workingChanges, workingPatch, type WorkingChange } from "./working-tree";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -56,51 +56,44 @@ export interface RunCommits {
   verified: boolean;
 }
 
+/** The oldest git with `--remerge-diff`, which reads what a merge's own resolution changed. */
+const REMERGE_DIFF_SINCE = [2, 36] as const;
+
 /**
  * The paths under `dir` (`/`-separated, matched ignoring case) that the
- * commits `head` reaches and none of `exclude` does change, read with no
- * history simplification, so nothing a merge hides is skipped:
+ * commits `head` reaches and none of `exclude` does authored, each commit read
+ * on its own, with no history simplification:
  *
- * - each commit's own diff against its parent, so a file added in one commit
- *   and deleted in the next is still named; a merge's, what differs from
- *   every parent, so what its own resolution adds is named too;
- * - `head` against the newest of `exclude` it contains, or merged partway
- *   (against each, where they are on separate lines), so a merge's own resolution counts (one that
- *   drops what the base added, say), while a change the base made and the
- *   branch merged as it was does not.
+ * - a commit with one parent: its own diff, so a file added in one commit and
+ *   deleted in the next is still named;
+ * - a two-parent merge: what its resolution changed beyond git's own merge of
+ *   its parents (`--remerge-diff`), so what a clean merge brings in is not the
+ *   run's, and a resolution that adds a file or drops the base's is;
+ * - a merge of more parents: what differs from every parent (`--cc`).
  *
- * Throws when git can't answer, or when `head` contains none of `exclude`:
- * an unreadable history never reads as "touched nothing".
+ * Throws when git can't answer, or is older than `--remerge-diff`: an
+ * unreadable history never reads as "touched nothing".
  */
 export async function pathsCommittedUnder(cwd: string, head: string, exclude: readonly string[], dir: string): Promise<string[]> {
-  const pathspec = ["--", `:(icase)${dir}`];
-  const commits = (await git(cwd, ["rev-list", head, "--not", ...exclude])).trim();
-  const own =
-    commits === ""
-      ? ""
-      : (await checkoutGitBytes(cwd, ["diff-tree", "--stdin", "-r", "--root", "--cc", "--no-commit-id", "--name-only", "--no-renames", "-z", ...pathspec], `${commits}\n`)).toString("utf8");
-  // A base `head` doesn't contain still counts where the run merged it partway: its merge base with `head`
-  // is the newest of its commits the run took in, so a change that came with them is not the run's.
-  const contained: string[] = [];
-  for (const base of exclude) {
-    const met = (await isAncestor(cwd, base, head)) ? base : (await git(cwd, ["merge-base", head, base]).catch(() => "")).trim();
-    if (met !== "" && !contained.includes(met)) contained.push(met);
+  const version = await git(cwd, ["version"]);
+  const [major = 0, minor = 0] = (/(\d+)\.(\d+)/.exec(version) ?? []).slice(1).map(Number);
+  const [needMajor, needMinor] = REMERGE_DIFF_SINCE;
+  if (major < needMajor || (major === needMajor && minor < needMinor)) {
+    throw new Error(`reading a merge's own changes needs git ${needMajor}.${needMinor} or later, and this host has ${version.trim() || "a git that didn't say its version"}`);
   }
-  if (contained.length === 0) throw new Error(`${head} contains none of the commits its changes are read from`);
-  let newest: string | undefined;
-  for (const base of contained) if (await allAncestorsOf(cwd, contained, base)) newest = base;
-  // Bases on separate lines (a cut on a local-only branch, and the remote's tip it merged): only what
-  // differs from every one of them is the branch's own, as a merge's combined diff reads it.
-  const against = newest === undefined ? contained : [newest];
-  const differs = await Promise.all(against.map(async (base) => new Set(pathsOf(await git(cwd, ["diff", "--name-only", "--no-renames", "-z", base, head, ...pathspec])))));
-  const resolved = [...differs[0]!].filter((path) => differs.every((set) => set.has(path)));
-  return [...new Set([...pathsOf(own), ...resolved])];
-}
-
-/** Whether every commit of `commits` is `tip` or in its history. */
-async function allAncestorsOf(cwd: string, commits: readonly string[], tip: string): Promise<boolean> {
-  for (const commit of commits) if (commit !== tip && !(await isAncestor(cwd, commit, tip))) return false;
-  return true;
+  const pathspec = ["--", `:(icase)${dir}`];
+  const listed = async (...shape: string[]) => (await git(cwd, ["rev-list", ...shape, head, "--not", ...exclude])).split("\n").filter((line) => line !== "");
+  const diffTree = async (commits: string[], ...how: string[]) =>
+    commits.length === 0
+      ? []
+      : pathsOf((await checkoutGitBytes(cwd, ["diff-tree", "--stdin", "-r", "--root", ...how, "--no-commit-id", "--name-only", "--no-renames", "-z", ...pathspec], `${commits.join("\n")}\n`)).toString("utf8"));
+  const [single, twoParent, octopus] = await Promise.all([listed("--no-merges"), listed("--min-parents=2", "--max-parents=2"), listed("--min-parents=3")]);
+  const touched = [
+    ...(await diffTree(single)),
+    ...(await isolatedRemergePaths(cwd, twoParent, pathspec)),
+    ...(await diffTree(octopus, "--cc")),
+  ];
+  return [...new Set(touched)];
 }
 
 /** The commit `cwd`'s checkout is on, or `null` when git can't read one there. */

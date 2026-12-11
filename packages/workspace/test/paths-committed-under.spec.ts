@@ -126,4 +126,54 @@ describe("pathsCommittedUnder", () => {
     git("commit", "-q", "--no-edit");
     expect(await pathsCommittedUnder(cwd, git("rev-parse", "HEAD"), [cut], DIR)).toEqual([".flow-state/data/harness-manager/ask/1-1.md"]);
   });
+
+  it("doesn't count files the base's side branches added when the run merges the same branches in one octopus", async () => {
+    const { cwd, git, commit, cut } = repository();
+    git("checkout", "-q", "-b", "side-a");
+    const a = commit(".flow-state/a.json", "{}\n", "side a");
+    git("checkout", "-q", "-b", "side-b", cut);
+    const b = commit(".flow-state/b.json", "{}\n", "side b");
+    git("checkout", "-q", "main");
+    git("merge", "-q", "--no-edit", a, b);
+    const tip = git("rev-parse", "HEAD");
+    git("checkout", "-q", "-b", "run", cut);
+    commit("src.txt", "x\n", "source");
+    git("merge", "-q", "--no-edit", a, b);
+    expect(await pathsCommittedUnder(cwd, git("rev-parse", "HEAD"), [cut, tip], DIR)).toEqual([]);
+  });
+
+  it("doesn't count a clean merge of two base edits to different lines of the settings", async () => {
+    const { cwd, git, commit } = repository();
+    const cut = commit(".flow-state/settings", "a\nb\nc\nd\ne\n", "settings");
+    git("checkout", "-q", "-b", "x");
+    const x = commit(".flow-state/settings", "A\nb\nc\nd\ne\n", "x");
+    git("checkout", "-q", "-b", "y", cut);
+    const y = commit(".flow-state/settings", "a\nb\nc\nd\nE\n", "y");
+    git("checkout", "-q", "main");
+    git("merge", "-q", "--no-edit", x);
+    git("merge", "-q", "--no-edit", y);
+    const tip = git("rev-parse", "HEAD");
+    git("checkout", "-q", "-b", "run", cut);
+    commit("src.txt", "x\n", "source");
+    git("merge", "-q", "--no-edit", x);
+    git("merge", "-q", "--no-edit", y);
+    git("merge", "-q", "--no-edit", "main");
+    expect(await pathsCommittedUnder(cwd, git("rev-parse", "HEAD"), [cut, tip], DIR)).toEqual([]);
+  });
+
+  it("names a question an octopus merge's own result added", async () => {
+    const { cwd, git, commit, cut } = repository();
+    git("checkout", "-q", "-b", "side-a");
+    const a = commit("a.txt", "a\n", "side a");
+    git("checkout", "-q", "-b", "side-b", cut);
+    const b = commit("b.txt", "b\n", "side b");
+    git("checkout", "-q", "-b", "run", cut);
+    commit("src.txt", "x\n", "source");
+    git("merge", "-q", "--no-commit", a, b);
+    mkdirSync(join(cwd, ".flow-state/data/harness-manager/ask"), { recursive: true });
+    writeFileSync(join(cwd, ".flow-state/data/harness-manager/ask/1-1.md"), "q\n");
+    git("add", "-f", "--", ".flow-state");
+    git("commit", "-q", "--no-edit");
+    expect(await pathsCommittedUnder(cwd, git("rev-parse", "HEAD"), [cut], DIR)).toEqual([".flow-state/data/harness-manager/ask/1-1.md"]);
+  });
 });
