@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 436" role="img" aria-label="D1, where the team works when the folder isn&#x27;t a git repository. Chosen: make the folder a repository. Instead of: a hidden workspace under the app&#x27;s data. It comes down to where the work is: in the folder you opened, against a workspace nobody looks in. The price: a folder you start in gains a .git with a first commit of its settings. Locks in: ~/Teammates and a server&#x27;s /data/app are repositories. Flips if people start Teammates in folders not meant for git."
+<svg viewBox="0 0 940 436" role="img" aria-label="D1, where the team works when you init a folder that isn&#x27;t a git repository. Chosen: init makes the folder a repository, and says so first. Instead of: a hidden workspace under the app&#x27;s data. It comes down to where the work is: in the folder you opened, against a workspace nobody looks in. The price: a folder you init gains a .git with a first commit of its settings. Locks in: ~/Teammates and a server&#x27;s /data/app are repositories. Flips if people init folders not meant for git."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -36,12 +36,12 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
-    <text class="t-q" x="32" y="52">Where does the team work when the folder isn&#x27;t a git repository?</text>
+    <text class="t-q" x="32" y="52">When you init a folder that isn&#x27;t a git repository, where does the team work?</text>
   </g>
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Make the folder a repository</text>
+    <text class="t-h c-code" x="228" y="112">init makes the folder a repository</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">A hidden workspace under data</text>
@@ -64,7 +64,7 @@
     <text class="t-lbl" x="32" y="235">ISN&#x27;T A REPO</text>
     <text class="mark minus" x="228" y="228">−</text>
     <text class="t-b" x="248" y="227">Gains a .git</text>
-    <text class="t-s" x="248" y="245">a first commit of its settings</text>
+    <text class="t-s" x="248" y="245">init says so first</text>
     <text class="mark plus" x="592" y="228">+</text>
     <text class="t-b" x="612" y="227">Left as it was</text>
     <text class="t-s" x="612" y="245">only .flow-state/ is added</text>
@@ -85,12 +85,12 @@
     <rect class="foot" x="16" y="346" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="367">LOCKS IN</text>
     <text class="t-b" x="32" y="387">~/Teammates and /data/app are repositories</text>
-    <text class="t-s" x="32" y="405">git init only where no repository holds the folder</text>
+    <text class="t-s" x="32" y="405">init runs git init only where no repository holds it</text>
   </g>
   <g id="flips">
     <rect class="foot" x="478" y="346" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="367">FLIPS IF</text>
-    <text class="t-b" x="494" y="387">People start it in folders not meant for git</text>
+    <text class="t-b" x="494" y="387">People init folders not meant for git</text>
     <text class="t-s" x="494" y="405">a home folder or Documents: then the hidden workspace</text>
   </g>
 </svg>
