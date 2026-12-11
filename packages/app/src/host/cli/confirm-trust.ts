@@ -39,6 +39,8 @@ export interface ConfirmTrustOptions {
   /** The command that trusts the folder later, for the line printed when it stays untrusted. */
   readonly trustCommand: string;
   readonly write: (line: string) => void;
+  /** What else trusting the folder does, said before the question or the grant. Absent: nothing else. */
+  readonly grantNote?: string;
 }
 
 /** What {@link confirmTrust} did. */
@@ -64,6 +66,7 @@ export async function confirmTrust(o: ConfirmTrustOptions): Promise<TrustOutcome
     for (const [key, value] of Object.entries(values)) o.write(`  ${key} = ${JSON.stringify(value)}`);
     o.write(`Until you confirm them, the app uses your own settings or the defaults for these.`);
   }
+  if (o.grantNote !== undefined) o.write(o.grantNote);
   let yes = o.trust;
   if (!yes && o.prompt !== undefined) yes = /^y(es)?$/i.test((await o.prompt(`${TRUST_QUESTION}? [y/N] `)).trim());
   if (!yes) {

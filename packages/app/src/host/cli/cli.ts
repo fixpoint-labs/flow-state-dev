@@ -4,14 +4,18 @@
  * (the one named, else this one when it holds `.flow-state/settings.json`, else
  * the app's default) and serves the app's `start` hook through the one host;
  * `doctor` only reads. Settings are the kit's `config`, so it takes no others.
+ * An app adds its own commands through `commands`, parsed and listed in the
+ * help as the built-ins are. With `gitRepository`, `init` also makes a folder
+ * it trusts a git repository, when none holds it.
  */
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
 import { ENV_FILE, FLOW_STATE_DIR, flowStateDataPath, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { hostGit } from "@flow-state-dev/workspace/internal";
 import { readKeys } from "../../keys";
 import { SettingsError, kitSettings } from "../../settings";
 import { resolveTrust, type TrustedKit } from "../../trust";
@@ -66,6 +70,52 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * through `opened.admin({ operator })`, its `flow` and `adapter` installed.
    */
   readonly start: (opened: OpenedFolder<z.output<C>>) => FlowState | Promise<FlowState>;
+  /**
+   * The app's own commands, by the name typed after the app's. Each is parsed
+   * and listed in the help as `init`, `start` and `doctor` are. A name that is
+   * a built-in's (`init`, `start`, `doctor`, `help`) throws when the CLI is made.
+   */
+  readonly commands?: Readonly<Record<string, AppCommand>>;
+  /**
+   * `true`: when no git repository holds the folder (`git rev-parse
+   * --show-toplevel` fails there) and nothing is at its `.git` (a folder, a
+   * file or a link, dangling or not), `init` runs `git init` in it once
+   * `.flow-state/` is written and the folder is trusted, whether this run
+   * granted trust (a first grant, or changed values re-confirmed) or the folder
+   * was trusted already. When `init` asks, it says first that it makes one;
+   * either way it prints `Created a git repository in <folder>.`. A repository
+   * that holds the folder, a parent's included, is left alone. A `.git` that
+   * is there but is no repository fails `init` (exit 1), naming it, and is left
+   * untouched: before trust is asked, or after, with the trust kept, when it
+   * appears while trust is being asked. A confirmation declined, or an `init`
+   * refused, makes none. A failed `git init` exits 1 with git's message, and
+   * the folder's trust stays. Default `false`.
+   */
+  readonly gitRepository?: boolean;
+}
+
+/**
+ * A command an app mounts on {@link createAppCli} through `commands`. Its
+ * arguments are parsed with `parseArgs` as the built-ins' are: positionals
+ * allowed, an option it doesn't declare refused as a usage error (exit 2).
+ */
+export interface AppCommand {
+  /** One line for the help, beside the command's name. */
+  readonly summary: string;
+  /** The options it takes, as `parseArgs` reads them. Absent: none, positionals only. */
+  readonly options?: ParseArgsOptionsConfig;
+  /**
+   * Run it with the parsed arguments, writing through `io` (the process's, or
+   * the one a test hands to `run`). Resolves with the exit code. A throw exits
+   * 1 with its message, as a built-in's does.
+   */
+  run(args: AppCommandArgs, io: AppCliIo): Promise<number>;
+}
+
+/** What {@link AppCommand.run} is handed: `parseArgs`'s `values` and `positionals`. */
+export interface AppCommandArgs {
+  readonly values: { readonly [option: string]: string | boolean | (string | boolean)[] | undefined };
+  readonly positionals: readonly string[];
 }
 
 /** Where a command reads and writes: the process's, unless a test hands in its own. */
@@ -91,9 +141,23 @@ const EXIT_USAGE = 2;
 
 class UsageError extends Error {}
 
-/** An app's `init`, `start` and `doctor`. */
+/** The most a local `git rev-parse` or `git init` may take. */
+const LOCAL_GIT_TIMEOUT_MS = 30_000;
+
+/** The commands every app has; an app's own may not take these names. */
+const BUILT_IN_COMMANDS = ["init", "start", "doctor", "help"] as const;
+
+/**
+ * An app's `init`, `start` and `doctor`, and its own `commands`.
+ *
+ * @throws Error when one of `commands` takes a built-in command's name.
+ */
 export function createAppCli<C extends z.ZodTypeAny>(options: AppCliOptions<C>): AppCli {
   const { app } = options;
+  const commands = options.commands ?? {};
+  for (const name of BUILT_IN_COMMANDS) {
+    if (Object.hasOwn(commands, name)) throw new Error(`${app}: the command "${name}" is a built-in one; give the app's own another name`);
+  }
   const principals = options.principals ?? "single";
   const kits: readonly TrustedKit[] = [options.kit, ...(options.kits ?? [])];
   const help = `${app}
@@ -102,7 +166,9 @@ Usage:
   ${app} init [folder] [--trust]     Make an app folder and trust it
   ${app} start [folder]              Open the app (--port n, --host h, --no-open, --dotenv file)
   ${app} doctor [folder]             Check what the folder needs
-
+${Object.entries(commands)
+  .map(([name, command]) => `  ${app} ${name.padEnd(27)} ${command.summary}\n`)
+  .join("")}
 With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${options.defaultFolder}.
 `;
 
@@ -123,14 +189,45 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     const ignored = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
     if (!ignored.split("\n").includes(ENV_FILE)) writeFileSync(ignore, `${ignored}${ignored === "" || ignored.endsWith("\n") ? "" : "\n"}${ENV_FILE}\n`);
     io.write(`${app} folder: ${workingRoot}`);
-    await confirmTrust({
+    let makeRepository = false;
+    if (options.gitRepository === true && !(await inRepository(workingRoot))) {
+      // `git init` would adopt a `.git` git doesn't read as a repository (no HEAD, a link
+      // elsewhere), keeping a planted config or hooks, or writing through the link.
+      if (pathTaken(dotGitOf(workingRoot))) throw notRepository(workingRoot);
+      makeRepository = true;
+    }
+    const outcome = await confirmTrust({
       workingRoot,
       kits,
       trust: values.trust === true,
       prompt: io.prompt,
       trustCommand: `${app} init --trust ${workingRoot}`,
       write: io.write,
+      ...(makeRepository ? { grantNote: `No git repository holds ${workingRoot}: init makes one there (git init) if you confirm.` } : {}),
     });
+    if (makeRepository && (outcome === "granted" || outcome === "already")) {
+      // The check above ran before the prompt, so a `.git` could appear since. Reserve the path:
+      // `mkdir` without `recursive` fails on anything there, a link included, and follows none.
+      // `git init` then fills this empty folder, the operator's own at 0700, so another user
+      // can't plant into it. A process running as the operator is outside this guard: it can
+      // already do anything the operator can.
+      const dotGit = dotGitOf(workingRoot);
+      try {
+        mkdirSync(dotGit, { mode: 0o700 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") throw notRepository(workingRoot);
+        throw error;
+      }
+      try {
+        await hostGit(["init", "--quiet"], { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
+      } catch (error) {
+        // Remove only the folder made above, and only while it is still a folder, never a link.
+        if (lstatSync(dotGit, { throwIfNoEntry: false })?.isDirectory() === true) rmSync(dotGit, { recursive: true, force: true });
+        // Trust stays: it was confirmed, and the repository is a separate step.
+        throw new AppHostError(`git init in ${workingRoot} failed: ${errorText(error)}`, 1);
+      }
+      io.write(`Created a git repository in ${workingRoot}.`);
+    }
     return 0;
   }
 
@@ -245,6 +342,11 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             code = await doctor(rest, io);
             break;
           default:
+            if (command !== undefined && Object.hasOwn(commands, command)) {
+              const mounted = commands[command]!;
+              code = await mounted.run(args(rest, mounted.options ?? {}), io);
+              break;
+            }
             throw new UsageError(`Unknown command "${command}". Run: ${app} help`);
         }
       } catch (error) {
@@ -263,6 +365,46 @@ function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], c
     return parseArgs({ args: [...argv], options: config, allowPositionals: true, strict: true });
   } catch (error) {
     throw new UsageError(errorText(error));
+  }
+}
+
+/**
+ * Whether a git repository holds `folder`, its own or a parent's. Only git's
+ * own answer, exit 128 with "not a git repository", means none.
+ *
+ * @throws AppHostError when git can't answer (a timeout, no git, a `.git` it can't read).
+ */
+async function inRepository(folder: string): Promise<boolean> {
+  try {
+    // The match below is on git's English message: `LC_ALL=C` overrides the host's `LANG`/`LC_*`
+    // that `hostGit` passes, and under C gettext ignores `LANGUAGE` (which isn't passed anyway).
+    await hostGit(["rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: LOCAL_GIT_TIMEOUT_MS, env: { LC_ALL: "C" } });
+    return true;
+  } catch (error) {
+    const { code, stderr } = error as { code?: unknown; stderr?: unknown };
+    if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return false;
+    throw new AppHostError(`git can't tell whether a repository holds ${folder}: ${errorText(error)}`, 1);
+  }
+}
+
+/** The folder's `.git` path. */
+function dotGitOf(workingRoot: string): string {
+  return join(workingRoot, ".git");
+}
+
+/** `init`'s refusal of a `.git` git doesn't read as a repository: exit 1, naming it. */
+function notRepository(workingRoot: string): AppHostError {
+  return new AppHostError(`${dotGitOf(workingRoot)} exists but isn't a repository; remove or fix it, then run init again`, 1);
+}
+
+/** Whether anything is at `path`, a link included, dangling or not: `lstat`, never following it. */
+function pathTaken(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
   }
 }
 

@@ -70,10 +70,11 @@ It comes down to one plugin in many apps: a range per app makes it per-app.
   `@flow-state-dev/app/host`, beside the trust record. There is no `./plugins` subpath: FIX-3165
   locks the package to `./kit`, `./host` and `./react` ([its D2](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/epics/FIX-3165/DECISIONS.md#L54)).
   `engine` gains no git, network or manifest code.
-- **What `add`, `pack` and `share` do is this issue's.** The FIX-3165 epic owns the CLI host,
-  `createAppCli`, built in its child FIX-3181, and FIX-3181 mounts these commands beside `init`,
-  `start`, `doctor` and `open` ([the seam](../../epics/FIX-3166/DECISIONS.md#coordination-seams);
-  FIX-3165 #6330, pending merge).
+- **What `add`, `pack` and `share` do is this issue's, and so is the mount.** The FIX-3165 epic
+  owns the CLI host, `createAppCli`, built in its child FIX-3181. This issue owns its one mount,
+  `createAppCli({ commands })`, which puts these commands beside `init`, `start` and `doctor`
+  and which apps such as Teammates (`serve`, `hash-password`) use too, and
+  `createAppCli({ gitRepository })` ([the seam](../../epics/FIX-3166/DECISIONS.md#coordination-seams)).
 - **`add` into a repo's `.flow-state/plugins/` needs that folder trusted.** `add` checks trust
   before it fetches, and fails naming the folder and `init`, with nothing fetched, renamed or
   recorded; `enablePlugin` is the write-time backstop ([FIX-3176 D:89](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L89)).
@@ -129,6 +130,7 @@ Run over the set, not per member: see the spec-set PR body.
   `pack` and `share` commands, which FIX-3181's `createAppCli` mounts; `add` into an untrusted
   folder fails naming `init`, since `enablePlugin` throws there. The enable record and
   `trustedOnly` cited as merged in #6328 at `296060a`. D1 to D3 unchanged.
+  *The mount superseded by Amendment 2 (2026-12-11).*
 - **Amendment 1, review round 1 (#6329)** — wording only: the trust rule stated once, with
   `enablePlugin` as the backstop; the `config` marking follows FIX-3165 and FIX-3176, and this
   issue only generates the key; `createAppCli`'s ownership; `bundleEntry` and `kitSettings`
@@ -136,5 +138,10 @@ Run over the set, not per member: see the spec-set PR body.
 - **Epic amendment 3 (2026-12-10)** — one line: `hooks/` fills through FIX-3171's `slot.hooks`
   reader, and this child adds none ([the epic's call](../../epics/FIX-3166/DECISIONS.md#decided-hooks-reader)).
   D1 to D3 unchanged.
+- **Amendment 2 (2026-12-11)** — FIX-3181 merged with no way to mount a command, so this issue
+  took the mount in a second PR: `createAppCli({ commands })`, the one mount, which `add`,
+  `pack` and `share` and apps such as Teammates (`serve`, `hash-password`) use. It also owns
+  `createAppCli({ gitRepository })`, which came from FIX-3151 through FIX-3165. D1 to D3
+  unchanged.
 
 **Open: none.**

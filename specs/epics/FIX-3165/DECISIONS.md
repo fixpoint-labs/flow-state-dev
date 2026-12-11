@@ -179,7 +179,7 @@ It comes down to a second principal: with one directory, it reads and replaces t
 | Settings screen, restart | FIX-3180, 3181 and FIX-3154 | FIX-3154's screen mounts FIX-3180's page; its restart exits 75 to the kit's parent |
 | The app kit's admin flow | FIX-3180, FIX-3181, FIX-3154 and FIX-3169 (FIX-3151) | **Accepted by FIX-3151, 2026-12-10.** FIX-3151 D7's operator-only `teammates-admin` flow, extended into the app kit's. FIX-3180 owns its view of each enabled plugin's `plugin.json` → `config`, and its settings and key actions; FIX-3181 mounts it and owns the restart (exit 75), the last failed start and the `changed` flag. Every view and action is refused unless the principal is the folder's operator. FIX-3154 reuses it, and FIX-3169 later deletes `teammates-admin` |
 | One allow file | FIX-3176 and FIX-3166 (FIX-3171, FIX-3173) | **Confirmed by both, 2026-12-10.** `~/.flow-state/trust.json`, keyed by real path: `{ trusted?, grantedAt?, trustedOnlyHash?, plugins: { <name>: { hash, enabledAt } } }` (`trustedOnlyHash` added by [A1 (b)](#decided-trust), #6339). FIX-3176 exports `resolveTrust`, `grantTrust`, `enablePlugin` (FIX-3173's `add` calls it) and `readEnables` (FIX-3171's walk). One lock; temp file then rename. FIX-3166 moves to `resolveScopes({ workingRoot, principal? })` |
-| Plugin commands | FIX-3181 and FIX-3166 (FIX-3173) | **Confirmed by both, 2026-12-10.** FIX-3181 hosts: `createAppCli`'s command registration mounts `add`, `pack` and `share`. FIX-3173 owns what they do. FIX-3173's host-side code is exported from `./host` (folder `src/host/plugins/`); there is no new subpath, so D2's `./kit`, `./host`, `./react` stand |
+| Plugin commands | FIX-3181 and FIX-3166 (FIX-3173) | **Confirmed by both, 2026-12-10**, with FIX-3181's command registration mounting `add`, `pack` and `share`; *superseded by the 2026-12-11 amendment* ([below](#decided-in-review-recorded-so-no-child-reopens-them)). FIX-3181 hosts `createAppCli`; FIX-3173 owns its one mount, `createAppCli({ commands })`, through which `add`, `pack` and `share` are mounted, and `createAppCli({ gitRepository })`. FIX-3173 owns what they do. FIX-3173's host-side code is exported from `./host` (folder `src/host/plugins/`); there is no new subpath, so D2's `./kit`, `./host`, `./react` stand |
 | Glossary | ER-7 and FIX-3166 | FIX-3166 owns *Kit* and *Plugin*; this set adds *App kit*, *UI slot*, *working root*, the scopes |
 
 ## The contract FIX-3169 and FIX-3166 build against
@@ -306,6 +306,11 @@ harness choice is declared with `trustedOnly`, and a repository check finds no s
   The trust record gains `trustedOnlyHash`; `resolveTrust` reports `trustedOnlyChanged`;
   `grantTrust` records the hash it showed. Recorded in [A1](#decided-trust) with its accepted
   risk; FIX-3176 D1 and its goal check, FIX-3181's `init` and FIX-3166's A1 and ER-3 follow.
+- **Amendment, 2026-12-11 (FIX-3173's second PR, #6359):** FIX-3181 merged with no way to mount
+  a command, so FIX-3173 took the mount. FIX-3181 hosts `createAppCli`; FIX-3173 owns its one
+  mount, `createAppCli({ commands })`, used by `add`, `pack` and `share` and by apps such as
+  Teammates (`serve`, `hash-password`), and `createAppCli({ gitRepository })`, from FIX-3151.
+  The plugin-commands seam says so; its 2026-12-10 confirmation is kept, marked superseded.
 
 <a name="decided-trust"></a><a name="a1"></a>
 ## Decided: folder trust (A1, owner 2026-12-10; (b) added 2026-12-10)
