@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineFlow, defineHook, defineKit, handler, slot, type KitFolder } from "@flow-state-dev/core";
+import { defineFlow, defineHook, defineKit, handler, sequencer, slot, type HookSlotFill, type KitFolder } from "@flow-state-dev/core";
+import { SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
 import { createFlowState, inMemoryStores, type FlowState } from "../../src";
 import { resolveSharedUserCellKey } from "../../src/host";
 
@@ -473,6 +474,13 @@ describe("a hooks slot", () => {
   const started = defineHook({ name: "test.started", inputSchema: z.any() });
   const block = (name: string) => handler({ name, inputSchema: z.any(), execute: () => ({}) });
 
+  /** A flow carrying a kit's fills on its session config, as Workforce's do; `root` is its one action's block. */
+  const flowWith = (kind: string, fills: readonly HookSlotFill[], root: unknown) =>
+    defineFlow({ kind, session: { [SESSION_HOOK_FILLS]: fills }, actions: { go: { inputSchema: z.any(), block: root } } } as never)();
+  /** A sequencer that places each of `hooks`, each hook block named `name`, so `.at(name)` reaches it. */
+  const declaring = (name: string, ...hooks: (typeof settled)[]) =>
+    hooks.reduce((built, hook) => built.tap(hook.block.as({ name })), sequencer({ name, inputSchema: z.any() }).step(block(`${name}-step`)));
+
   function hooksKits() {
     const seen: { fills?: readonly { hook: { name: string }; at?: string; block: { name: string } }[] } = {};
     const host = defineKit({
@@ -480,7 +488,7 @@ describe("a hooks slot", () => {
       slots: { hooks: slot.hooks({ settled, started }) },
       install: ({ slots }) => {
         seen.fills = slots.hooks;
-        return { flows: [] };
+        return { flows: [flowWith("host-flow", slots.hooks, declaring("review", settled, started))] };
       },
     });
     const addon = defineKit({
@@ -516,5 +524,72 @@ describe("a hooks slot", () => {
     ).toThrow(
       /fills "unknown" on hooks slot "host.hooks", which takes "settled", "started"[\s\S]*fills hooks slot "host.hooks" whole[\s\S]*a hook fill is a block/,
     );
+  });
+
+  // A fill in code that none of its kit's flows joins never runs: `ready()`
+  // rejects, naming it, rather than the app starting with a hook that is quiet.
+  describe("a fill no flow of its kit runs", () => {
+    /** Kit `reviews`, whose install returns the flows `flows` builds over its fills. */
+    const reviews = (flows: (fills: readonly HookSlotFill[]) => ReturnType<typeof flowWith>[]) =>
+      defineKit({
+        name: "reviews",
+        slots: { hooks: slot.hooks({ settled, started }) },
+        install: ({ slots }) => ({ flows: flows(slots.hooks) }),
+      });
+
+    it("is refused at ready(), naming the point, the slot, who filled it and the points its flows declare", async () => {
+      const kit = reviews((fills) => [flowWith("reviews-flow", fills, declaring("main", started))]);
+      const contributor = defineKit({
+        name: "notifier",
+        requires: [kit],
+        contributes: () => ({ [kit.slots.hooks.settled]: block("kit-notify") }),
+        install: () => ({ flows: [] }),
+      });
+      const state = track(
+        createFlowState({ kits: [kit(), contributor()], fill: { [kit.slots.hooks.settled]: [block("notify")] }, stores }),
+      );
+      const refused = state.ready();
+      await expect(refused).rejects.toMatchObject({ name: "FlowStateConfigError" });
+      await expect(refused).rejects.toThrow(
+        /kit "notifier" fills "settled" on hooks slot "reviews\.hooks" \(block "kit-notify"\), which no flow kit "reviews" installed declares; its flows declare "started"/,
+      );
+      await expect(refused).rejects.toThrow(
+        /the app fills "settled" on hooks slot "reviews\.hooks" \(block "notify"\), which no flow kit "reviews" installed declares; its flows declare "started"/,
+      );
+    });
+
+    it("is refused when its kit installs no flows, its flows declaring none", async () => {
+      const kit = reviews(() => []);
+      const state = track(createFlowState({ kits: [kit()], fill: { [kit.slots.hooks.started]: [block("notify")] }, stores }));
+      await expect(state.ready()).rejects.toThrow(/the app fills "started" .*which no flow kit "reviews" installed declares; its flows declare none/);
+    });
+
+    it("starts when one flow of the kit runs it and another doesn't, and the fill runs in that one", async () => {
+      const built: ReturnType<typeof flowWith>[] = [];
+      const kit = reviews((fills) => {
+        built.push(flowWith("declares", fills, declaring("main", settled)), flowWith("silent", fills, declaring("other", started)));
+        return built;
+      });
+      const notify = block("notify");
+      const state = track(createFlowState({ kits: [kit()], fill: { [kit.slots.hooks.settled]: [notify] }, stores }));
+      await expect(state.ready()).resolves.toBeUndefined();
+      const ran = (flow: ReturnType<typeof flowWith>) =>
+        [...(flow.hookFills?.values() ?? [])].flatMap((byDeclaration) => [...byDeclaration.values()].flat());
+      expect(ran(built[0]!)).toContain(notify);
+      expect(ran(built[1]!)).not.toContain(notify);
+    });
+
+    it("does not hide an install error behind it", async () => {
+      const kit = reviews((fills) => [flowWith("reviews-flow", fills, declaring("main", started))]);
+      const broken = defineKit({
+        name: "broken",
+        requires: [kit],
+        install: () => {
+          throw new Error("broken install");
+        },
+      });
+      const state = track(createFlowState({ kits: [kit(), broken()], fill: { [kit.slots.hooks.settled]: [block("notify")] }, stores }));
+      await expect(state.ready()).rejects.toThrow(/^broken install$/);
+    });
   });
 });

@@ -3,7 +3,7 @@
  * review's Open review, taken by the project's own screenshot command, not by the agent (FIX-3045;
  * the feed's review line draws no pictures since FIX-3075). What this run proves is `goal.md` beside it.
  *
- * Model-free: `fsdev dev --app @flow-state-dev/teammates` on a fresh store, every coding run on
+ * Model-free: `fsdev dev --app @flow-state-dev/teammates/app` on a fresh store, every coding run on
  * harness-manager's scripted coder (`GOAL_HARNESS=stub`, which commits `SCRIPTED-RUN.md`). The working
  * folder is a fixture repository whose one page draws its button red until `SCRIPTED-RUN.md` exists,
  * then green, and whose screenshot command (`node shoot.mjs`) renders that page and a still one with
@@ -109,7 +109,7 @@ function fixtureRepo(dir: string, log: string): string {
   writeFileSync(join(workdir, "page", "still.html"), STILL);
   writeFileSync(join(workdir, "shoot.mjs"), shootScript(log));
   writeFileSync(join(workdir, "fail.mjs"), `console.error("no browser on this machine"); process.exit(1);\n`);
-  writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
   git("init", "-q", "-b", "main");
   git("add", ".");

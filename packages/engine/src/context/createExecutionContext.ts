@@ -96,7 +96,8 @@ import { createModelResolver } from "@flow-state-dev/core/models";
 import type { ModelResolver } from "@flow-state-dev/core";
 import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, summarizeForLog } from "../execution/logging";
 import { runObserver } from "../execution/run-observer";
-import { hookIdentityOf } from "@flow-state-dev/core/internal";
+import { HOOK_FILL_FAILED, hookIdentityOf } from "@flow-state-dev/core/internal";
+import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { createRequestSideChainPool } from "../execution/request-side-chain-pool";
 import { createRequestHost } from "./create-request-host";
 import { readDispatchStamp } from "../execution/dispatch-metadata";
@@ -3132,9 +3133,16 @@ export async function createExecutionContext<
     : (options.modelResolver ?? createModelResolver());
   const tokenCounter: TokenCounter = flow.tokenCounter ?? estimateTokenCounter;
   const resolvedModelStorage = createScopedAsyncStorage<string>();
+  // The run's verified identity goes with every model call, so a resolver that
+  // serves more than one principal reads this principal's keys (FIX-3181).
+  const principal = {
+    userId,
+    ...(options.orgId === undefined ? {} : { orgId: options.orgId }),
+    ...(options.tenantId === undefined ? {} : { tenantId: options.tenantId }),
+  };
   const resolveModel = ((modelId: string, blockName?: string) => {
     resolvedModelStorage.enterWith(modelId);
-    return modelResolver(modelId, blockName);
+    return modelResolver(modelId, blockName, { principal });
   }) as ModelResolver;
   resolveModel.resolveId = (modelId: string) => modelResolver.resolveId(modelId);
   const providerOf = modelResolver.providerOf;
@@ -4328,36 +4336,46 @@ export async function createExecutionContext<
       }
     };
 
+    // A block's resolved fills. Fails closed: a block the build walk never
+    // reached has no resolved fills, so running none would silently drop the
+    // ones it was given.
+    const resolvedFor = (block: BlockDefinition<any, any>, what: string) => {
+      const resolved = flow.hookFills?.get(hookIdentityOf(block));
+      if (resolved === undefined) {
+        throw new Error(
+          `${what}, but it was not reachable when flow "${flow.kind}" was built, so its fills were never resolved. List it in its parent's children or in a router's routes.`
+        );
+      }
+      return resolved;
+    };
+
     const context: ExecutionContext<TRequestState, TSessionState, TUserState, TOrgState> = {
       flow,
       actionName: options.actionName,
-      // A running block replaces it with one that raises as that block.
-      hook: async (hook) => {
-        throw new Error(`ctx.hook("${hook.name}"): only a handler raises with ctx.hook(); a sequencer uses .hook().`);
-      },
-      // The fills this flow resolved for `owner`'s declaration, through the
-      // one list runner, as children of the raising block at `path`.
-      _runHook: async (owner, declaration, value, path, scopeId) => {
+      // The fills this flow resolved for one of `owner`'s own lifecycle
+      // points, through the one list runner, as children of `owner` at `path`.
+      _runHook: async (owner, declaration, value, path) => {
         // A flow not built by `defineFlow` resolved nothing, and runs no fills.
         if (flow.hookFills === undefined) return;
-        const resolved = flow.hookFills.get(hookIdentityOf(owner));
-        if (resolved === undefined) {
-          // Fail closed: a block the build walk never reached has no resolved
-          // fills, so running none would silently drop the ones it was given.
-          throw new Error(
-            `Block "${owner.name}" raised hook "${declaration.hook.name}", but "${owner.name}" was not reachable when flow "${flow.kind}" was built, so its fills were never resolved. List it in its parent's children or in a router's routes.`
-          );
-        }
-        const fills = resolved.get(declaration) ?? [];
+        const fills = resolvedFor(owner, `Block "${owner.name}" raised hook "${declaration.hook.name}"`).get(declaration.hook) ?? [];
         if (fills.length === 0) return;
         await runObserver(fills, value, context as unknown as ExecutionContext, {
           point: declaration.hook.name,
           declaration,
           raisedBy: owner.name,
-          placement: { kind: "child", parentPath: path, ...(scopeId !== undefined ? { scopeId } : {}) },
+          placement: { kind: "child", parentPath: path },
           logger: options.logger
         });
       },
+      // The fills this flow resolved for a placed hook block, which runs them itself.
+      _hookFills: (block) => {
+        if (flow.hookFills === undefined) return { fills: [] };
+        const placement = block.hookPlacement;
+        const fills = placement === undefined ? [] : (resolvedFor(block, `Hook block "${block.name}" ran`).get(placement.hook) ?? []);
+        const placedBy = flow.hookPlacers?.get(hookIdentityOf(block));
+        return { fills, ...(placedBy !== undefined ? { placedBy } : {}) };
+      },
+      _reportHookFill: (report) => logRuntimeEvent(options.logger, "warn", HOOK_FILL_FAILED, report),
       requestRuntime: {
         requestId: requestRef.current.id,
         actionName: requestRef.current.actionName,
@@ -4383,6 +4401,7 @@ export async function createExecutionContext<
       ...(attachmentSeam !== undefined ? { [ATTACHMENT_SEAM]: attachmentSeam } : {}),
       ...(userAttachmentSeam !== undefined ? { [USER_ATTACHMENT_SEAM]: userAttachmentSeam } : {}),
       settings: options.settings ?? {},
+      ...(options.dataRoot !== undefined ? { dataRoot: options.dataRoot } : {}),
       // A view's run only (FIX-2625 D1): the change it may answer for.
       ...(options.view !== undefined ? { view: options.view } : {}),
       request: requestHandle,
@@ -5155,6 +5174,8 @@ export async function createExecutionContext<
         }
       }
     };
+    // retired-name-refusal: `ctx.hook()`, which a handler raised a point with. Spread into every child context.
+    (context as unknown as Record<string, unknown>).hook = refuseCtxHook;
 
     // Wire emission methods. `ctx.emit.trace.*` uses the active emission
     // context plus this context's `_blockIdentity` (set by
@@ -5284,4 +5305,12 @@ export async function createExecutionContext<
   // executes directly on the root context.
   rootContext._tracingLevel = options.tracingLevel;
   return rootContext;
+}
+
+/** The removed handler raise, refused by name, naming what replaces it. */
+async function refuseCtxHook(): Promise<never> {
+  throw new Error(
+    "ctx.hook() was removed. A handler that raises a point mid-work is the hook's placement: " + // retired-name-refusal
+      "h.handler({ execute(input, ctx, { fills, hook }) }), calling hook(fill, value) for each fill."
+  );
 }

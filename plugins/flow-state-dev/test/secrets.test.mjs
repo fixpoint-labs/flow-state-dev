@@ -9,14 +9,16 @@
  * project where the line to fill is an ancestor's, and the developer then pastes a live key into
  * a committed file because we pointed at it.
  */
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { buildReport } from "../skills/install-fsd/detect/report.mjs";
 import { resolveForCli, resolveForNextDev, resolveSecrets } from "../skills/install-fsd/detect/secrets.mjs";
-import { cleanupTrees, initGit, makeTree, manifest, nextManifest } from "./helpers.mjs";
+import { cleanupTrees, initGit, makeTree, manifest, nextManifest, trustedEnv } from "./helpers.mjs";
 
 afterAll(cleanupTrees);
+// The first `trustedEnv` loads the app package, which can take most of a test's 5s budget.
+beforeAll(() => import("@flow-state-dev/app/host"), 30_000);
 
 const codes = (report) => report.refusals.map((r) => r.code);
 const page = "export default function Page() { return null }\n";
@@ -69,7 +71,7 @@ describe("the two runtimes search differently, and the report says so", () => {
     });
   });
 
-  it("next dev reads one directory; our CLI walks up — and the divergence is reported", () => {
+  it("next dev reads one directory; our CLI walks up in a trusted repository — and the divergence is reported", async () => {
     const root = makeTree({
       ".env.local": `${KEY}=parent-secret\n`,
       "package.json": manifest({ workspaces: ["apps/*"] }),
@@ -77,23 +79,37 @@ describe("the two runtimes search differently, and the report says so", () => {
       "apps/web/app/page.tsx": page,
     });
     const app = join(root, "apps/web");
-    const secrets = resolveSecrets(app, "next", {});
+    initGit(root);
+    const secrets = resolveSecrets(app, "next", await trustedEnv(root));
     expect(secrets[KEY].cli).toMatchObject({ status: "non-empty", path: join(root, ".env.local") });
     expect(secrets[KEY].next).toMatchObject({ status: "absent" });
     // The same input, two answers, because two loaders search differently. Reported, not averaged.
     expect(secrets[KEY].divergent).toBe(true);
   });
 
-  it("reports the same ancestor key as reachable on a plain-Node host", () => {
+  it("reports the same ancestor key as reachable on a plain-Node host, in a trusted repository", async () => {
     const root = makeTree({
       ".env.local": `${KEY}=parent-secret\n`,
       "package.json": manifest({ workspaces: ["apps/*"] }),
       "apps/api/package.json": manifest({ packageManager: "npm@10.0.0" }),
     });
-    const secrets = resolveSecrets(join(root, "apps/api"), "node", {});
+    initGit(root);
+    const secrets = resolveSecrets(join(root, "apps/api"), "node", await trustedEnv(root));
     expect(secrets[KEY].cli.status).toBe("non-empty");
     expect(secrets[KEY].next).toBe(null);
     expect(secrets[KEY].divergent).toBe(false);
+  });
+
+  it("walks up through a folder whose name starts with two dots, in a trusted repository", async () => {
+    // `..cache` is a child of the repository, not its parent: the walk must not stop there.
+    const root = makeTree({
+      ".env.local": `${KEY}=parent-secret\n`,
+      "package.json": manifest({ workspaces: ["..cache/*"] }),
+      "..cache/api/package.json": manifest({ packageManager: "npm@10.0.0" }),
+    });
+    initGit(root);
+    const secrets = resolveSecrets(join(root, "..cache/api"), "node", await trustedEnv(root));
+    expect(secrets[KEY].cli).toMatchObject({ status: "non-empty", path: join(root, ".env.local") });
   });
 
   it("reports a variable exported in the shell as configured for this shell, not absent", () => {
@@ -108,17 +124,27 @@ describe("the two runtimes search differently, and the report says so", () => {
 });
 
 describe("each runtime is parsed by its own loader's grammar", () => {
-  it("sees an `export`-prefixed assignment on the Next side and not on the CLI's", () => {
-    // dotenv's key regex carries an explicit `(?:export\\s+)?`; our CLI's parser splits on the
-    // first `=` and would set a variable literally named `export FSD_DEMO_TOKEN`. Reporting the
-    // token absent is what made the run generate a second one Next would then ignore.
+  it("sees a `:`-separated assignment on the Next side and not on the CLI's", () => {
+    // dotenv accepts `KEY: value`; the CLI's `parseEnv` needs an `=` and skips the line.
+    // Reporting the token present to both would leave the CLI running with no token.
     const root = makeTree({
       "package.json": nextManifest(),
-      ".env.local": "export FSD_DEMO_TOKEN=already-set\n",
+      ".env.local": "FSD_DEMO_TOKEN: already-set\n",
     });
     expect(resolveForNextDev("FSD_DEMO_TOKEN", root, {})).toMatchObject({ status: "non-empty" });
     expect(resolveForCli("FSD_DEMO_TOKEN", root, {})).toMatchObject({ status: "absent" });
     expect(resolveSecrets(root, "next", {}).FSD_DEMO_TOKEN.divergent).toBe(true);
+  });
+
+  it("sees an `export`-prefixed assignment on both sides, since the CLI parses with `parseEnv`", () => {
+    // The CLI's old hand-written parser set a variable literally named `export FSD_DEMO_TOKEN`;
+    // reporting the token absent then made the run generate a second one. Both read it now.
+    const root = makeTree({
+      "package.json": nextManifest(),
+      ".env.local": "export FSD_DEMO_TOKEN=already-set\n",
+    });
+    expect(resolveForCli("FSD_DEMO_TOKEN", root, {})).toMatchObject({ status: "non-empty" });
+    expect(resolveSecrets(root, "next", {}).FSD_DEMO_TOKEN.divergent).toBe(false);
   });
 
   it("reports a value Next would expand as unreadable, not as configured", () => {
@@ -212,7 +238,7 @@ describe("all three provider keys are resolved before anyone is asked which one 
 });
 
 describe("resolution 10 is a set of files, and every one is checked for git tracking", () => {
-  it("refuses when the file that will be filled is tracked, naming THAT path", () => {
+  it("refuses when the file that will be filled is tracked, naming THAT path", async () => {
     // The credential-into-git composition: the fill instruction points at the ancestor while a
     // tracking check aimed at the write root sees a file that does not exist, reports untracked,
     // and lets the run continue.
@@ -222,7 +248,8 @@ describe("resolution 10 is a set of files, and every one is checked for git trac
       "apps/web/package.json": manifest({ packageManager: "npm@10.0.0" }),
     });
     initGit(root);
-    const report = buildReport(join(root, "apps/web"), { providerKey: KEY, env: {} });
+    // A trusted repository: there the CLI walks up to the ancestor's line, the one to fill.
+    const report = buildReport(join(root, "apps/web"), { providerKey: KEY, env: await trustedEnv(root) });
     expect(codes(report)).toContain("secret-file-tracked");
     const refusal = report.refusals.find((r) => r.code === "secret-file-tracked");
     expect(refusal.message).toContain(join(root, ".env.local"));

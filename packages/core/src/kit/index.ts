@@ -7,6 +7,7 @@ export {
   slot,
   type AnyKitFactory,
   type HooksSlot,
+  type HookFileFill,
   type HookSlotFill,
   type HookSlotKeys,
   type KeyedSlot,
@@ -21,6 +22,9 @@ export {
   type KitWithheld,
   type ListSlot,
   type SlotDeclaration,
+  type SlotFile,
+  type SlotFiles,
   type SlotKey,
+  type SlotOptions,
   type SlotValue,
 } from "./define-kit";

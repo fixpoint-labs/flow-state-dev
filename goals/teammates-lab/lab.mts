@@ -29,7 +29,7 @@ export async function startTeammates(
   user: string,
   env: Record<string, string>,
   workdir = join(dir, "workdir"),
-  app = "@flow-state-dev/teammates",
+  app = "@flow-state-dev/teammates/app",
   port = 46_000 + randomInt(0, 9_000),
   config?: string
 ): Promise<{ child: ChildProcess; origin: string }> {

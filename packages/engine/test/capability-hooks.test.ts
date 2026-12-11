@@ -65,10 +65,10 @@ function flowOf(kind: string, block: unknown) {
 }
 
 describe("a capability preset's hooks", () => {
-  it("fill a point the listing block declares, once per raise", async () => {
+  it("fill a hook block the listing block places, once per run", async () => {
     const log: string[] = [];
     const cap = filling("audit", "reviewed", [recording(log, "cap")]);
-    const block = sequencer({ name: "review", uses: [cap] }).step(judge).hook(reviewed);
+    const block = sequencer({ name: "review", uses: [cap] }).step(judge).tap(reviewed.block);
     const result = await run(flowOf("cap-fills", block));
     expect(result.status).toBe("completed");
     expect(log).toEqual(["cap:ship"]);
@@ -80,7 +80,7 @@ describe("a capability preset's hooks", () => {
       const caps = order.map((label) => filling(`cap-${label}`, "reviewed", [recording(log, label)]));
       const block = sequencer({ name: "review", uses: caps, hooks: { reviewed: [recording(log, "own")] } })
         .step(judge)
-        .hook(reviewed);
+        .tap(reviewed.block);
       await run(flowOf(`cap-order-${order.join("-")}`, block));
       expect(log).toEqual(["own:ship", ...order.map((label) => `${label}:ship`)]);
     }
@@ -89,7 +89,7 @@ describe("a capability preset's hooks", () => {
   it("run nothing when the app turns the preset off with .with()", async () => {
     const log: string[] = [];
     const cap = filling("audit", "reviewed", [recording(log, "cap")]);
-    const block = sequencer({ name: "review", uses: [cap.with({ record: false })] }).step(judge).hook(reviewed);
+    const block = sequencer({ name: "review", uses: [cap.with({ record: false })] }).step(judge).tap(reviewed.block);
     await run(flowOf("cap-off", block));
     expect(log).toEqual([]);
   });
@@ -103,28 +103,28 @@ describe("a capability preset's hooks", () => {
     expect(log).toEqual(["cap:kept"]);
   });
 
-  it("are refused as the flow is built on a block that lists the capability but does not declare the point", () => {
+  it("are refused as the flow is built on a block that lists the capability but places no hook block of the point", () => {
     const cap = filling("audit", "reviewed", [recording([], "cap")]);
     const block = sequencer({ name: "review", uses: [cap] }).step(judge);
     expect(() => flowOf("cap-undeclared", block)).toThrow(
-      /capability "audit".*preset "record".*hook "reviewed".*"review" does not declare/
+      /capability "audit".*preset "record".*hook "reviewed".*"review" places no "reviewed" hook block/
     );
   });
 
-  it("never fill a point a block declares when only an outer block lists the capability", () => {
+  it("never fill a hook block an inner block places when only an outer block lists the capability", () => {
     const log: string[] = [];
     const cap = filling("audit", "reviewed", [recording(log, "cap")]);
-    const inner = sequencer({ name: "inner" }).step(judge).hook(reviewed);
-    // The outer block lists the capability but does not declare the point: refused, not passed down.
+    const inner = sequencer({ name: "inner" }).step(judge).tap(reviewed.block);
+    // The outer block lists the capability but places no hook block: refused, not passed down.
     const outer = sequencer({ name: "outer", uses: [cap] }).step(inner);
-    expect(() => flowOf("cap-outer", outer)).toThrow(/"outer" does not declare/);
+    expect(() => flowOf("cap-outer", outer)).toThrow(/"outer" places no "reviewed" hook block/);
   });
 });
 
 // `.asTool()` wraps a block in a transparent handler that runs it. The inner
-// block raises its own points with its capability's fills; the wrapper must
+// block runs its own points with its capability's fills; the wrapper must
 // not install them again, or a `blockCompleted` fill runs twice and a fill for
-// a point only the inner block declares refuses the wrapper.
+// a hook block only the inner block places refuses the wrapper.
 describe("a capability-filled block wrapped with .asTool()", () => {
   it("runs the capability's blockCompleted fill once, on the inner block", async () => {
     const log: string[] = [];
@@ -135,10 +135,10 @@ describe("a capability-filled block wrapped with .asTool()", () => {
     expect(log).toEqual(["cap:kept"]);
   });
 
-  it("builds when the capability fills a point only the inner block declares", async () => {
+  it("builds when the capability fills a hook block only the inner block places", async () => {
     const log: string[] = [];
     const cap = filling("audit", "reviewed", [recording(log, "cap")]);
-    const inner = sequencer({ name: "review", uses: [cap] }).step(judge).hook(reviewed);
+    const inner = sequencer({ name: "review", uses: [cap] }).step(judge).tap(reviewed.block);
     const result = await run(flowOf("cap-as-tool-custom", sequencer({ name: "outer" }).step(inner.asTool())));
     expect(result.status).toBe("completed");
     expect(log).toEqual(["cap:ship"]);

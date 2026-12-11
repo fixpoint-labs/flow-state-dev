@@ -18,6 +18,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { grantTrust } from "@flow-state-dev/app/host";
 
 const cli = resolve(import.meta.dirname, "..");
 const packages = resolve(cli, "..");
@@ -89,9 +90,19 @@ async function makeLab(): Promise<string> {
   await writeFile(join(lab, "pages", "index.html"), PAGE);
   await mkdir(join(lab, "data"));
   await writeFile(join(lab, "data", "lab.sqlite"), "v1");
-  await mkdir(join(lab, ".fsdev"));
-  await writeFile(join(lab, ".fsdev", "state.json"), "{}");
+  await mkdir(join(lab, ".cache"));
+  await writeFile(join(lab, ".cache", "state.json"), "{}");
   await writeFile(join(lab, ".env.local"), "LAB_KEY=a\n");
+  // The walk-up reads a .env.local only in a trusted folder: trust the Lab in its own home.
+  const home = `${lab}-home`;
+  await mkdir(home);
+  const realHome = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    await grantTrust(lab, []);
+  } finally {
+    process.env.HOME = realHome;
+  }
   return lab;
 }
 
@@ -107,7 +118,7 @@ async function startWatch(cwd: string, args: string[]): Promise<Run> {
   const proc = spawn(
     process.execPath,
     ["--import", tsxLoader, join(cli, "src", "bin.ts"), "dev", "--watch", "--port", "0", "--no-open", ...args],
-    { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FORCE_COLOR: "0" } },
+    { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOME: `${cwd}-home`, FORCE_COLOR: "0" } },
   );
   const run: Run = { proc, output: "", url: "" };
   proc.stdout!.on("data", (d) => (run.output += String(d)));
@@ -214,7 +225,7 @@ describe("fsdev dev --watch on a real child", () => {
   it.each([
     ["a page file", "pages/index.html", PAGE.replace("built page", "built page, edited")],
     ["a data file", "data/lab.sqlite", "v2"],
-    ["a file in a dot directory", ".fsdev/state.json", '{"x":1}'],
+    ["a file in a dot directory", ".cache/state.json", '{"x":1}'],
     ["a module under node_modules the Lab imported", "node_modules/fake-dep/index.js", "export const v = 2;\n"],
   ])("does not restart on a save to %s", async (_what, file, content) => {
     const before = await bootId(run);
@@ -258,7 +269,7 @@ describe("fsdev dev --watch on a real child", () => {
 
   it.each([
     ["a new data file", "data/new.sqlite"],
-    ["a new file in a dot directory", ".fsdev/new.json"],
+    ["a new file in a dot directory", ".cache/new.json"],
     ["a new page file", "pages/new.html"],
   ])("does not restart when %s is created", async (_what, file) => {
     const before = await bootId(run);

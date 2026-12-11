@@ -12,7 +12,7 @@ pnpm dev                         # http://localhost:8080, Kitchen Sink on `next 
 | Route                 | App               | Behind it        |
 | --------------------- | ----------------- | ---------------- |
 | `/`                   | Landing page      | the proxy        |
-| `/login`              | Sign-in           | the proxy        |
+| `/sign-in`            | Sign-in           | the proxy        |
 | `/kitchen-sink`       | Kitchen Sink      | `127.0.0.1:3110` |
 | `/shift-manager/`     | Shift Manager     | `127.0.0.1:3120` |
 | `/teammates/`         | Teammates         | `127.0.0.1:3130` |
@@ -55,8 +55,8 @@ Things that differ from a laptop:
   a classic token with the `repo` scope.
 - By default, app data lives under `.fsdev/` in the deployed app tree, which is ephemeral;
   this is separate from the Teammates checkout on the volume. To keep
-  it, mount a volume and point each app's data variable at it (`TEAMMATES_STORE`,
-  `TEAMMATES_RUNS`, `CLAUDE_CODE_STYLE_DATA`, `STORE_TYPE` and `FSD_DB_URL` for Kitchen Sink).
+  it, mount a volume and point each app's data variable at it (`TEAMMATES_APP`, the folder
+  Teammates keeps its data in, `CLAUDE_CODE_STYLE_DATA`, `STORE_TYPE` and `FSD_DB_URL` for Kitchen Sink).
   A volume that is mounted but that no variable names is never written to.
 - No coding harness is signed in on a fresh service; the apps' start-up lines say which harnesses
   they found.
@@ -155,8 +155,9 @@ see its README. They load `.env.local` the way they do standalone.
 
 ## How it works
 
-- **Sign-in.** Until a request carries the session cookie `POST /login` sets,
-  a page load is sent to `/login` and everything else (API calls, assets,
+- **Sign-in** (`@flow-state-dev/node/sign-in`, shared with `teammates serve`).
+  Until a request carries the session cookie `POST /sign-in` sets,
+  a page load is sent to `/sign-in` and everything else (API calls, assets,
   streams, WebSocket upgrades) gets `401`. The cookie is `HttpOnly`,
   `SameSite=Lax`, lasts seven days, and is signed with HMAC-SHA256, so nothing
   is stored server-side. It is stripped before a request reaches an app.

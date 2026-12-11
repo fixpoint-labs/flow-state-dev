@@ -5,9 +5,9 @@
  * on GitHub itself.
  *
  * The folder is the ask marker's channel (`./ask`): inside the checkout,
- * under `.fsdev/` (which the target repository must ignore, so a draft is
- * never committed), named for the attempt and the run so a stale draft is
- * never read. Each file's first line is the link to the comment it answers;
+ * under `.flow-state/data/harness-manager/` (kept out of git by the host's
+ * `info/exclude` line and refused at settlement, as the marker is), named for
+ * the attempt and the run so a stale draft is never read. Each file's first line is the link to the comment it answers;
  * the rest is the reply, as written.
  *
  * **Read as the ask marker is** (`./run-files`). The run writes this
@@ -23,10 +23,10 @@ import { join } from "node:path";
 import { readRegularFileBounded, type RegularFileRefusal } from "@flow-state-dev/workspace/internal";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 
-import { realFolderInCheckout, RUN_FILE_MAX_BYTES, RUN_FILE_REFUSALS } from "./run-files";
+import { realFolderInCheckout, RUN_FILE_MAX_BYTES, RUN_FILE_REFUSALS, RUN_FILES_DIR } from "./run-files";
 
 /** The folder, relative to the checkout, a run's reply folders live in. */
-export const REPLY_DIR = join(".fsdev", "replies");
+export const REPLY_DIR = join(RUN_FILES_DIR, "replies");
 
 /** The most reply files one run's folder is read for; the rest are refused. */
 const MAX_DRAFTS = 50;

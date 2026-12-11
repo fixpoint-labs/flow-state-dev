@@ -71,7 +71,7 @@ describe("fsd/one-error-text", () => {
     for (const at of [
       "packages/engine/src/copy.ts",
       "apps/kitchen-sink/lib/copy.ts",
-      "labs/teammates/src/copy.tsx",
+      "packages/teammates/src/copy.tsx",
       "goals/task-board/copy.mts",
       "examples/hello-chat/copy.ts",
       "packages/workforce/test/copy.test.ts",

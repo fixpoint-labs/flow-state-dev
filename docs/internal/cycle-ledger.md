@@ -88,3 +88,4 @@ earlier cycle files are records and are not rewritten.
 | 33 | smarter agents epic wrap (FIX-2490) (2026-12-06) | [`cycle-33.md`](cycle-ledger/cycle-33.md) |
 | 34 | vocabulary glossary epic wrap (FIX-2600) (2026-12-07) | [`cycle-34.md`](cycle-ledger/cycle-34.md) |
 | 35 | hooks epic wrap (FIX-3130) (2026-12-08) | [`cycle-35.md`](cycle-ledger/cycle-35.md) |
+| 36 | coder selection epic wrap (FIX-2876) (2026-12-11) | [`cycle-36.md`](cycle-ledger/cycle-36.md) |

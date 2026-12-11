@@ -56,8 +56,8 @@ function seedRepo(dir: string): void {
   git("config", "user.email", "steer@example.test");
   git("config", "user.name", "Steer Test");
   writeFileSync(join(dir, "tracked.txt"), "content\n");
-  // The manager refuses a checkout whose repository doesn't ignore its `.fsdev/` files.
-  writeFileSync(join(dir, ".gitignore"), "**/.fsdev/\n");
+  // The manager refuses a checkout whose repository doesn't ignore its `.flow-state/data/` files.
+  writeFileSync(join(dir, ".gitignore"), ".flow-state/data/\n");
   git("add", "tracked.txt", ".gitignore");
   git("commit", "-m", "root");
   git("remote", "add", "origin", "https://github.com/fixpoint-labs/steer-fixture.git");

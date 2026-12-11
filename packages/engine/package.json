@@ -107,6 +107,7 @@
     "@flow-state-dev/core": "workspace:*",
     "p-retry": "^6.2.0",
     "path-to-regexp": "^8.2.0",
+    "picomatch": "^4.0.2",
     "unpdf": "1.9.1"
   },
   "peerDependencies": {
@@ -120,6 +121,7 @@
   "devDependencies": {
     "@flow-state-dev/testing": "workspace:*",
     "@types/node": "^22.0.0",
+    "@types/picomatch": "^3.0.1",
     "ai": "^7.0.133",
     "zod": "^3.25.76"
   },

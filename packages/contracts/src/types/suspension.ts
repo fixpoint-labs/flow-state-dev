@@ -199,6 +199,71 @@ export function analyzeResumeSchema(
   return { kind: classified.kind, fields: [], options: classified.options };
 }
 
+// FIX-3180.
+// ---------------------------------------------------------------------------
+// A settings page's fields, read per field from a JSON Schema
+// ---------------------------------------------------------------------------
+
+/** A settings field's control: a suspension form's kinds, a fieldset (`object`), a list of scalars, or shown read-only. */
+export type SettingsFieldKind = SuspensionValueKind | "list" | "readonly";
+
+/** One field of a settings page, from its property in a JSON Schema `config`. */
+export interface SettingsField extends Omit<SchemaField, "kind"> {
+  kind: SettingsFieldKind;
+  /** An `object` field's own fields. */
+  fields?: SettingsField[];
+  /** A `list` field's item type. */
+  itemKind?: "string" | "number";
+  /** Marked `"x-fsd-trustedOnly": true`: a value the host acts on with authority, such as a command it runs. */
+  trustedOnly?: boolean;
+}
+
+/**
+ * The keyword a `trustedOnly` field carries: in its zod definition and in its JSON Schema
+ * (`plugin.json` → `config`). The one spelling the app kit marks, reads and classifies by.
+ */
+export const TRUSTED_ONLY_MARK = "x-fsd-trustedOnly";
+
+/** One property of a settings schema as a field: a scalar or enum as the suspension form classes it, else a fieldset, a list, or read-only. */
+function settingsField(key: string, prop: JsonSchema, required: boolean): SettingsField {
+  const base = {
+    key,
+    label: typeof prop.title === "string" ? prop.title : key,
+    required,
+    description: typeof prop.description === "string" ? prop.description : undefined,
+    ...(prop[TRUSTED_ONLY_MARK] === true ? { trustedOnly: true } : {}),
+  };
+  const scalar = classifyProperty(prop);
+  if (scalar !== null) return { ...base, kind: scalar.kind, options: scalar.options };
+  if (prop.type === "object") {
+    const fields = analyzeSettingsSchema(prop);
+    if (fields !== null) return { ...base, kind: "object", fields };
+  }
+  if (prop.type === "array") {
+    const itemType = (prop.items as JsonSchema | undefined)?.type;
+    if (itemType === "string") return { ...base, kind: "list", itemKind: "string" };
+    if (itemType === "number" || itemType === "integer") return { ...base, kind: "list", itemKind: "number" };
+  }
+  // A union, an array of objects, a nullable type: drawn read-only, with its key to edit by hand.
+  return { ...base, kind: "readonly" };
+}
+
+/**
+ * The fields of a settings page drawn from a JSON Schema object (a plugin's
+ * `plugin.json` → `config`), one per property, each classified on its own: a
+ * property {@link analyzeResumeSchema} draws keeps its kind; a nested object
+ * becomes a fieldset and an array of strings or numbers a list; anything else
+ * is `readonly`. Unlike the suspension form, one property it can't draw never
+ * takes the rest with it. `null` when `schema` isn't an object with properties.
+ */
+export function analyzeSettingsSchema(schema: JsonSchema | undefined): SettingsField[] | null {
+  if (schema?.type !== "object") return null;
+  const properties = schema.properties as Record<string, JsonSchema> | undefined;
+  if (typeof properties !== "object" || properties === null) return null;
+  const required = new Set(Array.isArray(schema.required) ? (schema.required as string[]) : []);
+  return Object.entries(properties).map(([key, prop]) => settingsField(key, typeof prop === "object" && prop !== null ? prop : {}, required.has(key)));
+}
+
 /** The default card a suspension dispatches to. */
 export type SuspensionShape = "approval" | "question" | "selection" | "form";
 

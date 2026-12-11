@@ -29,11 +29,9 @@ function flowWith(kind: string, block: ReturnType<typeof sequencer>, fills: Hook
   } as never)();
 }
 
-/** The fills the flow resolved for `block`'s declaration of `hook`. */
-function fillsOf(flow: { hookFills?: ReadonlyMap<unknown, ReadonlyMap<{ hook: unknown }, readonly { name: string }[]>> }, block: object, hook: unknown) {
-  const byDeclaration = flow.hookFills?.get(block);
-  for (const [declaration, list] of byDeclaration ?? []) if (declaration.hook === hook) return list.map((b) => b.name);
-  return undefined;
+/** The fills the flow resolved for the hook block `block`'s placement of `hook`. */
+function fillsOf(flow: { hookFills?: ReadonlyMap<unknown, ReadonlyMap<unknown, readonly { name: string }[]>> }, block: object, hook: unknown) {
+  return flow.hookFills?.get(block)?.get(hook)?.map((b) => b.name);
 }
 
 describe("a kit's hooks slot keys", () => {
@@ -48,57 +46,69 @@ describe("a kit's hooks slot keys", () => {
 });
 
 describe("kit fills on the session config", () => {
-  it("join each declaring block after its own fills, and their resources install", () => {
+  it("join each placement after its placing block's own fills, and their resources install", () => {
     const notes = defineResource({ scope: "session", stateSchema: z.object({ n: z.number().default(0) }) });
     const kitFill = handler({ name: "kit-fill", inputSchema: z.any(), resources: { notes }, execute: () => ({}) });
-    const block = sequencer({ name: "review", hooks: { [reviewed.name]: [fill("own")] } }).step(noop).hook(reviewed);
+    const point = reviewed.block;
+    const block = sequencer({ name: "review", hooks: { [reviewed.name]: [fill("own")] } }).step(noop).tap(point);
     const flow = flowWith("kit-order", block, [{ hook: reviewed, block: kitFill }]);
-    expect(fillsOf(flow as never, block, reviewed)).toEqual(["own", "kit-fill"]);
+    expect(fillsOf(flow as never, point, reviewed)).toEqual(["own", "kit-fill"]);
     expect(Object.keys(flow.resources ?? {})).toContain("notes");
   });
 
-  it("is nothing in a flow that declares no block of the point", () => {
+  it("is nothing in a flow that places no hook block of the point", () => {
     const block = sequencer({ name: "plain" }).step(noop);
     expect(() => flowWith("kit-no-point", block, [{ hook: reviewed, block: fill("kit-fill") }])).not.toThrow();
   });
 
+  // The engine refuses a kit fill none of its kit's flows joins, so the flow
+  // must say which it joined, by the resolver's own placement and not a re-derivation.
+  it("records which kit fills it joined: one a block places and a request point, not one nothing places", () => {
+    const quiet = defineHook({ name: "test.quiet", inputSchema: z.any() });
+    const block = sequencer({ name: "review" }).step(noop).tap(reviewed.block);
+    const joined: HookSlotFill = { hook: reviewed, block: fill("joined") };
+    const request: HookSlotFill = { hook: REQUEST_STARTED.hook, block: fill("request") };
+    const dead: HookSlotFill = { hook: quiet, block: fill("dead") };
+    const flow = flowWith("kit-joined", block, [joined, request, dead]);
+    expect(flow.joinedKitFills).toEqual(new Set([joined, request]));
+  });
+
   it("refuses a second hook under the kit's point name", () => {
     const other = defineHook({ name: reviewed.name, inputSchema: z.any() });
-    const block = sequencer({ name: "review" }).step(noop).hook(other);
+    const block = sequencer({ name: "review" }).step(noop).tap(other.block);
     expect(() => flowWith("kit-clash", block, [{ hook: reviewed, block: fill("kit-fill") }])).toThrow(/two hooks are named "test.reviewed"/);
   });
 });
 
 describe(".at(name)", () => {
-  it("fills only the one block of that name", () => {
-    const target = sequencer({ name: "target" }).step(noop).hook(reviewed);
-    const other = sequencer({ name: "other" }).step(noop).hook(reviewed);
-    const block = sequencer({ name: "root" }).step(target).step(other);
+  it("fills only the one hook block of that name", () => {
+    const target = reviewed.block.as({ name: "target" });
+    const other = reviewed.block.as({ name: "other" });
+    const block = sequencer({ name: "root" }).step(noop).tap(target).tap(other);
     const flow = flowWith("at-one", block, [{ hook: reviewed, at: "target", block: fill("kit-fill") }]);
     expect(fillsOf(flow as never, target, reviewed)).toEqual(["kit-fill"]);
     expect(fillsOf(flow as never, other, reviewed)).toEqual([]);
   });
 
-  it("is refused when two declaring blocks share the name, naming them", () => {
-    const a = sequencer({ name: "twin" }).step(noop).hook(reviewed);
-    const b = handler({ name: "twin", inputSchema: z.any(), declares: [reviewed], execute: () => ({}) });
-    const block = sequencer({ name: "root" }).step(a).step(b);
+  it("is refused when two hook blocks share the name", () => {
+    const a = reviewed.block.as({ name: "twin" });
+    const b = reviewed.handler({ name: "twin", execute: (input) => input });
+    const block = sequencer({ name: "root" }).step(noop).tap(a).tap(b);
     expect(() => flowWith("at-two", block, [{ hook: reviewed, at: "twin", block: fill("kit-fill") }])).toThrow(
-      /2 blocks named "twin" declare it \(a (handler|sequencer) "twin", a (handler|sequencer) "twin"\)/
+      /2 hook blocks named "twin" place it/
     );
   });
 
-  it("is refused when no declaring block has the name", () => {
-    const block = sequencer({ name: "review" }).step(noop).hook(reviewed);
+  it("is refused when no hook block has the name", () => {
+    const block = sequencer({ name: "review" }).step(noop).tap(reviewed.block);
     expect(() => flowWith("at-none", block, [{ hook: reviewed, at: "missing", block: fill("kit-fill") }])).toThrow(
-      /no block named "missing" in this flow declares "test.reviewed"/
+      /no hook block named "missing" in this flow places "test.reviewed"/
     );
   });
 
-  it("is refused when the named block exists but does not declare the point", () => {
-    const named = sequencer({ name: "named" }).step(noop);
-    const block = sequencer({ name: "root" }).step(named).hook(reviewed);
-    expect(() => flowWith("at-undeclared", block, [{ hook: reviewed, at: "named", block: fill("kit-fill") }])).toThrow(/no block named "named"/);
+  it("is refused when .at() names the placing block, not the hook block", () => {
+    const block = sequencer({ name: "named" }).step(noop).tap(reviewed.block);
+    expect(() => flowWith("at-placer", block, [{ hook: reviewed, at: "named", block: fill("kit-fill") }])).toThrow(/no hook block named "named"/);
   });
 });
 

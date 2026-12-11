@@ -7,7 +7,8 @@ import {
 import { createMockModelResolver } from "@flow-state-dev/testing";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { isLoopbackHost, assertNetworkBindIsAuthenticated } from "../src/bind-guard";
+import { assertNetworkBindIsAuthenticated } from "../src/bind-guard";
+import { isLoopbackHost } from "../src/sign-in";
 
 function pingFlow(kind: string, authenticated: boolean) {
   return defineFlow({

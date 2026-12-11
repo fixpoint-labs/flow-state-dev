@@ -12,9 +12,9 @@ import { createElement, Fragment, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Window } from "happy-dom";
 import type { Client, SessionConnectionStatus } from "@flow-state-dev/client";
-import { AppProvider, ConversationFollower, useAppClient, useConversationCalls } from "../../labs/teammates/src/app/index.ts";
-import type { ConversationView } from "../../labs/teammates/src/lib/conversation.ts";
-import type { AppConnection } from "../../labs/teammates/src/lib/files.ts";
+import { AppProvider, ConversationFollower, useAppClient, useConversationCalls } from "../../packages/teammates/src/app/index.ts";
+import type { ConversationView } from "../../packages/teammates/src/lib/conversation.ts";
+import type { AppConnection } from "../../packages/teammates/src/lib/files.ts";
 
 /** The screen half: the conversation's calls, a watch on a conversation, and the stop. */
 export interface TeammatesScreen {

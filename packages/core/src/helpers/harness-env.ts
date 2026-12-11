@@ -12,6 +12,15 @@
  */
 
 /**
+ * The proxy settings, lower case: what a proxied network reads, in either case.
+ * Listed once: {@link HARNESS_BASE_PASS} passes both spellings of each to a
+ * harness's child, and the app kit's `FOLDER_ENV_REFUSED` refuses each, in any
+ * case, from an env file a repository ships (a cloned file must not choose the
+ * proxy every child, git included, goes through).
+ */
+export const PROXY_ENV_NAMES = ["http_proxy", "https_proxy", "all_proxy", "no_proxy"] as const;
+
+/**
  * The variables every harness's child process needs, whatever the vendor: the
  * shell's own (`PATH`, `HOME`, `USER`, `SHELL`, `TMPDIR`) and the proxy
  * settings a proxied network needs, in upper and lower case, since the tools
@@ -29,14 +38,7 @@ export const HARNESS_BASE_PASS = [
   "USER",
   "SHELL",
   "TMPDIR",
-  "HTTPS_PROXY",
-  "https_proxy",
-  "HTTP_PROXY",
-  "http_proxy",
-  "ALL_PROXY",
-  "all_proxy",
-  "NO_PROXY",
-  "no_proxy",
+  ...PROXY_ENV_NAMES.flatMap((name) => [name.toUpperCase() as Uppercase<typeof name>, name]),
 ] as const;
 
 /** Options for {@link harnessEnv}. */

@@ -46,7 +46,6 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { ASK_MARKER_IGNORE_RULE } from "@flow-state-dev/harness-manager";
 import { GIT_TIMEOUT_MS } from "@flow-state-dev/workspace";
 
 /** The branch a fresh checkout is cut from, and what `isDone` compares against. */
@@ -122,12 +121,11 @@ export function createScratchRepo(label: string, options: ScratchRepoOptions = {
   git(sourceRepo, "config", "user.email", "devforce-lab@example.test");
   git(sourceRepo, "config", "user.name", "DevForce Lab");
   writeFileSync(join(sourceRepo, "README.md"), "A repository for the DevForce lab to work in.\n");
-  writeFileSync(join(sourceRepo, ".gitignore"), `${ASK_MARKER_IGNORE_RULE}\n`);
   writeFileSync(
     join(sourceRepo, "package.json"),
     `${JSON.stringify({ name: "devforce-lab-scratch", private: true, type: "module" }, null, 2)}\n`,
   );
-  git(sourceRepo, "add", "README.md", ".gitignore", "package.json");
+  git(sourceRepo, "add", "README.md", "package.json");
   for (const [path, contents] of Object.entries(options.seed ?? {})) {
     const full = join(sourceRepo, path);
     mkdirSync(dirname(full), { recursive: true });

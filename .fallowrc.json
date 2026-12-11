@@ -27,6 +27,8 @@
     // Type tests `tsc -p tsconfig.test-d.json` compiles; nothing imports them.
     "packages/*/test/**/*.test-d.ts",
     "packages/fsdev/bin/*.ts",
+    // The preload the app host's restart parent passes to a `--watch` child with `--import`.
+    "packages/app/src/host/server/watch-preload.ts",
     // Each fixtures* directory is a project the CLI tests load by cwd.
     "packages/fsdev/test/fixtures*/**/*.{ts,mjs}",
     // Fake Codex programs the codex specs spawn by path.
@@ -58,7 +60,12 @@
     "labs/knowledge-hub/fsdev.config.ts",
     "labs/knowledge-hub/test/**/*.spec.ts",
     "labs/knowledge-hub/scripts/**/*.mts",
-    "labs/teammates/fsdev.config.mts",
+    "packages/teammates/fsdev.config.mts",
+    // `teammates start` spawns the server process by path; the publish check runs by path.
+    "packages/teammates/server/main.ts",
+    "packages/teammates/scripts/*.mjs",
+    // A preload a start test passes to the server process with `--import`.
+    "packages/teammates/test/app-folder/fail-record.mjs",
 
     // Loaded by `fsdev dev --config`, which no import reaches.
     "labs/claude-code-style/fsdev.config.mts",
@@ -124,9 +131,8 @@
     // The stock shadcn copies the Claude Code-style lab's registry imports are built on.
     "labs/claude-code-style/src/components/ui/**",
     // The stock shadcn copies the Teammates lab and Shift Manager palettes are built on.
-    "labs/teammates/src/components/ui/**",
-    "packages/shift-manager/src/components/ui/command.tsx",
-    "packages/shift-manager/src/components/ui/dialog.tsx",
+    "packages/teammates/src/components/ui/**",
+    "packages/shift-manager/src/components/ui/**",
     // Kitchen Sink's byte copy of the registry's request-recovery: its failed-turn
     // line draws `RequestRecovery`; `INTERRUPTED_REASON` is for apps that word their own.
     "apps/kitchen-sink/components/flow-state/request-recovery.tsx",
@@ -206,6 +212,10 @@
     // Core's model resolver loads the gateway packages by name at runtime
     // (GATEWAY_PACKAGES in packages/core/src/models/createModelResolver.ts).
     "@ai-sdk/gateway",
-    "@openrouter/ai-sdk-provider"
+    "@openrouter/ai-sdk-provider",
+    // The same resolver loads a provider by name (PROVIDER_PACKAGES there); Teammates ships the
+    // two its models use, so an install reaches both without one of its own.
+    "@ai-sdk/anthropic",
+    "@ai-sdk/openai"
   ]
 }

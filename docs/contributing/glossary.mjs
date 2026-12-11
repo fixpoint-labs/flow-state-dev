@@ -525,6 +525,13 @@ export const ENTRIES = [
     ],
   },
   {
+    term: "Loop check",
+    means:
+      "The cheap model call that reads each window of 6 worker messages in a chain and says whether they make progress (`messages.check`). No progress pauses the chain (a send's line says `paused`) until a user's line; a failed call lets the send go. The message budget stays the backstop.",
+    decision: "FIX-3159",
+    retires: [],
+  },
+  {
     term: "Split",
     means: "A task split into pieces on the task board, with no board, settle or cancel of its own.",
     decision: "FIX-2246",
@@ -804,10 +811,19 @@ export const ENTRIES = [
   },
   {
     term: "Hook",
-    means: "A named point a block declares (`defineHook`; `.hook()` in a sequencer, `declares` and `ctx.hook()` in a handler), filled with an ordered list of blocks from the block's `hooks` config. The declaration fixes how the point runs (wait, or `alongside`) and what a fill's failure does (`rescue`); a fill never chooses. A block on a hook is a *fill*. A hook is not a React hook, a view, a kit's `onStarted`, or the request-end list's type.",
-    decision: "Owner, 2026-12-07 (epic FIX-3130 D4, ER-1 to ER-3); FIX-3133 D1, D2",
+    means: "A named point, placed in a flow as a block (`h.block`, or `h.handler()` for a placement that decides). It declares the value it is raised with and, when its fills answer, the value they return (`outputSchema`). The block that places it fills it from its `hooks` config and the capabilities in its `uses`, then kits fill it; each fill runs as a traced child of the hook block. A block on a hook is a *fill*, and a tap only on a hook with no `outputSchema`. A hook is not a React hook, a view, a kit's `onStarted`, or the request-end list's type.",
+    decision: "Owner, 2026-12-07 (epic FIX-3130 D4, ER-1 to ER-3); FIX-3133 D1, D2; owner, 2026-12-11 (FIX-3196 D1 to D3, O1, O2)",
     // The observers it replaces retire in the PRs that delete them.
     retires: [
+      {
+        // The second set of placement verbs and the handler raise path, removed (FIX-3196): a hook is
+        // placed as a block. Identifiers and call shapes only, so the English verb "declares" and a
+        // React hook pass. A refusal names them with the marker.
+        id: "hook-declarations",
+        check: "sweep",
+        files: CODE,
+        pattern: /\bHookDeclarationOptions\b|\bHookRescue\b|\bHookDeclarationInput\b|\bdeclaredHooks\b|\btoHookDeclaration\b|\bboundHook\b|\braiseHook\b|\bctx\.hook\b|\bdeclares\s*:\s*\[|\)\s*\.hook\(|^\s*\.hook\(/,
+      },
       {
         // The request lifecycle observers and the generator's completion meta, removed (FIX-3133): the
         // lifecycle points are hooks. Identifiers only, never the English words, so a kit's `onStarted`
@@ -832,6 +848,13 @@ export const ENTRIES = [
     means: "FSD's own installable unit above a flow: a config, the kits it requires, slots other kits fill, an optional folder it owns in the app, and an install that returns flows (which carry the resources, views and capabilities). Screens use a kit through its package's ordinary exports; a kit has no client half.",
     decision: "Owner, 2026-11-10 (epic FIX-2618 O1, O5); FIX-2619; FIX-2626 D1 (no kit client runtime)",
     // Never a session factory (that entry). A third-party ecosystem stays a non-goal (docs/objectives.md).
+    retires: [],
+  },
+  {
+    term: "Plugin",
+    means: "A folder that fills an app's slots: a `plugin.json`, convention folders such as `workforce/`, and an optional bundled `kit/`. Added with `add`, which shows the tree and enables that exact tree. Not a kit; it may carry one.",
+    decision: "Owner, 2026-12-10 (epic FIX-3166 ER-6, ER-8); FIX-3173",
+    // Retires no word: kit and plugin are two nouns (FIX-2837, renaming kits to plugins, stays canceled).
     retires: [],
   },
   {
@@ -898,7 +921,7 @@ export const ENTRIES = [
       {
         id: "starter-lab-names",
         check: "sweep",
-        files: /^labs\/(claude-code-style|teammates)\/.*\.(ts|tsx|mts)$/,
+        files: /^(?:labs\/claude-code-style|packages\/teammates)\/.*\.(ts|tsx|mts)$/,
         pattern: /\b\w*Lab(?:[A-Z]\w*)?\b|\blab[A-Z]\w*\b/,
       },
     ],
@@ -930,6 +953,61 @@ export const ENTRIES = [
     term: "Default write flow",
     means: "The framework's flow that writes a user or org resource, or sets and deletes a collection's entries, marked `runBy: \"default\"`: it checks the schema, the owner and the resource's `canWrite`, and writes at the version the client read, in a write session the server keeps for that writer.",
     decision: "Owner, 2026-11-11 (epic FIX-2618 O3, ER-4; FIX-2624)",
+    retires: [],
+  },
+
+  // The app kit -------------------------------------------------------------------------------
+  // Epic FIX-3165's names. Not published until the children that build them ship (FIX-3176 the
+  // folder, FIX-3178 UI slots). Kit and Plugin are FIX-3166's. `.fsdev/` is retired by FIX-3177,
+  // which removed its last writer (epic ER-4): packages/core/test/flow-state-spelling.test.ts holds
+  // it out of package source, and the Old layout entry below says what a host does with it.
+  {
+    term: "App kit",
+    means: "The base every FSD app starts from, `@flow-state-dev/app`: it reads the app's `.flow-state/` folder (settings scopes, data, keys), builds and loads UI slot fills, gives each plugin a settings page, and runs the one app host and restart parent that fsdev, Teammates and Shift Manager call. Not a kit: an app's settings are its own kit's `config`.",
+    decision: "Owner, 2026-12-10 (epic FIX-3165 D2, D5)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Working root",
+    means: "The directory an app is opened on (`workingRoot`): its `.flow-state/` folder is the folder settings scope, and its data and keys sit under it.",
+    decision: "Owner, 2026-12-10 (epic FIX-3165, the contract FIX-3169 and FIX-3166 build against)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: ".flow-state folder",
+    means: "An app's one folder, `.flow-state/`, in the working root and in the user's home: `settings.json` is committed, while `data/<app>/` (an app's data root, `dataDir`) and `.env` (its keys) stay out of git. Its names are spelled only in `@flow-state-dev/core/flow-state-dir`, `resolveScopes` and `dataDir`.",
+    decision: "Owner, 2026-12-10 (epic FIX-3165 ER-1, ER-2, ER-3)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Settings scope",
+    means: "Where a setting or key is read from (`SettingsScope`): `user` (`~/.flow-state/`, or the principal's directory on a multi-principal host, D8) or `folder` (the working root's `.flow-state/`), read user first with the folder winning. Not a state scope. Folder trust is not a settings scope: it lives with the host's OS user.",
+    decision: "Owner, 2026-12-10 (epic FIX-3165 ER-7, D5)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "UI slot",
+    means: "A keyed kit slot whose fills are pieces of an app's screen: each fill's entry is built with `HOST_LIBRARIES` left out, listed through a view, and drawn by `UiSlot`, which draws a failing fill's error in place. Item renderers are one. Not a new slot kind, and no kit client runtime.",
+    decision: "Owner, 2026-12-10 (epic FIX-3165 D4, ER-6)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Folder trust",
+    means: "The host OS user's record that a working root's `.flow-state/` may set keys, run commands and load code (`~/.flow-state/trust.json`, keyed by the folder's real path, beside the plugin enables). It also binds the folder's `trustedOnly` values as confirmed at the grant: a later change to one applies only once trust is granted again. Granted only by `init`, after the operator confirms or with `--trust`; nothing else records it. Until then only the folder's `settings.json` is read. Not a settings scope.",
+    decision: "Owner, 2026-12-10 (epic FIX-3165 A1; FIX-3176 D1)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Old layout",
+    means: "The paths, relative to a working root, that `.flow-state/` replaced: `.fsdev/` for every app (`OLD_LAYOUT` in `@flow-state-dev/core/flow-state-dir`), plus an app's own, named by `createAppCli`'s `oldLayout`. A folder holding one is refused by name at `init`, `start` and `doctor` (and `.fsdev/` wherever a host starts, a coding run's checkout included); nothing reads, writes or moves them.",
+    decision: "Epic FIX-3165 ER-4; FIX-3177, with FIX-3151",
+    published: false,
     retires: [],
   },
 
@@ -1096,13 +1174,13 @@ const EXEMPTIONS = [
     why: "FIX-2151: a goal's dated verdict row records a past run under the reasons it ran with: history",
   },
   {
-    path: /^labs\/teammates\/(?:src|test)\/|^labs\/teammates\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
+    path: /^packages\/teammates\/(?:src|test)\/|^packages\/teammates\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
     line: /\bteammates\.chief-of-staff\b|^\(file path\)$/,
     rules: ["shift-coordinator-names"],
     why: "FIX-2354: the Teammates lab's Chief of Staff keeps its stored worker id `teammates.chief-of-staff` (its folder and roster key): stored worker id — renaming strands persisted conversations",
   },
   {
-    path: /^labs\/teammates\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
+    path: /^packages\/teammates\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
     line: /^name: Chief of Staff$/,
     rules: ["shift-coordinator-prose"],
     why: "the Teammates lab's own worker is called Chief of Staff; the Shift Coordinator decision (FIX-2244) retires that name for Shift Manager's coordinator, not for this lab",
@@ -1439,13 +1517,13 @@ const EXEMPTIONS = [
 
   // ---- sweep, in the contributor trees and the labs (FIX-2354) ----
   {
-    path: /^labs\//,
+    path: /^(?:labs|packages\/teammates)\//,
     line: /\.ask\.(kind|prompt)\b|^\s*ask: \{|\bask: \{ kin/,
     rules: ["ask-mark"],
     why: "FIX-2354: a lab reading a task hold's `ask`, what it asks the user, as orchestration's `TaskHold` names it",
   },
   {
-    path: /^labs\//,
+    path: /^(?:labs|packages\/teammates)\//,
     line: /\bASK_MARKER_IGNORED\b/,
     rules: ["ask-symbol"],
     why: "FIX-2354: a lab importing harness-manager's live ASK_MARKER_IGNORED, kept there by the harness question inbox's own exemption",

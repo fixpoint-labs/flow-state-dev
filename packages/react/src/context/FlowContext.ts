@@ -63,7 +63,11 @@ export type FlowProviderProps = {
 
 const FlowCtx = createContext<FlowContextValue>({});
 
-function mergeRenderers(
+/**
+ * `child` over `parent`, as a nested provider merges its renderers: a set
+ * entry of `child` wins, `false` included; the keyed maps merge by key.
+ */
+export function mergeRenderers(
   parent: RendererRegistry | undefined,
   child: RendererRegistry | undefined
 ): RendererRegistry {
@@ -142,6 +146,21 @@ export function FlowProvider(props: FlowProviderProps): ReactNode {
   ]);
 
   return createElement(FlowCtx.Provider, { value: contextValue }, props.children);
+}
+
+/**
+ * Renderers over the nearest provider's, and nothing else: its transport,
+ * defaults and client cache stay the parent's, so the hooks under it share the
+ * parent's clients. `renderers` merges over the parent's as a nested
+ * `FlowProvider`'s would. Under no provider, it gives renderers alone.
+ */
+export function RenderersProvider(props: { renderers?: RendererRegistry; children?: ReactNode }): ReactNode {
+  const parent = useContext(FlowCtx);
+  const value = useMemo<FlowContextValue>(
+    () => ({ ...parent, renderers: mergeRenderers(parent.renderers, props.renderers) }),
+    [parent, props.renderers]
+  );
+  return createElement(FlowCtx.Provider, { value }, props.children);
 }
 
 /**

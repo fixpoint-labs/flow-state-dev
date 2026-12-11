@@ -23,7 +23,7 @@ const script = process.env.GOAL_CHECK_FILE;
 if (check === undefined || script === undefined) throw new Error("GOAL_CHECK and GOAL_CHECK_FILE are set by run.mts");
 
 const remote = createBareRemote("coding-brief", {
-  seed: { "README.md": "storefront\n", [script]: "console.log('ok');\n", ".gitignore": "**/.fsdev/\n" },
+  seed: { "README.md": "storefront\n", [script]: "console.log('ok');\n", ".gitignore": ".flow-state/data/\n" },
 });
 const stub = harnessStub({
   duringRun: (run) => {

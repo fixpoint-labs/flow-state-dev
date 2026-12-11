@@ -139,6 +139,7 @@ import {
   withHoldRetries,
 } from "./held";
 import { askMarkerPath, readAskMarker } from "./ask";
+import { flowStateChangeProblem, RUN_FILES_EXCLUDE_RULE } from "./run-files";
 import { planRunWrote } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
 import { HeldOnQuestion, askStep } from "./ask-step";
@@ -202,6 +203,7 @@ import {
   locationFor,
   placeFor,
   refreshCheckout,
+  refuseUnusablePlace,
   releaseCheckout,
   runBoardSegment,
   runIdentityKey,
@@ -741,6 +743,12 @@ const managerStateSchema = z.object({
       checks: z.array(commandCheckResultSchema).nullable().default(null),
       /** The screenshots the phase's `isDone` took (`commandCheck`'s `screenshots`), for the review's `data`. `null` when it took none. */
       screenshots: screenshotCaptureSchema.nullable().default(null),
+      /**
+       * The commit the `.flow-state/` settlement check passed: landing lands it or
+       * nothing. `null` for a run with no branch, and on a decision stored before
+       * the check existed: landing refuses both.
+       */
+      checked: z.string().nullable().default(null),
     })
     .nullable()
     .default(null),
@@ -1649,11 +1657,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (place.setup?.status === "failed") {
         ctx.emit.status(`Setup failed: ${place.setup.tail}`, { transient: false });
       }
-      // A checkout left on another branch with uncommitted changes is the
-      // run's to sort out; running on it would commit to the wrong branch.
-      if (place.repo?.offBranch !== undefined) {
-        throw new WorkspaceRefusedError("checkout-moved", place.repo.offBranch.message);
-      }
+      refuseUnusablePlace(place);
       if (holding) await recordPlace(ctx, host.hostId(), "ready");
       return place;
     } catch (cause) {
@@ -2186,7 +2190,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       `${state.issue ?? "Task"}: turn ${state.attempt ?? 1} of task ${state.taskId ?? "?"}\n\n` +
       "Committed by the host: the run was contained to its checkout, so it couldn't commit.";
     try {
-      const made = await commitTurn(state.place, { message });
+      // The run-files rule is written back first: a turn may have rewritten info/exclude (epic D6).
+      const made = await commitTurn(state.place, { message, exclude: RUN_FILES_EXCLUDE_RULE });
       if (made.commit !== null) ctx.emit.status(`The host committed this turn's changes (${made.commit.slice(0, 12)}).`, { transient: false });
     } catch (cause) {
       if (cause instanceof WorkspaceRefusedError) throw runRefused(ctx, refusedMessage("host", cause));
@@ -2251,10 +2256,24 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                   () => state.baseCommit ?? null,
                 ));
 
+      /**
+       * Refuse a branch any of whose own commits touches `.flow-state/`; the
+       * commit it passed, which landing lands or nothing. `null` for a
+       * files-only run, which has no branch.
+       */
+      const refuseFlowStateChanges = async (): Promise<string | null> => {
+        if (state.filesOnly === true) return null;
+        const head = await headCommit(state.workspacePath);
+        const changed = await flowStateChangeProblem(state.workspacePath, head, [state.baseCommit ?? null, await settleCut()]);
+        if (changed !== undefined) throw new HarnessAttemptFailed(changed);
+        return head;
+      };
+
       /** What this attempt hands back, kept on state for `settle`. */
       const keep = async (
         settle: "asked" | "complete",
         commits: RunCommits,
+        checked: string | null,
         checks: CommandCheckResult[] | null = null,
         screenshots: ScreenshotCapture | null = null,
       ): Promise<null> => {
@@ -2284,7 +2303,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             : null;
         // So a file's patch read later reads as the review's files did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
-        await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots } });
+        await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots, checked } });
         return null;
       };
       // A run of kept files alone has no branch, so nothing on one to review: a verified none.
@@ -2320,9 +2339,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
       // ── Arm 1: the verdict did NOT fail AND this run asked ──────────────────
       if (succeeded && question !== undefined) {
+        const checked = await refuseFlowStateChanges();
         // Returning normally is the point: the task stays held on the question.
         await holdOnQuestion(ctx, question);
-        return keep("asked", await commitsOf());
+        return keep("asked", await commitsOf(), checked);
       }
 
       // ── Arm 2: succeeded AND done ──────────────────────────────────────────
@@ -2411,8 +2431,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                   `so it is not completed on work that exists only on this machine`,
               );
             }
+            // After the completion check, which may run the project's commands in the checkout.
+            const checked = await refuseFlowStateChanges();
             // Awaited, so a throw inside `keep` reaches the catch.
-            return await keep("complete", await commitsOf(), verdict.checks ?? null, verdict.screenshots ?? null);
+            return await keep("complete", await commitsOf(), checked, verdict.checks ?? null, verdict.screenshots ?? null);
           }
         } catch (error) {
           await discardScreenshots(ctx, verdict.screenshots);
@@ -3501,7 +3523,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // branch is pushed to only when an accept on this task landed on it: one seen
         // on the branch or opened by the coding session may be someone else's, as above.
         const ownPullRequests = (await readRunRecord(ctx, state.topic!))?.landedPullRequests ?? [];
-        const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests };
+        // What lands is the commit settlement checked: a commit made since is refused.
+        if (decision.checked === null) {
+          throw new WorkspaceRefusedError(
+            "decided-before-check",
+            "this run's decision was stored before its branch was checked for changes to .flow-state/, so nothing lands. Send it back to the run so it is decided again.",
+          );
+        }
+        const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests, checkedCommit: decision.checked };
         const landed =
           how === "merge"
             ? await host.land(target, { kind: "merge" })

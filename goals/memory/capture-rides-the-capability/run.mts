@@ -111,8 +111,8 @@ const PLANTS: Record<string, Plant[]> = {
   double: [
     {
       file: join(KITCHEN_SINK, "flows/chat-agent/run/run.ts"),
-      from: "  .hook(answerCompleted, { alongside: true })\n",
-      to: "  .hook(answerCompleted, { alongside: true })\n  .sideChain(mem.captureFromItems)\n"
+      from: "  .sideChain(answerCompleted.block)\n",
+      to: "  .sideChain(answerCompleted.block)\n  .sideChain(mem.captureFromItems)\n"
     }
   ],
   main: []
@@ -124,7 +124,7 @@ const PLANTS: Record<string, Plant[]> = {
  * `origin/main`, which holds this change once it merges.
  */
 const SOURCES = {
-  teammates: "labs/teammates/host.mts",
+  teammates: "packages/teammates/host.mts",
   devteam: "packages/shift-manager/teams/devteam/memory.mts",
   kitchenSinkRun: "apps/kitchen-sink/flows/chat-agent/run/run.ts",
   kitchenSinkAssistant: "apps/kitchen-sink/flows/chat-agent/run/assistant/assistant.ts",

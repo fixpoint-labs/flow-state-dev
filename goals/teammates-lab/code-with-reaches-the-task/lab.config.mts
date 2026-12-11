@@ -1,6 +1,6 @@
 /**
  * The lab this goal serves: the Teammates lab's own host
- * (`labs/teammates/host.mts`) on the goal's copy of its workers, with every coding harness
+ * (`packages/teammates/host.mts`) on the goal's copy of its workers, with every coding harness
  * the scripted one (two models each, its answer naming what it ran with), and
  * each request taken as the user it is signed in as (`signedInUser`), so a
  * second principal can post to the first one's session. The lab itself takes
@@ -20,7 +20,7 @@ import { handler, sequencer } from "@flow-state-dev/core";
 import { harnessRunInputSchema, type Harness, type HarnessFeeds } from "@flow-state-dev/core/harness";
 import { scriptedHarness } from "@flow-state-dev/harness-manager";
 import { filingConversationBoard } from "@flow-state-dev/workforce";
-import { openTeammates } from "../../../labs/teammates/host.mts";
+import { openTeammates } from "../../../packages/teammates/host.mts";
 import { signedInUser } from "../lab.mts";
 
 const need = (key: string) => {

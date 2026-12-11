@@ -103,13 +103,14 @@ export { defineCapability } from "./capability";
 
 /** Hooks: a point any block declares and its config fills. Also at `@flow-state-dev/core/hooks`. */
 export { defineHook } from "./hooks";
-export type { HookDefinition, HookDeclarationOptions, HookFillsConfig, HookInput, HookRescue } from "./hooks";
+export type { HookAnswer, HookBlock, HookDefinition, HookFillsConfig, HookHandlerBuilder, HookHandlerConfig, HookInput, HookPlacement, HookPoint } from "./hooks";
 
 /** Kits: the installable unit above a flow, with slots other kits fill. */
 export { defineKit, slot } from "./kit";
 export type {
   AnyKitFactory,
   HooksSlot,
+  HookFileFill,
   HookSlotFill,
   HookSlotKeys,
   KeyedSlot,
@@ -124,7 +125,10 @@ export type {
   KitWithheld,
   ListSlot,
   SlotDeclaration,
+  SlotFile,
+  SlotFiles,
   SlotKey,
+  SlotOptions,
   SlotValue,
 } from "./kit";
 

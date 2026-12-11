@@ -73,13 +73,13 @@ describe("installation.session()", () => {
     } as never)();
     const point = [...(flow.hookFills ?? new Map()).entries()].find(([block]) => block.name === "task-settled");
     expect(point).toBeDefined();
-    const [[, settled]] = [...point![1]].filter(([declaration]) => declaration.hook === taskSettledHook);
-    expect(settled.map((block) => block.name)).toEqual(["workforce-report-task-failure", "workforce-end-task-subscriptions", "app-on-settled"]);
+    const settled = point![1].get(taskSettledHook) ?? [];
+    expect(settled.map((block: { name: string }) => block.name)).toEqual(["workforce-report-task-failure", "workforce-end-task-subscriptions", "app-on-settled"]);
     expect(flow.lifecycleFills?.requestStarted.map((block) => block.name)).toEqual(["workforce-mark-user-turn"]);
     expect(flow.lifecycleFills?.requestFinished.map((block) => block.name)).toEqual(["workforce-seed-routines"]);
   });
 
-  // Two blocks raise taskSettled: the notice entry's `task-settled` step and a
+  // Two blocks place taskSettled: the notice entry's `task-settled` handler and a
   // running turn's take. An untargeted fill must hear both; `.at()` narrows a
   // fill to the one block it names, by design, so it misses the take.
   it("reaches the take with an untargeted fill, and not with .at(\"task-settled\")", () => {
@@ -101,8 +101,8 @@ describe("installation.session()", () => {
     } as never)();
     const fillsAt = (blockName: string) => {
       const entry = [...(flow.hookFills ?? new Map()).entries()].find(([block]) => block.name === blockName);
-      const [[, fills]] = [...entry![1]].filter(([declaration]) => declaration.hook === taskSettledHook);
-      return fills.map((block) => block.name).filter((name) => name.startsWith("app-"));
+      const fills = entry![1].get(taskSettledHook) ?? [];
+      return fills.map((block: { name: string }) => block.name).filter((name: string) => name.startsWith("app-"));
     };
     expect(fillsAt("task-settled")).toEqual(["app-everywhere", "app-entry-only"]);
     expect(fillsAt("workforce-take-finished-tasks")).toEqual(["app-everywhere"]);

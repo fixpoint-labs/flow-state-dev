@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Guard: Workforce's retired words stay retired.
+ * Guard: Workforce's retired words stay retired, and so do retired best practices.
  *
  * One idea, one name. This guard reads every line of every tracked file and
  * fails on a retired word anywhere it isn't kept on purpose. Which words, what
@@ -58,6 +58,16 @@
  * the quote rule strips a released message's text on the pages it names, never
  * the line. Each must keep something, or it is stale. History, process, goals
  * and root config stay out of scope, same as the other terms.
+ *
+ * ## Retired best practices
+ *
+ * A best practice whose entry in the best-practices docs says `Status:
+ * Superseded` is retired, and a citation of its id is a retired term like any
+ * other: a reader would follow it to a rule that no longer holds. The ids come
+ * from the tree's own record (`retiredBestPractices`), never a list here, and
+ * the record is the one place they stay: those docs and the tenets in
+ * `docs/philosophy.md` that say which rule each folded in. Same areas, so
+ * history and process keep theirs.
  *
  * ## The names a change adds
  *
@@ -139,6 +149,34 @@ for (const e of EXCEPTIONS) for (const t of e.terms) if (!TERM_IDS.has(t)) throw
 
 const BINARY = /\.(png|jpe?g|gif|ico|webp|woff2?|ttf|otf|pdf|zip|gz|mp4|webm|wasm)$/i;
 
+/** The best-practices docs: the universal file and each category file. */
+const BP_DOCS = /^docs\/contributing\/best-practices(?:\.md|\/[^/]+\.md)$/;
+/** Where a retired best practice stays named: its own entry, and the tenet that folded it in. */
+const BP_RECORD = new RegExp(`${BP_DOCS.source}|^docs\\/philosophy\\.md$`);
+
+/**
+ * The retired best practices, read from their record in `files`: each `### BP-NNN` entry whose
+ * Status line says Superseded. One guard term each, read everywhere in scope but the record.
+ * @param {Map<string, string>} files
+ * @returns {{ id: string; re: RegExp; say: string; reach: "name"; record: RegExp }[]}
+ */
+export function retiredBestPractices(files) {
+  const terms = [];
+  for (const [path, text] of files) {
+    if (!BP_DOCS.test(path)) continue;
+    let id;
+    for (const line of text.split("\n")) {
+      const heading = /^#{2,4} (BP-\d+)\b/.exec(line);
+      if (heading !== null) id = heading[1];
+      const status = /^- Status:\s*Superseded\s*(?:\([^)]*\))?[\s—-]*(.*?)(?:\. |\.?$)/.exec(line);
+      if (id === undefined || status === null) continue;
+      terms.push({ id, re: new RegExp(`(?<![\\w-])${id}(?!\\d)`, "g"), say: status[1] || `what ${path} names`, reach: "name", record: BP_RECORD });
+      id = undefined;
+    }
+  }
+  return terms;
+}
+
 const count = (re, s) => {
   re.lastIndex = 0;
   return (s.match(re) ?? []).length;
@@ -156,9 +194,10 @@ const applyStrip = (e, path, line) => {
  * @param {string} text
  * @param {object[]} exceptions
  * @param {Record<string, number>} [stripped] counts per exception id, added to
+ * @param {object[]} [terms] the glossary's terms, and the retired best practices when the census reads them
  * @returns {{ term: string; line: number; text: string }[]} the counted lines
  */
-export function scanFile(path, text, exceptions, stripped = {}) {
+export function scanFile(path, text, exceptions, stripped = {}, terms = TERMS) {
   const hits = [];
   const onGround = workforceGround(path, text);
   // A contributor area reads retired names only, never an English meaning (FIX-2354 D1).
@@ -166,8 +205,9 @@ export function scanFile(path, text, exceptions, stripped = {}) {
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
-    for (const term of TERMS) {
+    for (const term of terms) {
       if (term.ground === "workforce" && !onGround(i)) continue;
+      if (term.record?.test(path)) continue;
       if (namesOnly && term.reach === "meaning") continue;
       if (count(term.re, raw) === 0) continue;
       let line = raw;
@@ -449,6 +489,8 @@ export function checkGlossary(text) {
  */
 export function census({ files, paths }, { extraExceptions = [], releaseNotes = RELEASE_NOTE_EXEMPTIONS, reads = NAME_READS } = {}) {
   const exceptions = [...EXCEPTIONS, ...extraExceptions];
+  const bestPractices = retiredBestPractices(files);
+  const terms = [...TERMS, ...bestPractices];
   const unscoped = [];
   const areaCounts = {};
   const stripped = {};
@@ -462,11 +504,11 @@ export function census({ files, paths }, { extraExceptions = [], releaseNotes = 
     areaCounts[area.id] = (areaCounts[area.id] ?? 0) + 1;
     if (!area.scope) continue;
     // A file left under its old name can be silent in its text, so the path counts too.
-    for (const hit of scanFile(path, path, exceptions, stripped)) hits.push({ path, area: area.id, ...hit, line: 0 });
+    for (const hit of scanFile(path, path, exceptions, stripped, terms)) hits.push({ path, area: area.id, ...hit, line: 0 });
     if (BINARY.test(path)) continue;
     const text = files.get(path);
     if (text === undefined) continue;
-    for (const hit of scanFile(path, text, exceptions, stripped)) hits.push({ path, area: area.id, ...hit });
+    for (const hit of scanFile(path, text, exceptions, stripped, terms)) hits.push({ path, area: area.id, ...hit });
     for (const hit of scanTreeRules(path, text, stripped, { reads })) hits.push({ path, area: area.id, ...hit });
   }
   // An exception for a pending release note keeps nothing once `changeset version` deletes the
@@ -488,7 +530,7 @@ export function census({ files, paths }, { extraExceptions = [], releaseNotes = 
   const glossary = glossaryText === undefined ? { missing: [...GLOSSARY_TERMS], repeated: [] } : checkGlossary(glossaryText);
   const ok =
     unscoped.length === 0 && hits.length === 0 && stale.length === 0 && misflagged.length === 0 && glossary.missing.length === 0 && glossary.repeated.length === 0;
-  return { files: paths.length, unscoped, areaCounts, stripped, hits, stale, released, misflagged, glossary, ok };
+  return { files: paths.length, unscoped, areaCounts, stripped, hits, stale, released, misflagged, glossary, bestPractices, ok };
 }
 
 /** Every tracked path under `root`, and the text of each one that is text. */
@@ -569,6 +611,11 @@ export const PLANTS = [
   // A retired name in a contributor doc and in a skill, the trees agents read most (FIX-2354).
   { path: "docs/contributing/zz-planted.md", line: "Locality is decided by `isInProcessDispatcher`.", term: "isInProcessDispatcher" },
   { path: ".agents/skills/zz-planted/SKILL.md", line: "Locality is decided by `isInProcessDispatcher`.", term: "isInProcessDispatcher" },
+  // A best practice its own entry retires: cited in code or a workflow it is refused, in its record it stays.
+  { path: "docs/contributing/best-practices/zz-planted.md", line: "### BP-999: A planted rule", term: null },
+  { path: "docs/contributing/best-practices/zz-planted.md", line: "- Status: Superseded (2026-01-01) by BP-034. BP-999 stays named in its record.", term: "BP-999", pass: true },
+  { path: "packages/core/src/zz-planted-bp.ts", line: "// Tolerate the old shape (BP-999).", term: "BP-999" },
+  { path: ".agents/workflows/zz-planted-bp.js", line: "// BP-999: dual-read the persisted field.", term: "BP-999" },
 ];
 
 /**
@@ -694,7 +741,7 @@ function print(r) {
   for (const e of TREE_EXEMPTIONS.map((x) => x.id)) console.log(`exemption ${e}: ${r.stripped[e] ?? 0} kept`);
   const byTerm = {};
   for (const h of r.hits) byTerm[h.term] = (byTerm[h.term] ?? 0) + 1;
-  for (const t of TERMS) if (byTerm[t.id]) console.log(`  ${t.id}: ${byTerm[t.id]} counted (say ${t.say})`);
+  for (const t of [...TERMS, ...r.bestPractices]) if (byTerm[t.id]) console.log(`  ${t.id}: ${byTerm[t.id]} counted (say ${t.say})`);
   for (const rule of TREE_RULES) if (byTerm[rule.id]) console.log(`  ${rule.id}: ${byTerm[rule.id]} counted, a word the ${rule.term} entry retires (say ${rule.say}: ${rule.anchor.join(", ")})`);
   if (r.unscoped.length > 0) console.error(`UNSCOPED (no area): ${r.unscoped.join(", ")}`);
   if (r.stale.length > 0) console.error(`STALE EXCEPTIONS (remove them): ${r.stale.join(", ")}`);

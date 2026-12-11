@@ -3,46 +3,31 @@
  *
  * A single parser was the structural defect behind three separate findings. The module claimed to
  * model two runtimes with opposite tie-breaks, and then parsed both of them with one function
- * that mirrored neither faithfully. `parseAsCli` is now an **asserted twin** of
- * `packages/fsdev/src/load-env.ts` (see `test/twins.test.mjs`), and `parseAsNextDev` mirrors the
- * dotenv grammar `@next/env` actually ships.
+ * that mirrored neither faithfully. `parseAsCli` is now an **asserted twin** of the CLI's loader,
+ * `readKeys` in `@flow-state-dev/app/host`, which parses with Node's own `node:util` `parseEnv`
+ * (see `test/twins.test.mjs`), and `parseAsNextDev` mirrors the dotenv grammar `@next/env`
+ * actually ships.
  *
  * Where they differ, measured against `@next+env@16.1.6`'s bundled dotenv:
  *
- * | input                    | our CLI                          | `next dev`               |
+ * | input                    | our CLI (`parseEnv`)             | `next dev`               |
  * |--------------------------|----------------------------------|--------------------------|
- * | `export KEY=v`           | key is `export KEY` — KEY unset  | `KEY=v` — export stripped |
  * | `KEY: v`                 | no `=`, line skipped             | `KEY=v` — `:` separator   |
- * | `` KEY=`v` ``            | value is `` `v` `` with backticks | `KEY=v` — backticks stripped |
- * | `KEY=v # note`           | value is `v # note`              | `KEY=v` — trailing comment stripped |
  * | `KEY=$OTHER`             | the literal `$OTHER`             | **expanded**             |
  *
- * The first four are ordinary divergences and the report already models divergence. The fifth is
- * different in kind, and is handled below.
+ * `export KEY=v`, a backticked value and a trailing `# note` read the same in both. The first row
+ * is an ordinary divergence and the report already models divergence. The second is different in
+ * kind, and is handled below.
  */
+import { parseEnv } from "node:util";
 
 /**
- * Parse the way `packages/fsdev/src/load-env.ts` does. **Twin — keep in step, and the test asserts
- * it.** Last assignment within a file wins, which is `Map.set` overwriting.
+ * Parse the way the CLI's loader (`readKeys`, `@flow-state-dev/app/host`) does: Node's own
+ * `parseEnv`, a built-in on every Node the floor admits, so this imports nothing from the monorepo.
+ * **Twin — the test asserts it against `readKeys` itself.** Last assignment within a file wins.
  */
 export function parseAsCli(content) {
-  const vars = new Map();
-  for (const line of content.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
-    const eqIndex = trimmed.indexOf("=");
-    if (eqIndex === -1) continue;
-    const key = trimmed.slice(0, eqIndex).trim();
-    let value = trimmed.slice(eqIndex + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    if (key.length > 0) vars.set(key, value);
-  }
-  return vars;
+  return new Map(Object.entries(parseEnv(content)));
 }
 
 /**

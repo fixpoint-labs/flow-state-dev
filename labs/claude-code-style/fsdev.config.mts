@@ -7,7 +7,7 @@ import { operatorGitHubToken } from "@flow-state-dev/workforce";
 import { checkCommands, openClaudeCodeStyle } from "./host.mts";
 
 const env = process.env;
-const data = resolve(env.CLAUDE_CODE_STYLE_DATA ?? ".fsdev/claude-code-style");
+const data = resolve(env.CLAUDE_CODE_STYLE_DATA ?? ".flow-state/data/claude-code-style");
 mkdirSync(data, { recursive: true });
 /** The repository the lab is started in, or none outside one (git answers nothing there). */
 const startedIn = () => spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).stdout?.trim() ?? "";

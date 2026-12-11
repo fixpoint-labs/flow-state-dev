@@ -63,8 +63,17 @@ export const SECRET_KEYS = [...PROVIDER_KEYS, DEMO_TOKEN_KEY];
 /** The env files `next dev` reads, in its own order, from ONE directory — there is no walk. */
 export const NEXT_DEV_ENV_FILES = [".env.development.local", ".env.local", ".env.development", ".env"];
 
-/** The single env file our CLI walks for, from the write root upward. */
+/** The single env file our CLI walks for, from the write root upward, once the repository is trusted. */
 export const CLI_ENV_FILE = ".env.local";
+
+/**
+ * The folder fsdev keeps the user's own keys and trust record in, under the home folder: `.env`
+ * there is read in every folder, `trust.json` names the trusted repositories. Twins of
+ * `@flow-state-dev/core/flow-state-dir` (`test/twins.test.mjs` asserts them).
+ */
+export const FLOW_STATE_DIR = ".flow-state";
+export const FLOW_STATE_ENV_FILE = ".env";
+export const FLOW_STATE_TRUST_FILE = "trust.json";
 
 /** The marker a file this skill authored whole carries, so a rerun can tell its own work from theirs. */
 export const GENERATED_MARKER = "fsd:generated";

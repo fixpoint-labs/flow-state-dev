@@ -1,7 +1,7 @@
 /**
  * Goal check: a worker answers from another of the user's conversations
  * without waking it. On a real model, over the labs' HTTP API, against
- * `fsdev dev` on `labs/teammates` (legs 1 and 2) and on
+ * `fsdev dev` on `packages/teammates` (legs 1 and 2) and on
  * `labs/claude-code-style` (leg 3). See goal.md for the contract.
  *
  * Legs, each graded from the reply, the sessions' requests and items, and the
@@ -106,7 +106,7 @@ async function startTeammates(dir: string, tree: string, env: Record<string, str
   const origin = `http://127.0.0.1:${port}`;
   await refuseIfAnswering(origin);
   let log = "";
-  const child = spawn("npx", ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", "@flow-state-dev/teammates", "--config", CONFIG, "--port", String(port), "--no-open"], {
+  const child = spawn("npx", ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", "@flow-state-dev/teammates/app", "--config", CONFIG, "--port", String(port), "--no-open"], {
     cwd: LAB,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],

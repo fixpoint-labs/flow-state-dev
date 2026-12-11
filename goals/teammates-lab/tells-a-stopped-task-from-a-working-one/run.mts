@@ -26,11 +26,11 @@ const FILER = { id: "teammates.chief-of-staff", name: "Chief of Staff" };
 const CODER = "teammates.coder";
 const BOARD = "tasks";
 
-// A checkout with one commit, so a run has a HEAD to cut its branch from, that ignores `.fsdev/`.
+// A checkout with one commit, so a run has a HEAD to cut its branch from, that ignores `.flow-state/data/`.
 const workdir = join(goalTmpDir("teammates-task-signals-workdir"), "workdir");
 mkdirSync(workdir, { recursive: true });
 writeFileSync(join(workdir, "README.md"), "# Team\n");
-writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
 git("init", "-q", "-b", "main");
 git("add", ".");

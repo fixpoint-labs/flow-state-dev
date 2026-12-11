@@ -51,7 +51,7 @@ const outbox = process.env.MULTI_WORKER_COLLAB_OUTBOX ?? join(tmpdir(), "multi-w
 
 // Durable across the run: SQLite under the server's working directory, the
 // same shape `fsdev dev` builds when it discovers flows itself.
-mkdirSync(".fsdev/data", { recursive: true });
+mkdirSync(".flow-state/data/app", { recursive: true });
 
 const tree = await readLabTree();
 

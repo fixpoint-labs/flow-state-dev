@@ -29,8 +29,6 @@ import { cacheTokensOf } from "../helpers/cache-tokens";
 import { isInlineConfig, resolveCallShape } from "./internal/arg-shapes";
 import type { StepOutcome } from "./internal/arg-shapes";
 import { runSideChain, runChild } from "./internal/sequencer-kernel";
-import { toHookDeclaration, type HookDeclaration, type HookDeclarationOptions, type HookDefinition } from "../hooks/define-hook";
-import { raiseHook } from "../hooks/raise";
 import { refuseRetiredBlockFields } from "../hooks/lifecycle";
 import type { DeclaredResources } from "../types/block";
 import { getEmitterItemCount, isBlockDefinition, matchesRescueHandler, toError } from "./internal/utils";
@@ -104,11 +102,6 @@ type SequencerOperation = {
    * `.as()` copy's step is named for the copy, not the original.
    */
   nameFor?: (sequencerName: string) => string;
-  /**
-   * The point a `.hook()` step declares. Carried on the operation so every
-   * rebuild, which hands over the operations, keeps the declaration.
-   */
-  declaration?: HookDeclaration;
   run: (
     value: unknown,
     ctx: BlockContext,
@@ -692,10 +685,9 @@ export async function runRescue(
   return undefined;
 }
 
-function createRuntimeState(owner: BlockDefinition<any, any>): SequencerRuntimeState {
+function createRuntimeState(): SequencerRuntimeState {
   sequencerScopeCounter += 1;
   return {
-    owner,
     stepHistory: [],
     loopCounts: new Map<string, number>(),
     pendingSideChainTasks: [],
@@ -876,7 +868,7 @@ function runSequencerOperations(
     // The running definition's name, not the authored one: a `.as()` copy
     // shares this closure, and its steps and errors must name the copy.
     const sequencerName = self.name;
-    const runtime = createRuntimeState(self);
+    const runtime = createRuntimeState();
     let currentValue: unknown = input;
     // Running BlockValue descriptor for the sequencer's output (FIX-413).
     // Starts as inline because the sequencer's initial value is its input,
@@ -1244,10 +1236,6 @@ function createSequencer<
     declaredResources: accumulatedResources,
     ownDeclaredResources,
     resolvedCapabilities: capabilityRefs,
-    // Read off the operations, which every rebuild hands over whole.
-    declaredHooks: operations.flatMap((operation) =>
-      operation.declaration === undefined ? [] : [operation.declaration]
-    ),
     hookOwner,
     // A chain-level rescue handler is a child like any other — it runs as a real
     // block and may itself contain a board. It is listed here rather than in
@@ -1934,23 +1922,12 @@ function createSequencer<
       );
     },
 
-    hook(hook: HookDefinition, options?: HookDeclarationOptions): SequencerDefinition<TInput, TOutput, TStateSchema> {
-      const declaration = toHookDeclaration(config.name, hook, options);
-      return extend<TOutput>(
-        {
-          name: `hook:${hook.name}`,
-          declaration,
-          run: async (value, ctx, runtime, stepIndex) => {
-            // Raised as the running sequencer, so a `.as()` copy raises as
-            // the copy. The value passes through: fills are taps.
-            const path = childBlockPath(ctx, runtime, "hook", stepIndex);
-            // Tagged with this sequencer's scope, so a later
-            // `.waitForSideChain()` waits for `alongside` fills as for `.sideChain()`.
-            await raiseHook(ctx, runtime.owner, declaration, value, path, runtime.scopeId);
-            return { value };
-          }
-        },
-        lastOutputSchema
+    // retired-name-refusal: a sequencer's `.hook()` step and its options. Kept as a refusal, never a type.
+    hook(): never {
+      throw new Error(
+        `Sequencer "${config.name}": .hook() was removed. A hook is placed as a block with the verbs any block uses: ` +
+          ".tap(h.block) or .sideChain(h.block), .step(h.block) for a hook whose fills answer, or a h.handler() placement. " +
+          "A failed fill's handling is .rescue() on the step; there are no hook options."
       );
     },
 

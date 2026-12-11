@@ -16,7 +16,6 @@ const inc = handler({
 
 function runtimeState(): SequencerRuntimeState {
   return {
-    owner: inc,
     stepHistory: [],
     loopCounts: new Map(),
     pendingSideChainTasks: [],

@@ -147,7 +147,7 @@ const stub = harnessStub({
   finalMessage: "I did the task. DONE",
   duringRun: (run) => {
     if (run.resume === null) {
-      const marker = /\S*\.fsdev\/ask\/\d+-\d+\.md/.exec(run.prompt)?.[0];
+      const marker = /\S*\.flow-state\/data\/harness-manager\/ask\/\d+-\d+\.md/.exec(run.prompt)?.[0];
       if (marker === undefined) throw new Error("the prompt names no ask marker");
       const fact = existsSync(join(run.cwd, "NOTE.txt")) ? readFileSync(join(run.cwd, "NOTE.txt"), "utf8").trim() : "";
       writeFileSync(join(run.cwd, ".goal-fact"), fact);

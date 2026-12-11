@@ -13,7 +13,7 @@ action, as a screen files one, for `teammates.coder` on the lab's scripted harne
 (`GOAL_HARNESS=stub`, a 4-minute pause before each step). It is **held-out**: no worker file, flow
 or page names the tasks' titles or goals.
 
-**Signal:** `fsdev dev --app @flow-state-dev/teammates` on a fresh store over a scratch git
+**Signal:** `fsdev dev --app @flow-state-dev/teammates/app` on a fresh store over a scratch git
 checkout, one browser on Lead's panel. Each leg grades the row's words on the page
 against the board's own `listTasks` row.
 
