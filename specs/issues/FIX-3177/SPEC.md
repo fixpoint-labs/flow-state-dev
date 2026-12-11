@@ -97,7 +97,7 @@ changeset says `.fsdev/` is gone and is refused by name, and that no `.gitignore
 
 | Adds | Existing piece considered | Why it doesn't fit, or how composed |
 |---|---|---|
-| One data root, handed to each writer through its own channel | Each writer's own `process.cwd()` join; `RuntimeConfig` (pass-through on `runAction` only, so it reaches none of these) | Composed: the root `dataDir` returns, per writer as [D1](DECISIONS.md#d1) lists |
+| One data root, handed to each writer through its own channel | Each writer's own `process.cwd()` join; `RuntimeConfig` (pass-through on `runAction` only, so it reaches none of the writers built before a request runs) | Composed: the root `dataDir` returns, per writer as [D1](DECISIONS.md#d1) lists; the bash tools, which run inside a request, read it from an optional `ctx.dataRoot` ([amendment](DECISIONS.md#amendment-bash-root)) |
 | The host's `info/exclude` writer, and the settlement refusal | `.gitignore` refusal; settlement's existing checks | Epic D6 as amended: the line rewritten before each host git command; a branch whose diff against its base touches `.flow-state/` is refused |
 | The `.fsdev/` refusal | none | ER-4: refused by name, no dual-read |
 
@@ -121,6 +121,9 @@ writer still builds `.fsdev` and leaves data beside `.flow-state/`.
 1. **[D1](DECISIONS.md#d1) · The host names an app's data root; no package computes it.**
    If wrong: one app's data spread over several folders, or a package that can't find its own.
 
-**Open: none.** D1 is the one to weigh.
+2. **[Amendment](DECISIONS.md#amendment-bash-root) · The bash tools read the root from an optional `ctx.dataRoot`.**
+   If wrong: one public context field a later spec may want back out.
 
-Improvement · `engine` + `fsdev` + `tools` + `workspace` + `harness-manager` + `orchestration` + `shift-manager` · large · epic FIX-3165
+**Open: none.** D1 is the one to weigh; the amendment is what this follow-up PR asks.
+
+Improvement · `core` + `engine` + `fsdev` + `tools` + `workspace` + `harness-manager` + `orchestration` + `shift-manager` · large · epic FIX-3165
