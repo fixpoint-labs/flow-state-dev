@@ -41,7 +41,6 @@
     "dist",
     "dist-client",
     "workforce",
-    "src/sidebar-fills",
     "deploy",
     "!deploy/tarballs/*.tgz",
     "!dist/**/*.map",

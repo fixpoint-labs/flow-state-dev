@@ -5,11 +5,11 @@
  * ones. Teammates draws every tab's frame. An app withholds a built-in with
  * `teammatesSidebar().without(teammates.slots.tabs, key)`; only a kit that requires `teammates` fills it.
  */
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineKit, slot } from "@flow-state-dev/core";
 import { uiSlotValue, uiSlotValueWith } from "@flow-state-dev/app/kit";
 import { z } from "zod";
-import { packageRoot } from "./server/package-root.ts";
 
 /** What a tab's body is drawn with; items and sheets get no props. `collapsed`: the sidebar is its rail. */
 export interface TeammatesTabProps {
@@ -27,7 +27,8 @@ export const teammates = defineKit({
   install: () => ({ flows: [] }),
 });
 
-const fill = (name: string) => join(packageRoot(import.meta.url), "src", "sidebar-fills", `${name}.ts`);
+/** A built-in fill's module: the source beside `kit.mts` in a checkout, its build beside `dist/kit.mjs` in an install. */
+const fill = (name: string) => join(dirname(fileURLToPath(import.meta.url)), "src", "sidebar-fills", `${name}${import.meta.url.endsWith(".mts") ? ".ts" : ".js"}`);
 /** The built-in tabs, by the public key an app withholds one by: the team list, and the teammates that hand no work on. */
 export const BUILT_IN_TABS = Object.freeze({
   workers: { title: "Team", order: 10, entry: fill("workers") },
