@@ -91,10 +91,11 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * `user.name` and `user.email`, else the host author turn commits use
    * (`fsdev host <host@fsdev.invalid>`), set in that command's env alone. Like
    * every host git call it runs no hooks; the operator's signing config
-   * applies. A `.flow-state/` that isn't a real folder, or a settings file or
-   * `.gitignore` that isn't a real file (a link), fails it, naming the path,
-   * and nothing is committed. A failed commit exits 1 naming it, and the
-   * repository and the trust stay. A repository
+   * applies. A failed commit exits 1 naming it, and the repository and the
+   * trust stay. With the option or without, a `.flow-state/` there that isn't
+   * a real folder, or a settings file or `.gitignore` there that isn't a real
+   * file (a link), fails `init` (exit 1), naming it, before anything is
+   * written or asked. A repository
    * that holds the folder, a parent's included, is left alone: nothing is
    * committed into it. A `.git` that
    * is there but is no repository fails `init` (exit 1), naming it, and is left
@@ -194,6 +195,10 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
     if (oldLayout !== undefined) throw new AppHostError(oldLayout);
     const folder = join(workingRoot, FLOW_STATE_DIR);
+    // Nothing is written through a link (`mkdirSync` and `writeFileSync` follow one), nor committed as one.
+    refuseUnreal(folder, "directory");
+    refuseUnreal(join(folder, SETTINGS_FILE), "file");
+    refuseUnreal(join(folder, ".gitignore"), "file");
     mkdirSync(folder, { recursive: true });
     if (!existsSync(join(folder, SETTINGS_FILE))) writeFileSync(join(folder, SETTINGS_FILE), "{}\n");
     // ER-2: the folder's keys stay out of git.
@@ -243,7 +248,6 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
         await commitSettings(workingRoot, app);
       } catch (error) {
         // The repository stays: it was made in a folder the operator trusted.
-        if (error instanceof AppHostError) throw error;
         throw new AppHostError(`Committing the folder's settings in ${workingRoot} failed: ${errorText(error)}`, 1);
       }
       io.write("Committed the folder's settings.");
@@ -407,27 +411,25 @@ async function inRepository(folder: string): Promise<boolean> {
   }
 }
 
-/**
- * `gitRepository`'s first commit in `workingRoot`, quiet, under {@link hostAuthorEnv}.
- * Git stages a link as a link, into the commit coding runs branch from, so
- * `.flow-state/` must be a real folder and the two files real files.
- *
- * @throws AppHostError (exit 1), committing nothing, naming the first that isn't.
- */
+/** `gitRepository`'s first commit in `workingRoot`, quiet, under {@link hostAuthorEnv}. */
 async function commitSettings(workingRoot: string, app: string): Promise<void> {
-  const folder = join(workingRoot, FLOW_STATE_DIR);
-  if (lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true) throw notReal(folder, "directory");
-  for (const file of [SETTINGS_FILE, ".gitignore"]) {
-    if (lstatSync(join(folder, file), { throwIfNoEntry: false })?.isFile() !== true) throw notReal(join(folder, file), "file");
-  }
   const git = (args: string[], env?: Record<string, string>) => hostGit(args, { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS, ...(env ? { env } : {}) });
   await git(["add", "--", `${FLOW_STATE_DIR}/${SETTINGS_FILE}`, `${FLOW_STATE_DIR}/.gitignore`]);
   await git(["commit", "--quiet", "-m", `${app} init: folder settings`], await hostAuthorEnv(workingRoot));
 }
 
-/** `init`'s refusal of a settings path that is a link, or missing, where a real one belongs. */
-function notReal(path: string, kind: "directory" | "file"): AppHostError {
-  return new AppHostError(`${path} isn't a real ${kind}; replace it with one, then run init again`, 1);
+/**
+ * `init`'s refusal, before it writes anything, of a settings path that is
+ * there but isn't a real `kind` (a link, say): `init` would write through it,
+ * and git would commit it as a link.
+ *
+ * @throws AppHostError (exit 1) naming `path`.
+ */
+function refuseUnreal(path: string, kind: "directory" | "file"): void {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat !== undefined && !(kind === "directory" ? stat.isDirectory() : stat.isFile())) {
+    throw new AppHostError(`${path} isn't a real ${kind}; replace it with one, then run init again`, 1);
+  }
 }
 
 /** The folder's `.git` path. */

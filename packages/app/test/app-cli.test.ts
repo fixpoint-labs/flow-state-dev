@@ -11,7 +11,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { ENV_FILE, FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
+import { ENV_FILE, FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { createAppCli, type AppCliIo, type AppCommand } from "../src/host/cli/cli";
 import { resolveFolder } from "../src/host/cli/folder";
 import { dataDir } from "../src/scopes";
@@ -339,15 +339,15 @@ describe("init with gitRepository", () => {
     expect(git(box.root, "rev-list", "--count", "HEAD")).toBe("1");
   });
 
-  describe("commits no link: a .flow-state/ that isn't a real folder, or settings files that aren't real files, fail init and commit nothing", () => {
-    /** init exits 1 naming `path`, keeps the repository, and makes no commit at all. */
+  describe("commits no link: a .flow-state/ that isn't a real folder, or settings files that aren't real files, fail init before anything is made", () => {
+    /** init exits 1 naming `path`, before trust is asked: no repository, so no commit, and no trust. */
     const refusesLink = async (path: string, kind: "directory" | "file") => {
       isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n");
       const out = io();
       expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
       expect(out.lines.at(-1)).toBe(`${path} isn't a real ${kind}; replace it with one, then run init again`);
-      expect(git(box.root, "rev-parse", "--show-toplevel")).toBe(box.root);
-      expect(git(box.root, "rev-list", "--all")).toBe("");
+      expect(isRepository(box.root)).toBe(false);
+      expect((await resolveTrust(box.root, [kit])).trusted).toBe(false);
     };
 
     it(".flow-state/ a link to a folder outside", async () => {
@@ -369,6 +369,30 @@ describe("init with gitRepository", () => {
       mkdirSync(join(box.root, FLOW_STATE_DIR));
       symlinkSync(join(box.home, "outside-ignore"), join(box.root, FLOW_STATE_DIR, ".gitignore"));
       await refusesLink(join(box.root, FLOW_STATE_DIR, ".gitignore"), "file");
+    });
+  });
+
+  describe("writes nothing through a link, with the option off too", () => {
+    it(".flow-state/ a link to a folder outside", async () => {
+      const outside = join(box.home, "outside");
+      mkdirSync(outside);
+      symlinkSync(outside, join(box.root, FLOW_STATE_DIR));
+      const out = io();
+      expect(await repoCli().run(["init", box.root, "--trust"], out)).toBe(1);
+      expect(out.lines.at(-1)).toBe(`${join(box.root, FLOW_STATE_DIR)} isn't a real directory; replace it with one, then run init again`);
+      expect(readdirSync(outside)).toEqual([]);
+    });
+
+    it("settings.json a link to a file outside", async () => {
+      box.plant(box.home, { "outside.json": "{}\n" });
+      mkdirSync(join(box.root, FLOW_STATE_DIR));
+      symlinkSync(join(box.home, "outside.json"), join(box.root, FLOW_STATE_DIR, SETTINGS_FILE));
+      const out = io();
+      expect(await repoCli().run(["init", box.root, "--trust"], out)).toBe(1);
+      expect(out.lines.at(-1)).toBe(`${join(box.root, FLOW_STATE_DIR, SETTINGS_FILE)} isn't a real file; replace it with one, then run init again`);
+      expect(readdirSync(join(box.root, FLOW_STATE_DIR))).toEqual([SETTINGS_FILE]);
+      expect(readFileSync(join(box.home, "outside.json"), "utf8")).toBe("{}\n");
+      expect((await resolveTrust(box.root, [kit])).trusted).toBe(false);
     });
   });
 

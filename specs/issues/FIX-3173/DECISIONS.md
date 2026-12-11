@@ -153,8 +153,9 @@ Run over the set, not per member: see the spec-set PR body.
   <host@fsdev.invalid>`, workspace's one fallback for host-made commits) unless the host's git
   names both `user.name` and `user.email`; it is set in that command's env and written to no
   config. Like every host git call, the commit runs no hooks; the operator's signing config
-  applies. A `.flow-state/` that is a link, or a settings file or `.gitignore` that is, fails it
-  by name: git would commit the link. A failed commit exits 1 naming it and keeps the
-  repository. D1 to D3 unchanged.
+  applies. With the option or without, a `.flow-state/` there that is a link, or a settings file
+  or `.gitignore` there that is, fails `init` by name before anything is written or asked:
+  `init` would write through it and git would commit it as a link. A failed commit exits 1
+  naming it and keeps the repository. D1 to D3 unchanged.
 
 **Open: none.**
