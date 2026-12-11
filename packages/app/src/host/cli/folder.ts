@@ -3,7 +3,7 @@
  * order the spec fixes for `start`: the launch snapshot (taken when the kit
  * loads), the folder, the old layout refused, trust, keys, settings, the data
  * root. The app's own `start` hook then builds its server from what this reads,
- * the UI slots' fills of the kits it installs among it.
+ * the UI slots' fills of the kits it installs and the admin flow among it.
  */
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -19,7 +19,9 @@ import { dataDir } from "../../scopes";
 import { kitSettings } from "../../settings";
 import { resolveTrust } from "../../trust";
 import type { FolderTrust } from "../../where";
+import { appAdmin, type AppAdmin, type AppAdminOptions } from "../../admin/flow";
 import { AppHostError } from "../server/host-error";
+import { requestRestart } from "../server/restart-parent";
 import { buildUiFills, serveUiFills, type BuildUiFillsOptions } from "../ui-fills";
 import { principalModelResolver } from "./principal-models";
 
@@ -90,6 +92,16 @@ export interface OpenedFolder<S = unknown> {
     kits: readonly KitInstance[],
     options?: BuildUiFillsOptions,
   ): Promise<{ readonly kit: KitInstance; readonly adapter: InboundTransportAdapter }>;
+  /**
+   * The app kit's admin flow over this folder (the app's own kit settings,
+   * its plugins', its keys, the last failed start and whether a change waits
+   * for a restart), and its keys route: pass `flow` among the flows and
+   * `adapter` among the adapters `createFlowState` takes.
+   * Only `operator` (a verified caller's `userId`; the app's settings name
+   * it) reads or changes anything through them. Its `restart` action asks the
+   * restart parent for a new server (exit 75).
+   */
+  admin(options: Pick<AppAdminOptions, "operator" | "keys">): AppAdmin;
 }
 
 /**
@@ -143,5 +155,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
       : createModelResolver(options);
   const uiFills = async (kits: readonly KitInstance[], options?: BuildUiFillsOptions) =>
     serveUiFills(await buildUiFills(kits, join(dataRoot, "ui-fills"), options));
-  return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, models, uiFills };
+  const admin = (options: Pick<AppAdminOptions, "operator" | "keys">): AppAdmin =>
+    appAdmin({ ...options, kit: o.kit, dataRoot, workingRoot, principals: o.principals, dotenv: o.dotenv ?? [], restart: requestRestart });
+  return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, models, uiFills, admin };
 }

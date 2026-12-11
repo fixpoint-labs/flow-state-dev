@@ -64,7 +64,9 @@
   },
   "sideEffects": false,
   "dependencies": {
+    "@cfworker/json-schema": "^4.1.1",
     "@flow-state-dev/client": "workspace:*",
+    "@flow-state-dev/contracts": "workspace:*",
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
     "@flow-state-dev/node": "workspace:*",

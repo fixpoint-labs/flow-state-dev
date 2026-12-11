@@ -1,0 +1,76 @@
+// FIX-3180 (epic FIX-3165).
+/**
+ * What the app kit's admin flow and the page agree on: the flow's name, its
+ * views' and actions' names, the keys route's address, and the shapes the
+ * views answer. A leaf that imports only zod (a host library), so the host
+ * (`flow.ts`) and the page (`PluginSettingsPage`) read the same names.
+ */
+import { z } from "zod";
+
+/** The app kit's admin flow: an app's settings and keys, read and changed by its operator only. */
+export const APP_ADMIN_FLOW = "app-admin";
+/**
+ * The view a Settings screen reads: the app's own settings by scope, each
+ * plugin in the read's scopes with its `plugin.json` → `config` and saved
+ * value, whether a change waits for a restart, and the last failed start.
+ */
+export const APP_ADMIN_SETTINGS_VIEW = "settings";
+/** The view saying, for each key the app takes, whether it is set and where from: never its value. */
+export const APP_ADMIN_KEYS_VIEW = "keys";
+/**
+ * The action that saves one settings key in one scope: input `{ plugin?, scope, value }`, a
+ * plugin's `plugins.<name>`, or with no `plugin` the app's own kit's key.
+ */
+export const APP_ADMIN_SAVE = "saveSettings";
+/** The action that forgets the last failed start once it has been read. */
+export const APP_ADMIN_CLEAR_FAILURE = "clearFailure";
+/** The action that asks the restart parent for a new server. */
+export const APP_ADMIN_RESTART = "restart";
+/**
+ * Where a key is set: a route of its own, so a key's value is never an
+ * action's input, which the store keeps. `POST` `{ scope?, keys: { NAME: value | null } }`.
+ */
+export const APP_ADMIN_KEYS_PATH = "/api/flows/app-admin-keys";
+
+/**
+ * Where a plugin is in the read: `ready` (enabled; `config` is its
+ * `plugin.json` → `config`, `null` with none), `untrusted` (a folder plugin
+ * on a folder the operator hasn't trusted: nothing in it is read),
+ * `not-enabled` (its files aren't the ones enabled) or `unreadable`.
+ */
+export const listedPlugin = z.object({
+  name: z.string(),
+  scope: z.enum(["user", "folder"]),
+  /** Its settings' key in `settings.json`: `plugins.<name>`. */
+  key: z.string(),
+  state: z.enum(["ready", "untrusted", "not-enabled", "unreadable"]),
+  /** Why it isn't `ready`. */
+  problem: z.string().nullable(),
+  config: z.record(z.string(), z.unknown()).nullable(),
+  /** Its scope's own saved value, unmerged; `null` when unset or not read. */
+  value: z.unknown(),
+});
+
+/** One plugin as the plugins view lists it. */
+export type ListedPlugin = Readonly<z.infer<typeof listedPlugin>>;
+
+/** The settings view's answer. */
+export const settingsAnswer = z.object({
+  /** The app's own kit settings: its key, and each scope's own saved value; `null` when the host named no kit. */
+  app: z.object({ key: z.string(), user: z.unknown(), folder: z.unknown() }).nullable(),
+  plugins: z.array(listedPlugin),
+  /** Whether a settings or key file changed since this server started: a restart applies it. */
+  changed: z.boolean(),
+  canRestart: z.boolean(),
+  /** The last start that failed, until cleared. */
+  lastFailure: z.object({ message: z.string(), at: z.string() }).nullable(),
+});
+
+/** What a save answers: `needsInit` when it set a field that runs on this machine in the folder, which applies only once `init` confirms it there. */
+export const saveAnswer = z.object({ ok: z.literal(true), needsInit: z.boolean() });
+
+/** One key as the keys view lists it: set or not, and where from. Never its value. */
+export const listedKey = z.object({
+  name: z.string(),
+  from: z.enum(["environment", "dotenv", "user", "folder"]).nullable(),
+});

@@ -234,11 +234,12 @@ export async function writeKey(from: ReadFrom, scope: SettingsScope, name: strin
 }
 
 /**
- * `name=value`, the line an `.env` keeps a key as.
+ * `name=value`, the line an `.env` keeps a key as. The admin flow's keys route
+ * checks every value with it before it writes any.
  *
  * @throws Error naming `name` when `parseEnv` would read the value back as something else.
  */
-function envLine(name: string, value: string): string {
+export function envLine(name: string, value: string): string {
   const line = `${name}=${value}`;
   if (parseEnv(line)[name] !== value) {
     throw new Error(

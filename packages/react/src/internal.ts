@@ -20,3 +20,5 @@ export { failureOf, type ViewReadFailure } from "./internal/readFailure";
 export { mergeRenderers, RenderersProvider } from "./context/FlowContext";
 // FIX-3178: the registry's keys by shape, for the app kit's renderers slot, kept complete against `RendererRegistry`.
 export { CLASS_KEYS, MAP_KEYS } from "./registry/block-renderers";
+// FIX-3180: the one schema field renderer, which the app kit's plugin settings page draws its fields with.
+export { renderSchemaField, type SchemaFieldOptions } from "./components/schemaField";

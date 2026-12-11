@@ -1,0 +1,209 @@
+// FIX-3180 (epic FIX-3165).
+/**
+ * A plugin's settings page, drawn from its `plugin.json` → `config` alone:
+ * the page never loads the plugin's code (the epic's ER-10). It reads through
+ * the app kit's admin flow and saves through its action, which writes the
+ * plugin's install scope (D2); it never touches a file itself.
+ *
+ * Fields are the suspension form's, classified per field (D1): one this can't
+ * draw is shown read-only with its `settings.json` key, and every key the
+ * page doesn't draw, nested ones included, is saved back as it was.
+ */
+import { createElement, useCallback, useState, type FormEvent, type ReactNode } from "react";
+import { viewRef, type ViewRef } from "@flow-state-dev/client";
+import { analyzeSettingsSchema, type SettingsField } from "@flow-state-dev/contracts/types/suspension";
+import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { useAction, useView } from "@flow-state-dev/react";
+import { renderSchemaField } from "@flow-state-dev/react/internal";
+import type { z } from "zod";
+import {
+  APP_ADMIN_CLEAR_FAILURE,
+  APP_ADMIN_FLOW,
+  APP_ADMIN_SAVE,
+  APP_ADMIN_SETTINGS_VIEW,
+  type ListedPlugin,
+  type saveAnswer,
+  type settingsAnswer,
+} from "../admin/contract";
+
+const SETTINGS: ViewRef = viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW);
+
+/** What {@link useAppSettings} reads. */
+export interface AppSettings {
+  /** Each plugin in the folder's scopes; `undefined` until the first read lands. */
+  readonly plugins: readonly ListedPlugin[] | undefined;
+  /** The app's own kit settings, by scope; `null` when the host named no kit. */
+  readonly app: z.infer<typeof settingsAnswer>["app"] | undefined;
+  /** Whether a settings or key file changed since the server started: a restart applies it. */
+  readonly changed: boolean;
+  /** The last start that failed, until cleared. */
+  readonly lastFailure: { readonly message: string; readonly at: string } | null;
+  /** Why the last read failed (the caller isn't the operator, say). */
+  readonly failure: string | undefined;
+  /** Read again now. */
+  refresh(): void;
+}
+
+/** The app's settings through the admin flow: for a Settings screen listing a page per plugin. */
+export function useAppSettings(): AppSettings {
+  const read = useView(SETTINGS, {} as never);
+  const value = read.value as z.infer<typeof settingsAnswer> | undefined;
+  return {
+    plugins: value?.plugins,
+    app: value?.app,
+    changed: value?.changed ?? false,
+    lastFailure: value?.lastFailure ?? null,
+    failure: read.stale ? (read.failure?.message ?? "The settings didn't load.") : undefined,
+    refresh: read.refresh,
+  };
+}
+
+/**
+ * The line a Settings screen shows once, above its pages: that a change waits
+ * for a restart, and the last start that failed, with Dismiss.
+ */
+export function SettingsStatus(): ReactNode {
+  const { changed, lastFailure, refresh } = useAppSettings();
+  const { execute } = useAction({ flowKind: APP_ADMIN_FLOW, action: APP_ADMIN_CLEAR_FAILURE, result: true });
+  const dismiss = async () => {
+    await execute({}, oneOffSessionId());
+    refresh();
+  };
+  return createElement(
+    "div",
+    { "data-settings-status": "" },
+    changed ? createElement("p", { role: "status", "data-changed": "" }, "Settings changed since this server started. Restart to apply them.") : null,
+    lastFailure === null
+      ? null
+      : createElement(
+          "div",
+          { role: "alert", "data-last-failure": "" },
+          createElement("p", null, `The last start failed at ${lastFailure.at}: ${lastFailure.message}`),
+          createElement("button", { type: "button", onClick: () => void dismiss() }, "Dismiss"),
+        ),
+  );
+}
+
+/** Props for {@link PluginSettingsPage}. */
+export interface PluginSettingsPageProps {
+  /** The plugin's name: its folder under `plugins/`. */
+  readonly plugin: string;
+  /** The scope it is installed in, when both hold one of that name. Default: the first listed. */
+  readonly scope?: "user" | "folder";
+}
+
+type Draft = Record<string, unknown>;
+
+function isRecord(value: unknown): value is Draft {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The value to save from what was typed: a number's text as a number, a list's
+ * lines as items, an emptied field unset. Keys no field draws are kept.
+ */
+export function readBack(fields: readonly SettingsField[], draft: Draft): Draft {
+  const out: Draft = { ...draft };
+  for (const field of fields) {
+    const typed = out[field.key];
+    if (field.kind === "object") {
+      const nested = readBack(field.fields ?? [], isRecord(typed) ? typed : {});
+      if (Object.keys(nested).length === 0) delete out[field.key];
+      else out[field.key] = nested;
+    } else if (typeof typed !== "string") {
+      continue;
+    } else if (field.kind === "list") {
+      const items = typed.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+      if (items.length === 0) delete out[field.key];
+      else out[field.key] = field.itemKind === "number" ? items.map((item) => (Number.isFinite(Number(item)) ? Number(item) : item)) : items;
+    } else if (typed.trim() === "") {
+      delete out[field.key];
+    } else if (field.kind === "number") {
+      // Text that isn't a number is sent as typed, so the plugin's schema names the field.
+      out[field.key] = Number.isFinite(Number(typed)) ? Number(typed) : typed;
+    }
+  }
+  return out;
+}
+
+/** The note a plugin that can't be edited shows in place of its fields. */
+function notice(text: string): ReactNode {
+  return createElement("p", { role: "status", style: { fontSize: 13, opacity: 0.8 } }, text);
+}
+
+/**
+ * One plugin's settings page: its fields from `plugin.json` → `config`, its
+ * scope's saved value, and Save. A plugin in a folder the operator hasn't
+ * trusted is shown as untrusted, with no fields.
+ */
+export function PluginSettingsPage({ plugin, scope }: PluginSettingsPageProps): ReactNode {
+  const { plugins, failure, refresh } = useAppSettings();
+  // Kept here, not in the form: a save refreshes the value, which starts the form again.
+  const [needsInit, setNeedsInit] = useState(false);
+  const listed = plugins?.find((entry) => entry.name === plugin && (scope === undefined || entry.scope === scope));
+  const heading = createElement("h3", { style: { margin: "0 0 8px 0" } }, plugin);
+  let body: ReactNode;
+  if (listed === undefined) {
+    body = notice(failure ?? (plugins === undefined ? "Loading…" : `No plugin named ${plugin} is installed.`));
+  } else if (listed.state === "untrusted") {
+    body = notice(`Untrusted: ${plugin} is in a folder you haven't trusted, so its settings aren't read. Trust the folder with init to edit them.`);
+  } else if (listed.state !== "ready") {
+    body = notice(listed.problem ?? `${plugin} is ${listed.state}.`);
+  } else {
+    const fields = analyzeSettingsSchema(listed.config ?? undefined);
+    body =
+      fields === null || fields.length === 0
+        ? notice(`${plugin} has no settings.`)
+        : createElement(SettingsForm, {
+            key: `${listed.scope}:${JSON.stringify(listed.value)}`,
+            listed,
+            fields,
+            onSaved: (saved: boolean) => {
+              setNeedsInit(saved);
+              refresh();
+            },
+          });
+  }
+  return createElement(
+    "section",
+    { "data-plugin": plugin, "data-scope": listed?.scope, "data-state": listed?.state },
+    heading,
+    listed === undefined ? null : createElement("p", { style: { fontSize: 11, opacity: 0.7, margin: "0 0 8px 0" } }, `Saved in the ${listed.scope === "user" ? "user" : "folder"} settings.json under "${listed.key}".`),
+    body,
+    needsInit
+      ? createElement("p", { role: "status", "data-needs-init": "" }, "Saved. A field that runs on this machine applies from the next start only once `init` confirms it on this machine.")
+      : null,
+  );
+}
+
+/** The form over one ready plugin. Keyed by its saved value, so a save anywhere starts it again from what was saved. */
+function SettingsForm({ listed, fields, onSaved }: { listed: ListedPlugin; fields: SettingsField[]; onSaved: (needsInit: boolean) => void }): ReactNode {
+  const [draft, setDraft] = useState<Draft>(() => (isRecord(listed.value) ? structuredClone(listed.value) : {}));
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const { execute } = useAction({ flowKind: APP_ADMIN_FLOW, action: APP_ADMIN_SAVE, result: true });
+  const setField = useCallback((key: string, next: unknown) => setDraft((before) => ({ ...before, [key]: next })), []);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      const result = await execute({ plugin: listed.name, scope: listed.scope, value: readBack(fields, draft) }, oneOffSessionId());
+      if (result.status !== "completed") throw new Error(result.error?.message ?? `The save ended ${result.status}.`);
+      onSaved((result.output as z.infer<typeof saveAnswer>).needsInit);
+    } catch (error) {
+      setProblem(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return createElement(
+    "form",
+    { onSubmit: submit },
+    ...fields.map((field) => renderSchemaField(field, draft, setField, undefined, { path: listed.key })),
+    problem === undefined ? null : createElement("p", { role: "alert", style: { color: "red", fontSize: 12 } }, problem),
+    createElement("button", { type: "submit", disabled: busy }, busy ? "Saving…" : "Save"),
+  );
+}

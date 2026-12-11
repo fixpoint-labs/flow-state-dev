@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
-import { ENV_FILE, FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
+import { ENV_FILE, FLOW_STATE_DIR, SETTINGS_FILE, flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { readKeys } from "../../keys";
 import { SettingsError, kitSettings } from "../../settings";
@@ -19,6 +19,7 @@ import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
 import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
 import { AppHostError } from "../server/host-error";
+import { recordFailure } from "../server/last-failure";
 import { runAppHost } from "../server/serve-host";
 
 /** One coding harness's readiness, as `harnessReadiness(...).read()` (`@flow-state-dev/harness-manager`) returns it. */
@@ -37,6 +38,8 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   readonly kit: SettingsKit<C>;
   /** Other kits whose settings the folder holds: `init` confirms their `trustedOnly` values too. */
   readonly kits?: readonly TrustedKit[];
+  /** The port `start` listens on when `--port` names none. Default: a free one. */
+  readonly defaultPort?: number;
   /** The folder `start` and `init` open when none is named and this one isn't an app's (D1). `~` is the home folder. */
   readonly defaultFolder: string;
   /**
@@ -52,7 +55,8 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * `createFlowState({ dataRoot: opened.dataRoot, modelResolver: opened.models(...) })`.
    * Read the launch environment from `opened.launchEnv`, never `process.env`.
    * Its kits' UI slots draw only once `opened.uiFills(kits)` has built them and
-   * its `kit` and `adapter` are installed.
+   * its `kit` and `adapter` are installed; its Settings screen reads and saves
+   * through `opened.admin({ operator })`, its `flow` and `adapter` installed.
    */
   readonly start: (opened: OpenedFolder<z.output<C>>) => FlowState | Promise<FlowState>;
 }
@@ -127,8 +131,8 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       "no-open": { type: "boolean" },
       dotenv: { type: "string", multiple: true },
     });
-    const port = values.port === undefined ? 0 : Number(values.port);
-    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
+    const port = values.port === undefined ? (options.defaultPort ?? 0) : Number(values.port);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port ?? options.defaultPort}`);
     const { workingRoot, choice } = folderOf(positionals, io);
     const check = () => {
       if (!existsSync(join(workingRoot, FLOW_STATE_DIR, SETTINGS_FILE))) {
@@ -147,16 +151,22 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       check,
       runtime: async () => {
         check();
-        const opened = await openAppFolder({ app, kit: options.kit, workingRoot, principals, dotenv: values.dotenv ?? [] });
-        const flowState = await options.start(opened);
-        let flowNames: string[];
         try {
-          flowNames = (await flowState.getRuntime()).registry.list().map((flow) => flow.id);
+          const opened = await openAppFolder({ app, kit: options.kit, workingRoot, principals, dotenv: values.dotenv ?? [] });
+          const flowState = await options.start(opened);
+          let flowNames: string[];
+          try {
+            flowNames = (await flowState.getRuntime()).registry.list().map((flow) => flow.id);
+          } catch (error) {
+            await flowState.dispose().catch(() => {});
+            throw new AppHostError(`${app} failed to start: ${errorText(error)}`);
+          }
+          return { serveApp: flowState, flowNames, dataLine: opened.dataRoot, releaseRuntime: () => flowState.dispose() };
         } catch (error) {
-          await flowState.dispose().catch(() => {});
-          throw new AppHostError(`${app} failed to start: ${errorText(error)}`);
+          // The next start's Settings screen shows what failed, and when (the admin flow's lastFailure).
+          recordFailure(flowStateDataPath(workingRoot, app), errorText(error));
+          throw error;
         }
-        return { serveApp: flowState, flowNames, dataLine: opened.dataRoot, releaseRuntime: () => flowState.dispose() };
       },
     });
     return host.exited;
