@@ -39,7 +39,7 @@ import {
   SETTINGS_FILE,
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
-import { listFiles, treeHash } from "./tree";
+import { inLayout, listFiles, treeHash } from "./tree";
 import { IGNORED_ENTRIES, classify, openRoot, openStructuralDirectory, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
@@ -309,7 +309,7 @@ function neighbourPath(file: string, asked: string, skip: ReadonlySet<string>): 
   if (segments.includes("..")) throw new Error(`"${asked}" steps out of the file's folder with ".." — refused.`);
   const folder = path.posix.dirname(file);
   const rel = [...(folder === "." ? [] : folder.split("/")), ...segments];
-  if (skip.has((rel[0] ?? "").toLowerCase())) throw new Error(`"${asked}" is the host's, not a slot's to read — refused.`);
+  if (inLayout(skip, rel[0] ?? "")) throw new Error(`"${asked}" is the host's, not a slot's to read — refused.`);
   return rel.join("/");
 }
 

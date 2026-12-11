@@ -26,8 +26,15 @@ export interface ListedTree {
 }
 
 /**
+ * Whether a top-level `name` is one of the layout names in `skip` (all
+ * lowercase), whatever its case: on a case-insensitive file system `PLUGINS/`
+ * is `plugins/`, so it must be skipped alike.
+ */
+export const inLayout = (skip: ReadonlySet<string>, name: string): boolean => skip.has(name.toLowerCase());
+
+/**
  * List every real file under `root`, past {@link IGNORED_ENTRIES} and the
- * top-level names in `skip`. Does not open the root: callers open it first
+ * top-level names in `skip` ({@link inLayout}). Does not open the root: callers open it first
  * (`openRoot`, `openKitFolder`), which refuses a linked root.
  */
 export async function listFiles(root: string, skip: ReadonlySet<string> = new Set()): Promise<ListedTree> {
@@ -42,7 +49,7 @@ export async function listFiles(root: string, skip: ReadonlySet<string> = new Se
       return;
     }
     for (const name of names.sort()) {
-      if (IGNORED_ENTRIES.has(name) || (prefix === "" && skip.has(name))) continue;
+      if (IGNORED_ENTRIES.has(name) || (prefix === "" && inLayout(skip, name))) continue;
       const rel = prefix === "" ? name : `${prefix}/${name}`;
       const entry = await classify(path.join(dir, name));
       if (entry.kind === "symlink") refused.push({ path: rel, kind: "symlink", error: refusedSymlink("entry", rel) });

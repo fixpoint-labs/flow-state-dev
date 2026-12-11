@@ -252,6 +252,17 @@ describe("slots filled from files", () => {
     expect(JSON.stringify(seen.notes ?? {})).not.toContain("secret");
   });
 
+  it.each([["PLUGINS/p/notes/secret.md"], ["DATA/secret.md"]])(
+    "never hands a slot %s: the scope's layout is skipped whatever its case",
+    async (stored) => {
+      const { kit, seen } = notesKit({ files: "**/*.md" });
+      const { folders } = scopes({}, { "notes/n.md": "body", [stored]: "secret" });
+      await start([kit], folders({ enables: () => ({}), plugin: () => ({ fills: true }) }));
+      expect(seen.notes).toEqual({ n: "folder: body" });
+      expect(JSON.stringify(seen.notes)).not.toContain("secret");
+    },
+  );
+
   it("stops the install on a symlink in a scope, as a kit's folder does", async () => {
     const { kit } = notesKit();
     const { repoPath, folders } = scopes({}, { "notes/a.md": "a" });
