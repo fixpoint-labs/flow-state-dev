@@ -143,14 +143,15 @@ Run over the set, not per member: see the spec-set PR body.
   `pack` and `share` and apps such as Teammates (`serve`, `hash-password`) use. It also owns
   `createAppCli({ gitRepository })`, which came from FIX-3151 through FIX-3165. D1 to D3
   unchanged.
-- **Amendment 3 (2026-12-11)** — `gitRepository`'s `init` also commits `.flow-state/` (its
-  `settings.json` and `.gitignore`, nothing else in the folder) as `<app> init: folder settings`,
-  only into a repository that run made. A repository with no commit has no HEAD, so the first
-  coding task failed with "no HEAD to cut the run's branch from" (#6378), and
-  [FIX-3169 D1](../FIX-3169/DECISIONS.md#d1)
-  locks in a repository whose first commit holds the settings. Teammates has no `init` of its
-  own, so the commit is the kit's. The operator's git identity when `user.name` and `user.email`
-  are set, else `<app> <<app>@localhost>` on that one command, written to no config. A failed
-  commit exits 1 naming it and keeps the repository. D1 to D3 unchanged.
+- **Amendment 3 (2026-12-11)** — `gitRepository`'s `init` also commits
+  `.flow-state/settings.json` and `.flow-state/.gitignore`, staged by name and nothing else, as
+  `<app> init: folder settings`, only into a repository that run made. A repository with no
+  commit has no HEAD, so the first coding task failed with "no HEAD to cut the run's branch
+  from" (#6378), and [FIX-3169 D1](../FIX-3169/DECISIONS.md#d1) locks in a repository whose
+  first commit holds the settings. Teammates has no `init` of its own, so the commit is the
+  kit's. The operator's git identity when `user.name` and `user.email` are set, else `<app>
+  <<app>@localhost>` on that one command, written to no config. Like every host git call, the
+  commit runs no hooks; the operator's signing config applies. A failed commit exits 1 naming it
+  and keeps the repository. D1 to D3 unchanged.
 
 **Open: none.**

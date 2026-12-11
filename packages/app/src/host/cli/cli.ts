@@ -84,11 +84,13 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * granted trust (a first grant, or changed values re-confirmed) or the folder
    * was trusted already. When `init` asks, it says first that it makes one;
    * either way it prints `Created a git repository in <folder>.`. It then
-   * commits `.flow-state/` alone (its `.gitignore` keeps the keys out) as
-   * `<app> init: folder settings`, so the repository has a HEAD a coding run
-   * can branch from, and prints `Committed the folder's settings.`. The commit
-   * is the operator's when their git `user.name` and `user.email` are set, else
-   * `<app> <<app>@localhost>`'s, set on that command alone. A failed commit
+   * commits `.flow-state/settings.json` and `.flow-state/.gitignore`, and
+   * nothing else, as `<app> init: folder settings`, so the repository has a
+   * HEAD a coding run can branch from, and prints `Committed the folder's
+   * settings.`. The commit is the operator's when their git `user.name` and
+   * `user.email` are set, else `<app> <<app>@localhost>`'s, set on that command
+   * alone. Like every host git call it runs no hooks; the operator's signing
+   * config applies. A failed commit
    * exits 1 naming it, and the repository and the trust stay. A repository
    * that holds the folder, a parent's included, is left alone: nothing is
    * committed into it. A `.git` that
@@ -238,7 +240,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
         await commitSettings(workingRoot, app);
       } catch (error) {
         // The repository stays: it was made in a folder the operator trusted.
-        throw new AppHostError(`Committing ${FLOW_STATE_DIR}/ in ${workingRoot} failed: ${errorText(error)}`, 1);
+        throw new AppHostError(`Committing the folder's settings in ${workingRoot} failed: ${errorText(error)}`, 1);
       }
       io.write("Committed the folder's settings.");
     }
@@ -403,17 +405,18 @@ async function inRepository(folder: string): Promise<boolean> {
 
 /**
  * The first commit in the repository `init` just made in `workingRoot`:
- * `.flow-state/` alone, whose `.gitignore` keeps the keys out (and `data/`'s
- * keeps the data out), as `<app> init: folder settings`. Without a commit the
- * repository has no HEAD, and a coding run's branch is cut from HEAD. It is
- * the operator's commit when their `user.name` and `user.email` are both set,
- * else `<app> <<app>@localhost>`'s, set on this one command and written to no
- * config.
+ * `.flow-state/settings.json` and `.flow-state/.gitignore` alone, named so
+ * nothing else in the folder is staged, as `<app> init: folder settings`.
+ * Without a commit the repository has no HEAD, and a coding run's branch is
+ * cut from HEAD. It is the operator's commit when their `user.name` and
+ * `user.email` are both set, else `<app> <<app>@localhost>`'s, set on this one
+ * command and written to no config. Like every host git call it runs no hooks;
+ * the operator's signing config applies.
  */
 async function commitSettings(workingRoot: string, app: string): Promise<void> {
   const git = (args: string[]) => hostGit(args, { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
   const identity = (await isSet(git, "user.name")) && (await isSet(git, "user.email")) ? [] : ["-c", `user.name=${app}`, "-c", `user.email=${app}@localhost`];
-  await git(["add", "--", FLOW_STATE_DIR]);
+  await git(["add", "--", `${FLOW_STATE_DIR}/${SETTINGS_FILE}`, `${FLOW_STATE_DIR}/.gitignore`]);
   await git([...identity, "commit", "--quiet", "-m", `${app} init: folder settings`]);
 }
 

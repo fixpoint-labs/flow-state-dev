@@ -282,13 +282,14 @@ describe("init with gitRepository", () => {
   };
 
   // A repository with no commit has no HEAD, and a coding run's branch is cut from HEAD.
-  it("commits .flow-state/ alone in the repository it makes, as the operator, leaving the folder's other files and the app's data out", async () => {
+  it("commits the settings file and its .gitignore alone in the repository it makes, as the operator, leaving every other file out", async () => {
     isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n");
-    box.plant(box.root, { "notes.md": "stray\n" });
+    box.plant(box.root, { "notes.md": "stray\n", ".flow-state/notes.txt": "stray in the folder\n", ".flow-state/.env": "OPENAI_API_KEY=sk-dummy\n" });
     writeFileSync(join(dataDir(box.root, "note-app"), "store.db"), "data\n");
     const out = io();
     expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(0);
     expect(git(box.root, "ls-tree", "-r", "--name-only", "HEAD").split("\n")).toEqual([".flow-state/.gitignore", ".flow-state/settings.json"]);
+    expect(git(box.root, "ls-tree", "-r", "HEAD")).not.toMatch(/\.flow-state\/\.env/);
     expect(git(box.root, "log", "-1", "--format=%s")).toBe("note-app init: folder settings");
     expect(git(box.root, "log", "-1", "--format=%an <%ae>")).toBe("Ada <ada@example.com>");
     expect(out.lines).toEqual(expect.arrayContaining([`Created a git repository in ${box.root}.`, "Committed the folder's settings."]));
@@ -308,7 +309,7 @@ describe("init with gitRepository", () => {
     const out = io();
     expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
     expect(out.lines).toContain(`Created a git repository in ${box.root}.`);
-    expect(out.lines.at(-1)).toMatch(new RegExp(`^Committing \\.flow-state/ in ${box.root} failed: [\\s\\S]*gpg failed to sign`));
+    expect(out.lines.at(-1)).toMatch(new RegExp(`^Committing the folder's settings in ${box.root} failed: [\\s\\S]*gpg failed to sign`));
     expect(out.lines).not.toContain("Committed the folder's settings.");
     expect(git(box.root, "rev-parse", "--show-toplevel")).toBe(box.root);
     expect(() => git(box.root, "rev-parse", "--verify", "--quiet", "HEAD")).toThrow();
