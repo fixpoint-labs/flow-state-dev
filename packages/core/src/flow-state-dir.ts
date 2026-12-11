@@ -41,7 +41,6 @@ export function flowStateDataPath(root: string, app: string): string {
   return join(root, FLOW_STATE_DIR, DATA_DIR, app);
 }
 
-// FIX-3177: epic FIX-3165 ER-4, BP-034.
 /**
  * The paths, relative to a root, that `.flow-state/` replaced for every app:
  * refused by name where a host starts, never read, written or migrated. An app
@@ -66,6 +65,18 @@ export function oldLayoutProblem(root: string, extra: readonly string[] = []): s
     `${found.join(", ")} ${found.length === 1 ? "is" : "are"} the old layout, which nothing reads any more. ` +
     `Move what you keep into ${join(root, FLOW_STATE_DIR)} and delete ${found.length === 1 ? "it" : "them"}.`
   );
+}
+
+/**
+ * The data root of an app whose host names none: `<cwd>/.flow-state/data/app/`.
+ * The one fallback the engine and a block with no `ctx.dataRoot` share.
+ *
+ * @throws Error when `cwd` holds the old layout (see {@link oldLayoutProblem}).
+ */
+export function defaultDataRoot(cwd: string): string {
+  const oldLayout = oldLayoutProblem(cwd);
+  if (oldLayout !== undefined) throw new Error(oldLayout);
+  return flowStateDataPath(cwd, "app");
 }
 
 /** The paths under `dir` that `segments` names, a `*` segment matching any one entry. */

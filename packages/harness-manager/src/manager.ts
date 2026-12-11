@@ -138,9 +138,8 @@ import {
   recordedHoldOf,
   withHoldRetries,
 } from "./held";
-import { askMarkerPath, readAskMarker, ASK_MARKER_IGNORE_RULE } from "./ask";
-import { flowStateChangeProblem } from "./run-files";
-import { oldLayoutProblem } from "@flow-state-dev/core/flow-state-dir";
+import { askMarkerPath, readAskMarker } from "./ask";
+import { flowStateChangeProblem, RUN_FILES_EXCLUDE_RULE } from "./run-files";
 import { planRunWrote } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
 import { HeldOnQuestion, askStep } from "./ask-step";
@@ -204,6 +203,7 @@ import {
   locationFor,
   placeFor,
   refreshCheckout,
+  refuseUnusablePlace,
   releaseCheckout,
   runBoardSegment,
   runIdentityKey,
@@ -1660,14 +1660,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (place.setup?.status === "failed") {
         ctx.emit.status(`Setup failed: ${place.setup.tail}`, { transient: false });
       }
-      // A checkout left on another branch with uncommitted changes is the
-      // run's to sort out; running on it would commit to the wrong branch.
-      if (place.repo?.offBranch !== undefined) {
-        throw new WorkspaceRefusedError("checkout-moved", place.repo.offBranch.message);
-      }
-      // A checkout still holding the old run-file folder is refused by name: nothing reads or moves it (epic ER-4).
-      const oldLayout = oldLayoutProblem(place.cwd);
-      if (oldLayout !== undefined) throw new WorkspaceRefusedError("old-layout", oldLayout);
+      refuseUnusablePlace(place);
       if (holding) await recordPlace(ctx, host.hostId(), "ready");
       return place;
     } catch (cause) {
@@ -2201,7 +2194,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       "Committed by the host: the run was contained to its checkout, so it couldn't commit.";
     try {
       // The run-files rule is written back first: a turn may have rewritten info/exclude (epic D6).
-      const made = await commitTurn(state.place, { message, exclude: ASK_MARKER_IGNORE_RULE });
+      const made = await commitTurn(state.place, { message, exclude: RUN_FILES_EXCLUDE_RULE });
       if (made.commit !== null) ctx.emit.status(`The host committed this turn's changes (${made.commit.slice(0, 12)}).`, { transient: false });
     } catch (cause) {
       if (cause instanceof WorkspaceRefusedError) throw runRefused(ctx, refusedMessage("host", cause));
@@ -2266,18 +2259,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                   () => state.baseCommit ?? null,
                 ));
 
-      // Epic FIX-3165 D6.
       /**
-       * **No branch with a commit that touches `.flow-state/` settles**, in either
-       * arm that settles: what keeps a question or a reply out of a commit is a
-       * rule a run can reach. Run last before the decision is kept, after any
-       * completion command, and the commit it passed is kept with the decision:
-       * landing lands that commit or nothing (`LandTarget.checkedCommit`).
-       *
-       * A files-only run has no branch to check: it is pinned `{ filesOnly: true }`
-       * only when its place has no repository (the first-provision pin), so it has
-       * no git, no commits and no base. Its run-file folder is kept out of its
-       * saved files instead (`leavingOut` in workspace's `provisionFiles`).
+       * Refuse a branch any of whose own commits touches `.flow-state/`; the
+       * commit it passed, which landing lands or nothing. `null` for a
+       * files-only run, which has no branch.
        */
       const refuseFlowStateChanges = async (): Promise<string | null> => {
         if (state.filesOnly === true) return null;

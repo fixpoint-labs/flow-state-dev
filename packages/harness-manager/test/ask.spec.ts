@@ -8,7 +8,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
-import { ASK_MARKER_DIR, ASK_MARKER_IGNORE_RULE, askMarkerPath, isAskMarkerPath, readAskMarker } from "../src/ask";
+import { ASK_MARKER_DIR, askMarkerPath, isAskMarkerPath, readAskMarker } from "../src/ask";
+import { RUN_FILES_EXCLUDE_RULE } from "../src/run-files";
 import { replyFolderPath } from "../src/replies";
 
 describe("the marker — inside the checkout, gitignored, and per run", () => {
@@ -35,7 +36,7 @@ describe("the marker — inside the checkout, gitignored, and per run", () => {
     const repo = mkdtempSync(join(tmpdir(), "harness-exclude-"));
     try {
       execFileSync("git", ["init", "-q", repo]);
-      writeFileSync(join(repo, ".git", "info", "exclude"), `${ASK_MARKER_IGNORE_RULE}\n`);
+      writeFileSync(join(repo, ".git", "info", "exclude"), `${RUN_FILES_EXCLUDE_RULE}\n`);
       for (const derived of [askMarkerPath(repo, 1, 1), join(replyFolderPath(repo, 1, 1), "a.md")]) {
         const ignored = execFileSync("git", ["check-ignore", "--no-index", derived], { cwd: repo, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
         expect(ignored.trim()).toBe(derived);

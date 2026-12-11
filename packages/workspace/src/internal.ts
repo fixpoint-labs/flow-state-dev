@@ -20,7 +20,7 @@ export { isolatedArchive } from "./safe-git";
 // run-end and plan-run checks. Each git argument they pass is fixed here, in
 // workspace (see `safe-git.ts`). The copy cap is exported for tests.
 export { branchHead, pathsCommittedUnder } from "./run-commits";
-// The host's info/exclude line for a run's files, which harness-manager names (FIX-3177).
+// The host's info/exclude line for a run's files, which harness-manager names.
 export { writeExcludeRule } from "./worktree";
 export { MAX_COPIED_BYTES, treeChangedSince, workingTreeChanged } from "./working-tree";
 

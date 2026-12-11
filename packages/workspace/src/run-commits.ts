@@ -23,7 +23,7 @@
  * is read by `working-tree.ts`, never through git's filters.
  */
 import { z } from "zod";
-import { checkoutGit as git, isolatedMergeTree, pathsOf } from "./safe-git";
+import { checkoutGit as git, checkoutGitBytes, isolatedMergeTree, pathsOf } from "./safe-git";
 import { countLines, workingChanges, workingPatch, type WorkingChange } from "./working-tree";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -57,18 +57,44 @@ export interface RunCommits {
 }
 
 /**
- * The paths under `dir` (relative to the repository root, `/`-separated,
- * matched ignoring case for a case-folding filesystem) that any commit
- * reachable from `head` but from none of `exclude` touches: each commit on its
- * own, so a file added in one and deleted in the next is still named. A merge
- * names only what differs from every parent (`--cc`), so the base it brings
- * in is not counted, and what the merge itself adds is. A settlement check
- * reads it, so unlike the reads above it throws when git can't answer: an
- * unreadable history never reads as "touched nothing".
+ * The paths under `dir` (`/`-separated, matched ignoring case) that the
+ * commits `head` reaches and none of `exclude` does change, read with no
+ * history simplification, so nothing a merge hides is skipped:
+ *
+ * - each non-merge commit's own diff against its parent, so a file added in
+ *   one commit and deleted in the next is still named;
+ * - `head` against the newest of `exclude` it contains (against each, where
+ *   they are on separate lines), so a merge's own resolution counts (one that
+ *   drops what the base added, say), while a change the base made and the
+ *   branch merged as it was does not.
+ *
+ * Throws when git can't answer, or when `head` contains none of `exclude`:
+ * an unreadable history never reads as "touched nothing".
  */
 export async function pathsCommittedUnder(cwd: string, head: string, exclude: readonly string[], dir: string): Promise<string[]> {
-  const out = await git(cwd, ["log", "--format=", "--name-only", "-z", "--no-renames", "--cc", head, "--not", ...exclude, "--", `:(icase)${dir}`]);
-  return [...new Set(pathsOf(out.replace(/\n/g, "\0")))];
+  const pathspec = ["--", `:(icase)${dir}`];
+  const commits = (await git(cwd, ["rev-list", "--no-merges", head, "--not", ...exclude])).trim();
+  const own =
+    commits === ""
+      ? ""
+      : (await checkoutGitBytes(cwd, ["diff-tree", "--stdin", "-r", "--root", "--no-commit-id", "--name-only", "--no-renames", "-z", ...pathspec], `${commits}\n`)).toString("utf8");
+  const contained: string[] = [];
+  for (const base of exclude) if (await isAncestor(cwd, base, head)) contained.push(base);
+  if (contained.length === 0) throw new Error(`${head} contains none of the commits its changes are read from`);
+  let newest: string | undefined;
+  for (const base of contained) if (await allAncestorsOf(cwd, contained, base)) newest = base;
+  // Bases on separate lines (a cut on a local-only branch, and the remote's tip it merged): only what
+  // differs from every one of them is the branch's own, as a merge's combined diff reads it.
+  const against = newest === undefined ? contained : [newest];
+  const differs = await Promise.all(against.map(async (base) => new Set(pathsOf(await git(cwd, ["diff", "--name-only", "--no-renames", "-z", base, head, ...pathspec])))));
+  const resolved = [...differs[0]!].filter((path) => differs.every((set) => set.has(path)));
+  return [...new Set([...pathsOf(own), ...resolved])];
+}
+
+/** Whether every commit of `commits` is `tip` or in its history. */
+async function allAncestorsOf(cwd: string, commits: readonly string[], tip: string): Promise<boolean> {
+  for (const commit of commits) if (commit !== tip && !(await isAncestor(cwd, commit, tip))) return false;
+  return true;
 }
 
 /** The commit `cwd`'s checkout is on, or `null` when git can't read one there. */

@@ -14,7 +14,8 @@ import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localWorkspaceHost, WorkspaceRefusedError } from "../src/local-host";
-import { programsOff, switchedBranch } from "../src/land";
+import { mergeInCheckout, programsOff, switchedBranch } from "../src/land";
+import { hostGitText } from "../src/host-git";
 import { createRemote, git, tempDir, type Remote } from "./git-fixtures";
 
 const PR_URL = "https://github.com/acme/widgets/pull/42";
@@ -421,6 +422,38 @@ describe("the pull request already open from a run's branch, asked before its re
       ghOnPath('[{"number":5809,"url":"https://github.com/acme/widgets/pull/5809"}]');
       expect(await h.existingPullRequest!({ cwd: place.cwd, branch: "fsd/run-1" })).not.toHaveProperty("tip");
     });
+  });
+});
+
+// FIX-3177: the commit a check passed is what lands, even when the branch moves while the landing runs.
+describe("a landing bound to the commit a check passed", () => {
+  it("pushes that commit, not one the branch gained while GitHub was asked", async () => {
+    const { h, place, commit } = await runWithCommit();
+    const racing = join(tempDir("land-gh-race"), "gh");
+    // `pr list` runs before the push: the run's branch gains a settings commit while it does.
+    writeFileSync(
+      racing,
+      `#!/bin/sh\nif [ "$2" = "list" ]; then\n  cd '${place.cwd}' && mkdir -p .flow-state && echo '{}' > .flow-state/settings.json && ` +
+        `git add -f .flow-state && git -c user.email=r@r -c user.name=r commit -q -m late >/dev/null\n  echo '[]'\nelse echo '${PR_URL}'; fi\n`,
+    );
+    chmodSync(racing, 0o755);
+
+    await h.land!({ cwd: place.cwd, branch: "fsd/run-1", checkedCommit: commit }, { kind: "pull-request", title: "t", body: "b", gh: racing });
+
+    expect(git(place.cwd, "rev-parse", "refs/heads/fsd/run-1")).not.toBe(commit);
+    expect(upstream.rev("refs/heads/fsd/run-1")).toBe(commit);
+  });
+
+  it("merges that commit, not the branch's tip", async () => {
+    const { place, commit } = await runWithCommit();
+    writeFileSync(join(place.cwd, "late.txt"), "late\n");
+    git(place.cwd, "add", "late.txt");
+    git(place.cwd, "commit", "-q", "-m", "late");
+    const gits = hostGitText(() => 30_000, {});
+    const merged = await mergeInCheckout(gits, gits, repo, "fsd/run-1", { commit, notRestored: (_b, e) => e as Error });
+    expect(merged.kind).toBe("merged");
+    git(repo, "merge-base", "--is-ancestor", commit, "HEAD");
+    expect(existsSync(join(repo, "late.txt"))).toBe(false);
   });
 });
 

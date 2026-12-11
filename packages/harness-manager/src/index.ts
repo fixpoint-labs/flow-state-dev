@@ -268,7 +268,7 @@ export {
 } from "./readiness";
 
 // ── The ask marker ──────────────────────────────────────────────────────────
-export { ASK_MARKER_DIR, ASK_MARKER_IGNORE_RULE, askMarkerPath } from "./ask";
+export { ASK_MARKER_DIR, askMarkerPath } from "./ask";
 export type { ReplyDraft, ReviewReplyPoster } from "./replies";
 
 // ── Construction-time guards a host runs at its own door ─────────────────────

@@ -39,7 +39,7 @@ import { warnOnce } from "@flow-state-dev/core/internal";
 import type { CapabilitySlot, StoreAdapter, StoresConfig } from "../stores/store-adapter";
 import { inMemoryStores } from "../stores";
 import { resolveProfileStores } from "./resolve-slots";
-import { flowStateDataPath, oldLayoutProblem } from "@flow-state-dev/core/flow-state-dir";
+import { defaultDataRoot } from "@flow-state-dev/core/flow-state-dir";
 import { installKits, kitStartedHost, planKits, type InstalledKits, type KitPlan } from "./kits";
 import type { FlowRunner } from "../transports/runner";
 import { refuseRetiredDispatcherOption } from "../transports/runner";
@@ -1555,13 +1555,11 @@ export function isFlowState(value: unknown): value is FlowState {
   );
 }
 
-/**
- * The data root of an app whose host names none: `<cwd>/.flow-state/data/app/`.
- *
- * @throws FlowStateConfigError when `cwd` holds the old layout's folder.
- */
+/** {@link defaultDataRoot}, its refusal as the engine's config error. */
 function fallbackDataRoot(cwd: string): string {
-  const oldLayout = oldLayoutProblem(cwd);
-  if (oldLayout !== undefined) throw new FlowStateConfigError(oldLayout);
-  return flowStateDataPath(cwd, "app");
+  try {
+    return defaultDataRoot(cwd);
+  } catch (error) {
+    throw new FlowStateConfigError((error as Error).message);
+  }
 }

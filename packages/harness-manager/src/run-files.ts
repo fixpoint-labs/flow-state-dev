@@ -15,7 +15,6 @@ import { DATA_DIR, FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { isStrictlyInside } from "@flow-state-dev/workspace";
 import { pathsCommittedUnder, type RegularFileRefusal } from "@flow-state-dev/workspace/internal";
 
-// Epic FIX-3165 D3 and D6.
 /**
  * The folder, relative to the checkout, a run's question and reply files live
  * under: `.flow-state/data/harness-manager/`. In the
@@ -57,21 +56,10 @@ export async function realFolderInCheckout(workspacePath: string, folder: string
 }
 
 /**
- * Why a run's branch is refused at settlement, or `undefined` when none of its
- * own commits, up to `head`, touches `.flow-state/`.
- *
- * The host's `info/exclude` line keeps a run's question and replies out of a
- * commit only while it stands, and a harness that reaches the git directory
- * (Cursor; Claude Code where `.git` sits inside the checkout) can rewrite it,
- * or a `.gitignore` the run adds can outrank it. So no branch with a commit
- * that touches `.flow-state/` settles, whatever the ignore state: a coding run
- * doesn't change a repository's own `.flow-state/` either.
- *
- * The run's own commits are those `head` reaches and none of `bases` does
- * (the recorded cut, and the base tip when the run merged it in), each read
- * on its own: a file added and then deleted is still in the branch's history,
- * and a change the base made is not the run's. With no base, or a history git
- * can't read, the branch is refused.
+ * Why a run's branch is refused at settlement: its own history up to `head`
+ * (`pathsCommittedUnder`, past `bases`) touches `.flow-state/`, whatever the
+ * ignore state. `undefined` when it doesn't. No `head`, no base, or a history
+ * git can't read is refused too.
  */
 export async function flowStateChangeProblem(checkout: string, head: string | null, bases: readonly (string | null)[]): Promise<string | undefined> {
   const known = [...new Set(bases.filter((base): base is string => base !== null))];

@@ -18,7 +18,7 @@
  * **`<checkout>/.flow-state/data/harness-manager/ask/`**, because it must be:
  * - **Writable.** Inside `cwd` is the only place the harness lets a run write
  *   without extra config, and a denied write still ends the run as `"success"`.
- * - **Not committable.** The host writes {@link ASK_MARKER_IGNORE_RULE} into
+ * - **Not committable.** The host writes `RUN_FILES_EXCLUDE_RULE` (`./run-files`) into
  *   the repository's `info/exclude` before provisioning and before each git
  *   command it runs, provisioning refuses a repository that tracks a marker or
  *   un-ignores the folder (`ASK_MARKER_IGNORED` in `./workspace`), and
@@ -28,17 +28,10 @@
 import { basename, dirname, join, sep } from "node:path";
 import { readRegularFileBounded } from "@flow-state-dev/workspace/internal";
 
-import { realFolderInCheckout, RUN_FILE_MAX_BYTES, RUN_FILE_REFUSALS, RUN_FILES_DIR, RUN_FILES_EXCLUDE_RULE } from "./run-files";
+import { realFolderInCheckout, RUN_FILE_MAX_BYTES, RUN_FILE_REFUSALS, RUN_FILES_DIR } from "./run-files";
 
 /** The directory, relative to the checkout, the marker lives in. */
 export const ASK_MARKER_DIR = join(RUN_FILES_DIR, "ask");
-
-/**
- * The `info/exclude` line the host writes for the run files, spelled once for
- * the host and the tests: it covers the ask marker and the reply drafts alike.
- * No target repository adds it to a `.gitignore`.
- */
-export const ASK_MARKER_IGNORE_RULE = RUN_FILES_EXCLUDE_RULE;
 
 /** Where THIS run of attempt `attempt` must write a question, if it has one. */
 export function askMarkerPath(workspacePath: string, attempt: number, run: number): string {

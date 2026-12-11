@@ -376,7 +376,6 @@ export interface BlockContext<
    */
   settings: FlowStateSettings;
 
-  // FIX-3177 D1 (amended).
   /**
    * The app's data root, `<working root>/.flow-state/data/<app>/`, as its host
    * named it (`createFlowState({ dataRoot })`), or the working directory's

@@ -45,11 +45,12 @@ import {
   type LockHolder,
   type WorktreeCollection,
   type WorkspaceHost,
+  type WorkspacePlace,
   type RunSourceAnswer,
 } from "@flow-state-dev/workspace";
-import { ASK_MARKER_DIR, ASK_MARKER_IGNORE_RULE, isAskMarkerPath } from "./ask";
+import { ASK_MARKER_DIR, isAskMarkerPath } from "./ask";
 import { REPLY_DIR } from "./replies";
-import { RUN_FILES_DIR } from "./run-files";
+import { RUN_FILES_DIR, RUN_FILES_EXCLUDE_RULE } from "./run-files";
 import { oldLayoutProblem } from "@flow-state-dev/core/flow-state-dir";
 import { DERIVED_IDENTITY, LOCK_SUFFIX, OWNED_SEGMENT } from "./identity";
 
@@ -564,11 +565,12 @@ function isRunFilePath(gitPath: string): boolean {
  * host on every provision: the host writes its `info/exclude` line first,
  * then a checkout whose repository tracks a run file there, or un-ignores the
  * directory, is refused before the agent runs, on a reused branch as well as
- * a new one.
+ * a new one. Settlement would refuse such a branch too, but only after the
+ * run worked: this refuses it before the run starts.
  */
 export const ASK_MARKER_IGNORED: IgnoredDirectory = {
   dir: RUN_FILES_DIR.split(sep).join("/"),
-  rule: ASK_MARKER_IGNORE_RULE,
+  rule: RUN_FILES_EXCLUDE_RULE,
   guards: isRunFilePath,
   why:
     "A run writes the question it needs answered, and its replies to review comments, to files " +
@@ -594,13 +596,20 @@ export async function provisionCheckout(
 ): Promise<Checkout> {
   const branch = branchFor(location);
   const place = await host.provision(answer, { place: placeFor(location), branch, ignored: ASK_MARKER_IGNORED });
-  if (place.repo?.offBranch !== undefined) {
-    throw new WorkspaceRefusedError("checkout-moved", place.repo.offBranch.message);
-  }
-  // The old run-file folder is refused by name: nothing reads or moves it (epic ER-4).
+  refuseUnusablePlace(place);
+  return { path: place.cwd, branch, created: place.repo?.created ?? false };
+}
+
+/**
+ * Refuse a provisioned place a run can't work in: a checkout left off the
+ * run's branch with uncommitted changes (`checkout-moved`), whose run would
+ * commit to the wrong branch, or one still holding the old layout's folder,
+ * which nothing reads or moves (`old-layout`).
+ */
+export function refuseUnusablePlace(place: WorkspacePlace): void {
+  if (place.repo?.offBranch !== undefined) throw new WorkspaceRefusedError("checkout-moved", place.repo.offBranch.message);
   const oldLayout = oldLayoutProblem(place.cwd);
   if (oldLayout !== undefined) throw new WorkspaceRefusedError("old-layout", oldLayout);
-  return { path: place.cwd, branch, created: place.repo?.created ?? false };
 }
 
 /** A held checkout. Release it on every exit from the attempt that took it. */

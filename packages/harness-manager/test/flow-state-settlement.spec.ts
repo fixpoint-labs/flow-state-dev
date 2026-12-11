@@ -68,6 +68,43 @@ describe("the .flow-state/ settlement check", () => {
     expect(task.feedback).toContain(question);
   }, 60_000);
 
+  it("refuses a question committed on a side branch the run merged while keeping its own tree", async () => {
+    // A merge that matches one parent hides the other from a path-limited walk; its commits still land.
+    const lab = claimHost({
+      mode: "claim",
+      script: [{ commits: 1, during: async () => {
+        const cwd = lab.seen.at(-1)!.cwd;
+        const run = gitIn(cwd, "rev-parse", "--abbrev-ref", "HEAD").trim();
+        gitIn(cwd, "checkout", "-q", "-b", "side");
+        commitFile(cwd, question, "Which one?\n", "ask on a side branch");
+        gitIn(cwd, "checkout", "-q", run);
+        gitIn(cwd, "merge", "-q", "-s", "ours", "--no-edit", "side");
+      } }],
+    });
+    const task = await settle(lab);
+    expect(task.status).not.toBe("completed");
+    expect(task.feedback).toContain(question);
+  }, 60_000);
+
+  it("refuses a run that merged the moved-on base but resolved its new settings away", async () => {
+    // What lands deletes the base's settings: the merge's own resolution, which no commit of the run's names.
+    const lab = claimHost({
+      mode: "claim",
+      upstream: true,
+      script: [{ commits: 1, during: async () => {
+        const cwd = lab.seen.at(-1)!.cwd;
+        pushToBase(lab.upstream, ".flow-state/settings.json", "{\"a\":1}\n");
+        gitIn(cwd, "fetch", "-q", lab.upstream, "main");
+        gitIn(cwd, "merge", "-q", "--no-commit", "--no-ff", "FETCH_HEAD");
+        gitIn(cwd, "rm", "-q", "--", ".flow-state/settings.json");
+        gitIn(cwd, "commit", "-q", "--no-edit");
+      } }],
+    });
+    const task = await settle(lab);
+    expect(task.status).not.toBe("completed");
+    expect(task.feedback).toContain(".flow-state/settings.json");
+  }, 60_000);
+
   it("settles a run that touched only source while the base moved on with a .flow-state/ change it never merged", async () => {
     // The base's settings change is not the run's: the run's own commits are what is read.
     const lab = claimHost({

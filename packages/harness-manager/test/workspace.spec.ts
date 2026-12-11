@@ -36,7 +36,8 @@ import {
 } from "../src/workspace";
 import { localRepoWorkspaceHost, WorkspaceRefusedError } from "@flow-state-dev/workspace";
 import { seedRepo } from "./fixtures";
-import { ASK_MARKER_DIR, ASK_MARKER_IGNORE_RULE } from "../src/ask";
+import { ASK_MARKER_DIR } from "../src/ask";
+import { RUN_FILES_EXCLUDE_RULE } from "../src/run-files";
 import { REPLY_DIR } from "../src/replies";
 
 /** The one repository a test's runs are cut from, and where their checkouts go. */
@@ -1258,7 +1259,7 @@ describe("provisioning refuses a repository that would commit the ask marker", (
    * the host writes, so this is the one way a repository can still un-guard them.
    */
   function dropIgnoreRule(sourceRepo: string): void {
-    writeFileSync(join(sourceRepo, ".gitignore"), `!${ASK_MARKER_IGNORE_RULE}\n`);
+    writeFileSync(join(sourceRepo, ".gitignore"), `!${RUN_FILES_EXCLUDE_RULE}\n`);
     execFileSync("git", ["add", ".gitignore"], { cwd: sourceRepo, stdio: "pipe" });
     execFileSync("git", ["commit", "-q", "-m", "un-ignore the run files"], {
       cwd: sourceRepo,
@@ -1270,7 +1271,7 @@ describe("provisioning refuses a repository that would commit the ask marker", (
   it("writes the rule into the source repository's info/exclude, which ignored nothing", async () => {
     const config = workspace();
     const checkout = await provision(config, at("FIX-1219", "implement"));
-    expect(readFileSync(join(config.sourceRepo, ".git", "info", "exclude"), "utf8").split("\n")).toContain(ASK_MARKER_IGNORE_RULE);
+    expect(readFileSync(join(config.sourceRepo, ".git", "info", "exclude"), "utf8").split("\n")).toContain(RUN_FILES_EXCLUDE_RULE);
     mkdirSync(join(checkout.path, ASK_MARKER_DIR), { recursive: true });
     writeFileSync(join(checkout.path, ASK_MARKER_DIR, "1-1.md"), "a question\n");
     execFileSync("git", ["add", "-A"], { cwd: checkout.path, stdio: "pipe" });

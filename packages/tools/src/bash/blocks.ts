@@ -55,7 +55,7 @@ import {
 } from "@flow-state-dev/workspace";
 import type { ProjectedEntryExtra, ProjectionSession, ScopeName, ScopePrincipal } from "@flow-state-dev/workspace";
 import { collectionMountSpec } from "@flow-state-dev/workspace/internal";
-import { flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
+import { defaultDataRoot } from "@flow-state-dev/core/flow-state-dir";
 import { KEEP_MARKER, TMP_DIR, isScratch } from "./sandbox-place";
 import { holdRunFolder, releaseRunFolder, sweepRunFoldersOnce } from "./run-folders";
 import {
@@ -447,14 +447,13 @@ function workspaceFolder(root: string, scope: WorkspaceScope, identity: ScopePri
   return scopeFolder(root, coreScope(scope), identity);
 }
 
-// FIX-3177 D1, amended: the host names the root, and the engine puts it on the block's context.
 /**
  * The data root the scope folders and the run ledger sit under: the one the
- * block's context carries, or, on a context no engine built, the working
- * directory's `app` folder, the engine's own fallback.
+ * block's context carries, or, on a context no engine built, the engine's own
+ * fallback (`defaultDataRoot`).
  */
 function dataRootOf(ctx: Pick<BlockContext, "dataRoot"> | undefined): string {
-  return ctx?.dataRoot ?? flowStateDataPath(process.cwd(), "app");
+  return ctx?.dataRoot ?? defaultDataRoot(process.cwd());
 }
 
 // ---------------------------------------------------------------------------
