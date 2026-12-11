@@ -404,14 +404,8 @@ async function inRepository(folder: string): Promise<boolean> {
 }
 
 /**
- * The first commit in the repository `init` just made in `workingRoot`:
- * `.flow-state/settings.json` and `.flow-state/.gitignore` alone, named so
- * nothing else in the folder is staged, as `<app> init: folder settings`.
- * Without a commit the repository has no HEAD, and a coding run's branch is
- * cut from HEAD. It is the operator's commit when their `user.name` and
- * `user.email` are both set, else `<app> <<app>@localhost>`'s, set on this one
- * command and written to no config. Like every host git call it runs no hooks;
- * the operator's signing config applies.
+ * `gitRepository`'s first commit in `workingRoot`, quiet. The fallback
+ * identity goes on the commit's own argv as `-c`, so no config is written.
  */
 async function commitSettings(workingRoot: string, app: string): Promise<void> {
   const git = (args: string[]) => hostGit(args, { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
