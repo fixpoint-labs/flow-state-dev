@@ -62,6 +62,18 @@ describe("kit fills on the session config", () => {
     expect(() => flowWith("kit-no-point", block, [{ hook: reviewed, block: fill("kit-fill") }])).not.toThrow();
   });
 
+  // The engine refuses a kit fill none of its kit's flows joins, so the flow
+  // must say which it joined, by the resolver's own placement and not a re-derivation.
+  it("records which kit fills it joined: one a block declares and a request point, not one nothing declares", () => {
+    const quiet = defineHook({ name: "test.quiet", inputSchema: z.any() });
+    const block = sequencer({ name: "review" }).step(noop).hook(reviewed);
+    const joined: HookSlotFill = { hook: reviewed, block: fill("joined") };
+    const request: HookSlotFill = { hook: REQUEST_STARTED.hook, block: fill("request") };
+    const dead: HookSlotFill = { hook: quiet, block: fill("dead") };
+    const flow = flowWith("kit-joined", block, [joined, request, dead]);
+    expect(flow.joinedKitFills).toEqual(new Set([joined, request]));
+  });
+
   it("refuses a second hook under the kit's point name", () => {
     const other = defineHook({ name: reviewed.name, inputSchema: z.any() });
     const block = sequencer({ name: "review" }).step(noop).hook(other);

@@ -1467,7 +1467,9 @@ function normalizeFlowConfig(
   // Off the same walk: every hook the flow reaches, registered by identity,
   // and each declaration's fills in order. Refuses here, at definition, a
   // second hook with one name and a fill on a block that does not declare it.
-  const hookFills = resolveHookFills(kind, declaredReachable, kitBlockFills);
+  // A request-point fill runs in every flow, so it is joined wherever it rides.
+  const { fills: hookFills, joined } = resolveHookFills(kind, declaredReachable, kitBlockFills);
+  const joinedKitFills = new Set([...kitRequestFills, ...joined]);
   const flowOwnResources = options?.resources ?? definition.resources;
   // Accessor keys declared in the flow's OWN `resources` map, captured before
   // block-tree/capability resources bubble up and merge in (FIX-688). The
@@ -1540,6 +1542,7 @@ function normalizeFlowConfig(
     isolateOrgState,
     scopeStateSchemas,
     hookFills,
+    joinedKitFills,
     lifecycleFills
   };
 }
@@ -1633,6 +1636,7 @@ export function defineFlow<
     // fills its blocks' defaults like a minted copy does.
     scopeStateSchemas: baseInstance.scopeStateSchemas,
     ...(baseInstance.hookFills !== undefined ? { hookFills: baseInstance.hookFills } : {}),
+    ...(baseInstance.joinedKitFills !== undefined ? { joinedKitFills: baseInstance.joinedKitFills } : {}),
     ...(baseInstance.lifecycleFills !== undefined ? { lifecycleFills: baseInstance.lifecycleFills } : {})
   });
 }
