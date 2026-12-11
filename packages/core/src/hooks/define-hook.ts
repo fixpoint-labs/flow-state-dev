@@ -93,15 +93,6 @@ export function hookPointOf<TSchema extends ZodTypeAny, TOutputSchema extends Zo
 }
 
 /**
- * True when `value` is a hook made by {@link defineHook}.
- *
- * @internal
- */
-export function isHookDefinition(value: unknown): value is HookDefinition {
-  return typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "hook";
-}
-
-/**
  * The declaration an engine-raised point runs by.
  *
  * @internal
