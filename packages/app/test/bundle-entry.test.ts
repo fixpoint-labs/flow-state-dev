@@ -13,11 +13,17 @@ import { useSandbox } from "./helpers";
 
 const box = useSandbox();
 
-/** Evaluate a built browser module with `table` as the page's host library table, and return its exports. */
+let evaluations = 0;
+
+/**
+ * Evaluate a built browser module with `table` as the page's host library table, and return its exports.
+ * Each evaluation is its own module: two builds with the same bytes would otherwise share one cached import.
+ */
 async function evaluate(file: string, table: Record<string, unknown>): Promise<Record<string, unknown>> {
   (globalThis as Record<string, unknown>)[HOST_LIBRARIES_GLOBAL] = table;
   try {
-    return (await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(readFileSync(file, "utf8")).toString("base64")}`)) as Record<string, unknown>;
+    const source = `${readFileSync(file, "utf8")}\n// evaluation ${++evaluations}`;
+    return (await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`)) as Record<string, unknown>;
   } finally {
     delete (globalThis as Record<string, unknown>)[HOST_LIBRARIES_GLOBAL];
   }
@@ -110,11 +116,30 @@ describe("bundleEntry", () => {
     expect(built.ok).toBe(false);
     if (built.ok) return;
     expect(built.error).toMatch(/broken\.tsx:1/);
+    expect(built.error).not.toContain(box.root);
   });
 
-  it("returns a missing entry as an error", async () => {
+  it("builds a browser fill with no source map: the page is served neither the fill's source nor the host's paths", async () => {
+    box.plant(box.root, { "ui/plain.tsx": `export default function Plain() { return <p>plain</p>; }` });
+    const built = await bundleEntry({ entry: join(box.root, "ui/plain.tsx"), platform: "browser", outDir: join(box.root, "out") });
+    if (!built.ok) throw new Error(built.error);
+    for (const file of built.files) {
+      const text = readFileSync(file, "utf8");
+      expect(text).not.toMatch(/sourceMappingURL/);
+      // esbuild's per-file `// <path>` comments name where the host keeps the fill.
+      expect(text).not.toMatch(/\/\/ [^\n]*plain\.tsx/);
+      expect(text).toContain("plain");
+    }
+    expect(built.files.some((file) => file.endsWith(".map"))).toBe(false);
+  });
+
+  it("returns a missing entry as an error, naming it relative to the fill, never by where the host keeps it", async () => {
     const built = await bundleEntry({ entry: join(box.root, "ui/nope.tsx"), platform: "browser", outDir: join(box.root, "out") });
     expect(built).toMatchObject({ ok: false });
+    if (built.ok) return;
+    expect(built.error).toMatch(/nope\.tsx/);
+    expect(built.error).not.toContain(box.root);
+    expect(built.error).not.toContain(process.cwd());
   });
 
   it("changes the hash when the fill's code changes, so a rebuilt fill is never read from a cache", async () => {

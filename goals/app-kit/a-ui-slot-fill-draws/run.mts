@@ -6,7 +6,7 @@
  * Model-free, real host, real browser. The app's page (`fixtures/page.tsx`) is
  * built once with esbuild, knowing no fill. The host (`fixtures/server.mts`) is
  * started as its own process: it builds every UI slot fill with `buildUiFills`
- * and serves them with `serveUiFills`. Headless Chromium opens the page and
+ * and serves them with `serveUiFills`, to a caller signed in by cookie. Headless Chromium opens the page and
  * reads what it draws. Then the host restarts with one more plugin, the page
  * untouched, and the page is read again.
  *
@@ -105,7 +105,10 @@ await runGoal(async (failures, tell) => {
   const port = await freePort();
   let host = await startGoalHost("good,bad", port);
   try {
-    const page = await browser.newPage();
+    // The page's sign-in: the host reads this cookie on the view and on every fill's import.
+    const signedIn = await browser.newContext();
+    await signedIn.addCookies([{ name: "goal-session", value: "goal-user", url: host.origin }]);
+    const page = await signedIn.newPage();
     const consoleErrors: string[] = [];
     page.on("console", (message) => {
       if (message.type() === "error") consoleErrors.push(message.text());

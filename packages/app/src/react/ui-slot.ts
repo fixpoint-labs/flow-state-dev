@@ -9,7 +9,7 @@
  * A fill's module default-exports its component. The host libraries go on the
  * page's table before the first import (`host-libraries.ts`).
  */
-import { Component, createElement, Fragment, useEffect, useMemo, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
+import { Component, createElement, Fragment, useEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { viewRef, type ViewRef } from "@flow-state-dev/client";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { FlowProvider, useFlowContext, useView, type BlockComponentType, type RendererRegistry } from "@flow-state-dev/react";
@@ -48,17 +48,37 @@ function load(url: string): Promise<Loaded> {
 const isComponentObject = (value: unknown) => typeof value === "object" && value !== null && "$$typeof" in value;
 
 /**
+ * The address a fill is imported from, as the page's user. An import carries
+ * no body, so the user the view read names in its body rides on the address,
+ * for a host with no resolver of its own; a host that signs its callers in
+ * reads the page's cookie instead, and this changes nothing for it.
+ */
+function addressFor(url: string, userId: string | undefined): string {
+  return userId === undefined ? url : `${url}${url.includes("?") ? "&" : "?"}userId=${encodeURIComponent(userId)}`;
+}
+
+/**
  * The fills of `kit`'s slot `slot`, in the slot's order: each one loading,
- * ready, or why not. Every import starts once the view answers.
+ * ready, or why not. Every import starts once the view answers. An address
+ * the view stops listing (its fill rebuilt) is forgotten.
  */
 export function useUiSlot(kit: string, slot: string): { readonly settled: boolean; readonly fills: readonly UiSlotFill[] } {
   const read = useView(FILLS, { slot: `${kit}.${slot}` } as never);
+  const { userId } = useFlowContext();
   const listed = read.value as readonly ListedUiFill[] | undefined;
-  const urls = (listed ?? []).flatMap((fill) => ("url" in fill ? [fill.url] : []));
+  const urls = (listed ?? []).flatMap((fill) => ("url" in fill ? [addressFor(fill.url, userId)] : []));
   const [loaded, setLoaded] = useState<Readonly<Record<string, Loaded>>>({});
+  const owned = useRef<readonly string[]>([]);
   const urlsKey = urls.join(" ");
   useEffect(() => {
     let current = true;
+    const now = new Set(urls);
+    for (const url of owned.current) if (!now.has(url)) modules.delete(url);
+    owned.current = urls;
+    setLoaded((before) => {
+      const kept = Object.entries(before).filter(([url]) => now.has(url));
+      return kept.length === Object.keys(before).length ? before : Object.fromEntries(kept);
+    });
     for (const url of urls) {
       void load(url).then((result) => {
         if (current) setLoaded((before) => (before[url] === result ? before : { ...before, [url]: result }));
@@ -74,11 +94,11 @@ export function useUiSlot(kit: string, slot: string): { readonly settled: boolea
       (listed ?? []).map((fill) => {
         const named = { key: fill.key, ...(fill.title !== undefined ? { title: fill.title } : {}) };
         if ("error" in fill) return { ...named, state: "error", error: fill.error };
-        const result = loaded[fill.url];
+        const result = loaded[addressFor(fill.url, userId)];
         if (result === undefined) return { ...named, state: "loading" };
         return "error" in result ? { ...named, state: "error", error: result.error } : { ...named, state: "ready", component: result.component };
       }),
-    [listed, loaded],
+    [listed, loaded, userId],
   );
   return { settled: listed !== undefined, fills };
 }

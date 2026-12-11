@@ -1,7 +1,8 @@
 /**
  * `@flow-state-dev/react/internal`: seams the framework's own packages share,
- * such as the DevTool's read fence, Shift Manager's suspension reduction, and
- * the words a failed read is shown in.
+ * such as the DevTool's read fence, Shift Manager's suspension reduction, the
+ * renderer registry `@flow-state-dev/app/react`'s `UiRenderers` builds from
+ * the renderers slot, and the words a failed read is shown in.
  * Not a public API, and no app should import it: an app reads through the
  * documented hooks.
  *

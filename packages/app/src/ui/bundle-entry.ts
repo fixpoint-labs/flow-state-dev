@@ -11,6 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import type { Plugin } from "esbuild";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { HOST_LIBRARIES_GLOBAL, isHostLibrary } from "./contract";
@@ -86,12 +87,15 @@ export async function bundleEntry(options: {
       target: options.platform === "node" ? "node22" : "es2022",
       jsx: "automatic",
       logLevel: "silent",
-      sourcemap: "inline",
+      // A browser fill is served to the page: an inline map would hand it the fill's source and the host's paths.
+      sourcemap: options.platform === "node" ? "inline" : false,
+      // Drops esbuild's per-file `// <path>` comments from what the page is served; names stay readable.
+      minifyWhitespace: options.platform === "browser",
       plugins: [hostLibraries(options.platform)],
     });
     outputs = result.outputFiles;
   } catch (error) {
-    return { ok: false, error: buildErrorText(error) };
+    return { ok: false, error: buildErrorText(error, options.entry) };
   }
   await mkdir(options.outDir, { recursive: true });
   const hash = createHash("sha256");
@@ -102,9 +106,20 @@ export async function bundleEntry(options: {
   return { ok: true, files: outputs.map((output) => output.path), hash: hash.digest("hex").slice(0, 16) };
 }
 
-/** esbuild's first error as `file:line: text`, or the error's message. */
-function buildErrorText(error: unknown): string {
+/**
+ * esbuild's first error as `file:line: text`, or the error's message. Every
+ * viewer of the slot reads this, and where the host keeps the fill is none of
+ * theirs: the file is its name alone, and a message with no location (a
+ * missing entry) reads the fill's folder, then the host's working directory,
+ * as `.`.
+ */
+function buildErrorText(error: unknown, entry: string): string {
   const first = (error as { errors?: { text: string; location?: { file: string; line: number } | null }[] }).errors?.[0];
-  if (first === undefined) return errorText(error);
-  return first.location ? `${first.location.file}:${first.location.line}: ${first.text}` : first.text;
+  if (first?.location) return `${basename(first.location.file)}:${first.location.line}: ${first.text}`;
+  return withoutHostPaths(first?.text ?? errorText(error), [dirname(entry), process.cwd()]);
+}
+
+/** `text` with each of `roots` read as `.`, the first that matches first. */
+function withoutHostPaths(text: string, roots: readonly string[]): string {
+  return roots.reduce((out, root) => out.split(root).join("."), text);
 }
