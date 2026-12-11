@@ -157,7 +157,7 @@ mechanisms:
 
   # The app kit's UI slots (@flow-state-dev/app, FIX-3178).
   - id: app-ui-slots
-    job: A place on an app's screen other kits fill with components. A UI slot is an ordinary keyed kit slot of uiSlotValue (an entry module and a title). The host builds every fill when it starts (bundleEntry, HOST_LIBRARIES left for the page to supply) and lists them through a view; UiSlot imports them all at once and draws each in its own error boundary. Item renderers are one, folded into the registry FlowProvider takes. This row covers every export of the job, uiSlotValue, itemRenderers, bundleEntry and HOST_LIBRARIES (./kit); buildUiFills and serveUiFills (./host); UiSlot, useUiSlot, UiRenderers and provideHostLibraries, which adds a @flow-state-dev/* package to the libraries the page supplies its fills (./react).
+    job: A place on an app's screen other kits fill with components. A UI slot is an ordinary keyed kit slot of uiSlotValue (an entry module and a title). The host builds every fill when it starts (bundleEntry, HOST_LIBRARIES left for the page to supply) and lists them through a view; UiSlot imports them all at once and draws each in its own error boundary. Item renderers are one, folded into the registry FlowProvider takes. This row covers every export of the job, uiSlotValue, itemRenderers, bundleEntry and HOST_LIBRARIES (./kit); buildUiFills and serveUiFills (./host), and uiFills on the folder createAppCli opens, which an app's start hook calls with the kits it installs to build them into the app's data folder and serve them; UiSlot, useUiSlot, UiRenderers and provideHostLibraries, which adds a @flow-state-dev/* package to the libraries the page supplies its fills (./react).
     package: "@flow-state-dev/app"
     anchor: buildUiFills
     file: packages/app/src/host/ui-fills.ts
@@ -471,7 +471,7 @@ mechanisms:
     doc: docs/architecture/inbound-transports.md
 
   - id: authentication
-    job: Resolve the principal a transport carries. The host checks credentials; a flow never reads a caller-supplied user id as identity.
+    job: Resolve the principal a transport carries. The host checks credentials; a flow never reads a caller-supplied user id as identity. An adapter's own route with no session resolves its caller at a flow's address through resolveFlowCaller (./internal, for FSD's own packages), which hands a claimed user id to the development resolver alone and applies the instance's pin.
     package: "@flow-state-dev/engine"
     anchor: createBearerSecretPrincipalResolver
     file: packages/engine/src/transports/auth/createBearerSecretPrincipalResolver.ts

@@ -33,3 +33,5 @@
 | 2026-12-11 | feat/FIX-3178-ui-slots, security round (pre-push, mutation) | n/a | PASS | the host's resolver taken out by hand (no authentication, the framework's development resolver): fills load on the page's `?userId=`, same readings |
 | 2026-12-11 | feat/FIX-3178-ui-slots, path leaks (pre-push) | n/a | PASS | browser fills built with whitespace minified (no per-file path comments): same page text, alert and late fill; page bundle unchanged |
 | 2026-12-11 | feat/FIX-3178-ui-slots, path leaks (pre-push) | n/a | FAIL (expected) | `no-import`: a:good, a:one-react, a:bundled, a:in-place, b:late |
+| 2026-12-11 | feat/FIX-3189-kit-ui-fills (pre-push) | n/a | PASS | the fills route resolves its caller through the engine's `resolveFlowCaller`: same page text, alert and late fill; page bundle unchanged |
+| 2026-12-11 | feat/FIX-3189-kit-ui-fills (pre-push) | n/a | FAIL (expected) | `no-import`: a:good, a:one-react, a:bundled, a:in-place, b:late |

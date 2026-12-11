@@ -51,6 +51,8 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * Build the server for an opened folder: the app's FlowState, with
    * `createFlowState({ dataRoot: opened.dataRoot, modelResolver: opened.models(...) })`.
    * Read the launch environment from `opened.launchEnv`, never `process.env`.
+   * Its kits' UI slots draw only once `opened.uiFills(kits)` has built them and
+   * its `kit` and `adapter` are installed.
    */
   readonly start: (opened: OpenedFolder<z.output<C>>) => FlowState | Promise<FlowState>;
 }

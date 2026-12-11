@@ -2,14 +2,16 @@
  * An app's folder: which one a command opens (D1), and opening it, in the
  * order the spec fixes for `start`: the launch snapshot (taken when the kit
  * loads), the folder, the old layout refused, trust, keys, settings, the data
- * root. The app's own `start` hook then builds its server from what this reads.
+ * root. The app's own `start` hook then builds its server from what this reads,
+ * the UI slots' fills of the kits it installs among it.
  */
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { z } from "zod";
-import type { CreateModelResolverOptions } from "@flow-state-dev/core";
+import type { CreateModelResolverOptions, KitInstance } from "@flow-state-dev/core";
 import { createModelResolver } from "@flow-state-dev/core";
+import type { InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { launchEnv, readKeys, type ReadKeysResult } from "../../keys";
@@ -18,6 +20,7 @@ import { kitSettings } from "../../settings";
 import { resolveTrust } from "../../trust";
 import type { FolderTrust } from "../../where";
 import { AppHostError } from "../server/host-error";
+import { buildUiFills, serveUiFills, type BuildUiFillsOptions } from "../ui-fills";
 import { principalModelResolver } from "./principal-models";
 
 /** A kit whose `config` is the app's settings. */
@@ -76,6 +79,17 @@ export interface OpenedFolder<S = unknown> {
    * call with its principal's own keys and throws on a call with none.
    */
   models(options?: CreateModelResolverOptions): ModelResolver;
+  /**
+   * Build the UI slots' fills of `kits`, the kits the app installs, into
+   * `<dataRoot>/ui-fills/`, and serve them: pass `kit` among the kits and
+   * `adapter` among the adapters `createFlowState` takes. The hook names the
+   * kits, since its settings choose them. `options` as `buildUiFills` takes
+   * them: give `root` and `fill` as `createFlowState` is given them.
+   */
+  uiFills(
+    kits: readonly KitInstance[],
+    options?: BuildUiFillsOptions,
+  ): Promise<{ readonly kit: KitInstance; readonly adapter: InboundTransportAdapter }>;
 }
 
 /**
@@ -127,5 +141,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
     multi
       ? principalModelResolver({ workingRoot, trust, launchEnv: launched, dotenv: o.dotenv ?? [], options, build: createModelResolver })
       : createModelResolver(options);
-  return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, models };
+  const uiFills = async (kits: readonly KitInstance[], options?: BuildUiFillsOptions) =>
+    serveUiFills(await buildUiFills(kits, join(dataRoot, "ui-fills"), options));
+  return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, models, uiFills };
 }
