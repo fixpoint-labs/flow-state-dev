@@ -25,7 +25,7 @@ import { resolveSettings, type TeammatesConfig } from "./kit.ts";
 import { recordGoodStart, recoverFromFailedStart } from "./recover.ts";
 
 /** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents' and GitHub's. */
-export const APP_KEYS: readonly string[] = ["CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
+const APP_KEYS: readonly string[] = ["CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
 
 /** What a test swaps in; never set from a folder. */
 export interface TeammatesAppOverrides {
@@ -39,7 +39,7 @@ export interface TeammatesAppOverrides {
  *
  * @throws Error naming the folder when no git repository holds it, or git isn't installed.
  */
-export function workingRepository(workingRoot: string): string {
+function workingRepository(workingRoot: string): string {
   try {
     return resolve(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: workingRoot, stdio: "pipe", encoding: "utf8" }).trim());
   } catch (error) {

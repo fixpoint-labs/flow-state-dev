@@ -14,11 +14,11 @@ import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { z } from "zod";
 
 /** The model a new folder answers on. */
-export const DEFAULT_MODEL = "openai/gpt-6-luna";
+const DEFAULT_MODEL = "openai/gpt-6-luna";
 /** The port `teammates start` listens on when `--port` names none. */
 export const DEFAULT_PORT = 4400;
 /** The coding agents a task can run on. */
-export const HARNESSES = ["claude-code", "codex", "cursor"] as const;
+const HARNESSES = ["claude-code", "codex", "cursor"] as const;
 
 /**
  * Teammates' layout before `.flow-state/`, refused by name (BP-034): the settings file, the data
@@ -41,7 +41,7 @@ const command = z
  * `settings.json` → `teammates`. Every key is optional: an empty object is a working folder. Unknown
  * keys are refused by name, so a misspelled setting never reads as unset.
  */
-export const configSchema = z
+const configSchema = z
   .object({
     name: z.string().trim().min(1).max(60).optional().describe("The name in the page's title and the sidebar."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
@@ -65,7 +65,7 @@ export const teammatesKit = defineKit({
 });
 
 /** The variable each setting is pinned by. */
-export const SETTING_VARIABLES = {
+const SETTING_VARIABLES = {
   name: "TEAMMATES_NAME",
   model: "TEAMMATES_MODEL",
   models: "TEAMMATES_MODELS",
@@ -96,7 +96,7 @@ export interface ResolvedSettings {
 }
 
 /** A `TEAMMATES_*` variable that doesn't read as its setting's value. */
-export class VariableError extends Error {
+class VariableError extends Error {
   constructor(readonly problems: readonly string[]) {
     super(`Teammates' variables are not valid:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
     this.name = "VariableError";
