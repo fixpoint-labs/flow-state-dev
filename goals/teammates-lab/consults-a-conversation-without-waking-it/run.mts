@@ -27,7 +27,7 @@
  *
  * Run: pnpm tsx goals/teammates-lab/consults-a-conversation-without-waking-it/run.mts
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,11 +41,12 @@ import {
   intentFreeEnv,
   loadFixture,
   modulePatchEnv,
-  refuseIfAnswering,
   repoPath,
   REPO_ROOT,
   runGoal,
+  startHost,
   stopProcessGroup,
+  type Host,
   type ModulePatch,
 } from "../../lib/index.mts";
 import { startLab as startDesk } from "../../claude-code-style-lab/lab.mts";
@@ -98,18 +99,17 @@ type Item = {
 };
 
 /** The teammates lab, served from a copy of its workers' tree with its two users told apart, over an empty scratch checkout as its working folder. */
-async function startTeammates(dir: string, tree: string, env: Record<string, string>): Promise<{ child: ChildProcess; origin: string }> {
+async function startTeammates(dir: string, tree: string, env: Record<string, string>): Promise<Host> {
   const workdir = join(dir, "workdir");
   mkdirSync(workdir, { recursive: true });
   execFileSync("git", ["init", "-q", workdir]);
   const port = 46_000 + randomInt(0, 9_000);
-  const origin = `http://127.0.0.1:${port}`;
-  await refuseIfAnswering(origin);
   let log = "";
-  const child = spawn("npx", ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", "@flow-state-dev/teammates/app", "--config", CONFIG, "--port", String(port), "--no-open"], {
+  return startHost({
+    name: "setup: the lab",
+    command: "npx",
+    args: ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", "@flow-state-dev/teammates/app", "--config", CONFIG, "--port", String(port), "--no-open"],
     cwd: LAB,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
     env: intentFreeEnv(process.env, {
       GOAL_CONTROL: "",
       TEAMMATES_STORE: join(dir, "teammates.sqlite"),
@@ -118,20 +118,9 @@ async function startTeammates(dir: string, tree: string, env: Record<string, str
       TEAMMATES_WORKDIR: workdir,
       ...env,
     }),
+    port,
+    onOutput: (chunk) => writeFileSync(join(dir, "server.log"), (log += chunk)),
   });
-  const keep = (chunk: Buffer) => {
-    log += chunk.toString();
-    writeFileSync(join(dir, "server.log"), log);
-  };
-  child.stdout!.on("data", keep);
-  child.stderr!.on("data", keep);
-  for (const until = Date.now() + 120_000; Date.now() < until; ) {
-    if (child.exitCode !== null) throw new Error(`setup: the lab exited (${child.exitCode}); log tail:\n${log.slice(-2000)}`);
-    if (await fetch(origin, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false)) return { child, origin };
-    await sleep(500);
-  }
-  stopProcessGroup(child);
-  throw new Error(`setup: the lab did not answer on ${origin} within 120s; log tail:\n${log.slice(-2000)}`);
 }
 
 /**
@@ -231,7 +220,7 @@ async function teammatesRun(n: number, tree: string, fail: (what: string) => voi
     notes.push(`run ${n} leg 2: ${intruded.consults.length} consult(s)`);
     if (CONTROL === "no-owner-check") assertPatched(NO_OWNER_CHECK, REPO_ROOT, mark);
   } finally {
-    stopProcessGroup(lab.child);
+    lab.stop();
   }
 }
 

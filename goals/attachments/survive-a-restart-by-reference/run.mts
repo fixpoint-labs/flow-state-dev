@@ -25,7 +25,7 @@
  *
  * Run: pnpm tsx goals/attachments/survive-a-restart-by-reference/run.mts
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -39,9 +39,9 @@ import {
   describePatches,
   goalTmpDir,
   modulePatchEnv,
-  refuseIfAnswering,
   runGoal,
-  stopProcessGroup,
+  startHost,
+  type Host,
   type ModulePatch,
 } from "../../lib/index.mts";
 
@@ -83,26 +83,20 @@ const PDF_BYTES = 20 * 1024 * 1024;
 const SESSION_READ_LIMIT = 20 * 1024;
 
 /** Start the server in the scratch folder, on the shared store, and wait for it to answer. */
-async function startHost(): Promise<ChildProcess> {
-  await refuseIfAnswering(ORIGIN);
+function serve(): Promise<Host> {
   const control = PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, MARK) : {};
   // The working directory is the scratch folder, so the default `.flow-state/data/app/blobs` lands there.
-  const child = spawn(TSX, [HOST], {
+  return startHost({
+    name: "the host",
+    command: TSX,
+    args: [HOST],
     cwd: SCRATCH,
     env: { ...process.env, ...control, PORT: String(PORT), GOAL_DB: DB },
-    stdio: ["ignore", "inherit", "inherit"],
-    detached: true,
+    port: PORT,
+    ready: "/healthz",
+    timeoutMs: 30_000,
+    onOutput: (chunk) => process.stderr.write(chunk),
   });
-  for (let i = 0; i < 120; i += 1) {
-    try {
-      if ((await fetch(`${ORIGIN}/healthz`)).ok) return child;
-    } catch {
-      // not up yet
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  stopProcessGroup(child, "SIGKILL");
-  throw new Error("the host never answered /healthz");
 }
 
 /** A fetch as `user`: the host reads who is asking from `x-user`. */
@@ -154,13 +148,13 @@ function repoFailures(): string[] {
   return failures;
 }
 
-let host: ChildProcess | undefined;
+let host: Host | undefined;
 await runGoal(async (failures, tell) => {
   try {
     if (CONTROL !== "") console.error(`control ${CONTROL}:\n${describePatches(PATCHES, REPO_ROOT)}`);
 
     // --- Server A: upload eleven files, send them in one message -------------
-    host = await startHost();
+    host = await serve();
     const alice = createClient({ userId: "alice", baseUrl: ORIGIN, fetcher: as("alice") });
     const files = [
       ...Array.from({ length: 10 }, (_, i) => ({ bytes: freshPng(), mediaType: "image/png", filename: `shot-${i + 1}.png` })),
@@ -184,7 +178,7 @@ await runGoal(async (failures, tell) => {
     if (ended.status !== "completed") throw new Error(`setup: the send ended ${ended.status}`);
 
     // --- The crash, and Server B on the same store and folder ----------------
-    host = await crashAndRestart(host, startHost);
+    host = await crashAndRestart(host.child, serve);
 
     // reads: every file, through the read route, as its session's owner.
     const ids = tell.over("reads · the eleven references", uploaded.map((u) => parseBlobRef(u.attachment.data)).filter((id): id is string => id !== undefined));
@@ -231,7 +225,7 @@ await runGoal(async (failures, tell) => {
         `Bob's 11 reads all 404; no store adapter changed, no dependency added`,
     };
   } finally {
-    stopProcessGroup(host, "SIGKILL");
+    host?.stop("SIGKILL");
     rmSync(SCRATCH, { recursive: true, force: true });
   }
 });

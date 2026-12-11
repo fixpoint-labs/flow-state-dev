@@ -61,15 +61,14 @@ import {
   goalTmpDir,
   intentFreeEnv,
   modulePatchEnv,
-  onClosed,
   runGoal,
   sleep,
-  stopProcessGroup,
+  startHost,
   type ModulePatch,
   type Tell
 } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { freePort, refuseIfAnswering } from "../../lib/server.mts";
+import { freePort } from "../../lib/server.mts";
 import { forkPeer, type Peer } from "../../lib/peers.mts";
 import { startPostgres, type RunningPostgres } from "../../lib/postgres.mts";
 import { buildShiftManagerPages, labRoutes, personPage, startShiftManager } from "../../lib/shift-manager.mts";
@@ -1266,9 +1265,6 @@ type ServedLab = { name: string; origin: string; log: () => string; stop(): Prom
  */
 async function serveLab(lab: Lab, name: string, db: RunningPostgres, dir: string, repo: string): Promise<ServedLab> {
   const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
-  // Another process can take the port between freePort and the bind; its answers would pass the readiness poll below.
-  await refuseIfAnswering(origin);
   const swap: ModulePatch = {
     module: lab.host,
     from: lab.storeLine,
@@ -1279,41 +1275,35 @@ async function serveLab(lab: Lab, name: string, db: RunningPostgres, dir: string
   const mark = control?.mark ?? join(SCRATCH, `swap-mark-${RUN_STAMP}`);
   const patches = [...(PATCHES[CONTROL] ?? []), swap];
   let log = "";
-  const child = spawn(join(REPO_ROOT, "node_modules", ".bin", "tsx"), ["packages/fsdev/src/bin.ts", "dev", "--config", lab.config, "--app", lab.app, "--port", String(port), "--no-open"], {
+  // Another process can take the port between freePort and the bind; startHost refuses one that answers.
+  const host = await startHost({
+    name: `setup: ${name}`,
+    command: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
+    args: ["packages/fsdev/src/bin.ts", "dev", "--config", lab.config, "--app", lab.app, "--port", String(port), "--no-open"],
     cwd: REPO_ROOT,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
     env: intentFreeEnv(process.env, {
       GOAL_CONTROL: "",
       FSD_DB_URL: withAppName(db.url, `goal-${name}`),
       ...lab.env(dir, repo),
       ...modulePatchEnv(patches, REPO_ROOT, mark)
-    })
-  });
-  const keep = (chunk: unknown) => {
-    log += String(chunk);
-    writeFileSync(join(dir, `${name}.log`), log);
-  };
-  child.stdout!.on("data", keep);
-  child.stderr!.on("data", keep);
-  let gone = false;
-  const exited = new Promise<void>((resolve) => onClosed(child, () => ((gone = true), resolve())));
-  const stop = async () => {
-    stopProcessGroup(child);
-    await exited;
-  };
-  for (const until = Date.now() + 120_000; Date.now() < until && !gone; await delay(500)) {
-    if (!/Data:/.test(log)) continue;
-    if ((await fetch(origin).then((r) => r.status, () => 0)) !== 200) continue;
-    // The swap took: this process talks to Postgres under its own name (the SQLite store would log nothing there).
-    if (db.log !== undefined && !statements(db.log).some((s) => s.app === `goal-${name}`)) {
-      await stop();
-      throw new Error(`setup: ${name} serves, but Postgres logged nothing from it: its store is not the swapped one`);
+    }),
+    port,
+    readyLog: /Data:/,
+    onOutput: (chunk) => {
+      log += chunk;
+      writeFileSync(join(dir, `${name}.log`), log);
     }
-    return { name, origin, log: () => log, stop };
+  });
+  const stop = async () => {
+    host.stop();
+    await host.exited;
+  };
+  // The swap took: this process talks to Postgres under its own name (the SQLite store would log nothing there).
+  if (db.log !== undefined && !statements(db.log).some((s) => s.app === `goal-${name}`)) {
+    await stop();
+    throw new Error(`setup: ${name} serves, but Postgres logged nothing from it: its store is not the swapped one`);
   }
-  await stop();
-  throw new Error(`setup: ${name} never served on ${origin}. Log tail:\n${log.slice(-2000)}`);
+  return { name, origin: host.origin, log: () => log, stop };
 }
 
 /**

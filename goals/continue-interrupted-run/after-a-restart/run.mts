@@ -20,7 +20,6 @@
  *
  * Run: pnpm tsx goals/continue-interrupted-run/after-a-restart/run.mts
  */
-import { spawn, type ChildProcess } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { createClient, interruptedBySession, type InterruptedRequest } from "@flow-state-dev/client";
@@ -30,9 +29,9 @@ import {
   describePatches,
   goalTmpDir,
   modulePatchEnv,
-  refuseIfAnswering,
   runGoal,
-  stopProcessGroup,
+  startHost,
+  type Host,
   type ModulePatch,
 } from "../../lib/index.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -58,30 +57,24 @@ const USER = "u_restart";
 const ACTIONS = ["respond"];
 
 /** Start the host on the shared store, and wait for it to answer. */
-async function startHost(hold: boolean): Promise<ChildProcess> {
-  await refuseIfAnswering(ORIGIN);
+function serve(hold: boolean): Promise<Host> {
   const control = CONTROL === "old-abort" ? modulePatchEnv(OLD_ABORT, REPO_ROOT, MARK) : {};
-  const child = spawn("pnpm", ["exec", "tsx", "goals/continue-interrupted-run/after-a-restart/host.mts"], {
+  return startHost({
+    name: "the host",
+    command: "pnpm",
+    args: ["exec", "tsx", "goals/continue-interrupted-run/after-a-restart/host.mts"],
     cwd: REPO_ROOT,
     env: { ...process.env, ...control, PORT: String(PORT), GOAL_DB: DB, GOAL_HOLD: hold ? "1" : "" },
-    stdio: ["ignore", "inherit", "inherit"],
-    detached: true,
+    port: PORT,
+    ready: "/healthz",
+    timeoutMs: 30_000,
+    onOutput: (chunk) => process.stderr.write(chunk),
   });
-  for (let i = 0; i < 120; i += 1) {
-    try {
-      if ((await fetch(`${ORIGIN}/healthz`)).ok) return child;
-    } catch {
-      // not up yet
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  stopProcessGroup(child, "SIGKILL");
-  throw new Error("the host never answered /healthz");
 }
 
 /** Stop a host and wait until its port is free. */
-async function stopHost(child: ChildProcess, signal: NodeJS.Signals): Promise<void> {
-  stopProcessGroup(child, signal);
+async function stopHost(host: Host, signal: NodeJS.Signals): Promise<void> {
+  host.stop(signal);
   for (let i = 0; i < 80; i += 1) {
     try {
       await fetch(`${ORIGIN}/healthz`, { signal: AbortSignal.timeout(500) });
@@ -110,13 +103,13 @@ async function lostUntil(
   return lost;
 }
 
-let host: ChildProcess | undefined;
+let host: Host | undefined;
 await runGoal(async (failures) => {
   try {
     if (CONTROL !== "") console.error(`control ${CONTROL}:\n${describePatches(OLD_ABORT, REPO_ROOT)}`);
 
     // --- Host A: two turns in flight, then a hard kill -----------------------
-    host = await startHost(true);
+    host = await serve(true);
     const turns = fsd.flow("turns");
     const first = await turns.createSession();
     const second = await turns.createSession();
@@ -134,7 +127,7 @@ await runGoal(async (failures) => {
     await stopHost(host, "SIGKILL");
 
     // --- Host B: find them, Continue one, Discard the other -----------------
-    host = await startHost(false);
+    host = await serve(false);
     const lost = await lostUntil((l) => l.has(first.id) && l.has(second.id), 20_000);
     const ofFirst = lost.get(first.id) ?? [];
     const ofSecond = lost.get(second.id) ?? [];
@@ -164,7 +157,7 @@ await runGoal(async (failures) => {
     await stopHost(host, "SIGTERM");
 
     // --- Host C: a discarded turn stays discarded ---------------------------
-    host = await startHost(false);
+    host = await serve(false);
     // Past a stale threshold and a sweep, so anything still owed would be listed.
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     const later = interruptedBySession(await fsd.requests.interrupted(), { actions: ACTIONS });
@@ -183,7 +176,7 @@ await runGoal(async (failures) => {
         `After a second restart: no lost turns listed, ${kept.id} "${keptLater}", ${dropped.id} "${droppedLater}".`,
     };
   } finally {
-    stopProcessGroup(host, "SIGKILL");
+    host?.stop("SIGKILL");
     rmSync(SCRATCH, { recursive: true, force: true });
   }
 });
