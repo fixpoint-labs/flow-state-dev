@@ -71,7 +71,7 @@ export async function flowStateChangeProblem(checkout: string, head: string | nu
   try {
     touched = await pathsCommittedUnder(checkout, head, known, FLOW_STATE_DIR);
   } catch (error) {
-    return `the run's branch can't be checked for changes to ${FLOW_STATE_DIR}/ (${(error as Error).message}), so it is not settled.`;
+    return `the run's branch can't be checked for changes to ${FLOW_STATE_DIR}/ (${(error as Error).message}), so it is not settled. Reading a merge's own changes needs git 2.36 or later on this host.`;
   }
   if (touched.length === 0) return undefined;
   const shown = touched.slice(0, 5).join(", ") + (touched.length > 5 ? `, and ${touched.length - 5} more` : "");

@@ -56,31 +56,13 @@ export interface RunCommits {
   verified: boolean;
 }
 
-/** The oldest git with `--remerge-diff`, which reads what a merge's own resolution changed. */
-const REMERGE_DIFF_SINCE = [2, 36] as const;
-
 /**
- * The paths under `dir` (`/`-separated, matched ignoring case) that the
- * commits `head` reaches and none of `exclude` does authored, each commit read
- * on its own, with no history simplification:
- *
- * - a commit with one parent: its own diff, so a file added in one commit and
- *   deleted in the next is still named;
- * - a two-parent merge: what its resolution changed beyond git's own merge of
- *   its parents (`--remerge-diff`), so what a clean merge brings in is not the
- *   run's, and a resolution that adds a file or drops the base's is;
- * - a merge of more parents: what differs from every parent (`--cc`).
- *
- * Throws when git can't answer, or is older than `--remerge-diff`: an
- * unreadable history never reads as "touched nothing".
+ * The paths under `dir` (`/`-separated, any case) that the run's own commits
+ * authored: those `head` reaches and none of `exclude` does, each read alone.
+ * A merge counts only what its resolution changed beyond git's own merge.
+ * Throws when git can't answer, so an unreadable history never reads as none.
  */
 export async function pathsCommittedUnder(cwd: string, head: string, exclude: readonly string[], dir: string): Promise<string[]> {
-  const version = await git(cwd, ["version"]);
-  const [major = 0, minor = 0] = (/(\d+)\.(\d+)/.exec(version) ?? []).slice(1).map(Number);
-  const [needMajor, needMinor] = REMERGE_DIFF_SINCE;
-  if (major < needMajor || (major === needMajor && minor < needMinor)) {
-    throw new Error(`reading a merge's own changes needs git ${needMajor}.${needMinor} or later, and this host has ${version.trim() || "a git that didn't say its version"}`);
-  }
   const pathspec = ["--", `:(icase)${dir}`];
   const listed = async (...shape: string[]) => (await git(cwd, ["rev-list", ...shape, head, "--not", ...exclude])).split("\n").filter((line) => line !== "");
   const diffTree = async (commits: string[], ...how: string[]) =>

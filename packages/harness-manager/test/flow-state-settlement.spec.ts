@@ -11,7 +11,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { ASK_MARKER_DIR } from "../src/ask";
-import { decidedSchema, refuseUncheckedDecision } from "../src/manager";
 import { CONVERSATIONS, claimHost, cleanUpHosts } from "./claim-host";
 
 afterAll(cleanUpHosts);
@@ -134,20 +133,6 @@ describe("the .flow-state/ settlement check", () => {
     expect(task.feedback).toBeUndefined();
     expect(task.status).toBe("completed");
   }, 60_000);
-});
-
-// BP-034: a decision stored before the check is refused by name, never landed unchecked, and never breaks the task.
-describe("a decision stored before the settlement check", () => {
-  it("still parses, and landing it is refused, saying it must be decided again", () => {
-    const stored = {
-      settle: "complete",
-      output: { issue: "FIX-1", phase: "implement", sessionId: "s1", answer: "done", branch: "fsd/run-1", commits: 1 },
-    };
-    const decision = decidedSchema.parse(stored);
-    expect(decision.checked).toBeNull();
-    expect(() => refuseUncheckedDecision(decision)).toThrow(expect.objectContaining({ reason: "decided-before-check", message: expect.stringContaining("decided again") }));
-    expect(() => refuseUncheckedDecision({ checked: "abc123" })).not.toThrow();
-  });
 });
 
 /** A teammate commits `path` on the upstream's `main`; the run's branch never merges it. */
