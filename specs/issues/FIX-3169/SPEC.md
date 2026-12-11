@@ -87,7 +87,7 @@ section moves onto the app kit's keys route and view, which #6358 adds with no U
 |---|---|
 | `app-kit-settings`, `app-keys`, `app-folder-trust` | **Builds on.** `settings.ts`' schema becomes the kit's `config`; `env-file.ts` and #6322's snapshot go |
 | `app-cli`, `app-host` · `createAppCli` | **Builds on.** Its old-layout check widens to an app's list (FIX-3177); `defaultPort` (#6358) |
-| Teammates' `init`, `doctor`, `supervise`, `main`, `start`, `open`, `admin*` | **Removes**, with `recover.ts`' `readLastFailure`, `clearLastFailure` and `folderFingerprint`, replaced by the app kit's (#6358). `recordGoodStart` and `recoverFromFailedStart` stay until FIX-3191 |
+| Teammates' `init`, `doctor`, `supervise`, `main`, `start`, `open`, `admin*` | **Removes**, with `recover.ts`' `readLastFailure`, `clearLastFailure` and `folderFingerprint`, replaced by the app kit's (#6358). `recordGoodStart` and `recoverFromFailedStart` stay until FIX-3191, the latter only restoring settings: the kit's `recordFailure` is the one writer of `last-failure.json` |
 | `open.ts`' `ownWorkspace` | **Replaced** by [D1](DECISIONS.md#d1) |
 | `gateway.ts`, `sign-in.ts` | **Leaves alone** |
 | Whatever else reads Teammates' folder | Teammates, 11 goal files and two docs name the old layout or its variables. Each updated (BP-034) |
@@ -107,7 +107,7 @@ section moves onto the app kit's keys route and view, which #6358 adds with no U
 |---|---|
 | **Removes** | About 1,200 lines of Teammates copies; the `workdir` and `port` settings; `TEAMMATES_WORKDIR`, `TEAMMATES_APP`, `TEAMMATES_PORT` |
 | **Adds** | Teammates' old-layout names (permanent before 1.0, BP-034; shared helper FIX-2352). A few lines of argv switch in `cli/bin.ts` routing `serve` and `hash-password`, only if #6359's command mount hasn't merged; FIX-3173 then deletes it |
-| **Leaves** | `serve`'s gateway (pending the PM); `recover.ts`' rollback half until FIX-3191 |
+| **Leaves** | `serve`'s gateway (pending the PM); `recover.ts`' rollback until FIX-3191, writing no failure record |
 
 **Net: down.**
 

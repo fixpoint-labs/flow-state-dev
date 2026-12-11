@@ -73,7 +73,9 @@ loopback instead of Teammates' supervisor.
   `readLastFailure`, `clearLastFailure` and `folderFingerprint` for these.
 - **(c)'s rollback, restoring the last good settings after a failed restart, is FIX-3191's**
   (blocked by FIX-3180). Related, not a blocker: `recordGoodStart` and
-  `recoverFromFailedStart`, which also writes the failure record, stay until it lands.
+  `recoverFromFailedStart` stay until it lands, the latter only restoring the last good settings.
+  It stops writing `last-failure.json`: the kit's `start` (`recordFailure`, #6358) is the one
+  writer, and a failure it doesn't see is recorded by calling `recordFailure`, never the file.
 - **FIX-3177 carries the extensible old-layout list on `createAppCli`**, `.fsdev/` always in it,
   checked by `init`, `start` and `doctor`. `init` doesn't run the refusal today
   (`packages/app/src/host/cli/cli.ts:101-121`), so that is new work there. No `.fsdev` spelling
