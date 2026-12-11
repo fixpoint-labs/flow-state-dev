@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineKit, slot } from "@flow-state-dev/core";
 import { createFlowState, createInProcessFetch } from "@flow-state-dev/engine";
+import { networkAuthenticationError } from "@flow-state-dev/engine/host";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { buildUiFills, serveUiFills } from "../src/host/index";
@@ -129,8 +130,10 @@ describe("serveUiFills", () => {
       expect(file.headers.get("cache-control")).toMatch(/^private\b/);
       const text = await file.text();
       expect(text).toContain("usage-fill");
-      // The browser's bundle carries no source map, so not the fill's original source.
+      // The browser's bundle carries no source map and no path comment: not the fill's source, nor the host's paths.
       expect(text).not.toMatch(/sourceMappingURL/);
+      expect(text).not.toMatch(/\/\/ [^\n]*usage\.tsx/);
+      expect(text).not.toContain(box.root);
       expect((await fetch(`http://local${UI_FILLS_PATH}9/nope.js?userId=u1`)).status).toBe(404);
     } finally {
       await flowState.dispose();
@@ -149,6 +152,20 @@ describe("serveUiFills", () => {
       expect(await anonymous.text()).toBe(await unused.text());
     } finally {
       await flowState.dispose();
+    }
+  });
+
+  it("is never on the network with no resolver: the address's claimed user is the development resolver's, on loopback alone", async () => {
+    // `serve()` runs this check before it listens on any non-loopback host (`assertNetworkBindIsAuthenticated`), and
+    // the serverless adapters on every request; only an explicit `allowUnauthenticated` skips it.
+    const open = createFlowState({ kits: [serveUiFills(await buildUsage()).kit] });
+    const signedIn = createFlowState({ kits: [serveUiFills(await buildUsage()).kit], resolvePrincipal: () => ({ userId: "alice", orgId: "acme" }) });
+    try {
+      expect(await networkAuthenticationError(await open.getRouter(), "bind 0.0.0.0")).toMatch(/"app-ui"/);
+      expect(await networkAuthenticationError(await signedIn.getRouter(), "bind 0.0.0.0")).toBeUndefined();
+    } finally {
+      await open.dispose();
+      await signedIn.dispose();
     }
   });
 
