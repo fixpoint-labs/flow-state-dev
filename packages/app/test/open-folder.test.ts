@@ -27,6 +27,19 @@ describe("openAppFolder", () => {
     expect(opened.dataRoot).toBe(join(box.root, ".flow-state", "data", "note-app"));
   });
 
+  it("multi: applies --dotenv and the trusted folder's .env, as start does, and never a user file's key", async () => {
+    const DOTENV = "__APP_KIT_DOTENV_KEY";
+    box.plant(box.home, { ".flow-state/.env": `${NAME}=from-user\n` });
+    box.plant(box.root, { "ops.env": `${DOTENV}=from-dotenv\n` });
+    try {
+      await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "multi", dotenv: [join(box.root, "ops.env")], write: () => {} });
+      expect(process.env[DOTENV]).toBe("from-dotenv");
+      expect(process.env[NAME]).toBeUndefined();
+    } finally {
+      delete process.env[DOTENV];
+    }
+  });
+
   it("multi: leaves every user file's key out of process.env, the shared one", async () => {
     box.plant(box.home, { ".flow-state/.env": `${NAME}=from-user\n` });
     const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "multi", write: () => {} });

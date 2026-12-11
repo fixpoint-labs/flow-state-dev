@@ -116,7 +116,9 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   const keys = await readKeys(where, { dotenv: o.dotenv ?? [] });
   for (const file of keys.skipped) write(`skipped ${file}: ${workingRoot} is not a trusted folder. Trust it with init --trust.`);
   for (const { name, file } of keys.refused) write(`ignored ${name} in ${file}: a found env file can't set a proxy or a provider base URL.`);
-  // The one place start-up keys reach process.env: never over a launch name.
+  // The one place start-up keys reach process.env, never over a launch name. On a multi host these
+  // are only the launch environment, --dotenv and the trusted folder's .env (`principal: null` above),
+  // which FIX-3181 DECISIONS has start apply; no principal's own key is read here.
   for (const [name, value] of Object.entries(keys.keys)) if (!(name in launched)) process.env[name] ??= value;
 
   const settings = await kitSettings(o.kit).read(where);
