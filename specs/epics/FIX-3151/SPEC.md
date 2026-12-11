@@ -150,7 +150,7 @@ merging the ones under it.
 | Workforce's `hooks` slot (`requestStarted`, `requestFinished`, `taskSettled`) and `uses` slot | **Builds on.** A kit's hooks and capabilities fill them |
 | Shift Manager's packaging (`cli/bin.ts`, `dist` + `dist-client`, `check-pages.mjs`) | **Builds on.** `teammates start` runs fsdev's `executeDevCommand` with the app's pages, as `shift-manager` does, with the DevTool off, so the server is wired in one place (`fsdev.config.mts`); [D1](DECISIONS.md#d1) says why |
 | The super app's sign-in and proxy (`apps/super-app/auth.mjs`, FIX-2485) | **Builds on.** Moved into one shared module that `teammates serve` and the super app both use ([D8](DECISIONS.md#d8)) |
-| The self-host artifact and Docker guide (FIX-712) | **Builds on.** The Teammates image follows it, differing only where Teammates does: `teammates serve`, Node 24, the app folder as the volume ([D8](DECISIONS.md#d8)) |
+| The self-host artifact and Docker guide (FIX-712) | **Builds on.** The Teammates image follows it, differing only where Teammates does: `teammates serve`, Node 24, the app folder inside the volume ([D8](DECISIONS.md#d8)) |
 
 | The debt | |
 |---|---|
@@ -210,8 +210,8 @@ next to this repository, or kits that only work on the machine that made them.
 ### 4. A server signs people in over plain HTTP unless a proxy adds TLS ([D8](DECISIONS.md#d8))
 
 > **Decided 2026-12-10 by the product owner, against this recommendation:** off loopback, `serve`
-> refuses plain HTTP unless `--behind-proxy` (or a TLS certificate) is given, and refuses to start
-> with no password. #6287 builds it. Kept below as asked.
+> refuses plain HTTP unless explicitly allowed; the contract is [D8's amendment](DECISIONS.md#d8-amend).
+> Kept below as asked.
 
 - **Plain terms.** `teammates serve` puts a password sign-in in front of Teammates and listens on
   every address (`0.0.0.0`) over plain HTTP. HTTPS comes from a proxy you put in front (Caddy,
@@ -224,6 +224,7 @@ next to this repository, or kits that only work on the machine that made them.
   every install path; refuse to start with no password set, as today.
 - **What would change my mind:** people expose `serve` straight to the internet; then it refuses
   plain HTTP off loopback unless `--behind-proxy` (or a TLS certificate) is given.
+  *(The flip is met by environment variables, not this flag: see [D8's amendment](DECISIONS.md#d8-amend).)*
 - **If wrong:** a password sent in clear text on a network someone else can read; the fix is a
   refusal at start, not a change to the app folder or to kits.
 

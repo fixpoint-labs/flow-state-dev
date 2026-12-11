@@ -1,4 +1,4 @@
-import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SunIcon } from "lucide-react";
+import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { ItemLine } from "@flow-state-dev/react";
@@ -43,7 +43,8 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * as the same entries (`groups`). `collapsed` draws it as a rail: each teammate's icon with its badges, the
  * hire button, and the toggle that opens it again. The rows stay mounted, so
  * the tab's title and the notifications keep counting. With `overlay` it
- * opens over the conversation instead of taking its width.
+ * opens over the conversation instead of taking its width. `settings` puts the
+ * Settings screen's button in the foot (on the rail, as an icon).
  */
 export function WorkersList({
   workers,
@@ -63,6 +64,7 @@ export function WorkersList({
   overlay = false,
   onToggle,
   onClose,
+  settings,
 }: {
   /** The teammates: the workers you can talk to. */
   workers: RosterEntry[];
@@ -90,6 +92,8 @@ export function WorkersList({
   onToggle?: () => void;
   /** Folds it back to the rail, for the overlay's backdrop and a pick. */
   onClose?: () => void;
+  /** The Settings screen's button in the foot: whether it is open, and how to open it. None without it. */
+  settings?: { readonly open: boolean; readonly onOpen: () => void };
 }) {
   const [seen, markSeen] = useSeen();
   const setHiring = onHiring;
@@ -205,6 +209,26 @@ export function WorkersList({
               />
             ) : null}
           </TeammateDialog>
+          {settings === undefined ? null : (
+            <button
+              type="button"
+              aria-current={settings.open ? "page" : undefined}
+              aria-label={collapsed ? "Settings" : undefined}
+              title={collapsed ? "Settings" : undefined}
+              onClick={() => {
+                settings.onOpen();
+                if (overlay) onClose?.();
+              }}
+              className={cn(
+                "flex items-center gap-2 rounded-md border border-transparent text-sm text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+                collapsed ? "size-9 justify-center" : "px-2.5 py-1.5",
+                settings.open ? "border-border bg-card text-foreground shadow-(--shadow-card)" : "hover:bg-accent",
+              )}
+            >
+              <SettingsIcon aria-hidden className="size-4" />
+              {collapsed ? null : <span className="truncate">Settings</span>}
+            </button>
+          )}
           {/* The rail keeps only the hire button: the notify switch and its notes wait until it opens. */}
           {collapsed ? null : (
             <>

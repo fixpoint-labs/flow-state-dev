@@ -14,10 +14,15 @@
 >   and **FIX-3161** (#6297) to [FIX-3167](https://linear.app/fixpoint-labs/issue/FIX-3167) (Plugin Builder).
 >   **FIX-3154** (#6285) splits: its Settings screen and restart stay in this epic, and its kit screens
 >   go to FIX-3165's UI slots. The drafts stay open for the new epics to borrow from.
-> - **D8 is tightened** (SPEC sign-off item 4, decided): off loopback, `serve` refuses plain HTTP
->   unless `--behind-proxy` (or a TLS certificate) is given, and
->   refuses to start with no credential. Where D8 below says it binds `0.0.0.0` over plain HTTP, this
->   line wins; #6287 builds it.
+> - <a id="d8-amend"></a>**D8 is tightened** (SPEC sign-off item 4, decided 2026-12-10): off loopback,
+>   `serve` refuses plain HTTP unless `TEAMMATES_ALLOW_HTTP=1` (or `TEAMMATES_SECURE_COOKIE=1` when
+>   TLS ends in front) and refuses with no credential, exiting 2; environment variables, not a flag,
+>   read only from the environment `serve` was started with (Docker or the systemd unit) and, as a new
+>   rule, never from the app folder's `.env.local`, because anything that can write to the folder must
+>   not be able to turn off the refusal (`serve` copies its start-up environment before loading any env
+>   file and reads the opt-in only from that copy, and `install.sh` sets it in root's
+>   `/etc/teammates/serve.env`, 0600 and outside the app folder, through systemd's `EnvironmentFile=`);
+>   following super-app's rule; built in #6322; this line wins over D8's body below.
 > - **FIX-3155** (#6287, server) rebases onto #6282 and stays in this epic. **FIX-3156** (#6288, Mac
 >   app) waits until after 1.0.
 
@@ -199,12 +204,26 @@ reached from other machines, and the super app already signs people in and proxi
 (FIX-2485): two cookie-signing sign-ins are two to secure. **Locks in** `teammates serve`: the
 Teammates server on loopback, and in front of it the super app's sign-in and proxy moved into one
 shared module that both `apps/super-app` and `teammates serve` import. Its user name is optional, so
-password-only (`TEAMMATES_PASSWORD`, compared in constant time) is the Teammates case; it sets a
-signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. It binds
-`0.0.0.0` over plain HTTP and refuses to start without a password; TLS comes from a proxy in front,
-which every install path names (sign-off item 4). The Docker
+password-only is the Teammates case. <a id="d8-hash"></a>The server stores only a scrypt hash of the
+password (`TEAMMATES_PASSWORD_HASH`), read only from the start-up environment, the same channel as [the amendment](#d8-amend)
+(`/etc/teammates/serve.env` in a systemd install), and verified in constant time; the cookie is signed with a key
+random per process, with no stored sign-in secret file, so a stolen hash forges no session cookie and sessions end on restart (amended 2026-12-10,
+the product owner's decision: a coding run on the server can read the app folder and the server's
+environment, Cursor's security review on #6322; sandboxing Claude Code runs is a follow-up that
+doesn't block 1.0, FIX-3183). `@flow-state-dev/node`'s shared sign-in takes one credential, a scrypt hash, and
+verifies against it: the super app hashes its env password once at start-up and passes the hash in,
+so its operators see no change (whether it should also refuse a plaintext password at rest is a
+follow-up that doesn't block 1.0), and the cookie is bound to the hash instead of a digest of the
+password, so a new password still signs everyone out. A coding run can still read the hash and guess at it offline, so the
+password then rests on scrypt's cost and its own strength: generated passwords are 24 random
+characters, and an operator's own must be at least 10 (`MIN_PASSWORD_LENGTH`). It sets a signed, `HttpOnly` cookie and proxies pages, API and WebSocket. One operator, as today. It binds
+`0.0.0.0` and refuses to start without `TEAMMATES_PASSWORD_HASH`; plain HTTP and TLS follow
+[the amendment](#d8-amend). The Docker
 image builds on the Docker deploy guide (`apps/docs/docs/build/deploy/docker.md`), and differs where Teammates does: it runs `teammates
-serve` on Node 24 with the app folder (SQLite inside it) as its volume, not Postgres and Redis. **What would change my mind:** teams want several
+serve` on Node 24 with the app folder (SQLite inside it) in its volume, not Postgres and Redis; the hash file sits in
+the volume beside the app folder, not inside it (`/data/sign-in.hash`, app folder `/data/app`), and the
+entrypoint reads it into `TEAMMATES_PASSWORD_HASH` before `serve` starts, so `serve` reads the
+credential one way only. **What would change my mind:** teams want several
 users on one server; that is per-user principals, a separate epic.
 
 <a id="d9"></a>

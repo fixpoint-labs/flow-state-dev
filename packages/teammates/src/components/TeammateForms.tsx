@@ -85,12 +85,13 @@ function sendOnShortcut(event: KeyboardEvent<HTMLTextAreaElement>) {
   if (button && !button.disabled) button.click();
 }
 
-const field = "rounded-sm border border-border-strong bg-card px-2 py-1.5";
-const primary = "rounded-sm bg-brand px-3 py-1.5 font-semibold text-brand-foreground disabled:opacity-40";
-const plain = "rounded-sm border border-border-strong px-3 py-1.5 hover:bg-accent";
+/** The forms' input, primary button and plain button: the Settings screen draws with them too. */
+export const field = "rounded-sm border border-border-strong bg-card px-2 py-1.5";
+export const primary = "rounded-sm bg-brand px-3 py-1.5 font-semibold text-brand-foreground disabled:opacity-40";
+export const plain = "rounded-sm border border-border-strong px-3 py-1.5 hover:bg-accent";
 
 /** A labelled field: the label above, a hint under it when there is one. */
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="flex flex-col gap-1">
       <span className="text-xs font-medium text-text-2">{label}</span>

@@ -25,7 +25,7 @@ folder in scope, with less folder code than today.**
 |---|---|
 | **The real need** | The epic's goal and its lead measure: one mechanism, measured down ([FIX-3166](../../epics/FIX-3166/SPEC.md#the-goal-and-how-well-know-its-met)) |
 | **Smaller, and rejected** | "Workforce reads two folders." Met by looping `readWorkforceFolder` over each root, which keeps every walk and adds a join |
-| **Bigger, and not this issue's** | Plugins and their sharing (FIX-3173). The `agents` and `claude` plugins (FIX-3174, open in the epic) |
+| **Bigger, and not this issue's** | Plugins and their sharing (FIX-3173). The separate `agents` and `claude` kits (FIX-3174, [outside the epic](../../epics/FIX-3166/DECISIONS.md#decided-3174)) |
 | **Not done if** | The count has not gone down · a `readdir` or walk is left in `workforce/src/loader` or the skills reader · `directory` survives as an alias · a published shape stops loading · any `goals/` check that used `directory` is skipped instead of moved |
 
 ```mermaid

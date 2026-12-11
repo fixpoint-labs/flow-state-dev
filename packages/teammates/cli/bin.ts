@@ -166,6 +166,8 @@ async function start(argv: readonly string[]): Promise<number> {
       process.stdout.write(restart ? `${styleText("green", "✓")} Restarted at ${url}\n` : `\n  ${styleText("green", "✓")} Teammates is running at ${styleText("bold", url)}\n  Stop it with Ctrl+C.\n\n`);
     },
     onRestarting: () => process.stdout.write("Restarting to apply your change …\n"),
+    onRecovered: (message) =>
+      process.stdout.write(`${styleText("yellow", "!")} The change stopped Teammates from starting:\n    ${message.replace(/\n/g, "\n    ")}\n  Put the settings back as they last worked, and starting again …\n`),
   });
 }
 

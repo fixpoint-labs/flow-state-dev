@@ -4,6 +4,7 @@
  * task's popup is open, `&session=<id>&task=<id>`: the conversation the task
  * was filed in (devtool's `SESSION_ADDRESS_PARAM`, so links agree across
  * apps) and the task. A message's popup is not in the address.
+ * `?screen=` names a screen open in the conversation's place: `settings`.
  */
 import { SESSION_ADDRESS_PARAM } from "@flow-state-dev/devtool/react";
 
@@ -12,6 +13,7 @@ export interface Address {
   worker?: string;
   session?: string;
   task?: string;
+  screen?: string;
 }
 
 /** How a write lands in history: a user's pick adds a Back step; a default or a fallback does not. */
@@ -19,6 +21,7 @@ export type AddressWrite = "push" | "replace";
 
 const WORKER = "worker";
 const TASK = "task";
+const SCREEN = "screen";
 
 const param = (search: URLSearchParams, name: string) => search.get(name)?.trim() || undefined;
 
@@ -27,7 +30,9 @@ export function readAddress(): Address {
   const search = new URLSearchParams(window.location.search);
   const session = param(search, SESSION_ADDRESS_PARAM);
   const task = param(search, TASK);
-  return session === undefined || task === undefined ? { worker: param(search, WORKER) } : { worker: param(search, WORKER), session, task };
+  const screen = param(search, SCREEN);
+  const named: Address = session === undefined || task === undefined ? { worker: param(search, WORKER) } : { worker: param(search, WORKER), session, task };
+  return screen === undefined ? named : { ...named, screen };
 }
 
 /** Put `address` in the page's address, leaving any other parameter alone. Writes nothing when it is already there. */
@@ -37,6 +42,7 @@ export function writeAddress(address: Address, how: AddressWrite): void {
   set(WORKER, address.worker);
   set(SESSION_ADDRESS_PARAM, address.session);
   set(TASK, address.task);
+  set(SCREEN, address.screen);
   if (url.href === window.location.href) return;
   if (how === "push") window.history.pushState(null, "", url);
   else window.history.replaceState(window.history.state, "", url);

@@ -25,7 +25,7 @@ Solid edges are what you sign. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | Handing the reader a folder to list and claim from, as `directory.read` does today |
 | **Because** | A reader that can list a folder is a walk of its own, and the epic's measure counts every one ([ER-2](../../epics/FIX-3166/DECISIONS.md#who-owns-what)). With one file per call, "no walk outside the shared walk" holds by construction, not by review |
-| **Locks in** | The public shape `slot.keyed(schema, { files, read, required })`, with `read(file)` taking a path, its scope and its text. A convention whose files must be read together asks for the neighbour by path, through the file it was handed. Changing the reader's argument later breaks every kit author |
+| **Locks in** | The public shape `slot.keyed(schema, { files, read, required })`, with `read(file)` taking a path, its scope and its text. A convention whose files must be read together asks for the neighbour by path, through the file it was handed. That neighbour is confined as a pattern match is: opened through `openKitFolder` under the same plugin root, realpath-checked, and refused if it is a symlink, uses `..` or lands outside the root; the refusal fails the install, naming the path ([ER-3, ER-5](../../epics/FIX-3166/DECISIONS.md#who-owns-what)). Changing the reader's argument later breaks every kit author |
 
 ![D1: what a slot's reader is handed. One file, chosen, beside the folder. Decides it: whether a reader can become a walk of its own. Price: a convention that needs a neighbouring file must ask for it by path. Locks in the public reader shape. Flips if a convention cannot be read one file at a time](figures/d1-one-file.svg)
 
@@ -56,8 +56,9 @@ It comes down to which `reviewer` runs: name order picks one, and nobody sees wh
   and `plugin` accepts its `plugin.json`. A root that fails is listed and never opened. The answers come from the
   host's trust record through `./host`, never from caller input such as a request or a setting
   (BP-031). **The gate fails closed.** With no `folders.trusted`, every folder-scope root is
-  untrusted: only `kitSettings` reads its `settings.json`, no `hostCommand` field applies (`trustedOnly`
-  once FIX-3165's #6328 lands), and the
+  untrusted: only `kitSettings` reads its `settings.json`, no field marked with the TypeScript helper `trustedOnly`
+  (the JSON Schema key `"x-fsd-trustedOnly": true`) applies
+  ([FIX-3176 D:101](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L101), merged in #6328 at `296060a`), and the
   walk skips it and lists it. Only the user scope is open by default. With no `folders.enables`
   or `folders.plugin`, every plugin root is not enabled. A fixture or test that wants a folder
   scope read writes its `trusted` answer in its own host code; the goal check's `c:no-trust` leg
@@ -65,13 +66,13 @@ It comes down to which `reviewer` runs: name order picks one, and nobody sees wh
 - **The enable record is FIX-3165's `~/.flow-state/trust.json`**, one entry per scope's
   `.flow-state/` realpath, each with an optional trust grant and its `plugins: { <name>: { hash,
   enabledAt } }`; the user scope has its own entry and needs no grant. The walk reads it only
-  through `readEnables(scopePath)` from `@flow-state-dev/app/host` (FIX-3176, pending #6328),
+  through `readEnables(scopePath)` from `@flow-state-dev/app/host` (FIX-3176, [merged in #6328 at `296060a`](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/SPEC.md#L126)),
   handed in as `folders.enables`, because `engine` does not import `app`. No separate enables file.
 - **The engine reads no manifest.** `plugin` is FIX-3173's: it reads `plugin.json` (its host range
   and its `required` list) and answers `{ fills, required, reason }`. The walk reports `reason` as
   given, so this issue does not wait on FIX-3173.
 - **One tree hash.** The walk's `treeHash(root)` is the only hash of a plugin tree. FIX-3173's
-  `add` imports it and records it with `enablePlugin` (FIX-3176, pending #6328), so the two can
+  `add` imports it and records it with `enablePlugin` (FIX-3176, merged in #6328 at `296060a`), so the two can
   never disagree.
 - **Layout entries are not fills.** At a scope root, FIX-3165's own entries (`settings.json`,
   `data/`, the keys file, `plugins/` itself) are neither read nor reported; their names come from
@@ -105,5 +106,12 @@ Run over the set, not per member: see the spec-set PR body.
 - **Review (2026-12-10)** — the gate fails closed: an omitted `trusted` trusts no folder scope
   (Gitar, thread 4878351720). The enable is read from FIX-3165's `trust.json` through
   `readEnables`. Layout entries are not fills (set review).
+- **Amendment 1 (2026-12-10, epic amendment PR)** — the enable record and `trustedOnly` are
+  merged in #6328 at `296060a`, so the gate's untrusted case names `trustedOnly` (was
+  `hostCommand`). Cursor's security review 6287348746, item 3: a neighbour a reader asks for by
+  path is confined as a pattern match is (D1's lock, ER-3), with a `c:escape` case and its
+  control. D1 and D2 otherwise unchanged.
+- **Amendment 1, review round 1 (#6329)** — wording only: the marker named as the TypeScript
+  helper `trustedOnly` and the JSON Schema key `"x-fsd-trustedOnly": true`.
 
 **Open: none.**

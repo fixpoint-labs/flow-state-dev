@@ -50,6 +50,8 @@ It comes down to a `git pull` on a running install: it must not restart coding r
 - **`init` asks to trust** on a terminal ("Trust this folder? Its settings, keys and commands
   will be used"), calls FIX-3176's `grantTrust` only on yes, and needs `--trust` without a
   terminal. Without either, the folder stays untrusted and `init` prints how to trust it later.
+  On a trusted folder whose `trustedOnly` values no longer match the recorded hash, `init`
+  prompts again, showing the changed values, or accepts them with `--trust` (epic A1 (b), #6339).
   Nothing else in the CLI grants trust (A1).
 - **`start`'s order:** snapshot `launchEnv` before any env file is read; resolve the folder (D1);
   refuse a `.fsdev/` by name (FIX-3177); `resolveTrust`; `readKeys`; apply keys per `principals`
@@ -69,6 +71,8 @@ It comes down to a `git pull` on a running install: it must not restart coding r
   the last failed start and the `changed` flag (FIX-3151's condition (c)).
 - **`init` writes the folder's `.gitignore` of `.env`** (ER-2, review N4), and is the only writer
   of a new `.flow-state/settings.json`. A `dataDir` call before `init` creates `data/` only.
+- **`createAppCli` mounts FIX-3173's `add`, `pack` and `share`**; FIX-3173 owns what they do, from
+  `./host` (`src/host/plugins/`), with no new subpath (the epic's plugin-commands seam).
 - **`createAppCli` takes no `config` and no `pages`**: settings are the kit's `config` (ER-8), and
   the app's pages are its `kit`'s and fsdev's `--app` resolution, as today.
 - **`doctor`** reads `harnessReadiness`, the folder's trust, `readKeys`'s `refused`,

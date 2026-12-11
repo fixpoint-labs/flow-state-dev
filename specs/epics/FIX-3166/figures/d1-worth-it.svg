@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D1, are plugins and slots filled from files their own epic now. Chosen: four children and a closure. Instead of: plugins built inside Teammates 1.0. It comes down to the second app: one mechanism every app gets, where an app-local one is copied by the next app and the loaders stay. The price: Teammates 1.0 waits for two children. Foundation code is measured and must go down, where the app-local route grows a copy-and-merge. Locks in a measured line count re-run at the closure. Flips if the count does not go down after the workforce move, and then it goes back to the owner without holding FIX-3173."
+<svg viewBox="0 0 940 418" role="img" aria-label="D1, are plugins and slots filled from files their own epic now. Chosen: three children and a closure. Instead of: plugins built inside Teammates 1.0. It comes down to the second app: one mechanism every app gets, where an app-local one is copied by the next app and the loaders stay. The price: Teammates 1.0 waits for two children. Foundation code is measured and must go down, where the app-local route grows a copy-and-merge. Locks in a measured line count re-run at the closure. Flips if the count does not go down after the workforce move, and then it goes back to the owner without holding FIX-3173."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -50,7 +50,7 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Four children and a closure, now</text>
+    <text class="t-h c-code" x="228" y="112">Three children and a closure, now</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">Plugins inside Teammates 1.0</text>

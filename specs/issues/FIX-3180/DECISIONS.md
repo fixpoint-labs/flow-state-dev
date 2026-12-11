@@ -37,7 +37,7 @@ It comes down to a second form renderer: a library is one more to keep in step.
 |---|---|
 | **Instead of** | Always the user's own file, `~/.flow-state/settings.json` |
 | **Because** | A plugin in the folder's `plugins/` is the team's, so its settings belong in the folder's committed `settings.json`. A user plugin's values stay the user's. The merge is user then folder (epic D5), so a value set in the user file for a folder plugin is still read |
-| **Locks in** | The page edits one scope at a time. A personal override of a folder plugin waits for a scope switch, which this issue doesn't add. A folder plugin is listed only once its folder is trusted (FIX-3166 ER-3); before that it shows as untrusted, with no fields |
+| **Locks in** | The page edits one scope at a time. A personal override of a folder plugin waits for a scope switch, which this issue doesn't add. A folder plugin is listed on every folder, trusted or not. On an untrusted folder it shows as untrusted, with no fields (FIX-3166 ER-3) |
 
 ![D2, where a value changed on a plugin's page goes: the plugin's install scope, chosen, beside always the user file. Decides it: a team plugin's setting is shared through git. Price: on an untrusted folder the plugin is listed with no fields](figures/d2-write-scope.svg)
 

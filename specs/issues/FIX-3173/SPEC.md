@@ -9,7 +9,7 @@
 | **built a team of workers they want to give a friend** | Has no way to do it | Packs the folder into one archive, or pushes it to git. The friend adds it from either |
 | **adds a plugin from a git URL** | n/a | Sees the tree, its file count and its hash, and allows it. That exact tree is enabled. Nothing ran before they allowed it |
 | **edits a file inside an added plugin** | n/a | On the next start the plugin fills nothing. The report says "not enabled" and gives the `add` command that shows the change |
-| **clones a repo with a plugin committed under `.flow-state/plugins/`** | n/a | Trusts the folder, then adds the plugin. A commit can never enable its own plugin |
+| **clones a repo with a plugin committed under `.flow-state/plugins/`** | n/a | Trusts the folder, then adds the plugin. `add` before trust fails and names `init`. A commit can never enable its own plugin |
 | **adds a plugin built for another FSD version** | n/a | `add` refuses it and names the range and the version found |
 | **passes `add` a hostile string such as `-oProxyCommand=…` or `ext::sh`** | n/a | Refused by its shape. No child process starts |
 
@@ -26,7 +26,7 @@ and what it fills appears in their app, with only the tree they allowed running.
 | **The real need** | The epic's team "shares what they built", and Teammates' layout ([FIX-3166](../../epics/FIX-3166/SPEC.md#five-teams-before-and-after)) |
 | **Smaller, and rejected** | "A `plugin.json` format and a folder layout." Nothing can be shared, and Teammates keeps #6284's copy-and-merge |
 | **Bigger, and not this issue's** | A registry, discovery or versions (a non-goal). Plugin Builder (FIX-3167). npm installs for plugins |
-| **Not done if** | `add` builds or runs plugin code · a changed tree still fills · a commit can enable a plugin · a hostile string starts a process · `kit/` is bundled with React or zod inside · `assemble.ts` or `walkKit()` reaches `main` |
+| **Not done if** | `add` builds or runs plugin code · `add` fetches into an untrusted folder · a changed tree still fills · a commit can enable a plugin · a hostile string starts a process · `kit/` is bundled with React or zod inside · `assemble.ts` or `walkKit()` reaches `main` |
 
 ```mermaid
 flowchart LR
@@ -36,7 +36,7 @@ flowchart LR
   G --> B
   B --> R["fsdev run · its fill is served"]
   R --> P["PASS"]
-  H["hostile strings · a tampered tree"] --> F["refused · not enabled"]
+  H["hostile strings · a tampered tree · an untrusted folder"] --> F["refused · not enabled"]
   F --> P
   C["control · walk ignores the enable"] -.-> X["must FAIL · the tampered tree fills"]
 ```
@@ -46,11 +46,11 @@ hostile string would write exists.
 
 | How we verify | |
 |---|---|
-| **Goal check** | `goals/plugins/pack-and-add/` · model n/a · run by the implementer at completion · verdict in the implementation PR. It calls the exported functions; the closure repeats it through FIX-3165's CLI |
-| **Signal** | `a:archive` and `b:git` app B's fixture kit serves the plugin's fill, and its bundled kit's flow answers. `c:hostile` each of `-o…`, `file://`, `ext::`, `http://` is refused and the marker file is absent. `d:tamper` after one byte changes, the plugin fills nothing and is listed "not enabled". `e:range` a plugin for another FSD version is refused, naming both. `f:bundle` the bundled kit imports React and zod from the host |
+| **Goal check** | `goals/plugins/pack-and-add/` · model n/a · run by the implementer at completion · verdict in the implementation PR. It calls the exported functions; the closure repeats it through the commands, as FIX-3181's `createAppCli` mounts them |
+| **Signal** | `a:archive` and `b:git` app B's fixture kit serves the plugin's fill, and its bundled kit's flow answers. `c:hostile` each of `-o…`, `file://`, `ext::`, `http://` is refused and the marker file is absent. `d:tamper` after one byte changes, the plugin fills nothing and is listed "not enabled". `e:range` a plugin for another FSD version is refused, naming both. `f:bundle` the bundled kit imports React and zod from the host. `g:untrusted` `add` into a fixture repo's untrusted `.flow-state/` fails naming the folder and `init`; nothing is fetched, nothing lands in `plugins/`, and `trust.json` is unchanged |
 | **Input** | A fixture plugin with a `notes/` fill of a fixture kit's `files` slot (FIX-3171), a block beside it, and a `kit/`. It needs no Workforce slot, so this check does not wait on FIX-3172; the closure adds a plugin's worker. Any plugin with a fill and a kit must pass too |
 | **Anti-game** | Read what app B serves from its run, not from `add`'s return. The git leg runs against a real git server over https; only the public-address check is patched to admit it, never the shape checks |
-| **Control that must fail** | `GOAL_CONTROL=ignore-enable` must fail `d:tamper`. `GOAL_CONTROL=no-remote-shape` must fail `c:hostile`. Today's `main` must fail `a:archive` |
+| **Control that must fail** | `GOAL_CONTROL=ignore-enable` must fail `d:tamper`. `GOAL_CONTROL=no-remote-shape` must fail `c:hostile`. `GOAL_CONTROL=no-trust-check` must fail `g:untrusted`. Today's `main` must fail `a:archive` |
 
 ## What changes
 
@@ -72,7 +72,7 @@ copy-and-merge and `kit.json` go.
 +   kit/index.ts                               optional; bundled at pack, with that code, to kit/bundle.mjs
 ```
 
-**And as a friend adds it** (FIX-3165's CLI calls these functions):
+**And as a friend adds it** (the `add` command, which FIX-3181's `createAppCli` mounts, calls these):
 
 ```diff
 + add("https://github.com/someone/release-notes.git")   // folder scope by default
@@ -100,15 +100,15 @@ release, from the changeset. In this PR: the glossary's *Plugin* entry, and
 | #6284's `release-notes` example and the starter team | **Moved** to this layout. Where Teammates ships its starter is FIX-3169's |
 | `checkRemoteShape` (`workspace/src/remotes.ts`), `remoteCallConfig` (`workspace/src/host-git.ts`) | **Reused** for git remotes, narrowed to `https` and `ssh` ([ER-7](../../epics/FIX-3166/DECISIONS.md#who-owns-what)) |
 | `fetchValidated`, `assertPublicHttpUrl` (`tools/src/_internal`) | **Reused** for archive URLs |
-| FIX-3165's `bundleEntry`, `HOST_LIBRARIES`, `kitSettings` | **Consumed**, as specced in #6320 (merged at `3f16e9d`). Not on `main` yet |
+| FIX-3165's `bundleEntry`, `HOST_LIBRARIES`, `kitSettings` | **Consumed**: specced on main (`3f16e9d`, #6320); code lands with FIX-3165's children |
 | FIX-3171's `treeHash` and gate | **Consumed**. `add` hashes with the walk's own function |
-| FIX-3165's `~/.flow-state/trust.json` and its `./host` writer `enablePlugin(scopePath, name, hash)` (FIX-3176, pending #6328) | **Consumed.** `add` records the enable there, under the scope's entry; no separate enables file ([D2](DECISIONS.md#d2)) |
+| FIX-3165's `~/.flow-state/trust.json` and its `./host` writer `enablePlugin(scopePath, name, hash)` (FIX-3176, merged in #6328 at `296060a`: [shape](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L28), [exports](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/SPEC.md#L126)) | **Consumed.** Its untrusted-folder throw is `add`'s write-time backstop ([D:89](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L89)); the rule is [Decided, not asked](DECISIONS.md#decided-not-asked). `add` records the enable there, under the scope's entry; no separate enables file ([D2](DECISIONS.md#d2)) |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | `plugin.json` | #6284's `kit.json`; `package.json` | Composed from #6284's schema code. Not `package.json`: a plugin needs no package ([ER-6](../../epics/FIX-3166/DECISIONS.md#who-owns-what)) |
-| `pack`, `add`, `share` | #6284's `share.ts` | Ported as functions, not a second CLI. The enable is FIX-3165's record, not #6284's `kits.lock.json` |
-| The `config` schema generator | None on `main` | Turns the kit's `configSchema` into JSON Schema, marking each host-authority field with `"x-fsd-trustedOnly": true`. The name and its field set (commands, `user`, `workdir`, `harness`) are FIX-3165's, renamed and widened in #6328 (FIX-3176/FIX-3180), pending; today's merged rule marks only `hostCommand` (`setup` / `checks`) |
+| `pack`, `add`, `share` | #6284's `share.ts` | Ported as functions in `src/host/plugins/`, exported from `./host`, and the commands this issue owns, which FIX-3181's `createAppCli` mounts: not a second CLI. The enable is FIX-3165's record, not #6284's `kits.lock.json` |
+| The `config` schema generator | None on `main` | Turns the kit's `configSchema` into JSON Schema, marking each host-authority field with the JSON Schema key `"x-fsd-trustedOnly": true` (the TypeScript helper is `trustedOnly`). The marker and its field set (commands, `user`, `workdir`, `harness`) are FIX-3165's, renamed from `hostCommand` and widened, merged in #6328 at `296060a` ([FIX-3176 D:101](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L101), [FIX-3165 D:250](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/epics/FIX-3165/DECISIONS.md#L250)) |
 
 | The debt | |
 |---|---|
