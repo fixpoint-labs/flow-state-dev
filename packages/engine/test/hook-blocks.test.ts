@@ -398,6 +398,7 @@ describe("a .handler() placement", () => {
     const wrong = reviewed.handler({
       name: "wrong",
       inputSchema: z.any(),
+      outputSchema: z.object({}),
       execute: async (_input, _ctx, { fills, hook }) => {
         for (const fill of fills) await hook(fill, { verdict: 7 } as never);
         return {};
