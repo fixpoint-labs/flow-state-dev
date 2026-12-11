@@ -10,7 +10,7 @@
 - `e:range`: a plugin for `flow-state-dev >=9.0.0` is refused, naming the range and this version.
 - `f:bundle`: the packed `kit/bundle.mjs` imports `react` and `zod` (the host's) and carries the kit's own file.
 - `g:untrusted`: `add` into an untrusted `.flow-state/` fails naming the folder and `init`; nothing lands in `plugins/`, and `trust.json` is unchanged.
-- `h:host-config`: with a global `~/.gitconfig` holding a smudge filter and an `http.extraHeader`, adding from a repository whose `.gitattributes` names that filter runs no smudge (its marker file is absent), and the git server sees no `X-Operator-Token` header.
+- `h:host-config`: with a smudge filter and an `http.extraHeader` in the host user's config, delivered three ways (a global `~/.gitconfig`, `GIT_CONFIG_COUNT`/`KEY`/`VALUE` pairs, and `GIT_CONFIG_PARAMETERS`), adding from a repository whose `.gitattributes` names that filter runs no smudge (its marker file is absent), and the git server sees no `X-Operator-Token` header.
 **Anti-game:** What app B serves is read from its run, never from `add`'s return. The git leg fetches from a real git server over https; nothing in `add` is patched to reach it. A process start is read from a shim, not inferred from the error text.
 **Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/plugins/pack-and-add/run.mts`
@@ -37,3 +37,6 @@
 | 2026-12-11 | fix/fix-3173 @ 0a13735 | n/a | FAIL | new leg `h:host-config` (pre-fix): the operator's global smudge filter ran on the plugin's checkout, and its `http.extraHeader` reached the plugin's host |
 | 2026-12-11 | fix/fix-3173 (round 5, pre-push) | n/a | PASS | every leg; h:host-config: no smudge ran, no operator header among 20 seen |
 | 2026-12-11 | fix/fix-3173 (round 5, pre-push) | n/a | FAIL (expected) | `host-config`: h:host-config, both. `ignore-enable`: d:tamper. `no-remote-shape`: c:hostile. `no-trust-check`: g:untrusted |
+| 2026-12-11 | fix/fix-3173 @ d89abb9 | n/a | FAIL | `h:host-config` extended to runtime env config (pre-fix): the smudge filter delivered as a `GIT_CONFIG_COUNT` pair ran. Its `http.extraHeader` pair was already dropped by `childEnv`'s credential filter; `GIT_CONFIG_PARAMETERS` was not forwarded at all |
+| 2026-12-11 | fix/fix-3173 (round 6, pre-push) | n/a | PASS | every leg; h:host-config, all three ways: no smudge ran, no operator header |
+| 2026-12-11 | fix/fix-3173 (round 6, pre-push) | n/a | FAIL (expected) | `host-config`: h (global file, both; `GIT_CONFIG_COUNT`, smudge). `ignore-enable`: d:tamper. `no-remote-shape`: c:hostile. `no-trust-check`: g:untrusted |

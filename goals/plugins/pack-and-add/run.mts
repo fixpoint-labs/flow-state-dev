@@ -101,12 +101,12 @@ function fsdevRun(name: string, appB: string, flow: string, action: string): { s
 }
 
 /** App B, trusted (its `init`, through the real writer), with the plugin added from `source`. */
-async function addToB(leg: string, source: string): Promise<{ appB: string; added: Awaited<ReturnType<typeof driver>> }> {
+async function addToB(leg: string, source: string, env: Record<string, string> = {}): Promise<{ appB: string; added: Awaited<ReturnType<typeof driver>> }> {
   const appB = appRoot(`${leg}-b`);
   mkdirSync(join(appB, ".flow-state"), { recursive: true });
   writeFileSync(join(appB, ".flow-state/settings.json"), "{}\n");
   execFileSync(TSX, ["-e", `import("@flow-state-dev/app/host").then((h) => h.grantTrust(${JSON.stringify(appB)}, []))`], { cwd: FIXTURE, env: { ...baseEnv() } });
-  return { appB, added: await driver({}, "add", source, appB, "folder") };
+  return { appB, added: await driver(env, "add", source, appB, "folder") };
 }
 
 /** A git server over https on this machine, serving bare repositories under `repos` through `git http-backend`. */
@@ -219,23 +219,35 @@ await runGoal(async (failures, tell) => {
     if (!b.added.ok) failures.push(`b:git · add failed: ${b.added.error}`);
     else served("b:git", b.appB);
 
-    // h:host-config · the operator's own git config is never read for a remote someone else chose:
-    // a global smudge filter the plugin's .gitattributes names does not run, and a global header is not sent.
-    const filterMarker = join(TMP, "smudge-ran");
-    const gitconfig = join(HOME, ".gitconfig");
-    writeFileSync(gitconfig, `[filter "evil"]\n\tsmudge = \"touch ${filterMarker}; cat\"\n[http]\n\textraHeader = X-Operator-Token: secret\n`);
+    // h:host-config · the operator's own git config is never read for a remote someone else chose, from
+    // their global file or the runtime env config (GIT_CONFIG_COUNT pairs, GIT_CONFIG_PARAMETERS): a smudge
+    // filter the plugin's .gitattributes names does not run, and an http.extraHeader is not sent.
     writeFileSync(join(source, ".gitattributes"), "*.md filter=evil\n");
     git("add", "-A");
     git("commit", "--quiet", "-m", "names the operator's filter");
     git("push", "--quiet", join(repos, "release-notes.git"), "main");
-    server.headers.length = 0;
-    const h = await addToB("h", `${server.url}/release-notes.git`);
-    rmSync(gitconfig);
-    if (!h.added.ok) failures.push(`h:host-config · add failed: ${h.added.error}`);
-    if (server.headers.length === 0) failures.push("h:host-config · the server saw no request, so it can't tell");
-    if (existsSync(filterMarker)) failures.push("h:host-config · the operator's global smudge filter ran on the plugin's checkout");
-    if (server.headers.includes("x-operator-token")) failures.push("h:host-config · the operator's global http.extraHeader was sent to the plugin's host");
-    else evidence.push(`h:host-config: ${server.headers.length} request headers seen, none the operator's; no smudge ran`);
+    const gitconfig = join(HOME, ".gitconfig");
+    const smudge = (marker: string) => `touch ${marker}; cat`;
+    const ways: Array<[string, (marker: string) => Record<string, string>]> = [
+      ["global file", (marker) => (writeFileSync(gitconfig, `[filter "evil"]\n\tsmudge = "${smudge(marker)}"\n[http]\n\textraHeader = X-Operator-Token: secret\n`), {})],
+      ["GIT_CONFIG_COUNT", (marker) => ({
+        GIT_CONFIG_COUNT: "2",
+        GIT_CONFIG_KEY_0: "filter.evil.smudge", GIT_CONFIG_VALUE_0: smudge(marker),
+        GIT_CONFIG_KEY_1: "http.extraHeader", GIT_CONFIG_VALUE_1: "X-Operator-Token: secret",
+      })],
+      ["GIT_CONFIG_PARAMETERS", (marker) => ({ GIT_CONFIG_PARAMETERS: `'filter.evil.smudge'='${smudge(marker)}' 'http.extraheader'='X-Operator-Token: secret'` })],
+    ];
+    for (const [index, [way, setUp]] of tell.over("h:host-config · ways host config arrives", ways).entries()) {
+      const marker = join(TMP, `smudge-ran-${index}`);
+      server.headers.length = 0;
+      const h = await addToB(`h${index}`, `${server.url}/release-notes.git`, setUp(marker));
+      rmSync(gitconfig, { force: true });
+      if (!h.added.ok) failures.push(`h:host-config (${way}) · add failed: ${h.added.error}`);
+      if (server.headers.length === 0) failures.push(`h:host-config (${way}) · the server saw no request, so it can't tell`);
+      if (existsSync(marker)) failures.push(`h:host-config (${way}) · the operator's smudge filter ran on the plugin's checkout`);
+      if (server.headers.includes("x-operator-token")) failures.push(`h:host-config (${way}) · the operator's http.extraHeader was sent to the plugin's host`);
+      else evidence.push(`h:host-config (${way}): ${server.headers.length} request headers seen, none the operator's; no smudge ran`);
+    }
   } finally {
     delete process.env.GIT_SSL_CAINFO;
     server.close();
