@@ -154,8 +154,8 @@ instead of Teammates' own supervisor.
   command mount; when one lands, `serve` and `hash-password` move onto it.
 - **FIX-3180 (in development) blocks the Settings move.** Needed: the flow writes the app's own
   kit key (`settings.json` → `teammates`), not only `plugins.<name>`; its key action takes the
-  scope the [open key question](#open-keys) settles; (c) is on `main`. FIX-3181 merged without
-  (c), so (c) has no landed owner.
+  scope the [open key question](#open-keys) settles; condition (c) is not on `main` today: FIX-3181
+  merged without it. No landed PR owns (c); assignment is pending the FIX-3165 coordinator's decision.
 - **FIX-3177.** No `.fsdev` spelling changes here; a file both touch is rebased by the second to
   merge (its review N7). **FIX-3170:** the same for the goals.
 

@@ -137,9 +137,9 @@ and the `.teammates/` paths.
 command, the old layout refused. If wrong: Teammates 1.0 ships a second loader a cloned repository
 can steer.
 
-**[The debt](#whats-already-here-and-the-debt), net down:** Teammates' copies go; two
-`createAppCli` options and a refusal list come. If wrong: Teammates keeps a copy and the closure's
-leg b fails.
+**[The debt](#whats-already-here-and-the-debt), net down:** Teammates' copies go; one
+`createAppCli` option (`defaultPort`) and a refusal list come. If wrong: Teammates keeps
+a copy and the closure's leg b fails.
 
 1. **[D1](DECISIONS.md#d1) · Teammates works in the folder it opens; a folder that isn't a git
    repository becomes one on first start.** If wrong: someone's `teammates init ~/Documents`
