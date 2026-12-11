@@ -27,7 +27,7 @@ export interface TabFrame {
 const orderOf = (fill: UiSlotFill) => (typeof fill.fields?.order === "number" ? fill.fields.order : Number.POSITIVE_INFINITY);
 
 /** The tabs, in order: lowest first, a tie (and the unordered) in install order. */
-export function inTabOrder(tabs: readonly UiSlotFill[]): UiSlotFill[] {
+function inTabOrder(tabs: readonly UiSlotFill[]): UiSlotFill[] {
   return tabs.map((tab, at) => ({ tab, at })).sort((a, b) => orderOf(a.tab) - orderOf(b.tab) || a.at - b.at).map(({ tab }) => tab);
 }
 
