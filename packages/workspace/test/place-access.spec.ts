@@ -12,7 +12,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localWorkspaceHost, WorkspaceRefusedError, type WorkspacePlace } from "../src/local-host";
 import { commitTurn } from "../src/turn-commit";
 import { createRemote, git, tempDir, type Remote } from "./git-fixtures";
@@ -77,6 +77,22 @@ describe("the host's commit for a turn", () => {
     expect(git(place.cwd, "rev-parse", "HEAD~1")).toBe(before);
     expect(git(place.cwd, "log", "-1", "--format=%s")).toBe("Turn of task t-1: add inside.txt");
     expect(git(place.cwd, "status", "--porcelain")).toBe("");
+  });
+
+  it("commits as the host author when the host's git names an email but no name", async () => {
+    const global = join(tempDir("config"), "gitconfig");
+    writeFileSync(global, "[user]\n\temail = host-user@example.com\n");
+    vi.stubEnv("GIT_CONFIG_GLOBAL", global);
+    vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+    for (const name of ["GIT_CONFIG_COUNT", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"]) vi.stubEnv(name, undefined);
+    try {
+      const place = await provisioned({ hostAccess: "contained" });
+      writeFileSync(join(place.cwd, "inside.txt"), "made by the run\n");
+      await commitTurn(place, { message: "email only" });
+      expect(git(place.cwd, "log", "-1", "--format=%an <%ae>")).toBe("fsdev host <host@fsdev.invalid>");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("commits nothing for a turn that changed nothing", async () => {

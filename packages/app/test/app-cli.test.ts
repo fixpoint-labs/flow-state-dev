@@ -7,12 +7,14 @@
  * fails only on a real problem.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { ENV_FILE, FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { createAppCli, type AppCliIo, type AppCommand } from "../src/host/cli/cli";
 import { resolveFolder } from "../src/host/cli/folder";
+import { dataDir } from "../src/scopes";
 import { resolveTrust } from "../src/trust";
 import { trustedOnly } from "../src/trusted-only";
 import { useSandbox } from "./helpers";
@@ -264,7 +266,175 @@ describe("init with gitRepository", () => {
     const out = io();
     expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(0);
     expect(git(box.root, "rev-parse", "--show-toplevel")).toBe(box.root);
+    expect(git(box.root, "rev-parse", "--verify", "--quiet", "HEAD")).toMatch(/^[0-9a-f]{40}$/);
     expect((await resolveTrust(box.root, [kit])).trusted).toBe(true);
+  });
+
+  /**
+   * Git reads `config` alone as its settings: an empty system file, no identity
+   * from the environment. Returns the global config file's path.
+   */
+  const isolateGit = (config: string) => {
+    const file = join(box.home, "gitconfig");
+    writeFileSync(file, config);
+    vi.stubEnv("GIT_CONFIG_GLOBAL", file);
+    vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+    for (const name of ["GIT_CONFIG_COUNT", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"]) vi.stubEnv(name, undefined);
+    return file;
+  };
+
+  // A repository with no commit has no HEAD, and a coding run's branch is cut from HEAD.
+  it("commits the settings file and its .gitignore alone in the repository it makes, as the operator, leaving every other file out", async () => {
+    isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n");
+    box.plant(box.root, { "notes.md": "stray\n", ".flow-state/notes.txt": "stray in the folder\n", [`${FLOW_STATE_DIR}/${ENV_FILE}`]: "OPENAI_API_KEY=sk-dummy\n" });
+    writeFileSync(join(dataDir(box.root, "note-app"), "store.db"), "data\n");
+    const out = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(0);
+    expect(git(box.root, "ls-tree", "-r", "--name-only", "HEAD").split("\n")).toEqual([".flow-state/.gitignore", ".flow-state/settings.json"]);
+    expect(git(box.root, "ls-tree", "-r", "--name-only", "HEAD").split("\n")).not.toContain(`${FLOW_STATE_DIR}/${ENV_FILE}`);
+    expect(git(box.root, "log", "-1", "--format=%s")).toBe("note-app init: folder settings");
+    expect(git(box.root, "log", "-1", "--format=%an <%ae>")).toBe("Ada <ada@example.com>");
+    expect(out.lines).toEqual(expect.arrayContaining([`Created a git repository in ${box.root}.`, "Committed the folder's settings."]));
+  });
+
+  it("commits as the host author turn commits use when the operator has no git identity, and writes it to no config", async () => {
+    const global = isolateGit("");
+    expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+    expect(git(box.root, "log", "-1", "--format=%an <%ae>|%cn <%ce>")).toBe("fsdev host <host@fsdev.invalid>|fsdev host <host@fsdev.invalid>");
+    expect(readFileSync(global, "utf8")).toBe("");
+    expect(() => git(box.root, "config", "--get-regexp", "^user\\.")).toThrow();
+  });
+
+  it("commits as the host author when the operator's git names an email but no name", async () => {
+    isolateGit("[user]\n\temail = ada@example.com\n");
+    expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+    expect(git(box.root, "log", "-1", "--format=%an <%ae>|%cn <%ce>")).toBe("fsdev host <host@fsdev.invalid>|fsdev host <host@fsdev.invalid>");
+  });
+
+  it("exits 1 naming the failure when the commit fails, and keeps the repository and the trust", async () => {
+    // The operator's signing config is obeyed, so a signer that fails fails the commit.
+    isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n");
+    const out = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+    expect(out.lines).toContain(`Created a git repository in ${box.root}.`);
+    expect(out.lines.at(-1)).toMatch(new RegExp(`^Committing the folder's settings in ${box.root} failed: [\\s\\S]*gpg failed to sign`));
+    expect(out.lines).not.toContain("Committed the folder's settings.");
+    expect(git(box.root, "rev-parse", "--show-toplevel")).toBe(box.root);
+    expect(() => git(box.root, "rev-parse", "--verify", "--quiet", "HEAD")).toThrow();
+    expect((await resolveTrust(box.root, [kit])).trusted).toBe(true);
+  });
+
+  it("commits nothing into a repository that was there already, with commits or none", async () => {
+    isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n");
+    git(box.root, "init", "-q");
+    const empty = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], empty)).toBe(0);
+    expect(() => git(box.root, "rev-parse", "--verify", "--quiet", "HEAD")).toThrow();
+    expect(empty.lines).not.toContain("Committed the folder's settings.");
+
+    git(box.root, "commit", "-q", "--allow-empty", "-m", "the operator's own");
+    const head = git(box.root, "rev-parse", "HEAD");
+    expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+    expect(git(box.root, "rev-parse", "HEAD")).toBe(head);
+    expect(git(box.root, "rev-list", "--count", "HEAD")).toBe("1");
+  });
+
+  describe("commits no link: a .flow-state/ that isn't a real folder, or settings files that aren't real files, fail init before anything is made", () => {
+    /** init exits 1 naming `path`, before trust is asked: no repository, so no commit, and no trust. */
+    const refusesLink = async (path: string, kind: "directory" | "file") => {
+      isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n");
+      const out = io();
+      expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+      expect(out.lines.at(-1)).toBe(`${path} isn't a real ${kind}; replace it with one, then run init again`);
+      expect(isRepository(box.root)).toBe(false);
+      expect((await resolveTrust(box.root, [kit])).trusted).toBe(false);
+    };
+
+    it(".flow-state/ a link to a folder outside", async () => {
+      const outside = join(box.home, "outside");
+      mkdirSync(outside);
+      symlinkSync(outside, join(box.root, FLOW_STATE_DIR));
+      await refusesLink(join(box.root, FLOW_STATE_DIR), "directory");
+    });
+
+    it("settings.json a link to a file outside", async () => {
+      box.plant(box.home, { "outside.json": "{}\n" });
+      mkdirSync(join(box.root, FLOW_STATE_DIR));
+      symlinkSync(join(box.home, "outside.json"), join(box.root, FLOW_STATE_DIR, "settings.json"));
+      await refusesLink(join(box.root, FLOW_STATE_DIR, "settings.json"), "file");
+    });
+
+    it(".gitignore a link to a file outside", async () => {
+      box.plant(box.home, { "outside-ignore": `${ENV_FILE}\n` });
+      mkdirSync(join(box.root, FLOW_STATE_DIR));
+      symlinkSync(join(box.home, "outside-ignore"), join(box.root, FLOW_STATE_DIR, ".gitignore"));
+      await refusesLink(join(box.root, FLOW_STATE_DIR, ".gitignore"), "file");
+    });
+  });
+
+  describe("writes nothing through a link, with the option off too", () => {
+    it(".flow-state/ a link to a folder outside", async () => {
+      const outside = join(box.home, "outside");
+      mkdirSync(outside);
+      symlinkSync(outside, join(box.root, FLOW_STATE_DIR));
+      const out = io();
+      expect(await repoCli().run(["init", box.root, "--trust"], out)).toBe(1);
+      expect(out.lines.at(-1)).toBe(`${join(box.root, FLOW_STATE_DIR)} isn't a real directory; replace it with one, then run init again`);
+      expect(readdirSync(outside)).toEqual([]);
+    });
+
+    it("settings.json a link to a file outside", async () => {
+      box.plant(box.home, { "outside.json": "{}\n" });
+      mkdirSync(join(box.root, FLOW_STATE_DIR));
+      symlinkSync(join(box.home, "outside.json"), join(box.root, FLOW_STATE_DIR, SETTINGS_FILE));
+      const out = io();
+      expect(await repoCli().run(["init", box.root, "--trust"], out)).toBe(1);
+      expect(out.lines.at(-1)).toBe(`${join(box.root, FLOW_STATE_DIR, SETTINGS_FILE)} isn't a real file; replace it with one, then run init again`);
+      expect(readdirSync(join(box.root, FLOW_STATE_DIR))).toEqual([SETTINGS_FILE]);
+      expect(readFileSync(join(box.home, "outside.json"), "utf8")).toBe("{}\n");
+      expect((await resolveTrust(box.root, [kit])).trusted).toBe(false);
+    });
+  });
+
+  it("keeps the keys file out even when the folder's .gitignore un-ignores it later", async () => {
+    isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n");
+    box.plant(box.root, { [`${FLOW_STATE_DIR}/.gitignore`]: `${ENV_FILE}\n!${ENV_FILE}\n`, [`${FLOW_STATE_DIR}/${ENV_FILE}`]: "OPENAI_API_KEY=sk-dummy\n" });
+    expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+    expect(git(box.root, "ls-tree", "-r", "--name-only", "HEAD").split("\n")).toEqual([".flow-state/.gitignore", ".flow-state/settings.json"]);
+  });
+
+  describe("runs no program from git config: no hook, no fsmonitor", () => {
+    /** Hooks in `dir` and an fsmonitor script, each touching a marker under the test's home. Returns the markers' folder. */
+    const plantPrograms = (dir: string) => {
+      const markers = join(box.home, "markers");
+      mkdirSync(markers, { recursive: true });
+      const script = (name: string) => {
+        const path = join(dir, name);
+        box.plant(dir, { [name]: `#!/bin/sh\ntouch "${markers}/${name}"\n` });
+        chmodSync(path, 0o755);
+        return path;
+      };
+      script("pre-commit");
+      script("post-commit");
+      return { markers, fsmonitor: script("fsmonitor") };
+    };
+
+    it("from the operator's global config, on the repository init makes and commits into", async () => {
+      const { markers, fsmonitor } = plantPrograms(join(box.home, "hooks"));
+      isolateGit(`[user]\n\tname = Ada\n\temail = ada@example.com\n[core]\n\thooksPath = ${join(box.home, "hooks")}\n\tfsmonitor = ${fsmonitor}\n`);
+      expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+      expect(git(box.root, "rev-parse", "--verify", "--quiet", "HEAD")).toMatch(/^[0-9a-f]{40}$/);
+      expect(readdirSync(markers)).toEqual([]);
+    });
+
+    it("from a repository that was there already, which init only probes", async () => {
+      isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n");
+      git(box.root, "init", "-q");
+      const { markers, fsmonitor } = plantPrograms(join(box.root, ".git", "hooks"));
+      git(box.root, "config", "core.fsmonitor", fsmonitor);
+      expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+      expect(readdirSync(markers)).toEqual([]);
+    });
   });
 
   it("says, before trust is confirmed, that trusting makes the repository", async () => {

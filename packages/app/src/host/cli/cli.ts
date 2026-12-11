@@ -6,7 +6,7 @@
  * `doctor` only reads. Settings are the kit's `config`, so it takes no others.
  * An app adds its own commands through `commands`, parsed and listed in the
  * help as the built-ins are. With `gitRepository`, `init` also makes a folder
- * it trusts a git repository, when none holds it.
+ * it trusts a git repository, when none holds it, and commits its settings.
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,7 +15,7 @@ import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
 import { ENV_FILE, FLOW_STATE_DIR, flowStateDataPath, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { hostGit } from "@flow-state-dev/workspace/internal";
+import { hostAuthorEnv, hostGit } from "@flow-state-dev/workspace/internal";
 import { readKeys } from "../../keys";
 import { SettingsError, kitSettings } from "../../settings";
 import { resolveTrust, type TrustedKit } from "../../trust";
@@ -83,8 +83,21 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * `.flow-state/` is written and the folder is trusted, whether this run
    * granted trust (a first grant, or changed values re-confirmed) or the folder
    * was trusted already. When `init` asks, it says first that it makes one;
-   * either way it prints `Created a git repository in <folder>.`. A repository
-   * that holds the folder, a parent's included, is left alone. A `.git` that
+   * either way it prints `Created a git repository in <folder>.`. It then
+   * commits `.flow-state/settings.json` and `.flow-state/.gitignore`, and
+   * nothing else, as `<app> init: folder settings`, so the repository has a
+   * HEAD a coding run can branch from, and prints `Committed the folder's
+   * settings.`. The commit is the operator's when their git names both
+   * `user.name` and `user.email`, else the host author turn commits use
+   * (`fsdev host <host@fsdev.invalid>`), set in that command's env alone. Like
+   * every host git call it runs no hooks; the operator's signing config
+   * applies. A failed commit exits 1 naming it, and the repository and the
+   * trust stay. With the option or without, a `.flow-state/` there that isn't
+   * a real folder, or a settings file or `.gitignore` there that isn't a real
+   * file (a link), fails `init` (exit 1), naming it, before anything is
+   * written or asked. A repository
+   * that holds the folder, a parent's included, is left alone: nothing is
+   * committed into it. A `.git` that
    * is there but is no repository fails `init` (exit 1), naming it, and is left
    * untouched: before trust is asked, or after, with the trust kept, when it
    * appears while trust is being asked. A confirmation declined, or an `init`
@@ -182,6 +195,10 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
     if (oldLayout !== undefined) throw new AppHostError(oldLayout);
     const folder = join(workingRoot, FLOW_STATE_DIR);
+    // Nothing is written through a link (`mkdirSync` and `writeFileSync` follow one), nor committed as one.
+    refuseUnreal(folder, "directory");
+    refuseUnreal(join(folder, SETTINGS_FILE), "file");
+    refuseUnreal(join(folder, ".gitignore"), "file");
     mkdirSync(folder, { recursive: true });
     if (!existsSync(join(folder, SETTINGS_FILE))) writeFileSync(join(folder, SETTINGS_FILE), "{}\n");
     // ER-2: the folder's keys stay out of git.
@@ -227,6 +244,13 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
         throw new AppHostError(`git init in ${workingRoot} failed: ${errorText(error)}`, 1);
       }
       io.write(`Created a git repository in ${workingRoot}.`);
+      try {
+        await commitSettings(workingRoot, app);
+      } catch (error) {
+        // The repository stays: it was made in a folder the operator trusted.
+        throw new AppHostError(`Committing the folder's settings in ${workingRoot} failed: ${errorText(error)}`, 1);
+      }
+      io.write("Committed the folder's settings.");
     }
     return 0;
   }
@@ -384,6 +408,27 @@ async function inRepository(folder: string): Promise<boolean> {
     const { code, stderr } = error as { code?: unknown; stderr?: unknown };
     if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return false;
     throw new AppHostError(`git can't tell whether a repository holds ${folder}: ${errorText(error)}`, 1);
+  }
+}
+
+/** `gitRepository`'s first commit in `workingRoot`, quiet, under {@link hostAuthorEnv}. */
+async function commitSettings(workingRoot: string, app: string): Promise<void> {
+  const git = (args: string[], env?: Record<string, string>) => hostGit(args, { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS, ...(env ? { env } : {}) });
+  await git(["add", "--", `${FLOW_STATE_DIR}/${SETTINGS_FILE}`, `${FLOW_STATE_DIR}/.gitignore`]);
+  await git(["commit", "--quiet", "-m", `${app} init: folder settings`], await hostAuthorEnv(workingRoot));
+}
+
+/**
+ * `init`'s refusal, before it writes anything, of a settings path that is
+ * there but isn't a real `kind` (a link, say): `init` would write through it,
+ * and git would commit it as a link.
+ *
+ * @throws AppHostError (exit 1) naming `path`.
+ */
+function refuseUnreal(path: string, kind: "directory" | "file"): void {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat !== undefined && !(kind === "directory" ? stat.isDirectory() : stat.isFile())) {
+    throw new AppHostError(`${path} isn't a real ${kind}; replace it with one, then run init again`, 1);
   }
 }
 
