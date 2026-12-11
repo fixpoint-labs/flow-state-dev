@@ -10,16 +10,30 @@ import { z } from "zod";
 import { ITEM_RENDERERS_KIT } from "./contract";
 
 /**
+ * The mark on a UI slot's value schema, in the global symbol registry: a kit's schema comes from
+ * its own copy of this package in an install, and the host's copy still reads it as a UI slot.
+ */
+const UI_SLOT_VALUE = Symbol.for("@flow-state-dev/app:ui-slot-value");
+
+/** `schema`, marked as a UI slot's value. */
+function marked<T extends z.ZodTypeAny>(schema: T): T {
+  Object.defineProperty(schema, UI_SLOT_VALUE, { value: true });
+  return schema;
+}
+
+/**
  * One fill of a UI slot: `entry`, the module that default-exports its
  * component (absolute, a `file:` URL, or relative to the app's root), and an
  * optional `title` for the app to label it with.
  */
-export const uiSlotValue = z
-  .object({
-    entry: z.string().min(1),
-    title: z.string().min(1).optional(),
-  })
-  .strict();
+export const uiSlotValue = marked(
+  z
+    .object({
+      entry: z.string().min(1),
+      title: z.string().min(1).optional(),
+    })
+    .strict(),
+);
 
 /** One fill of a UI slot, as a kit contributes it. */
 export type UiSlotValue = z.infer<typeof uiSlotValue>;
@@ -27,8 +41,6 @@ export type UiSlotValue = z.infer<typeof uiSlotValue>;
 /** A field a UI slot's value can add: what the view lists as it is. */
 type UiSlotField = z.ZodType<string | number | boolean | undefined>;
 
-/** The value schemas {@link uiSlotValueWith} made: each one declares a UI slot too. */
-const extended = new WeakSet<z.ZodTypeAny>();
 
 /**
  * A UI slot's value with fields of the app's own beside `entry`, such as a
@@ -44,13 +56,12 @@ export function uiSlotValueWith<Shape extends Record<string, UiSlotField>>(shape
   const unlisted = Object.entries(shape).filter(([, field]) => !isScalar(field)).map(([name]) => name);
   if (unlisted.length > 0) throw new Error(`uiSlotValueWith: ${unlisted.join(", ")} must be a string, a number or a boolean: the view lists a fill's fields as they are.`);
   const schema = uiSlotValue.extend(shape).strict();
-  extended.add(schema);
-  return schema;
+  return marked(schema);
 }
 
 /** Whether `schema` is a UI slot's value: {@link uiSlotValue}, or one {@link uiSlotValueWith} made. */
 export function isUiSlotValue(schema: unknown): boolean {
-  return schema === uiSlotValue || (typeof schema === "object" && schema !== null && extended.has(schema as z.ZodTypeAny));
+  return typeof schema === "object" && schema !== null && (schema as Record<symbol, unknown>)[UI_SLOT_VALUE] === true;
 }
 
 /** The kinds a field may be, under any optional or default. */

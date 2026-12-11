@@ -115,6 +115,17 @@ describe("buildUiFills", () => {
     expect(() => uiSlotValueWith({ extra: fromAnotherCopy(z.object({ a: z.string() })) as never })).toThrow(/extra/);
   });
 
+  it("builds a UI slot whose value schema another copy of the app kit made, as a plugin's kit in an install does", async () => {
+    box.plant(box.root, { "ui/usage.tsx": `export default () => null;` });
+    // Another copy's uiSlotValue: an equal schema, not this module's object, carrying the global mark.
+    const theirs = z.object({ entry: z.string().min(1), title: z.string().optional() }).strict();
+    Object.defineProperty(theirs, Symbol.for("@flow-state-dev/app:ui-slot-value"), { value: true });
+    const shell = defineKit({ name: "shell", slots: { panels: slot.keyed(theirs) }, install: () => ({ flows: [] }) });
+    const usage = defineKit({ name: "u", requires: [shell], contributes: () => ({ [shell.slots.panels]: { usage: { entry: "./ui/usage.tsx" } } }), install: () => ({ flows: [] }) });
+    const fills = await buildUiFills([shell(), usage()], join(box.root, "built"), { root: box.root });
+    expect(fills.listed).toEqual([expect.objectContaining({ slot: "shell.panels", key: "usage", url: expect.any(String) })]);
+  });
+
   it("refuses a value field that isn't a string, number or boolean: the view lists fields as they are", () => {
     // @ts-expect-error -- an object field can't ride on the listing.
     expect(() => uiSlotValueWith({ extra: z.object({ a: z.string() }) })).toThrow(/extra/);
