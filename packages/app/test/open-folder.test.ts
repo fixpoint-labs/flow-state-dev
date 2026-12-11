@@ -87,6 +87,13 @@ describe("openAppFolder", () => {
     box.plant(box.root, { ".fsdev/data/x": "" });
     await expect(openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} })).rejects.toThrow(/\.fsdev/);
   });
+
+  it("refuses a folder holding one of the app's own old paths, by name", async () => {
+    box.plant(box.root, { ".teammates/x": "" });
+    await expect(
+      openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", oldLayout: [".teammates"], write: () => {} }),
+    ).rejects.toThrow(/\.teammates/);
+  });
 });
 
 describe("start", () => {

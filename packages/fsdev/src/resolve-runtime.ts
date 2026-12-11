@@ -25,6 +25,7 @@ import {
   type DiscoverFlowsOptions,
   type FlowImportFailure,
 } from "./resolve-flow";
+import { oldLayoutProblem } from "@flow-state-dev/core/flow-state-dir";
 import { loadFsdevConfig } from "./load-config";
 import { CliError } from "./resolve-block";
 import { EXIT_INVALID_ARGS, EXIT_CONFIG_ERROR } from "./exit-codes";
@@ -102,6 +103,10 @@ export async function resolveRuntimeSource(
   params: ResolveRuntimeParams,
 ): Promise<ResolvedRuntimeSource> {
   const cwd = params.cwd ?? process.cwd();
+  // Refused by name before anything is read or written (epic FIX-3165 ER-4): nothing reads the old folder.
+  // The process's directory, not `cwd` (where flows are found): it is where fsdev's data folder goes.
+  const oldLayout = oldLayoutProblem(process.cwd());
+  if (oldLayout !== undefined) throw new CliError(oldLayout, EXIT_CONFIG_ERROR);
 
   // Load keys through the app kit's loader (load-keys.ts): --dotenv first, then
   // the user's ~/.flow-state/.env, then, in a trusted repository only, the

@@ -1244,11 +1244,11 @@ const LABS: Record<string, Lab> = {
   }
 };
 
-/** A scratch git checkout with one commit that ignores `.fsdev/`: the labs' working folder and project. */
+/** A scratch git checkout with one commit that ignores `.flow-state/data/`: the labs' working folder and project. */
 function labRepository(dir: string): string {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "README.md"), "# Closure\n");
-  writeFileSync(join(dir, ".gitignore"), "**/.fsdev/\n");
+  writeFileSync(join(dir, ".gitignore"), ".flow-state/data/\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: dir });
   git("init", "-q", "-b", "main");
   git("add", ".");

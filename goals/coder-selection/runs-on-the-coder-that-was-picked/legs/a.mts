@@ -110,7 +110,7 @@ function workingFolder(dir: string): string {
   const workdir = join(dir, "workdir");
   mkdirSync(workdir, { recursive: true });
   writeFileSync(join(workdir, "README.md"), "# The team\n");
-  writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=goal@example.test", "-c", "user.name=Goal", ...args], { cwd: workdir });
   git("init", "-q");
   git("add", "-A");

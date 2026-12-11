@@ -187,6 +187,15 @@ export interface CreateFlowStateOptions<
   root?: string | URL;
 
   /**
+   * The app's data root, one folder per app: `dataDir(workingRoot, app)` from
+   * `@flow-state-dev/app/host`, which `createAppCli` and fsdev pass. A
+   * durable profile that names no `blobs` keeps its attachments under it.
+   * Omitted (an embedder's own host): `<cwd>/.flow-state/data/app/`, through
+   * core's `flowStateDataPath`.
+   */
+  dataRoot?: string;
+
+  /**
    * The folders the kits' slots are filled from: the host's scopes, lowest
    * first (the user's `.flow-state/`, then the working root's), and its
    * answers about them, read from its own records, never a request.

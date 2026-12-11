@@ -63,9 +63,9 @@ is the one that was honoured — only that the knowledge crossed.
 **Run:** `pnpm tsx goals/harness-manager/answered-run-continues-its-session/run.mts`
 
 Requires a real Claude Code Agent SDK and `GOAL_HARNESS_REPO` pointing at a clone the check may
-cut worktrees from. That repository must ignore `**/.fsdev/` — a run writes the question it needs
-answered under that path inside its own checkout, and provisioning refuses a repository that would
-let the agent commit it. This check needs no `gh`: its done-condition is the fact file, not a
+cut worktrees from. It needs no ignore rule of its own: a run writes the question it needs
+answered under `.flow-state/data/harness-manager/` inside its own checkout, and the host writes
+the rule that keeps it out of a commit into the repository's `info/exclude`. This check needs no `gh`: its done-condition is the fact file, not a
 pull request.
 
 ## Verdict log

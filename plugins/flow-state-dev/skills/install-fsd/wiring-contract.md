@@ -13,7 +13,7 @@ Brownfield writes `fsdev.config.mts` only when no `fsdev.config.*` of any extens
 The config calls `createFlowState` with:
 
 - `flows` — an explicit registry. The demo flow is kind `hello`, module `./flows/hello/flow.mts`.
-- `stores` — required. At least one named profile. The development default is `filesystemStores({ rootDir: ".fsdev/data", developmentOnly: true })`. Marked as a development store in the file and in the next-steps block. Replace it before the project serves anyone else.
+- `stores` — required. At least one named profile. The development default is `filesystemStores({ rootDir: ".flow-state/data/app", developmentOnly: true })`. Marked as a development store in the file and in the next-steps block. Replace it before the project serves anyone else.
 - `modelResolver` — a pre-built resolver from `createModelResolver`, passed as `modelResolver`. Never the `models` shorthand. Next bundles server code and breaks the dynamic provider path.
 - `devtool` — `{ userId: "demo", bearerToken: process.env.FSD_DEMO_TOKEN }` so `fsdev dev` can reach the closed demo flow.
 

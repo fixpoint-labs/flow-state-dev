@@ -45,7 +45,7 @@ import {
   joinIdentity,
 } from "@flow-state-dev/harness-manager/checkout";
 import { isAbsolute } from "node:path";
-import { localRepoWorkspaceHost, type LocalRepoWorkspaceHostOptions } from "@flow-state-dev/workspace";
+import { localRepoWorkspaceHost, type LocalRepoWorkspaceHostOptions, type WorkspaceHost } from "@flow-state-dev/workspace";
 
 const ASSIGNEE = "harness" as const;
 
@@ -67,6 +67,11 @@ export interface HarnessGoalFlowOptions {
   >;
   /** The harness slot, in place of Claude Code: a model-free goal's `harnessStub().slot`. */
   slot?: (feeds: HarnessFeeds) => HarnessBlock;
+  /**
+   * The workspace host, in place of `localRepoWorkspaceHost(workspace)`: a goal that runs on the
+   * host's own clone of a remote. `workspace` still names the repository the checks read.
+   */
+  host?: WorkspaceHost;
 }
 
 /** A positive whole number from the environment, or `fallback` when unset. */
@@ -111,6 +116,7 @@ export function harnessGoalFlow(options: HarnessGoalFlowOptions) {
     mode: callerMode,
     agent,
     slot,
+    host,
   } = options;
 
   const workspace = Object.freeze({ ...callerWorkspace });
@@ -147,7 +153,7 @@ export function harnessGoalFlow(options: HarnessGoalFlowOptions) {
     boardCollection: tasks,
     tenant: undefined,
     mode,
-    workspace: localRepoWorkspaceHost(workspace),
+    workspace: host ?? localRepoWorkspaceHost(workspace),
     runTimeoutMs,
     // The feeds are spread, so a feed the manager adds (onUsage was the last)
     // reaches the harness without an edit here.

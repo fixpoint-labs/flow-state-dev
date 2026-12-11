@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
+import { DATA_DIR, FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
@@ -135,7 +136,7 @@ function ownWorkspace(dataDir: string): string {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error("teammates: git is not installed. Install git (on a Mac: xcode-select --install) and start again.");
     throw error;
   }
-  writeFileSync(join(dir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(dir, ".gitignore"), `${FLOW_STATE_DIR}/${DATA_DIR}/\n`);
   writeFileSync(join(dir, "README.md"), "# Workspace\n\nThe team's working folder. Set `workdir` in Settings to work in one of your own repositories instead.\n");
   git("add", "-A");
   git("-c", "user.name=Teammates", "-c", "user.email=teammates@localhost", "commit", "--quiet", "-m", "Start the workspace");

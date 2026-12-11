@@ -157,7 +157,7 @@ function checkout(dir: string): string {
   const git = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
   mkdirSync(dir, { recursive: true });
   execFileSync("git", ["init", "-q", "-b", "main", dir]);
-  writeFileSync(join(dir, ".gitignore"), "**/.fsdev/\n");
+  writeFileSync(join(dir, ".gitignore"), ".flow-state/data/\n");
   writeFileSync(join(dir, "README.md"), "A scratch checkout.\n");
   execFileSync("git", ["-C", dir, "add", "-A"], { env: git });
   execFileSync("git", ["-C", dir, "commit", "-q", "-m", "init"], { env: git });

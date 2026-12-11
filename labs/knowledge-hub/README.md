@@ -39,7 +39,7 @@ pnpm fsdev run knowledge-hub listInbox -i '{}'
 pnpm test
 ```
 
-The filesystem store persists across local runs (under `.fsdev/data`); remove it for a clean inbox. Re-running an identical capture returns the same id with `deduplicated: true` and does not add a second record.
+The filesystem store persists across local runs (under `.flow-state/data/app`); remove it for a clean inbox. Re-running an identical capture returns the same id with `deduplicated: true` and does not add a second record.
 
 ### Grouping captures into a conversation (FIX-897)
 

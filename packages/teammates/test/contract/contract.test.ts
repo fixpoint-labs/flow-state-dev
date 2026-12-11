@@ -229,7 +229,7 @@ async function realTarget(): Promise<Target> {
   const git = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
   execFileSync("git", ["init", "-q", "-b", "main", repo]);
   // A coding run refuses a repository that would commit its question files.
-  writeFileSync(join(repo, ".gitignore"), "**/.fsdev/\n");
+  writeFileSync(join(repo, ".gitignore"), ".flow-state/data/\n");
   writeFileSync(join(repo, "README.md"), "Relay keps your team in sync.\n");
   execFileSync("git", ["-C", repo, "add", "-A"], { env: git });
   execFileSync("git", ["-C", repo, "commit", "-q", "-m", "init"], { env: git });

@@ -72,13 +72,13 @@ export async function startLab(
   throw new Error(`setup: the lab never served. Log tail:\n${log.slice(-2000)}`);
 }
 
-/** A bare-bones `file://` project repository that ignores `.fsdev/`, as the lab requires, holding `files` too. */
+/** A bare-bones `file://` project repository that ignores `.flow-state/data/`, as the lab requires, holding `files` too. */
 export function makeRepository(dir: string, files: Record<string, string> = {}): string {
   mkdirSync(dir, { recursive: true });
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "README.md"), "# Goal notes\n\nA project for the lab's goal check.\n");
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
-  writeFileSync(join(dir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(dir, ".gitignore"), ".flow-state/data/\n");
   git(dir, "add", ".");
   git(dir, "-c", "user.email=goal@example.com", "-c", "user.name=goal", "commit", "-q", "-m", "start");
   return dir;

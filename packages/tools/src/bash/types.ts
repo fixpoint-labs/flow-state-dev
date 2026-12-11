@@ -130,7 +130,7 @@ export type SandboxProvider =
        * nothing while claiming to, and the pair is refused at construction.
        *
        * When omitted, the workspace is auto-created at
-       * `.fsdev/workspaces/{scope}/{scopeId}/`, with a tenant segment for `run` and `session`.
+       * `<data root>/workspaces/{scope}/{scopeId}/`, with a tenant segment for `run` and `session`.
        */
       cwd?: string;
       /**

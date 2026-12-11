@@ -45,7 +45,7 @@ programmatic configuration options, not an `FSD_CODING_*` environment escape.
 For a model override, add `FSD_CODING_MODEL=<supported-target-model-id>`.
 
 `--session` is the FSD session, not a vendor conversation id. Reuse it with
-the same lab directory: that lab's `.fsdev/data` holds the resume state.
+the same lab directory: that lab's `.flow-state/data/app` holds the resume state.
 
 Action input is only `{ task }` or `{ repro, notes? }`. Task text cannot choose
 the adapter, model, working directory, or resume id.
@@ -94,7 +94,7 @@ directly:
 - `src/schemas.ts` — door names, prompt prefixes, input/state contracts
 
 `fsdev.config.ts` builds the flow from the child process's host environment
-and stores sessions under `.fsdev/data`. No new runner or config file is needed.
+and stores sessions under `.flow-state/data/app`. No new runner or config file is needed.
 
 ## Verification
 

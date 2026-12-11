@@ -37,7 +37,7 @@ export default createFlowState({
       ]
     : [],
   stores: {
-    dev: { primary: filesystemStores({ rootDir: path.join(process.cwd(), ".fsdev", "data") }) },
+    dev: { primary: filesystemStores({ rootDir: path.join(process.cwd(), ".flow-state", "data", "app") }) },
   },
   defaultProfile: "dev",
   // Let `fsdev dev` drive the bearer-gated flow through DevTool: the flow's

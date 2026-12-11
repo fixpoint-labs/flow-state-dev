@@ -17,9 +17,9 @@
 // merge-precedence regression in the shared adapter would fail here.
 //
 // These cases capture through the REAL config, whose filesystem store roots at
-// `process.cwd()/.fsdev/data` (captured at config import). Each test runs in a
+// `process.cwd()/.flow-state/data/app` (captured at config import). Each test runs in a
 // throwaway temp cwd so the suite never writes into the developer's own
-// `.fsdev/data` inbox — deleting that shared dir in cleanup would wipe real
+// `.flow-state/data/app` inbox — deleting that shared dir in cleanup would wipe real
 // local captures, so we isolate the store root instead.
 // ---------------------------------------------------------------------------
 
@@ -34,7 +34,7 @@ import { callMcpTool as callMcpToolHttp } from "./mcp-http";
 const original = process.env.KH_MCP_SECRET;
 
 // Isolate the filesystem store root: chdir into a fresh temp dir before each
-// test (so the config's `process.cwd()/.fsdev/data` lands there), restore + drop
+// test (so the config's `process.cwd()/.flow-state/data/app` lands there), restore + drop
 // it after. Runs around every test in this file; the describe-level afterEach
 // (which disposes the FlowState) is inner and fires first, so store handles are
 // closed before the dir is removed.
@@ -134,7 +134,7 @@ async function readSource(
 
 describe("fsdev.config forwards ?source= into the capture (FIX-888)", () => {
   // Disposed in afterEach (not inline) so a failing assertion can't leak the
-  // opened filesystem-backed runtime and strand its `.fsdev/data` state.
+  // opened filesystem-backed runtime and strand its `.flow-state/data/app` state.
   let flowState: Awaited<ReturnType<typeof loadConfig>> | undefined;
   afterEach(async () => {
     await flowState?.dispose();
@@ -146,7 +146,7 @@ describe("fsdev.config forwards ?source= into the capture (FIX-888)", () => {
   it("stamps the endpoint's ?source= onto the persisted record", async () => {
     setSecret("test-secret");
     flowState = await loadConfig();
-    // Unique content so a leftover .fsdev/data record from a prior local run
+    // Unique content so a leftover .flow-state/data/app record from a prior local run
     // can't dedup this capture and flip `deduplicated`.
     const out = await captureViaMcp(flowState, "?source=claude-desktop", {
       kind: "task",

@@ -97,7 +97,7 @@ function filesIn(dir: string, prefix = ""): Record<string, string> {
   const out: Record<string, string> = {};
   if (!existsSync(dir)) return out;
   for (const entry of readdirSync(dir)) {
-    if (prefix === "" && (entry === ".git" || entry === ".fsdev")) continue;
+    if (prefix === "" && (entry === ".git" || entry === ".flow-state")) continue;
     const full = join(dir, entry);
     const rel = prefix === "" ? entry : `${prefix}/${entry}`;
     if (statSync(full).isDirectory()) Object.assign(out, filesIn(full, rel));

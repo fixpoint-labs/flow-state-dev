@@ -227,7 +227,7 @@ async function main() {
   let browser: Browser | undefined;
   try {
     // Run from a scratch cwd: `fsdev dev` puts its SQLite file under
-    // `.fsdev/data` relative to where it was started, and a goal that reuses
+    // `.flow-state/data/app` relative to where it was started, and a goal that reuses
     // the repo's dev database would grade sessions left by the previous run
     // (or by whoever last ran `fsdev dev` here). Each run starts empty.
     const workDir = join(SHOTS, "server");

@@ -47,9 +47,9 @@ const gatewayApiKey = process.env.AI_GATEWAY_API_KEY;
  * The local SQLite store, its folder made when the store is first used, not when
  * this file loads: a deployment on Postgres never opens it and may not be able
  * to write here. SQLite opens a file in a folder that exists, and a fresh
- * checkout has no `.fsdev/data`.
+ * checkout has no `.flow-state/data/app`.
  *
- * The file is `.fsdev/data/flowstate.db`. A goal check names a scratch file in
+ * The file is `.flow-state/data/app/flowstate.db`. A goal check names a scratch file in
  * `KITCHEN_SINK_STORE_FILE`, honoured in test mode only, so a check that
  * restarts the server on its store never writes the developer's.
  */
@@ -57,7 +57,7 @@ function localSqliteStores(): StoreAdapter {
   const goalFile = process.env.KITCHEN_SINK_TEST_MODE === "1" ? process.env.KITCHEN_SINK_STORE_FILE : undefined;
   const file =
     goalFile === undefined || goalFile === ""
-      ? path.join(process.cwd(), ".fsdev", "data", "flowstate.db")
+      ? path.join(process.cwd(), ".flow-state", "data", "app", "flowstate.db")
       : path.resolve(goalFile);
   let inner: StoreAdapter | undefined;
   return {
@@ -184,7 +184,7 @@ const flowstate = createFlowState({
     : undefined,
   stores: {
     prod: { primary: pgStores },
-    // The local profile persists to SQLite (`.fsdev/data/flowstate.db`) so
+    // The local profile persists to SQLite (`.flow-state/data/app/flowstate.db`) so
     // sessions and hired workers survive a restart. `STORE_TYPE=memory` opts
     // into ephemeral in-memory stores (tests, e2e); `STORE_TYPE=filesystem`
     // keeps the JSON-file store.
@@ -193,7 +193,7 @@ const flowstate = createFlowState({
         devStore === "memory"
           ? inMemoryStores()
           : devStore === "filesystem"
-            ? filesystemStores({ rootDir: path.join(process.cwd(), ".fsdev", "data") })
+            ? filesystemStores({ rootDir: path.join(process.cwd(), ".flow-state", "data", "app") })
             : localSqliteStores(),
     },
   },
