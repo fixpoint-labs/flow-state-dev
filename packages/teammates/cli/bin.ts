@@ -16,9 +16,9 @@
  */
 import type { AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { parseArgs, styleText, type ParseArgsOptionsConfig } from "node:util";
-import { createAppCli, launchEnv } from "@flow-state-dev/app/host";
+import { createAppCli, launchEnv, resolveFolder } from "@flow-state-dev/app/host";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { plainHttpRefusal } from "@flow-state-dev/node/sign-in";
 import { freePort } from "@flow-state-dev/workspace";
@@ -36,10 +36,13 @@ class UsageError extends Error {}
 
 const readiness = teammatesReadiness();
 
+/** The folder a command opens with none named and this one not Teammates'. */
+const DEFAULT_FOLDER = "~/Teammates";
+
 const cli = createAppCli({
   app: "teammates",
   kit: teammatesKit,
-  defaultFolder: "~/Teammates",
+  defaultFolder: DEFAULT_FOLDER,
   defaultPort: DEFAULT_PORT,
   oldLayout: OLD_LAYOUT,
   pages: "@flow-state-dev/teammates/app",
@@ -120,12 +123,14 @@ async function serve(argv: readonly string[]): Promise<number> {
   // The server doesn't inherit the hash. This process's own /proc entry still holds it, and a
   // coding run under the same user can read it there: D8 accepts that (an offline guess at the hash).
   delete process.env[HASH_VARIABLE];
+  // The folder, chosen once by `start`'s own rules: the gateway's cookie is named after it, and `start` is handed it.
+  const { workingRoot } = resolveFolder({ folder: positionals[0], cwd: process.cwd(), defaultFolder: DEFAULT_FOLDER, oldLayout: OLD_LAYOUT });
   const inner = await freePort();
   // The cookie key is random per process (`createSignIn`'s default): a restart of serve ends every session.
   const gateway = createGateway({
     passwordHash: () => credential.hash,
     target: () => inner,
-    appDir: resolve(positionals[0] ?? process.cwd()),
+    appDir: workingRoot,
     name: startedWith.TEAMMATES_NAME?.trim() || "Teammates",
     secureCookie: startedWith.TEAMMATES_SECURE_COOKIE === "1",
     trustProxy: startedWith.TEAMMATES_TRUST_PROXY === "1",
@@ -138,11 +143,23 @@ async function serve(argv: readonly string[]): Promise<number> {
     gateway.listen(publicPort, host, () => resolveListen());
   });
   const shown = `http://${host === "0.0.0.0" || host === "::" ? "localhost" : host}:${(gateway.address() as AddressInfo).port}/`;
-  process.stdout.write(`\n  ${styleText("green", "✓")} Teammates is serving at ${styleText("bold", shown)}, behind a sign-in\n  Sessions end when this command restarts. Stop it with Ctrl+C.\n\n`);
   // `start` runs this process's command again for each server it starts (its restart parent), so the
   // command becomes that `start`: on loopback, at the port the gateway passes requests to.
-  process.argv = [process.argv[0]!, process.argv[1]!, "start", ...positionals.slice(0, 1), "--port", String(inner), "--host", "127.0.0.1", "--no-open"];
-  const code = await cli.run(process.argv);
+  process.argv = [process.argv[0]!, process.argv[1]!, "start", workingRoot, "--port", String(inner), "--host", "127.0.0.1", "--no-open"];
+  let stopped = false;
+  const running = cli.run(process.argv).finally(() => (stopped = true));
+  // Serving is said once the server behind the gateway answers: a folder `start` refuses never gets the line.
+  void (async () => {
+    while (!stopped) {
+      const up = await fetch(`http://127.0.0.1:${inner}/healthz`, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false);
+      if (up && !stopped) {
+        process.stdout.write(`\n  ${styleText("green", "✓")} Teammates is serving at ${styleText("bold", shown)}, behind a sign-in\n  Sessions end when this command restarts. Stop it with Ctrl+C.\n\n`);
+        return;
+      }
+      await new Promise((resolveWait) => setTimeout(resolveWait, 250));
+    }
+  })();
+  const code = await running;
   // The server has stopped: end the browsers' open streams and sockets with it.
   gateway.closeAllConnections();
   await new Promise((resolveClose) => gateway.close(resolveClose));

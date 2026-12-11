@@ -54,8 +54,8 @@ const appContextSchema = z.object({
   checks: z.array(z.string()),
   /** Each worker's declared delegates, by worker id: ids, or `"all"`. A worker with none is absent. */
   delegates: z.record(z.string(), z.union([z.literal("all"), z.array(z.string())])),
-  /** The settings a `TEAMMATES_*` variable pins where Teammates was started, which the Settings screen can't change. */
-  pinned: z.array(z.object({ setting: z.string(), variable: z.string() })).optional(),
+  /** The settings a `TEAMMATES_*` variable pins where Teammates was started, which the Settings screen can't change, each with the value it pins as a field shows it. */
+  pinned: z.array(z.object({ setting: z.string(), variable: z.string(), value: z.string() })).optional(),
 });
 
 /** What the lab works on and with, as the view answers it. */

@@ -87,8 +87,11 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     userId: settings.user,
     workdir,
     runsRoot: join(opened.dataRoot, "runs"),
+    // The runtime's own files (blobs) in the folder's data root too, never the launch directory's.
+    dataRoot: opened.dataRoot,
     harness: settings.harness,
-    pinned: settings.pinned,
+    // Each with the value it pins, as the Settings screen's field shows it.
+    pinned: settings.pinned.map(({ setting, variable }) => ({ setting, variable, value: shownValue(settings[setting]) })),
     ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),
     // Each was checked as one command when the settings were read (`kit.ts`), named where it was written.
     setup: setupCommandFrom(settings.setup, "setup"),
@@ -106,3 +109,10 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
 
 /** Whether this process's keys (the ones start-up applied) reach `model`. */
 const reachable = (model: string) => describeModelRoute(model, process.env).available;
+
+/** A setting's value as a Settings field shows it: a list one per line, a run time limit in minutes. */
+function shownValue(value: unknown): string {
+  if (Array.isArray(value)) return value.join("\n");
+  if (typeof value === "number") return String(Math.round(value / 60_000));
+  return value === undefined ? "" : String(value);
+}

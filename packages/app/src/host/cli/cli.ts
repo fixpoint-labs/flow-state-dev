@@ -6,7 +6,7 @@
  * `doctor` only reads. Settings are the kit's `config`, so it takes no others.
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
@@ -112,12 +112,8 @@ Usage:
 With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${options.defaultFolder}.
 `;
 
-  // With no folder named, one still on the old layout is this one, so the command refuses it by name
-  // instead of opening the default folder past it.
   const folderOf = (positionals: readonly string[], io: AppCliIo) =>
-    positionals[0] === undefined && oldLayoutProblem(io.cwd, options.oldLayout) !== undefined
-      ? { workingRoot: resolve(io.cwd), choice: "here" as const }
-      : resolveFolder({ folder: positionals[0], cwd: io.cwd, defaultFolder: options.defaultFolder });
+    resolveFolder({ folder: positionals[0], cwd: io.cwd, defaultFolder: options.defaultFolder, oldLayout: options.oldLayout });
 
   async function init(argv: readonly string[], io: AppCliIo): Promise<number> {
     const { values, positionals } = args(argv, { trust: { type: "boolean" } });

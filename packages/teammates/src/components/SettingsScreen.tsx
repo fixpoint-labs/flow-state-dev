@@ -15,13 +15,12 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
-import { adminKeysView, SIGN_IN_META } from "../../server/admin-ref.ts";
+import { adminKeysView } from "../../server/admin-ref.ts";
+import { HARNESSES } from "../../server/harnesses.ts";
+import { SIGN_IN_META } from "../../server/sign-in-ref.ts";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useAdminAction, useAdminSettings } from "./AppScreen";
 import { Field, field, plain, primary } from "./TeammateForms";
-
-/** The coding agents a task can run on, as the `harness` setting names them. */
-const HARNESSES = ["claude-code", "codex", "cursor"] as const;
 
 /** `settings.json` → `teammates` in this folder, as saved. */
 type Saved = Record<string, unknown>;
@@ -93,7 +92,7 @@ function SettingsGroup({ group, saved: folder, context, onSaved }: { group: (typ
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [done, setDone] = useState<SaveAnswer>();
-  const pinned = new Map((context.pinned ?? []).map((p) => [p.setting, p.variable]));
+  const pinned = new Map((context.pinned ?? []).map((p) => [p.setting, p]));
   const changed = group.fields.filter((name) => draft[name] !== saved[name]);
 
   const submit = async (event: FormEvent) => {
@@ -123,9 +122,10 @@ function SettingsGroup({ group, saved: folder, context, onSaved }: { group: (typ
       <form aria-label={group.title} onSubmit={(e) => void submit(e)} className="flex flex-col gap-4 text-sm">
         {group.fields.map((name) => {
           const spec = FIELDS[name];
-          const variable = pinned.get(name);
+          const pin = pinned.get(name);
+          const variable = pin?.variable;
           const hint = variable === undefined ? spec.hint : `Set by ${variable} where Teammates was started; change it there.`;
-          const shown = variable === undefined ? draft[name] : pinnedText(name, context);
+          const shown = pin === undefined ? draft[name] : pin.value;
           const set = (text: string) => setDraft((before) => ({ ...before, [name]: text }));
           const common = { "aria-label": spec.label, disabled: variable !== undefined || busy, className: cn(field, "w-full disabled:opacity-60") };
           return (
@@ -175,24 +175,6 @@ function SettingsGroup({ group, saved: folder, context, onSaved }: { group: (typ
       </form>
     </ScreenSection>
   );
-}
-
-/** A pinned setting as the server took it, where the context says; else empty. */
-function pinnedText(name: FieldName, context: Context): string {
-  switch (name) {
-    case "model":
-      return context.model;
-    case "models":
-      return context.models.map((m) => m.id).join("\n");
-    case "harness":
-      return context.harness;
-    case "setup":
-      return context.setup ?? "";
-    case "checks":
-      return context.checks.join("\n");
-    default:
-      return "";
-  }
 }
 
 /** What the screen calls each key; one it doesn't name goes by its variable. */

@@ -12,7 +12,7 @@ import { connect } from "node:net";
 import { resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import { createSignIn, type SignInOptions } from "@flow-state-dev/node/sign-in";
-import { SIGN_IN_META } from "./admin-ref.ts";
+import { SIGN_IN_META } from "./sign-in-ref.ts";
 
 /** What the gateway signs in to, and where it passes requests. */
 export interface GatewayOptions extends Omit<SignInOptions, "cookie" | "username" | "secret"> {

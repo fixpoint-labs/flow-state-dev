@@ -134,6 +134,17 @@ describe("the Settings screen", () => {
     expect(screen.getByText(/Set by TEAMMATES_MODEL where Teammates was started/)).toBeTruthy();
   });
 
+  // Every pinned field shows what it is pinned to, not a blank or its placeholder.
+  it("shows a pinned name and run time limit as the variables set them", async () => {
+    await drawn(<SettingsScreen />, { launch: { TEAMMATES_NAME: "Night shift", TEAMMATES_RUN_TIMEOUT_MS: String(45 * 60_000) } });
+    const name = (await screen.findByLabelText("Team name", undefined, LOAD)) as HTMLInputElement;
+    expect(name.disabled).toBe(true);
+    expect(name.value).toBe("Night shift");
+    const limit = screen.getByLabelText("Run time limit (minutes)") as HTMLInputElement;
+    expect(limit.disabled).toBe(true);
+    expect(limit.value).toBe("45");
+  });
+
   it("saves a key to the person's own key file, not the folder, and shows it as set, never its value", async () => {
     const { root } = await drawn(<SettingsScreen />);
     fireEvent.click(await screen.findByRole("button", { name: "Add OpenAI key" }, LOAD));

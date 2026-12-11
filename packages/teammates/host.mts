@@ -40,7 +40,7 @@ export interface TeammatesOptions {
   /** The app's data root (`.flow-state/data/teammates/`), handed to the runtime. Unset: the runtime's own default. */
   dataRoot?: string;
   /** Settings a `TEAMMATES_*` variable pins, for the Settings screen to show as pinned. */
-  pinned?: readonly { setting: string; variable: string }[];
+  pinned?: readonly { setting: string; variable: string; value: string }[];
   tree?: string;
   runTimeoutMs?: number;
   harness?: string;

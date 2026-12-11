@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
 import { goalTmpDir, intentFreeEnv, REPO_ROOT, sleep, stopProcessGroup, type Tell } from "../../lib/index.mts";
+import { TEAMMATES_BIN, teammatesFolder, teammatesStore } from "../../teammates-lab/lab.mts";
 import { hostWiring } from "../../../labs/test-support/inventory.mts";
 import { grepRepo } from "./inventory.mts";
 import { recordedWrites } from "./leg-w.mts";
@@ -39,23 +40,15 @@ const APPS = ["packages/teammates", "labs/claude-code-style"];
 
 type Served = { child: ChildProcess; origin: string; log: () => string; exited?: number };
 
-/** `fsdev serve` over teammates' config; resolves once it answers, or once it has exited. */
+/** `teammates start` over a scratch repository as its folder; resolves once it answers, or once it has exited. */
 async function serveTeammates(dir: string, env: Record<string, string>): Promise<Served> {
   const port = 47_000 + randomInt(0, 9_000);
   const origin = `http://127.0.0.1:${port}`;
   let log = "";
   mkdirSync(dir, { recursive: true });
   const workdir = join(dir, "workdir");
-  if (!existsSync(workdir)) {
-    mkdirSync(workdir, { recursive: true });
-    spawnSync("git", ["init", "-q", workdir]);
-  }
-  const child = spawn(TSX, [FSDEV, "serve", "--port", String(port), "--host", "127.0.0.1"], {
-    cwd: TEAMMATES,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: intentFreeEnv(process.env, { GOAL_CONTROL: "", TEAMMATES_STORE: join(dir, "teammates.sqlite"), TEAMMATES_USER, TEAMMATES_WORKDIR: workdir, TEAMMATES_RUNS: join(dir, "runs"), GOAL_HARNESS: "stub", ...env }),
-  });
+  const folderEnv = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER, GOAL_HARNESS: "stub", ...env });
+  const child = spawn(process.execPath, [TEAMMATES_BIN, "start", workdir, "--port", String(port), "--no-open"], { detached: true, stdio: ["ignore", "pipe", "pipe"], env: folderEnv });
   const keep = (chunk: Buffer) => {
     log += chunk.toString();
     writeFileSync(join(dir, "server.log"), log);
@@ -90,7 +83,7 @@ export async function legB(failures: string[], notes: string[], tell: Tell, env:
         if (own.length > 0) failures.push(`b:installs: teammates serves a coding or readiness flow of its own: ${own.join(", ")}`);
         notes.push(`b:installs: flows ${flows.join(", ")}`);
         // w:recorded on teammates: the writes its screen makes to the user's own workers, each graded as leg a's are.
-        const store = storeAt(join(tmp, "installs", "teammates.sqlite"));
+        const store = storeAt(teammatesStore(join(tmp, "installs", "workdir")));
         const watch = watchVersions(store);
         const from = Date.now();
         try {

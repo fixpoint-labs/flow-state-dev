@@ -12,13 +12,12 @@ import { defineKit } from "@flow-state-dev/core";
 import { trustedOnly } from "@flow-state-dev/app/kit";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { z } from "zod";
+import { HARNESSES } from "./harnesses.ts";
 
 /** The model a new folder answers on. */
 const DEFAULT_MODEL = "openai/gpt-6-luna";
 /** The port `teammates start` listens on when `--port` names none. */
 export const DEFAULT_PORT = 4400;
-/** The coding agents a task can run on. */
-const HARNESSES = ["claude-code", "codex", "cursor"] as const;
 
 /**
  * Teammates' layout before `.flow-state/`, refused by name (BP-034): the settings file, the data
@@ -118,11 +117,12 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     pinned.push({ setting, variable });
     overrides[setting] = variableValue(setting, value);
   }
-  const merged = configSchema.safeParse({ ...settings, ...overrides });
-  if (!merged.success) {
-    throw new VariableError(merged.error.issues.map((issue) => `${SETTING_VARIABLES[issue.path[0] as keyof TeammatesConfig] ?? issue.path.join(".")}: ${issue.message}`));
+  // The variables are checked on their own first, so a problem is put to the variable, never the folder's file.
+  const pins = configSchema.partial().safeParse(overrides);
+  if (!pins.success) {
+    throw new VariableError(pins.error.issues.map((issue) => `${SETTING_VARIABLES[issue.path[0] as keyof TeammatesConfig] ?? issue.path.join(".")}: ${issue.message}`));
   }
-  const s = merged.data;
+  const s: TeammatesConfig = { ...settings, ...pins.data };
   const model = s.model ?? DEFAULT_MODEL;
   return {
     name: s.name ?? "Teammates",

@@ -5,8 +5,8 @@
  * background, in the lab's working folder. See goal.md for the contract.
  *
  * Real path, real model, out of CI. The lab's pages are built here and served
- * by `fsdev dev --app` over a fresh SQLite store, with a scratch git checkout
- * made here as its working folder (`TEAMMATES_WORKDIR`). One headless browser drives the
+ * by `teammates start` over a scratch git checkout made here as its folder
+ * (`teammates init --trust`, its store in `.flow-state/data/teammates/`). One headless browser drives the
  * screen as a person would. Graded, per step:
  *
  *   1  lead answers your first line in its conversation.
@@ -35,8 +35,8 @@
  * Run:      pnpm tsx goals/teammates-lab/a-worker-talks-to-another-while-you-talk/run.mts
  * Controls: GOAL_CONTROL=no-model | no-lead-send | no-reply-back | no-summary | no-memory (see goal.md)
  */
-import { spawn, execFileSync, type ChildProcess } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, type ChildProcess } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
@@ -46,11 +46,8 @@ import {
   assertPatched,
   describePatches,
   goalTmpDir,
-  intentFreeEnv,
   loadFixture,
   modulePatchEnv,
-  refuseIfAnswering,
-  repoPath,
   REPO_ROOT,
   runGoal,
   stopProcessGroup,
@@ -58,6 +55,7 @@ import {
   type Tell,
 } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { serveTeammatesFolder, teammatesFolder, TEAMMATES_PACKAGE } from "../lab.mts";
 
 interface Fixture {
   port: number;
@@ -83,7 +81,7 @@ interface Fixture {
 }
 
 const fixture = loadFixture<Fixture>(import.meta.url);
-const LAB = repoPath("labs", "teammates");
+const LAB = TEAMMATES_PACKAGE;
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const MODEL = process.env.GOAL_MODEL ?? DEFAULT_MODEL;
 
@@ -194,33 +192,10 @@ function diskOf(checkout: string) {
   };
 }
 
-/** Start the lab's server, refusing a port something already answers on. */
-async function startLab(env: Record<string, string>, log: string): Promise<{ child: ChildProcess; origin: string }> {
-  const origin = `http://127.0.0.1:${fixture.port}`;
-  await refuseIfAnswering(origin);
-  const out: string[] = [];
-  const child = spawn(
-    "npx",
-    ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", "@flow-state-dev/teammates/app", "--port", String(fixture.port), "--no-open"],
-    { cwd: LAB, env, detached: true, stdio: ["ignore", "pipe", "pipe"] },
-  );
-  const keep = (chunk: Buffer) => {
-    out.push(chunk.toString());
-    writeFileSync(log, out.join(""));
-  };
-  child.stdout!.on("data", keep);
-  child.stderr!.on("data", keep);
-  for (const until = Date.now() + 120_000; Date.now() < until; ) {
-    if (child.exitCode !== null) throw new Error(`the lab exited (${child.exitCode}) before it answered; log: ${log}`);
-    try {
-      if ((await fetch(origin, { signal: AbortSignal.timeout(2_000) })).ok) return { child, origin };
-    } catch {
-      // not up yet
-    }
-    await sleep(500);
-  }
-  stopProcessGroup(child);
-  throw new Error(`the lab did not answer on ${origin} within 120s; log: ${log}`);
+/** Start the lab's server over `checkout` as its folder, refusing a port something already answers on. */
+async function startLab(checkout: string, env: Record<string, string>, log: string): Promise<{ child: ChildProcess; origin: string }> {
+  const { child, origin } = await serveTeammatesFolder({ workdir: checkout, env, port: fixture.port, log });
+  return { child, origin };
 }
 
 // ---- reading the screen ----------------------------------------------------
@@ -386,8 +361,8 @@ await runGoal(async (failures, tell_) => {
   const typo = pick(fixture.typos);
   const rest = restWith(date.text);
   const checkout = scratchCheckout(dir, typo, rest);
-  // Where the lab puts runs: beside its store (`fsdev.config.mts`).
-  const runsRoot = join(dir, "teammates-runs");
+  // Where the lab puts runs: in the folder's data root.
+  const runsRoot = join(checkout, ".flow-state", "data", "teammates", "runs");
   const lead = short(fixture.lead);
   const researcher = short(fixture.researcher);
 
@@ -397,24 +372,14 @@ await runGoal(async (failures, tell_) => {
   const mark = join(dir, "patched.txt");
   const patches = control?.patches ?? [];
   if (patches.length > 0) console.error(`GOAL_CONTROL=${CONTROL} patches:\n${describePatches(patches, REPO_ROOT)}`);
-  // A control that edits lead's file does it in a copy of the workers' tree, never the repository's.
-  let tree: string | undefined;
+  // A control that edits lead's file needs a workers' tree the lab is served with in place of its
+  // own: `teammates start` takes none yet (a seam pending a decision), so those controls can't run.
   if (control?.leadFile !== undefined) {
-    tree = join(dir, "workforce");
-    cpSync(join(LAB, "workforce"), tree, { recursive: true });
-    const file = join(tree, "teams/teammates/workers/chief-of-staff/WORKER.md");
-    const original = readFileSync(file, "utf8");
-    const edited = control.leadFile(original);
-    if (edited === original) throw new Error(`setup: GOAL_CONTROL=${CONTROL} changed nothing in lead's file`);
-    writeFileSync(file, edited);
-    console.error(`GOAL_CONTROL=${CONTROL}: lead's file in ${tree} reads:\n${edited.split("\n---")[0]}`);
+    throw new Error(`setup: GOAL_CONTROL=${CONTROL} edits lead's file in a copy of the workers' tree, and teammates start takes no tree of a goal's own yet`);
   }
-  const env = intentFreeEnv(process.env, {
+  const env = teammatesFolder(checkout, join(dir, "home"), {
     TEAMMATES_MODEL: control?.model ?? MODEL,
-    TEAMMATES_STORE: join(dir, "teammates.sqlite"),
     TEAMMATES_USER: "you",
-    TEAMMATES_WORKDIR: checkout,
-    ...(tree === undefined ? {} : { TEAMMATES_TREE: tree }),
     ...(patches.length > 0 ? modulePatchEnv(patches, REPO_ROOT, mark) : {}),
   });
   console.error(`goal: launch date ${date.text}; typo "${typo.wrong}"; scratch ${dir}`);
@@ -422,7 +387,7 @@ await runGoal(async (failures, tell_) => {
   const browser = await launchChromium();
   let server: ChildProcess | undefined;
   try {
-    const lab = await startLab(env, join(dir, "server.log"));
+    const lab = await startLab(checkout, env, join(dir, "server.log"));
     server = lab.child;
     const client = createClient({ userId: "you", baseUrl: lab.origin });
     const workforce = createWorkforceClient(client);

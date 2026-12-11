@@ -5,6 +5,7 @@
  * read from where it was started, never a key file: the folder's `.env` or the person's own.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -115,6 +116,46 @@ describe("teammates serve", () => {
     const garbled = run(["serve", appDir, "--port", "0"], { ...ENV, TEAMMATES_PASSWORD_HASH: PASSWORD });
     expect(garbled.status).toBe(2);
     expect(garbled.stderr).toContain("isn't a hash from `teammates hash-password`");
+  });
+
+  // The serving line is a promise the server is up: a folder start refuses never gets it.
+  it("doesn't say it is serving when the folder behind it doesn't start", async () => {
+    const root = mkdtempSync(join(tmpdir(), "teammates-serve-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    writeFileSync(join(root, "teammates.json"), "{}");
+    const refused = spawnSync(process.execPath, [BIN, "serve", root, "--port", "0", "--host", "127.0.0.1"], { env: STARTED, encoding: "utf8", timeout: 60_000 });
+    expect(refused.status).not.toBe(0);
+    expect(refused.stdout + refused.stderr).toContain(join(root, "teammates.json"));
+    expect(refused.stdout).not.toContain("serving at");
+  });
+
+  // With no folder named, serve opens the folder start would (here, ~/Teammates), and names its session cookie after that one.
+  it("with no folder named from an unrelated folder, serves ~/Teammates and keys its cookie to it", async () => {
+    const teammatesHome = join(HOME, "Teammates");
+    execFileSync("git", ["init", "-q", teammatesHome]);
+    expect(run(["init", teammatesHome, "--trust"], ENV).status).toBe(0);
+    cleanups.push(() => rmSync(teammatesHome, { recursive: true, force: true }));
+    const elsewhere = mkdtempSync(join(tmpdir(), "teammates-elsewhere-"));
+    cleanups.push(() => rmSync(elsewhere, { recursive: true, force: true }));
+    let log = "";
+    const child = spawn(process.execPath, [BIN, "serve", "--port", "0", "--host", "127.0.0.1"], { cwd: elsewhere, env: STARTED, stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.on("data", (chunk: Buffer) => (log += chunk.toString()));
+    child.stderr.on("data", (chunk: Buffer) => (log += chunk.toString()));
+    const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
+    cleanups.push(async () => {
+      if (child.exitCode === null) child.kill("SIGTERM");
+      await exited;
+    });
+    for (const until = Date.now() + 90_000; !/serving at (http:\S+), behind a sign-in/.test(log); ) {
+      if (child.exitCode !== null || Date.now() > until) throw new Error(`teammates serve didn't come up:\n${log}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(log).toContain(`Folder: ${teammatesHome}`);
+    expect(existsSync(join(elsewhere, ".flow-state"))).toBe(false);
+    const url = /serving at (http:\S+),/.exec(log)![1]!;
+    const signedIn = await fetch(new URL("sign-in", url), { method: "POST", body: new URLSearchParams({ password: PASSWORD, next: "/" }), redirect: "manual" });
+    const cookieName = signedIn.headers.get("set-cookie")!.split("=")[0];
+    expect(cookieName).toBe(`teammates_session_${createHash("sha256").update(teammatesHome).digest("hex").slice(0, 12)}`);
   });
 
   // scrypt would throw on N=16383 at the first sign-in: refuse it at start-up instead.

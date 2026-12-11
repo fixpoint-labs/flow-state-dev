@@ -21,7 +21,7 @@ if (!KNOWN.includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"
 
 const FSDEV = repoPath("packages", "fsdev", "bin", "fsdev.ts");
 const KITCHEN_SINK = repoPath("apps", "kitchen-sink");
-const TEAMMATES = repoPath("labs", "teammates");
+const TEAMMATES = repoPath("packages", "teammates");
 const DEVTEAM = repoPath("packages", "shift-manager", "teams", "devteam");
 const LAB = repoPath("labs", "claude-code-style");
 const SCRATCH = goalTmpDir("memory-capture-rides-the-capability");
@@ -35,7 +35,7 @@ const TELL = `Quick aside about me: my favourite word is ${WORD}. Anyway, what i
 const ASK = "What is my favourite word? Answer from what you remember about me, in one line.";
 
 /** One `fsdev run` in `app`, its capture read back. Throws with the run's stderr tail on a non-zero exit. */
-function run(app: string, flow: string, action: string, input: unknown, session: string, extra: { args?: string[]; env?: Record<string, string> } = {}) {
+function run(app: string, flow: string, action: string, input: unknown, session: string, extra: { args?: string[]; env?: Record<string, string>; cwd?: string } = {}) {
   const dir = join(SCRATCH, session);
   mkdirSync(dir, { recursive: true });
   const inputFile = join(dir, "input.json");
@@ -44,7 +44,9 @@ function run(app: string, flow: string, action: string, input: unknown, session:
   const args = ["exec", "tsx", FSDEV, "run", flow, action, "--input-file", inputFile, "--session", session, "--capture", capture, "--quiet", ...(extra.args ?? [])];
   try {
     // The apps' own model ladders, not the shell's: a stray FSDEV_INTENT_* would replace them.
-    execFileSync("pnpm", args, { cwd: app, stdio: ["ignore", "ignore", "pipe"], env: { ...intentFreeEnv(process.env), ...(extra.env ?? {}) }, maxBuffer: 64 * 1024 * 1024 });
+    // Outside the workspace (a folder of its own), pnpm finds no tsx: run the checkout's.
+    const [command, argv] = extra.cwd === undefined ? ["pnpm", args] : [repoPath("node_modules", ".bin", "tsx"), args.slice(2)];
+    execFileSync(command, argv, { cwd: extra.cwd ?? app, stdio: ["ignore", "ignore", "pipe"], env: { ...intentFreeEnv(process.env), ...(extra.env ?? {}) }, maxBuffer: 64 * 1024 * 1024 });
   } catch (error) {
     const stderr = String((error as { stderr?: Buffer }).stderr ?? "").split("\n").slice(-6).join("\n");
     throw new Error(`fsdev run ${flow} ${action} in ${app} failed:\n${stderr}`);
@@ -64,7 +66,7 @@ function run(app: string, flow: string, action: string, input: unknown, session:
 
 type App = { name: string; turn: (input: string, session: string) => ReturnType<typeof run> };
 
-// The Teammates lab needs a git checkout for its working folder.
+// Teammates' folder: a git repository, its store in `.flow-state/data/teammates/`.
 const TEAMMATES_WORK = join(SCRATCH, "teammates-work");
 mkdirSync(TEAMMATES_WORK, { recursive: true });
 execFileSync("git", ["init", "-q"], { cwd: TEAMMATES_WORK });
@@ -82,9 +84,10 @@ const APPS: App[] = [
   {
     name: "teammates",
     turn: (message, session) =>
+      // Teammates' own config over the scratch repository as its folder, as `teammates start` opens one.
       run(TEAMMATES, "agent", "respond", { message }, session, {
-        args: ["--seed-session", JSON.stringify({ workerId: "teammates.chief-of-staff" })],
-        env: { TEAMMATES_STORE: join(SCRATCH, "teammates.db"), TEAMMATES_WORKDIR: TEAMMATES_WORK }
+        args: ["--config", join(TEAMMATES, "fsdev.config.mts"), "--seed-session", JSON.stringify({ workerId: "teammates.chief-of-staff" })],
+        cwd: TEAMMATES_WORK
       })
   },
   {
