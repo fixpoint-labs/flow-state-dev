@@ -268,6 +268,10 @@ export function ignoredEntry(name: string, entry: Entry): "skip" | "refuse" | un
 
 /** The one wording for an ignored name that is not the file it names. */
 export function refusedIgnoredName(name: string, entry: Entry): Error {
+  if (entry.kind === "unreadable") {
+    const detail = entry.error === undefined ? "" : `: ${entry.error.message}`;
+    return new Error(`"${name}" could not be read to tell it is the OS dropping that name means — refused${detail}`);
+  }
   return new Error(`"${name}" is a ${entry.kind === "symlink" ? "link" : entry.kind}, not the OS dropping that name means — refused, so nothing in it is passed over unread`);
 }
 
