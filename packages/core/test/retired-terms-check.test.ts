@@ -5,7 +5,7 @@
  * nobody needs).
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -25,6 +25,7 @@ import {
   census,
   checkGlossary,
   control,
+  retiredBestPractices,
   scanTreeRules,
   // @ts-expect-error — root check script, plain .mjs with no type declarations.
 } from "../../../scripts/check-retired-terms.mjs";
@@ -279,6 +280,55 @@ describe("totality: every file has an area, every exception earns its place", ()
     // An exception that could strip any term would hide a second word on its line.
     for (const e of EXCEPTIONS as Array<{ id: string; terms: string[] }>) expect(e.terms.length, e.id).toBeGreaterThan(0);
     expect((EXCEPTIONS as Array<{ terms: string[] }>).some((e) => e.terms.includes("seat"))).toBe(false);
+  });
+});
+
+// A citation of a retired best practice sends its reader to a rule that no longer holds. Which
+// ones are retired is read from their own entries, so retiring one needs no edit to the guard.
+describe("a retired best practice is cited nowhere but its record", () => {
+  const RECORD = "docs/contributing/best-practices.md";
+  const record = [
+    "### BP-030: Tolerate the old shape",
+    "",
+    "- Status: Superseded (2026-12-02) by BP-034 (old shapes) and BP-043 (answering findings). Its rule is retired.",
+    "",
+    "### BP-034: Finish move/rename refactors",
+    "",
+    "- Status: Active",
+  ].join("\n");
+  const retired = retiredBestPractices as (files: Map<string, string>) => Array<{ id: string; say: string }>;
+
+  it("reads the retired ones from their Status line, and says what superseded each", () => {
+    expect(retired(new Map([[RECORD, record]])).map((t) => [t.id, t.say])).toEqual([["BP-030", "by BP-034 (old shapes) and BP-043 (answering findings)"]]);
+  });
+
+  it("refuses a planted citation in code, a workflow and a skill, and leaves an active one alone", () => {
+    const r = run({
+      [RECORD]: record,
+      "packages/core/src/zz.ts": "// Tolerate the persisted shape (BP-030).\n// BP-034.\n",
+      ".agents/workflows/zz.js": "// BP-030: dual-read.\n",
+      ".agents/skills/zz/SKILL.md": "Follow BP-030 and BP-0300.\n",
+    });
+    expect(counted(r)).toEqual(["packages/core/src/zz.ts:1:BP-030", ".agents/workflows/zz.js:1:BP-030", ".agents/skills/zz/SKILL.md:1:BP-030"]);
+    expect(r.ok).toBe(false);
+  });
+
+  it("keeps the id in its record, the tenets that fold it in, and history", () => {
+    const r = run({
+      [RECORD]: record,
+      "docs/contributing/best-practices/process.md": "| BP-030 | superseded |\n",
+      "docs/philosophy.md": "*Derives:* BP-030.\n",
+      "specs/issues/zz/SPEC.md": "Per BP-030, dual-read.\n",
+      "packages/core/src/zz.ts": "// Tolerate nothing.\n",
+    });
+    expect(r.hits).toEqual([]);
+  });
+
+  it("reads the real record, so the retirement this guard was built for stays caught", () => {
+    const real = new Map([[RECORD, readFileSync(join(__dirname, "../../..", RECORD), "utf8")]]);
+    const ids = retired(real).map((t) => t.id);
+    expect(ids).toContain("BP-030");
+    expect(ids).not.toContain("BP-034");
   });
 });
 

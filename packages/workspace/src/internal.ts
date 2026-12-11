@@ -13,6 +13,9 @@
 // The group probe local bash uses to forget emptied groups.
 export { signalProcessGroup } from "./process-group";
 
+// The host's own local git (no hooks, no fsmonitor, no credential): the app kit's `init` runs `git init` through it.
+export { hostGit } from "./host-git";
+
 // The base copy a run's screenshots are taken in is archived from the checkout's objects alone.
 export { isolatedArchive } from "./safe-git";
 

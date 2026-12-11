@@ -5,8 +5,9 @@
  * built when the host starts and served to the page, the admin flow an app's
  * Settings screen reads and saves through, the one app host and restart
  * parent that serves it, `createAppCli`, the `init`, `start` and `doctor`
- * every app on the kit gets, and plugins: the walk's `plugin` answer, their
- * bundled kits, and `pack`, `share` and `add`.
+ * every app on the kit gets, beside the commands an app mounts
+ * (`AppCommand`), and plugins: the walk's `plugin` answer, their bundled kits,
+ * and `pack`, `share` and `add`.
  *
  * Run on the host only. What a plugin build imports is on `./kit`.
  */
@@ -24,7 +25,7 @@ export { runAppHost, DEFAULT_HOST, type AppHostOptions, type HostRuntime } from 
 export { requestRestart, reportWatchFiles } from "./server/restart-parent";
 export { resolvePackageExport } from "./server/package-export";
 // The app CLI (mechanism row app-cli): init, start, doctor, and trust's one confirmation.
-export { createAppCli } from "./cli/cli";
+export { createAppCli, type AppCliIo, type AppCommand, type AppCommandArgs } from "./cli/cli";
 // The folder a command opens, and opening it, for a host that serves an app without the CLI
 // (`fsdev dev --app` over the app's config) or a command beside `start` that fronts it.
 export { openAppFolder, resolveFolder, type OpenedFolder } from "./cli/folder";

@@ -139,9 +139,13 @@ recommended and the second differently.
   With one, `h.block` returns `z.output` of the hook's `outputSchema`, and `.step(h.block)` is the
   form that uses it. A `.handler()` with its own `outputSchema` types the step from that; without
   one, it returns the same as `h.block` would.
-- **`.handler()` takes what `handler()` takes**, except `inputSchema`, which is the hook's:
-  `name` (default: the hook's name), `resources`, the state schemas. The finished-tasks take needs
-  all of them.
+- **`.handler()` takes what `handler()` takes**: `name` (default: the hook's name), `resources`,
+  the state schemas, and `inputSchema` (default: the hook's). The finished-tasks take needs all of
+  them. *Amended after merge:* `inputSchema` was first ruled the hook's alone, but a placement's
+  input is the step's input, which need not be a value of the hook. The finished-tasks take is
+  placed on the turn's value and raises `taskSettled` mid-work. Each `hook(fill, value)` still
+  checks `value` against the hook's `inputSchema`. Guarded by the engine test "takes its own input
+  when it raises the point mid-work".
 - **"Declared" means placed.** A flow declares a hook when its build walk reaches a hook block of
   it. FIX-3185's refusal then works unchanged: a kit fill that joins no placement in any of its
   kit's flows is refused at start-up. A `hooks` config entry for a point the block places nowhere

@@ -1,4 +1,3 @@
-// BP-030.
 /**
  * The run's plan record: one shape every coding harness writes its own to-do
  * list into, and one writer for harnesses whose plan arrives as a whole list.

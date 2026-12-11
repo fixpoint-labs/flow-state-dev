@@ -207,7 +207,7 @@ export type WaitGateData = {
   readonly deadline?: number;
 };
 
-// FIX-2082; BP-030.
+// FIX-2082.
 /**
  * Read a wait gate's data back from its suspension record: what it waits on,
  * the waiting request's own row, and its deadline. `undefined` for a record

@@ -422,7 +422,7 @@ describe("requests.interrupted", () => {
     expect(calls(fetcher).some((c) => c.includes("/status"))).toBe(false);
   });
 
-  it("falls back to the flow kind for a row with no instance id (BP-030)", async () => {
+  it("falls back to the flow kind for a row with no instance id", async () => {
     const fetcher = routed({
       "POST /check-interrupted": () => json({ interrupted: [] }),
       "GET /interrupted-requests": () =>

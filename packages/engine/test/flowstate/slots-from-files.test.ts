@@ -17,10 +17,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineFlow, defineHook, defineKit, handler, sequencer, slot, type HookSlotFill, type SlotFile } from "@flow-state-dev/core";
+import { DEFAULT_ORG_ID, defineFlow, defineHook, defineKit, handler, sequencer, slot, type HookSlotFill, type SlotFile } from "@flow-state-dev/core";
 import { SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
-import { createFlowState, inMemoryStores, type FlowState } from "../../src";
+import { createFlowState, inMemoryStores, runAction, type FlowState } from "../../src";
 import { treeHash, type FolderSources } from "../../src/folder";
+import { createInMemoryStores } from "../../src/host";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -384,5 +385,65 @@ describe("hooks/ files", () => {
     await expect(
       start([kit], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: true, required: ["hooks/h.json"] }) })),
     ).rejects.toThrow(named);
+  });
+
+  // A hook that declares an outputSchema answers, and a file's fill is held to
+  // it like a fill in code: a plugin can't hand the flow a value it can't read.
+  describe("on a hook with an outputSchema", () => {
+    const allowed = defineHook({ name: "test.allowed", inputSchema: z.any(), outputSchema: z.object({ allow: z.boolean() }) });
+
+    /** A kit whose `hooks/*.json` files give the answer (`{ allowed: <answer> }`); its flow steps `allowed` and hands on what it answered. */
+    function gateKit() {
+      const seen: { flow?: Parameters<typeof runAction>[0]["flow"]; after?: unknown } = {};
+      const kit = defineKit({
+        name: "gate",
+        slots: {
+          hooks: slot.hooks(
+            { allowed },
+            {
+              files: "hooks/*.json",
+              read: (file) =>
+                Object.fromEntries(
+                  Object.entries(JSON.parse(file.text) as Record<string, unknown>).map(([point, answer]) => [
+                    point,
+                    handler({ name: `from-${file.path}`, inputSchema: z.any(), execute: () => answer }),
+                  ]),
+                ),
+            },
+          ),
+        },
+        install: ({ slots }) => {
+          const after = handler({ name: "after", inputSchema: z.any(), execute: (input) => { seen.after = input; return input; } });
+          seen.flow = defineFlow({
+            kind: "gate-flow",
+            session: { [SESSION_HOOK_FILLS]: slots.hooks },
+            actions: { run: { inputSchema: z.any(), block: sequencer({ name: "gate" }).step(allowed.block).step(after) } },
+          } as never)();
+          return { flows: [seen.flow] };
+        },
+      });
+      return { kit, seen };
+    }
+
+    async function runGate(answer: unknown) {
+      const { kit, seen } = gateKit();
+      const { folders } = scopes({}, { "hooks/gate.json": JSON.stringify({ allowed: answer }) });
+      await start([kit], folders());
+      const result = await runAction({ orgId: DEFAULT_ORG_ID, flow: seen.flow!, actionName: "run", input: {}, userId: "u1", sessionId: "s1", stores: createInMemoryStores(), runtimeConfig: { logger: { warn: () => undefined } } as never });
+      return { result, seen };
+    }
+
+    it("hands the flow the file fill's answer when it matches", async () => {
+      const { result, seen } = await runGate({ allow: false });
+      expect(result.error).toBeUndefined();
+      expect(seen.after).toEqual({ allow: false });
+    });
+
+    it("refuses a file fill whose answer the outputSchema refuses, naming the fill and the hook", async () => {
+      const { result, seen } = await runGate({ allow: "yes" });
+      expect(result.error?.message).toMatch(/fill "from-hooks\/gate\.json" of hook "test\.allowed".*outputSchema refuses/i);
+      // The step after the hook never saw the unchecked value.
+      expect(seen.after).toBeUndefined();
+    });
   });
 });

@@ -364,7 +364,7 @@ const issueId = input.issueId
 // answers — see `normalizeResolutions` in epic-wake.js for the sequence that guarantees it.
 const resolutions = [
   ...(input.blockerResolutions || []).filter((r) => r && r.answer).map((r) => ({ for: r.for || null, answer: r.answer })),
-  // BP-030: the single-slot shape, tolerated on the way in.
+  // The single-slot shape, tolerated on the way in.
   ...(input.blockerResolution ? [{ for: input.blockerResolutionFor || null, answer: input.blockerResolution }] : []),
 ]
 /**
@@ -453,7 +453,7 @@ const answeredIds = new Set([...resolutions.map((r) => r.for).filter(Boolean), .
 // PR (`open`) or does not (`pending`) — so `classify()` only knows the latter pair. A carried
 // `building` node therefore matched no branch, produced no action, and logged as "waiting" on
 // every wake with no external event able to move it: a permanent stall. It normalizes to
-// `pending`, which retries the build; a build that never returned left no PR to lose. (BP-030.)
+// `pending`, which retries the build; a build that never returned left no PR to lose.
 const nodes = (input.subPrs || [])
   .map((n) => (n.status === 'building' ? { ...n, status: 'pending' } : n))
   // Clear the blocker each answer resolves (see above). A row-level answer with no slice named clears
