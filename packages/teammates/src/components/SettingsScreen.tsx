@@ -10,7 +10,7 @@
  */
 import { useMemo, useState, type FormEvent } from "react";
 import { useView } from "@flow-state-dev/react";
-import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
+import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, SettingsStatus, useAppSettings, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
@@ -19,7 +19,7 @@ import { adminKeysView } from "../../server/admin-ref.ts";
 import { HARNESSES } from "../../server/harnesses.ts";
 import { SIGN_IN_META } from "../../server/sign-in-ref.ts";
 import { cn } from "../lib/utils";
-import { ScreenFrame, ScreenSection, useAdminAction, useAdminSettings } from "./AppScreen";
+import { ScreenFrame, ScreenSection, useAdminAction, useRestart } from "./AppScreen";
 import { Field, field, plain, primary } from "./TeammateForms";
 
 /** `settings.json` → `teammates` in this folder, as saved. */
@@ -56,19 +56,22 @@ const isRecord = (value: unknown): value is Saved => typeof value === "object" &
 
 export function SettingsScreen() {
   const { client, pollIntervalMs } = useAppClient();
-  const settings = useAdminSettings();
+  // One read of the app kit's settings view: the groups, the keys and the status line all refresh it.
+  const settings = useAppSettings();
+  const restart = useRestart();
   const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
-  const value = settings.value;
+  const app = settings.app;
+  const status = <SettingsStatus changed={settings.changed} lastFailure={settings.lastFailure} onCleared={settings.refresh} onRestart={restart} />;
   return (
-    <ScreenFrame title="Settings" description={context === undefined ? undefined : <span>Saved in <code className="font-mono text-xs">{context.folder}/.flow-state/settings.json</code></span>}>
-      {value === undefined || context === undefined ? (
-        <p className="text-sm text-text-3">{settings.stale ? `The settings didn't load: ${settings.failure ?? "no answer"}` : "Loading…"}</p>
+    <ScreenFrame title="Settings" status={status} description={context === undefined ? undefined : <span>Saved in <code className="font-mono text-xs">{context.folder}/.flow-state/settings.json</code></span>}>
+      {app === undefined || context === undefined ? (
+        <p className="text-sm text-text-3">{settings.failure !== undefined ? `The settings didn't load: ${settings.failure}` : "Loading…"}</p>
       ) : (
         <>
           {GROUPS.map((group) => (
-            <SettingsGroup key={group.title} group={group} saved={isRecord(value.app?.folder) ? value.app.folder : {}} context={context} onSaved={settings.refresh} />
+            <SettingsGroup key={group.title} group={group} saved={isRecord(app?.folder) ? app.folder : {}} context={context} onSaved={settings.refresh} />
           ))}
-          <KeysGroup />
+          <KeysGroup onSaved={settings.refresh} />
           {behindSignIn() ? <SignOut /> : null}
         </>
       )}
@@ -125,7 +128,7 @@ function SettingsGroup({ group, saved: folder, context, onSaved }: { group: (typ
           const pin = pinned.get(name);
           const variable = pin?.variable;
           const hint = variable === undefined ? spec.hint : `Set by ${variable} where Teammates was started; change it there.`;
-          const shown = pin === undefined ? draft[name] : pin.value;
+          const shown = pin === undefined ? draft[name] : spec.read({ [name]: pin.value });
           const set = (text: string) => setDraft((before) => ({ ...before, [name]: text }));
           const common = { "aria-label": spec.label, disabled: variable !== undefined || busy, className: cn(field, "w-full disabled:opacity-60") };
           return (
@@ -190,7 +193,7 @@ const KEY_LABELS: Readonly<Record<string, string>> = {
 };
 const labelOf = (name: string) => KEY_LABELS[name] ?? name;
 
-function KeysGroup() {
+function KeysGroup({ onSaved }: { onSaved: () => void }) {
   const { client, pollIntervalMs } = useAppClient();
   const read = useView(adminKeysView, {} as never, { client, pollIntervalMs });
   const keys = (read.value as { keys: ListedKey[] } | undefined)?.keys;
@@ -201,7 +204,14 @@ function KeysGroup() {
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {keys.map((key) => (
-            <KeyRow key={key.name} entry={key} onSaved={read.refresh} />
+            <KeyRow
+              key={key.name}
+              entry={key}
+              onSaved={() => {
+                read.refresh();
+                onSaved();
+              }}
+            />
           ))}
         </ul>
       )}

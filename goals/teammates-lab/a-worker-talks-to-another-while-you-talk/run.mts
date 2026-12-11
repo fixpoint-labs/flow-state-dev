@@ -36,7 +36,8 @@
  * Controls: GOAL_CONTROL=no-model | no-lead-send | no-reply-back | no-summary | no-memory (see goal.md)
  */
 import { execFileSync, type ChildProcess } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
@@ -194,7 +195,8 @@ function diskOf(checkout: string) {
 
 /** Start the lab's server over `checkout` as its folder, refusing a port something already answers on. */
 async function startLab(checkout: string, env: Record<string, string>, log: string): Promise<{ child: ChildProcess; origin: string }> {
-  const { child, origin } = await serveTeammatesFolder({ workdir: checkout, env, port: fixture.port, log });
+  const config = env.GOAL_WORKERS_TREE === undefined ? {} : { config: fileURLToPath(new URL("./lab.config.mts", import.meta.url)) };
+  const { child, origin } = await serveTeammatesFolder({ workdir: checkout, env, port: fixture.port, log, ...config });
   return { child, origin };
 }
 
@@ -374,12 +376,23 @@ await runGoal(async (failures, tell_) => {
   if (patches.length > 0) console.error(`GOAL_CONTROL=${CONTROL} patches:\n${describePatches(patches, REPO_ROOT)}`);
   // A control that edits lead's file needs a workers' tree the lab is served with in place of its
   // own: `teammates start` takes none yet (a seam pending a decision), so those controls can't run.
+  // A control that edits lead's file does it in a copy of the workers' tree, never the repository's,
+  // and serves it through the goal's own config (`lab.config.mts`), over the same start hook.
+  let tree: string | undefined;
   if (control?.leadFile !== undefined) {
-    throw new Error(`setup: GOAL_CONTROL=${CONTROL} edits lead's file in a copy of the workers' tree, and teammates start takes no tree of a goal's own yet`);
+    tree = join(dir, "workforce");
+    cpSync(join(LAB, "workforce"), tree, { recursive: true });
+    const file = join(tree, "teams/teammates/workers/chief-of-staff/WORKER.md");
+    const original = readFileSync(file, "utf8");
+    const edited = control.leadFile(original);
+    if (edited === original) throw new Error(`setup: GOAL_CONTROL=${CONTROL} changed nothing in lead's file`);
+    writeFileSync(file, edited);
+    console.error(`GOAL_CONTROL=${CONTROL}: lead's file in ${tree} reads:\n${edited.split("\n---")[0]}`);
   }
   const env = teammatesFolder(checkout, join(dir, "home"), {
     TEAMMATES_MODEL: control?.model ?? MODEL,
     TEAMMATES_USER: "you",
+    ...(tree === undefined ? {} : { GOAL_WORKERS_TREE: tree }),
     ...(patches.length > 0 ? modulePatchEnv(patches, REPO_ROOT, mark) : {}),
   });
   console.error(`goal: launch date ${date.text}; typo "${typo.wrong}"; scratch ${dir}`);

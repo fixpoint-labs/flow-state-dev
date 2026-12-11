@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { harnessReadiness } from "@flow-state-dev/harness-manager";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
+import { gitEnv } from "./app.ts";
 
 /** The rows `doctor` prints, in order: git, each coding agent, GitHub. */
 export function teammatesReadiness() {
@@ -20,7 +21,7 @@ export function teammatesReadiness() {
       label: "git",
       check: async () => {
         try {
-          execFileSync("git", ["--version"], { stdio: "pipe" });
+          execFileSync("git", ["--version"], { stdio: "pipe", env: gitEnv() });
           return { ready: true };
         } catch {
           return { ready: false, reason: "git is not installed, and every coding task runs in a git worktree", remedy: "Install git (on a Mac: xcode-select --install)" };

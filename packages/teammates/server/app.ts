@@ -20,18 +20,40 @@ import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/
 import { errorText } from "@flow-state-dev/core/helpers";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
-import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL } from "../host.mts";
+import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL, type TeammatesOptions } from "../host.mts";
 import { resolveSettings, type TeammatesConfig } from "./kit.ts";
 import { recordGoodStart, recoverFromFailedStart } from "./recover.ts";
 
 /** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents' and GitHub's. */
 const APP_KEYS: readonly string[] = ["CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
 
-/** What a test swaps in; never set from a folder. */
+/**
+ * What a test or a goal's own config swaps in, in process: never set from a folder or a request.
+ * Each is one `openTeammates` option (`host.mts`).
+ */
 export interface TeammatesAppOverrides {
   readonly modelResolver?: ModelResolver;
   /** Who each request is, by the request: a test's second caller. Unset, every request is the folder's `user`. */
   readonly user?: (context: PrincipalResolutionContext) => string | undefined;
+  /** The workers' tree, in place of the package's own `workforce/`. */
+  readonly tree?: string;
+  /** Harnesses beside the lab's own: a goal's scripted planner. */
+  readonly moreHarnesses?: TeammatesOptions["moreHarnesses"];
+  /** Every coding agent on the scripted harness, its steps this far apart (as `GOAL_HARNESS=stub` sets). */
+  readonly scriptedHarnessStepMs?: number;
+}
+
+/**
+ * Names that point git at another repository, index or object store, or load code into it: never
+ * passed to a git Teammates runs, whatever the environment it was started with holds.
+ */
+const GIT_STEERING = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "LD_PRELOAD", "LD_LIBRARY_PATH"] as const;
+
+/** This process's environment without {@link GIT_STEERING}: what each git Teammates runs gets. */
+export function gitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const out = { ...env };
+  for (const name of GIT_STEERING) delete out[name];
+  return out;
 }
 
 /**
@@ -41,7 +63,7 @@ export interface TeammatesAppOverrides {
  */
 function workingRepository(workingRoot: string): string {
   try {
-    return resolve(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: workingRoot, stdio: "pipe", encoding: "utf8" }).trim());
+    return resolve(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: workingRoot, stdio: "pipe", encoding: "utf8", env: gitEnv() }).trim());
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error("teammates: git is not installed. Install git (on a Mac: xcode-select --install) and start again.");
     throw new Error(`teammates: ${workingRoot} is not in a git repository, and the team works in one. Run: git init ${workingRoot}`);
@@ -76,11 +98,13 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   const settings = resolveSettings(opened.settings, env);
   const workdir = workingRepository(opened.workingRoot);
   const admin = opened.admin({ operator: settings.user, keys: APP_KEYS });
-  const stepMs = env.GOAL_HARNESS === "stub" ? Number(env.GOAL_HARNESS_STEP_MS ?? 2_000) : undefined;
+  const stepMs = overrides.scriptedHarnessStepMs ?? (env.GOAL_HARNESS === "stub" ? Number(env.GOAL_HARNESS_STEP_MS ?? 2_000) : undefined);
   return openTeammates({
     flows: [admin.flow],
     adapters: [admin.adapter],
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
+    ...(overrides.tree === undefined ? {} : { tree: overrides.tree }),
+    ...(overrides.moreHarnesses === undefined ? {} : { moreHarnesses: overrides.moreHarnesses }),
     store: join(opened.dataRoot, "teammates.sqlite"),
     model: settings.model,
     models: settings.models,
@@ -90,8 +114,8 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     // The runtime's own files (blobs) in the folder's data root too, never the launch directory's.
     dataRoot: opened.dataRoot,
     harness: settings.harness,
-    // Each with the value it pins, as the Settings screen's field shows it.
-    pinned: settings.pinned.map(({ setting, variable }) => ({ setting, variable, value: shownValue(settings[setting]) })),
+    // Each with the value it pins, as read: the Settings screen formats it as its field does.
+    pinned: settings.pinned.map(({ setting, variable }) => ({ setting, variable, value: settings[setting] })),
     ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),
     // Each was checked as one command when the settings were read (`kit.ts`), named where it was written.
     setup: setupCommandFrom(settings.setup, "setup"),
@@ -110,9 +134,3 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
 /** Whether this process's keys (the ones start-up applied) reach `model`. */
 const reachable = (model: string) => describeModelRoute(model, process.env).available;
 
-/** A setting's value as a Settings field shows it: a list one per line, a run time limit in minutes. */
-function shownValue(value: unknown): string {
-  if (Array.isArray(value)) return value.join("\n");
-  if (typeof value === "number") return String(Math.round(value / 60_000));
-  return value === undefined ? "" : String(value);
-}

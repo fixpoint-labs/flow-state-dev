@@ -35,12 +35,12 @@ export interface TeammatesOptions {
   model: string;
   models?: readonly string[];
   userId: string; user?: (context: PrincipalResolutionContext) => string | undefined;
-  workdir: string | undefined;
+  workdir: string;
   runsRoot: string;
   /** The app's data root (`.flow-state/data/teammates/`), handed to the runtime. Unset: the runtime's own default. */
   dataRoot?: string;
   /** Settings a `TEAMMATES_*` variable pins, for the Settings screen to show as pinned. */
-  pinned?: readonly { setting: string; variable: string; value: string }[];
+  pinned?: readonly { setting: string; variable: string; value: unknown }[];
   tree?: string;
   runTimeoutMs?: number;
   harness?: string;
@@ -65,9 +65,8 @@ export interface TeammatesOptions {
   adapters?: Parameters<typeof createFlowState>[0]["adapters"];
 }
 
-/** The working folder: an existing git checkout, as an absolute path, never a fallback. @throws When unset, missing or not a checkout. */
-export function workingFolder(workdir: string | undefined): string {
-  if (workdir === undefined || workdir.trim() === "") throw new Error("teammates: no working folder is set. Name the git checkout the team works in.");
+/** The working folder: an existing git checkout, as an absolute path, never a fallback. @throws When it is missing or not a checkout. */
+export function workingFolder(workdir: string): string {
   const folder = resolve(workdir);
   if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error(`teammates: the working folder ${folder} is not a folder on this machine.`);
   if (!existsSync(join(folder, ".git"))) throw new Error(`teammates: the working folder ${folder} is not a git checkout.`);
@@ -87,7 +86,7 @@ export function screenshotCommand(command: string | undefined, paths: string | u
   return { command: named, paths: globs };
 }
 
-/** The lab's host. @throws When the working folder is unset, missing or not a checkout, or the workers' tree doesn't load. */
+/** The lab's host. @throws When the working folder is missing or not a checkout, or the workers' tree doesn't load. */
 export async function openTeammates(options: TeammatesOptions) {
   const workdir = workingFolder(options.workdir);
   const tree = options.tree ?? join(packageRoot(import.meta.url), "workforce");

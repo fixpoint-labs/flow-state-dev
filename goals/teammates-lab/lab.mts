@@ -43,17 +43,19 @@ export function teammatesFolder(workdir: string, home: string, env: Record<strin
 }
 
 /**
- * Serve the folder `workdir` on `port` and wait until it answers: `teammates start`, or, when
- * `pages` names a built pages folder of the goal's own (a patched copy), `fsdev dev` over
- * Teammates' own config in the folder, which opens it the same way (`openAppFolder`).
+ * Serve the folder `workdir` on `port` and wait until it answers: `teammates start`, or, when the
+ * goal serves pages of its own (`pages`, a patched copy) or a config of its own (`config`, which
+ * opens the folder as Teammates' own does and adds in-process overrides to `teammatesApp`),
+ * `fsdev dev` over that config in the folder.
  */
-export async function serveTeammatesFolder(o: { workdir: string; env: Record<string, string>; port: number; pages?: string; log: string }): Promise<{ child: ChildProcess; origin: string; log: () => string }> {
+export async function serveTeammatesFolder(o: { workdir: string; env: Record<string, string>; port: number; pages?: string; config?: string; log: string }): Promise<{ child: ChildProcess; origin: string; log: () => string }> {
   const origin = `http://127.0.0.1:${o.port}`;
   await refuseIfAnswering(origin);
-  const [command, args, cwd] =
-    o.pages === undefined
-      ? [process.execPath, [TEAMMATES_BIN, "start", o.workdir, "--port", String(o.port), "--no-open"], o.workdir]
-      : [TSX, [FSDEV, "dev", "--app", o.pages, "--config", join(TEAMMATES_PACKAGE, "fsdev.config.mts"), "--port", String(o.port), "--no-open"], o.workdir];
+  const own = o.pages === undefined && o.config === undefined;
+  const [command, args] = own
+    ? [process.execPath, [TEAMMATES_BIN, "start", o.workdir, "--port", String(o.port), "--no-open"]]
+    : [TSX, [FSDEV, "dev", "--app", o.pages ?? join(TEAMMATES_PACKAGE, "cli", "index.ts"), "--config", o.config ?? join(TEAMMATES_PACKAGE, "fsdev.config.mts"), "--port", String(o.port), "--no-open"]];
+  const cwd = o.workdir;
   let log = "";
   const child = spawn(command, args, { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"], env: o.env });
   const keep = (chunk: Buffer) => {
@@ -75,7 +77,7 @@ export async function serveTeammatesFolder(o: { workdir: string; env: Record<str
  * exists), its home under `dir`, so a fresh `dir` is a fresh store and trust. `env`'s `TEAMMATES_*`
  * pin settings as the launch environment does. `pages` is a built pages folder to serve in place
  * of the package's own; `port` the port (default: a random one; pass the last one to serve again
- * where an open page still looks).
+ * where an open page still looks); `config` a goal's own config over the same start hook.
  */
 export async function startTeammates(
   dir: string,
@@ -86,44 +88,9 @@ export async function startTeammates(
   port = 46_000 + randomInt(0, 9_000),
   config?: string,
 ): Promise<{ child: ChildProcess; origin: string }> {
-  if (config !== undefined) return startGoalHost(dir, user, env, workdir, port, config);
   const served = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER: user, ...env });
-  const { child, origin } = await serveTeammatesFolder({ workdir, env: served, port, ...(pages === undefined ? {} : { pages }), log: join(dir, "server.log") });
+  const { child, origin } = await serveTeammatesFolder({ workdir, env: served, port, ...(pages === undefined ? {} : { pages }), ...(config === undefined ? {} : { config }), log: join(dir, "server.log") });
   return { child, origin };
-}
-
-/**
- * A goal's own host config (`config`) over `openTeammates`, with test doubles the `teammates`
- * command takes no seam for (a signed-in user per request, a scripted planner, a workers tree).
- * Its env is the config's own contract, not Teammates' settings. Pending a decision on whether the
- * start hook grows those seams; until then these goals keep their own host.
- */
-async function startGoalHost(dir: string, user: string, env: Record<string, string>, workdir: string, port: number, config: string): Promise<{ child: ChildProcess; origin: string }> {
-  if (!existsSync(workdir)) {
-    mkdirSync(workdir, { recursive: true });
-    execFileSync("git", ["init", "-q", workdir]);
-  }
-  const origin = `http://127.0.0.1:${port}`;
-  await refuseIfAnswering(origin);
-  let log = "";
-  const child = spawn(TSX, [FSDEV, "dev", "--app", "@flow-state-dev/teammates/app", "--config", config, "--port", String(port), "--no-open"], {
-    cwd: TEAMMATES_PACKAGE,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: intentFreeEnv(process.env, { GOAL_CONTROL: "", TEAMMATES_STORE: join(dir, "teammates.sqlite"), TEAMMATES_USER: user, TEAMMATES_WORKDIR: workdir, ...env }),
-  });
-  const keep = (chunk: Buffer) => {
-    log += chunk.toString();
-    writeFileSync(join(dir, "server.log"), log);
-  };
-  child.stdout!.on("data", keep);
-  child.stderr!.on("data", keep);
-  for (const until = Date.now() + 120_000; Date.now() < until; await sleep(500)) {
-    if (child.exitCode !== null) throw new Error(`setup: the goal's host exited (${child.exitCode}); log tail:\n${log.slice(-2000)}`);
-    if (await fetch(origin, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false)) return { child, origin };
-  }
-  stopProcessGroup(child);
-  throw new Error(`setup: the goal's host did not answer on ${origin} within 120s; log tail:\n${log.slice(-2000)}`);
 }
 
 /**

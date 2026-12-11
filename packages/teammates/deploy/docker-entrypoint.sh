@@ -14,8 +14,8 @@ HASH_FILE=/data/sign-in.hash
 
 # HOME is /data/home (the Dockerfile's), so the trust record and the operator's keys survive a new container.
 mkdir -p "$HOME"
-# A volume made by another uid is still the team's repository.
-git config --global --get-all safe.directory 2>/dev/null | grep -qxF "$APP" || git config --global --add safe.directory "$APP"
+# Every git this runs ignores the repository's hooks and fsmonitor.
+git_() { git -c core.hooksPath=/dev/null -c core.fsmonitor= "$@"; }
 
 if [ ! -f "$APP/.flow-state/settings.json" ]; then
   # Made here, so trusted here. A volume from before Teammates' .flow-state/ layout is refused by
@@ -25,10 +25,13 @@ if [ ! -f "$APP/.flow-state/settings.json" ]; then
     echo "Teammates: $APP wasn't made into a Teammates folder (the reason is above). Fix it and start the container again." >&2
     exit 0
   fi
-  # A repository whose first commit holds the folder's settings: the team works in it.
-  [ -e "$APP/.git" ] || git init --quiet "$APP"
-  git -C "$APP" add .flow-state
-  git -C "$APP" -c user.name=Teammates -c user.email=teammates@localhost commit --quiet -m "Start Teammates" || true
+  # A repository whose first commit holds the folder's settings: the team works in it. Only one
+  # made here gets that commit; a .git already there is the volume's own, and is left as it is.
+  if [ ! -e "$APP/.git" ]; then
+    git_ init --quiet "$APP"
+    git_ -C "$APP" add .flow-state
+    git_ -C "$APP" -c user.name=Teammates -c user.email=teammates@localhost commit --quiet -m "Start Teammates"
+  fi
   echo "Teammates: made the folder $APP (in the /data volume)."
 fi
 

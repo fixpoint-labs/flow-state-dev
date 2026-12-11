@@ -85,7 +85,7 @@ describe("the Settings screen", () => {
     expect((name as HTMLInputElement).value).toBe("Acme");
     fireEvent.click(within(screen.getByRole("form", { name: "Team" })).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(savedSettings(root).name).toBe("Acme"), LOAD);
-    expect(await screen.findByText(/Restart Teammates to apply them/, undefined, LOAD)).toBeTruthy();
+    expect(await screen.findByText(/Settings changed since this server started/, undefined, LOAD)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Restart now" })).toBeTruthy();
   });
 

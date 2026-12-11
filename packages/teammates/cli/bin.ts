@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { parseArgs, styleText, type ParseArgsOptionsConfig } from "node:util";
 import { createAppCli, launchEnv, resolveFolder } from "@flow-state-dev/app/host";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { isLoopbackHost } from "@flow-state-dev/node";
 import { plainHttpRefusal } from "@flow-state-dev/node/sign-in";
 import { freePort } from "@flow-state-dev/workspace";
 import { teammatesApp } from "../server/app.ts";
@@ -83,8 +84,25 @@ async function main(argv: readonly string[]): Promise<number> {
       process.stdout.write(MORE_HELP);
       return code;
     }
+    case "start":
+      refuseOffLoopback(rest);
+      return cli.run(process.argv);
     default:
       return cli.run(process.argv);
+  }
+}
+
+/**
+ * `start` serves with no sign-in, so it binds loopback only: off loopback that would be every
+ * machine on the network. `serve` puts the sign-in in front.
+ *
+ * @throws UsageError for a `--host` that isn't loopback.
+ */
+function refuseOffLoopback(argv: readonly string[]): void {
+  const { values } = parseArgs({ args: [...argv], options: { host: { type: "string" } }, allowPositionals: true, strict: false });
+  const host = values.host;
+  if (typeof host === "string" && !isLoopbackHost(host)) {
+    throw new UsageError(`teammates start serves with no sign-in, so it binds loopback only, not ${host}. To serve others on a network, run: teammates serve --host ${host}`);
   }
 }
 

@@ -1163,6 +1163,8 @@ type Lab = {
   config: string;
   host: string;
   storeLine: string;
+  /** Where its process runs: the folder it opens (Teammates opens the folder it runs in). Default the checkout's root. */
+  cwd?(repo: string): string;
   env(dir: string, repo: string): Record<string, string>;
   /** On process 1, as another client: the conversation the scene writes into. */
   open(fsd: ReturnType<typeof createClient>, repo: string): Promise<string>;
@@ -1197,11 +1199,13 @@ const LABS: Record<string, Lab> = {
   "j2-teammates": {
     name: "teammates",
     pkg: "@flow-state-dev/teammates",
-    app: "@flow-state-dev/teammates/app",
+    // Its module file, so it resolves from the folder the process runs in.
+    app: join(REPO_ROOT, "packages", "teammates", "cli", "index.ts"),
     config: join(HERE, "labs", "teammates.config.mts"),
+    cwd: (repo) => repo,
     host: "packages/teammates/host.mts",
     storeLine: String.raw`sqliteStores\(\{ filename: options\.store \}\)`,
-    env: (dir, repo) => ({ TEAMMATES_STORE: join(dir, "teammates.sqlite"), TEAMMATES_USER: LAB_USER, TEAMMATES_WORKDIR: repo, TEAMMATES_RUNS: join(dir, "runs") }),
+    env: () => ({ TEAMMATES_USER: LAB_USER, TEAMMATES_MODEL: "test/scripted" }),
     open: async (fsd) => (await createWorkforceClient(fsd).ensureWorkerSession({ worker: TEAMMATES_LEAD.id })).id,
     show: async (page, origin) => {
       await page.goto(origin);
@@ -1279,8 +1283,8 @@ async function serveLab(lab: Lab, name: string, db: RunningPostgres, dir: string
   const mark = control?.mark ?? join(SCRATCH, `swap-mark-${RUN_STAMP}`);
   const patches = [...(PATCHES[CONTROL] ?? []), swap];
   let log = "";
-  const child = spawn(join(REPO_ROOT, "node_modules", ".bin", "tsx"), ["packages/fsdev/src/bin.ts", "dev", "--config", lab.config, "--app", lab.app, "--port", String(port), "--no-open"], {
-    cwd: REPO_ROOT,
+  const child = spawn(join(REPO_ROOT, "node_modules", ".bin", "tsx"), [join(REPO_ROOT, "packages/fsdev/src/bin.ts"), "dev", "--config", lab.config, "--app", lab.app, "--port", String(port), "--no-open"], {
+    cwd: lab.cwd?.(repo) ?? REPO_ROOT,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
     env: intentFreeEnv(process.env, {

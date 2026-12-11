@@ -1,31 +1,20 @@
 /**
- * The Teammates lab as the closure's j2-teammates scene serves it: the lab's
- * own host (`packages/teammates/host.mts`) on its own workers, read from the
- * environment as the lab's own config reads it, with only the model scripted
- * (`scripts.mts`) and every coding worker on harness-manager's scripted coder.
- * The run serves it twice with `fsdev dev --config`, and swaps the host's
- * store line to Postgres as each process loads it (`run.mts`).
+ * The Teammates lab as the closure's j2-teammates scene serves it: the folder this process runs
+ * in, opened as `teammates start` opens one and built by the same start hook (`teammatesApp`),
+ * with only the model scripted (`scripts.mts`, an in-process override; the run pins
+ * `TEAMMATES_MODEL=test/scripted`) and every coding worker on harness-manager's scripted coder.
+ * The run serves it twice with `fsdev dev --config`, and swaps the host's store line to Postgres
+ * as each process loads it (`run.mts`).
  */
-import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { openTeammates } from "../../../../packages/teammates/host.mts";
+import { openAppFolder } from "@flow-state-dev/app/host";
+import { teammatesApp } from "../../../../packages/teammates/server/app.ts";
+import { OLD_LAYOUT, teammatesKit } from "../../../../packages/teammates/server/kit.ts";
 import { labModels } from "./scripts.mts";
 
-const need = (key: string) => {
-  const value = process.env[key];
-  if (value === undefined || value === "") throw new Error(`j2-teammates lab: ${key} is unset`);
-  return value;
-};
+/** The folder this process runs in, opened as `teammates start` opens one. */
+const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: process.cwd(), principals: "single", oldLayout: OLD_LAYOUT });
 
-const store = need("TEAMMATES_STORE");
-mkdirSync(dirname(store), { recursive: true });
-
-export default await openTeammates({
-  store,
-  model: "test/scripted",
-  userId: need("TEAMMATES_USER"),
-  workdir: need("TEAMMATES_WORKDIR"),
-  runsRoot: process.env.TEAMMATES_RUNS ?? join(dirname(store), "teammates-runs"),
+export default await teammatesApp(opened, {
   modelResolver: labModels(/You are (Chief of Staff|chief-of-staff)[,.]/i, "teammates.coder"),
   scriptedHarnessStepMs: 50,
 });

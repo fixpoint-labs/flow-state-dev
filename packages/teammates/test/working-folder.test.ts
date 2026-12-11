@@ -12,11 +12,6 @@ import { workingFolder } from "../host.mts";
 describe("workingFolder", () => {
   const root = mkdtempSync(join(tmpdir(), "teammates-workdir-"));
 
-  it("refuses an unset or blank setting instead of falling back to the current directory", () => {
-    expect(() => workingFolder(undefined)).toThrow(/no working folder is set/);
-    expect(() => workingFolder("  ")).toThrow(/no working folder is set/);
-  });
-
   it("refuses a path that is missing or not a folder, naming it", () => {
     const missing = join(root, "nope");
     expect(() => workingFolder(missing)).toThrow(`the working folder ${missing} is not a folder`);

@@ -75,8 +75,6 @@ export const listedKey = z.object({
   from: z.enum(["environment", "dotenv", "user", "folder"]).nullable(),
 });
 
-/** What the settings view answers. */
-export type SettingsAnswer = z.infer<typeof settingsAnswer>;
 /** What a save answers. */
 export type SaveAnswer = z.infer<typeof saveAnswer>;
 /** One key as the keys view lists it. */
