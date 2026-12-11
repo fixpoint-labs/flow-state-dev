@@ -245,7 +245,7 @@ function workerSkillsOf(ctx: BlockContext): InitialSkill[] {
 
 /**
  * `answerCompleted`'s placement on the agent run, placed alongside the turn:
- * each fill runs in order, and a failed one keeps the answer only in a task
+ * its fills run at the same time, and a failed one keeps the answer only in a task
  * whose result goes to the conversation. Anywhere else it rethrows, so it
  * fails a task attempt as any background step's failure does; in a
  * conversation turn the point runs alongside, so it never fails the turn.
@@ -254,18 +254,25 @@ function workerSkillsOf(ctx: BlockContext): InitialSkill[] {
  */
 const answerCompletedKeepingTheAnswer = answerCompleted.handler({
   execute: async (answer, ctx, { fills, hook }) => {
-    for (const fill of fills) {
-      try {
-        await hook(fill, answer);
-      } catch (error) {
-        if (error instanceof SuspensionError || !(await worksConversationResultTask(ctx))) throw error;
-        // eslint-disable-next-line no-console
-        console.error(
-          "[agent] An answerCompleted fill failed; the task's result goes to the conversation, so it keeps its answer:",
-          error instanceof Error ? error.message : error
-        );
-      }
-    }
+    // At the same time, as the point's fills always ran: a slow capture must
+    // not hold the next fill back. Each settles before the step does, so a
+    // failure that fails the attempt never leaves a fill running unwatched.
+    const settled = await Promise.allSettled(
+      fills.map(async (fill) => {
+        try {
+          await hook(fill, answer);
+        } catch (error) {
+          if (error instanceof SuspensionError || !(await worksConversationResultTask(ctx))) throw error;
+          // eslint-disable-next-line no-console
+          console.error(
+            "[agent] An answerCompleted fill failed; the task's result goes to the conversation, so it keeps its answer:",
+            error instanceof Error ? error.message : error
+          );
+        }
+      })
+    );
+    const failed = settled.find((result): result is PromiseRejectedResult => result.status === "rejected");
+    if (failed !== undefined) throw failed.reason;
     return answer;
   }
 });

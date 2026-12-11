@@ -198,6 +198,34 @@ describe("h.block, placed with the sequencer's verbs", () => {
   });
 });
 
+describe("a hook whose inputSchema transforms", () => {
+  // The default block parses its input once, as any block does; its fills get
+  // that value, never a second parse of it (which a non-idempotent transform refuses).
+  const counted = defineHook({ name: "counted", inputSchema: z.string().transform(Number) });
+  const writes = (log: unknown[], name: string) =>
+    handler({ name, inputSchema: z.any(), execute: (input) => { log.push(input); return null; } });
+  const feed = handler({ name: "feed", inputSchema: z.any(), execute: () => "42" });
+
+  it("hands one fill the value parsed once", async () => {
+    const log: unknown[] = [];
+    const result = await run(flowOf("transform-one", sequencer({ name: "count", hooks: { counted: [writes(log, "one")] } }).step(feed).tap(counted.block)));
+
+    expect(result.status).toBe("completed");
+    expect(log).toEqual([42]);
+  });
+
+  it("hands several fills the value parsed once, so every fill runs", async () => {
+    const log: unknown[] = [];
+    const result = await run(
+      flowOf("transform-several", sequencer({ name: "count", hooks: { counted: [writes(log, "a"), writes(log, "b")] } }).step(feed).tap(counted.block))
+    );
+
+    expect(result.status).toBe("completed");
+    expect(log).toEqual([42, 42]);
+    expect(result.warns).toEqual([]);
+  });
+});
+
 describe("a hook with an outputSchema", () => {
   it("hands the next step its one fill's answer through .step(h.block)", async () => {
     const log: string[] = [];
@@ -319,6 +347,33 @@ describe("a .handler() placement", () => {
       return result.pathOf(node);
     });
     expect(paths.sort()).toEqual([0, 1].map((n) => `${result.pathOf(placement)}/fill[fill-twice][${n}]`));
+  });
+
+  it("gives concurrent calls of one fill their own paths, counted before either awaits", async () => {
+    const slow = handler({
+      name: "fill-slow",
+      inputSchema: z.any(),
+      execute: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return null;
+      }
+    });
+    const both = reviewed.handler({
+      name: "both",
+      execute: async (input, _ctx, { fills, hook }) => {
+        await Promise.all([hook(fills[0]!, input), hook(fills[0]!, input)]);
+        return input;
+      }
+    });
+    const block = sequencer({ name: "review", hooks: { reviewed: [slow] } }).step(judge).tap(both);
+
+    const result = await run(flowOf("concurrent", block));
+
+    expect(result.status).toBe("completed");
+    const placement = result.named("both")[0];
+    expect(result.named("fill-slow").map((node) => result.pathOf(node)).sort()).toEqual(
+      [0, 1].map((n) => `${result.pathOf(placement)}/fill[fill-slow][${n}]`)
+    );
   });
 
   it("takes its own input when it raises the point mid-work, and still checks each raised value against the hook's", async () => {

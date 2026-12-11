@@ -179,12 +179,16 @@ function issueOf(error: z.ZodError): string {
 /**
  * The placement a hook block's `execute` runs with: its fills, read from the
  * flow, and `hook()`, which counts calls per fill name for this run only.
+ * `runParsed` runs a fill with a value already parsed by the hook's
+ * `inputSchema`: the default block's own input, which `buildBlock` parsed once.
+ * A second parse would refuse a non-idempotent transform. The path is counted
+ * before the first `await`, so concurrent calls never share one.
  */
 function placementOf(
   hook: HookDefinition<any, any>,
   ctx: BlockContext,
   self: BlockDefinition<any, any>
-): HookPlacement<ZodTypeAny, ZodTypeAny | undefined> {
+): HookPlacement<ZodTypeAny, ZodTypeAny | undefined> & { runParsed(fill: BlockDefinition<any, any>, parsed: unknown): Promise<unknown> } {
   const { fills, placedBy } = ctx._hookFills?.(self) ?? { fills: [] };
   const base = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
   const calls = new Map<string, number>();
@@ -197,36 +201,41 @@ function placementOf(
       error: errorText(error)
     });
   };
+  const runParsed = async (fill: BlockDefinition<any, any>, parsed: unknown): Promise<unknown> => {
+    if (!fills.includes(fill)) {
+      throw new Error(
+        `Hook block "${self.name}" called hook() with block "${fill?.name}", which is not one of hook "${hook.name}"'s fills here. ` +
+          "hook() runs only a block from this placement's fills."
+      );
+    }
+    const call = calls.get(fill.name) ?? 0;
+    calls.set(fill.name, call + 1);
+    let output: unknown;
+    try {
+      output = await executeChildBlock(fill, parsed, ctx, extendBlockPath(base, blockPathFill(fill.name, call)));
+    } catch (error) {
+      if (!(error instanceof SuspensionError)) report(fill, error);
+      throw error;
+    }
+    if (hook.outputSchema === undefined) return undefined;
+    const answer = (hook.outputSchema as ZodTypeAny).safeParse(output);
+    if (!answer.success) {
+      const error = new Error(`Fill "${fill.name}" of hook "${hook.name}" answered a value the hook's outputSchema refuses${issueOf(answer.error)}`);
+      report(fill, error);
+      throw error;
+    }
+    return answer.data;
+  };
   return {
     fills,
+    runParsed,
+    // A value a `.handler()` built: checked against the hook's inputSchema here.
     async hook(fill, value) {
-      if (!fills.includes(fill)) {
-        throw new Error(
-          `Hook block "${self.name}" called hook() with block "${fill?.name}", which is not one of hook "${hook.name}"'s fills here. ` +
-            "hook() runs only a block from this placement's fills."
-        );
-      }
       const input = hook.inputSchema.safeParse(value);
       if (!input.success) {
         throw new Error(`Hook block "${self.name}" raised hook "${hook.name}" with a value its inputSchema refuses${issueOf(input.error)}`);
       }
-      const call = calls.get(fill.name) ?? 0;
-      calls.set(fill.name, call + 1);
-      let output: unknown;
-      try {
-        output = await executeChildBlock(fill, input.data, ctx, extendBlockPath(base, blockPathFill(fill.name, call)));
-      } catch (error) {
-        if (!(error instanceof SuspensionError)) report(fill, error);
-        throw error;
-      }
-      if (hook.outputSchema === undefined) return undefined;
-      const answer = (hook.outputSchema as ZodTypeAny).safeParse(output);
-      if (!answer.success) {
-        const error = new Error(`Fill "${fill.name}" of hook "${hook.name}" answered a value the hook's outputSchema refuses${issueOf(answer.error)}`);
-        report(fill, error);
-        throw error;
-      }
-      return answer.data;
+      return runParsed(fill, input.data) as never;
     }
   };
 }
@@ -243,7 +252,8 @@ export function hookBlockOf(hook: HookDefinition<any, any>): BlockDefinition<any
     {
       hookPlacement: { hook, isDefault: true },
       execute: async (input, ctx, self) => {
-        const { fills, hook: run } = placementOf(hook, ctx, self);
+        // `input` is already parsed by the hook's inputSchema: fills get it as it is.
+        const { fills, runParsed: run } = placementOf(hook, ctx, self);
         if (hook.outputSchema !== undefined) {
           // More than one fill is refused at build: one answer, or the schema's defaults.
           if (fills.length === 0) return (hook.outputSchema as ZodTypeAny).parse({});
@@ -290,7 +300,11 @@ export function hookHandlerOf(hook: HookDefinition<any, any>, config: HookHandle
     },
     {
       hookPlacement: { hook, isDefault: false },
-      execute: (input, ctx, self) => authored(input, ctx, placementOf(hook, ctx, self))
+      execute: (input, ctx, self) => {
+        // Only `fills` and `hook()`: a handler's values are its own, so each is parsed.
+        const { fills, hook: raise } = placementOf(hook, ctx, self);
+        return authored(input, ctx, { fills, hook: raise });
+      }
     }
   );
 }
