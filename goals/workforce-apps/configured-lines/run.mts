@@ -143,7 +143,7 @@ async function playConversation(origin: string): Promise<string> {
 /** Teammates' pages built from a scratch copy of its source with `patches` applied. */
 function buildTeammatesCopy(patches: readonly Patch[]): { pages: string; diff: string[] } {
   const root = join(SCRATCH, "teammates", "source");
-  cpSync(TEAMMATES, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist-client|\.fsdev)$/.test(src) });
+  cpSync(TEAMMATES, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist-client|\.flow-state)$/.test(src) });
   symlinkSync(join(TEAMMATES, "node_modules"), join(root, "node_modules"));
   const tsconfig = join(root, "tsconfig.json");
   writeFileSync(tsconfig, readFileSync(tsconfig, "utf8").replace('"../../tsconfig.base.json"', JSON.stringify(join(REPO_ROOT, "tsconfig.base.json"))));
@@ -180,7 +180,7 @@ function labEnv(leg: string): Record<string, string> {
   const dir = join(SCRATCH, leg);
   const workdir = join(dir, "workdir");
   mkdirSync(workdir, { recursive: true });
-  writeFileSync(join(workdir, ".gitignore"), "**/.fsdev/\n");
+  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
   writeFileSync(join(workdir, "README.md"), "Relay keps your team in sync.\n");
   const git = (...args: string[]) => execFileSync("git", ["-C", workdir, "-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args]);
   execFileSync("git", ["init", "-q", "-b", "main", workdir]);

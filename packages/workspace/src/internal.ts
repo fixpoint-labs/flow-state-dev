@@ -19,7 +19,9 @@ export { isolatedArchive } from "./safe-git";
 // Reads of a run's checkout that run none of its commands: harness-manager's
 // run-end and plan-run checks. Each git argument they pass is fixed here, in
 // workspace (see `safe-git.ts`). The copy cap is exported for tests.
-export { branchHead } from "./run-commits";
+export { branchHead, pathsCommittedUnder } from "./run-commits";
+// The host's info/exclude line for a run's files, which harness-manager names.
+export { writeExcludeRule } from "./worktree";
 export { MAX_COPIED_BYTES, treeChangedSince, workingTreeChanged } from "./working-tree";
 
 // The one read of a file a run wrote: no link at its end, a regular file, a byte cap.
@@ -45,3 +47,14 @@ export {
 // The app kit's per-principal user scope (`@flow-state-dev/app/host`'s `resolveScopes`):
 // scopeFolder's encoder, keyed on tenant, org and user.
 export { principalFolder } from "./segments";
+
+// The app kit's plugin `add` (`@flow-state-dev/app/host`): a remote judged by its
+// shape before any git process starts, the settings its one clone runs under,
+// what that call may see of the host's environment, and a remote `share` prints
+// with any credential in it removed.
+export { checkRemoteShape, withoutCredential, type AllowedRemote } from "./remotes";
+export { remoteCallConfig } from "./host-git";
+export { HOST_REMOTE_PASS } from "./child-env";
+// Its clone reads none of the host user's git config, and replays only their credential helpers, read outside any repository.
+export { NO_HOST_CONFIG } from "./safe-git";
+export { readCredentialHelpers } from "./repository";

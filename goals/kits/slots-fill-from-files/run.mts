@@ -40,7 +40,7 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   ],
   // Read every root: trust every folder scope, enable every plugin.
   "ignore-gate": [
-    { module: FILL, from: 'if \\(scope\\.scope === "folder" && \\(sources\\.trusted === undefined \\|\\| !\\(await sources\\.trusted\\(scope\\.path\\)\\)\\)\\) \\{', to: "if (false) {" },
+    { module: FILL, from: 'if \\(scope\\.scope === "folder" && \\(sources\\.trusted === undefined \\|\\| !\\(await sources\\.trusted\\(scope\\.path\\)\\)\\)\\) return "not-trusted";', to: 'if (false) return "not-trusted";' },
     { module: FILL, from: "const enabled = Object\\.hasOwn\\(enables, name\\) \\? enables\\[name\\] : undefined;", to: 'const enabled = { hash: "" };' },
     { module: FILL, from: "if \\(enabled\\.hash !== hash\\) \\{", to: "if (false) {" },
   ],

@@ -86,7 +86,7 @@ const SESSION_READ_LIMIT = 20 * 1024;
 async function startHost(): Promise<ChildProcess> {
   await refuseIfAnswering(ORIGIN);
   const control = PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, MARK) : {};
-  // The working directory is the scratch folder, so the default `.fsdev/blobs` lands there.
+  // The working directory is the scratch folder, so the default `.flow-state/data/app/blobs` lands there.
   const child = spawn(TSX, [HOST], {
     cwd: SCRATCH,
     env: { ...process.env, ...control, PORT: String(PORT), GOAL_DB: DB },

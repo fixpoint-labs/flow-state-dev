@@ -22,24 +22,24 @@ const principal: ScopePrincipal = {
 
 describe("scopeFolder keeps every existing bash folder where it was", () => {
   it.each([
-    ["request", ".fsdev/workspaces/run/enc-t-1-39f34643f186/enc-req-1-06a3fbb9c4e3/enc-inc-9-c22e9e74b6fa"],
-    ["session", ".fsdev/workspaces/session/enc-t-1-39f34643f186/enc-sess----x-7e6ada00a16d"],
-    ["user", ".fsdev/workspaces/user/enc-auth0-alice-4a761a4752f6"],
-    ["org", ".fsdev/workspaces/org/enc-Acme-Corp-a73cb4563ee2"],
+    ["request", "workspaces/run/enc-t-1-39f34643f186/enc-req-1-06a3fbb9c4e3/enc-inc-9-c22e9e74b6fa"],
+    ["session", "workspaces/session/enc-t-1-39f34643f186/enc-sess----x-7e6ada00a16d"],
+    ["user", "workspaces/user/enc-auth0-alice-4a761a4752f6"],
+    ["org", "workspaces/org/enc-Acme-Corp-a73cb4563ee2"],
   ] as const)("%s", (scope, golden) => {
     expect(scopeFolder(ROOT, scope, principal)).toBe(path.join(ROOT, golden));
   });
 
   it("an anonymous user scope falls back to the session, with no tenant spelled as its own segment", () => {
     expect(scopeFolder(ROOT, "user", { requestId: "r", sessionId: "s1" })).toBe(
-      path.join(ROOT, ".fsdev/workspaces/user/enc-none/enc-s1-e8bc163c82ee"),
+      path.join(ROOT, "workspaces/user/enc-none/enc-s1-e8bc163c82ee"),
     );
   });
 
   // A package that keeps its own records beside the scope folders (the bash
   // run ledger) builds them on this root, so the two can never drift apart.
   it("puts every scope folder under the one workspaces root", () => {
-    expect(workspacesRoot(ROOT)).toBe(path.join(ROOT, ".fsdev/workspaces"));
+    expect(workspacesRoot(ROOT)).toBe(path.join(ROOT, "workspaces"));
     for (const scope of ["request", "session", "user", "org"] as const) {
       expect(path.relative(workspacesRoot(ROOT), scopeFolder(ROOT, scope, principal)).startsWith("..")).toBe(false);
     }
@@ -48,7 +48,7 @@ describe("scopeFolder keeps every existing bash folder where it was", () => {
   it("no id leaves the workspaces root", () => {
     for (const hostile of ["..", "../../etc", "/abs", "a/b", "C:\\x", "\0"]) {
       const folder = scopeFolder(ROOT, "session", { requestId: "r", sessionId: hostile, tenantId: hostile });
-      expect(path.relative(path.join(ROOT, ".fsdev/workspaces/session"), folder).startsWith("..")).toBe(false);
+      expect(path.relative(path.join(ROOT, "workspaces/session"), folder).startsWith("..")).toBe(false);
     }
   });
 });

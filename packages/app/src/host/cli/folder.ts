@@ -13,7 +13,7 @@ import type { CreateModelResolverOptions, KitInstance } from "@flow-state-dev/co
 import { createModelResolver } from "@flow-state-dev/core";
 import type { InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import type { ModelResolver } from "@flow-state-dev/core/types";
-import { FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
+import { FLOW_STATE_DIR, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { launchEnv, readKeys, type ReadKeysResult } from "../../keys";
 import { dataDir } from "../../scopes";
 import { kitSettings } from "../../settings";
@@ -59,9 +59,6 @@ export function folderLine(workingRoot: string, choice: FolderChoice): string {
   const why = choice === "named" ? "named" : choice === "here" ? "this folder has .flow-state/settings.json" : "the app's own folder";
   return `Folder: ${workingRoot}  (${why})`;
 }
-
-/** The layout before `.flow-state/` (the epic's ER-4): refused by name, never read or written. */
-const OLD_LAYOUT_DIR = ".fsdev";
 
 /** An app folder, opened: what the app's `start` hook builds its server from. */
 export interface OpenedFolder<S = unknown> {
@@ -114,7 +111,7 @@ export interface OpenedFolder<S = unknown> {
  * principal's own keys are read per model call ({@link OpenedFolder.models}).
  * A file skipped for want of trust, or a name refused from one, is named on stderr.
  *
- * @throws AppHostError when the folder holds the old `.fsdev/` layout.
+ * @throws AppHostError when the folder holds the old layout: core's `OLD_LAYOUT`, or a path of `oldLayout`.
  * @throws SettingsError when the settings don't validate.
  */
 export async function openAppFolder<C extends z.ZodTypeAny>(o: {
@@ -123,18 +120,16 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   workingRoot: string;
   principals: Principals;
   dotenv?: readonly string[];
+  /** Paths, relative to the folder, of the app's own layout before `.flow-state/`: refused by name beside core's `OLD_LAYOUT`. */
+  oldLayout?: readonly string[];
   /** Where the skip and refusal lines go. Default stderr. */
   write?: (line: string) => void;
 }): Promise<OpenedFolder<z.output<C>>> {
   const write = o.write ?? ((line: string) => process.stderr.write(`${line}\n`));
   const launched = launchEnv();
   const { workingRoot } = o;
-  if (existsSync(join(workingRoot, OLD_LAYOUT_DIR))) {
-    throw new AppHostError(
-      `${join(workingRoot, OLD_LAYOUT_DIR)} is the old layout, which nothing reads any more. ` +
-        `Move what you keep into ${join(workingRoot, FLOW_STATE_DIR)} and delete it.`,
-    );
-  }
+  const oldLayout = oldLayoutProblem(workingRoot, o.oldLayout);
+  if (oldLayout !== undefined) throw new AppHostError(oldLayout);
   const trust = await resolveTrust(workingRoot, [o.kit]);
   const multi = o.principals === "multi";
   // Start-up reads no principal's user scope on a multi-principal host (`principal: null`).

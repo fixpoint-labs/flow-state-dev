@@ -183,9 +183,9 @@ isn't ready, the task fails at once with a line that names the agent and what to
 set CODEX_API_KEY. Then start the task again." It never runs on another agent instead.
 
 The page shows the same rows as chips over the conversation, with a Re-check button, next to the
-working folder, the model and the default agent the lab was started with. If the folder's
-`.gitignore` doesn't ignore `.fsdev/`, that line says so too, since a coding task's checkout of it
-would be refused. An empty conversation offers a few lines to start with, built from who that
+working folder, the model and the default agent the lab was started with. If the folder's own
+`.gitignore` un-ignores `.flow-state/data/harness-manager/`, or it tracks a run's file there, that
+line says so too, since a coding task's checkout of it would be refused. An empty conversation offers a few lines to start with, built from who that
 worker hands work to; a click puts one in the box and sends nothing.
 
 There is one working folder, a checkout you name when you start the lab (see [Run it](#run-it)),
@@ -283,9 +283,10 @@ search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_
 The team works in the app's own workspace unless `TEAMMATES_WORKDIR` names a checkout. Naming a
 folder that doesn't exist or isn't a git checkout stops the lab at start with an error that names
 the setting and the path; it never falls back to the current directory. Each coding run works in a
-worktree of the folder, under the app folder's `.teammates/runs/`, so the
-checkout's `.gitignore` must ignore `**/.fsdev/`, where a run keeps its own notes; a run refuses a
-checkout that doesn't. The checkout's own branch and working tree are never changed.
+worktree of the folder, under the app folder's `.teammates/runs/`. A run keeps its own notes under
+`.flow-state/data/harness-manager/` in its checkout; the host writes the line that keeps them out of
+git into the repository's `info/exclude`, so the checkout needs no `.gitignore` line, and a branch
+that changes `.flow-state/` is refused when the run settles. The checkout's own branch and working tree are never changed.
 
 ### The host
 
@@ -317,7 +318,7 @@ settings and the variables above. What each piece is for:
   need. Neither runs through a shell.
 - **The lab's context** is the `lab-context` flow's `context` view (`flows/lab-context.mts`, its ref beside it in `lab-context-ref.mts`), read
   with no session: the working folder, the model, the default harness, which workers each worker
-  hands work to (read off the workers' files), and, when the folder doesn't ignore `.fsdev/`, the
+  hands work to (read off the workers' files), and, when the folder would commit a run's files, the
   problem a coding run's checkout would be refused with (checked at start, never fatal). The page
   draws its context strip and first-run lines from it.
 - **Teammates** you hire from the page are rows of your own roster, written through the workforce

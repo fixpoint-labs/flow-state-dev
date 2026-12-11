@@ -7,9 +7,11 @@
  * needs one of these names imports it from here; `@flow-state-dev/app/host`'s
  * `resolveScopes` and `dataDir` are the only other places that join them.
  *
- * Pure: {@link flowStateDataPath} names a path and writes nothing. `dataDir`
- * in `@flow-state-dev/app/host` is the half that creates it.
+ * Writes nothing: {@link flowStateDataPath} names a path, and
+ * {@link oldLayoutProblem} only looks. `dataDir` in `@flow-state-dev/app/host`
+ * is the half that creates the folder.
  */
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { segmentNameProblem } from "./helpers/segment-name";
 
@@ -37,6 +39,60 @@ export function flowStateDataPath(root: string, app: string): string {
     throw new Error(`"${app}" can't name an app's data folder (${problem}): use lowercase letters, digits and single hyphens.`);
   }
   return join(root, FLOW_STATE_DIR, DATA_DIR, app);
+}
+
+/**
+ * The paths, relative to a root, that `.flow-state/` replaced for every app:
+ * refused by name where a host starts, never read, written or migrated. An app
+ * that had a layout of its own adds its paths (`createAppCli`'s `oldLayout`).
+ */
+export const OLD_LAYOUT: readonly string[] = [".fsdev"];
+
+/**
+ * Why `root` (a working root, or a coding run's checkout) can't be started on:
+ * it holds a path of {@link OLD_LAYOUT} or of `extra`, each one found named.
+ * `undefined` when it holds none. Nothing reads the old paths, so the operator
+ * moves what they keep and deletes them.
+ *
+ * A path is `/`-separated; a segment of `*` matches any one entry, so
+ * `["kits", "*", "kit.json"].join("/")` refuses a `kits/` folder only when
+ * a folder in it holds a `kit.json`.
+ */
+export function oldLayoutProblem(root: string, extra: readonly string[] = []): string | undefined {
+  const found = [...OLD_LAYOUT, ...extra].flatMap((path) => existingPaths(root, path.split("/")));
+  if (found.length === 0) return undefined;
+  return (
+    `${found.join(", ")} ${found.length === 1 ? "is" : "are"} the old layout, which nothing reads any more. ` +
+    `Move what you keep into ${join(root, FLOW_STATE_DIR)} and delete ${found.length === 1 ? "it" : "them"}.`
+  );
+}
+
+/**
+ * The data root of an app whose host names none: `<cwd>/.flow-state/data/app/`.
+ * The one fallback the engine and a block with no `ctx.dataRoot` share.
+ *
+ * @throws Error when `cwd` holds the old layout (see {@link oldLayoutProblem}).
+ */
+export function defaultDataRoot(cwd: string): string {
+  const oldLayout = oldLayoutProblem(cwd);
+  if (oldLayout !== undefined) throw new Error(oldLayout);
+  return flowStateDataPath(cwd, "app");
+}
+
+/** The paths under `dir` that `segments` names, a `*` segment matching any one entry. */
+function existingPaths(dir: string, segments: readonly string[]): string[] {
+  const [first, ...rest] = segments;
+  if (first === undefined) return existsSync(dir) ? [dir] : [];
+  const names = first === "*" ? (isDirectory(dir) ? readdirSync(dir) : []) : [first];
+  return names.flatMap((name) => existingPaths(join(dir, name), rest));
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 // FIX-3171: the plugin layout the shared walk expands and leaves to the host.

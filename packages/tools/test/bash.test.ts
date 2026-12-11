@@ -304,8 +304,8 @@ describe("createBashTool", () => {
       provider: { type: "custom", sandbox: customSandbox },
     });
 
-    expect(customSandbox.files.has("/workspace/files/.fsdev-keep")).toBe(true);
-    expect(customSandbox.files.has("/workspace/tmp/.fsdev-keep")).toBe(true);
+    expect(customSandbox.files.has("/workspace/files/.flow-state-keep")).toBe(true);
+    expect(customSandbox.files.has("/workspace/tmp/.flow-state-keep")).toBe(true);
 
     const bashTool = tools.bash as {
       execute: (a: { command: string }) => Promise<CommandResult>;
@@ -1078,7 +1078,7 @@ describe("createBashBlocks", () => {
     expect(sandbox.files.get("/workspace/artifacts/notes.md")).toBe("existing note");
     expect(sandbox.files.get("/workspace/skills/check-news/SKILL.md")).toBe("body");
     // Scratch directory marker is seeded.
-    expect(sandbox.files.has("/workspace/tmp/.fsdev-keep")).toBe(true);
+    expect(sandbox.files.has("/workspace/tmp/.flow-state-keep")).toBe(true);
   });
 
   it("wraps bashCommand with `cd <destination> &&` so PWD is the workspace root", async () => {
@@ -1399,10 +1399,10 @@ describe("createBashBlocks", () => {
 
     await runForTest(bashCommand, { command: "ls" }, ctx);
     await runForTest(bashWriteFile, { path: "artifacts/empty/.keep", content: "" }, ctx);
-    await runForTest(bashWriteFile, { path: "artifacts/.fsdev-keep", content: "" }, ctx);
+    await runForTest(bashWriteFile, { path: "artifacts/.flow-state-keep", content: "" }, ctx);
 
     expect(await artifacts.getOptional("empty/.keep")).toBeDefined();
-    expect(await artifacts.getOptional(".fsdev-keep")).toBeUndefined();
+    expect(await artifacts.getOptional(".flow-state-keep")).toBeUndefined();
   });
 
   it("tells the model a write landed outside every collection", async () => {

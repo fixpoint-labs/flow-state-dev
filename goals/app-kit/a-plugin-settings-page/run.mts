@@ -34,7 +34,7 @@
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-plugin-settings-page/run.mts
  */
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { build } from "esbuild";
 import type { BrowserContext, Page } from "playwright";
 import { z } from "zod";
@@ -103,7 +103,10 @@ function plant(root: string, files: Record<string, string>): void {
 
 async function installPlugin(scopePath: string, name: string, enable: boolean): Promise<void> {
   plant(scopePath, { [`plugins/${name}/plugin.json`]: JSON.stringify({ name, version: "0.1.0", config: CONFIG }, null, 2) });
-  if (enable) await enablePlugin(scopePath, name, await treeHash(join(scopePath, "plugins", name)));
+  // The enable `add` records: the home's `.flow-state/` is the user scope, any other is its folder's.
+  const userScope = scopePath === join(home, ".flow-state");
+  const from = { workingRoot: userScope ? trustedRoot : dirname(scopePath), trust: { trusted: true } };
+  if (enable) await enablePlugin(from, userScope ? "user" : "folder", name, await treeHash(join(scopePath, "plugins", name)));
 }
 
 async function buildPage(): Promise<void> {

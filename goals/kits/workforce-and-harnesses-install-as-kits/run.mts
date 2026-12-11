@@ -134,12 +134,12 @@ async function settled(client: ReturnType<typeof createClient>, ms: number): Pro
   return false;
 }
 
-/** A git checkout with one commit that ignores `.fsdev/`: a coding run's working folder. */
+/** A git checkout with one commit that ignores `.flow-state/data/`: a coding run's working folder. */
 function workingFolder(dir: string): string {
   const workdir = join(dir, "workdir");
   mkdirSync(workdir, { recursive: true });
   writeFileSync(join(workdir, "README.md"), "# Team\n");
-  writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
   git("init", "-q", "-b", "main");
   git("add", ".");

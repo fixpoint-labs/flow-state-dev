@@ -48,7 +48,7 @@ const LAB_TREE = fileURLToPath(new URL("./workforce", import.meta.url));
 export const LAB_USER_ID = "u_multi_worker_collab";
 
 /** The served database, relative to the server's working directory. */
-export const LAB_DB_PATH = ".fsdev/data/multi-worker-collab.db";
+export const LAB_DB_PATH = ".flow-state/data/app/multi-worker-collab.db";
 
 /** The organization every lab session runs in: the lab configures no resolver. */
 export const LAB_ORG_ID = DEFAULT_ORG_ID;

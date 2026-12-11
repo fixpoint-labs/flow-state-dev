@@ -55,7 +55,9 @@ const pluginKit = (name: string) => ({
 /** Put plugin `name` in `scopePath`'s `plugins/`, and enable it there unless `enable` is false. */
 async function installPlugin(scopePath: string, name: string, enable = true): Promise<void> {
   box.plant(join(scopePath, "plugins", name), { "plugin.json": JSON.stringify({ name, config: CONFIG }) });
-  if (enable) await enablePlugin(scopePath, name, await treeHash(join(scopePath, "plugins", name)));
+  // Setup only: the enable a trusted folder's `add` records. The admin flow reads it; it never writes one.
+  const scope = scopePath === folderScope() ? "folder" : "user";
+  if (enable) await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, scope, name, await treeHash(join(scopePath, "plugins", name)));
 }
 
 /** The app's own kit: `setup` marked trustedOnly, as a host command is. */

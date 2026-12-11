@@ -45,7 +45,7 @@ GOAL_APPS=kitchen-sink,teammates …        # a subset of the apps
 - The commit before FIX-824 merged (`8e82e8ced^1`) is the control that must fail every leg: its composers have no uploader. Run by checking that commit out and serving the apps from it; the runners are copied in, as they don't exist there.
 - Sweeps: `GOAL_CONTROL=brief-shares-reference GOAL_SWEEPS=seam-task-files` must FAIL `brief` and `kept`; `GOAL_CONTROL=steer-files GOAL_SWEEPS=seam-steer` must FAIL `next-turn` and `not-steered`.
 
-**Stated limits:** Kitchen Sink serves its default SQLite store (`apps/kitchen-sink/.fsdev/data`): it honours a scratch store file only in test mode, which this run refuses. A scanned PDF page is a stated limit, not a cell. The runners' page selectors for Shift Manager's task list and the labs' hand-offs were written against the code, not yet walked with a model (see the verdict log).
+**Stated limits:** Kitchen Sink serves its default SQLite store (`apps/kitchen-sink/.flow-state/data/app`): it honours a scratch store file only in test mode, which this run refuses. A scanned PDF page is a stated limit, not a cell. The runners' page selectors for Shift Manager's task list and the labs' hand-offs were written against the code, not yet walked with a model (see the verdict log).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

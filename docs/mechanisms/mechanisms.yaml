@@ -87,7 +87,7 @@ mechanisms:
     doc: docs/architecture/flows-and-actions.md
 
   - id: kit-folder
-    job: Read a folder an app hands a kit without following a symlink, and refuse every entry no reader claimed. The walk primitives (classify, openRoot, openStructuralDirectory and the refusal wordings) on the Node-only engine/folder subpath, and the claim pass createFlowState runs over each kit's folder. Also the shared walk that fills slots from files (fillFromFiles), one walk per scope across a host's trusted scopes and enabled plugins, with treeHash, the hash a plugin is enabled by, and the install report.
+    job: Read a folder an app hands a kit without following a symlink, and refuse every entry no reader claimed. The walk primitives (classify, openRoot, openStructuralDirectory and the refusal wordings) on the Node-only engine/folder subpath, and the claim pass createFlowState runs over each kit's folder. Also the shared walk that fills slots from files (fillFromFiles), one walk per scope across a host's trusted scopes and enabled plugins, with treeHash, the hash a plugin is enabled by, listFiles, the listing it hashes, passedPlugins, the gate's verdict a host imports a plugin's code by, and the install report.
     package: "@flow-state-dev/engine"
     anchor: openRoot
     file: packages/engine/src/folder/walk.ts
@@ -145,7 +145,7 @@ mechanisms:
     doc: specs/issues/FIX-3176/SPEC.md
 
   - id: app-folder-trust
-    job: The host OS user's one allow file, ~/.flow-state/trust.json. Each entry is keyed by a folder's real path. It records folder trust, which only grantTrust writes and only after the operator confirms, with trustedOnlyHash, one hash per settings key of the kits' trustedOnly values shown at that grant (resolveTrust(workingRoot, kits) reports each kit confirmed only while its hash matches; a kit not confirmed reads those fields as untrusted until a new grant), and each scope's plugin enables (enablePlugin, readEnables). Writes are atomic under a lock.
+    job: The host OS user's one allow file, ~/.flow-state/trust.json. Each entry is keyed by a folder's real path. It records folder trust, which only grantTrust writes and only after the operator confirms, with trustedOnlyHash, one hash per settings key of the kits' trustedOnly values shown at that grant (resolveTrust(workingRoot, kits) reports each kit confirmed only while its hash matches; a kit not confirmed reads those fields as untrusted until a new grant), and each scope's plugin enables (enablePlugin, readEnables; an enable in an untrusted folder scope is refused, FIX-3176 D:89). Writes are atomic under a lock.
     package: "@flow-state-dev/app"
     anchor: resolveTrust
     file: packages/app/src/trust.ts
@@ -204,6 +204,21 @@ mechanisms:
       - { id: suspension, relation: distinct-jobs, note: "The suspension form keeps its whole-form rule; the page shares only its field renderer, classified per field (analyzeSettingsSchema) so one field it can't draw is read-only, not the whole page." }
     status: canonical
     doc: specs/issues/FIX-3180/SPEC.md
+
+  # The app kit's plugins (@flow-state-dev/app/host, FIX-3173).
+  - id: plugins
+    job: A folder that fills an app's slots, shared as one archive or a git repository. plugin.json names it, its version and the FSD range it runs on. addPlugin judges a source's shape before any process starts (an archive file, or an https or ssh git remote), needs the folder scope trusted, fetches into a temp folder, shows the tree and its hash, and on allow installs it under plugins/<name>/ and enables exactly that tree. packPlugin bundles the plugin's kit/ (bundleEntry) and writes plugin.json's config from its configSchema; sharePlugin packs and names the git remote. checkPlugin is the walk's plugin answer (host range, required), and pluginKits imports a bundled kit only for a plugin the walk's gate passes. This row covers addPlugin, packPlugin, sharePlugin, checkPlugin and pluginKits.
+    package: "@flow-state-dev/app"
+    anchor: addPlugin
+    file: packages/app/src/host/plugins/add.ts
+    builtOn: [kit-folder, app-host, workspace, app-folder-trust, app-ui-slots]
+    overlaps:
+      - { id: kit, relation: distinct-jobs, note: "A kit is installed in code with a config; a plugin is a folder that fills slots and may carry a bundled kit, which the app lists like any other." }
+      - { id: kit-folder, relation: distinct-jobs, note: "kit-folder's walk reads plugins/* and gates them by treeHash; this writes them (add) and answers the gate's plugin question. passedPlugins and listFiles, which this calls, are kit-folder's." }
+      - { id: app-folder-trust, relation: distinct-jobs, note: "app-folder-trust records the enable (enablePlugin, which refuses an untrusted folder); this decides what is enabled, after the operator allowed the tree it showed." }
+      - { id: workspace, relation: distinct-jobs, note: "workspace's host reaches its configured remotes; add reuses its remote shape check and remote-call settings (from workspace/internal) for one clone the user asked for." }
+    status: canonical
+    doc: specs/issues/FIX-3173/SPEC.md
 
   - id: view
     job: Compute an answer a screen watches, at the scope its data lives in (no session at user or org), typed by its block's output schema and optionally keyed. It writes nothing and calls no model; each run records what it read, and the answer names the change topics a watcher listens to and, under each, which notices may change it (`hears`); a task board read through its task collection is recorded there as its board's notices (`recordBoardRead`). A session or user view also reads the caller's own sessions through the request host (`sessions.list`, `sessions.turns`, `sessions.read`), admitted as the HTTP session list admits them and heard on the notices that change each, never `items`. It replaced flow reads and a scope's client.derived.

@@ -176,7 +176,7 @@ async function buildRegistry(app: App): Promise<string> {
 async function build(app: App): Promise<string> {
   if (app.registry) return await buildRegistry(app);
   const root = join(SCRATCH, app.name, "source");
-  cpSync(app.dir, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.fsdev)$/.test(src) });
+  cpSync(app.dir, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.flow-state)$/.test(src) });
   symlinkSync(join(app.dir, "node_modules"), join(root, "node_modules"));
   // The copy sits outside the workspace: what its configs reach by `../..` is the checkout.
   for (const file of ["tsconfig.json", "vite.config.ts"]) {

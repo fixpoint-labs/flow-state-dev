@@ -135,7 +135,7 @@ describe("the coder addressing a pull request's review feedback", () => {
     expect(brief).toMatch(/never put a token, a secret/);
     // It never posts itself: each reply is a draft in the folder the brief names, posted by the host.
     expect(brief).toMatch(/Never post on GitHub yourself/);
-    expect(brief).toMatch(/\.fsdev\/replies\/1-\d+/);
+    expect(brief).toMatch(/\.flow-state\/data\/harness-manager\/replies\/1-\d+/);
     expect(brief).toMatch(/the link to the comment it answers on the first line/);
     expect(brief).not.toMatch(/gh api|gh pr comment|-F body=|--body-file/);
   }, 60_000);

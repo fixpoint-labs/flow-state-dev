@@ -2143,6 +2143,7 @@ async function runActionAttempt<
       sideChainSignal: sideChainController.signal,
       modelResolver: options.runtimeConfig.modelResolver,
       settings: options.runtimeConfig.settings,
+      dataRoot: options.runtimeConfig.dataRoot,
       response,
       stores: options.stores,
       logger,

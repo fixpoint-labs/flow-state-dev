@@ -5,7 +5,7 @@
  * Why it matters: `run` is one folder per request, so a folder left behind
  * grows the disk with traffic and keeps a request's files long after the
  * request. The other half matters as much: `session`, `user` and `org` folders
- * are reused on purpose, and the start-up sweep shares `.fsdev/workspaces/run/`
+ * are reused on purpose, and the start-up sweep shares `workspaces/run/` in the data root
  * with every tenant, so a sweep that removed what it could not name would take
  * a live request's files from under it.
  *
@@ -17,6 +17,7 @@ import { existsSync, readdirSync, utimesSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
 import { runForTest } from "@flow-state-dev/testing";
 import { REQUEST_END_SEAM, type RequestEndHook, type RequestEndStatus } from "@flow-state-dev/core/internal";
 import type { WorkspaceScope } from "../src/bash/types";
@@ -58,7 +59,7 @@ async function runIn(scope: WorkspaceScope, ctx: object): Promise<string> {
   const blocks = await import("../src/bash/blocks");
   const { bashCommand } = blocks.createBashBlocks({ provider: { type: "local", scope } });
   await runForTest(bashCommand, { command: "echo kept > note.txt" }, ctx as never);
-  return blocks.resolveWorkspaceCwdForTest(scope, (await import("@flow-state-dev/workspace")).principalFromContext(ctx as never));
+  return blocks.resolveWorkspaceCwdForTest(scope, (await import("@flow-state-dev/workspace")).principalFromContext(ctx as never), ctx as never);
 }
 
 describe("a run folder at request end", () => {
@@ -73,7 +74,7 @@ describe("a run folder at request end", () => {
     // Not the request id's directory, its lease, or its ledger entry either:
     // anything left per request grows with traffic just the same.
     expect(existsSync(join(folder, ".."))).toBe(false);
-    expect(readdirSync(join(root, ".fsdev", "workspaces", "run-ledger"))).toEqual([]);
+    expect(readdirSync(join(flowStateDataPath(root, "app"), "workspaces", "run-ledger"))).toEqual([]);
   });
 
   it("is kept while the request is suspended, for its resume", async () => {
@@ -86,7 +87,7 @@ describe("a run folder at request end", () => {
     // A restart's sweep leaves a parked request's folder alone.
     vi.resetModules();
     const { sweepRunFolders } = await import("../src/bash/run-folders");
-    expect(await sweepRunFolders(root)).toEqual([]);
+    expect(await sweepRunFolders(flowStateDataPath(root, "app"))).toEqual([]);
     expect(existsSync(join(folder, "note.txt"))).toBe(true);
   });
 
@@ -132,14 +133,14 @@ describe("the start-up sweep", () => {
 
     // A folder under run/ that no ledger entry names: another deployment's,
     // or one from before the ledger. Not the sweep's to judge.
-    const unknown = join(root, ".fsdev", "workspaces", "run", "enc-none", "enc-old-000000000000", "enc-none");
+    const unknown = join(flowStateDataPath(root, "app"), "workspaces", "run", "enc-none", "enc-old-000000000000", "enc-none");
     await mkdir(unknown, { recursive: true });
     await writeFile(join(unknown, "note.txt"), "kept");
 
     // The restart: a fresh module holds nothing of the old process's state.
     vi.resetModules();
     const { sweepRunFolders } = await import("../src/bash/run-folders");
-    const removed = await sweepRunFolders(root);
+    const removed = await sweepRunFolders(flowStateDataPath(root, "app"));
 
     expect(removed).toEqual([deadFolder]);
     expect(existsSync(deadFolder)).toBe(false);
@@ -155,7 +156,7 @@ describe("the start-up sweep", () => {
     const r = request("r1");
     const folder = await runIn("run", r.ctx);
     utimesSync(`${folder}.lock`, new Date(0), new Date(0));
-    const ledger = join(root, ".fsdev", "workspaces", "run-ledger");
+    const ledger = join(flowStateDataPath(root, "app"), "workspaces", "run-ledger");
     // A copy under another name claims the same folder.
     const [own] = readdirSync(ledger);
     await rm(join(ledger, own!));
@@ -163,7 +164,43 @@ describe("the start-up sweep", () => {
 
     vi.resetModules();
     const { sweepRunFolders } = await import("../src/bash/run-folders");
-    expect(await sweepRunFolders(root)).toEqual([]);
+    expect(await sweepRunFolders(flowStateDataPath(root, "app"))).toEqual([]);
     expect(existsSync(join(folder, "note.txt"))).toBe(true);
+  });
+});
+
+// FIX-3177 D1, amended: the host names one data folder per app, and it reaches these tools on the
+// block's context, so a bash scratch folder sits beside the app's store, not in the process's directory.
+describe("the data root a context names", () => {
+  it("holds the request's folder and its ledger entry, and the working directory's app folder holds nothing", async () => {
+    const dataRoot = join(root, "named-data");
+    const r = request("r1");
+    const folder = await runIn("run", { ...r.ctx, dataRoot });
+    expect(folder.startsWith(join(dataRoot, "workspaces", "run"))).toBe(true);
+    expect(existsSync(join(folder, "note.txt"))).toBe(true);
+    expect(readdirSync(join(dataRoot, "workspaces", "run-ledger"))).toHaveLength(1);
+    expect(existsSync(flowStateDataPath(root, "app"))).toBe(false);
+    await r.end();
+  });
+
+  it("is swept of a dead request's folder on its first use, not when the tools are built", async () => {
+    const dataRoot = join(root, "named-data");
+    const dead = request("r-dead");
+    const deadFolder = await runIn("run", { ...dead.ctx, dataRoot });
+    const longAgo = new Date(Date.now() - 10 * 60_000);
+    utimesSync(`${deadFolder}.lock`, longAgo, longAgo);
+
+    // A fresh process: building the tools has no context, so it can't know the root to sweep.
+    vi.resetModules();
+    const blocks = await import("../src/bash/blocks");
+    const { bashCommand } = blocks.createBashBlocks({ provider: { type: "local", scope: "run" } });
+    await new Promise((settle) => setTimeout(settle, 50));
+    expect(existsSync(deadFolder)).toBe(true);
+
+    const next = request("r-next");
+    await runForTest(bashCommand, { command: "true" }, { ...next.ctx, dataRoot } as never);
+    for (let i = 0; i < 50 && existsSync(deadFolder); i += 1) await new Promise((settle) => setTimeout(settle, 20));
+    expect(existsSync(deadFolder)).toBe(false);
+    await next.end();
   });
 });

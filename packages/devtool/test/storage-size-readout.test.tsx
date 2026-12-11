@@ -22,13 +22,13 @@ beforeEach(() => {
 
 describe("StorageSizeReadout", () => {
   it("shows the size, with the store kind and location in its tooltip", async () => {
-    storage.mockResolvedValue({ storage: { kind: "sqlite", bytes: 44_355_584, location: "/app/.fsdev/data/flowstate.db" } });
+    storage.mockResolvedValue({ storage: { kind: "sqlite", bytes: 44_355_584, location: "/app/.flow-state/data/app/flowstate.db" } });
     render(<StorageSizeReadout />);
 
     const readout = await screen.findByTestId("storage-size");
     expect(readout.textContent).toBe("DB 42.3 MB");
     expect(readout.getAttribute("title")).toContain("sqlite");
-    expect(readout.getAttribute("title")).toContain("/app/.fsdev/data/flowstate.db");
+    expect(readout.getAttribute("title")).toContain("/app/.flow-state/data/app/flowstate.db");
   });
 
   it("renders nothing for a store that can't measure itself", async () => {

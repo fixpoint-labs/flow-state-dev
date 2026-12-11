@@ -376,6 +376,15 @@ export interface BlockContext<
    */
   settings: FlowStateSettings;
 
+  /**
+   * The app's data root, `<working root>/.flow-state/data/<app>/`, as its host
+   * named it (`createFlowState({ dataRoot })`), or the working directory's
+   * `app` folder when it named none. Read-only. Absent only where no engine
+   * built the context (a test harness): a block then falls back to
+   * `flowStateDataPath(process.cwd(), "app")` from `@flow-state-dev/core/flow-state-dir`.
+   */
+  readonly dataRoot?: string;
+
   // FIX-2625 D1.
   /**
    * In a view's run, the change it may answer for and the call that answers

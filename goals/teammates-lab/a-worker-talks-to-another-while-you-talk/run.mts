@@ -167,12 +167,12 @@ function launchDate() {
 /** The README after its first line: the fixture's, with the held-out launch date. */
 const restWith = (date: string) => `${fixture.rest}\nThe launch date is ${date}.\n`;
 
-/** A scratch git checkout whose README's first line has a typo; `.fsdev/` ignored, as a run needs. */
+/** A scratch git checkout whose README's first line has a typo; `.flow-state/data/` ignored, as a run needs. */
 function scratchCheckout(dir: string, typo: Fixture["typos"][number], rest: string): string {
   const checkout = join(dir, "relay");
   mkdirSync(checkout, { recursive: true });
   writeFileSync(join(checkout, "README.md"), `${typo.readme}\n${rest}`);
-  writeFileSync(join(checkout, ".gitignore"), "**/.fsdev/\n");
+  writeFileSync(join(checkout, ".gitignore"), ".flow-state/data/\n");
   git(checkout, "init", "-q", "-b", "main");
   // Merge locally runs a plain `git merge`; a machine set to never fast-forward would make a merge
   // commit, and step 5's "at the run's commit" would fail on the machine, not the lab. This checkout's

@@ -14,7 +14,8 @@
  * whose base and its upstream each have commits the other lacks),
  * `"checkout-moved"` (the run's checkout is off the run's branch and is
  * mid-way through a merge, rebase or similar, or the run's branch is checked
- * out in another worktree), or
+ * out in another worktree), `"old-layout"` (the checkout holds the folder
+ * `.flow-state/` replaced, which nothing reads), or
  * whatever reason a run source refused with. A caller should fail the run
  * with it rather than retry: none of these clears by itself, and the message
  * says what clears it. `base-diverged` clears once someone pulls or rebases,
