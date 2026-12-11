@@ -87,7 +87,7 @@ export function createAppCli<C extends z.ZodTypeAny>(options: AppCliOptions<C>):
 
 Usage:
   ${app} init [folder] [--trust]     Make an app folder and trust it
-  ${app} start [folder]              Open the app (--port n, --host h, --no-open, --watch, --dotenv file)
+  ${app} start [folder]              Open the app (--port n, --host h, --no-open, --dotenv file)
   ${app} doctor [folder]             Check what the folder needs
 
 With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${options.defaultFolder}.
@@ -123,7 +123,6 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       port: { type: "string" },
       host: { type: "string" },
       "no-open": { type: "boolean" },
-      watch: { type: "boolean" },
       dotenv: { type: "string", multiple: true },
     });
     const port = values.port === undefined ? 0 : Number(values.port);
@@ -141,7 +140,6 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       cwd: pkg?.root ?? io.cwd,
       app: pkg?.name,
       supervise: true,
-      watch: values.watch === true,
       open: values["no-open"] !== true,
       banner: [folderLine(workingRoot, choice)],
       check,

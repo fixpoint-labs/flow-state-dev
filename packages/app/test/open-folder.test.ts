@@ -54,6 +54,20 @@ describe("openAppFolder", () => {
 });
 
 describe("start", () => {
+  // D2: `start` never watches files; watching is `fsdev dev --watch`'s.
+  it("refuses --watch as an unknown option, naming it, before anything listens", async () => {
+    const lines: string[] = [];
+    const spawned = vi.fn();
+    box.plant(box.root, { ".flow-state/settings.json": "{}" });
+    const code = await createAppCli({ app: "note-app", kit, defaultFolder: join(box.home, "NoteApp"), start: spawned }).run(["start", box.root, "--watch"], {
+      cwd: box.root,
+      write: (line) => lines.push(line),
+    });
+    expect(code).toBe(2);
+    expect(lines.join("\n")).toMatch(/--watch/);
+    expect(spawned).not.toHaveBeenCalled();
+  });
+
   it("refuses a folder init hasn't made, before anything listens, naming init", async () => {
     const lines: string[] = [];
     const spawned = vi.fn();
