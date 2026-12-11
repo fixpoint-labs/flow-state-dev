@@ -83,6 +83,26 @@ describe("openAppFolder", () => {
     }
   });
 
+  // FIX-3180: the host mounts the app kit's admin flow over the folder it opened, for the operator the app names.
+  it("hands the start hook the admin flow over its folder, answering its operator only", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n", ".flow-state/plugins/team/plugin.json": "{}" });
+    const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} });
+    const admin = opened.admin({ operator: "op" });
+    const flowState = createFlowState({ flows: [admin.flow], adapters: [admin.adapter] });
+    const fetch = createInProcessFetch(flowState);
+    const view = (userId: string) =>
+      fetch("http://local/api/flows/app-admin/views/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId, input: {} }) });
+    try {
+      const answer = (await (await view("op")).json()) as { output: { plugins: { name: string; state: string }[]; canRestart: boolean } };
+      // The folder isn't trusted: its plugin is listed by name, nothing in it read.
+      expect(answer.output.plugins).toMatchObject([{ name: "team", state: "untrusted" }]);
+      expect(answer.output.canRestart).toBe(true);
+      expect((await view("someone-else")).ok).toBe(false);
+    } finally {
+      await flowState.dispose();
+    }
+  });
+
   it("refuses a folder holding the old .fsdev/ layout, by name", async () => {
     box.plant(box.root, { ".fsdev/data/x": "" });
     await expect(openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} })).rejects.toThrow(/\.fsdev/);

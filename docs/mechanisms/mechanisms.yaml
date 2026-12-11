@@ -192,6 +192,19 @@ mechanisms:
     status: canonical
     doc: specs/issues/FIX-3181/SPEC.md
 
+  # The app kit's admin flow and plugin settings page (FIX-3180), extended from FIX-3151 D7's teammates-admin.
+  - id: app-admin
+    job: What an app's Settings screen reads and changes in its folder, served to the folder's operator only. appAdmin builds the app-admin flow (a settings view with the app's own kit settings by scope, each plugin in the read's scopes with its plugin.json config and saved value, whether a settings or key file changed since start, and the last failed start; a keys view saying where each key is set and never its value; a saveSettings action that writes the app's own key, validated by its kit's config, or a plugin's plugins.<name>, validated against its plugin.json config in its install scope, through kitSettings and never granting trust; clearFailure; restart) and the keys route beside it (guardSecretRoute, an allowlist, a 4096-byte cap, a parseEnv round trip, writeKey's 0600 file). Writes to one scope's folder take turns. The folder createAppCli opens hands it out as admin({ operator }), and start records a failed start in the app's data folder. PluginSettingsPage, SettingsStatus and useAppSettings (./react) draw a plugin's page from its config with the suspension form's field renderer, widened to fieldsets, lists and read-only fields.
+    package: "@flow-state-dev/app"
+    anchor: appAdmin
+    file: packages/app/src/admin/flow.ts
+    builtOn: [app-kit-settings, app-keys, app-folder-trust, app-folder-scopes, view]
+    overlaps:
+      - { id: app-kit-settings, relation: distinct-jobs, note: "kitSettings reads and writes one kit's settings by scope. This decides who may write a plugin's, to which scope, checked against its plugin.json config rather than its code." }
+      - { id: suspension, relation: distinct-jobs, note: "The suspension form keeps its whole-form rule; the page shares only its field renderer, classified per field (analyzeSettingsSchema) so one field it can't draw is read-only, not the whole page." }
+    status: canonical
+    doc: specs/issues/FIX-3180/SPEC.md
+
   # The app kit's plugins (@flow-state-dev/app/host, FIX-3173).
   - id: plugins
     job: A folder that fills an app's slots, shared as one archive or a git repository. plugin.json names it, its version and the FSD range it runs on. addPlugin judges a source's shape before any process starts (an archive file, or an https or ssh git remote), needs the folder scope trusted, fetches into a temp folder, shows the tree and its hash, and on allow installs it under plugins/<name>/ and enables exactly that tree. packPlugin bundles the plugin's kit/ (bundleEntry) and writes plugin.json's config from its configSchema; sharePlugin packs and names the git remote. checkPlugin is the walk's plugin answer (host range, required), and pluginKits imports a bundled kit only for a plugin the walk's gate passes. This row covers addPlugin, packPlugin, sharePlugin, checkPlugin and pluginKits.

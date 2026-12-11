@@ -10,6 +10,7 @@
  * a brand from one copy miss a schema built by another.
  */
 import type { z } from "zod";
+import { TRUSTED_ONLY_MARK } from "@flow-state-dev/contracts/types/suspension";
 import {
   getZodArrayElement,
   getZodInputInnerType,
@@ -22,8 +23,6 @@ import {
   isUnsafeObjectKey,
 } from "@flow-state-dev/core/helpers";
 
-/** The keyword the mark is kept under, in a zod definition and in JSON Schema. */
-export const TRUSTED_ONLY_MARK = "x-fsd-trustedOnly";
 
 /** What this module reads of a zod schema: its definition, by shape. */
 type DefShaped = { _def?: Record<string, unknown>; constructor: new (def: Record<string, unknown>) => unknown };
