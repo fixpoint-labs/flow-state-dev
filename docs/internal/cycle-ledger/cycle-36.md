@@ -2,7 +2,7 @@
 
 Part of the [cycle ledger](../cycle-ledger.md), whose header defines the feedback classes and reading labels.
 
-**One epic spec, three post-merge epic amendments, seven child spec PRs (one is an amendment), and twenty
+**One epic spec, three post-merge epic amendments, seven child spec PRs (two are amendments, #5611 and #6087), and twenty
 implementation PRs, from 11-22 23:36 to 12-11 13:02. Direction took 26 review passes over 11 artifacts
 (2.4). Implementation took 3.5 Gitar and Codex passes per PR (cycle 35: 2.1; cycle 34: 1.9). Four of the
 twenty PRs carry 40 of the 70 passes and 85 of the 120 findings, and all four are mechanisms at a trust
@@ -62,7 +62,7 @@ cycles' fixes.
 | [#6243](https://github.com/fixpoint-labs/flow-state-dev/pull/6243) 3138 | 2 | 2 | 2 | Bug fix. Gitar: filing checks the stored plan, the claim the resolved one. Agreed it predates the PR and declined | no |
 | [#6247](https://github.com/fixpoint-labs/flow-state-dev/pull/6247) 3141 | 2 | 2 | 1 | Bug fix. A package-root export dropped without being asked (`design-off`); resolved by recording it as deliberate (BP-034) | no |
 | [#6274](https://github.com/fixpoint-labs/flow-state-dev/pull/6274) 3142 | 0 | 0 | 3 | Bug fix | no |
-| [#6295](https://github.com/fixpoint-labs/flow-state-dev/pull/6295) 2883 closure | 1 | 1 | 4 | A hire check that passed on any refusal (`vacuous-assertion`), fixed. Cursor's three notes: see (e) | no |
+| [#6295](https://github.com/fixpoint-labs/flow-state-dev/pull/6295) 2883 closure | 1 | 1 | 4 | A hire check that passed on any refusal (`vacuous-assertion`), fixed. Cursor's four notes: three hardening suggestions, one approving a reuse (e) | no |
 
 **Load.** Direction: 26 passes over 11 artifacts (2.4; cycle 35: 1.5). The epic itself took 2 passes
 and was amended 3 times within 3 hours of its merge (a). Implementation: 70 Gitar, Codex and Greptile
@@ -110,7 +110,7 @@ and resolved by refusing it at write time. No POC was requested.
 - **(d) Cursor's notes on children were mostly right and mostly declined.** Of 62 notes, the defects
   were few (#6134's missing second-principal test, #6247's occupied writer-session id). The rest were
   `/simplify` suggestions, answered in one line.
-- **(e) The closure PR's three Cursor notes are optional hardening, recorded as follow-up candidates, not
+- **(e) Three of the closure PR's four Cursor notes are optional hardening (the fourth approved spreading `OWN_CODER` into `HOST_CONTROLS` as the right reuse), recorded as follow-up candidates, not
   reopened.** (1) An unknown `GOAL_CONTROL` name in the closure host becomes `patches === undefined` and
   the plain goal runs, where the own-coder `run.mts` rejects it up front. (2) `GOAL_OWN=1` skips every
   roll-up row and never consults `rows.mts`' `RowSpec.own`. (3) About 75% of the closure's `host.mts`
