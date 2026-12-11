@@ -87,6 +87,7 @@ release, from the changeset. In this PR: the glossary's *Plugin* entry, and
 ## What stays as it is
 
 - The walk, the gate and the report (FIX-3171). This child answers the gate's `plugin` question.
+- The `hooks/` reader (FIX-3171's `slot.hooks`, [decided](../../epics/FIX-3166/DECISIONS.md#decided-hooks-reader)). A plugin's `hooks/` files fill hook points through it; this child adds no reader of its own.
 - The UI build. A plugin's `ui/` fills are built by FIX-3165's UI slot build, as an app's are.
 - Finding `.flow-state/`, the trust record and settings storage (FIX-3165).
 
