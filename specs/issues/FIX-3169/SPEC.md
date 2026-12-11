@@ -101,7 +101,7 @@ One folder in place of two, and the app kit's code in place of Teammates' copies
 |---|---|---|
 | The `teammates` kit's `config` | `kit` · FIX-3165 D5 | Composed: D5 names it; FIX-3179 may declare the kit first |
 | `createAppCli({ defaultPort })` (FIX-3180 builds it) | `app-cli` · `--port`, default `0` | Extends: a free port each start loses the address people keep |
-| An `init` hook on `createAppCli` (carrier pending FIX-3165) | `app-cli` · `init`, which has no app step | Extends: [D1](DECISIONS.md#d1)'s `git init` runs where the person confirms |
+| The kit's `init` runs `git init` when no repository holds the working root, its confirmation saying so (FIX-3173's command-mount PR) | `app-cli` · `init` | Extends: [D1](DECISIONS.md#d1) happens where the person confirms; Teammates adds no `init` code |
 
 | The debt | |
 |---|---|
@@ -117,7 +117,7 @@ One folder in place of two, and the app kit's code in place of Teammates' copies
 second loader a cloned repository can steer.
 
 **[The debt](#whats-already-here-and-the-debt), net down:** Teammates' copies go; two `createAppCli`
-additions (`defaultPort`, an `init` hook) and a refusal list come. If wrong: Teammates keeps a copy
+additions (`defaultPort`, `git init` in `init`) and a refusal list come. If wrong: Teammates keeps a copy
 and leg b fails.
 
 1. **[D1](DECISIONS.md#d1) · The folder you `init` becomes a git repository if it isn't one.** If
