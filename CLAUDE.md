@@ -337,7 +337,7 @@ Phase 1 (Foundation): Waves 1.a–1.l complete. 1.m (devtool: `fsdev dev` + `@fl
 
 Best practices have two altitudes. Full text lives in `docs/contributing/best-practices.md` (universal) and `docs/contributing/best-practices/<category>.md` (situational).
 
-**Convictions live as tenets** in `docs/philosophy.md` (read first). Former BP-001 / BP-028 / BP-029 / BP-038 are folded into tenets 1 / 5 / 2 / 3 and are no longer separate always-loaded BPs.
+**Convictions live as tenets** in `docs/philosophy.md` (read first). A BP folded into a tenet keeps its entry in `best-practices.md`, marked Superseded, and is cited by its tenet, never its id.
 
 **Universal — the operational core, always apply, every task:**
 

@@ -41,7 +41,6 @@ export type ChildSessionSummary = {
   parentSessionId: string;
   createdAt: number;
   updatedAt: number;
-  // BP-030.
   /**
    * The flow instance that owns the child — the address to read it through
    * when it was dispatched into another instance. Absent on a child written

@@ -169,7 +169,6 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * reaches no target whose flow has a resolver of its own.
    */
   resolvedBy?: string;
-  // BP-030.
   /**
    * Which request this record is, among every request that has held its id.
    *
