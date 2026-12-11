@@ -6,7 +6,7 @@
  * `doctor` only reads. Settings are the kit's `config`, so it takes no others.
  * An app adds its own commands through `commands`, parsed and listed in the
  * help as the built-ins are. With `gitRepository`, `init` also makes a folder
- * it trusts a git repository, when none holds it.
+ * it trusts a git repository, when none holds it, and commits its settings.
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -83,8 +83,15 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * `.flow-state/` is written and the folder is trusted, whether this run
    * granted trust (a first grant, or changed values re-confirmed) or the folder
    * was trusted already. When `init` asks, it says first that it makes one;
-   * either way it prints `Created a git repository in <folder>.`. A repository
-   * that holds the folder, a parent's included, is left alone. A `.git` that
+   * either way it prints `Created a git repository in <folder>.`. It then
+   * commits `.flow-state/` alone (its `.gitignore` keeps the keys out) as
+   * `<app> init: folder settings`, so the repository has a HEAD a coding run
+   * can branch from, and prints `Committed the folder's settings.`. The commit
+   * is the operator's when their git `user.name` and `user.email` are set, else
+   * `<app> <<app>@localhost>`'s, set on that command alone. A failed commit
+   * exits 1 naming it, and the repository and the trust stay. A repository
+   * that holds the folder, a parent's included, is left alone: nothing is
+   * committed into it. A `.git` that
    * is there but is no repository fails `init` (exit 1), naming it, and is left
    * untouched: before trust is asked, or after, with the trust kept, when it
    * appears while trust is being asked. A confirmation declined, or an `init`
@@ -227,6 +234,13 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
         throw new AppHostError(`git init in ${workingRoot} failed: ${errorText(error)}`, 1);
       }
       io.write(`Created a git repository in ${workingRoot}.`);
+      try {
+        await commitSettings(workingRoot, app);
+      } catch (error) {
+        // The repository stays: it was made in a folder the operator trusted.
+        throw new AppHostError(`Committing ${FLOW_STATE_DIR}/ in ${workingRoot} failed: ${errorText(error)}`, 1);
+      }
+      io.write("Committed the folder's settings.");
     }
     return 0;
   }
@@ -384,6 +398,32 @@ async function inRepository(folder: string): Promise<boolean> {
     const { code, stderr } = error as { code?: unknown; stderr?: unknown };
     if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return false;
     throw new AppHostError(`git can't tell whether a repository holds ${folder}: ${errorText(error)}`, 1);
+  }
+}
+
+/**
+ * The first commit in the repository `init` just made in `workingRoot`:
+ * `.flow-state/` alone, whose `.gitignore` keeps the keys out (and `data/`'s
+ * keeps the data out), as `<app> init: folder settings`. Without a commit the
+ * repository has no HEAD, and a coding run's branch is cut from HEAD. It is
+ * the operator's commit when their `user.name` and `user.email` are both set,
+ * else `<app> <<app>@localhost>`'s, set on this one command and written to no
+ * config.
+ */
+async function commitSettings(workingRoot: string, app: string): Promise<void> {
+  const git = (args: string[]) => hostGit(args, { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
+  const identity = (await isSet(git, "user.name")) && (await isSet(git, "user.email")) ? [] : ["-c", `user.name=${app}`, "-c", `user.email=${app}@localhost`];
+  await git(["add", "--", FLOW_STATE_DIR]);
+  await git([...identity, "commit", "--quiet", "-m", `${app} init: folder settings`]);
+}
+
+/** Whether git config sets `key` to a non-empty value: `git config --get` exits 1 when it's unset. */
+async function isSet(git: (args: string[]) => Promise<{ stdout: string }>, key: string): Promise<boolean> {
+  try {
+    return (await git(["config", "--get", key])).stdout.trim() !== "";
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 1) return false;
+    throw error;
   }
 }
 

@@ -7,12 +7,13 @@
  * fails only on a real problem.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createAppCli, type AppCliIo, type AppCommand } from "../src/host/cli/cli";
 import { resolveFolder } from "../src/host/cli/folder";
+import { dataDir } from "../src/scopes";
 import { resolveTrust } from "../src/trust";
 import { trustedOnly } from "../src/trusted-only";
 import { useSandbox } from "./helpers";
@@ -265,6 +266,68 @@ describe("init with gitRepository", () => {
     expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(0);
     expect(git(box.root, "rev-parse", "--show-toplevel")).toBe(box.root);
     expect((await resolveTrust(box.root, [kit])).trusted).toBe(true);
+  });
+
+  /**
+   * Git reads `config` alone as its settings: an empty system file, no identity
+   * from the environment. Returns the global config file's path.
+   */
+  const isolateGit = (config: string) => {
+    const file = join(box.home, "gitconfig");
+    writeFileSync(file, config);
+    vi.stubEnv("GIT_CONFIG_GLOBAL", file);
+    vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+    for (const name of ["GIT_CONFIG_COUNT", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"]) vi.stubEnv(name, undefined);
+    return file;
+  };
+
+  // A repository with no commit has no HEAD, and a coding run's branch is cut from HEAD.
+  it("commits .flow-state/ alone in the repository it makes, as the operator, leaving the folder's other files and the app's data out", async () => {
+    isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n");
+    box.plant(box.root, { "notes.md": "stray\n" });
+    writeFileSync(join(dataDir(box.root, "note-app"), "store.db"), "data\n");
+    const out = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(0);
+    expect(git(box.root, "ls-tree", "-r", "--name-only", "HEAD").split("\n")).toEqual([".flow-state/.gitignore", ".flow-state/settings.json"]);
+    expect(git(box.root, "log", "-1", "--format=%s")).toBe("note-app init: folder settings");
+    expect(git(box.root, "log", "-1", "--format=%an <%ae>")).toBe("Ada <ada@example.com>");
+    expect(out.lines).toEqual(expect.arrayContaining([`Created a git repository in ${box.root}.`, "Committed the folder's settings."]));
+  });
+
+  it("commits as the app, on that commit alone, when the operator has no git identity, and writes it to no config", async () => {
+    const global = isolateGit("");
+    expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+    expect(git(box.root, "log", "-1", "--format=%an <%ae>|%cn <%ce>")).toBe("note-app <note-app@localhost>|note-app <note-app@localhost>");
+    expect(readFileSync(global, "utf8")).toBe("");
+    expect(() => git(box.root, "config", "--get-regexp", "^user\\.")).toThrow();
+  });
+
+  it("exits 1 naming the failure when the commit fails, and keeps the repository and the trust", async () => {
+    // The operator's signing config is obeyed, so a signer that fails fails the commit.
+    isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n");
+    const out = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+    expect(out.lines).toContain(`Created a git repository in ${box.root}.`);
+    expect(out.lines.at(-1)).toMatch(new RegExp(`^Committing \\.flow-state/ in ${box.root} failed: [\\s\\S]*gpg failed to sign`));
+    expect(out.lines).not.toContain("Committed the folder's settings.");
+    expect(git(box.root, "rev-parse", "--show-toplevel")).toBe(box.root);
+    expect(() => git(box.root, "rev-parse", "--verify", "--quiet", "HEAD")).toThrow();
+    expect((await resolveTrust(box.root, [kit])).trusted).toBe(true);
+  });
+
+  it("commits nothing into a repository that was there already, with commits or none", async () => {
+    isolateGit("[user]\n\tname = Ada\n\temail = ada@example.com\n");
+    git(box.root, "init", "-q");
+    const empty = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], empty)).toBe(0);
+    expect(() => git(box.root, "rev-parse", "--verify", "--quiet", "HEAD")).toThrow();
+    expect(empty.lines).not.toContain("Committed the folder's settings.");
+
+    git(box.root, "commit", "-q", "--allow-empty", "-m", "the operator's own");
+    const head = git(box.root, "rev-parse", "HEAD");
+    expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+    expect(git(box.root, "rev-parse", "HEAD")).toBe(head);
+    expect(git(box.root, "rev-list", "--count", "HEAD")).toBe("1");
   });
 
   it("says, before trust is confirmed, that trusting makes the repository", async () => {
