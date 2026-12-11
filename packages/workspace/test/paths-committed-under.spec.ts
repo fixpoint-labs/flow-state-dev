@@ -92,4 +92,38 @@ describe("pathsCommittedUnder", () => {
     commit(".flow-state/settings.json", "{\"run\":1}\n", "the run's own settings");
     expect(await pathsCommittedUnder(cwd, git("rev-parse", "HEAD"), [cut, tip], DIR)).toEqual([".flow-state/settings.json"]);
   });
+
+  it("doesn't count a base change the run merged before the base moved on again", async () => {
+    // The run merged T1 mid-run; the base is at T2 now, which the run never merged.
+    const { cwd, git, commit, cut } = repository();
+    git("checkout", "-q", "-b", "run");
+    commit("src.txt", "x\n", "source");
+    git("checkout", "-q", "main");
+    commit(".flow-state/settings.json", "{}\n", "T1: base settings");
+    git("checkout", "-q", "run");
+    git("merge", "-q", "--no-edit", "main");
+    const head = git("rev-parse", "HEAD");
+    git("checkout", "-q", "main");
+    const t2 = commit("later.txt", "l\n", "T2");
+    expect(await pathsCommittedUnder(cwd, head, [cut, t2], DIR)).toEqual([]);
+  });
+
+  it("names a question one merge's resolution added and a later merge's removed", async () => {
+    const { cwd, git, commit, cut } = repository();
+    git("checkout", "-q", "-b", "side-1");
+    commit("a.txt", "a\n", "side 1");
+    git("checkout", "-q", "-b", "side-2", cut);
+    commit("b.txt", "b\n", "side 2");
+    git("checkout", "-q", "-b", "run", cut);
+    commit("src.txt", "x\n", "source");
+    git("merge", "-q", "--no-commit", "side-1");
+    mkdirSync(join(cwd, ".flow-state/data/harness-manager/ask"), { recursive: true });
+    writeFileSync(join(cwd, ".flow-state/data/harness-manager/ask/1-1.md"), "q\n");
+    git("add", "-f", "--", ".flow-state");
+    git("commit", "-q", "--no-edit");
+    git("merge", "-q", "--no-commit", "side-2");
+    git("rm", "-q", "-r", "-f", "--", ".flow-state");
+    git("commit", "-q", "--no-edit");
+    expect(await pathsCommittedUnder(cwd, git("rev-parse", "HEAD"), [cut], DIR)).toEqual([".flow-state/data/harness-manager/ask/1-1.md"]);
+  });
 });

@@ -61,10 +61,11 @@ export interface RunCommits {
  * commits `head` reaches and none of `exclude` does change, read with no
  * history simplification, so nothing a merge hides is skipped:
  *
- * - each non-merge commit's own diff against its parent, so a file added in
- *   one commit and deleted in the next is still named;
- * - `head` against the newest of `exclude` it contains (against each, where
- *   they are on separate lines), so a merge's own resolution counts (one that
+ * - each commit's own diff against its parent, so a file added in one commit
+ *   and deleted in the next is still named; a merge's, what differs from
+ *   every parent, so what its own resolution adds is named too;
+ * - `head` against the newest of `exclude` it contains, or merged partway
+ *   (against each, where they are on separate lines), so a merge's own resolution counts (one that
  *   drops what the base added, say), while a change the base made and the
  *   branch merged as it was does not.
  *
@@ -73,13 +74,18 @@ export interface RunCommits {
  */
 export async function pathsCommittedUnder(cwd: string, head: string, exclude: readonly string[], dir: string): Promise<string[]> {
   const pathspec = ["--", `:(icase)${dir}`];
-  const commits = (await git(cwd, ["rev-list", "--no-merges", head, "--not", ...exclude])).trim();
+  const commits = (await git(cwd, ["rev-list", head, "--not", ...exclude])).trim();
   const own =
     commits === ""
       ? ""
-      : (await checkoutGitBytes(cwd, ["diff-tree", "--stdin", "-r", "--root", "--no-commit-id", "--name-only", "--no-renames", "-z", ...pathspec], `${commits}\n`)).toString("utf8");
+      : (await checkoutGitBytes(cwd, ["diff-tree", "--stdin", "-r", "--root", "--cc", "--no-commit-id", "--name-only", "--no-renames", "-z", ...pathspec], `${commits}\n`)).toString("utf8");
+  // A base `head` doesn't contain still counts where the run merged it partway: its merge base with `head`
+  // is the newest of its commits the run took in, so a change that came with them is not the run's.
   const contained: string[] = [];
-  for (const base of exclude) if (await isAncestor(cwd, base, head)) contained.push(base);
+  for (const base of exclude) {
+    const met = (await isAncestor(cwd, base, head)) ? base : (await git(cwd, ["merge-base", head, base]).catch(() => "")).trim();
+    if (met !== "" && !contained.includes(met)) contained.push(met);
+  }
   if (contained.length === 0) throw new Error(`${head} contains none of the commits its changes are read from`);
   let newest: string | undefined;
   for (const base of contained) if (await allAncestorsOf(cwd, contained, base)) newest = base;

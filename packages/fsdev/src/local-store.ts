@@ -24,7 +24,7 @@ import { CliError } from "./resolve-block";
 import { EXIT_INVALID_ARGS } from "./exit-codes";
 
 /** The app fsdev's own commands keep their data for: `fsdev run`, `fsdev chat` and a plain `fsdev dev`. */
-export const FSDEV_DATA_APP = "fsdev";
+const FSDEV_DATA_APP = "fsdev";
 /** The SQLite file `fsdev dev`, `fsdev run` and `fsdev chat` share, in the data folder. */
 const LOCAL_DB_FILE = "fsdev.db";
 /** fsdev's data folder, relative to the working directory, as help text names it. */

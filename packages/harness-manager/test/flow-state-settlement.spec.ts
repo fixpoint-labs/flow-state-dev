@@ -105,6 +105,24 @@ describe("the .flow-state/ settlement check", () => {
     expect(task.feedback).toContain(".flow-state/settings.json");
   }, 60_000);
 
+  it("settles a run that merged a base settings change mid-run, after which the base moved on again", async () => {
+    // T1 brought the settings in; T2 came later and was never merged. Neither is the run's change.
+    const lab = claimHost({
+      mode: "claim",
+      upstream: true,
+      script: [{ commits: 1, during: async () => {
+        const cwd = lab.seen.at(-1)!.cwd;
+        pushToBase(lab.upstream, ".flow-state/settings.json", "{\"a\":1}\n");
+        gitIn(cwd, "fetch", "-q", lab.upstream, "main");
+        gitIn(cwd, "merge", "-q", "--no-edit", "FETCH_HEAD");
+        pushToBase(lab.upstream, "later.txt", "later\n");
+      } }],
+    });
+    const task = await settle(lab);
+    expect(task.feedback).toBeUndefined();
+    expect(task.status).toBe("completed");
+  }, 60_000);
+
   it("settles a run that touched only source while the base moved on with a .flow-state/ change it never merged", async () => {
     // The base's settings change is not the run's: the run's own commits are what is read.
     const lab = claimHost({
