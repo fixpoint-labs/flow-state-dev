@@ -33,7 +33,7 @@ export interface ConfirmTrustOptions {
   /** `--trust`: confirmed on the command line. */
   readonly trust: boolean;
   /** Ask the operator; resolves with their answer. Absent: there is no terminal to ask on. */
-  readonly ask?: (question: string) => Promise<string>;
+  readonly prompt?: (question: string) => Promise<string>;
   /** The command that trusts the folder later, for the line printed when it stays untrusted. */
   readonly trustCommand: string;
   readonly write: (line: string) => void;
@@ -63,14 +63,14 @@ export async function confirmTrust(o: ConfirmTrustOptions): Promise<TrustOutcome
     o.write(`Until you confirm them, the app uses your own settings or the defaults for these.`);
   }
   let yes = o.trust;
-  if (!yes && o.ask !== undefined) yes = /^y(es)?$/i.test((await o.ask(`${TRUST_QUESTION}? [y/N] `)).trim());
+  if (!yes && o.prompt !== undefined) yes = /^y(es)?$/i.test((await o.prompt(`${TRUST_QUESTION}? [y/N] `)).trim());
   if (!yes) {
     o.write(
-      o.ask === undefined && !o.trust
+      o.prompt === undefined && !o.trust
         ? `${o.workingRoot} is not trusted: there is no terminal to ask on. Its settings that run commands, and its keys, stay unused. Trust it with: ${o.trustCommand}`
         : `${o.workingRoot} stays as it was. Trust it later with: ${o.trustCommand}`,
     );
-    return o.ask === undefined ? "unasked" : "declined";
+    return o.prompt === undefined ? "unasked" : "declined";
   }
   await grantTrust(o.workingRoot, o.kits);
   o.write(`${o.workingRoot} is trusted.`);

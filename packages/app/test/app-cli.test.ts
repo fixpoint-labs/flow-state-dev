@@ -42,7 +42,7 @@ function io(answer?: string): AppCliIo & { lines: string[] } {
     cwd: box.root,
     lines,
     write: (line) => lines.push(line),
-    ...(answer === undefined ? {} : { ask: async () => answer }),
+    ...(answer === undefined ? {} : { prompt: async () => answer }),
   };
 }
 

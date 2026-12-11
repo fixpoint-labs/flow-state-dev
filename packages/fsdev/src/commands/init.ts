@@ -21,7 +21,7 @@ export interface InitCommandOptions {
   /** Override the working directory (defaults to process.cwd()). For tests. */
   cwd?: string;
   /** Ask the operator. Default: on a terminal, a prompt; else none, and the folder stays untrusted. */
-  ask?: (question: string) => Promise<string>;
+  prompt?: (question: string) => Promise<string>;
 }
 
 /** Registers the `init` subcommand on the given commander program. */
@@ -42,13 +42,13 @@ export async function executeInitCommand(options: InitCommandOptions = {}): Prom
     workingRoot: root,
     kits: [],
     trust: options.trust === true,
-    ask: options.ask ?? terminalAsk(),
+    prompt: options.prompt ?? terminalPrompt(),
     trustCommand: `fsdev init --trust (in ${root})`,
     write: (line) => process.stderr.write(`${line}\n`),
   });
 }
 
-function terminalAsk(): ((question: string) => Promise<string>) | undefined {
+function terminalPrompt(): ((question: string) => Promise<string>) | undefined {
   if (process.stdin.isTTY !== true || process.stderr.isTTY !== true) return undefined;
   return async (question) => {
     const rl = createInterface({ input: process.stdin, output: process.stderr });

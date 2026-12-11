@@ -31,7 +31,7 @@ describe("a model call's principal", () => {
     const flow = defineFlow({
       kind: "principal-call",
       actions: {
-        ask: generator({ name: "asker", model: "test/model", inputSchema: z.any(), prompt: "hi" }),
+        reply: generator({ name: "replier", model: "test/model", inputSchema: z.any(), prompt: "hi" }),
       },
     })({ id: "principal-call" });
 
@@ -39,7 +39,7 @@ describe("a model call's principal", () => {
       sessionId: oneOffSessionId(),
       orgId: DEFAULT_ORG_ID,
       flow,
-      actionName: "ask",
+      actionName: "reply",
       input: {},
       userId: "alice",
       stores: createInMemoryStores(),

@@ -39,7 +39,7 @@ import { AppHostError } from "./host-error";
 import { runAppHost } from "./serve-host";
 
 /** One coding harness's readiness, as `harnessReadiness(...).read()` (`@flow-state-dev/harness-manager`) returns it. */
-export interface ReadinessRow {
+export interface ReadinessReport {
   readonly label: string;
   readonly ready: boolean;
   readonly reason: string | null;
@@ -65,7 +65,7 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   /** The port `start` listens on when `--port` isn't given. Default `0`, a free one. */
   readonly port?: number;
   /** For `doctor`: each coding harness's readiness, from `harnessReadiness`. */
-  readonly readiness?: () => Promise<readonly ReadinessRow[]>;
+  readonly readiness?: () => Promise<readonly ReadinessReport[]>;
   /**
    * Build the server for an opened folder: the app's FlowState, with
    * `createFlowState({ dataRoot: opened.dataRoot, modelResolver: opened.models(...) })`.
@@ -79,7 +79,7 @@ export interface AppCliIo {
   readonly cwd: string;
   write(line: string): void;
   /** Ask the operator. Absent: no terminal to ask on. */
-  ask?(question: string): Promise<string>;
+  prompt?(question: string): Promise<string>;
 }
 
 /** An app's command line. */
@@ -130,7 +130,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       workingRoot,
       kits,
       trust: values.trust === true,
-      ask: io.ask,
+      prompt: io.prompt,
       trustCommand: `${app} init --trust ${workingRoot}`,
       write: io.write,
     });
@@ -271,7 +271,7 @@ function processIo(): AppCliIo {
     write: (line) => process.stdout.write(`${line}\n`),
     ...(terminal
       ? {
-          ask: async (question: string) => {
+          prompt: async (question: string) => {
             const rl = createInterface({ input: process.stdin, output: process.stdout });
             try {
               return await rl.question(question);

@@ -16,6 +16,6 @@ export { AppHostError, EXIT_CONFIG_ERROR } from "./host-error";
 export { runAppHost, DEFAULT_HOST, type AppHost, type AppHostOptions, type HostRuntime } from "./serve-host";
 export { requestRestart, reportWatchFiles, RESTART_EXIT_CODE } from "./restart-parent";
 export { resolvePackageExport } from "./package-export";
-export { createAppCli, type AppCli, type AppCliIo, type AppCliOptions, type ReadinessRow } from "./cli";
+export { createAppCli, type AppCli, type AppCliIo, type AppCliOptions, type ReadinessReport } from "./cli";
 export { confirmTrust, TRUST_QUESTION, type ConfirmTrustOptions, type TrustOutcome } from "./confirm-trust";
 export { openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit, type FolderChoice } from "./folder";

@@ -1,5 +1,6 @@
+// FIX-3181 D2, epic FIX-3165 ER-5.
 /**
- * The app host's one restart parent (FIX-3181 D2, the epic's ER-5): a command
+ * The app host's one restart parent: a command
  * that serves an app runs as a parent that re-runs its own entry, with the same
  * arguments, as a child, and starts the child again when it asks.
  *
@@ -42,7 +43,8 @@ import type { PageHandler } from "@flow-state-dev/node";
 /** The environment variable a parent hands its children their ports in. */
 const CHILD_ENV = "FSDEV_DEV_WATCH_CHILD";
 
-/** The exit code that asks the restart parent to start the child again: `EX_TEMPFAIL` (FIX-3151 D7). */
+// FIX-3151 D7.
+/** The exit code that asks the restart parent to start the child again: `EX_TEMPFAIL`. */
 export const RESTART_EXIT_CODE = 75;
 
 

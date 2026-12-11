@@ -113,10 +113,10 @@ describe("fsdev init", () => {
   });
 
   it("on a terminal, trusts only on yes", async () => {
-    await executeInitCommand({ cwd: app, ask: async () => "no" });
+    await executeInitCommand({ cwd: app, prompt: async () => "no" });
     await loadKeys(app);
     expect(process.env.__FSDEV_LOCAL).toBeUndefined();
-    await executeInitCommand({ cwd: app, ask: async () => "y" });
+    await executeInitCommand({ cwd: app, prompt: async () => "y" });
     await loadKeys(app);
     expect(process.env.__FSDEV_LOCAL).toBe("local");
   });
