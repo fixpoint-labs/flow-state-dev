@@ -12,6 +12,7 @@
  * steps are `GOAL_HARNESS_STEP_MS` apart (default 2000).
  */
 import { execFileSync } from "node:child_process";
+import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { OpenedFolder } from "@flow-state-dev/app/host";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
@@ -66,8 +67,20 @@ function workingRepository(workingRoot: string): string {
     return resolve(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: workingRoot, stdio: "pipe", encoding: "utf8", env: gitEnv() }).trim());
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error("teammates: git is not installed. Install git (on a Mac: xcode-select --install) and start again.");
+    // Git refuses a repository another user owns (a host bind mount, say). Teammates never turns that
+    // check off: it is what keeps a tree someone else made, and its hooks, out of what runs here.
+    if (/dubious ownership/.test(String((error as { stderr?: unknown }).stderr ?? ""))) throw new Error(ownedByAnother(workingRoot));
     throw new Error(`teammates: ${workingRoot} is not in a git repository, and the team works in one. Run: git init ${workingRoot}`);
   }
+}
+
+/** Why a folder another user owns is refused, and the two ways to fix it. */
+function ownedByAnother(workingRoot: string): string {
+  const { uid, gid } = statSync(workingRoot);
+  return (
+    `teammates: ${workingRoot} belongs to uid ${uid}, and git refuses a repository another user owns. ` +
+    `Run Teammates as that user (in Docker: docker run --user ${uid}:${gid} …), or take the folder over: chown -R $(id -u):$(id -g) ${workingRoot}`
+  );
 }
 
 /**

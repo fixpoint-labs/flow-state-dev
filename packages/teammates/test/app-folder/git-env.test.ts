@@ -4,6 +4,7 @@
  * no repository holds is refused even when the environment Teammates was started with names one.
  */
 import { execFileSync } from "node:child_process";
+import { chownSync } from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,3 +38,22 @@ describe("the git Teammates runs", () => {
     await expect(teammatesApp(opened, { modelResolver: scriptedModels({}) as never })).rejects.toThrow(/is not in a git repository/);
   }, 60_000);
 });
+
+// A folder another uid owns (a host bind mount): git refuses it, and the start says why and what to do,
+// never that it isn't a repository. Needs root to give the folder away.
+describe("a folder another user owns", () => {
+  it.runIf(process.getuid?.() === 0)("is refused naming its owner, and how to run as them or take it over", async () => {
+    const folder = temp("owned");
+    execFileSync("git", ["init", "-q", folder]);
+    mkdirSync(join(folder, ".flow-state"));
+    writeFileSync(join(folder, ".flow-state", "settings.json"), "{}\n");
+    const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: folder, principals: "single", write: () => {} });
+    chownSync(folder, 12345, 12345);
+    chownSync(join(folder, ".git"), 12345, 12345);
+    const started = teammatesApp(opened, { modelResolver: scriptedModels({}) as never });
+    await expect(started).rejects.toThrow(new RegExp(`${folder}.*uid 12345`));
+    await expect(started).rejects.toThrow(/--user 12345:12345/);
+    await expect(started).rejects.toThrow(/chown/);
+  }, 60_000);
+});
+
