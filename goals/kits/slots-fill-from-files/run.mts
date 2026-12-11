@@ -3,13 +3,15 @@
  * it. The repo's folder wins a shared key, a file no slot reads is a report
  * line, a required fill with no slot and a reader that rejects stop the app,
  * and a folder nobody trusted, a plugin nobody enabled and a reader reaching
- * outside its folder load nothing.
+ * outside its folder load nothing. A `hooks/` file fills a hook point the
+ * flow runs; one for a point no flow runs is a report line, and stops the app
+ * only when its plugin requires it.
  *
  * Model-free: every leg runs `fsdev run` against the fixture host, with no
  * terminal, and reads what the running app serves, its exit code and stderr.
  *
  * Run: pnpm tsx goals/kits/slots-fill-from-files/run.mts
- * Controls: GOAL_CONTROL=no-required | ignore-gate | unconfined-neighbour | no-walk (see goal.md)
+ * Controls: GOAL_CONTROL=no-required | ignore-gate | unconfined-neighbour | no-walk | no-hook-files (see goal.md)
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -34,19 +36,24 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   "no-required": [
     { module: KITS, from: 'if \\(declaration\\.kind === "hooks" \\|\\| declaration\\.required !== true\\) continue;', to: "continue;" },
     { module: FILL, from: "for \\(const required of root\\.required\\) \\{", to: "for (const required of []) {" },
+    { module: KITS, from: "if \\(required\\) fillProblems\\.push", to: "if (false) fillProblems.push" },
   ],
   // Read every root: trust every folder scope, enable every plugin.
   "ignore-gate": [
     { module: FILL, from: 'if \\(scope\\.scope === "folder" && \\(sources\\.trusted === undefined \\|\\| !\\(await sources\\.trusted\\(scope\\.path\\)\\)\\)\\) \\{', to: "if (false) {" },
-    { module: FILL, from: "const enabled = Object\\.hasOwn\\(enables, name\\) \\? enables\\[name\\] : undefined;", to: "const enabled = { hash };" },
+    { module: FILL, from: "const enabled = Object\\.hasOwn\\(enables, name\\) \\? enables\\[name\\] : undefined;", to: 'const enabled = { hash: "" };' },
+    { module: FILL, from: "if \\(enabled\\.hash !== hash\\) \\{", to: "if (false) {" },
   ],
   // Read a neighbour wherever the reader points.
   "unconfined-neighbour": [
     { module: FILL, from: 'if \\(segments\\.includes\\("\\.\\."\\)\\) throw', to: "if (false) throw" },
+    { module: FILL, from: "if \\(!listing\\.has\\(rel\\)\\) throw", to: "if (false) throw" },
     { module: FILL, from: "const text = await fs\\.readFile\\(await confined\\(root\\.path, realRoot, rel\\), \"utf8\"\\);", to: 'const text = await fs.readFile(path.join(root.path, rel), "utf8");' },
   ],
   // Today's main: the host's folders never reach the kits.
   "no-walk": [{ module: CREATE, from: "installKits\\(this\\.#kitPlan, this\\.#options\\.folders\\)", to: "installKits(this.#kitPlan)" }],
+  // #6342's main: a hooks slot is never filled from files.
+  "no-hook-files": [{ module: KITS, from: "declaration\\.files !== undefined \\? \\[\\{ key", to: 'declaration.kind !== "hooks" && declaration.files !== undefined ? [{ key' }],
 };
 
 const control = process.env.GOAL_CONTROL;
@@ -107,6 +114,9 @@ function baseEnv(): Record<string, string> {
 interface Run {
   status: number;
   notes: Record<string, string> | undefined;
+  /** The labels of the hook fills that ran, and where each hook fill came from. */
+  ran: string[] | undefined;
+  hookFrom: string[] | undefined;
   stderr: string;
 }
 
@@ -119,8 +129,8 @@ function fsdevRun(name: string, env: Record<string, string>): Run {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
-  const notes = ran.status === 0 ? (readCapture(capture).result.output as { notes?: Record<string, string> }).notes : undefined;
-  return { status: ran.status ?? 1, notes, stderr: `${ran.stderr ?? ""}${ran.stdout ?? ""}` };
+  const output = ran.status === 0 ? (readCapture(capture).result.output as Partial<Pick<Run, "notes" | "ran" | "hookFrom">>) : {};
+  return { status: ran.status ?? 1, notes: output.notes, ran: output.ran, hookFrom: output.hookFrom, stderr: `${ran.stderr ?? ""}${ran.stdout ?? ""}` };
 }
 
 await runGoal(async (failures, tell) => {
@@ -187,6 +197,45 @@ await runGoal(async (failures, tell) => {
     else evidence.push(`${name}: refused, "${ran.stderr.match(named)![0]}"`);
     if (`${JSON.stringify(ran.notes)}${ran.stderr}`.includes("SECRET-OUTSIDE")) failures.push(`${name} · the outside file's text reached the app`);
   }
+
+  // d · hooks/ files: the repo's and the enabled plugin's fill the point the flow runs, each naming its file;
+  // a fill for a point no flow runs, or the slot doesn't take, is a report line, and the app starts.
+  const hooks = {
+    "hooks/stamp.json": JSON.stringify({ noted: "from-folder" }),
+    "hooks/quiet.json": JSON.stringify({ quiet: "never-runs" }),
+    "hooks/typo.json": JSON.stringify({ notd: "misspelled" }),
+    "plugins/enabled/hooks/plug.json": JSON.stringify({ noted: "from-plugin" }),
+  };
+  const d = await scopes("d", hooks);
+  const hooked = fsdevRun("d", { ...d.env, FILES_TRUST: "yes" });
+  if (hooked.status !== 0) failures.push(`d:fills · the app did not start (exit ${hooked.status}): ${hooked.stderr.slice(-500)}`);
+  const labels = tell.over("d:fills · the hook fills that ran", hooked.ran ?? []);
+  if (JSON.stringify([...labels].sort()) !== JSON.stringify(["from-folder", "from-plugin"])) failures.push(`d:fills · the hook fills that ran: ${JSON.stringify(hooked.ran)}`);
+  const from = tell.over("d:fills · where each hook fill came from", hooked.hookFrom ?? []);
+  for (const want of ["folder:hooks/stamp.json", "enabled:hooks/plug.json"]) {
+    if (!from.includes(want)) failures.push(`d:fills · no hook fill names ${want}: ${JSON.stringify(hooked.hookFrom)}`);
+  }
+  evidence.push(`d:fills: ran ${JSON.stringify(labels)}, from ${JSON.stringify(from)}`);
+  const dead: Array<[string, RegExp]> = [
+    ["quiet", /never runs: "hooks\/quiet\.json"[^\n]* fills "quiet" on hooks slot "notes\.hooks", which no flow kit "notes" installed declares/],
+    ["typo", /never runs: "hooks\/typo\.json"[^\n]* fills "notd" on hooks slot "notes\.hooks", which takes "noted", "quiet"/],
+  ];
+  for (const [name, line] of tell.over("d:report · dead hook lines", dead)) {
+    if (!line.test(hooked.stderr)) failures.push(`d:report · stderr should list the ${name} fill as never running: ${hooked.stderr.slice(-600)}`);
+    else evidence.push(`d:report: "${hooked.stderr.match(line)![0]}"`);
+  }
+  if (hooked.ran?.includes("never-runs") || hooked.ran?.includes("misspelled")) failures.push(`d:report · a dead fill ran: ${JSON.stringify(hooked.ran)}`);
+
+  // d:required · the same dead fill, required by its plugin, stops the app naming it.
+  const requiredHook = await scopes("d-required", {
+    "plugins/enabled/plugin.json": JSON.stringify({ required: ["hooks/plug.json"] }),
+    "plugins/enabled/hooks/plug.json": JSON.stringify({ quiet: "required-but-dead" }),
+  });
+  const refusedHook = fsdevRun("d-required", { ...requiredHook.env, FILES_TRUST: "yes" });
+  const namedHook = /"plugins\/enabled\/hooks\/plug\.json"[^\n]* fills "quiet" on hooks slot "notes\.hooks", which no flow kit "notes" installed declares, and its plugin requires that file/;
+  if (refusedHook.status === 0) failures.push(`d:required · the app started and ran ${JSON.stringify(refusedHook.ran)}`);
+  else if (!namedHook.test(refusedHook.stderr)) failures.push(`d:required · refused, but without naming it: ${refusedHook.stderr.slice(-500)}`);
+  else evidence.push(`d:required: refused, "${refusedHook.stderr.match(namedHook)![0]}"`);
 
   if (control !== undefined) assertPatched(CONTROLS[control]!, REPO_ROOT, mark);
   return { failures, evidence: evidence.join("\n") };

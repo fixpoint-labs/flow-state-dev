@@ -107,7 +107,12 @@ export interface HooksSlot<P extends Readonly<Record<string, HookDefinition>> = 
   readonly schema: z.ZodType<BlockDefinition<any, any>, z.ZodTypeDef, unknown>;
   /** The points the slot takes fills for, by the key a contribution names. */
   readonly points: P;
+  /** The files that fill it, and their reader: blocks by point name, per file. */
+  readonly files?: SlotFiles<HookFileFill>;
 }
+
+/** What a hooks slot's reader returns for one file: a block, or a list of them, by the point it fills. */
+export type HookFileFill = Readonly<Record<string, BlockDefinition<any, any> | readonly BlockDefinition<any, any>[]>>;
 
 /** A slot a kit declares: keyed, list, or hooks. */
 export type SlotDeclaration<T = unknown> = KeyedSlot<T> | ListSlot<T> | HooksSlot;
@@ -118,6 +123,8 @@ export interface HookSlotFill {
   /** Set when the contribution named one declaring block with `.at(name)`. */
   readonly at?: string;
   readonly block: BlockDefinition<any, any>;
+  /** Set when the fill came from a file: where the walk found it. */
+  readonly origin?: Pick<SlotFile, "path" | "scope" | "plugin">;
 }
 
 /** What a kit's `install` receives for one slot: the merged entries. */
@@ -192,10 +199,17 @@ export const slot = {
   /**
    * A slot of hook fills for `points`, keyed by the name a contribution uses.
    * Only points no capability consumer sits under belong here: the request
-   * points and a kit's own.
+   * points and a kit's own. With `files`, each matched file's reader returns
+   * blocks by point name; a file's fill for a point no installed flow of the
+   * kit runs is an install-report line, and fails the install only when its
+   * plugin requires that file.
    */
-  hooks<const P extends Readonly<Record<string, HookDefinition>>>(points: P): HooksSlot<P> {
-    return { kind: "hooks", schema: blockSchema, points };
+  hooks<const P extends Readonly<Record<string, HookDefinition>>>(
+    points: P,
+    options?: Pick<SlotOptions<HookFileFill>, "files" | "read">,
+  ): HooksSlot<P> {
+    const { files } = slotOptions(options);
+    return { kind: "hooks", schema: blockSchema, points, ...(files !== undefined ? { files } : {}) };
   },
 } as const;
 

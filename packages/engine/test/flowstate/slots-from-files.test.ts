@@ -17,7 +17,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineFlow, defineKit, slot, type SlotFile } from "@flow-state-dev/core";
+import { defineFlow, defineHook, defineKit, handler, sequencer, slot, type HookSlotFill, type SlotFile } from "@flow-state-dev/core";
+import { SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
 import { createFlowState, inMemoryStores, type FlowState } from "../../src";
 import { treeHash, type FolderSources } from "../../src/folder";
 
@@ -95,7 +96,7 @@ describe("slots filled from files", () => {
     );
     const runtime = await start([kit], folders());
     expect(seen.notes).toEqual({ mine: "user: only mine", shared: "folder: the repo's", repo: "folder: repo only" });
-    expect(runtime.installReport).toEqual({ skipped: [], notTrusted: [], notEnabled: [] });
+    expect(runtime.installReport).toEqual({ skipped: [], notTrusted: [], notEnabled: [], deadHookFills: [] });
   });
 
   it("lists a file no slot reads, grouped by folder with a count, and still starts", async () => {
@@ -147,7 +148,7 @@ describe("slots filled from files", () => {
       const enabled = await start([kit], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: true }) }));
       expect(seen.notes).toEqual({ "from-p": "folder: p" });
       // plugin.json and kit/ are the plugin's layout, not stray files.
-      expect(enabled.installReport).toEqual({ skipped: [], notTrusted: [], notEnabled: [] });
+      expect(enabled.installReport).toEqual({ skipped: [], notTrusted: [], notEnabled: [], deadHookFills: [] });
 
       writeFileSync(join(pluginPath, "notes", "from-p.md"), "changed");
       const changed = await start([kit], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: true }) }));
@@ -299,5 +300,90 @@ describe("slots filled from files", () => {
     const { folders } = scopes({}, { "a/x.md": "", "b/y.txt": "" });
     await start([kit], folders());
     expect(reads.sort()).toEqual(["md:a/x.md", "txt:b/y.txt"]);
+  });
+});
+
+// A plugin's `hooks/` files fill a kit's hook points on the same walk. A fill
+// for a point no installed flow of the kit runs is a report line (D3, ER-5),
+// so a plugin made for an app with more points still installs here; it stops
+// the install only when the plugin marked that file required.
+describe("hooks/ files", () => {
+  const settled = defineHook({ name: "test.settled", inputSchema: z.any() });
+  const quiet = defineHook({ name: "test.quiet", inputSchema: z.any() });
+  const block = (name: string) => handler({ name, inputSchema: z.any(), execute: () => ({}) });
+
+  /** A kit with a hooks slot read from `hooks/*.json` (`{ <point>: <block name> }`); its one flow declares `settled` only. */
+  function hooksKit() {
+    const seen: { fills?: readonly HookSlotFill[]; resolved?: readonly string[] } = {};
+    const root = sequencer({ name: "root" }).step(block("noop")).hook(settled);
+    const kit = defineKit({
+      name: "host",
+      slots: {
+        hooks: slot.hooks(
+          { settled, quiet },
+          {
+            files: "hooks/*.json",
+            read: (file) =>
+              Object.fromEntries(Object.entries(JSON.parse(file.text) as Record<string, string>).map(([point, name]) => [point, block(name)])),
+          },
+        ),
+      },
+      install: ({ slots }) => {
+        seen.fills = slots.hooks;
+        const flow = defineFlow({
+          kind: "host-flow",
+          session: { [SESSION_HOOK_FILLS]: slots.hooks },
+          actions: { run: { inputSchema: z.any(), block: root } },
+        } as never)();
+        for (const [declaration, list] of flow.hookFills?.get(root) ?? []) {
+          if (declaration.hook === settled) seen.resolved = list.map((fill) => fill.name);
+        }
+        return { flows: [flow] };
+      },
+    });
+    return { kit, seen };
+  }
+
+  it("fill a point a flow runs, and each fill names the file it came from", async () => {
+    const { kit, seen } = hooksKit();
+    const { folders } = scopes({}, { "hooks/notify.json": JSON.stringify({ settled: "notify" }) });
+    const runtime = await start([kit], folders());
+    expect(seen.fills?.map((fill) => [fill.hook.name, fill.block.name, fill.origin])).toEqual([
+      ["test.settled", "notify", { path: "hooks/notify.json", scope: "folder" }],
+    ]);
+    // The flow ran it: the fill joined the declaring block.
+    expect(seen.resolved).toEqual(["notify"]);
+    expect(runtime.installReport.deadHookFills).toEqual([]);
+  });
+
+  it("list a fill for a point no flow runs, or the slot doesn't take, and still start", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { kit, seen } = hooksKit();
+    const { folders } = scopes({}, {
+      "hooks/live.json": JSON.stringify({ settled: "live" }),
+      "hooks/quiet.json": JSON.stringify({ quiet: "never-runs" }),
+      "hooks/typo.json": JSON.stringify({ setled: "misspelled" }),
+    });
+    const runtime = await start([kit], folders());
+    expect(seen.resolved).toEqual(["live"]);
+    expect(runtime.installReport.deadHookFills).toEqual([
+      expect.objectContaining({ slot: "host.hooks", point: "setled", from: expect.stringContaining('"hooks/typo.json"') }),
+      expect.objectContaining({ slot: "host.hooks", point: "quiet", from: expect.stringContaining('"hooks/quiet.json"') }),
+    ]);
+    const printed = errors.mock.calls.map((call) => String(call[0])).join("\n");
+    expect(printed).toMatch(/"hooks\/quiet\.json".*fills "quiet" on hooks slot "host\.hooks", which no flow kit "host" installed declares/);
+    expect(printed).toMatch(/"hooks\/typo\.json".*fills "setled" on hooks slot "host\.hooks", which takes "settled", "quiet"/);
+  });
+
+  it.each([
+    ["no flow runs", { quiet: "never-runs" }, /"plugins\/p\/hooks\/h\.json".*fills "quiet" on hooks slot "host\.hooks", which no flow kit "host" installed declares/],
+    ["the slot doesn't take", { setled: "misspelled" }, /"plugins\/p\/hooks\/h\.json".*fills "setled" on hooks slot "host\.hooks", which takes/],
+  ])("stop the install when a plugin requires a fill for a point %s, naming it", async (_, given, named) => {
+    const { kit } = hooksKit();
+    const { repoPath, folders } = scopes({}, { "plugins/p/hooks/h.json": JSON.stringify(given) });
+    const hash = await treeHash(join(repoPath, "plugins", "p"));
+    await expect(
+      start([kit], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: true, required: ["hooks/h.json"] }) })),
+    ).rejects.toThrow(named);
   });
 });
