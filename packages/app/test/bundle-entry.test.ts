@@ -54,6 +54,37 @@ describe("bundleEntry", () => {
     expect(readFileSync(js, "utf8")).not.toMatch(/react\.production|__SECRET_INTERNALS|ReactCurrentDispatcher/);
   });
 
+  // A default import reads the library's `default`, as ESM does, whether or not the fill sits in a
+  // `"type": "module"` package (where esbuild's interop reads `default` as the whole module otherwise).
+  for (const typeModule of [false, true]) {
+    it(`keeps a default import the page's own default, and a named one the page's own${typeModule ? ", in a type: module package" : ""}`, async () => {
+      box.plant(box.root, {
+        ...(typeModule ? { "package.json": JSON.stringify({ type: "module" }) } : {}),
+        "ui/defaults.ts": [
+          `import Button, { Other } from "@flow-state-dev/ui";`,
+          `import React, { useState } from "react";`,
+          `import * as ReactNs from "react";`,
+          `export const button = Button, other = Other, react = React, useStateRef = useState, nsUseState = ReactNs.useState;`,
+        ].join("\n"),
+      });
+      const built = await bundleEntry({ entry: join(box.root, "ui/defaults.ts"), platform: "browser", outDir: join(box.root, "out") });
+      if (!built.ok) throw new Error(built.error);
+      const Button = () => null;
+      const Other = () => null;
+      const pageReact = await import("react");
+      const mod = await evaluate(built.files.find((file) => file.endsWith(".js"))!, {
+        // What a page's `import * as ui from "@flow-state-dev/ui"` hands provideHostLibraries: a namespace with a default.
+        "@flow-state-dev/ui": { default: Button, Other },
+        react: pageReact,
+      });
+      expect(mod.button).toBe(Button);
+      expect(mod.other).toBe(Other);
+      expect(mod.react).toBe(pageReact.default);
+      expect(mod.useStateRef).toBe(pageReact.useState);
+      expect(mod.nsUseState).toBe(pageReact.useState);
+    });
+  }
+
   it("bundles a package outside the host libraries into the fill", async () => {
     box.plant(box.root, {
       "node_modules/left-pad-ish/package.json": JSON.stringify({ name: "left-pad-ish", type: "module", main: "index.js" }),

@@ -20,16 +20,34 @@ export type BundleEntryResult =
   | { readonly ok: true; readonly files: readonly string[]; readonly hash: string }
   | { readonly ok: false; readonly error: string };
 
-/** The host libraries as reads of the page's table (browser), or as imports node resolves (node). */
+/**
+ * The host libraries as reads of the page's table (browser), or as imports node resolves (node).
+ *
+ * In the browser each one is two modules. `host-library-table:<name>` is CommonJS whose exports
+ * are the page's module, as the page handed it. `host-library:<name>`, which the fill imports, is
+ * an ES module over it: its default is the page module's `default` (or the module itself when it
+ * has none, as a CommonJS module's default is), and `export *` carries every named export. The
+ * fill's imports then read as ES imports of the page's module, whatever interop esbuild would
+ * apply to the fill's own package (a `"type": "module"` package reads a CommonJS default as the
+ * whole module).
+ */
 function hostLibraries(platform: "browser" | "node"): Plugin {
   return {
     name: "flow-state-host-libraries",
     setup(on) {
       on.onResolve({ filter: /.*/ }, (args) => {
+        if (args.namespace === "host-library") return { path: args.path.replace(/^table:/, ""), namespace: "host-library-table" };
         if (args.kind === "entry-point" || !isHostLibrary(args.path)) return undefined;
         return platform === "node" ? { path: args.path, external: true } : { path: args.path, namespace: "host-library" };
       });
       on.onLoad({ filter: /.*/, namespace: "host-library" }, (args) => {
+        const table = JSON.stringify(`table:${args.path}`);
+        return {
+          contents: `import m from ${table};\nexport default "default" in m ? m.default : m;\nexport * from ${table};\n`,
+          loader: "js",
+        };
+      });
+      on.onLoad({ filter: /.*/, namespace: "host-library-table" }, (args) => {
         const table = `globalThis[${JSON.stringify(HOST_LIBRARIES_GLOBAL)}]`;
         const name = JSON.stringify(args.path);
         return {
