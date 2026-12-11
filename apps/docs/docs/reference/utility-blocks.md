@@ -281,7 +281,7 @@ For example, `{ level: "root", on: "team", ambiguous: "no-confidence", choice: "
 
 | Block | What it does | Options | Output |
 | --- | --- | --- | --- |
-| `sessionTitleGenerator` | Writes a session title from recent turns | `model` (a model id string, default `openai/gpt-6-luna`), `messageLimit` (turns, default 4) | `{ title }` |
+| `sessionTitleGenerator` | Writes a session title from recent turns | `model` (a model id string, default `openai/gpt-6-luna`) | `{ title }` |
 | `consultSessionHistoryTool` | Answers a question from another of the user's sessions | `name`, `model`, `budgetTokens`, `description`, `target` | A reading or a refusal |
 | `historySummary` | Keeps a running summary of turns that left the history window | `summarize`, `name` | `{ capability, fold, resource }` |
 
@@ -289,7 +289,7 @@ For example, `{ level: "root", on: "team", ambiguous: "no-confidence", choice: "
 
 A sequencer. Wire it into your chat sequencer with `.sideChain(block)`, so it runs after the answer and the reply is not delayed. Input is any value. Takes no `outputSchema` or `itemVisibility`.
 
-`messageLimit` counts conversational turns, not messages. One turn is a user request and its answer, tool calls included, so the default of 4 reads the last four exchanges. The model is asked for 3 to 8 words, in sentence case.
+The title is written from the last 4 turns. One turn is a user request and its answer, tool calls included. The model is asked for 3 to 8 words, in sentence case.
 
 The title is trimmed, then written with `ctx.session.setMetadata({ title })`, but only when it is non-empty and differs from the current title. Otherwise nothing is written. A write sends a `session.metadata.changed` event, and `useSession` in `@flow-state-dev/react` updates the session's `title` live.
 
@@ -330,13 +330,20 @@ Not a block. `utility.historySummary({ summarize, name? })` returns three parts.
 
 | Part | Use |
 | --- | --- |
-| `capability` | Goes in the answering generator's `uses`. Presets `context` (adds the summary in an `<earlier-conversation>` section) and `history` (reads history from after the last summarized turn) are both on by default. `capability.presets({ history: false })` keeps the summary and reads the whole window |
+| `capability` | Goes in the answering generator's `uses`. Presets `context` (adds the summary in an `<earlier-conversation>` section) and `history` (reads history from after the last summarized turn) are both on by default. `capability.with({ history: false })` keeps the summary and reads the whole window |
 | `fold` | A step to run before the answering generator, as `.tap(earlier.fold)`. A turn that reaches the oldest quarter of the history window is folded, up to a quarter of the window's turns at a time. An unsettled turn is folded once it settles |
 | `resource` | The session-scoped resource that holds the summary |
 
 `summarize` is a block taking `{ summary: string | null, turns: LLMMessage[] }` and returning `{ summary: string, keyPoints? }`. `name` is the resource's accessor name and storage key, default `historySummary`.
 
-If `summarize` throws, the fold step catches it, logs a warning and keeps the previous summary, and the next turn tries again. Turns that leave the history window in the meantime mark the summary `complete: false`. If turns have left the window and no fold has run, the `context` preset throws `historySummary "<name>": turns have left the history window and no fold has run`. The stored summary is capped at 8,000 characters, key points under a `Key points:` header.
+If `summarize` throws, the fold step catches it, logs a warning and keeps the previous summary, and the next turn tries again. Turns that leave the history window in the meantime mark the summary `gap: true` and `complete: false`.
+
+| Situation | What the `context` preset does |
+| --- | --- |
+| Turns have left the window and no fold step has run in the conversation | Throws `historySummary "<name>": turns have left the history window and no fold has run`. Run `fold` before the generator. |
+| A turn was suspended or parked, for example waiting on a user's answer, and the window filled before it resumed | Answers with the summary there is. The next fold marks the turns that left as lost: `gap: true`, `complete: false`. |
+
+The resource's state has `gap`, `true` once a turn has left the window without being summarized and never reset, and `foldStepRan`, `true` once a fold step has run in the conversation, whether or not it folded anything. The stored summary is capped at 8,000 characters, key points under a `Key points:` header.
 
 ## What is stored
 

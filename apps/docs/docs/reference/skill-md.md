@@ -68,10 +68,10 @@ When a skill activates, its body is added to the prompt inside `<active_skill na
 | Token | Becomes |
 | --- | --- |
 | `${SKILL_DIR}`, `${CLAUDE_SKILL_DIR}` | `/workspace/<prefix>/<skill name>`, where `prefix` is the collection's `prefix`. That path exists only when a bash capability mounts the collection. |
-| `$ARGUMENTS` | The activation's input: the text after `/<name> ` for a slash, the `input` the model passed to the load tool or `runSkill`, the input the classifier returned for a classifier match. Empty for a keyword or evaluator match, and for a skill in `active`. |
+| `$ARGUMENTS` | The activation's input: the text after `/<name> ` for a slash, the `input` the model passed to the load tool, the input the classifier returned for a classifier match. Empty for a keyword or evaluator match, and for a skill in `active`. |
 | `$1` to `$9` | The whitespace-split words of that input. A missing word is empty. |
 
-A skill whose stored `SKILL.md` sets `disable-model-invocation: true`, or a `context` other than `inline`, renders nothing even when it is listed in `active`. Only an edited stored copy can have a `context` other than `inline`: the parser always resets it.
+A skill whose stored `SKILL.md` sets `disable-model-invocation: true` renders nothing even when it is listed in `active`.
 
 ## Folder rules
 
@@ -115,7 +115,7 @@ Where the refusal shows up:
 - A `name:` key: `parseSkillMd` throws.
 - Seeding a bundled skill: the skill is skipped, with `console.warn("[skills] skipped initial skill: ...")`.
 - `createSkillsLibrary`: the bundled skill is left out, so `with({ active: ["BadName"] })` fails as an unknown skill.
-- The load tool and `runSkill`: the naming error comes back instead of "Unknown skill".
+- The load tool: the naming error comes back instead of "Unknown skill".
 - The slash tier: no error. The message does not match and falls through.
 
 ## Stored skills
@@ -125,11 +125,11 @@ A skill folder is read when your code calls `readSkillsDirectory`. In a running 
 | | |
 | --- | --- |
 | Owner | Whoever holds the collection's scope: the org by default, one user at `scope: "user"`, one session at `"session"`. An edit to a copy is that holder's own. |
-| Visible to | Everyone in that scope. On a [store that persists](../concepts/persistence.md) copies survive a restart. A client can read, create, update and delete entries. Its snapshot carries `description`, `disableModelInvocation` and, when present, `allowedTools`, `contextMode`, `keywords` and `seededAt`. |
+| Visible to | Everyone in that scope. On a [store that persists](../concepts/persistence.md) copies survive a restart. A client can read, create, update and delete entries. Its snapshot carries `description`, `disableModelInvocation` and, when present, `allowedTools`, `contextMode` (`"inline"`, when the file sets `context`), `keywords` and `seededAt`. |
 | Stored | One key per file: `skills/<name>/SKILL.md` and `skills/<name>/<path>`, with `skills` the `prefix`. With `partitionBy`, `skills/<partition>/<name>/...`. |
 | How many | One set per scope holder, per partition, and per flow copy under `flowIsolation`. No cap unless `maxInstances` is set. |
 
-Seeding writes the bundled skills into a collection on its first use, once per collection per process: the first render of a binding, the first call of the load tool or `runSkill`, the activator's seed step, or the first read by the `discover` tool's skills source. It never puts back a skill a holder deleted and never removes a file the source dropped. A skill added to the source is copied the next time seeding runs. It leaves an edited copy alone, with one exception: a skill already seeded is written again from the source when its stored `contextMode` is set and is not `inline`, or when the source `SKILL.md` declares a `context` that differs from the stored `contextMode`. A later change to the folder on disk does not reach a collection that already holds the skill.
+Seeding writes the bundled skills into a collection on its first use, once per collection per process: the first render of a binding, the first call of the load tool, the activator's seed step, or the first read by the `discover` tool's skills source. The collection records the name of every skill it has seeded, and seeding never writes a recorded name again. So it leaves an edited copy alone, never puts back a skill a holder deleted, and never removes a file the source dropped. A skill added to the source is copied the next time seeding runs. A later change to the folder on disk does not reach a collection that already holds the skill; `refreshSeededSkills` is the call that rewrites one.
 
 | Call | Does |
 | --- | --- |
@@ -182,26 +182,9 @@ A generator that declares `tools:` gets exactly what it names, except that `load
 
 Skills render before every tool-loop step, so a skill the load tool writes appears on the next step of the same turn. The output begins `The following skills are active. Follow their instructions for the rest of this turn.` and is empty when nothing renders. A skill named in `active` and in `activeState` renders once. An activation is stored as `{ name, mode: "inline", input?, activatedAt, source? }`, with `source` one of `slash`, `keyword`, `classifier` or `manual-override`.
 
-`loadSkill` takes `{ name, input? }` and returns `{ skill, mode, message }`. It refuses, as the tool's error: a name that fails the naming rules, a collection not registered on the block, a name outside `allowed` (`Skill "<name>" is not in this generator's allowed set. Allowed: a, b`), `Unknown skill "<name>". Available: a, b`, a skill with `disable-model-invocation: true`, and a skill whose stored `context` is not `inline`.
+`loadSkill` takes `{ name, input? }` and returns `{ skill, mode, message }`. It refuses, as the tool's error: a name that fails the naming rules, a collection not registered on the block, a name outside `allowed` (`Skill "<name>" is not in this generator's allowed set. Allowed: a, b`), `Unknown skill "<name>". Available: a, b`, and a skill with `disable-model-invocation: true`.
 
 `skillsManifestSource({ collectionKey = "skills", allowed?, initialSkills? })` lists the loadable skills to the `discover` tool, which tells a worker what is in scope for it, with the description as each skill's `purpose`. Pass it the same `allowed` the binding has.
-
-## Capability options
-
-`createSkillsCapability(options?)` is the session-wide form, also named `skills`. Prefer `createSkillsLibrary`: the capability has no `partitionBy`, `flowIsolation` or function-form `initialSkills`. Using both on one generator fails the build on the duplicate `skills` collection key.
-
-| Option | Type | Default | What it does |
-| --- | --- | --- | --- |
-| `collection` | `string` | `"skills"` | Resource key. |
-| `catalog` | tool map | `{}` | Tools the `tools` preset registers. |
-| `initialSkills` | `InitialSkill[]` | none | Seeded on the first `runSkill` call and the listing's first render. No function form. |
-| `scope` | resource scope | `"org"` | Collection scope. |
-| `collectionConfig` | `{ maxInstances?, prefix? }` | none | No `flowIsolation` or `partitionBy` here. |
-| `itemVisibility` | visibility or list | none | Limits it to blocks with a matching `itemVisibility`. |
-
-The `tools`, `context` (renders matched skill bodies; no skill appears without it) and `runSkill` (the `runSkill` tool, with a listing of every enabled skill) presets are on by default. Drop one with `.with({ runSkill: false })`. `.with()` and `.presets()` each replace the overrides the other set. Matches are written to a session state field `activeSkills`, which every generator in the session reads. The capability does not clear it between turns; an activator in front of the generator replaces it each turn.
-
-A generator with its own `tools:` list gets only those, so it does not receive `runSkill`; `loadSkill` from the library is always delivered. `runSkill` takes `{ name, input? }`. It refuses a name that fails the naming rules, `Unknown skill "<name>". Available: ...` and a skill with `disable-model-invocation: true`.
 
 ## Activator options
 
@@ -237,7 +220,7 @@ A skill can match only if its `<name>/SKILL.md` is in the collection, it is in t
 | 3 Classifier | The model returns the skill with a confidence at or above `confidenceThreshold`. It sees up to `maxSkillsInClassifier` skills as `- <name>: <description>`, with `when_to_use` on the next line, and may return several matches with an input each. Matches outside the allowed set or disabled are dropped. | One call |
 | 3 Evaluator | The model picks one skill. See below. | One call |
 
-Skills also become active outside the activator: `with({ active })` on every step, `loadSkill` when the model calls it, `runSkill` when the model calls it, and a worker's `skills.active`.
+Skills also become active outside the activator: `with({ active })` on every step, `loadSkill` when the model calls it, and a worker's `skills.active`.
 
 ### Evaluator tier
 

@@ -134,7 +134,7 @@ import { WorkspaceRefusedError } from "./refused";
 import { setUpCheckout, type PlaceSetup, type WorkspaceSetup } from "./setup";
 import { hostProcesses, recordDeclaredProcesses, startHostProcess, stopHostProcesses, type HostProcess, type WorkspaceProcess } from "./processes";
 import { hostGit, remoteCallConfig } from "./host-git";
-import { firstLine, gitAnsweredNo, ignoredProblem, isAncestor, isStrictlyInside, provisionWorktree, queueBehind, remainingBudget, type IgnoredDirectory, type MovedBack, type OffBranch } from "./worktree";
+import { firstLine, gitAnsweredNo, ignoredProblem, isAncestor, isStrictlyInside, provisionWorktree, queueBehind, remainingBudget, writeExcludeRule, type IgnoredDirectory, type MovedBack, type OffBranch } from "./worktree";
 
 /** The directory names inside a place. People and agents read them. */
 const CHECKOUT_DIR = "checkout";
@@ -2066,6 +2066,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       // the ignore rule, or began tracking the caller's files, is refused
       // here rather than handed to the harness.
       if (ignored !== undefined) {
+        await writeExcludeRule((args) => g(clone, args), clone, ignored.rule);
         const problem = await ignoredProblem(checkout, ignored, (args) => g(checkout, args));
         if (problem !== undefined) throw new Error(problem);
       }
@@ -2727,11 +2728,11 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       }
     }
     if (options.ignored !== undefined) {
-      const problem = await committedIgnoredProblem(repo, options.ignored, { ownExcludes: how === "worktree", left });
+      const problem = await committedIgnoredProblem(repo, options.ignored, { left });
       if (problem !== undefined) {
-        // Only to choose the sentence: the working tree may hold the rule already, and then what is missing is the commit.
-        const uncommitted =
-          workTree !== undefined && (await ignoredProblem(workTree, options.ignored, (args) => read(workTree!, args))) === undefined;
+        // Only to choose the sentence: the working tree may be fixed already, and then what is missing is the commit.
+        // The host's rule is counted there too, through an excludes file of its own, never written to the repository.
+        const uncommitted = workTree !== undefined && (await workingTreeIgnores(workTree, options.ignored, left));
         return {
           usable: false,
           problem: uncommitted
@@ -2743,19 +2744,31 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     return { usable: true, how };
   }
 
+  /** Whether `workTree` as it stands ignores `ignored.dir`, counting the host's rule. */
+  async function workingTreeIgnores(workTree: string, ignored: IgnoredDirectory, left: () => number): Promise<boolean> {
+    const scratch = mkdtempSync(join(tmpdir(), "fsdev-check-"));
+    try {
+      const excludes = join(scratch, "exclude");
+      writeFileSync(excludes, `${ignored.rule}\n`);
+      return (await ignoredProblem(workTree, ignored, (args) => git(workTree, ["-c", `core.excludesFile=${excludes}`, ...args], left()))) === undefined;
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }
+
   /**
    * `ignoredProblem` on the tree a run's checkout gets: the last commit's,
    * not the working tree's. The commit's .gitignore files are written to a
    * scratch folder under a scratch index, and the same check runs there, so
    * an uncommitted rule (or an uncommitted removal of one) doesn't count.
-   * `ownExcludes`: a worktree shares the repository's `info/exclude`, so it
-   * counts; a clone gets none of it, so the check runs against an empty git
-   * directory instead.
+   * It runs against an empty git directory whose `info/exclude` holds only
+   * `ignored.rule`: the line a provision writes into the checkout's common
+   * git directory, so the check counts it without writing to the repository.
    */
   async function committedIgnoredProblem(
     repo: string,
     ignored: IgnoredDirectory,
-    { ownExcludes, left }: { ownExcludes: boolean; left: () => number },
+    { left }: { left: () => number },
   ): Promise<string | undefined> {
     const gitDir = await git(repo, ["rev-parse", "--absolute-git-dir"], left());
     const scratch = mkdtempSync(join(tmpdir(), "fsdev-check-"));
@@ -2782,12 +2795,11 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
         mkdirSync(dirname(join(tree, path)), { recursive: true });
         writeFileSync(join(tree, path), stdout);
       }
-      let checked = source;
-      if (!ownExcludes) {
-        const empty = join(scratch, "git");
-        await git(scratch, ["init", "-q", "--bare", empty], left());
-        checked = inScratch(empty);
-      }
+      const empty = join(scratch, "git");
+      await git(scratch, ["init", "-q", "--bare", empty], left());
+      mkdirSync(join(empty, "info"), { recursive: true });
+      writeFileSync(join(empty, "info", "exclude"), `${ignored.rule}\n`);
+      const checked = inScratch(empty);
       // `repo` names the repository in the sentence; the git calls read the scratch tree and index.
       return await ignoredProblem(repo, ignored, checked);
     } finally {

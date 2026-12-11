@@ -14,7 +14,7 @@
  *   and the debt to tell its filer land together or not at all, and delivers
  *   it (`./delivery`). Only the filer's delivery clears it.
  * - **A report** the Error Reporter is owed for a task that failed for good
- *   rides that notice (`./report-owed`): no marker of its own.
+ *   rides that notice (Workforce's `taskSettled` fill): no marker of its own.
  * - **A start** is no marker at all: it is the row's own state. A row that is
  *   pending, assigned and claimable is owed a board run, so whatever wrote it
  *   that way (an add, an assign, a retry, an answered park) wrote the debt in

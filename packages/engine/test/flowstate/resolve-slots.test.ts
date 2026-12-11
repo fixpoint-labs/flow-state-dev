@@ -15,9 +15,12 @@ function fakeAdapter(capabilities: StoreAdapter["capabilities"]): StoreAdapter {
   };
 }
 
+/** Never written: these profiles keep no blobs on disk. */
+const DATA_ROOT = "/nonexistent/data-root";
+
 describe("resolveProfileStores", () => {
   it("composes a full StoreRegistry from a primary adapter", async () => {
-    const { stores } = await resolveProfileStores({
+    const { stores } = await resolveProfileStores({ dataRoot: DATA_ROOT,
       profileName: "default",
       profile: { primary: inMemoryStores() }
     });
@@ -29,7 +32,7 @@ describe("resolveProfileStores", () => {
   // FIX-824.
   it("projects the blobs slot onto the registry's blob store", async () => {
     const blobs = createMemoryBlobStore();
-    const { stores, adapters } = await resolveProfileStores({
+    const { stores, adapters } = await resolveProfileStores({ dataRoot: DATA_ROOT,
       profileName: "default",
       profile: {
         primary: inMemoryStores(),
@@ -46,7 +49,7 @@ describe("resolveProfileStores", () => {
 
   it("throws when a slot's adapter does not declare the capability", async () => {
     await expect(
-      resolveProfileStores({
+      resolveProfileStores({ dataRoot: DATA_ROOT,
         profileName: "prod",
         profile: {
           primary: inMemoryStores(),
@@ -66,7 +69,7 @@ describe("resolveProfileStores", () => {
         return { session: full.session };
       }
     };
-    const { stores } = await resolveProfileStores({
+    const { stores } = await resolveProfileStores({ dataRoot: DATA_ROOT,
       profileName: "default",
       profile: { primary: partialAdapter }
     });
@@ -91,7 +94,7 @@ describe("resolveProfileStores · the bus slot (FIX-2426)", () => {
 
   it("backs the bus with the primary when the primary declares it and the profile names none", async () => {
     const bus = createInMemoryBus();
-    const { stores } = await resolveProfileStores({
+    const { stores } = await resolveProfileStores({ dataRoot: DATA_ROOT,
       profileName: "default",
       profile: { primary: busAdapter(["primary", "bus"], bus) }
     });
@@ -101,7 +104,7 @@ describe("resolveProfileStores · the bus slot (FIX-2426)", () => {
   it("uses the profile's own bus slot over the primary's", async () => {
     const primaryBus = createInMemoryBus();
     const ownBus = createInMemoryBus();
-    const { stores, adapters } = await resolveProfileStores({
+    const { stores, adapters } = await resolveProfileStores({ dataRoot: DATA_ROOT,
       profileName: "default",
       profile: { primary: busAdapter(["primary", "bus"], primaryBus), bus: busAdapter(["bus"], ownBus) }
     });
@@ -117,7 +120,7 @@ describe("resolveProfileStores · the bus slot (FIX-2426)", () => {
         return { ...(await inMemoryStores().resolve(["primary"])), bus: undeclared };
       }
     };
-    const { stores } = await resolveProfileStores({ profileName: "default", profile: { primary: lying } });
+    const { stores } = await resolveProfileStores({ dataRoot: DATA_ROOT, profileName: "default", profile: { primary: lying } });
     expect(stores.bus).toBeDefined();
     expect(stores.bus).not.toBe(undeclared);
     expect(stores.bus?.crossesProcesses).toBe(true);
@@ -125,7 +128,7 @@ describe("resolveProfileStores · the bus slot (FIX-2426)", () => {
 
   it("fails at resolution when the bus slot's adapter doesn't declare `bus`", async () => {
     await expect(
-      resolveProfileStores({
+      resolveProfileStores({ dataRoot: DATA_ROOT,
         profileName: "prod",
         profile: { primary: inMemoryStores(), bus: busAdapter(["primary"], createInMemoryBus()) }
       })
@@ -134,7 +137,7 @@ describe("resolveProfileStores · the bus slot (FIX-2426)", () => {
 
   it("fails at resolution when an adapter declares `bus` and resolves none", async () => {
     await expect(
-      resolveProfileStores({
+      resolveProfileStores({ dataRoot: DATA_ROOT,
         profileName: "prod",
         profile: { primary: inMemoryStores(), bus: fakeAdapter(["bus"]) }
       })

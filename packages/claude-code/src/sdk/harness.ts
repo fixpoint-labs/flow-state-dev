@@ -2,19 +2,11 @@
  * `claudeCodeHarness()`: Claude Code as one harness value, for the harness
  * kit's `harnesses` slot, the same way Codex and Cursor are filled.
  *
- * Each run gets only Claude Code's environment (`harnessEnv` over
- * `CLAUDE_CODE_PASS`), records its work, may read, write, edit and run
- * commands (a host can add tools with `extraAllowedTools`), and reads the
- * working folder's own settings with every hook off: a turn could write a hook
- * into `.claude/settings.json` that would run by itself on the next one.
- * `acceptEdits` is its permission mode; with
- * `plan: true` the value is `claude-code-plan`, in `plan` mode, for workers
- * that only plan, and its own level is `read-only` (`Harness.access`): every
- * run of it is fed `read-only`, and a host reads the level to know its runs
- * are plan runs.
- *
- * The collections a run records its work into are declared on the agent block
- * (`recordWork`), so the flow that runs it installs them.
+ * Each run gets only Claude Code's environment, records its work, may read,
+ * write, edit and run commands in `acceptEdits`, and reads the folder's own
+ * settings with every hook off: a turn could write a hook that runs itself on
+ * the next. `plan: true` gives `claude-code-plan`, in `plan` mode, whose own
+ * level is `read-only`.
  */
 import { harnessEnv, harnessModelId, ownLevelAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
 import { checkClaudeCodeReadiness } from "./account-probe";
@@ -63,7 +55,6 @@ export interface ClaudeCodeHarnessOptions {
    * explicit value in the server's environment always wins. Default `api-key`.
    */
   defaultAuth?: ClaudeCodeAuthPreference;
-  // FIX-2997.
   /**
    * The value's own level: every run is narrowed to at most it, whatever its
    * place sets (`narrowestAccess`); it never widens one. Absent: no narrowing.
@@ -87,7 +78,7 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
   const env = () => ({ ...harnessEnv({ pass: CLAUDE_CODE_PASS }), ...options.extraEnv });
   // Every Claude Code process the value starts (run, readiness, models) signs in under one preference.
   const auth = options.defaultAuth === undefined ? {} : { defaultAuth: options.defaultAuth };
-  // FIX-2878, FIX-2900: the plan value is read-only on its own level, the mark a host reads to know
+  // The plan value is read-only on its own level, the mark a host reads to know
   // its runs are plan runs, and no level asked of it widens that.
   const own = plan ? "read-only" : options.access;
   return {
@@ -97,7 +88,7 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
     agent: ({ model, ...feeds }) =>
       claudeCodeAgent({
         ...feeds,
-        // FIX-2878: the fed model's id (a task's frozen one); with none fed, Claude Code's own default.
+        // The fed model's id (a task's frozen one); with none fed, Claude Code's own default.
         ...(model === undefined ? {} : { model: async (ctx) => harnessModelId(await model(ctx)) }),
         // Its own level narrows what the runner fed; with none, the feed goes as it came.
         ...ownLevelAccess(feeds.access, own),

@@ -85,6 +85,8 @@ export {
   type InProcessPrincipalQuestion
 } from "./host/createInboundTransportHost";
 
+export { guardSecretRoute, type SecretRouteGuard } from "./guardSecretRoute";
+
 export {
   createHttpTransportAdapter,
   type CreateHttpTransportAdapterOptions,

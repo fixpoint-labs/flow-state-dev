@@ -1,7 +1,7 @@
 ---
 title: Views
 type: reference
-description: "Every option of defineView, the three scopes, row keys, what is refused when a view is declared and when it runs, the route's failure map, and when a watching screen reads a view again."
+description: "Every option of defineView, the three scopes, row keys, what is refused when a view is declared and when it runs, reading other sessions, the route's failure map, and when a watching screen reads a view again."
 ---
 
 # Views
@@ -36,7 +36,7 @@ The map key under `views` is the view's name. For the concept behind views, see 
 
 ## `defineView` fields
 
-`defineView(config)` returns a frozen `ViewDefinition` with `kind: "view"` and the fields you set. `ViewOutput<TView>` is its answer type and `ViewInput<TView>` its input type, both exported from `@flow-state-dev/core`.
+`defineView(config)` returns a frozen `ViewDefinition` with `kind: "view"` and the fields you set. `ViewOutput<TView>` is its answer type and `ViewInput<TView>` its input type, both exported from `@flow-state-dev/core`. `ViewInput` is what a caller sends, before the schema parses it, so a field the input schema gives a default is optional in it.
 
 | Field | Required | Meaning |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ Three: `"session"`, `"user"` and `"org"`. The caller's user and org are the prin
 - Another user's change does not refresh a user view. A second organization reads none of the first organization's user or org rows.
 - A session view on another user's session answers exactly as a session id that was never used: 404.
 - A block in a user or org view that reaches for `ctx.session` is refused with `view_no_session`.
-- A user view may read the caller's sessions. An org view that does is refused.
+- A session or user view may list the caller's sessions and read one's record, history, turns and pending suspensions. An org view that does is refused with `view_no_session`. Resources are separate: a view of any scope reads a session's resources through `ctx.resources.at({ session })`. See [Reading other sessions from a view](#reading-other-sessions-from-a-view).
 - A view called at the wrong address is 400: `view_needs_session` for a session view called without a session id, `view_takes_no_session` for a user or org view called with one.
 
 ## Row keys
@@ -107,6 +107,44 @@ A view's context refuses every write and every model call, so watching a view ne
 
 A view's block may be a sequencer. The reads its steps make count as the view's reads.
 
+## Reading other sessions from a view
+
+A view's block reads other sessions of its caller through the same two calls a block in an action uses, [`ctx.resources.at({ session })`](./resources.md#reaching-another-session) and [`ctx.resources.acrossSessions()`](./resources.md#looking-across-sessions). `conversationNotes` is a session-scoped collection, `notes/*`, with a `worker` and a `summary` on each entry, declared in `src/flows/team/resources/conversation-notes.ts`.
+
+```ts title="src/flows/team/blocks/notes-block.ts"
+import { handler } from "@flow-state-dev/core";
+import { z } from "zod";
+import { conversationNotes } from "../resources/conversation-notes";
+
+export const notesBlock = handler({
+  name: "conversation-notes",
+  inputSchema: z.object({ session: z.string().optional() }),
+  outputSchema: z.array(z.object({ id: z.string(), worker: z.string(), summary: z.string() })),
+  resources: { notes: conversationNotes },
+  execute: async (input, ctx) => {
+    if (input.session !== undefined) {
+      const entries = await ctx.resources.at({ session: input.session }).notes.list();
+      return entries.map((note) => ({ id: `${input.session}/${note.path}`, ...note.state }));
+    }
+    const page = await ctx.resources.acrossSessions().notes.list();
+    return page.entries.map((entry) => ({ id: `${entry.session}/${entry.key}`, ...entry.value }));
+  },
+});
+```
+
+A user view over this block, `defineView({ scope: "user", key: (row) => row.id, block: notesBlock })`, lists one conversation's notes when given a session and the first page of every conversation's when not.
+
+| In a view | Result |
+| --- | --- |
+| `at({ session })`, in a session, user or org view | Reads only. On a collection: `list`, `get`, `getOptional`, `count` and `findBy`. On a single resource: `readState`, `readContent` and `readContentRaw`. |
+| A write through `at` | Refused with `read_only`, `409` over the route, as every write in a view is. The session is unchanged. |
+| Which sessions | The ones an action run by the same caller would reach. A user or org view has no session of its own, so the sessions it reaches depend only on who calls it. |
+| A session the caller cannot reach, or an id no session has | The read rejects with `SessionNotFoundError`, and the answer's `topics` never name that session. |
+| `acrossSessions().<name>.list()`, in a user view | The caller's entries from every session they own. Sessions they cannot reach are left out. |
+| An `after` the read did not hand back | `400` with `error: "invalid_cursor"`. Call again without `after`. |
+
+Both reads keep the view live. What each one hears is under [What a view hears](#what-a-view-hears).
+
 ## Calling a view over HTTP
 
 | View | Route |
@@ -130,6 +168,7 @@ Failures:
 | --- | --- | --- |
 | 400 | `view_needs_session`, `view_takes_no_session` | The call is at the wrong address for the scope. |
 | 400 | `validation_error` | The input fails the block's input schema. |
+| 400 | `invalid_cursor` | A read across sessions was given an `after` it did not hand back. See [Reading other sessions from a view](#reading-other-sessions-from-a-view). |
 | 404 | The unknown-flow message | The flow is not registered, or the flow instance is pinned to an owner (its `ownerPin`, see [Flows](./flows.md)) and the caller is outside it. Such a caller gets the same answer as for an unregistered address, whatever the view or session. |
 | 404 | The unknown-view message | The flow declares no view of that name. |
 | 404 | The unknown-session answer | A session view on a session that does not exist or that the caller may not run in. Same body as an unused id. |
@@ -176,6 +215,8 @@ A new input, session, client, or an `enabled` that turned off and on again start
 | --- | --- |
 | A collection such as `workers/*` | `resource` notices under the collection's root, `workers`, and nothing else on its scope. |
 | A single resource | Its own key. The `state` kind is added when the run also read the scope's state. |
+| Another session's resources, through `ctx.resources.at({ session })` | `resource` notices on that session's topic, at the collections and single resources it read there. A write in that session wakes the view, whoever made it. |
+| A collection across sessions, through `ctx.resources.acrossSessions()` | Every write, in any session the caller owns, at a key the collection's pattern covers. A session created after the view ran is heard too. When a session is deleted the view is woken, and its next answer leaves that session's entries out. |
 | A session's items, metadata or history | `items`, `request`, `run` and `state` on the session topic. |
 | A session's state alone | `state` on the session topic. A reply streaming in does not wake it. |
 | A user [task board](./task-board.md), through its task collection, where tasks name sessions | `board` notices on each session the board names and on the user's board. Writes to the board's own resource do not wake it. |

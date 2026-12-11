@@ -61,10 +61,10 @@ if (KEY === "") {
 
 /** The checkout the command runs in: this one, or the one `GOAL_CHECKOUT` names (today's-main control). */
 const CHECKOUT = realpathSync(process.env.GOAL_CHECKOUT ?? REPO_ROOT);
-const STORE = join(CHECKOUT, "packages", "shift-manager", ".fsdev", "fsd.sqlite");
+const STORE = join(CHECKOUT, "packages", "shift-manager", ".flow-state", "data", "shift-manager", "fsd.sqlite");
 /** The store's files: the database and its WAL-mode sidecars, which move as one. */
 const SQLITE_FILES = ["", "-wal", "-shm"];
-const RUNS = join(CHECKOUT, "packages", "shift-manager", ".fsdev", "fsd-runs");
+const RUNS = join(CHECKOUT, "packages", "shift-manager", ".flow-state", "data", "shift-manager", "fsd-runs");
 const SCRATCH = goalTmpDir(SLUG);
 /** How long both items may take: Claude Code's ten-minute run, the turns before it, and margin. */
 const BUDGET_MS = 20 * 60_000;

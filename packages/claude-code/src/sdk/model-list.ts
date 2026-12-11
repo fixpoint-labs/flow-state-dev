@@ -20,7 +20,6 @@ export interface ListClaudeCodeModelsOptions {
   timeoutMs?: number;
   /** How the SDK module is loaded. A seam for tests; the default imports the installed SDK. */
   importSdk?: ClaudeCodeSdkImporter;
-  // FIX-2878.
   /** Stops the list: Claude Code is closed and the list is `failed`, without waiting out `timeoutMs`. */
   signal?: AbortSignal;
   /**

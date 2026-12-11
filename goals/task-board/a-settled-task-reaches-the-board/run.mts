@@ -71,7 +71,7 @@ import {
   type ModulePatch,
   workforceTree
 } from "../../lib/index.mts";
-import { AppProvider as TeammatesProvider, useTaskDetail, useTasks } from "../../../labs/teammates/src/app/index.ts";
+import { AppProvider as TeammatesProvider, useTaskDetail, useTasks } from "../../../packages/teammates/src/app/index.ts";
 import { watchMergedBoard } from "./merged-view.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
@@ -237,7 +237,7 @@ function buildHost(name: string, stores: StoreAdapter): FlowState {
         configSchema: workerConfigSchema(),
         session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
         resources: { ...installation.resources, ...board.resources },
-        request: { onStarted: resolveWorker(kind) },
+        request: { hooks: { requestStarted: [resolveWorker(kind)] } },
         actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
         views: { ...board.views },
         internal: { actions: board.entries(turn as never) },

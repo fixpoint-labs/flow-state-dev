@@ -1,35 +1,12 @@
-// FIX-910.
 /**
- * `applyReplan` — adds replanner-produced tasks to a board's collection
- * during a replan iteration.
+ * `applyReplan`: add replanner-produced tasks to a board's collection during a replan iteration.
+ * Lives here, below patterns, so `goalSeekLoop` can run it; patterns re-export it.
  *
- * Lifted from `@flow-state-dev/patterns/plan-and-execute` so the
- * `goalSeekLoop` primitive — which lives below patterns in the layering — can
- * execute it directly. Patterns re-export it to preserve their public surface.
- *
- * Runs after either:
- *   - the replanner block (when the judge/evaluator returned `decision:
- *     "replan"` without pre-baked `tasks`), or
- *   - the judge/evaluator itself (when it returned `tasks` inline, skipping
- *     the replanner step).
- *
- * Returns `{ decision: "continue" }` so a loop predicate keyed on
- * `decision !== "done"`/`"complete"` keeps the board re-entry alive for one
- * more iteration.
- *
- * Id-collision handling: an LLM replanner naturally re-emits ids that
- * already exist in the collection (e.g. it asks to "redo task-1"). The
- * substrate's `createTasks` rejects duplicates, so we auto-suffix the
- * conflicting ids with `-replan-N` and remap any within-batch deps that
- * referenced the original id. The replanner's intent — adding fresh work — is
- * preserved without breaking referential integrity inside the batch.
- *
- * Backing-aware collection resolution: when a board `capability` is
- * supplied, tasks are read/written through the board's OWN accessor
- * (`ctx.cap.<name>.tasks()`), so a resource-backed board or a custom
- * `stateKey` resolves correctly. When omitted, the block falls back to the
- * legacy name-based request reconstruction — preserving the pre-lift signature
- * for existing callers.
+ * Runs after the replanner, or after a judge that returned `tasks` inline, and returns
+ * `{ decision: "continue" }` so the loop re-enters the board. A replanner often re-emits an
+ * existing id ("redo task-1"), so colliding ids get a `-replan-N` suffix and within-batch deps
+ * are remapped. With a board `capability`, tasks go through the board's own accessor
+ * (`ctx.cap.<name>.tasks()`); without one, the request-backed ref is rebuilt by name.
  */
 import { handler } from "@flow-state-dev/core";
 import type { BlockDefinition, DefinedCapability } from "@flow-state-dev/core";
@@ -46,13 +23,10 @@ import { SKIPPED_LABEL } from "../tasks/collection/cascade";
 import { skippedFor } from "../tasks/collection/cascade";
 import { generateId } from "../tasks/generate-id";
 
-// FIX-827; BP-034.
 /**
- * How each task's `context` is populated when the planner/replanner didn't
- * supply one. `"goal"` (default) copies the (synthesized) goal into
- * every gap-task — free, deterministic. `false` leaves context empty. A
- * `BlockDefinition` runs a custom enricher (used on the seed path only; the
- * replan path always uses the deterministic goal-fill — see below).
+ * How a task's `context` is filled when the planner didn't supply one: `"goal"` (default) copies
+ * the goal in; `false` leaves it empty; a block runs a custom enricher (seed path only; the
+ * replan path always uses the goal-fill).
  */
 export type TaskContextSupply = "goal" | false | BlockDefinition<any, any>;
 
@@ -61,33 +35,21 @@ export interface ApplyReplanOptions {
   name: string;
   /** Default `maxAttempts` to stamp on tasks that don't carry one. */
   maxAttemptsPerTask: number;
-  // FIX-827.
   /**
-   * Per-task context supply for replanned tasks. The replan loop
-   * re-enters the board directly, bypassing the planning-entry enricher, so
-   * this applies the same gap-fill here: unless `false`, a replanned task
-   * without context gets the goal copied in. A custom-block `taskContext`
-   * also uses the deterministic goal-fill on the replan path (re-running a
-   * custom enricher mid-loop is a documented fast-follow). Default `"goal"`.
+   * Context supply for replanned tasks, which re-enter the board without the planning-entry
+   * enricher. Unless `false`, a task without context gets the goal; a custom block falls back to the
+   * goal-fill here. Default `"goal"`.
    */
   taskContext?: TaskContextSupply;
-  // FIX-910.
   /**
-   * Board capability for backing-aware collection resolution. When
-   * provided, the block declares it in `uses` and reads/writes the board's
-   * tasks through `ctx.cap.<capability.name>.tasks()` — correct for request,
-   * resource, or custom-`stateKey` backings. Omit for the legacy name-based
-   * request reconstruction (`== null`-guarded).
+   * Board capability for backing-aware resolution: when provided, tasks are read and written
+   * through `ctx.cap.<capability.name>.tasks()`. Omit to rebuild the request-backed ref by name.
    */
   capability?: DefinedCapability<any, any>;
-  // FIX-910.
   /**
-   * Sequencer state schema the block declares so its `ctx.sequencer.state.goal`
-   * read is typed against the caller's real container (decoupled from
-   * the patterns-owned `planAndExecuteStateSchema`). Defaults to a permissive
-   * passthrough carrying an optional `goal` — enough for the gap-fill read;
-   * consumers with richer state (goalSeekLoop's merged container, P&E's own
-   * schema) pass it so no state field is stripped.
+   * Sequencer state schema the block declares, so its `ctx.sequencer.state.goal` read is typed
+   * against the caller's real container and no field is stripped. Defaults to a passthrough with an
+   * optional `goal`.
    */
   sequencerStateSchema?: ZodTypeAny;
 }
@@ -98,9 +60,8 @@ const defaultApplyReplanStateSchema = z
   .passthrough();
 
 /**
- * Build the apply-replan handler. The input may carry the evaluator's
- * pre-baked tasks OR the replanner's output; either way we expect a
- * `tasks: TaskInit[]` array.
+ * Build the apply-replan handler. Its input carries a `tasks: TaskInit[]` array, from the
+ * evaluator or the replanner.
  */
 export function createApplyReplan(options: ApplyReplanOptions) {
   const {
@@ -152,14 +113,9 @@ export function createApplyReplan(options: ApplyReplanOptions) {
 
       const taken = new Set(collection.list().map((t) => t.id));
 
-      // Assign a unique final id PER TASK (by index), suffixing collisions so the
-      // LLM's natural "redo task-1" output doesn't clobber the original — and so
-      // two tasks in the SAME batch that carry the same id become two DISTINCT
-      // tasks rather than collapsing onto one final id (which would make
-      // `createTasks` reject the whole batch). `idRemap` (original id → final id) is
-      // built alongside for dependency rewriting; when a batch repeats an id, the
-      // last occurrence wins for dep resolution, which is the best we can do for
-      // an inherently ambiguous input.
+      // One unique final id per task (by index): collisions with existing rows are suffixed, and two
+      // batch tasks with the same id stay distinct, or `createTasks` would reject the batch. `idRemap`
+      // rewrites deps; for a repeated id the last occurrence wins.
       const finalIds: (string | undefined)[] = [];
       const idRemap = new Map<string, string>();
       for (const t of input.tasks) {
@@ -178,9 +134,7 @@ export function createApplyReplan(options: ApplyReplanOptions) {
         idRemap.set(t.id, candidate);
       }
 
-      // Mirror the planning-entry context enricher on the replan path: unless
-      // disabled, a replanned task without context gets the goal copied in, so
-      // its worker isn't blind to the request the way initial tasks aren't.
+      // Mirror the planning-entry enricher: a replanned task without context gets the goal.
       const goal =
         (ctx.sequencer?.state as { goal?: string } | undefined)?.goal ?? "";
 
@@ -195,9 +149,7 @@ export function createApplyReplan(options: ApplyReplanOptions) {
             : taskContext !== false && goal.length > 0
               ? goal
               : undefined;
-        // Preserve a passthrough `title` the same way createSeedTasksFromPlan
-        // does, so a custom replanner/evaluator emitting one doesn't silently
-        // lose it (the default replanner schema still omits title — Non-Goal).
+        // Keep a passthrough `title`, as `createSeedTasksFromPlan` does.
         const emittedTitle = t.title;
         return {
           ...(remappedId !== undefined ? { id: remappedId } : {}),
@@ -220,7 +172,6 @@ export function createApplyReplan(options: ApplyReplanOptions) {
   });
 }
 
-// FIX-2080.
 /**
  * File a replan's tasks. A replan comes after a failure, which is
  * when a planner is most likely to name the failed task: a task whose

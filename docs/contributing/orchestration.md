@@ -199,7 +199,7 @@ their branches and forgets worktrees whose folder is gone. If the fetch fails, `
 nothing. It keeps a locked worktree (a running agent), anything with uncommitted changes or commits
 not in `origin/main`, a branch listed in `git config preview.branch`, and a branch or worktree path
 named in an `.orchestration/` handle cache, since a lifecycle reclaims its own. It never considers a
-worktree outside `.claude/worktrees/`: the run checkouts apps create under `.fsdev/` belong to those
+worktree outside `.claude/worktrees/`: the run checkouts apps create under `.flow-state/data/` belong to those
 apps. A squash-merged branch reads as unlanded and is kept, which is the safe direction.
 
 The `preview-mode` skill runs it while working on several features at once from a local-only

@@ -23,6 +23,7 @@ import { REQUEST_RESUME_SEAM, type RequestResume } from "./request-resume";
 import { BOARD_NOTICE_SEAM, BOARD_READ_SEAM, type BoardNoticeSeam, type BoardReadSeam } from "./board-notice";
 import type { TracingLevel } from "../helpers/tracing-level";
 import type { ReplayLog } from "../blocks/internal/replay-log";
+import type { HookDeclaration, HookFillsConfig, HookPoint } from "../hooks/define-hook";
 import type { Content } from "../items/content";
 import type {
   ItemVisibility,
@@ -375,6 +376,15 @@ export interface BlockContext<
    */
   settings: FlowStateSettings;
 
+  /**
+   * The app's data root, `<working root>/.flow-state/data/<app>/`, as its host
+   * named it (`createFlowState({ dataRoot })`), or the working directory's
+   * `app` folder when it named none. Read-only. Absent only where no engine
+   * built the context (a test harness): a block then falls back to
+   * `flowStateDataPath(process.cwd(), "app")` from `@flow-state-dev/core/flow-state-dir`.
+   */
+  readonly dataRoot?: string;
+
   // FIX-2625 D1.
   /**
    * In a view's run, the change it may answer for and the call that answers
@@ -629,6 +639,25 @@ export interface BlockContext<
    * Only available in durable contexts.
    */
   saveCheckpoint?(): Promise<void>;
+
+  /**
+   * @internal Run the fills the flow resolved for one of `owner`'s own
+   * lifecycle points (`blockCompleted`, `blockErrored`), through the engine's
+   * one list runner, as children at `path`. Absent in a hand-built context,
+   * where no flow resolved any fill.
+   */
+  _runHook?(owner: BlockDefinition<any, any>, declaration: HookDeclaration, value: unknown, path: string): Promise<void>;
+
+  /**
+   * @internal The fills the flow resolved for the hook block `block`, in
+   * order, and the name of the block that places it. Refuses a hook block the
+   * build walk never reached. Absent in a hand-built context, where no flow
+   * resolved any fill, so a hook block there runs none.
+   */
+  _hookFills?(block: BlockDefinition<any, any>): { readonly fills: readonly BlockDefinition<any, any>[]; readonly placedBy?: string };
+
+  /** @internal Write one `warn` for a failed fill to the request's logger. Absent where there is none. */
+  _reportHookFill?(context: Record<string, unknown>): void;
 
   /** @internal Server-side instrumentation hooks. Not part of the public API. */
   _runtimeHooks?: {
@@ -896,9 +925,8 @@ export interface BlockContext<
 
   /**
    * @internal Resolved identity of the model currently producing this block's
-   * output. Written by the generator block during execute; read by build-block
-   * to construct the `meta.model` argument for `onCompleted`. Not part of the
-   * public surface — user code reads `meta.model`, never this slot.
+   * output. Written by the generator block during execute; read by the tool
+   * executor. Not part of the public surface.
    */
   _currentModelIdentity?: ModelIdentity;
 }
@@ -1092,6 +1120,18 @@ export interface BlockConfig<
   inputSchema?: TInputSchema;
   outputSchema?: TOutputSchema;
   stateSchema?: ZodTypeAny;
+  /**
+   * Fills for the hook blocks this block places (`.tap(h.block)`, a
+   * `h.handler()` step): hook name to the blocks that fill it, in order. A
+   * fill for a hook this block places nowhere is refused as the flow is built.
+   *
+   * Every block also has two lifecycle points of its own:
+   * `blockCompleted`, with the block's output once it passes its schema (a
+   * fill that throws fails the block), and `blockErrored`, with the error when
+   * the block throws anything but a suspension (a fill that throws is reported
+   * on the request's logger).
+   */
+  hooks?: HookFillsConfig;
   container?: {
     component?: string;
     label?: string | ((input: TInput) => string);
@@ -1109,8 +1149,6 @@ export interface BlockConfig<
 
   execute?: (input: TInput, ctx: BlockContext) => Promise<TOutput> | TOutput;
   validateChunk?: (input: TInput, ctx: BlockContext) => Promise<ChunkValidation> | ChunkValidation;
-  onCompleted?: (output: TOutput, ctx: BlockContext) => Promise<void> | void;
-  onErrored?: (error: Error, ctx: BlockContext) => Promise<void> | void;
 
   retry?: RetryPolicy;
 
@@ -1261,6 +1299,32 @@ export interface BlockDefinition<
    * runs the operation closures.
    */
   childBlocks?: readonly BlockDefinition<any, any>[];
+  /**
+   * @internal The hook this block places, when it is a hook block (`h.block`
+   * or `h.handler()`). `defineFlow` registers the hook and resolves this
+   * placement's fills from the block that places it.
+   */
+  hookPlacement?: HookPlacementInfo;
+  /**
+   * @internal The fills this block's capabilities carry, from the active
+   * presets of what its own `uses` lists, in `uses` order. The fill resolver
+   * reads them after the block's own `hooks` config.
+   */
+  capabilityHooks?: readonly import("../capability/merge").CapabilityHookFills[];
+  /**
+   * @internal The names of the points this block's config and capabilities
+   * fill, computed once when it is built. A block lifecycle point is raised
+   * only when it is here.
+   */
+  filledPoints?: ReadonlySet<string>;
+  /**
+   * @internal The block whose resolved fills this definition raises with,
+   * when it is an adapted copy of it (`.connectInput()`, `.connectOutput()`,
+   * `.rescue()`, `.mapModelOutput()`): a router may select such a copy at run
+   * time, which no build walk saw. Absent on a block that is its own owner,
+   * including an `.as()` copy, which is a block of its own.
+   */
+  hookOwner?: BlockDefinition<any, any>;
   /**
    * A generator's authored static `tools` array, kept for the definition-time
    * walk. `generator()` rewrites `config.tools` into one async resolver when a
@@ -1517,3 +1581,13 @@ export type InferTargetStatesFromSchemas<TSchemas> =
       ? Record<string, StateRef | undefined>
       : { [K in keyof TSchemas]: StateRef<z.infer<TSchemas[K]>> | undefined }
     : Record<string, never>;
+
+/**
+ * @internal What a hook block places: its hook, and whether it is the default
+ * placement (`h.block`), which applies the default rules (one answer, one
+ * failure rule per fill count), or a `.handler()`, which decides.
+ */
+export type HookPlacementInfo = {
+  readonly hook: HookPoint;
+  readonly isDefault: boolean;
+};

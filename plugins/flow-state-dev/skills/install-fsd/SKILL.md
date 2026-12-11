@@ -76,7 +76,7 @@ Every refusal is decided from state you have not modified. No refusal may origin
    - ours (`fsd:generated` marker matches) → will rewrite
    - their `fsdev.config.*` → not a collision; skip writing a config
    - any other authored-whole file of theirs → **refuse the whole run**, name every such path
-5. **EVALUATE the credential question without touching anything.** Detection already asked git. If `secretFiles` names a file with `tracked: true`, the report refused. If a destination has `ignored: false` and the planned `.gitignore` section (`.env.local` and `.fsdev/`) would not cover that path, **stop** — do not write a secret git would commit. Do not re-check by editing their tree.
+5. **EVALUATE the credential question without touching anything.** Detection already asked git. If `secretFiles` names a file with `tracked: true`, the report refused. If a destination has `ignored: false` and the planned `.gitignore` section (`.env.local` and `.flow-state/data/`) would not cover that path, **stop** — do not write a secret git would commit. Do not re-check by editing their tree.
 6. **DECIDE what each `secretFiles` destination needs**, from `secrets` and the `reasons` on that file — never by printing a value.
    - Provider key (`secrets` row for the chosen env var):
      - `non-empty` anywhere → write nothing for that key
@@ -117,7 +117,7 @@ Copy the matching template. Compute `sha256` of the body below the marker line a
 
 One delimited section, created when the file is absent, appended when it is present, replaced between our own delimiters on a second run. Never read or rewrite anything outside the delimiters.
 
-`.gitignore` — hash delimiters (`# flow-state-dev:start` / `# flow-state-dev:end`). The section lists `.env.local` and `.fsdev/`.
+`.gitignore` — hash delimiters (`# flow-state-dev:start` / `# flow-state-dev:end`). The section lists `.env.local` and `.flow-state/data/`.
 
 `AGENTS.md` — markdown delimiters. The section is a placeholder FIX-1160 substitutes at packaging. Write exactly this and nothing else between the delimiters. Never restate its content.
 
@@ -211,11 +211,12 @@ process.stdout.write(renderNextSteps({
   devScript: report.devCommand.script ?? undefined,
   devUrl: report.devCommand.url ?? undefined,
   mountPath: report.mount.path ?? undefined,
+  envFile: report.cliRun.dotenv ?? undefined,
 }) + "\n");
 ' -- "$REPORT_JSON"
 ```
 
-Verify one server path. On `mounted-route`, run the host `dev` command and `fsdev run` to confirm the demo. `fsdev dev` is the DevTool in a second process — start it only if they want the inspector. On `second-process`, `fsdev dev` and `fsdev serve` are **alternatives**: `dev` is the API and the DevTool in one process; `serve` is the same API without the DevTool. Run one of them, not both, then `fsdev run`. Do not background both. Two FSD servers on `.fsdev/data` can each accept the same write.
+Verify one server path, with each `fsdev` command exactly as the block prints it: when the report's `cliRun.dotenv` is set, the repository isn't trusted yet, and fsdev reads `.env.local` only through that `--dotenv`. On `mounted-route`, run the host `dev` command and `fsdev run` to confirm the demo. `fsdev dev` is the DevTool in a second process — start it only if they want the inspector. On `second-process`, `fsdev dev` and `fsdev serve` are **alternatives**: `dev` is the API and the DevTool in one process; `serve` is the same API without the DevTool. Run one of them, not both, then `fsdev run`. Do not background both. Two FSD servers on `.flow-state/data/app` can each accept the same write.
 
 The source you embed in this skill (below) is what `renderNextSteps` starts from. Keep it, so the exported comparison can still prove this copy has not drifted.
 
@@ -227,25 +228,25 @@ Next steps
       your app, now serving FSD at {{mountPath}}
       → {{devUrl}}
 
-  {{exec}}{{execSep}} fsdev dev --port {{devPort}}
+  {{exec}}{{execSep}} fsdev dev{{envFlag}} --port {{devPort}}
       the FSD DevTool, in a second process
       → http://localhost:{{devPort}}
 
-  {{exec}}{{execSep}} fsdev run hello send --input '{"userId":"u1","message":"hi"}'
+  {{exec}}{{execSep}} fsdev run{{envFlag}} hello send --input '{"userId":"u1","message":"hi"}'
       run the demo flow from your terminal
 {{/mounted-route}}
 {{#second-process}}
-  {{exec}}{{execSep}} fsdev dev --port {{devPort}}
+  {{exec}}{{execSep}} fsdev dev{{envFlag}} --port {{devPort}}
       the FSD API and the DevTool, in one process beside your own server
       → http://localhost:{{devPort}}
 
-  {{exec}}{{execSep}} fsdev serve --host 127.0.0.1 --port {{servePort}}
+  {{exec}}{{execSep}} fsdev serve{{envFlag}} --host 127.0.0.1 --port {{servePort}}
       the same API without the DevTool
       → http://127.0.0.1:{{servePort}}
       Keep the --host 127.0.0.1. It binds the listener to loopback, so nothing
       off this machine can reach it.
 
-  {{exec}}{{execSep}} fsdev run hello send --input '{"userId":"u1","message":"hi"}'
+  {{exec}}{{execSep}} fsdev run{{envFlag}} hello send --input '{"userId":"u1","message":"hi"}'
       run the demo flow from your terminal
 
   Your own server is untouched and starts exactly the way it did before.
@@ -265,6 +266,12 @@ Worth knowing before you build on this
   fsdev run never authenticates. It executes in-process as a local, trusted
   path and does not look at the token at all, which is why the command above
   works without one. That is what the CLI does, not a gap in the HTTP route.
+
+  Where a command above passes --dotenv .env.local, it is because the CLI
+  reads a repository's .env.local on its own only once the repository is
+  trusted, and this one is not yet. A file named with --dotenv is always read.
+  To trust it, run fsdev init --trust at the repository root; the commands
+  then work without --dotenv.
 
   Sessions are kept on disk by the development file store. It expects one
   process at a time: two FSD servers over the same data directory can each

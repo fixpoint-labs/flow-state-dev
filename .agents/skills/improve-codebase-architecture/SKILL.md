@@ -1,6 +1,6 @@
 ---
 name: improve-codebase-architecture
-description: Find deepening opportunities in the @flow-state-dev repo, informed by FSD's existing domain vocabulary (block, generator, sequencer, router, pattern, capability, scope, item) and authority hierarchy (docs/architecture > docs/contributing/best-practices.md > AGENTS.md). Use when the user wants to improve architecture, find refactoring opportunities, consolidate shallow blocks or thin handlers, or make a package more testable and AI-navigable. Respects existing best practices (BP-001–BP-039) — suggestions that would contradict a BP should explicitly justify revisiting it.
+description: Find deepening opportunities in the @flow-state-dev repo, informed by FSD's existing domain vocabulary (block, generator, sequencer, router, pattern, capability, scope, item) and authority hierarchy (docs/architecture > docs/contributing/best-practices.md > AGENTS.md). Use when the user wants to improve architecture, find refactoring opportunities, consolidate shallow blocks or thin handlers, or make a package more testable and AI-navigable. Respects the active best practices — suggestions that would contradict a BP should explicitly justify revisiting it.
 ---
 
 # Improve Codebase Architecture
@@ -37,8 +37,8 @@ This codebase has its own primary domain vocabulary. The architectural overlay (
 
 **Authority hierarchy** (suggestions must respect this):
 
-1. `docs/architecture/*` — adapted reference docs (block kinds, items, streaming, state/scopes, execution/errors, internal execution seams, capabilities, sequencer DSL, server/client, etc.).
-2. `docs/contributing/best-practices.md` — implementation standards (BP-001–BP-039): universal rules + the situational index. New patterns are added per its update policy — universal → this file + the `CLAUDE.md` mirror; situational → the matching `docs/contributing/best-practices/<category>.md` + both indexes.
+1. `docs/architecture/*` — adapted reference docs (block kinds, items, streaming, state/scopes, execution/errors, hooks, capabilities, sequencer DSL, server/client, etc.).
+2. `docs/contributing/best-practices.md` — implementation standards: universal rules + the situational index. New patterns are added per its update policy — universal → this file + the `CLAUDE.md` mirror; situational → the matching `docs/contributing/best-practices/<category>.md` + both indexes.
 3. `docs/contributing/architecture-reference.md` — quick reference to locked contracts.
 4. `AGENTS.md` — process protocol.
 5. Per-package `README.md` — public API documentation for that package.
@@ -52,9 +52,9 @@ This codebase has its own primary domain vocabulary. The architectural overlay (
 
 **Lock state to check before proposing**:
 
-- BP-001–BP-039 are constraints, not guidelines. A candidate that violates a BP needs to either (a) align with it instead, or (b) explicitly justify why the BP should be revisited.
+- Active BPs are constraints, not guidelines. A candidate that violates a BP needs to either (a) align with it instead, or (b) explicitly justify why the BP should be revisited.
 - Package boundaries: `engine` never depends on `client` or `react`; `react` wraps `client` (no transport in `react`). Cross-boundary refactors are off-limits — the boundary validator at `scripts/validate-package-boundaries.mjs` will catch violations.
-- Block interception: there is no block-middleware system (retracted and removed) — `docs/architecture/internal-execution-seams.md` documents `InternalExecutionSeams`, the framework-internal interception hooks. Keep suggestions aligned with what's currently exposed (lifecycle hooks, `.tap()`, capabilities, seams) rather than inventing a parallel middleware mechanism.
+- Block interception: there is no block-middleware system and no internal interception seam (both removed). `docs/architecture/hooks.md` documents hooks, the one way to attach blocks at a point. Keep suggestions aligned with what's currently exposed (hooks, `.tap()`, capabilities) rather than inventing a parallel middleware mechanism.
 
 ## Process
 
@@ -63,9 +63,9 @@ This codebase has its own primary domain vocabulary. The architectural overlay (
 Read the relevant docs first so suggestions don't re-litigate decided design:
 
 - `docs/architecture/overview.md` — package roles and the system shape
-- `docs/architecture/<area>.md` — `blocks.md`, `items.md`, `streaming.md`, `state-and-scopes.md`, `execution-and-errors.md`, `internal-execution-seams.md`, `capabilities.md`, `sequencer-dsl.md`, `server-and-client.md`, etc.
+- `docs/architecture/<area>.md` — `blocks.md`, `items.md`, `streaming.md`, `state-and-scopes.md`, `execution-and-errors.md`, `hooks.md`, `capabilities.md`, `sequencer-dsl.md`, `server-and-client.md`, etc.
 - `docs/contributing/architecture-reference.md` — locked contracts quick reference
-- `docs/contributing/best-practices.md` — universal rules + situational index (BP-001–BP-039, constraints not suggestions); open the relevant `docs/contributing/best-practices/<category>.md` for situational rule text
+- `docs/contributing/best-practices.md` — universal rules + situational index (active BPs are constraints, not suggestions); open the relevant `docs/contributing/best-practices/<category>.md` for situational rule text
 
 Then use the Agent tool with `subagent_type=Explore` to walk the codebase. Don't follow rigid heuristics — explore organically and note where you experience friction:
 
@@ -122,7 +122,7 @@ Once the user picks a candidate, drop into a grilling conversation. Walk the des
 
 Side effects happen inline as decisions crystallize. **Route each by scope** — there's no `CONTEXT.md` to update, but there are real homes for each kind of artifact:
 
-- **A new cross-cutting implementation pattern emerges from the discussion?** Draft a new BP (next global number) in its home per the best-practices update policy — universal in `docs/contributing/best-practices.md`, situational in `docs/contributing/best-practices/<category>.md`. Keep it concise and rule-shaped, matching BP-001–BP-039.
+- **A new cross-cutting implementation pattern emerges from the discussion?** Draft a new BP (next global number) in its home per the best-practices update policy — universal in `docs/contributing/best-practices.md`, situational in `docs/contributing/best-practices/<category>.md`. Keep it concise and rule-shaped, matching the active BPs.
 - **A term in `docs/architecture/<area>.md` was fuzzy and got sharpened?** Update the relevant `docs/architecture/*` doc directly in the same change set.
 - **A public API surface changed?** Write the changeset (BP-022), naming the affected docs page with a `Docs:` line. Don't edit the package `README.md` or `apps/docs`; `/release-docs` does at release (CLAUDE.md rule).
 - **User rejects the candidate?** Apply the **three-way filter** below to decide whether to record it.

@@ -1,17 +1,10 @@
 /**
  * Pure translation layer: SDK message → canonical `TranslatedEvent[]`.
  *
- * This module is deliberately free of `ctx`, the SDK, and any I/O. It owns the
- * stateful bookkeeping needed to interpret a stream of {@link ClaudeCodeSdkMessage}
- * messages — open tool/sub-agent ids, the last assistant text — but mutates
- * only the {@link TranslateState} passed in, and returns the events a message
- * implies. `emit.ts` turns those events into item emissions; keeping the two
- * apart makes the interpretation fully unit-testable with scripted messages.
- *
- * Two input shapes are handled:
- * - whole-message: `assistant`/`user` messages carry complete content blocks.
- * - partial: `stream_event` messages carry `content_block_delta` tokens (only
- *   present when `includePartialMessages` is on).
+ * Free of `ctx`, the SDK and I/O: it mutates only the {@link TranslateState}
+ * passed in and returns the events a message implies, which `emit.ts` turns
+ * into items. Handles whole messages and, with `includePartialMessages`,
+ * `stream_event` deltas.
  */
 import type { ClaudeCodeSdkMessage, ClaudeCodeResultSubtype, TranslatedEvent } from "./types";
 import type { ClaudeCodeFileOpKind } from "./work-collections";
@@ -20,15 +13,9 @@ import type { ClaudeCodeFileOpKind } from "./work-collections";
 const SUBAGENT_TOOL_NAMES = new Set(["Agent", "Task"]);
 
 /**
- * THE VENDOR MAPPING. Every tool name this package understands lives in this
- * block and nowhere else — a second site that also knows what `Edit` means is
- * how the next harness rename breaks half the recording while the tests for the
- * other half stay green.
- *
- * The table starts at `Write` and `Edit` because those are the two a real run
- * has been observed using. A tool we do not list records nothing, which is the
- * designed outcome (§9) rather than a gap — add a name once a run is seen using
- * it, not because a type declaration mentions it.
+ * THE VENDOR MAPPING: every tool name this package understands lives here and
+ * nowhere else, so a vendor rename breaks one site. A tool not listed records
+ * nothing by design; add a name once a real run is seen using it.
  */
 const FILE_MUTATION_TOOLS = new Map<string, ClaudeCodeFileOpKind>([
   ["Write", "created"],
@@ -36,15 +23,9 @@ const FILE_MUTATION_TOOLS = new Map<string, ClaudeCodeFileOpKind>([
 ]);
 
 /**
- * The kind a file tool's own structured output reports, when it reports one.
- *
- * The tool NAME is only a guess at the kind: `Write` to an existing path
- * overwrites it, which is an edit however the tool is spelled. Recording that as
- * `created` is the same family of error as everything else this record guards —
- * the record asserting something about the run that did not happen. The measured
- * `Write` output carries `type: "create" | "update"`; `Edit`'s carries no `type`
- * at all, which is why the call-time kind stays the fallback rather than the
- * exception.
+ * The kind a file tool's structured output reports. The tool name is only a
+ * guess: `Write` to an existing path is an edit. `Edit`'s output carries no
+ * `type`, so the call-time kind stays the fallback.
  */
 const FILE_OUTPUT_KINDS = new Map<string, ClaudeCodeFileOpKind>([
   ["create", "created"],
@@ -52,37 +33,24 @@ const FILE_OUTPUT_KINDS = new Map<string, ClaudeCodeFileOpKind>([
 ]);
 
 /**
- * The to-do surface, which is `TaskCreate`/`TaskUpdate` and NOT the `TodoWrite`
- * the vendor's own `sdk-tools.d.ts` still declares — the shipped binary does not
- * offer that tool at all. The two are not spellings of one thing: `TodoWrite`
- * took a whole-list snapshot with no ids, this one is per-item CRUD with ids, so
- * code written for either is silently inert against the other.
+ * The to-do surface: per-item `TaskCreate`/`TaskUpdate` with ids, NOT the
+ * whole-list `TodoWrite` the vendor's `sdk-tools.d.ts` still declares, which
+ * the shipped binary does not offer.
  */
 const PLAN_CREATE_TOOL = "TaskCreate";
 const PLAN_UPDATE_TOOL = "TaskUpdate";
 
 /**
  * THE RULE FOR EVERYTHING BELOW: **the record reflects what the harness
- * confirms happened, not what the agent asked for.**
+ * confirms happened, not what the agent asked for.** The call is a request and
+ * the result a report; they diverge when an approval seam revises the input or
+ * the harness resolves a path. Per field: prefer the result, fall back to the
+ * call.
  *
- * A tool call and its result are two different claims. The call is the agent's
- * *request*; the result is the harness's *report*. They diverge for ordinary
- * reasons — an `onToolApproval` seam can hand the SDK an `updatedInput`, so the
- * tool executes something other than the call we saw, and the harness resolves
- * paths and prior states we never had. Populating a field from the call when the
- * result confirms it is how the record ends up asserting something that did not
- * happen, which is the one thing it exists not to do.
- *
- * Three separate review findings were instances of exactly this before it was
- * written down. So, per field: prefer the result, fall back to the call, and
- * where the call-time value cannot be abandoned, say why.
- *
- * **The considered exceptions, both KEYS.** A row's key is fixed when the call
- * is seen, because that is when the attempt is recorded — so re-keying at
- * settlement would not update the row, it would write a second one and leave a
- * phantom `pending` beside it. The file path and the plan item id therefore keep
- * their call-time value, and a result that names a different one is recorded as
- * a GAP rather than silently followed.
+ * **The exceptions are KEYS.** A key is fixed when the call is seen, so
+ * re-keying at settlement would write a second entry beside a phantom
+ * `pending`. The file path and plan item id keep their call-time value, and a
+ * result naming a different one is recorded as a GAP.
  */
 
 /** Whether a thinking block or delta carries text worth showing. */
@@ -114,10 +82,8 @@ function readNestedString(source: unknown, outer: string, inner: string): string
 }
 
 /**
- * Which fields the harness says it actually applied (`TaskUpdateOutput`'s
- * `updatedFields`). `null` when absent: the SDK's Output shape is the
- * vendor's and drifts, so a missing or unknown one reads as "no opinion", not
- * "applied nothing".
+ * Which fields the harness says it applied (`updatedFields`). `null` when
+ * absent reads as "no opinion", not "applied nothing".
  */
 function readAppliedFields(structured: unknown): ReadonlySet<string> | null {
   if (typeof structured !== "object" || structured === null) return null;
@@ -126,11 +92,7 @@ function readAppliedFields(structured: unknown): ReadonlySet<string> | null {
   return new Set(value.filter((v): v is string => typeof v === "string"));
 }
 
-/**
- * Read the created item's id off the structured create Output
- * (`{ task: { id } }`). Accepts a number as well as a string — the id is an
- * opaque handle we key on, so its wire type is the vendor's business.
- */
+/** The created item's id from the create Output (`{ task: { id } }`), string or number. */
 function readCreatedItemId(structured: unknown): string | null {
   if (typeof structured !== "object" || structured === null) return null;
   const task = (structured as { task?: unknown }).task;
@@ -141,12 +103,7 @@ function readCreatedItemId(structured: unknown): string | null {
   return null;
 }
 
-/**
- * Flatten a tool result's `content` to a searchable string. It arrives as a
- * bare string on the shape measured, but the block type is `unknown` and an
- * array of text blocks is the other shape this content field takes, so both are
- * tolerated and anything else reads as empty.
- */
+/** A tool result's `content` as text: a string, or an array of text blocks; else empty. */
 function resultProse(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
@@ -160,15 +117,9 @@ function resultProse(content: unknown): string {
 
 /**
  * Recover a created item's id from the result prose ("Task #5 created
- * successfully: …") when the structured Output is absent.
- *
- * **Scope of what was measured, because this fallback keeps being read as dead
- * code.** On `claude` 2.1.234 — the CLI version `@anthropic-ai/claude-agent-sdk@0.3.234`
- * pins — one probe run showed `tool_use_result.task.id` present on 2 of 2
- * `TaskCreate` calls. That is a single run on a single pinned version, not a
- * guarantee for every version or every call: the same probe is why we know this
- * vendor renamed its whole to-do surface between versions while its shipped type
- * declarations still described the old one. Keep the fallback.
+ * successfully: …") when the structured Output is absent. Not dead code: the
+ * structured id was seen on one pinned version only, and this vendor has
+ * renamed its to-do surface between versions. Keep it.
  */
 function recoverItemIdFromProse(content: unknown): string | null {
   const match = /task\s*#\s*([A-Za-z0-9_.-]+)/i.exec(resultProse(content));
@@ -192,17 +143,10 @@ export interface TranslateState {
    */
   readonly partialMessages: boolean;
   /**
-   * Whether a tool's input can differ from the call we saw.
-   *
-   * Only an `onToolApproval` seam does that: it becomes the SDK's `canUseTool`,
-   * which may return an `updatedInput`, and the tool then executes something
-   * the `tool_use` block never showed. Without that seam the call-time input IS
-   * what ran, so a call-time value is confirmed by construction.
-   *
-   * The distinction matters where the harness confirms that a field CHANGED
-   * without reporting what to — `updatedFields` does exactly that. With no
-   * approval seam the requested value is the answer; with one, it is a guess,
-   * and a guess is not something this record is allowed to label as confirmed.
+   * Whether a tool's input can differ from the call we saw: only with an
+   * `onToolApproval` seam, whose `updatedInput` can revise it. Without one the
+   * call-time input is what ran, so where the harness confirms a field CHANGED
+   * without saying to what (`updatedFields`), the requested value is the answer.
    */
   readonly inputsMayBeRevised: boolean;
   /**
@@ -215,10 +159,8 @@ export interface TranslateState {
   /** File mutations whose call was seen, awaiting the result that settles them. */
   readonly openFileOps: Map<string, { path: string; op: ClaudeCodeFileOpKind }>;
   /**
-   * Plan creates whose call was seen. Nothing is emitted at call time because
-   * the item has no id yet — the id only exists once the harness answers, and
-   * inferring it from call order is exactly the mistake the ids being
-   * non-positional makes possible.
+   * Plan creates whose call was seen. Nothing is emitted at call time: the id
+   * exists only once the harness answers, and ids are not positional.
    */
   readonly openPlanCreates: Map<string, { title: string | null }>;
   /** Plan updates whose call was seen, awaiting confirmation or rejection. */
@@ -278,23 +220,12 @@ function stringifyArgs(input: unknown): string {
 }
 
 /**
- * Everything still in flight when the stream ended, as durable gaps.
+ * Plan creates still in flight when the stream ended, as durable gaps. Called
+ * once after the loop, on success and throw alike.
  *
- * Called once after the message loop — on the success path AND the throw path,
- * because an aborted or max-turns run is exactly when this fires.
- *
- * **This closes an asymmetry, not a hypothetical.** A file mutation records a
- * `pending` row the instant its call is seen, so an interrupt leaves visible
- * evidence that a write was attempted. A plan CREATE cannot do that: the item
- * has no id until the harness answers, so there is nothing to key a row under.
- * Without this drain an interrupted create is indistinguishable from a run that
- * never planned — which is the same "empty means two different things" confusion
- * the plan half's whole INCONCLUSIVE arm exists to resolve, reappearing one
- * layer down.
- *
- * Open plan UPDATES and open file ops need nothing here: both already emitted a
- * `pending` observation at call time, and an unsettled attempt keeping its
- * attempted state is the designed record of an interrupted run.
+ * A file op or plan update already recorded `pending` at call time; a create
+ * has no id to key under, so without this an interrupted create would be
+ * indistinguishable from a run that never planned.
  */
 export function drainUnsettledObservations(state: TranslateState): TranslatedEvent[] {
   const events: TranslatedEvent[] = [];
@@ -400,18 +331,10 @@ function translateSystem(msg: Extract<ClaudeCodeSdkMessage, { type: "system" }>,
 }
 
 /**
- * `assistant` whole-message → per-block message/reasoning/tool_call events.
- * Each content block becomes its own event so multiple blocks in one message
- * map to distinct items downstream.
- *
- * When `state.partialMessages` is on, the text/thinking content already streamed
- * as `stream_event` deltas; re-emitting `message_complete`/`reasoning_complete`
- * here would double the items. So in that mode this skips text/thinking blocks
- * and emits only `tool_use`/sub-agent events — the open streaming items are
- * closed downstream (in `emit.ts`) by the tool/sub-agent boundary or run end.
- *
- * `parent_tool_use_id`, when set, is the sub-agent container this turn ran
- * inside; it is threaded onto the events so `emit.ts` can nest them.
+ * `assistant` whole-message → one event per content block. With partials on,
+ * text and thinking already streamed as deltas, so only tool and sub-agent
+ * events are emitted. `parent_tool_use_id` is threaded on so `emit.ts` can
+ * nest a sub-agent's events.
  */
 function translateAssistant(
   msg: Extract<ClaudeCodeSdkMessage, { type: "assistant" }>,
@@ -426,9 +349,8 @@ function translateAssistant(
       events.push({ kind: "message_complete", text: block.text, ...withParent });
     } else if (block.type === "thinking") {
       if (state.partialMessages) continue;
-      // The SDK can withhold the thinking text. An item with nothing in it is a
-      // chevron with nothing behind it, and it splits the tool calls around it
-      // into separate groups.
+      // The SDK can withhold thinking text; an empty item would split the tool
+      // calls around it into separate groups.
       if (!hasThinkingText(block.thinking)) continue;
       events.push({ kind: "reasoning_complete", text: block.thinking, ...withParent });
     } else if (block.type === "tool_use") {
@@ -454,20 +376,12 @@ function translateAssistant(
 
 /**
  * A tool call the work recorder cares about: remember what settles it, and emit
- * the attempt. Recording at CALL time rather than at result time is what keeps a
- * killed run's record — a run that wrote files and was then cancelled is exactly
- * the one whose record matters most, and a result that never arrives would
- * otherwise erase it.
+ * the attempt. Recorded at CALL time so a killed run, whose result never
+ * arrives, keeps its record.
  *
- * A call whose input carries nothing to key on is **not** skipped silently: it
- * emits `work_gap_observed`, which becomes a durable row. That row is the whole
- * point — we recognised the tool and still recorded nothing, so without it a
- * later comparison of the run's tool activity against the file record cannot
- * tell "we could not key this" from "the record lost a write". Do not simplify
- * the gap emission away on the grounds that the run is unaffected; the run is
- * unaffected either way, and the reader is not.
- *
- * A tool we never claimed to record is different, and correctly stays silent.
+ * A recognised call with nothing to key on emits `work_gap_observed`, so a
+ * reader can tell "could not key this" from "the record lost a write". A tool
+ * we never claimed to record stays silent.
  */
 function observeToolCall(
   block: { id: string; name: string; input?: unknown },
@@ -509,20 +423,13 @@ function observeToolCall(
       });
       return;
     }
-    // An update can re-word the item, not just move it. Dropping the new
-    // wording leaves `observed-plan` holding the CREATE-time title forever
-    // while claiming to be the run's current plan — the collection's own claim,
-    // falsified by a stale field. Declared on `TaskUpdateInput` in the pinned
-    // SDK's types; only the status path has been observed on a live run, which
-    // is why both are read the same tolerant way and neither is required.
+    // An update can re-word the item as well as move it; both are optional.
     state.openPlanUpdates.set(block.id, {
       itemId,
       status: readString(block.input, "status"),
       title: readString(block.input, "subject"),
     });
-    // Attempted, not applied: the harness may still refuse the transition, and
-    // writing the requested status now would be recording a move that never
-    // happened.
+    // Attempted, not applied: the harness may still refuse the transition.
     events.push({ kind: "plan_item_observed", callId: block.id, itemId, outcome: "pending" });
   }
 }
@@ -531,12 +438,8 @@ function observeToolCall(
  * Settle a recorder-relevant tool call from its result.
  *
  * `structured` is the message-level `tool_use_result` when it can be attributed
- * to THIS call — see {@link translateUser}. Everything here degrades rather than
- * throws: an unrecognised call id, an absent structured field, a create with no
- * recoverable id, all record nothing.
- *
- * Returns whether this call was one the recorder tracks, so the caller can tell
- * a message that settled recorded work from one that settled none.
+ * to THIS call (see {@link translateUser}). Degrades rather than throws.
+ * Returns whether the recorder tracks this call.
  */
 function observeToolResult(
   callId: string,
@@ -549,37 +452,13 @@ function observeToolResult(
   const fileOp = state.openFileOps.get(callId);
   if (fileOp !== undefined) {
     state.openFileOps.delete(callId);
-    // Settle under the CALL-TIME path, not the harness's resolved one.
-    //
-    // Recording at call time fixes the row's key at call time, so settling
-    // under a different path cannot update that row — it writes a SECOND one,
-    // leaving a permanent `pending` row beside an `applied` one for a single
-    // operation. A phantom unresolved mutation is worse than a slightly less
-    // canonical key: it is indistinguishable from the record having lost a
-    // write, which is the one confusion this whole feature exists to remove.
-    //
-    // The harness's own path still rides along so the recorder can compare the
-    // two AFTER canonicalization — which is where that comparison belongs,
-    // since `notes.txt` and `/work/notes.txt` are the same key and only the
-    // recorder knows it. A real divergence becomes a gap, never a silent
-    // mis-keying.
+    // Settled under the CALL-TIME path (the key). The harness's path rides
+    // along so the recorder compares the two after canonicalization and gaps
+    // a real divergence.
     const resolved = readString(structured, "filePath");
-    // With an approval seam installed the executed `file_path` can differ from
-    // the call we saw, and this row is KEYED by the call-time path. When the
-    // result confirms a path we compare them and gap on divergence — but when
-    // it reports none, there is nothing to compare and settling anyway marks
-    // the original path `applied` while the harness may have written elsewhere.
-    // That is the worst version of this defect: not merely a wrong row, but a
-    // SILENT one, with the file actually written omitted entirely and no gap
-    // pointing at either. The attempt stays `pending`, which is what we know.
-    //
-    // A FAILURE is unattributable for exactly the same reason, so this does not
-    // test `isError`. An errored result naming no path leaves two worlds we
-    // cannot separate — the seam denied the call, or it revised the input and
-    // the write failed somewhere else — and `failed` on the call-time path only
-    // describes the first. Settling it anyway asserts an event at a path the
-    // harness may never have touched, which is the wrong-subject defect with
-    // its polarity flipped, not a safer version of it.
+    // With an approval seam the executed path may differ, so a result naming
+    // no path cannot be attributed, whether it succeeded or failed: the
+    // attempt stays `pending` and a gap says why.
     if (resolved === null && state.inputsMayBeRevised) {
       events.push({
         kind: "work_gap_observed",
@@ -592,10 +471,7 @@ function observeToolResult(
       });
       return true;
     }
-    // The harness knows whether the path already existed; the tool name does
-    // not. Prefer what it reports, and fall back to the call-time kind when it
-    // reports nothing — including on a failure, where there is no outcome to
-    // read a kind from.
+    // The harness's reported kind, else the call-time one (always on a failure).
     const reportedKind = isError
       ? undefined
       : FILE_OUTPUT_KINDS.get(readString(structured, "type") ?? "");
@@ -616,8 +492,7 @@ function observeToolResult(
     if (isError) return true; // a create that failed created nothing to record
     const itemId = readCreatedItemId(structured) ?? recoverItemIdFromProse(content);
     if (itemId === null) {
-      // The harness DID create the item and we cannot address it. That is a
-      // gap, not an absence: later updates naming it will also record nothing.
+      // Created but unaddressable: a gap, not an absence.
       events.push({
         kind: "work_gap_observed",
         subject: "plan",
@@ -625,11 +500,7 @@ function observeToolResult(
       });
       return true;
     }
-    // The subject the harness CREATED, not the one the run asked for. An
-    // approval seam can revise a tool's input before it executes, so the two
-    // differ for an ordinary reason, and the create result declares `subject`
-    // as a required field — so the row would be stale the moment it was
-    // written. Falls back to the request when the result omits it.
+    // The subject the harness CREATED, else the one the run asked for.
     const title = readNestedString(structured, "task", "subject") ?? create.title;
     events.push({
       kind: "plan_item_observed",
@@ -644,28 +515,13 @@ function observeToolResult(
   const update = state.openPlanUpdates.get(callId);
   if (update !== undefined) {
     state.openPlanUpdates.delete(callId);
-    // WHICH ITEM the result is about is settled before WHAT it says happened,
-    // because the second question is meaningless until the first is answered.
-    // The id is a KEY, so it keeps its call-time value for the same reason the
-    // file path does — but a result naming a different item means the row we
-    // are about to settle describes work done to something else.
-    //
-    // This guard sits above the refusal branch deliberately. Ordered the other
-    // way, a refusal that also named a different item wrote `failed` onto
-    // `update.itemId` — a refusal is a claim about a subject too, so pinning it
-    // to the wrong one is the same corruption as pinning a success there, and
-    // is not made harmless by being negative.
+    // WHICH ITEM the result is about is settled before WHAT happened, and
+    // above the refusal branch: a refusal pinned to the wrong item is the
+    // same corruption as a success pinned there.
     const reportedId = readString(structured, "taskId");
     if (reportedId !== null && reportedId !== update.itemId) {
-      // THE GAP IS THE WHOLE RECORD HERE. Settling as well would take the
-      // confirmed fields — which describe item `reportedId` — and write them
-      // onto item `update.itemId`'s row, corrupting a row the harness never
-      // touched while omitting the one it did. The key correctly stays
-      // call-time and the fields correctly come from the result; applying both
-      // at once is what makes them wrong together.
-      //
-      // The attempt stays `pending`, which is the honest state: we asked to
-      // move this item and cannot confirm what became of it.
+      // THE GAP IS THE WHOLE RECORD: settling would write another item's
+      // confirmed fields onto this one. The attempt stays `pending`.
       events.push({
         kind: "work_gap_observed",
         subject: "plan",
@@ -677,13 +533,9 @@ function observeToolResult(
       return true;
     }
 
-    // A refusal can arrive two ways: as a tool error, or IN BAND as
-    // `success: false` on an otherwise ordinary result. Reading only the first
-    // records a refused transition as applied — the worst available outcome,
-    // and the same mistake as trusting the request over the report.
+    // A refusal arrives as a tool error or IN BAND as `success: false`.
     if (isError || readBool(structured, "success") === false) {
-      // Neither the status nor the wording is carried: claiming a move the
-      // harness refused is worse than recording nothing about it.
+      // Neither status nor wording: the harness refused the move.
       events.push({
         kind: "plan_item_observed",
         callId,
@@ -693,27 +545,19 @@ function observeToolResult(
       return true;
     }
 
-    // The harness reports the transition it performed, both ends of it. That
-    // `from` is the only source for the item's PRIOR status on a first move —
-    // the create result carries no status, so deriving it downstream can only
-    // produce null for a transition the harness described in full.
+    // `statusChange.from` is the only source for the PRIOR status on a first
+    // move: the create result carries no status.
     const movedFrom = readNestedString(structured, "statusChange", "from");
     const movedTo = readNestedString(structured, "statusChange", "to");
     const applied = readAppliedFields(structured);
     /**
-     * `updatedFields` establishes THAT a field changed, never WHAT it changed
-     * to. When the input could have been revised on the way to the tool, the
-     * requested value is therefore not the confirmed one — the harness has told
-     * us the field moved and left us unable to say where. Recording the request
-     * would be the round-6 rule applied one notch too far: a stale value under
-     * a confirmed label.
+     * `updatedFields` says THAT a field changed, never to WHAT; with a revisable
+     * input the requested value is not the confirmed one.
      */
     const changedButUnreadable = (field: string): boolean =>
       state.inputsMayBeRevised && applied?.has(field) === true;
 
-    // With no `statusChange` and no opinion from `updatedFields`, the requested
-    // status is the best available answer. With an explicit opinion that status
-    // was NOT among the applied fields, the right answer is to record none.
+    // No opinion: the requested status. Explicitly not applied: none.
     const status =
       movedTo ??
       (applied?.has("status") === false || changedButUnreadable("status")
@@ -724,9 +568,7 @@ function observeToolResult(
         ? null
         : update.title;
 
-    // Uncertain is fine; uncertain-while-looking-certain is not. The row keeps
-    // whatever wording it already had, which we now know is out of date, so the
-    // gap is what stops a reader trusting it.
+    // The stored value is now known stale; the gap stops a reader trusting it.
     const unreadable = [
       ...(changedButUnreadable("subject") ? ["its wording"] : []),
       ...(movedTo === null && changedButUnreadable("status") ? ["its status"] : []),
@@ -769,20 +611,13 @@ function translateUser(
   const parentCallId = msg.parent_tool_use_id ?? undefined;
   const withParent = parentCallId ? { parentCallId } : {};
   const blocks = msg.message?.content ?? [];
-  // `tool_use_result` sits on the MESSAGE, while results sit on its blocks, so
-  // it can only be attributed when the message carries exactly one result. With
-  // two, there is no way to tell which one it describes, and guessing would put
-  // one tool's structured output onto another's record.
+  // `tool_use_result` sits on the MESSAGE, so it is attributable only when the
+  // message carries exactly one result.
   const resultCount = blocks.filter((b) => b.type === "tool_result").length;
   const attributable = resultCount === 1;
   const structured = attributable ? msg.tool_use_result : undefined;
-  // Confirmation that EXISTED and could not be attributed is different from
-  // confirmation that was never sent, and the difference has to reach the
-  // record. Every settlement below then falls back to call-time values — which
-  // is the right behaviour when the harness says nothing, but leaves a row
-  // indistinguishable from a genuinely confirmed one unless the discard is
-  // written down. An approval that revised the input, or an in-band
-  // `success: false`, is invisible in exactly this case.
+  // A confirmation that existed and was discarded must reach the record, or
+  // call-time fallbacks look confirmed.
   const discardedConfirmation = !attributable && msg.tool_use_result !== undefined;
   let settledRecordedWork = false;
   for (const block of blocks) {
@@ -800,14 +635,11 @@ function translateUser(
       }
     }
   }
-  // A tool's status line lasts as long as the tool: once the last open tool or
-  // sub-agent settles, the slot clears, as the framework's own tool loop does.
-  // Without this the line outlives the call through the model's next turn.
+  // A tool's status line clears once the last open tool or sub-agent settles.
   if (blocks.some((b) => b.type === "tool_result") && state.openTools.size === 0 && state.openSubagents.size === 0) {
     events.push({ kind: "status", message: "" });
   }
-  // Only when recorded work actually settled from it: a batch of results for
-  // tools nobody records discarded nothing that mattered.
+  // Only when recorded work settled from it.
   if (discardedConfirmation && settledRecordedWork) {
     events.push({
       kind: "work_gap_observed",
@@ -864,14 +696,9 @@ function translateResult(msg: Extract<ClaudeCodeSdkMessage, { type: "result" }>)
 
   const isError = msg.is_error === true;
   const events: TranslatedEvent[] = [];
-  // Any terminal subtype that is not "success" is an errored outcome — including
-  // an unrecognized subtype (a future SDK failure mode), which `normalizeSubtype`
-  // maps to `null`. Keying off the raw subtype here (and `subtype !== "success"`
-  // in the agent's status check) prevents a failed run from reporting "completed".
-  //
-  // So is a "success" the SDK flagged `is_error`: that is how it reports a turn
-  // that ended on an API error, with the error text in `result`. The subtype
-  // only says the loop exited normally; the flag says the turn failed.
+  // Keyed off the RAW subtype, so an unrecognized one (normalized to `null`)
+  // is still an error. A "success" flagged `is_error` is a turn that ended on
+  // an API error.
   if (rawSubtype !== "success" || isError) {
     const reason = rawSubtype === "success" ? "is_error" : rawSubtype;
     events.push({
@@ -894,7 +721,6 @@ function translateResult(msg: Extract<ClaudeCodeSdkMessage, { type: "result" }>)
   return events;
 }
 
-// FIX-2145.
 /**
  * What a whole query spent, cached input counted as input. The
  * result's `usage` is the main agent loop only, so `modelUsage` (every model

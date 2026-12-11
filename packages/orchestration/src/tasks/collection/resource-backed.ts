@@ -1,91 +1,22 @@
-// FIX-992; FIX-443 §3.2; FIX-990.
 /**
- * ResourceCollection-backed TaskCollection.
+ * Resource-collection-backed task collection: tasks are instances of a parameterized resource
+ * collection (`tasks/{id}`, scoped session/user/org), for a collection that outlives one request.
+ * Per-task CAS rides `ResourceRef.updateState`.
  *
- * Tasks live as instances of a parameterized resource collection
- * (typically `tasks/{id}` pattern), with `scope ∈ { session, user, org }`.
- * Per-task CAS rides the underlying ResourceRef.updateState contract — no
- * sibling projection map needed.
+ * Claim: list candidates, sort and filter, then `updateState` the first, re-checking eligibility
+ * inside the updater on the freshest state. A version conflict re-runs the mutator, so the loser
+ * sees the winner's `in_progress` row and skips it: a lost race is no task, never an error or a
+ * second holder. That holds within one process (the filesystem store locks per key in-process);
+ * use SQLite or Postgres when two processes share a board.
  *
- * When to use over the default state backing: when the collection
- * outlives a single request (a user's persistent todo list, an org-wide
- * work queue, a skill that persists Tasks across sessions).
+ * Resource reads are async, so construction hydrates a sync mirror of live resource refs, shared
+ * by every resolution over the same resource-collection instance: within a request, a task added
+ * through any resolution is visible to all (a parked `.waitForCondition` worker relies on this).
+ * Another concurrent request's writes are not guaranteed visible (a lazily-prefetched collection
+ * may import them on first read). Removals reconcile at each resolution (`reconcileTaskSet`).
  *
- * Concurrency model for `claim`:
- *   1. List candidates via the collection's instances.
- *   2. Sort by `order`, filter by `eligibility`.
- *   3. For the first candidate, call `ref.updateState((current) => ...)`.
- *      Inside the updater, re-check eligibility on the freshest state. If
- *      the candidate is no longer eligible (lost the race), return
- *      `current` unchanged and skip to the next candidate.
- *   4. Loop until a claim succeeds or the candidate list is exhausted.
- *
- * Two concurrent workers attempting to claim the same id flow through
- * the same updater. That updater runs under a conditional
- * write: a version conflict **re-runs the mutator against refreshed
- * state**, so the loser's re-check sees the winner's `in_progress` row
- * and skips the candidate. A lost race therefore resolves to *no task*,
- * never to an error and never to a second holder.
- *
- * **What that guarantee is scoped to.** At most one holder at a time,
- * for concurrent executions **in one process** — which every adapter
- * satisfies, the filesystem store via a per-key mutex on the store
- * instance. It is not exactly-once dispatch (a lease reclaim
- * deliberately re-dispatches an abandoned task), and it does not hold
- * across two OS processes on the filesystem store, which compares under
- * that in-process lock only. Use SQLite or Postgres where two processes
- * share a board.
- *
- * Async construction + sync mirror: `ResourceCollectionRef` read methods
- * (`get`/`getOptional`/`list`/`count`) are uniformly async. To keep the
- * public `TaskCollectionRef.get/list/count` synchronous, the factory is
- * `async` and hydrates a sync mirror of resource refs (keyed by task id)
- * once at construction via a single `await collection.list()`. Each
- * `ResourceRef.state` is a live getter, so reads through the mirror always
- * reflect the latest committed state for every task the mirror knows
- * about — the mirror only tracks the SET of refs, never a frozen
- * snapshot of their data. Tasks created via `createTask`/`createTasks` are
- * inserted into the mirror as they are created.
- *
- * Freshness boundary. The mirror is **shared by every
- * `TaskCollectionRef` resolved over the same resource-collection
- * instance**, so within one request every resolution reads one task set:
- * a task added through any of them is immediately visible to all of them,
- * synchronously. That is what a task-board worker parked in
- * `.waitForCondition` depends on — it caches the ref it resolved on
- * entering the wait, and a sibling's mid-wait add has to reach it.
- *
- * The boundary is the request, and it is a boundary, not a deferral: a
- * concurrently running separate action resolves its own resource
- * collection in its own execution context, so its writes are not something
- * an already-waiting drain here can rely on seeing. A *later* request does.
- * The durable backing has no cross-process concurrency control to build
- * anything stronger on (blind puts, last-write-wins).
- *
- * Do not strengthen that into "a running request never sees another
- * request's write, however often it resolves" — an earlier version of this
- * header said exactly that and it is false. It holds for an eagerly loaded
- * collection, whose state is read once when the request starts. A
- * `prefetchMode: "lazy"` collection is loaded on first read instead, so the
- * first `list()` per prefix is a store round-trip that imports whatever is
- * committed at that moment, including another request's writes. What that
- * read can no longer do is resurrect a key this request deleted
- * (`createExecutionContext.ts` — the prefix merge skips deleted keys).
- *
- * Removals reconcile at resolution, not continuously. `TaskCollectionRef`
- * has no `delete`, but the underlying resource collection does, and a
- * capacity eviction removes an instance the same way — so every resolution
- * both adopts what that in-memory state holds and drops what it no longer
- * holds (`reconcileTaskSet`). This works within the request precisely
- * because the request's own writes and deletes go through the same state the
- * reads do. A ref that is *already* held when something else removes a task
- * keeps seeing it until the next resolution reconciles the shared record;
- * that was equally true of the per-ref mirror this replaces, which never
- * re-read anything at all after construction.
- *
- * This file is the storage: the mirror, one conditional write per row, the
- * re-read of a stale row, and the ledger's delivery around a write. Every
- * `TaskCollectionRef` method is the method table's (`./method-table`).
+ * This file is the storage (mirror, one conditional write per row, re-reads, the ledger's
+ * delivery); every `TaskCollectionRef` method is the method table's (`./method-table`).
  */
 import type { JsonObject } from "@flow-state-dev/core";
 import type { OutputItem } from "@flow-state-dev/core/items";
@@ -110,30 +41,11 @@ import {
 } from "./method-table";
 
 
-// FIX-951; extended by FIX-976.
 /**
- * Module-private signal that a write declined, on the complete and patch
- * paths, with its reason.
- *
- * Thrown from inside `updateState`'s updater and caught around the call.
- * Never crosses this module's boundary, and never reaches a user: the only
- * `updateState` it is thrown from is the one that catches it. The catch turns it
- * into a `declined` verdict, which is a value — nothing propagates.
- *
- * Why a throw rather than returning `current`. Returning the state unchanged
- * is not a no-op on this backing — `updateState` calls
- * `persistNamespaceInstanceState` and then `notifyInstanceChange`
- * unconditionally, and neither compares `prev` to `post`, so a declined write
- * would announce a `resource_change` for a write that did not happen and
- * could wake a `reactTo.stateUpdated` block. The updater runs *inside*
- * `serializeResourceWrite`, and throwing out of it skips both the persist and
- * the notify while the write chain's tail swallows the rejection, so the next
- * writer to this key is unaffected. That makes the abort atomic — no pre-read,
- * no window — and leaves both backings silent on a declined write.
- *
- * The method table decides a decline as a value (`{ decline }`); this
- * backing's row write (`writeRow`) is the one place that turns it into this
- * throw and back.
+ * Module-private signal that a write declined, thrown inside `updateState`'s updater and caught
+ * around the call into a `declined` value. A throw, not returning `current`: `updateState`
+ * persists and notifies unconditionally, so an unchanged return would announce a
+ * `resource_change` for a write that didn't happen. Throwing skips both, atomically.
  */
 class WriteDeclined extends Error {
   readonly reason: TaskWriteDeclineReason;
@@ -151,119 +63,59 @@ export interface ResourceBackedOptions {
   collectionId: string;
   /** The parameterized resource collection ref. Pattern must be `someTopic/{id}` style. */
   collection: ResourceCollectionRef<JsonObject>;
-  /**
-   * Optional callback fired after every successful task mutation. The
-   * `getOrCreateTaskCollection` factory wires this to `ctx.emit.data`
-   * to publish lifecycle changes onto the framework item stream.
-   */
+  /** Fired after every successful task mutation (wired to `ctx.emit.data` by the factory). */
   onChange?: (event: TaskChangeEvent) => void;
   /**
    * Fired after a committed write that is no lifecycle change (a run's spend, a
    * cleared marker): with `onChange`, every row write reaches one of the two.
    */
   onWrite?: (task: Task) => void;
-  // FIX-480.
-  /**
-   * Item-log accessor for `TaskHandle.items()`. Reads the
-   * response's persistent item buffer at call time so synthesizer
-   * prompt-builders can pick from a worker's natural emissions
-   * (messages, sources, tool calls). When omitted, `items()` returns
-   * `[]` — useful for tests that don't wire a response.
-   */
+  /** Item-log accessor for `TaskHandle.items()`, read at call time. Omitted: `items()` is `[]`. */
   getItems?: () => readonly OutputItem[];
   /** Clock injection for tests. Default: `Date.now`. */
   now?: () => number;
-  // FIX-1005.
-  /**
-   * Execution coordinate stamped onto `task.claimedBy` at claim time.
-   * The factory reads it off the `BlockContext` it already
-   * receives; omit it and claims record no coordinate.
-   */
+  /** Execution coordinate stamped onto `task.claimedBy` at claim time. */
   claimIdentity?: TaskClaimIdentity;
-  /**
-   * The user stamped onto every task this collection adds (`task.createdBy`).
-   * The factory reads it off the running session; omit it and tasks record
-   * no filer.
-   */
+  /** The user stamped onto every task added (`task.createdBy`). */
   createdBy?: string;
-  // FIX-1780; FIX-982.
   /**
-   * Refuse `setAssignee` on a task an attempt holds (narrowed to `in_progress`).
-   *
-   * Set by a task board with dispatcher assignees. The assignee is what a
-   * dispatched task's routing key derives from, so reassigning a task whose
-   * dispatch is in flight silently strands it — see `TaskCollectionRef.setAssignee`.
-   * A pending or blocked task is claimed afresh before it runs, so it can
-   * change hands.
-   *
-   * Only the resource backing carries this, and that is deliberate rather than
-   * an omission: a dispatched board is refused at construction unless its backing
-   * is durable, so no other backing can host one.
+   * Refuse `setAssignee` on an `in_progress` task: set by a board with dispatcher assignees, whose
+   * routing key derives from the assignee. Only this backing carries it, since a dispatched board
+   * must be durable.
    */
   immutableAssignee?: boolean;
-  /**
-   * The session whose board `collection` is, on a session-scoped ledger,
-   * reported as the ref's `session`. Which session's rows it reads is
-   * `collection`'s own: this backing reads and writes only through it.
-   */
+  /** The session whose board `collection` is, reported as the ref's `session`. */
   session?: string;
-  /**
-   * The ledger's ending recorder (`defineTaskCollection({ recordEnding })`),
-   * run inside every write that records how a task ended. Its `metadata`
-   * lands in that same write. See `./ending`.
-   */
+  /** The ledger's ending recorder, run inside every write that records an ending (`./ending`). */
   recordEnding?: TaskEndingRecorder;
-  // FIX-2080.
   /**
    * The filing settings this board honours (`defineTaskCollection({ settings })`). Omitted, only the defaults.
    */
   settings?: TaskSettingsSupport;
-  // FIX-2133.
   /** What every row this collection files is stamped with beside its filer. */
   filing?: FilingStamp;
-  // FIX-2080 D2.
-  /**
-   * The board's payer for the tasks a task filed (`defineTaskCollection({ cascadeFiled })`), bound to the running context.
-   * Omitted, a cascade covers only this board's dependents.
-   */
+  /** The board's payer for tasks a task filed, bound to the running context. */
   cascadeFiled?: TaskFiledCascade;
-  // FIX-2078.
   /**
-   * The ledger's delivery, bound to the running request: the
-   * session filing through this resolution (stamped as each row's filer) and
-   * the hooks run around every write that may end a row. Omitted on a ledger
-   * no board hands rows out from.
+   * The ledger's delivery, bound to the running request: the filing session and the hooks run
+   * around writes that may end a row.
    */
   delivery?: {
     ownSession: string;
-    // FIX-2123.
     /** The running request, by its engine identity: stamped as the filing request of each row it files in its own session. */
     ownRequest?: string;
     hooks: DeliveryHooks;
   };
 }
 
-// Ordinary reads use committed resource state. Each CAS retry reads the same
-// state shape from the updater's current value without reparsing it.
+// Ordinary reads use committed resource state; CAS retries read the updater's current value.
 type StoredTask = Task & JsonObject;
 
-// FIX-990.
 /**
- * Per-resource-collection task-set record, module-scoped. See the
- * file header for the freshness contract this implements.
- *
- * Keyed on the `ResourceCollectionRef` **instance**, never on the
- * `collectionId` string. The resource registry builds one collection handle
- * per execution context per scope instance and hands the same object back on
- * every `resolveResourceCollection` call, so instance identity buys
- * per-request and per-scope-instance isolation for free — two sessions,
- * users, or orgs holding a same-named board get separate records. A string
- * key would merge them. Same keying as `skills/seeding.ts`.
- *
- * A `WeakMap` because the record's lifetime is the collection handle's: when
- * the execution context is collected, so is the record. Nothing to clear on
- * teardown, and a drain that errors leaves behind only refs to tasks that do
- * exist — a retry within the same request reads them and is correct to.
+ * Per-resource-collection task-set record (see the file header). Keyed on the collection handle
+ * instance, never the id string: the registry hands one handle per execution context and scope
+ * instance, so same-named boards in two sessions stay separate. A `WeakMap`, so it lives exactly
+ * as long as the handle.
  */
 const taskSets = new WeakMap<
   ResourceCollectionRef<StoredTask>,
@@ -281,12 +133,9 @@ function sharedTaskSet(
   return created;
 }
 
-// FIX-2080 D2.
 /**
- * Add the stored tasks `mirror` doesn't hold yet, for a
- * touch's sweep: rows another process filed after this mirror was hydrated.
- * Never replaces or retires an entry; construction's {@link reconcileTaskSet}
- * owns that, for the reasons it lists.
+ * Add stored tasks the mirror doesn't hold yet (rows another process filed), for a touch's
+ * sweep. Never retires; {@link reconcileTaskSet} owns that.
  */
 async function adoptUnknownRows(
   mirror: Map<string, ResourceRef<StoredTask>>,
@@ -299,90 +148,22 @@ async function adoptUnknownRows(
 }
 
 /**
- * Bring the shared record in line with the store: adopt every task the store
- * lists, and drop every task the store no longer has.
+ * Bring the shared record in line with the store: adopt every listed task and drop every task the
+ * store no longer has. Both halves matter:
  *
- * Both halves are load-bearing, and each naive version breaks the other:
+ * - merge-only leaks ghosts after a `delete()` or capacity eviction;
+ * - replace-all loses ids a sibling resolution inserted while `list()` was awaited;
+ * - retiring by id would drop a same-id replacement made during the read.
  *
- * - **A plain merge leaks ghosts.** Another block can remove a task through the
- *   underlying `ResourceCollectionRef` — an explicit `delete()`, or a capacity
- *   eviction, which reaches the store through the same per-key delete and is
- *   therefore indistinguishable here. Merge-only would keep the removed ref in
- *   a record every later resolution reads, so `get`/`list` would report a task
- *   that no longer exists and a mutation against it would fail or recreate it.
- *   Before the record was shared this was safe only by accident: each
- *   resolution built a private map, so a removed task was simply absent.
+ * So the cleanup retires a specific ref: each entry captured before the read is dropped only if
+ * the record still points at that object. Entries that changed identity or appeared during the
+ * await are newer than the snapshot and stay.
  *
- * - **A plain replace loses concurrent additions.** `collection.list()` is
- *   awaited, and a sibling resolution can insert into the shared record while
- *   that await is outstanding. Those ids are legitimately absent from a
- *   snapshot taken before they existed, so treating "absent from the list" as
- *   "removed" would delete exactly the mid-flight adds this record exists to
- *   keep — the case the durable-wake scenario turns on.
- *
- * - **Keying the cleanup on the id loses a same-id replacement.** A task can be
- *   removed and then recreated under the same id while the read is outstanding.
- *   The id is in the pre-read set and absent from the snapshot, so a cleanup
- *   asking "is this key still known?" deletes the replacement the store now
- *   holds, and every ref reports it missing until something resolves again.
- *
- * So the cleanup retires a specific **ref**, not an id: each entry captured
- * before the read is dropped only if the record still points at that exact
- * object. An entry that changed identity during the await — a replacement — or
- * an id that appeared during it is newer than the snapshot and cannot be judged
- * by it, so it stays.
- *
- * ---
- *
- * **The read window, enumerated.** Three separate races were found here one at a
- * time, each after the previous was fixed, so the cases are written out rather
- * than left to be rediscovered. `collection.list()` is async: call it at T0, it
- * materializes a ref array at T1, and this function's continuation runs at T2.
- * Between T0 and T2 the underlying collection accepts inserts (`create`,
- * `getOrCreate`, `upsert`), removals (`delete`, and capacity eviction as a side
- * effect of `create`), and per-instance state writes. Membership is what has to
- * reconcile; state rides live getters. For a task id X:
- *
- *  1. **Inserted before T1** — in the snapshot, so adopted. The ordinary case.
- *  2. **Inserted after T1 through a task ref** — the record already holds it, and
- *     it is absent from both the snapshot and `retirable`, so nothing touches it.
- *  3. **Inserted after T1 straight onto the resource collection** — invisible to
- *     this pass; the next resolution adopts it. A boundary, not a bug: the record
- *     cannot know about a write nothing routed through it.
- *  4. **Removed before T1, entry predates T0** — absent from the snapshot, in
- *     `retirable`, identity intact, so retired.
- *  5. **Removed before T1 and recreated after it** — absent from the snapshot and
- *     in `retirable`, but the record now points at a different ref, so kept.
- *  6. **Removed after T1** — the snapshot still carries a ref whose instance is
- *     gone. Its `state` getter falls back to schema defaults, and a task envelope
- *     cannot be defaulted (`id` and `goal` are required), so it reads `{}` with no
- *     id. Adopting that would key the record on `undefined`. Skipped by the id
- *     guard below; if the entry predated T0 it is then retired by rule 4, because
- *     skipping the adopt leaves it out of `stored`.
- *  7. **Removed and recreated after T1** — the snapshot's ref resolves against the
- *     live instance again, so it carries an id and is adopted, and `stored` holds
- *     it so rule 4 leaves it alone.
- *  8. **State-only write (a lifecycle transition)** — membership unchanged, and
- *     every entry reads through a live getter, so there is nothing to reconcile.
- *  9. **A stored instance whose record carries no `id`** (hand-written or
- *     corrupted data, not a race) — indistinguishable here from case 6, and the
- *     same guard covers it. This is why the guard tests the id rather than trying
- *     to detect whether the instance vanished.
- * 10. **Two reconciliations overlapping** — each captures its own `retirable`
- *     before its own read, and retiring is identity-gated, so neither can retire
- *     what the other just adopted. The gate is safe because refs for one storage
- *     key are interchangeable: each reads its state through a live getter over
- *     the same execution-context state, so a slower pass overwriting a newer ref
- *     for the same key loses nothing.
- * 11. **The read itself mutating the cache** — the first nine cases all assume
- *     `collection.list()` observes; for a `prefetchMode: "lazy"` collection it
- *     also writes, bulk-loading the prefix into the execution context on first
- *     call. That once let the pre-read store snapshot reinstate a key the
- *     request had already deleted, producing exactly the ghost rule 4 exists to
- *     prevent, by a route no rule here could see. Fixed underneath us: the
- *     prefix merge now skips keys deleted this request
- *     (`createExecutionContext.ts`). Listed because the enumeration claims to
- *     cover the window, and a read that is not a pure read belongs in it.
+ * A ref removed after the snapshot materialized reads `{}` with no id (an envelope can't be
+ * defaulted); it is skipped by the id guard, as is a malformed record. Overlapping passes are
+ * safe: retiring is identity-gated and refs for one key are interchangeable. A lazy collection's
+ * `list()` writes into the execution context; it skips keys deleted this request
+ * (`createExecutionContext.ts`), or it would reinstate them.
  */
 async function reconcileTaskSet(
   mirror: Map<string, ResourceRef<StoredTask>>,
@@ -395,10 +176,8 @@ async function reconcileTaskSet(
   const stored = new Set<string>();
   for (const ref of listed) {
     const id = ref.state.id;
-    // Cases 6 and 9: no usable id means the instance went away mid-read, or the
-    // stored record is malformed. Either way there is nothing to key on, and
-    // adopting it would plant an unaddressable phantom in a record every handle
-    // reads. Leaving it out of `stored` also lets rule 4 retire a prior entry.
+    // No usable id: the instance went away mid-read, or the record is malformed. Adopting it would
+    // plant an unaddressable phantom; leaving it out lets a prior entry be retired.
     if (typeof id !== "string" || id.length === 0) continue;
     stored.add(id);
     mirror.set(id, ref);
@@ -411,26 +190,15 @@ async function reconcileTaskSet(
   }
 }
 
-/**
- * Create a `TaskCollectionRef` backed by a parameterized resource
- * collection. Async because it awaits one `collection.list()` to hydrate
- * the sync mirror (see file header). All other reads are synchronous.
- */
+/** Create a resource-backed `TaskCollectionRef`; async to hydrate the sync mirror once. */
 export async function createResourceBackedTaskCollection<TInput = unknown, TOutput = unknown>(
   options: ResourceBackedOptions
 ): Promise<TaskCollectionRef<TInput, TOutput>> {
   const now = options.now ?? Date.now;
   const delivery = options.delivery;
 
-  // Sync mirror of resource refs keyed by task id — shared with every other
-  // resolution over this same resource collection (see `taskSets`). Reads go
-  // through each ref's live `.state` getter, so the mirror reflects the
-  // latest committed state for every task it knows about, and sharing the
-  // record extends that to every task any sibling resolution *creates*.
-  //
-  // Construction still hydrates (the only async step) and reconciles the
-  // record against the store in both directions — see `reconcileTaskSet` for
-  // why a plain merge and a plain replace are each wrong.
+  // Shared mirror of live refs (see `taskSets`); construction reconciles it against the store
+  // (`reconcileTaskSet`).
   const collection = options.collection as ResourceCollectionRef<StoredTask>;
   const mirror = sharedTaskSet(collection);
   await reconcileTaskSet(mirror, collection);
@@ -448,10 +216,8 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
   const board: TaskBoardView = { row: lookupRow, rows: listAll };
 
   /**
-   * One row's conditional write. A decline throws {@link WriteDeclined} out of
-   * the updater, for the reason documented on that class (returning `current`
-   * would still persist and notify), and is caught here into a value. A write
-   * that changes nothing writes `current` back, as the store's own no-op.
+   * One row's conditional write. A decline throws {@link WriteDeclined} out of the updater and is
+   * caught here into a value; a no-change write writes `current` back.
    */
   async function writeRow<R>(id: string, decide: (row: Task, view: TaskBoardView) => TaskDecision<R>): Promise<TaskWritten<R>> {
     const ref = mirror.get(id);
@@ -466,14 +232,12 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
         return { state: decision.row as StoredTask, result: { committed: decision.result } };
       });
     } catch (err) {
-      // Only the decline is absorbed. A store failure, CAS exhaustion, or an
-      // illegal transition the caller did not opt out of still propagates.
+      // Only the decline is absorbed; store failures, CAS exhaustion and illegal transitions propagate.
       if (!(err instanceof WriteDeclined)) throw err;
       return { declined: err.reason, status: err.status };
     }
   }
 
-  // FIX-2078.
   /** Deliver what `row` owes its filer now. Never fails the committed write. */
   async function deliverAfter(row: Task): Promise<void> {
     if (delivery === undefined) return;
@@ -483,21 +247,16 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
   }
 
   /**
-   * Whether a write to `target` may end the row, or make it ready (a retry):
-   * either owes the filer's pass. Decided before the write, so it errs toward
-   * owing: no check of the row's status, which a concurrent writer may have
-   * moved. A spare wake costs one pass that finds nothing.
+   * Whether a write to `target` may end the row or make it ready, either owing the filer's pass.
+   * Decided before the write without reading status, so it errs toward owing (a spare wake is cheap).
    */
   function mayEnd(target: TaskStatus): boolean {
     return target === "completed" || target === "errored" || target === "cancelled" || target === "pending";
   }
 
-  // FIX-2078; FIX-2123.
   /**
-   * The filer a new row is stamped with: the session filing it, or,
-   * for a follow-up, its root's filer, whoever typed it. With the request
-   * filing it when that is the filer's session: the row's notice
-   * waits for that request to end.
+   * The filer a new row is stamped with: the filing session (a follow-up: its root's filer), plus
+   * the filing request when it runs in the filer's session, so the notice waits for it to end.
    */
   function filerFor(init: { followUpOf?: string }): Task["filer"] {
     if (delivery === undefined) return undefined;
@@ -507,28 +266,19 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
     return { sessionId, ...(filing !== undefined ? { requestId: filing } : {}) };
   }
 
-  // FIX-2123.
   /**
-   * Note a row this request filed with itself as the filing request,
-   * and ask to be called as the request ends: a notice turned
-   * away while it ran is sent then, past any backoff, rather than at the
-   * pass's next resend. The delivery registers once per request and board,
-   * so the call reads every row the request filed there, whichever
-   * resolution of the board filed it. At a park `send` doesn't run: the
-   * delivery owes the filer's pass a wake, and the pass sends.
+   * Note a row this request filed, and send what it owes as the request ends rather than at the
+   * pass's next resend. Registered once per request and board. At a park the delivery owes the
+   * filer's pass a wake instead.
    */
   function noteFiled(row: Task): void {
     if (delivery?.ownRequest === undefined || row.filer?.requestId !== delivery.ownRequest) return;
     sendOwedAtStop();
   }
 
-  // FIX-2170.
   /**
-   * Note a wait slot this request lapsed, and ask to be called as
-   * the request ends, as {@link noteFiled} does: at a park, the delivery owes
-   * the filer's pass a wake, and that pass releases the slot, so an ending it
-   * holds goes out while the request is parked. No row is read or written at
-   * the park. The request's end releases the slot itself (`waitOnTask`).
+   * Note a wait slot this request lapsed, as {@link noteFiled} does: at a park the filer's pass
+   * releases it, with no row I/O at the park.
    */
   function noteLapsed(row: Task | undefined): void {
     const own = delivery?.ownRequest;
@@ -536,12 +286,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
     sendOwedAtStop();
   }
 
-  /**
-   * Ask the delivery to send, as this request ends, what the rows it filed
-   * still owe: once per request and board. Registered for a row the request
-   * filed ({@link noteFiled}) and for a wait slot it lapsed
-   * ({@link noteLapsed}): either way its park owes the filer's pass a wake.
-   */
+  /** Register, once per request and board, to send what this request's rows still owe as it ends. */
   function sendOwedAtStop(): void {
     const own = delivery?.ownRequest;
     if (delivery === undefined || own === undefined) return;
@@ -565,7 +310,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
       ? undefined
       : {
           hooks: delivery.hooks,
-          // A write that may end a delegated row owes the filer's wake first (FIX-2078).
+          // A write that may end a delegated row owes the filer's wake first.
           async beforeTransition(row, targets, guards) {
             const ending = targets.some(mayEnd);
             if (ending) await delivery.hooks.beforeEnding(row);
@@ -574,11 +319,8 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
             return { ending, ownCancel };
           },
           afterEnding: deliverAfter,
-          // A row this write could settle (a lapsed lease, or a worker that died
-          // before) owes the filer's wake now: the snapshot may say "claim"
-          // where the committed row settles, so err toward owing. Any other
-          // row's claim owes it at the lease's end, when a worker that died
-          // lets the lease lapse.
+          // A row this write could settle (lapsed lease, dead worker) owes the filer's wake now, erring
+          // toward owing; any other claim owes it at the lease's end.
           async beforeClaim(row, leaseDurationMs) {
             const at = now();
             if (leaseLapsed(row, at) || readAbandonments(row) > 0) {
@@ -587,10 +329,8 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
               await delivery.hooks.owePassAt(row, at + leaseDurationMs);
             }
           },
-          // A lapsed slot is released when its request ends, by the filer's pass
-          // once the request parks (FIX-2170), and by that pass when nothing in
-          // this process will (a crash). The wake first, so a crash between
-          // leaves a wake that pays nothing, never a slot with none.
+          // A lapsed slot is released at its request's end, by the filer's pass after a park, or by that
+          // pass after a crash. Wake first, so a crash leaves a wake that pays nothing, never a slot with none.
           async beforeLapseWait(row, gateId) {
             if (row?.wait?.gateId === gateId && row.wait.lapsed !== true) {
               // Read as lapsed: a ledger that owes no notices owes no pass for a lapsed slot either.
@@ -598,10 +338,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
             }
           },
           afterLapsed: noteLapsed,
-          // An ending held for the request is owed to the filer once released:
-          // the filer's wake first, so a crash between leaves a wake that pays
-          // nothing, never a debt with none. Read off the mirror, so it errs
-          // toward owing.
+          // A held ending owes the filer once released: wake first, read off the mirror, erring toward owing.
           async beforeReleaseWait(row, release, dueAt) {
             if (!release.read && row?.wait?.lapsed === true && row.wait.requestId === release.requestId) {
               await delivery.hooks.owePassAt(row, dueAt);
@@ -623,8 +360,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
 
     write: writeRow,
 
-    // One conditional write per row, in order: the resource layer has no
-    // compare-and-set across instances.
+    // One conditional write per row: the resource layer has no CAS across instances.
     async writeEach(select, decide, { stop, before, committed }) {
       for (const candidate of select(board)) {
         if (!mirror.has(candidate.id)) continue;
@@ -636,8 +372,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
       }
     },
 
-    // The check reads the board outside the writes: the method table re-reads
-    // a dependency that ended meanwhile once the rows commit.
+    // The check reads the board outside the writes; the method table re-reads an ended dependency.
     async insert(rows, check, inserted) {
       check(board);
       for (const task of rows) {
@@ -648,18 +383,16 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
       }
     },
 
-    // No `retryBudget`: this backing COUNTS retries but never enforces a
-    // budget (FIX-948), as the check has to be atomic against the whole ledger
-    // and the resource layer has no CAS across instances. Why the count is not
-    // optional is stated once in `task-caps.ts` → "Lifetime" → Resource-backed.
+    // No `retryBudget`: this backing counts retries but can't enforce a budget atomically across
+    // instances (see `task-caps.ts` → "Lifetime").
 
     recording: {
       ...(options.recordEnding !== undefined ? { recordEnding: options.recordEnding } : {}),
-      // A delegated row's ending owes its filer a notice (FIX-2078); a cascaded
-      // cancel owes none when its cause shares the filer (D2).
+      // A delegated row's ending owes its filer a notice; a cascaded
+      // cancel owes none when its cause shares the filer.
       ...(delivery !== undefined
         ? {
-            // A ledger that owes no notices still resumes a parked wait (FIX-2082).
+            // A ledger that owes no notices still resumes a parked wait.
             delivers: delivery.hooks.notices !== false,
             causeSharesFiler: (row: Task) => {
               const cause = row.causedBy === undefined ? undefined : lookupRow(row.causedBy);
@@ -675,7 +408,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
   const ref = createTaskMethodTable<TInput, TOutput>({
     collectionId: options.collectionId,
     ...(options.session !== undefined ? { session: options.session } : {}),
-    // The one clock this collection stamps and judges leases against (FIX-1005).
+    // The one clock this collection stamps and judges leases against.
     now,
     storage,
     ...(options.onChange !== undefined ? { onChange: options.onChange } : {}),
@@ -689,10 +422,8 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
     ...(options.cascadeFiled !== undefined ? { cascadeFiled: options.cascadeFiled } : {}),
   });
 
-  // A request that runs again after a park (FIX-2123) is a new resolution of
-  // the board: its own rows, and the slots it lapsed (FIX-2170), are noted
-  // again, so it sends what it held when it ends, and a second park owes the
-  // pass a wake again.
+  // A request that runs again after a park re-notes its rows and lapsed slots, so it sends what it
+  // held at its end and a second park owes another wake.
   if (delivery?.ownRequest !== undefined) {
     const own = listAll().find((row) => row.filer?.requestId === delivery.ownRequest);
     if (own !== undefined) noteFiled(own);

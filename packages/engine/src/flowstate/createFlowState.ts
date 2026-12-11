@@ -39,6 +39,7 @@ import { warnOnce } from "@flow-state-dev/core/internal";
 import type { CapabilitySlot, StoreAdapter, StoresConfig } from "../stores/store-adapter";
 import { inMemoryStores } from "../stores";
 import { resolveProfileStores } from "./resolve-slots";
+import { defaultDataRoot } from "@flow-state-dev/core/flow-state-dir";
 import { installKits, kitStartedHost, planKits, type InstalledKits, type KitPlan } from "./kits";
 import type { FlowRunner } from "../transports/runner";
 import { refuseRetiredDispatcherOption } from "../transports/runner";
@@ -972,6 +973,17 @@ class InternalFlowState<TSettings extends object>
     return this.#runtimePromise;
   }
 
+  #resolvedDataRoot: string | undefined;
+
+  /**
+   * The app's data root, resolved once: the host names it; only an embedder
+   * that names none reaches the fallback, which refuses a working
+   * directory still holding the old folder by name, as every host does.
+   */
+  #dataRoot(): string {
+    return (this.#resolvedDataRoot ??= this.#options.dataRoot ?? fallbackDataRoot(process.cwd()));
+  }
+
   #resolveProfileName(): string {
     if (this.#resolvedProfile !== undefined) return this.#resolvedProfile;
 
@@ -1008,14 +1020,15 @@ class InternalFlowState<TSettings extends object>
     // store opens, and every entry point that reaches the runtime gets the
     // same refusal. Registered here, so `meta.flowKeys` lists a kit's flows
     // only after start-up.
-    const kits = await installKits(this.#kitPlan);
+    const kits = await installKits(this.#kitPlan, this.#options.folders);
     for (const flow of kits.flows) {
       this.#registry.register(flow);
     }
     this.#kitStarts = kits.started;
     const profileName = this.#resolveProfileName();
     const profile = this.#stores[profileName]!;
-    const { stores: resolved } = await resolveProfileStores({ profileName, profile });
+    const dataRoot = this.#dataRoot();
+    const { stores: resolved } = await resolveProfileStores({ profileName, profile, dataRoot });
     // Every resource write keeps the app's declared indexes in step (FIX-2532
     // D2). Wrapped here, before the router, the job queue or `runtime.stores`
     // takes the registry, so every handle derived from it writes through the
@@ -1109,6 +1122,7 @@ class InternalFlowState<TSettings extends object>
       modelResolver,
       voiceProvider,
       settings: this.#options.settings as FlowStateSettings | undefined,
+      dataRoot: this.#dataRoot(),
       onBackgroundWork: this.#options.onBackgroundWork,
       defaultSseHeartbeatMs: this.#options.defaultSseHeartbeatMs,
       durabilityProvider,
@@ -1158,6 +1172,7 @@ class InternalFlowState<TSettings extends object>
       stores,
       runtimeConfig,
       resolvePrincipal: this.#options.resolvePrincipal ?? defaultBodyUserIdPrincipalResolver,
+      installReport: kits.report,
       ...(this.#options.chat !== undefined ? { chat: this.#options.chat } : {})
     };
 
@@ -1538,4 +1553,13 @@ export function isFlowState(value: unknown): value is FlowState {
     typeof (value as FlowState).ready === "function" &&
     typeof (value as FlowState).dispose === "function"
   );
+}
+
+/** {@link defaultDataRoot}, its refusal as the engine's config error. */
+function fallbackDataRoot(cwd: string): string {
+  try {
+    return defaultDataRoot(cwd);
+  } catch (error) {
+    throw new FlowStateConfigError((error as Error).message);
+  }
 }

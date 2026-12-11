@@ -131,9 +131,9 @@ export const APPS = [
     port: 3130,
     kind: "spa",
     run: (() => {
-      const cwd = join(REPO, "labs/teammates");
-      const server = { cmd: TSX, args: [FSDEV, "dev", "--app", "@flow-state-dev/teammates", "--port", "3130", "--no-open"], cwd };
-      const vite = bin("labs/teammates", "vite");
+      const cwd = join(REPO, "packages/teammates");
+      const server = { cmd: TSX, args: [FSDEV, "dev", "--app", "@flow-state-dev/teammates/app", "--port", "3130", "--no-open"], cwd };
+      const vite = bin("packages/teammates", "vite");
       return {
         dev: [{ cmd: vite, args: ["build"], cwd }, { cmd: vite, args: ["build"], cwd, background: true, rebuildOnChange: join(cwd, "dist-client") }, recordingServer("teammates", server)],
         serve: [server],
@@ -142,9 +142,9 @@ export const APPS = [
     // The server alone, on its built pages, with a store of its own: the running server's store is never opened.
     preview: {
       id: "teammates",
-      command: [TSX, FSDEV, "dev", "--app", "@flow-state-dev/teammates", "--port", "{port}", "--no-open"],
-      cwd: "labs/teammates",
-      env: { TEAMMATES_STORE: "{scratch}/teammates.sqlite" },
+      command: [TSX, FSDEV, "dev", "--app", "@flow-state-dev/teammates/app", "--port", "{port}", "--no-open"],
+      cwd: "packages/teammates",
+      env: { TEAMMATES_APP: "{scratch}" },
       loaded: "/",
     },
   },

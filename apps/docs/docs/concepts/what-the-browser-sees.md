@@ -1,7 +1,7 @@
 ---
 title: What the browser sees
 type: concept
-description: The client is a thin, typed window onto a flow. A page calls actions, follows a session's stream and reads what the flow exposes, and gets nothing else.
+description: The client is a thin, typed window onto a flow. A page calls actions, follows a session and reads what the flow exposes, and gets nothing else.
 ---
 
 import Figure from "@site/src/components/Figure";
@@ -9,7 +9,7 @@ import TheWindow from "./figures/the-window.svg";
 
 # What the browser sees
 
-A browser page never runs your flow. The flow runs on the server, and the page reaches it through the client, a small typed window with three openings. The page can call an action, follow a session as it happens, and read the data the flow chooses to expose. Client data holds only the exposed fields, but the stream a page follows also carries each change to session state while a request runs, so keep anything a browser must never see out of state.
+A browser page never runs your flow. The flow runs on the server, and the page reaches it through the client, a small typed window with three openings. The page can call an action, follow a session as it happens, and read the data the flow chooses to expose. Client data holds only the fields the flow exposes, and so does anything the page hears about session state while a request runs.
 
 A flow is a self-contained system on the server, with actions you call and state of its own. A session is the record it keeps of many requests together.
 
@@ -128,7 +128,7 @@ In `SupportPage`, add `renderers={{ data: { "order-card": OrderCard } }}` to `Fl
 
 ## What the browser never gets
 
-A field in session state that is not in `client.expose` never appears in `useClientData` or the session snapshot. It is not a secret, though: while a request runs, a change to it can travel in the stream's state-change events, so keep secrets out of session state. Items the flow marks as not for the client, such as block traces and router decisions, are removed from the stream. The `userId` the page sends is caller input, not proof. When the server checks who is calling (see the [Client reference](../reference/client.md)), it ignores this `userId` and uses the request's credentials.
+A field in session state that is not in `client.expose` never appears in `useClientData`, in the session snapshot, or in the state changes a request streams. Request state and a block's own state are streamed whole, so keep secrets out of both. [Values on items](../reference/items.md#values-on-items) has the rule for each scope. Items the flow marks as not for the client, such as block traces and router decisions, are removed from the stream. The `userId` the page sends is caller input, not proof. When the server checks who is calling (see the [Client reference](../reference/client.md)), it ignores this `userId` and uses the request's credentials.
 
 ## Without React
 
@@ -150,7 +150,7 @@ export async function askSupport(userId: string, text: string) {
 }
 ```
 
-`sent.stream({ ... })` follows that one request as it runs. It does not reconnect on its own: if the connection drops, open it again with `startingAfter` set to the last sequence number you saw, and the server sends what you missed before carrying on. `fsd.sessions.stream(sessionId)` follows the whole session and retries by itself.
+`sent.stream({ ... })` follows that one request as it runs. It does not reconnect on its own: if the connection drops, open it again with `startingAfter` set to the last sequence number you saw, and the server sends what you missed before carrying on. To follow the whole session, requests from other clients included, use `sessionFeed(fsd, sessionId)` from the same package. It keeps the session's items current and recovers by itself.
 
 `import type` keeps the flow's server code out of a browser bundle, and the type is what makes a misspelt action name a compile error. [Client options](../reference/client.md) has the rest.
 
@@ -158,7 +158,7 @@ export async function askSupport(userId: string, text: string) {
 
 - **Types follow the flow.** `reply` with the wrong input fails to compile.
 - **A new field stays out of client data.** Add `refundLimit` to session state and `useClientData` returns nothing for it until you name it in `expose`.
-- **A dropped stream loses nothing.** Reopen a request's stream with `startingAfter` and the server sends what you missed; `useSession` and a session stream reconnect by themselves.
+- **A dropped stream loses nothing.** Reopen a request's stream with `startingAfter` and the server sends what you missed; `useSession` and a session feed recover by themselves.
 - **Credentials live in one place.** Pass a `fetcher` that adds an `Authorization` header to `FlowProvider` (or `createClient`), and every call and stream carries it.
 
 ## How it fits with the others

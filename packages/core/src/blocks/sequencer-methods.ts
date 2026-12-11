@@ -7,6 +7,7 @@ import type {
   RescueHandlerSpec
 } from "../types/block";
 import type { UsesEntry } from "../capability/types";
+import type { HookFillsConfig } from "../hooks/define-hook";
 import type { StepOptions } from "./internal/arg-shapes";
 
 export type { StepOptions, StepOutcome } from "./internal/arg-shapes";
@@ -491,6 +492,11 @@ export type SequencerConfig<
   /** Capabilities to install. Merges resources, state schemas, targets,
    *  and any active preset surfaces into this sequencer's config. */
   uses?: readonly UsesEntry[];
+  /**
+   * Fills for the hook blocks this sequencer places (`.tap(h.block)`, a
+   * `h.handler()` step): hook name to the blocks that fill it, in order.
+   */
+  hooks?: HookFillsConfig;
   /**
    * Active status message for this sequencer — declarative sugar for
    * `ctx.emit.status()` at sequencer start. A static string is emitted once

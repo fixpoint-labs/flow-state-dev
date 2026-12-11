@@ -1,0 +1,227 @@
+// FIX-3176 (epic FIX-3165).
+/**
+ * Folder trust and plugin enables: the host OS user's one allow file,
+ * `~/.flow-state/trust.json`.
+ *
+ * ```json
+ * { "<real path of a .flow-state folder>": { "trusted": true, "grantedAt": "…",
+ *     "trustedOnlyHash": { "<settings key>": "<hash>" },
+ *     "plugins": { "<name>": { "hash": "…", "enabledAt": "…" } } } }
+ * ```
+ *
+ * - **Keyed by the folder's real path**, never its content or its remote: a
+ *   clone of a trusted repository is a new path and is asked about again, and
+ *   a moved folder is too. The working root is resolved through `realpath`;
+ *   the `.flow-state` name is joined after it, unresolved, so a repository
+ *   whose `.flow-state` is a link to a trusted folder doesn't borrow its trust.
+ * - **One writer of trust**, {@link grantTrust}, which `init` calls only after
+ *   the operator confirms. No settings or key write records it.
+ * - **Trust also binds the `trustedOnly` values the operator confirmed** (the
+ *   epic's A1 (b)): {@link grantTrust} records, for each kit it is given, a
+ *   hash of that kit's `trustedOnly` values under its settings key. {@link
+ *   resolveTrust} recomputes each kit's and reports it `confirmed` only while
+ *   its hash matches. `kitSettings.read` applies a folder's `trustedOnly`
+ *   field only for a kit confirmed `true`; a kit the grant didn't cover, or
+ *   whose values changed, reads them as from an untrusted folder. Every other
+ *   setting, and the folder's keys, stay trusted.
+ * - **Writes are atomic and serialized**: a lock beside the file, then a temp
+ *   file and a rename. Trust and enables share the file and the lock.
+ *
+ * Always the host OS user's `~/.flow-state/`, on a multi-principal host too:
+ * the folder's code and commands run as that user, so no principal grants or
+ * revokes it.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import { z } from "zod";
+import { FLOW_STATE_DIR, TRUST_FILE } from "@flow-state-dev/core/flow-state-dir";
+import { segmentNameProblem } from "@flow-state-dev/core/helpers";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
+import { acquireLock, releaseLock, type LockBounds } from "@flow-state-dev/workspace";
+import { valueHash } from "./confirmed";
+import { realOrResolved } from "./real-path";
+import { hostUserFolder, scopeFolderOf } from "./scopes";
+import { getAt, readSettingsFile } from "./settings";
+import { trustedOnlyValues } from "./trusted-only";
+import type { FolderTrust, ReadFrom, SettingsScope } from "./where";
+
+/** One plugin a scope enabled, by the hash of the files enabled. */
+export interface PluginEnable {
+  readonly hash: string;
+  readonly enabledAt: string;
+}
+
+const entrySchema = z.object({
+  trusted: z.boolean().optional(),
+  grantedAt: z.string().optional(),
+  trustedOnlyHash: z.record(z.string()).optional(),
+  plugins: z.record(z.object({ hash: z.string(), enabledAt: z.string() })).default({}),
+});
+const fileSchema = z.record(entrySchema);
+type TrustRecord = z.infer<typeof fileSchema>;
+
+/** A write to the allow file is one small file: waited on briefly, and a holder that died is passed quickly. */
+const TRUST_LOCK_BOUNDS: LockBounds = { waitMs: 10_000, pollMs: 25, staleAfterMs: 30_000 };
+
+function trustFile(): string {
+  return join(hostUserFolder(), TRUST_FILE);
+}
+
+/**
+ * The key a `.flow-state` folder is recorded under: its parent's real path,
+ * then its own name, unresolved. A parent that doesn't exist yet is used as
+ * given, made absolute.
+ */
+function recordKey(scopePath: string): string {
+  return join(realOrResolved(dirname(resolve(scopePath))), basename(scopePath));
+}
+
+/** @throws Error naming the file when it isn't the allow file's shape: an unreadable record trusts nothing. */
+function readRecord(): TrustRecord {
+  const file = trustFile();
+  if (!existsSync(file)) return {};
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(`${file} is not JSON (${(error as Error).message}). Fix or delete it; until then no folder is trusted.`);
+  }
+  const parsed = fileSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(`${file} is not a trust record: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+  }
+  return parsed.data;
+}
+
+/** Read, change and write the allow file under its lock. */
+async function updateRecord(change: (record: TrustRecord) => void): Promise<void> {
+  const file = trustFile();
+  await mkdir(dirname(file), { recursive: true });
+  const lease = await acquireLock(`${file}.lock`, TRUST_LOCK_BOUNDS, { owner: "trust.json", what: file });
+  try {
+    const record = readRecord();
+    change(record);
+    await atomicWriteFile(file, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
+  } finally {
+    releaseLock(lease);
+  }
+}
+
+/** A kit whose settings a grant covers: its `config` schema, at `settings.json` → `key` (default its name). */
+export interface TrustedKit {
+  readonly kitName: string;
+  readonly configSchema: unknown;
+  /** The settings key, for a kit read under another one (`"plugins.<name>"`). */
+  readonly key?: string;
+}
+
+/** Each kit's settings key, and the hash of the `trustedOnly` values it reads from the folder's `settings.json` now. */
+function trustedOnlyHashes(folder: string, kits: readonly TrustedKit[]): Record<string, string> {
+  const file = readSettingsFile(folder);
+  const hashes: Record<string, string> = {};
+  for (const kit of kits) {
+    const key = kit.key ?? kit.kitName;
+    const path = key.split(".");
+    hashes[key] = valueHash(trustedOnlyValues(kit.configSchema, getAt(file, path), path));
+  }
+  return hashes;
+}
+
+
+/**
+ * Whether the host OS user granted trust to `workingRoot`'s `.flow-state/`
+ * folder. Only a grant counts. A working root of the home folder needs one
+ * too: reading the user scope as the user layer needs no trust, but the home
+ * folder as a working root (a dotfiles repository, say, that a folder under
+ * it resolves its git root to) is treated like any other folder.
+ *
+ * `root` is `workingRoot`'s real path: the folder the grant covers, and the
+ * bound `readKeys` reads discovered env files within.
+ *
+ * For a trusted folder, `confirmed` says, for each of `kits` by its settings
+ * key, whether its `trustedOnly` values still hash to what the grant recorded
+ * for that key; a key the grant didn't record is `false`. A kit `confirmed`
+ * `false` is what `init` asks about again.
+ * `kits` is required, so leaving it out is a type error rather than a skipped
+ * check. A caller that needs only `trusted` (fsdev's keys) passes `[]`. A
+ * settings file that no longer reads confirms nothing.
+ *
+ * @throws Error when the allow file can't be read as one.
+ */
+export async function resolveTrust(workingRoot: string, kits: readonly TrustedKit[]): Promise<FolderTrust> {
+  const root = realOrResolved(workingRoot);
+  const folder = join(workingRoot, FLOW_STATE_DIR);
+  const entry = readRecord()[recordKey(folder)];
+  if (entry?.trusted !== true) return { trusted: false, root };
+  let now: Record<string, string> = {};
+  try {
+    now = trustedOnlyHashes(folder, kits);
+  } catch {
+    // A settings file that doesn't read holds none of the values the operator confirmed.
+  }
+  const recorded = entry.trustedOnlyHash ?? {};
+  const confirmed: Record<string, boolean> = {};
+  for (const kit of kits) {
+    const key = kit.key ?? kit.kitName;
+    confirmed[key] = now[key] !== undefined && recorded[key] === now[key];
+  }
+  return { trusted: true, root, confirmed };
+}
+
+/**
+ * Record that the operator trusts `workingRoot`'s folder. The one writer of
+ * trust: call it only after the operator confirmed (`init` on a terminal, or
+ * its `--trust`). Its plugin enables are kept.
+ *
+ * Records, for each of `kits` by its settings key, a hash of the
+ * `trustedOnly` values it reads from the folder's `settings.json` now: the
+ * values `init` showed the operator (the empty set's hash for a kit with
+ * none). It replaces what an earlier grant recorded, so only the kits given
+ * here are confirmed. `kits` is required.
+ *
+ * @throws SettingsError when the folder's `settings.json` isn't a JSON object.
+ */
+export async function grantTrust(workingRoot: string, kits: readonly TrustedKit[]): Promise<void> {
+  const folder = join(workingRoot, FLOW_STATE_DIR);
+  const key = recordKey(folder);
+  const trustedOnlyHash = trustedOnlyHashes(folder, kits);
+  await updateRecord((record) => {
+    record[key] = {
+      ...record[key],
+      plugins: record[key]?.plugins ?? {},
+      trusted: true,
+      grantedAt: new Date().toISOString(),
+      trustedOnlyHash,
+    };
+  });
+}
+
+/**
+ * Record that `scope` of the read `from` (the user's own `.flow-state/`, or
+ * the working root's) enables plugin `name` at `hash`, as `writeKey` writes a
+ * key. Never records trust.
+ *
+ * @throws Error naming the folder for a `"folder"` enable in an untrusted folder.
+ * @throws Error when `name` is not a legal segment name, or the read has no user scope and `scope` is `"user"`.
+ */
+export async function enablePlugin(from: ReadFrom, scope: SettingsScope, name: string, hash: string): Promise<void> {
+  const problem = segmentNameProblem(name);
+  if (problem !== undefined) throw new Error(`"${name}" can't name a plugin (${problem}).`);
+  const scopePath = scopeFolderOf(from, scope);
+  if (scopePath === undefined) throw new Error(`This read has no user scope to enable plugin "${name}" in.`);
+  // FIX-3176 D:89: the write-time backstop; a commit in an untrusted folder can never enable its own plugin.
+  if (scope === "folder" && !from.trust.trusted) {
+    throw new Error(`${scopePath} is not a trusted folder, so its plugins can't be enabled. Trust it with \`init\` first.`);
+  }
+  const key = recordKey(scopePath);
+  await updateRecord((record) => {
+    const entry = record[key] ?? { plugins: {} };
+    record[key] = { ...entry, plugins: { ...entry.plugins, [name]: { hash, enabledAt: new Date().toISOString() } } };
+  });
+}
+
+/** The plugins the scope at `scopePath` enables, by name; `{}` when it enables none. */
+export async function readEnables(scopePath: string): Promise<Readonly<Record<string, PluginEnable>>> {
+  return readRecord()[recordKey(scopePath)]?.plugins ?? {};
+}

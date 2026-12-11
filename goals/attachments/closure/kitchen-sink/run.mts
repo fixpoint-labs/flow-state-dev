@@ -4,7 +4,7 @@
  * `walkSurface` in one real browser against `next dev`.
  *
  *   Host:  `next dev` on its own default store (SQLite, the app's
- *          `.fsdev/data`; the app honours a scratch store file only in test
+ *          `.flow-state/data/app`; the app honours a scratch store file only in test
  *          mode, which the closure refuses), its harness worktrees cut from a
  *          scratch checkout, `KITCHEN_SINK_REAL_HARNESS=1`. The restart stops
  *          the server's process group and starts it again on the same store.

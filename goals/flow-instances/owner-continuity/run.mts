@@ -165,7 +165,7 @@ await runGoal(async (failures) => {
       failures.push(`cli B on A's session: status ${foreign.status} ${foreign.stderr.slice(0, 200)}`);
     }
     // Read the session from the CLI's default local SQLite store.
-    const cliStores = createSQLiteStores({ filename: join(cwd, ".fsdev", "data", "fsdev.db") });
+    const cliStores = createSQLiteStores({ filename: join(cwd, ".flow-state", "data", "fsdev", "fsdev.db") });
     try {
       const record = await cliStores.session.get("cli_s_a");
       if (record?.state.marker !== "east-ran" || record.flowId !== fixture.east.id) {

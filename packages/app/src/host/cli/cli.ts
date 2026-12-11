@@ -1,0 +1,443 @@
+/**
+ * `createAppCli`: an app's `init [folder] [--trust]`, `start [folder]` and
+ * `doctor [folder]`. `init` is trust's one confirmation; `start` opens a folder
+ * (the one named, else this one when it holds `.flow-state/settings.json`, else
+ * the app's default) and serves the app's `start` hook through the one host;
+ * `doctor` only reads. Settings are the kit's `config`, so it takes no others.
+ * An app adds its own commands through `commands`, parsed and listed in the
+ * help as the built-ins are. With `gitRepository`, `init` also makes a folder
+ * it trusts a git repository, when none holds it.
+ */
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
+import type { z } from "zod";
+import type { FlowState } from "../server/flow-state";
+import { ENV_FILE, FLOW_STATE_DIR, flowStateDataPath, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
+import { errorText } from "@flow-state-dev/core/helpers";
+import { hostGit } from "@flow-state-dev/workspace/internal";
+import { readKeys } from "../../keys";
+import { SettingsError, kitSettings } from "../../settings";
+import { resolveTrust, type TrustedKit } from "../../trust";
+import { isKitConfirmed } from "../../where";
+import { confirmTrust, terminalPrompt } from "./confirm-trust";
+import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
+import { AppHostError } from "../server/host-error";
+import { recordFailure } from "../server/last-failure";
+import { runAppHost } from "../server/serve-host";
+
+/** One coding harness's readiness, as `harnessReadiness(...).read()` (`@flow-state-dev/harness-manager`) returns it. */
+export interface ReadinessReport {
+  readonly label: string;
+  readonly ready: boolean;
+  readonly reason: string | null;
+  readonly remedy: string | null;
+}
+
+/** What an app hands {@link createAppCli}. */
+export interface AppCliOptions<C extends z.ZodTypeAny> {
+  /** The app's name: its data folder (`.flow-state/data/<app>/`) and the command the help names. */
+  readonly app: string;
+  /** The kit whose `config` is the app's settings. */
+  readonly kit: SettingsKit<C>;
+  /**
+   * Paths, relative to a folder, of the app's own layout before `.flow-state/`
+   * (`teammates.json`, `.teammates/`), `/`-separated, a `*` segment matching any
+   * one entry (`oldLayoutProblem`). `init`, `start` and `doctor` refuse a folder
+   * holding one by name, as they refuse core's `OLD_LAYOUT`; nothing reads them.
+   */
+  readonly oldLayout?: readonly string[];
+  /** Other kits whose settings the folder holds: `init` confirms their `trustedOnly` values too. */
+  readonly kits?: readonly TrustedKit[];
+  /** The port `start` listens on when `--port` names none. Default: a free one. */
+  readonly defaultPort?: number;
+  /** The folder `start` and `init` open when none is named and this one isn't an app's (D1). `~` is the home folder. */
+  readonly defaultFolder: string;
+  /**
+   * `"single"` (default): one person's install; start-up applies the keys to
+   * `process.env`. `"multi"`: a server for many; each model call resolves with
+   * its own principal's keys, which are never written to `process.env`.
+   */
+  readonly principals?: Principals;
+  /** For `doctor`: each coding harness's readiness, from `harnessReadiness`. */
+  readonly readiness?: () => Promise<readonly ReadinessReport[]>;
+  /**
+   * Build the server for an opened folder: the app's FlowState, with
+   * `createFlowState({ dataRoot: opened.dataRoot, modelResolver: opened.models(...) })`.
+   * Read the launch environment from `opened.launchEnv`, never `process.env`.
+   * Its kits' UI slots draw only once `opened.uiFills(kits)` has built them and
+   * its `kit` and `adapter` are installed; its Settings screen reads and saves
+   * through `opened.admin({ operator })`, its `flow` and `adapter` installed.
+   */
+  readonly start: (opened: OpenedFolder<z.output<C>>) => FlowState | Promise<FlowState>;
+  /**
+   * The app's own commands, by the name typed after the app's. Each is parsed
+   * and listed in the help as `init`, `start` and `doctor` are. A name that is
+   * a built-in's (`init`, `start`, `doctor`, `help`) throws when the CLI is made.
+   */
+  readonly commands?: Readonly<Record<string, AppCommand>>;
+  /**
+   * `true`: when no git repository holds the folder (`git rev-parse
+   * --show-toplevel` fails there) and nothing is at its `.git` (a folder, a
+   * file or a link, dangling or not), `init` runs `git init` in it once
+   * `.flow-state/` is written and the folder is trusted, whether this run
+   * granted trust (a first grant, or changed values re-confirmed) or the folder
+   * was trusted already. When `init` asks, it says first that it makes one;
+   * either way it prints `Created a git repository in <folder>.`. A repository
+   * that holds the folder, a parent's included, is left alone. A `.git` that
+   * is there but is no repository fails `init` (exit 1), naming it, and is left
+   * untouched: before trust is asked, or after, with the trust kept, when it
+   * appears while trust is being asked. A confirmation declined, or an `init`
+   * refused, makes none. A failed `git init` exits 1 with git's message, and
+   * the folder's trust stays. Default `false`.
+   */
+  readonly gitRepository?: boolean;
+}
+
+/**
+ * A command an app mounts on {@link createAppCli} through `commands`. Its
+ * arguments are parsed with `parseArgs` as the built-ins' are: positionals
+ * allowed, an option it doesn't declare refused as a usage error (exit 2).
+ */
+export interface AppCommand {
+  /** One line for the help, beside the command's name. */
+  readonly summary: string;
+  /** The options it takes, as `parseArgs` reads them. Absent: none, positionals only. */
+  readonly options?: ParseArgsOptionsConfig;
+  /**
+   * Run it with the parsed arguments, writing through `io` (the process's, or
+   * the one a test hands to `run`). Resolves with the exit code. A throw exits
+   * 1 with its message, as a built-in's does.
+   */
+  run(args: AppCommandArgs, io: AppCliIo): Promise<number>;
+}
+
+/** What {@link AppCommand.run} is handed: `parseArgs`'s `values` and `positionals`. */
+export interface AppCommandArgs {
+  readonly values: { readonly [option: string]: string | boolean | (string | boolean)[] | undefined };
+  readonly positionals: readonly string[];
+}
+
+/** Where a command reads and writes: the process's, unless a test hands in its own. */
+export interface AppCliIo {
+  readonly cwd: string;
+  write(line: string): void;
+  /** Ask the operator. Absent: no terminal to ask on. */
+  prompt?(question: string): Promise<string>;
+}
+
+/** An app's command line. */
+export interface AppCli {
+  /**
+   * Run one command. Pass `process.argv` (or the arguments after the command
+   * name). Resolves with the exit code; with the process's own io, also sets
+   * `process.exitCode`. `start` resolves only once its server stops for good.
+   */
+  run(argv?: readonly string[], io?: AppCliIo): Promise<number>;
+}
+
+/** Bad arguments: exit 2. */
+const EXIT_USAGE = 2;
+
+class UsageError extends Error {}
+
+/** The most a local `git rev-parse` or `git init` may take. */
+const LOCAL_GIT_TIMEOUT_MS = 30_000;
+
+/** The commands every app has; an app's own may not take these names. */
+const BUILT_IN_COMMANDS = ["init", "start", "doctor", "help"] as const;
+
+/**
+ * An app's `init`, `start` and `doctor`, and its own `commands`.
+ *
+ * @throws Error when one of `commands` takes a built-in command's name.
+ */
+export function createAppCli<C extends z.ZodTypeAny>(options: AppCliOptions<C>): AppCli {
+  const { app } = options;
+  const commands = options.commands ?? {};
+  for (const name of BUILT_IN_COMMANDS) {
+    if (Object.hasOwn(commands, name)) throw new Error(`${app}: the command "${name}" is a built-in one; give the app's own another name`);
+  }
+  const principals = options.principals ?? "single";
+  const kits: readonly TrustedKit[] = [options.kit, ...(options.kits ?? [])];
+  const help = `${app}
+
+Usage:
+  ${app} init [folder] [--trust]     Make an app folder and trust it
+  ${app} start [folder]              Open the app (--port n, --host h, --no-open, --dotenv file)
+  ${app} doctor [folder]             Check what the folder needs
+${Object.entries(commands)
+  .map(([name, command]) => `  ${app} ${name.padEnd(27)} ${command.summary}\n`)
+  .join("")}
+With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${options.defaultFolder}.
+`;
+
+  const folderOf = (positionals: readonly string[], io: AppCliIo) =>
+    resolveFolder({ folder: positionals[0], cwd: io.cwd, defaultFolder: options.defaultFolder });
+
+  async function init(argv: readonly string[], io: AppCliIo): Promise<number> {
+    const { values, positionals } = args(argv, { trust: { type: "boolean" } });
+    const { workingRoot } = folderOf(positionals, io);
+    // Before anything is made: a folder still on the old layout isn't made an app's.
+    const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
+    if (oldLayout !== undefined) throw new AppHostError(oldLayout);
+    const folder = join(workingRoot, FLOW_STATE_DIR);
+    mkdirSync(folder, { recursive: true });
+    if (!existsSync(join(folder, SETTINGS_FILE))) writeFileSync(join(folder, SETTINGS_FILE), "{}\n");
+    // ER-2: the folder's keys stay out of git.
+    const ignore = join(folder, ".gitignore");
+    const ignored = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
+    if (!ignored.split("\n").includes(ENV_FILE)) writeFileSync(ignore, `${ignored}${ignored === "" || ignored.endsWith("\n") ? "" : "\n"}${ENV_FILE}\n`);
+    io.write(`${app} folder: ${workingRoot}`);
+    let makeRepository = false;
+    if (options.gitRepository === true && !(await inRepository(workingRoot))) {
+      // `git init` would adopt a `.git` git doesn't read as a repository (no HEAD, a link
+      // elsewhere), keeping a planted config or hooks, or writing through the link.
+      if (pathTaken(dotGitOf(workingRoot))) throw notRepository(workingRoot);
+      makeRepository = true;
+    }
+    const outcome = await confirmTrust({
+      workingRoot,
+      kits,
+      trust: values.trust === true,
+      prompt: io.prompt,
+      trustCommand: `${app} init --trust ${workingRoot}`,
+      write: io.write,
+      ...(makeRepository ? { grantNote: `No git repository holds ${workingRoot}: init makes one there (git init) if you confirm.` } : {}),
+    });
+    if (makeRepository && (outcome === "granted" || outcome === "already")) {
+      // The check above ran before the prompt, so a `.git` could appear since. Reserve the path:
+      // `mkdir` without `recursive` fails on anything there, a link included, and follows none.
+      // `git init` then fills this empty folder, the operator's own at 0700, so another user
+      // can't plant into it. A process running as the operator is outside this guard: it can
+      // already do anything the operator can.
+      const dotGit = dotGitOf(workingRoot);
+      try {
+        mkdirSync(dotGit, { mode: 0o700 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") throw notRepository(workingRoot);
+        throw error;
+      }
+      try {
+        await hostGit(["init", "--quiet"], { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
+      } catch (error) {
+        // Remove only the folder made above, and only while it is still a folder, never a link.
+        if (lstatSync(dotGit, { throwIfNoEntry: false })?.isDirectory() === true) rmSync(dotGit, { recursive: true, force: true });
+        // Trust stays: it was confirmed, and the repository is a separate step.
+        throw new AppHostError(`git init in ${workingRoot} failed: ${errorText(error)}`, 1);
+      }
+      io.write(`Created a git repository in ${workingRoot}.`);
+    }
+    return 0;
+  }
+
+  async function start(argv: readonly string[], io: AppCliIo): Promise<number> {
+    const { values, positionals } = args(argv, {
+      port: { type: "string" },
+      host: { type: "string" },
+      "no-open": { type: "boolean" },
+      dotenv: { type: "string", multiple: true },
+    });
+    const port = values.port === undefined ? (options.defaultPort ?? 0) : Number(values.port);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port ?? options.defaultPort}`);
+    const { workingRoot, choice } = folderOf(positionals, io);
+    const check = () => {
+      if (!existsSync(join(workingRoot, FLOW_STATE_DIR, SETTINGS_FILE))) {
+        throw new AppHostError(`${workingRoot} is not an ${app} folder yet. Run: ${app} init${choice === "named" ? ` ${workingRoot}` : ""}`);
+      }
+    };
+    const pkg = ownPackage();
+    const host = await runAppHost({
+      host: values.host,
+      port,
+      cwd: pkg?.root ?? io.cwd,
+      app: pkg?.name,
+      supervise: true,
+      open: values["no-open"] !== true,
+      banner: [folderLine(workingRoot, choice)],
+      check,
+      runtime: async () => {
+        check();
+        try {
+          const opened = await openAppFolder({ app, kit: options.kit, workingRoot, principals, dotenv: values.dotenv ?? [], oldLayout: options.oldLayout ?? [] });
+          const flowState = await options.start(opened);
+          let flowNames: string[];
+          try {
+            flowNames = (await flowState.getRuntime()).registry.list().map((flow) => flow.id);
+          } catch (error) {
+            await flowState.dispose().catch(() => {});
+            throw new AppHostError(`${app} failed to start: ${errorText(error)}`);
+          }
+          return { serveApp: flowState, flowNames, dataLine: opened.dataRoot, releaseRuntime: () => flowState.dispose() };
+        } catch (error) {
+          // The next start's Settings screen shows what failed, and when (the admin flow's lastFailure).
+          recordFailure(flowStateDataPath(workingRoot, app), errorText(error));
+          throw error;
+        }
+      },
+    });
+    return host.exited;
+  }
+
+  async function doctor(argv: readonly string[], io: AppCliIo): Promise<number> {
+    const { positionals } = args(argv, {});
+    const { workingRoot, choice } = folderOf(positionals, io);
+    let problems = 0;
+    const line = (status: "ok" | "off" | "warn" | "fail", name: string, detail: string, fix?: string) => {
+      if (status === "warn" || status === "fail") problems += 1;
+      io.write(`${status.padEnd(5)} ${name.padEnd(14)} ${detail}${fix === undefined ? "" : `\n      ${"".padEnd(14)} ${fix}`}`);
+    };
+    io.write(folderLine(workingRoot, choice));
+    const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
+    if (oldLayout !== undefined) line("fail", "Old layout", oldLayout);
+    if (!existsSync(join(workingRoot, FLOW_STATE_DIR, SETTINGS_FILE))) {
+      line("fail", "Folder", `no ${FLOW_STATE_DIR}/${SETTINGS_FILE}`, `Run: ${app} init${choice === "named" ? ` ${workingRoot}` : ""}`);
+      return 1;
+    }
+    const trust = await resolveTrust(workingRoot, kits);
+    const changed = kits.some((kit) => !isKitConfirmed(trust, kit));
+    // Untrusted is a choice, not a problem: the app runs on the user's own settings and keys.
+    if (!trust.trusted) line("off", "Trust", "not trusted: its settings that run commands, and its .env, are unused", `To use them: ${app} init --trust`);
+    else if (changed) line("warn", "Trust", "trusted, but values only a trusted folder may set changed since", `Confirm them: ${app} init`);
+    else line("ok", "Trust", "trusted");
+    const where = { workingRoot, trust, ...(principals === "multi" ? { principal: null, principals: "multi" as const } : {}) };
+    try {
+      await kitSettings(options.kit).read(where);
+      line("ok", "Settings", `${SETTINGS_FILE} reads`);
+    } catch (error) {
+      if (!(error instanceof SettingsError)) throw error;
+      for (const problem of error.problems) line("fail", "Settings", `${problem.file}: ${problem.message}`);
+    }
+    const keys = await readKeys(where);
+    for (const { name, file } of keys.refused) line("warn", "Keys", `${name} in ${file} is ignored: a found env file can't set a proxy or a provider base URL`, "Set it in the shell, or remove it");
+    if (keys.refused.length === 0) line("ok", "Keys", `${keys.files.length} env file${keys.files.length === 1 ? "" : "s"} read`);
+    for (const harness of (await options.readiness?.()) ?? []) {
+      if (harness.ready) line("ok", harness.label, "ready");
+      else line("off", harness.label, `not set up: ${harness.reason ?? "unknown"}`, harness.remedy ?? undefined);
+    }
+    return problems === 0 ? 0 : 1;
+  }
+
+  return {
+    async run(argv = process.argv, given) {
+      const io = given ?? processIo();
+      const [command, ...rest] = argv === process.argv ? argv.slice(2) : argv;
+      let code: number;
+      try {
+        switch (command) {
+          case undefined:
+          case "help":
+          case "--help":
+          case "-h":
+            io.write(help);
+            code = 0;
+            break;
+          case "init":
+            code = await init(rest, io);
+            break;
+          case "start":
+            code = await start(rest, io);
+            break;
+          case "doctor":
+            code = await doctor(rest, io);
+            break;
+          default:
+            if (command !== undefined && Object.hasOwn(commands, command)) {
+              const mounted = commands[command]!;
+              code = await mounted.run(args(rest, mounted.options ?? {}), io);
+              break;
+            }
+            throw new UsageError(`Unknown command "${command}". Run: ${app} help`);
+        }
+      } catch (error) {
+        io.write(error instanceof UsageError || error instanceof AppHostError || error instanceof SettingsError ? error.message : `Unexpected error: ${errorText(error)}`);
+        code = error instanceof UsageError ? EXIT_USAGE : error instanceof AppHostError ? error.exitCode : 1;
+      }
+      if (given === undefined) process.exitCode = code;
+      return code;
+    },
+  };
+}
+
+/** `parseArgs`, folder positional allowed, its refusals as usage errors. */
+function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], config: T) {
+  try {
+    return parseArgs({ args: [...argv], options: config, allowPositionals: true, strict: true });
+  } catch (error) {
+    throw new UsageError(errorText(error));
+  }
+}
+
+/**
+ * Whether a git repository holds `folder`, its own or a parent's. Only git's
+ * own answer, exit 128 with "not a git repository", means none.
+ *
+ * @throws AppHostError when git can't answer (a timeout, no git, a `.git` it can't read).
+ */
+async function inRepository(folder: string): Promise<boolean> {
+  try {
+    // The match below is on git's English message: `LC_ALL=C` overrides the host's `LANG`/`LC_*`
+    // that `hostGit` passes, and under C gettext ignores `LANGUAGE` (which isn't passed anyway).
+    await hostGit(["rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: LOCAL_GIT_TIMEOUT_MS, env: { LC_ALL: "C" } });
+    return true;
+  } catch (error) {
+    const { code, stderr } = error as { code?: unknown; stderr?: unknown };
+    if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return false;
+    throw new AppHostError(`git can't tell whether a repository holds ${folder}: ${errorText(error)}`, 1);
+  }
+}
+
+/** The folder's `.git` path. */
+function dotGitOf(workingRoot: string): string {
+  return join(workingRoot, ".git");
+}
+
+/** `init`'s refusal of a `.git` git doesn't read as a repository: exit 1, naming it. */
+function notRepository(workingRoot: string): AppHostError {
+  return new AppHostError(`${dotGitOf(workingRoot)} exists but isn't a repository; remove or fix it, then run init again`, 1);
+}
+
+/** Whether anything is at `path`, a link included, dangling or not: `lstat`, never following it. */
+function pathTaken(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+/** The process's io: a question only where both ends are a terminal. */
+function processIo(): AppCliIo {
+  const prompt = terminalPrompt(process.stdout);
+  return {
+    cwd: process.cwd(),
+    write: (line) => process.stdout.write(`${line}\n`),
+    ...(prompt === undefined ? {} : { prompt }),
+  };
+}
+
+/**
+ * The package whose command this process runs (`process.argv[1]`, followed
+ * through links): its name and root. Its `getAssetPath()` names the pages
+ * `start` serves, resolved as `fsdev dev --app <name>` resolves them.
+ */
+function ownPackage(): { name: string; root: string } | undefined {
+  const entry = process.argv[1];
+  if (entry === undefined) return undefined;
+  let dir: string;
+  try {
+    dir = dirname(realpathSync(entry));
+  } catch {
+    return undefined;
+  }
+  for (; ; dir = dirname(dir)) {
+    const manifest = join(dir, "package.json");
+    if (existsSync(manifest)) {
+      const name = (JSON.parse(readFileSync(manifest, "utf8")) as { name?: unknown }).name;
+      return typeof name === "string" ? { name, root: dir } : undefined;
+    }
+    if (dirname(dir) === dir) return undefined;
+  }
+}

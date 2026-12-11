@@ -395,13 +395,15 @@ async function main(): Promise<{ failures: string[]; evidence: string }> {
       }
     }
 
-    // ---- hook-fails: the action refused, then its hook failed the request ----
+    // ---- hook-fails: the action refused, then a requestFinished fill threw ----
+    // A fill after the action's block never fails the request: the row reads
+    // the action's own refusal.
     const failsProblem = await startFromRow(page, ids.hookFails, "hookFails");
     if (failsProblem !== undefined) fail("hook-fails", failsProblem);
     else {
       grade("hook-fails", await readOutcome(page, ids.hookFails, "hookFails", settled), {
-        state: "failed",
-        contains: [answers.hookFails.error, answers.hookFails.refusal],
+        state: "refused",
+        contains: [answers.hookFails.refusal],
       });
     }
     await page.screenshot({ path: join(SHOTS, "rows.png"), fullPage: true });
@@ -412,7 +414,7 @@ async function main(): Promise<{ failures: string[]; evidence: string }> {
       hook: { output: { ok: false, error: answers.hook }, status: "completed" },
       ref: { output: answers.ref, status: "completed" },
       suspend: { output: { ok: true, answer: answers.suspend }, status: "completed" },
-      hookFails: { output: { ok: false, error: answers.hookFails.refusal }, error: answers.hookFails.error, status: "failed" },
+      hookFails: { output: { ok: false, error: answers.hookFails.refusal }, status: "completed" },
     };
     const withOutput = await listRequests(front.origin, "?include_result_output=true");
     const summaries = await listRequests(front.origin, "");

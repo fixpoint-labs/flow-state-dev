@@ -4,7 +4,7 @@ import { compilerDeclarationErrors } from "./compiler-declarations.mjs";
 import { workspaceManifests } from "./workspace-members.mjs";
 
 const rootDir = process.cwd();
-const packages = ["contracts", "core", "engine", "client", "react", "testing", "fsdev", "store-sqlite", "store-postgres", "orchestration", "patterns", "workforce"];
+const packages = ["contracts", "core", "engine", "client", "react", "testing", "fsdev", "store-sqlite", "store-postgres", "orchestration", "patterns", "workforce", "app"];
 
 const packageRules = {
   // The zero-dependency shared layer: imports no workspace package. Its
@@ -46,8 +46,27 @@ const packageRules = {
   // the CLI ships, and it grows as commands do. Contrast the entries above and
   // below, whose `deny` sets encode a refusal; this one encodes none.
   fsdev: {
-    allow: new Set(["contracts", "core", "engine", "testing", "store-sqlite", "workforce"]),
+    allow: new Set(["contracts", "core", "engine", "testing", "store-sqlite", "workforce", "app"]),
     typeOnly: new Set([])
+  },
+  // The app kit: the runtime readers of an app's `.flow-state/` folder. fsdev
+  // calls it, so it never imports fsdev; from the engine it takes the host's
+  // atomic write and inbound route contract, and `planKits` (`engine/internal`),
+  // so the UI fills it builds are merged exactly as the running app's slots,
+  // and the walk's own listing, tree hash and plugin gate (`engine/folder`), so
+  // the tree a plugin's `add` shows and enables is the tree the walk reads.
+  //
+  // The client and React are reached only from its `./react` entry
+  // (`src/react/`), the page's half of UI slots, as workforce's are.
+  app: {
+    allow: new Set(["contracts", "core", "engine"]),
+    typeOnly: new Set([]),
+    deny: new Set(["fsdev", "client", "react"]),
+    onlySpecifiers: { engine: new Set(["@flow-state-dev/engine/host", "@flow-state-dev/engine/internal", "@flow-state-dev/engine/folder"]) },
+    allowUnder: {
+      dir: "src/react",
+      specifiers: new Set(["@flow-state-dev/react", "@flow-state-dev/react/internal", "@flow-state-dev/client"])
+    }
   },
   "store-sqlite": {
     allow: new Set(["contracts", "core", "engine"]),

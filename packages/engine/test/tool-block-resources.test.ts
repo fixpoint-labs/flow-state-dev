@@ -44,7 +44,7 @@ describe("resources declared on a tool-only block", () => {
 
     const flow = defineFlow({
       kind: "tool-only-resources",
-      ...(options.flowTools ? { tools: { onToolStarted: () => {} } } : {}),
+      ...(options.flowTools ? { tools: { defaults: { timeoutMs: 1000 } } } : {}),
       actions: { run: chat }
     })();
 

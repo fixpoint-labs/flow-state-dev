@@ -8,6 +8,7 @@ import type { EdgeSlotConfig } from "../graph";
 import type { ProjectedClient } from "../helpers/client-projection";
 import type { ReactiveBindings } from "./resource-change";
 import type { ResourceIndexDeclaration, ResourceIndexValue } from "./resource-index";
+import { isZodObject } from "../helpers/zod-introspect";
 
 // ---------------------------------------------------------------------------
 // Config & Definition
@@ -403,7 +404,6 @@ export interface ResourceCollectionRef<TState extends JsonObject = JsonObject, T
 // defineResourceCollection()
 // ---------------------------------------------------------------------------
 
-import { z } from "zod";
 import { extractPatternParams, validatePattern } from "./collection-patterns";
 import { validateClientProjection } from "../helpers/client-projection";
 import { validateReactTo } from "./resource-change";
@@ -512,7 +512,7 @@ export function defineResourceCollection<
 
   if (
     config.stampOrgId === true &&
-    config.stateSchema instanceof z.ZodObject &&
+    isZodObject(config.stateSchema) &&
     !("orgId" in config.stateSchema.shape)
   ) {
     throw new Error(
@@ -529,7 +529,7 @@ export function defineResourceCollection<
   // is enough to seed `edges: []` on every new instance.
   let stateSchema = config.stateSchema as ZodTypeAny;
   if (config.edges) {
-    if (!(stateSchema instanceof z.ZodObject)) {
+    if (!isZodObject(stateSchema)) {
       throw new Error(
         `defineResourceCollection() with edges requires an object stateSchema (got ${stateSchema.constructor.name})`
       );

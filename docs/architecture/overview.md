@@ -204,7 +204,7 @@ These decisions are canonical and cannot change without architecture review:
 - Request-stream resume: both `Last-Event-ID` and `starting_after`
 - Session-follow floor: the changes read's `at`, handed back as `?since=`; no sequence number ([Streaming](./streaming.md#following-a-session))
 - Generator provider: Vercel AI SDK in Phase 1
-- Observational hooks: past tense (`onStarted`, `onCompleted`, `onErrored`, `onFinished`)
+- Lifecycle points: past tense (`requestStarted`, `requestFinished`, `actionErrored`, `blockCompleted`, `blockErrored`), each filled with a list of blocks ([Hooks](./hooks.md))
 
 ## Canonical authority
 

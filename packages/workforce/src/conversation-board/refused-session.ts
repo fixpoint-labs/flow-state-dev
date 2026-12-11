@@ -9,9 +9,10 @@
  *
  * - **Notices** can never be heard here: each is settled undeliverable, with
  *   the record a notice to a conversation that is gone gets, said once in this
- *   session. A task that failed for good is reported to the Error Reporter
- *   first, under this session's own board; a report the intake didn't take
- *   leaves the notice owed, as a notice entry leaves it.
+ *   session. A task that failed for good is reported before this runs, by
+ *   Workforce, outside the board (`../error-reporter/refused-failures`); a
+ *   report the intake didn't take stops the refused turn before any notice
+ *   is settled, so it goes again.
  * - **Every other debt** is paid by the board's own repair (`payBoardDebts`,
  *   with no notice resend, on the conversation board and the plan board): a
  *   cancel owed, a cascade, a resume owed (the resumed turn is refused for
@@ -43,9 +44,8 @@ import {
   undeliverableRecord
 } from "@flow-state-dev/orchestration/internal";
 import { DISPATCH_ENTRY } from "./board-entries";
-import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "./ledger";
+import { conversationLedgerAt } from "./ledger";
 import { planLedgerAt } from "./plan";
-import { sendTaskReport } from "./report-owed";
 import { noteSeen } from "./task-settled";
 
 /** What the refused turn pays beyond its boards: the messages the session owes. When the next falls due, or `undefined` when none is owed. */
@@ -117,7 +117,6 @@ export async function settleRefusedSession(
  * end is no debt here (`leases: false`): this session can't reclaim a row.
  */
 async function payWhatIsOwed(ctx: BlockContext, detail: string, payMessages: PayRefusedSessionMessages | undefined): Promise<number | undefined> {
-  const session = ctx.session.identity.id;
   let next: number | undefined;
   const owe = (at: number | undefined): void => {
     if (at !== undefined) next = next === undefined ? at : Math.min(next, at);
@@ -126,7 +125,7 @@ async function payWhatIsOwed(ctx: BlockContext, detail: string, payMessages: Pay
   if (ledger !== undefined) {
     // The board's own filer rule, as the delivery and the pass name a task's filer.
     const filerOf = taskFiler;
-    await settleOwedNotices(ctx, ledger, session, detail, filerOf);
+    await settleOwedNotices(ctx, ledger, detail, filerOf);
     owe((await payBoardDebts(ctx, ledger, { filerOf, resend: false, leases: false })).nextDue);
   }
   const plan = await planLedgerAt(ctx);
@@ -140,27 +139,14 @@ async function payWhatIsOwed(ctx: BlockContext, detail: string, payMessages: Pay
 async function settleOwedNotices(
   ctx: BlockContext,
   ledger: TaskCollectionRef,
-  session: string,
   detail: string,
   filerOf: (task: Task) => string | undefined
 ): Promise<void> {
   const tasks = ledger.list();
   for (const task of tasks) {
     for (const notice of owedNotices(task, ledger.collectionId, tasks, filerOf)) {
-      // Its notice entry reports a final failure; it will never run, so the
-      // report goes from here, under the board the task is on: this session's.
-      // First, as the notice entry does: a report the intake didn't take
-      // leaves the notice owed, and the scan unfinished, so it goes again.
-      if (notice.ending === "errored") {
-        const outcome = await sendTaskReport(
-          ctx,
-          task,
-          { attempt: notice.attempt, error: notice.error ?? "" },
-          { boardId: CONVERSATION_LEDGER_ID, session },
-          "conversation-board-refused-session"
-        );
-        if (outcome === "not-taken") throw new Error(`the Error Reporter didn't take task "${task.id}"'s failure`);
-      }
+      // A final failure was reported before this ran, by Workforce's
+      // refused-turn report (`../error-reporter/refused-failures`).
       await ledger.patchMetadata(task.id, { ...clearNotice(notice), ...undeliverableRecord(notice, detail, Date.now()) });
       // A refused `dispatch` and a refused notice entry can read the same
       // notice at once (two concurrency keys): only the first says it.

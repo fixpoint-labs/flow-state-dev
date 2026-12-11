@@ -21,8 +21,7 @@ import type {
   UsesEntry,
 } from "../capability/types";
 
-import { buildBlock, extractDeclaredResources } from "./internal/build-block";
-import { resolveCapabilities } from "./internal/resolve-capabilities";
+import { buildHandler } from "./internal/build-handler";
 
 export interface HandlerConfig<
   TInputSchema extends ZodTypeAny = ZodTypeAny,
@@ -159,20 +158,9 @@ export function handler<
     TFlowConfigSchema, TFlowConfig
   >
 ): BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput> {
-  const { declaredResources, resolvedCapabilities, stateSchema } = resolveCapabilities(config, "handler");
-
-  return buildBlock<TInputSchema, TOutputSchema, TInput, TOutput>({
-    kind: "handler",
-    config: { ...config, stateSchema } as unknown as BlockConfig<TInputSchema, TOutputSchema, TInput, TOutput>,
-    // No `execute` option: `buildBlock` runs the author's `config.execute`
-    // with `(input, ctx)` only, and still refuses a handler that has none.
-    declaredResources,
-    // A handler is a leaf — its OWN declarations equal its bubble-up set
-    // (own `resources` + capability-injected resources, no descendants).
-    ownDeclaredResources: declaredResources,
-    resolvedCapabilities,
-  });
+  return buildHandler(config as never) as BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput>;
 }
+
 
 /**
  * The subset of `HandlerConfig` fields that make sense to default — shared

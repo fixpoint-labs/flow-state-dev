@@ -44,14 +44,14 @@ export default workerFlow((installation) =>
     session: installation.session(),
     resources: { ...installation.resources, ...workerMessagesResources },
     request: {
-      onStarted: handler({
+      hooks: { requestStarted: [handler({
         name: "desk-clerk-load-worker",
         inputSchema: z.unknown(),
         resources: { ...installation.resources },
         execute: async (_input: unknown, ctx: BlockContext) => ({
           worker: (await installation.resolveWorker(ctx, "desk-clerk")).id,
         }),
-      }),
+      })] },
     },
     actions: { ...workerDoor, answer: { block: answer } },
     internal: { actions: hearsMessages(installation, "desk-clerk") },

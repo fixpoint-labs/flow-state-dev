@@ -1,7 +1,7 @@
 /**
  * Goal check: a worker works things out for itself before it asks the user
  * (FIX-2364). On a real model, over the Teammates lab's HTTP API, against
- * `fsdev dev --app @flow-state-dev/teammates`. See goal.md for the contract.
+ * `fsdev dev --app @flow-state-dev/teammates/app`. See goal.md for the contract.
  *
  * Leg 1: a hired worker with a description and no instructions or file tools
  * is asked to review "PR #42". It must call a tool, and no reply asks the

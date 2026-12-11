@@ -30,7 +30,7 @@
  * Every field is visible to the session's browser. Never put a secret here.
  */
 import { handler, sequencer } from "@flow-state-dev/core";
-import { withOutcome } from "@flow-state-dev/core/helpers";
+import { isZodSchema, withOutcome } from "@flow-state-dev/core/helpers";
 import type { BlockContext, BlockDefinition, SessionConfig } from "@flow-state-dev/core/types";
 import { z, type AnyZodObject, type ZodTypeAny } from "zod";
 import { linkedSessionOf } from "../projects/work-project";
@@ -54,7 +54,7 @@ const TURN_FIELDS_SENT_AT = "sessionFieldsSentAt";
 /** A `sessionFields` slot entry, checked when the kit installs. */
 export const sessionFieldSchema = z
   .object({
-    schema: z.custom<ZodTypeAny>((value) => value instanceof z.ZodType, { message: "a session field's `schema` is a zod schema" }),
+    schema: z.custom<ZodTypeAny>(isZodSchema, { message: "a session field's `schema` is a zod schema" }),
     written: z.enum(["open", "turn", "server"]),
   })
   .strict();

@@ -514,23 +514,13 @@ export async function writeRunRecord(
   const existing = (await runs.getOptional(identity.topic))?.state as
     | RunRecordState
     | undefined;
-  // A later attempt, or a later turn of the same attempt, of the same task has opened the
-  // record: this one is over. Only within one task: a task filed again under the same id
-  // starts its attempts and turns over, and the board row's fence above already refuses the
-  // old task's writes. Nor across tasks: a follow-up continues its root's record with
-  // attempts of its own, and two tasks' attempts are two counters, so comparing them fences
-  // nothing (a stale attempt 1 of the root beside the follow-up's attempt 1 passes it). A
-  // stale attempt of another task of the chain is refused by the board fence above, on its
-  // own task: its claim moved on, its lease lapsed, or it settled. A record that names no task
-  // is compared with no task's either: under
-  // a follow-up's root key it is the root's, and the fence above holds for a task's own.
-  // **Across tasks, only an open takes a record over.** A follow-up's opening write
-  // continues its root's record; every other write is to a record its own open made.
-  // So a write that finds the record naming another task is refused: the board read
-  // above and this write are two steps, and a stale root attempt that read its task
-  // live can land here after a follow-up opened the record, where its attempt fences
-  // (one task's counters) say nothing. A stale open in that window is the read-then-
-  // write limit described above.
+  // A later attempt or turn of the same task opened the record: this one is over.
+  // Attempt and turn counters are per task, so they fence nothing across a chain;
+  // the board fence above refuses another task's stale attempt.
+  // **Across tasks, only an open takes a record over**: a follow-up's open
+  // continues its root's record, and any other write that finds the record naming
+  // another task is refused, since a stale root attempt can land between the board
+  // read above and this write.
   if (!opens && existing?.taskId != null && existing.taskId !== identity.taskId) return "refused";
   const sameTask =
     existing?.taskId === identity.taskId &&

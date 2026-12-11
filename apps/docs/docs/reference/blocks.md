@@ -312,6 +312,15 @@ Return what the next step needs, not everything the block read. Hand bulk data o
 
 A later step reads an earlier block's result with `ctx.getBlockOutput(block)`, `ctx.getBlockResult(block)` and `ctx.wasRescued(block)`. They are on [Sequencer methods](./sequencer-methods.md#reading-earlier-results).
 
+## Request metadata on `ctx`
+
+`ctx.requestRuntime` describes the request the block runs in. It is set when a server runs the block and `undefined` in a test harness, so read it with `?.`.
+
+| Member | Holds |
+|---|---|
+| `ctx.requestRuntime?.metadata` | The metadata the caller sent with the action, when it sent any. |
+| `ctx.requestRuntime?.startedAtMs` | When the request started, in milliseconds since the epoch. It is the same on every attempt, resume and replay of the request, so a deadline computed from it does not move when a block is retried. |
+
 ## Block state
 
 A block that declares a `stateSchema` has state of its own. A sequencer's `stateSchema` is block state too, addressed as `ctx.sequencer`.

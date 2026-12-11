@@ -234,33 +234,27 @@ async function allSessions(api: LabApi, userId: string): Promise<Array<Record<st
 }
 
 /**
- * Every conversation's board, by conversation: the conversation ledger read
- * through the first of the person's own sessions whose flow lets a browser
- * read it, each row kept under the conversation its topic names
- * (`<filingSessionId>/<taskId>`, the filing id being `<sessionId>~<n>`). A
- * conversation is any session of the person's, a workstream's included.
+ * Every conversation's board, by conversation. Each conversation keeps its own
+ * board, so each session of the person's (a workstream's included) whose flow
+ * lets a browser read the ledger is read on its own, its rows kept under it.
  */
 async function conversationRows(api: LabApi, userId: string): Promise<Store["rows"]> {
-  const own = await topLevelSessions(api, userId);
-  const theirs = new Set((await allSessions(api, userId)).map((s) => String(s.id)));
-  let carrier: string | undefined;
-  for (const sessionId of own) {
-    if ((await declaredBy(api, sessionId)).some((r) => r.kind === "collection" && r.ref === CONVERSATION_LEDGER && r.client?.state?.read === true)) {
-      carrier = sessionId;
-      break;
-    }
-  }
   const rows: Store["rows"] = {};
-  if (carrier === undefined) return rows;
+  for (const holder of (await allSessions(api, userId)).map((s) => String(s.id))) {
+    if (!(await declaredBy(api, holder)).some((r) => r.kind === "collection" && r.ref === CONVERSATION_LEDGER && r.client?.state?.read === true)) continue;
+    await readBoard(api, holder, rows);
+  }
+  return rows;
+}
+
+/** One conversation's board, every page of it, into `rows` under that conversation. */
+async function readBoard(api: LabApi, holder: string, rows: Store["rows"]): Promise<void> {
   let cursor: string | undefined;
   for (let page = 0; page < 100; page += 1) {
     const body = await api.get(
-      `/sessions/${encodeURIComponent(carrier)}/resources/${CONVERSATION_LEDGER}?limit=200${cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`}`,
+      `/sessions/${encodeURIComponent(holder)}/resources/${CONVERSATION_LEDGER}?limit=200${cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`}`,
     );
     for (const item of (body.items ?? []) as Array<{ topic: string; clientData?: Record<string, any> }>) {
-      const filing = decodeURIComponent(item.topic.split("/")[0] ?? "");
-      const holder = filing.slice(0, filing.lastIndexOf("~"));
-      if (!theirs.has(holder)) continue;
       const row = item.clientData ?? {};
       (rows[holder] ??= []).push({
         ref: `${holder}.${CONVERSATION_LEDGER}`,
@@ -278,7 +272,6 @@ async function conversationRows(api: LabApi, userId: string): Promise<Store["row
     if (body.nextCursor === undefined || body.nextCursor === null || body.nextCursor === cursor) break;
     cursor = body.nextCursor;
   }
-  return rows;
 }
 
 async function readStore(api: LabApi, userId: string): Promise<Store> {

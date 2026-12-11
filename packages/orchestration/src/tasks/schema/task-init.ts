@@ -26,7 +26,6 @@ export type TaskInit<TInput = unknown> = {
   title?: string;
   /** Readable per-task support text handed to the worker. See `Task.context`. */
   context?: string;
-  // FIX-2522.
   /**
    * The brief's files, in reference form. See `Task.attachments`. Set by the
    * filing path from files it kept for the task (`createTask` keeps the
@@ -59,14 +58,12 @@ export type TaskInit<TInput = unknown> = {
    * filing path from the filer's claim or session, never from model input.
    */
   filedByTask?: string;
-  // FIX-2080.
   /**
    * File the row held (the start setting): status `held`, so it
    * doesn't start until something releases it (`release`, or `dispatch` on a
    * board that dispatches). Omitted, it starts once its `deps` have finished.
    */
   held?: boolean;
-  // FIX-2133.
   /**
    * Questions the task waits on before it starts: each an own hold
    * (`Task.holds`) the user answers, a plain question or a `confirm` (a yes or
@@ -134,7 +131,6 @@ export type TaskFilter = {
   cancelOwed?: true;
   /** Match only tasks whose ending still owes its cascade (`Task.cascadeOwed`). */
   cascadeOwed?: true;
-  // FIX-2081.
   /** Match only tasks a given task's request filed (`Task.filedByTask`). */
   filedByTask?: string;
   /**

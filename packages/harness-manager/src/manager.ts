@@ -19,7 +19,6 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleepFor } from "node:timers/promises";
 import {
-  SuspensionError,
   SuspensionTimeoutError,
   defineCapability,
   handler,
@@ -140,6 +139,7 @@ import {
   withHoldRetries,
 } from "./held";
 import { askMarkerPath, readAskMarker } from "./ask";
+import { flowStateChangeProblem, RUN_FILES_EXCLUDE_RULE } from "./run-files";
 import { planRunWrote } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
 import { HeldOnQuestion, askStep } from "./ask-step";
@@ -203,6 +203,7 @@ import {
   locationFor,
   placeFor,
   refreshCheckout,
+  refuseUnusablePlace,
   releaseCheckout,
   runBoardSegment,
   runIdentityKey,
@@ -217,20 +218,15 @@ import { requestHostOf } from "@flow-state-dev/core/internal";
 
 /** What a mode's instructions and done check are handed. */
 export interface ModeRunContext {
-  /**
-   * The board's discriminator — see `RunLocation.epic`. A fixed board's id, or
-   * for a board read from the claim, its ledger id and board-session digest
-   * (`runBoardSegment`).
-   */
+  /** The board's discriminator: see `RunLocation.epic`. */
   epic: string;
   issue: string;
   /** The segment the run is keyed by: its mode's name. */
   mode: string;
   /**
-   * The tracker issue the task names (`ENG-142`), or `null` when it names
-   * none. On a fixed board it is {@link issue}. On a board read from the
-   * claim, `issue` is the row's own id and this is the issue the host's
-   * `trackerIssueOf` reads off it, so a prompt can say what the work is for.
+   * The tracker issue the task names (`ENG-142`), or `null`. On a fixed board
+   * it is {@link issue}; on a board read from the claim, what the host's
+   * `trackerIssueOf` reads off the row.
    */
   trackerIssue: string | null;
   /** Which attempt this is, as the board counted it. */
@@ -238,16 +234,12 @@ export interface ModeRunContext {
   /** The run's own checkout. */
   workspacePath: string;
   branch: string;
-  /**
-   * Whatever this mode's own {@link ModeDone.validate} returned, for THIS
-   * manager. Carried, never read. Absent when the mode has no `validate`.
-   */
+  /** What this mode's {@link ModeDone.validate} returned for this manager; absent without one. */
   validated?: unknown;
   /**
-   * Why the LAST attempt stopped, as the board captured it when `fail()`
-   * re-pended the row. This — not the run record — is the carry-forward:
-   * without it a deterministic failure replays and the retry budget burns for
-   * nothing.
+   * Why the last attempt stopped, as the board captured it on `fail()`. The
+   * carry-forward, not the run record: without it a deterministic failure
+   * replays and burns the retry budget.
    */
   feedback?: string;
   /** The block context, so a builder can read its mode's collections. */
@@ -269,23 +261,18 @@ export interface AnsweredQuestion {
  */
 export interface PromptRunContext extends ModeRunContext {
   /**
-   * The task this attempt was claimed for, as the board packed it: its `goal`,
-   * and its `title`, `context`, `input`, `deps` and `priorWork` when the row has
-   * them. A field the row lacks is an absent key, never `undefined`. The same
-   * on every attempt. Build the prompt from this rather than from
-   * {@link ModeRunContext.issue}, the row's identity. `metadata` is left out.
+   * The task this attempt was claimed for, as the board packed it; a field the
+   * row lacks is an absent key, and it is the same on every attempt. Build the
+   * prompt from this, not from {@link ModeRunContext.issue}. `metadata` is left out.
    */
   task: Pick<
     z.infer<typeof taskWorkerInputSchema>,
     "goal" | "title" | "context" | "input" | "deps" | "priorWork"
   >;
   /**
-   * The task's answered questions, read from its row, oldest first: the
-   * questions it was filed with and the ones its runs asked, each paired with
-   * the person's answer. A question closed at a deadline with no answer is not
-   * here; its "no answer came" message reaches the run with the task's other
-   * messages. Read the same on a replay, and correct whether the coding
-   * session resumed or started cold.
+   * The task's answered questions, from its row, oldest first: those it was
+   * filed with and those its runs asked. One closed unanswered at a deadline is
+   * not here; its message reaches the run with the task's others.
    */
   answers: readonly AnsweredQuestion[];
   /** Where THIS run must write a question if it has one: a new path for every run. */
@@ -304,15 +291,10 @@ export interface PromptRunContext extends ModeRunContext {
  */
 export interface CompletionRunContext extends ModeRunContext {
   /**
-   * How the run said it stopped, as it said it: `finished`,
-   * `stopped-at-limit` or `failed`, reached only on a clean verdict. **Not the
-   * run record's `outcome`**, the manager's own bookkeeping.
-   *
-   * `string` widens {@link HarnessRunOutcome} because `decide` reads the handle
-   * loosely, so a harness that reports another word is seen, not rejected.
-   * `null` means no terminal result was reported, a distinct fact from
-   * `"finished"`. The manager settles nothing on it: what "done" means is the
-   * phase's call.
+   * How the run said it stopped (`finished`, `stopped-at-limit`, `failed`), on
+   * a clean verdict only. Not the run record's `outcome`. `string` widens it so
+   * a harness reporting another word is seen; `null` means no terminal result,
+   * not `"finished"`. The manager settles nothing on it.
    */
   stopReport: HarnessRunOutcome | (string & {}) | null;
   /**
@@ -322,10 +304,9 @@ export interface CompletionRunContext extends ModeRunContext {
    */
   answer: string | null;
   /**
-   * The commit the run's branch was cut at, from the run's record (never read
-   * off the checkout, whose refs the run can move). `null` when the run has no
-   * recorded base, or works on files rather than a repository. A phase that
-   * asks "did this run change anything?" compares the checkout against it.
+   * The commit the run's branch was cut at, from its record, never the
+   * checkout, whose refs the run can move. `null` with no recorded base or no
+   * repository.
    */
   baseCommit?: string | null;
   /**
@@ -359,13 +340,9 @@ export interface ModeDoneVerdict {
  */
 export interface ModeDone {
   /**
-   * Has the job actually been done? Re-evaluated now, and consulted ONLY after
-   * a successful verdict, never as an alternative route to completion.
-   * `feedback` is absent here, always: it describes the attempt before.
-   *
-   * It gets {@link CompletionRunContext.stopReport}: a clean end and a finished
-   * job diverge most on a run that hit its budget and reports
-   * `stopped-at-limit`. Reading it is the mode's call.
+   * Has the job actually been done? Consulted only after a successful verdict,
+   * never as another route to completion. A run that hit its budget ends clean
+   * but reports `stopped-at-limit`; reading that is the mode's call.
    */
   check(run: CompletionRunContext): boolean | ModeDoneVerdict | Promise<boolean | ModeDoneVerdict>;
   /**
@@ -376,15 +353,10 @@ export interface ModeDone {
    */
   timeoutMs?: number;
   /**
-   * What this mode needs from the workspace, checked before anything is
-   * claimed. Throws to refuse; absent means the mode needs nothing. A mode's
-   * own preconditions are configuration, so they are refused at startup, not
-   * after a paid run on every retry.
-   *
-   * **Whatever it returns is handed back to this mode's own `check` and
-   * `instructions` as {@link ModeRunContext.validated}, once per manager.**
-   * Closing over it does not work: one `ModeSpec` can be given to two managers,
-   * and the manager's snapshot copies function references.
+   * What this mode needs from the workspace, checked at startup (throw to
+   * refuse) rather than after a paid run on every retry. Its return is handed
+   * to `check` and `instructions` as {@link ModeRunContext.validated}, once per
+   * manager; closing over it fails when one `ModeSpec` serves two managers.
    */
   validate?(workspace: WorkspaceHost): unknown;
 }
@@ -403,13 +375,10 @@ export interface ModeSpec {
 }
 
 /**
- * Finds a board by the ledger id and the board session a task's claim names, or
- * answers `undefined` for a board this manager may not read. Typed as
- * orchestration's `taskLedgers` resolver, so one function can serve both.
- *
- * Resolve against `ctx`, at the running user's scope, never from a
- * process-wide map: the ledger id and board session arrive on the manager's input,
- * and the row the returned ref holds is what the attempt fence then checks.
+ * Finds the board a task's claim names, or `undefined` for one this manager
+ * may not read. Typed as orchestration's `taskLedgers` resolver. Resolve
+ * against `ctx` at the running user's scope, never a process-wide map: the
+ * ids arrive on the manager's input.
  */
 export type HarnessLedgers = (
   ledgerId: string,
@@ -421,11 +390,9 @@ export type HarnessLedgers = (
 export interface ManagerOptions {
   /**
    * The board's ledger collection id: the fence reads the live claim from it,
-   * and every run's checkout folder, branch and run record are derived from it.
-   * Used as is (a dotted id keeps its dots) and checked at construction, so an
-   * id a git branch cannot carry is refused before a claim.
-   *
-   * Give it with {@link boardCollection}, or give {@link ledgers}, or both.
+   * and each run's checkout, branch and run record derive from it. An id a git
+   * branch cannot carry is refused at construction. Give it with
+   * {@link boardCollection}, or give {@link ledgers}, or both.
    */
   boardCollectionId?: string;
   /**
@@ -434,51 +401,33 @@ export interface ManagerOptions {
    */
   boardCollection?: DefinedTaskCollection;
   /**
-   * Read each run's board from its claim instead of from one fixed board, for
-   * a worker that takes tasks from many boards. The ledger id and board session
-   * come from the claim on the input, and every read and write still goes
-   * through the attempt fence against that row.
-   *
-   * A task whose claim names {@link boardCollectionId} with no board session
-   * runs as it would without this option. On any other board a refused run
-   * fails the row for good instead of cancelling it.
-   *
-   * Called on every fenced read and write, so keep it cheap.
+   * Read each run's board from its claim, for a worker that takes tasks from
+   * many boards; every read and write still goes through the attempt fence. A
+   * claim naming {@link boardCollectionId} with no board session runs as the
+   * fixed board; on any other, a refused run fails the row for good instead of
+   * cancelling it. Called on every fenced read and write, so keep it cheap.
    */
   ledgers?: HarnessLedgers;
   /**
-   * Hold a run that ends with commits on its branch for a person's review
-   * before its task completes. Off by default.
-   *
-   * On, a passed run with commits over its base waits through
-   * `ctx.suspendForUser({ kind: "review" })`, its `data` naming the commits and
-   * each changed file's lines (`files`; a screen reads a patch through
-   * `harnessRunChangesView`). `{ verdict: "accepted" }` completes the task;
-   * `{ verdict: "revise", words }` goes on in the same coding session and
-   * comes back for review. At the host's deadline the task completes with
+   * Hold a passed run with commits over its base for a person's review
+   * (`suspendForUser({ kind: "review" })`) before its task completes. Off by
+   * default. `accepted` completes the task; `revise` goes on in the same coding
+   * session and comes back. At the host's deadline the task completes with
    * `review: "deadline"`, never read as accepted. Needs durable execution.
    */
   reviewChanges?: boolean;
   /**
    * How many times an accept that names a way to land tries it before the
-   * review is asked again. Default 3. A failed landing goes to the coding
-   * session as one more step and is retried when it comes back to review; a
-   * failure no run can fix is asked of the person at once.
+   * review is asked again. Default 3. A failure no run can fix is asked of the
+   * person at once.
    */
   landAttempts?: number;
   /**
-   * Keep a task whose run opened a pull request open until that pull request
-   * merges or closes. Off by default.
-   *
-   * On, the settle (after the review) reads from GitHub every pull request
-   * stamped with one of this task's requests. Any still open, or unreadable,
-   * holds the task on one external wait (`actor: "system"`), woken by a line in
-   * its session or a message. A wake reads them first: all merged (or none
-   * open and some merged) completes the task with them on `pullRequests`; all
-   * closed without merging cancels it; any open runs the wake's words as one
-   * more step; unreadable runs them too, with a status note.
-   *
-   * Only a host that can wake a waiting task should turn it on.
+   * Keep a task whose run opened a pull request open until it merges or
+   * closes. Off by default. Any still open, or unreadable, holds the task on
+   * one external wait. A wake reads them first: merged completes the task,
+   * all closed unmerged cancels it, any open runs the wake's words as one more
+   * step. Only a host that can wake a waiting task should turn it on.
    */
   awaitPullRequests?: boolean;
   /**
@@ -490,10 +439,9 @@ export interface ManagerOptions {
   onPullRequestRecorded?: PullRequestFollower;
   /**
    * The host's poster for a run's replies to review comments. Set, a run's
-   * brief names its reply folder, and at its turn's end (after its push or
-   * landing, before the settle) the drafts there are handed to it. Each draft
-   * ends as a line in the run's session: its reply's link, or why it wasn't
-   * posted. Unset, nothing is read or posted.
+   * brief names its reply folder, and at its turn's end the drafts there are
+   * handed to it; each ends as a line in the session: its link, or why it
+   * wasn't posted.
    */
   replies?: ReviewReplyPoster;
   /**
@@ -504,120 +452,81 @@ export interface ManagerOptions {
   issueSpec?: IssueSpecOption;
   /**
    * On a board read from the claim: the tracker issue a task's `input` names
-   * (`ENG-142`), or `undefined` for a task that names none. A task naming one
-   * works on that issue's branch, in this manager's mode. A host whose tasks
-   * declare their input reads its own field: the harness kit's coding flow
-   * reads its task input's `issue`. Absent: no task names one.
+   * (`ENG-142`), or `undefined`. A task naming one works on that issue's
+   * branch, in this manager's mode.
    */
   trackerIssueOf?: (input: unknown) => string | undefined;
   /**
-   * Ask a person before each tool call the harness hasn't pre-allowed. Off by
-   * default.
-   *
-   * On, a call no grant of this try covers stops the run as
-   * `ctx.suspendForUser({ kind: "approval" })`, naming the tool, what it
-   * touches and the folder. The answer resumes the same coding session: a yes
-   * grants the call once, or for the try with `{ scope: "run" }`; a no (with an
-   * optional `{ note }`, and at the deadline) tells the session it may not.
-   *
-   * Only a harness that asks per call takes the feed (Claude Code). Needs
-   * durable execution and a harness whose stop waits for its process
-   * (`stopsOnAbort`).
+   * Ask a person (`suspendForUser({ kind: "approval" })`) before each tool call
+   * the harness hasn't pre-allowed. Off by default. A yes grants the call once,
+   * or for the try with `{ scope: "run" }`; a no, or the deadline, tells the
+   * session it may not. Needs durable execution, a harness that asks per call,
+   * and one whose stop waits for its process (`stopsOnAbort`).
    */
   approveTools?: boolean;
-  /**
-   * The tenant this conductor serves — the same value that partitions the
-   * board's collection identity. Every request must resolve to it.
-   */
+  /** The tenant this conductor serves, as partitions the board's identity. Every request must resolve to it. */
   tenant: string | undefined;
   /** How each run is told what to do, when it counts as done, and the segment its key ends in. */
   mode: ModeSpec;
-  /**
-   * Where each run's files come from, and where it works: a workspace host from
-   * `@flow-state-dev/workspace` (`localRepoWorkspaceHost`, `localWorkspaceHost`).
-   */
+  /** Where each run's files come from and where it works: a `@flow-state-dev/workspace` host. */
   workspace: WorkspaceHost;
-  /**
-   * How long the harness may send nothing, in ms, before its run is stopped
-   * and the attempt fails saying so. Every event (`onEvent`) starts the window
-   * again. Default 20 minutes.
-   */
+  /** How long the harness may send nothing, in ms, before its run is stopped and the attempt fails. Default 20 minutes. */
   idleTimeoutMs?: number;
   /**
-   * A cap on the harness run's wall-clock time, in ms, however busy it is.
-   * Default 4 hours, so a run that loops while still sending events can't
-   * spend forever; `0` turns the cap off, and a working run then goes on
-   * until it ends or goes silent.
+   * A cap on the run's wall-clock time, in ms, however busy it is, so a run
+   * that loops while sending events can't spend forever. Default 4 hours; `0`
+   * turns it off.
    */
   runTimeoutMs?: number;
-  /**
-   * What the harness is called in a person's words, for the error a silent run
-   * fails with. Default `"the harness"`.
-   */
+  /** The harness's name in a person's words, for a silent run's error. Default `"the harness"`. */
   harnessLabel?: string;
   /**
-   * The harness value's own level (`Harness.access`): every run is narrowed to
-   * at most it, whatever its place sets. Composed with the place's level and
-   * the turn's ask through `narrowestAccess`; it never widens a place.
-   * Absent: no narrowing. `read-only` makes it a plan harness: each turn is
-   * checked for what it wrote in its own checkout (`./plan-postcheck`).
+   * The harness's own level (`Harness.access`): every run is narrowed to at
+   * most it, never widened. `read-only` makes it a plan harness, whose turns
+   * are checked for what they wrote (`./plan-postcheck`).
    */
   harnessAccess?: HarnessAccess;
   /**
-   * What each run's branch starts with: the app's own name for its runs, such
-   * as `teammates/`, so a branch says which app cut it. Lower-case letters and
-   * digits with single `-` or `_`, ending in `/`; refused at construction
-   * otherwise. Default `fsd/`. A run already recorded on a branch keeps it,
-   * whatever this says now.
+   * What each run's branch starts with, so a branch says which app cut it
+   * (`teammates/`): lower-case letters and digits with single `-` or `_`,
+   * ending in `/`. Default `fsd/`. A run already on a branch keeps it.
    */
   branchPrefix?: string;
   /**
    * How checkout contention is bounded. Defaults derive from the longest a live
-   * attempt can hold the lock without marking it live — its silence window plus
-   * the provisioning budget, not the window alone.
+   * attempt holds the lock unmarked: its silence window plus the provisioning
+   * budget.
    */
   ownership?: Partial<OwnershipBounds>;
   /**
-   * **The slot.** How this manager is pointed at a coding harness: called ONCE,
-   * at construction, with the feeds the harness contract declares. This package
-   * imports no harness and names no vendor.
+   * **The slot.** How this manager is pointed at a coding harness: called once,
+   * at construction, with the harness contract's feeds. A factory, not a block,
+   * because the feeds read and write this manager's run state. The harness must
+   * be `detached: true`, or `defineFlow` refuses it.
    *
    * ```ts
    * harness: ({ cwd, resume, onSession, onUsage, onSteerable }) =>
    *   cursorAgent({ cwd, resume, onSession, onUsage, onSteerable }),
    * ```
-   *
-   * The harness must be `detached: true`: the claim gate refuses an entry that
-   * authors session state beneath it, so a non-detached harness fails at
-   * `defineFlow`. A factory rather than a block, because the feeds read and
-   * write THIS manager's run state.
    */
   harness: HarnessSlot;
   /**
    * Stop a running step for a steer only when the harness's abort waits for
    * its process to exit; otherwise two processes could share one checkout. Off:
-   * the steer waits for the step's own end. Absent: the harness block's own
-   * `stopsOnAbort`. A run that offers a live steer (`onSteerable`) takes the
-   * line into its turn instead. The row is polled ({@link STEER_POLL_MS})
-   * while a step runs.
+   * the steer waits for the step's end. Absent: the harness block's own
+   * `stopsOnAbort`.
    */
   stopsOnAbort?: boolean;
   /**
-   * Capabilities installed on the blocks a mode's hooks run inside (the
-   * instructions' and the done check's), so `ctx.resources` resolves for them
-   * as anywhere else. A capability claiming `runs`, the usage record or the
-   * board's own accessor is refused at construction.
+   * Capabilities installed on the blocks a mode's hooks run inside. One
+   * claiming `runs`, the usage record or the board's accessor is refused at
+   * construction.
    */
   uses?: UsesSlot;
   name?: string;
 }
 
-/**
- * The `harness` option: a factory the manager calls once with {@link HarnessFeeds}.
- *
- * Returns a block conforming to the harness contract — `HarnessBlock` is core's
- * alias, and this slot is what makes that alias earn its place.
- */
+/** The `harness` option: a factory the manager calls once with {@link HarnessFeeds}. */
 export type HarnessSlot = (feeds: HarnessFeeds) => HarnessBlock;
 
 /** The typed payload a conductor task carries. Not model-writable — see `./workspace`. */
@@ -629,12 +538,10 @@ export const harnessTaskInputSchema = z.object({
 });
 
 /**
- * The board a task was claimed on, as the trusted entry adapter copies it from
- * the gate's ticket: ledger id, board session, and incarnation when passed.
- * **Never trusted by itself**: the manager resolves the board through
- * `ledgers` at the running user's scope and requires the row there to be this
- * task, on this attempt, still running, before it opens a run and on every
- * write.
+ * The board a task was claimed on, as the entry adapter copies it from the
+ * gate's ticket. **Never trusted by itself**: the manager resolves it through
+ * `ledgers` at the user's scope and requires the row there to be this task,
+ * on this attempt, still running, before every write.
  */
 export const harnessClaimSchema = z.object({
   collectionId: z.string().min(1),
@@ -646,10 +553,9 @@ export const harnessClaimSchema = z.object({
 export const harnessManagerInputSchema = taskWorkerInputSchema.extend({
   claim: harnessClaimSchema.optional(),
   /**
-   * The run settings the host resolved for this task, from its run record's
-   * frozen ones or, on its first claim, its own order. An attempt whose record
-   * froze none writes these, and a session the record held from before is not
-   * resumed. Absent: nothing is frozen, as before.
+   * The run settings the host resolved for this task: its record's frozen ones
+   * or, on its first claim, its own. An attempt whose record froze none writes
+   * these and resumes no earlier session. Absent: nothing is frozen.
    */
   runSettings: frozenRunSettingsSchema.optional(),
 });
@@ -704,38 +610,20 @@ const managerOutputSchema = z.object({
   branch: z.string().nullable(),
   /** How many commits the run's branch has that its base does not. */
   commits: z.number().int().nonnegative(),
-  /**
-   * Whether git read `commits` against the run's base. `false` when it
-   * couldn't, and `commits` is a fallback zero: show the count as unknown.
-   */
+  /** Whether git read `commits` against the base; `false` means a fallback zero, shown as unknown. */
   commitsVerified: z.boolean().nullable().default(null),
-  /**
-   * The commit the run's branch was cut at, so `git log <baseCommit>..<branch>`
-   * lists the run's commits. `null` for a run with no repository, or one whose
-   * record names no base.
-   */
+  /** The commit the run's branch was cut at (`git log <baseCommit>..<branch>`); `null` without one. */
   baseCommit: z.string().nullable().default(null),
   /** The run's checkout, where its branch is checked out. `null` for a run with no repository. */
   path: z.string().nullable().default(null),
   /**
-   * How a person's review of the run's changes ended (`reviewChanges`):
-   * `"accepted"` is the only value meaning a person accepted them;
-   * `"deadline"` means nobody reviewed them before the host's deadline. `null`
-   * when no review was asked.
+   * How the review of the run's changes ended: only `"accepted"` means a
+   * person accepted them; `"deadline"` means nobody reviewed them in time.
    */
   review: z.enum(["accepted", "deadline"]).nullable().default(null),
-  /**
-   * Where an accepted run's work went, when the person chose a
-   * way to land it: the pull request opened from its branch, or the base
-   * branch it was merged into and the commit that branch is at. `null` when
-   * none was chosen.
-   */
+  /** Where an accepted run's work landed, when the person chose a way; `null` when none was chosen. */
   landed: landedSchema.nullable().default(null),
-  /**
-   * The pull requests the task waited on (`awaitPullRequests`), as
-   * last read when it settled: merged ones, and closed ones noted beside
-   * them. `null` when it waited on none.
-   */
+  /** The pull requests the task waited on (`awaitPullRequests`), as last read when it settled. */
   pullRequests: z
     .array(
       z.object({
@@ -751,14 +639,11 @@ const managerOutputSchema = z.object({
 type ManagerOutput = z.infer<typeof managerOutputSchema>;
 
 /**
- * A person's answer to the review of a run's changes: accept them, or ask for
- * changes in words. An accept may name how the work lands (`land`):
- * `pull-request` pushes the run's branch and opens a pull request; `merge`
- * merges it into the base branch of the person's checkout. Offered only on a
- * host that can land (`WorkspaceHost.land`), as the review's `data.lands`.
- * An accept that lands nothing may `close` the task at once: it completes
- * now rather than waiting on its pull requests to merge or close (the
- * review's `data.awaitsPullRequests`). `close` with a `land` is refused.
+ * A person's answer to the review of a run's changes: accept, or revise in
+ * words. An accept may name how the work lands (`land`: open a pull request,
+ * or merge into the person's checkout's base), on a host that can land. An
+ * accept that lands nothing may `close` the task now instead of waiting on its
+ * pull requests; `close` with a `land` is refused.
  */
 export const harnessReviewAnswerSchema = z.union([
   // The person's note on an accept, for a landing that fails.
@@ -770,7 +655,6 @@ export const harnessReviewAnswerSchema = z.union([
 ]);
 export type HarnessReviewAnswer = z.infer<typeof harnessReviewAnswerSchema>;
 
-// Persisted manager runs already require a nonnegative count. Session turns have historically accepted any integer.
 const managerApprovalSchema = toolApprovalStateSchema.extend({ steps: z.number().int().nonnegative().default(0) });
 const EMPTY_APPROVALS = managerApprovalSchema.parse({});
 
@@ -779,11 +663,7 @@ const EMPTY_APPROVALS = managerApprovalSchema.parse({});
  * dispatched worker's entry may share a child session with other rows.
  */
 const managerStateSchema = z.object({
-  /**
-   * The board this run's task was claimed on, when it was read from the claim
-   * rather than from the fixed board. Recorded when the run opens; every read
-   * and write of the board goes through it.
-   */
+  /** The board this run's task was claimed on, when read from the claim; every board read and write goes through it. */
   claim: stateClaimSchema.nullable().default(null),
   /** The board segment of the run's identity (`runBoardSegment`). */
   epic: z.string().nullable().default(null),
@@ -795,12 +675,10 @@ const managerStateSchema = z.object({
   taskId: z.string().nullable().default(null),
   attempt: z.number().nullable().default(null),
   /**
-   * The claim this run holds, as the claim gate (or the board's drain) stamped
-   * it when it claimed the turn: the task, its attempt, and its turn
-   * generation. Every write this run makes to the task presents
-   * it, never a ticket minted from the row as it stands later. Two turns can
-   * share an attempt (an answered question owes one more), so a write is this
-   * run's only while the row is still on the ticket's turn.
+   * The claim this run holds, as the gate stamped it: task, attempt and turn.
+   * Every write presents it, never a ticket minted from the row later: two
+   * turns can share an attempt, so a write is this run's only while the row is
+   * on the ticket's turn.
    */
   ticket: taskClaimTicketSchema.nullable().default(null),
   /** Which run of the manager's on this issue-phase this is: the ask marker's second number (`./ask`). */
@@ -809,87 +687,52 @@ const managerStateSchema = z.object({
   branch: z.string().nullable().default(null),
   /**
    * When this run opened (epoch ms): the branch check writes only pull
-   * requests created since, so a reused branch's older ones are not this
-   * run's. `null` on a run recorded before it was kept: every pull request on
-   * the branch counts.
+   * requests created since, so a reused branch's older ones are not this run's.
    */
   openedAt: z.number().nullable().default(null),
   /**
-   * The session the LAST attempt's harness confirmed it was in, captured before
-   * this attempt's opening write clears the row's copy (see `openRun`).
-   *
-   * Read by exactly one thing: the `resume` resolver handed to the harness. It
-   * reaches no phase and no prompt.
+   * The session the last attempt's harness confirmed, captured before this
+   * attempt's opening write clears it. Read only by the harness's `resume`
+   * resolver.
    */
   previousSessionId: z.string().nullable().default(null),
-  /**
-   * The model this attempt runs: the one the host's run settings name (the
-   * task's frozen model). Read by one thing: the `model` resolver handed to
-   * the harness. `null` with none: the harness's own options pick.
-   */
+  /** The model the task's frozen settings name, read only by the harness's `model` resolver; `null`: the harness picks. */
   runModel: harnessModelSchema.nullable().default(null),
   /** The task's goal, as handed to this attempt. */
   goal: z.string().nullable().default(null),
-  /**
-   * The external wait this turn is the wake of (`awaitPullRequests`): its answer reaches the run as news on its pull request.
-   * `null` on any other turn.
-   */
+  /** The external wait this turn is the wake of (`awaitPullRequests`); its answer reaches the run as pull-request news. */
   wake: z.string().nullable().default(null),
   /**
-   * What the wake found when a person's words woke it and its pull requests had
-   * merged or closed: the lead those words reach the run under, in place of the
-   * one for a pull request still open. Non-null only when `wake` is, and the
-   * mark that this turn only answers (no review) and that
-   * its run is fed `read-only`. A retry of the turn restores it
-   * from the run record. `null` on any other turn.
+   * The lead a person's words reach the run under when the wake found its pull
+   * requests merged or closed. Set, this turn only answers (no review) and its
+   * run is fed `read-only`; a retry restores it from the run record.
    */
   wakeNews: z.string().nullable().default(null),
   /** How many more harness steps this request ran for a steer. Each names that read. */
   steerSteps: z.number().nullable().default(null),
-  /**
-   * This try's tool approvals (`approveTools`): the call the run
-   * is stopped on, waiting for a person (`null` while none is), the grants
-   * the answers left (per try, never on the task), and how many steps
-   * an answer resumed. `null` until the first call is held.
-   */
+  /** This try's tool approvals (`approveTools`): the held call, the grants (per try, never on the task), the resumed steps. */
   approvals: managerApprovalSchema.nullable().default(null),
-  /**
-   * What `decide` decided, for the step that settles it: the output to
-   * return, and whether the task is held on the run's question (`asked`:
-   * nothing left to settle) or passed its check (to complete).
-   */
+  /** What `decide` decided, for the step that settles it: the output, and `asked` (held on a question) or `complete`. */
   decided: z
     .object({
       settle: z.enum(["asked", "complete"]),
       output: managerOutputSchema,
-      /**
-       * The commits read once by `decide`, for the review step's prompt and
-       * its one test of "made changes": skipped only on a verified zero.
-       */
+      /** The commits `decide` read once; the review is skipped only on a verified zero. */
       changes: z
         .object({ count: z.number().int().nonnegative(), subjects: z.array(z.string()), log: z.array(runCommitEntrySchema).optional(), verified: z.boolean() })
         .nullable()
         .default(null),
-      /**
-       * What those commits changed, file by file, read once by `decide` when
-       * the run will be reviewed, for the review's prompt and its
-       * data. `null` when no review reads it.
-       */
+      /** What those commits changed, file by file, read once when the run will be reviewed. */
       diff: runDiffSchema.nullable().default(null),
-      /**
-       * This round's commits, read once by `decide` when the run will be
-       * reviewed and the branch had commits before the round. `null` when the
-       * round is the whole branch, and when no review reads it.
-       */
+      /** This round's commits, when the branch had commits before it and a review reads them. */
       round: z
         .object({ count: z.number().int().nonnegative(), subjects: z.array(z.string()), log: z.array(runCommitEntrySchema).optional(), verified: z.boolean() })
         .nullable()
         .default(null),
       /**
-       * How this decision's review ended: `accepted` or `deadline`
-       * settle on it; `revise` and `cancelled` must not complete the run.
-       * `null` when no person reviewed it: no review was asked, or (with
-       * `landed` set) the work went onto a pull request already open, unasked.
+       * How this decision's review ended: `accepted` or `deadline` settle on
+       * it; `revise` and `cancelled` must not complete the run. `null` when no
+       * person reviewed it.
        */
       reviewed: z.enum(["accepted", "deadline", "revise", "cancelled"]).nullable().default(null),
       /** The user's accept closed the task at once: it settles without waiting on its pull requests. */
@@ -900,14 +743,16 @@ const managerStateSchema = z.object({
       checks: z.array(commandCheckResultSchema).nullable().default(null),
       /** The screenshots the phase's `isDone` took (`commandCheck`'s `screenshots`), for the review's `data`. `null` when it took none. */
       screenshots: screenshotCaptureSchema.nullable().default(null),
+      /**
+       * The commit the `.flow-state/` settlement check passed: landing lands it or
+       * nothing. `null` for a run with no branch, and on a decision stored before
+       * the check existed: landing refuses both.
+       */
+      checked: z.string().nullable().default(null),
     })
     .nullable()
     .default(null),
-  /**
-   * An accepted landing handed to the coding session after it failed: how it
-   * lands, the person's note, and each try so far. The review tries it again
-   * when the session's step comes back, without asking. `null` otherwise.
-   */
+  /** A failed accepted landing handed to the coding session; the review retries it, unasked, when the step comes back. */
   landing: z
     .object({
       land: z.enum(["pull-request", "merge"]),
@@ -917,60 +762,35 @@ const managerStateSchema = z.object({
     .nullable()
     .default(null),
   /**
-   * The checkout lease this attempt holds, as a VALUE — see
-   * `CheckoutLease.token`.
-   *
-   * It lives here rather than in a module-level table because the release has
-   * to be reachable from two exits that share nothing but this state: the
-   * harness step's settle hook (synchronous, handed only a context) and the
-   * chain's rescue. A live handle had nowhere to live but a process-wide map
-   * keyed by request; a value has the run's own state. `null` while none is held.
+   * The checkout lease this attempt holds, as a value (`CheckoutLease.token`).
+   * Kept on state because the two exits that release it, the harness step's
+   * settle hook and the chain's rescue, share nothing else.
    */
   lockPath: z.string().nullable().default(null),
   leaseToken: z.string().nullable().default(null),
   /**
-   * The repository and base this run was first provisioned from, read off its
-   * run record when the attempt opened. A retry provisions from these rather
-   * than from whatever its source answers now. `null` before the
-   * first provision, and on a record written before they were kept.
+   * The repository and base this run was first provisioned from, off its
+   * record. A retry provisions from these, not what its source answers now.
    */
   remote: z.string().nullable().default(null),
   baseRef: z.string().nullable().default(null),
   baseCommit: z.string().nullable().default(null),
   /** The branch `baseRef` named when the run's branch was cut, off its record: what the base's tip is read from. */
   baseBranch: z.string().nullable().default(null),
-  /**
-   * The commit the checkout was on when this attempt provisioned it: where
-   * this round's commits start. It is the base on a new branch, and later on
-   * one that already had commits, so a review can list this round's apart.
-   * `null` before the provision, and for a run with no repository.
-   */
+  /** The commit the checkout was on when this attempt provisioned it: where this round's commits start. */
   roundStart: z.string().nullable().default(null),
   /** The run was first provisioned as kept files alone, read off its run record with them. */
   filesOnly: z.boolean().nullable().default(null),
-  /**
-   * The place this attempt was provisioned into, as the workspace host
-   * described it — what a save hands back to the host. `null` until
-   * provisioned, and again once its kept files were saved and released.
-   */
+  /** The place this attempt was provisioned into, as the host described it: what a save hands back. */
   place: z.custom<WorkspacePlace>().nullable().default(null),
-  /**
-   * The run record's `place` when this attempt opened: the host the run was
-   * last ready on. Handed to `provision` and never written back from here.
-   */
+  /** The run record's `place` when this attempt opened, handed to `provision`. */
   recordedPlace: z.object({ host: z.string(), state: placeStatusSchema }).nullable().default(null),
-  /**
-   * The run record's `held`, read when the attempt opened and kept current by
-   * every hold this attempt writes: the key a new hold replaces.
-   */
+  /** The run record's `held`, kept current by every hold this attempt writes. */
   held: heldSchema.nullable().default(null),
 });
 
 
-/**
- * An attempt failed. Carries only a message — the board captures it as
- * `feedback`, which is how the next attempt is told why this one stopped.
- */
+/** An attempt failed. Its message is what the board captures as the next attempt's `feedback`. */
 export class HarnessAttemptFailed extends Error {
   constructor(message: string) {
     super(message);
@@ -978,11 +798,7 @@ export class HarnessAttemptFailed extends Error {
   }
 }
 
-/**
- * The run's workspace refused it: its source answered `refused`, or the host
- * would not provision what the source named. The same answer next time, so
- * the recorder ends the row on this attempt instead of retrying.
- */
+/** The run's workspace refused it. The same answer next time, so the row ends instead of retrying. */
 export class HarnessRunRefused extends TaskEndsForGoodError {
   constructor(message: string, options: { taskId: string; ending: "errored" | "cancelled" }) {
     super(message, options);
@@ -990,11 +806,7 @@ export class HarnessRunRefused extends TaskEndsForGoodError {
   }
 }
 
-/**
- * This attempt is no longer the live one. Not a failed attempt: it writes
- * nothing, and the board's fenced recorder declines a settlement from a lost
- * claim, so no retry is spent.
- */
+/** This attempt is no longer the live one. It writes nothing and spends no retry. */
 export class HarnessAttemptSuperseded extends Error {
   constructor(where: string) {
     super(
@@ -1006,9 +818,8 @@ export class HarnessAttemptSuperseded extends Error {
 }
 
 /**
- * Write through the fence and **read the answer**. Every refusal means a
- * replacement holds the row, and the only correct response is to stop:
- * continuing spends paid agent execution on another attempt's work.
+ * Write through the fence and **read the answer**. A refusal means another
+ * attempt holds the row: stop, or paid execution goes into its work.
  */
 async function fenced(
   write: Promise<RunRecordWrite>,
@@ -1018,12 +829,9 @@ async function fenced(
 }
 
 /**
- * The tenant a request resolved to. Exported because the flow's per-action
- * gate and the manager both enforce it, and must agree.
- *
- * **Absence is the value**: an untenanted request resolves to `undefined`,
- * never a placeholder name, so it can't share a board with a real tenant of
- * that name.
+ * The tenant a request resolved to; the flow's gate and the manager must
+ * agree on it. Untenanted is `undefined`, never a placeholder name a real
+ * tenant could share.
  */
 export function requestTenant(ctx: RequestIdentityContext): string | undefined {
   return runPrincipal(ctx).tenantId;
@@ -1035,11 +843,9 @@ function describeTenant(tenantId: string | undefined): string {
 }
 
 /**
- * Read the typed payload off the worker input: the `{ issue, phase }` a
- * feature row carries, or `undefined` for a row that names no feature work,
- * whose task id then stands in for the issue. On a board read from the claim,
- * feature work is named only by the host's `trackerIssueOf`. On a fixed board a
- * row without a usable payload is a failed attempt.
+ * The `{ issue, phase }` a feature row carries, or `undefined` for none (the
+ * task id stands in). On a claim board only `trackerIssueOf` names it; on a
+ * fixed board a row without a usable payload fails the attempt.
  */
 function taskPayload(
   input: { input?: unknown; taskId: string },
@@ -1058,10 +864,6 @@ function taskPayload(
   );
 }
 
-/**
- * The manager's per-run values, as the blocks that declare
- * {@link managerStateSchema} are handed them.
- */
 type ManagerState = z.infer<typeof managerStateSchema>;
 type RunRecordIdentityState = Pick<ManagerState, "taskId" | "attempt" | "topic" | "ticket" | "claim">;
 type ManagerContext = Omit<BlockContext, "sequencer"> & { sequencer?: StateRef<ManagerState> };
@@ -1095,11 +897,7 @@ function runRefused(ctx: Pick<ManagerContext, "sequencer">, message: string): Ha
   });
 }
 
-/**
- * What a person reviewing a run's changes reads: what was asked and the
- * run's own summary, the commits (this round's first, when the branch had
- * earlier ones), or that they couldn't be read, and where the pull requests are.
- */
+/** What a person reviewing a run's changes reads. */
 function reviewPrompt(
   changes: RunCommits | null,
   branch: string | null,
@@ -1149,12 +947,7 @@ function landedLine(landed: Landed): string {
     : `Merged ${landed.from} into ${landed.branch} in ${landed.checkout}, now at ${landed.commit.slice(0, 12)}. Next: push ${landed.branch} when you're ready.`;
 }
 
-/**
- * Landing refusals no coding run can fix: the host can't land here, its
- * remote can't be used, or GitHub refused the pull request itself (the only
- * thing a run could do about that is open one on its own, outside the
- * landing). These go straight back to the person.
- */
+/** Landing refusals no coding run can fix, so they go straight back to the person. */
 const UNFIXABLE_LANDINGS = new Set([
   "land-unsupported",
   "no-push-remote",
@@ -1207,10 +1000,7 @@ function openPullRequestLine(open: ExistingPullRequest, tip: ExistingPullRequest
 /** The most characters a pull request's title keeps. */
 const PULL_REQUEST_TITLE_CHARS = 72;
 
-/**
- * An accepted run's pull request text: its one commit's subject (or the
- * task's goal) as the title; the goal, the commits and the checks as the body.
- */
+/** An accepted run's pull request title and body. */
 function pullRequestText(
   state: ManagerState,
   decision: NonNullable<ManagerState["decided"]>,
@@ -1228,11 +1018,7 @@ function pullRequestText(
   return { title, body: body.join("\n") };
 }
 
-/**
- * The pull request an accept opened, written to the run session's record
- * (`observed-pull-requests`) so every reader of the record shows
- * it. Never throws: a record that can't be written is a status note.
- */
+/** Record the pull request an accept opened on the session's record. Never throws: a failure is a status note. */
 async function recordLandedPullRequest(ctx: BlockContext, landed: Extract<Landed, { kind: "pull-request" }>): Promise<void> {
   const collection = ctx.resources?.[OBSERVED_PULL_REQUESTS] as PullRequestCollection | undefined;
   const link = pullRequestRefFromUrl(landed.url);
@@ -1262,11 +1048,7 @@ function managerState<TState extends Record<string, unknown>>(state: TState | un
   return state as TState & { workspacePath: string };
 }
 
-/**
- * Core's `withTimeout`, with the verdict on top: a hook that misses its
- * deadline rejects with {@link HarnessAttemptFailed}, so the board records the
- * message as the next attempt's feedback.
- */
+/** Core's `withTimeout`, rejecting with {@link HarnessAttemptFailed} so a missed deadline becomes feedback. */
 async function withDeadline<T>(
   work: () => Promise<T>,
   ms: number,
@@ -1281,33 +1063,17 @@ async function withDeadline<T>(
   );
 }
 
-/**
- * How long the manager waits, after the completion check's time is up and its
- * signal aborted, for the check to stop before it lets the checkout go.
- */
+/** How long a timed-out completion check gets to stop before the checkout is let go. */
 export const DONE_STOP_GRACE_MS = 5_000;
 
-/**
- * How often, at most, a run's events mark its checkout lock live. A run's
- * events can come many a second; one touch of the lock file in ten seconds
- * keeps it far inside the five minutes its stale window adds past the hold.
- */
+/** How often, at most, a run's events mark its checkout lock live: far inside the stale window's five-minute margin. */
 const LOCK_REFRESH_MS = 10_000;
 
 /**
- * Everything one worker can legitimately spend, end to end: the shutdown
- * budget covers the whole worker, not the agent step. The terms, in order:
- *
- * 1. `waitMs`, the lock wait (a queued worker is working, not stuck).
- * 2. the provisioning budget (the workspace host's `provisionTimeoutMs`).
- * 3. `runTimeoutMs`, the agent; with the default cap or none, the host names
- *    how long a shutdown gives the run (`codingDrainBudgetMs` gives 20 minutes).
- * 4. the network calls after the agent (completion check, prompt builder,
- *    branch check), each bounded by `NETWORK_CALL_TIMEOUT_MS`.
- *
- * The engine carves its cancellation reserve out of this budget, so the sum is
- * scaled past the largest reserve it can take, plus slack, rather than
- * mirroring the engine's private constants.
+ * Everything one worker can legitimately spend, end to end: the lock wait,
+ * provisioning, the agent, and the bounded network calls after it. Scaled
+ * past the largest cancellation reserve the engine carves out of it, rather
+ * than mirroring the engine's private constants.
  */
 export function harnessDrainBudgetMs(options: {
   /** How long a shutdown waits for the agent: the run's cap when it has one, else the host's own wait. */
@@ -1321,10 +1087,7 @@ export function harnessDrainBudgetMs(options: {
     options.ownershipWaitMs +
     (options.provisionTimeoutMs ?? GIT_TIMEOUT_MS) +
     options.runTimeoutMs +
-    // The completion check, the prompt builder and the branch check for the
-    // run's pull requests. Each is bounded by this constant, and the budget has
-    // to reserve time for each — a bound the budget does not account for is as
-    // wrong as no bound.
+    // The completion check, the prompt builder and the branch check.
     NETWORK_CALL_TIMEOUT_MS * 2 +
     (options.doneTimeoutMs ?? NETWORK_CALL_TIMEOUT_MS) +
     DONE_STOP_GRACE_MS;
@@ -1344,35 +1107,19 @@ export function harnessDrainBudgetMs(options: {
   return budget;
 }
 
-/**
- * Resolve the ownership bounds and check them, once. Exported because the
- * manager enforces them and the flow needs `waitMs` to size the drain budget.
- */
+/** Resolve and check the ownership bounds, once; the flow needs `waitMs` to size the drain budget. */
 export function resolveOwnership(options: {
   /** The longest the run step holds the lock without marking it live: a manager's silence window, or a holder's whole deadline. */
   runTimeoutMs: number;
   provisionTimeoutMs?: number | undefined;
   ownership?: Partial<OwnershipBounds> | undefined;
-  /**
-   * The phase's `doneTimeoutMs`, when it set one. The completion check holds
-   * the lock again, fresh, for up to this long plus the stop grace, so it is
-   * a third tail beside the run and the cleanup.
-   */
+  /** The phase's `doneTimeoutMs`: the completion check holds the lock again for up to this plus the stop grace. */
   doneTimeoutMs?: number | undefined;
 }): { ownership: OwnershipBounds; maxLockHeldMs: number } {
-  // For a manager this is its silence window, not a run's length.
-  // A run marks the lock live on every event and is stopped once silent for
-  // the window, so the window is the longest its lock goes unmarked (see the
-  // manager's `resolveOwnership` call). A holder that never marks the lock
-  // (the session door's talk turn) passes its whole deadline.
   const { runTimeoutMs } = options;
-  // **How long a live attempt can legitimately hold the lock.** The lock is
-  // taken BEFORE provisioning (so a displaced attempt can't switch branches
-  // under its replacement), so the hold is provisioning plus the longer of two
-  // mutually exclusive tails: the run, or the cleanup of a refused checkout.
-  // `provisionBudget` is the single deadline provisioning gets, so the two
-  // can't drift. Summing the tails instead would refuse safe configurations,
-  // since this is the floor `staleAfterMs` is checked against.
+  // **How long a live attempt can hold the lock.** It is taken before
+  // provisioning, so a displaced attempt can't switch branches under its
+  // replacement: provisioning plus the longest of the mutually exclusive tails.
   const provisionBudget = options.provisionTimeoutMs ?? GIT_TIMEOUT_MS;
   const doneHoldMs = (options.doneTimeoutMs ?? NETWORK_CALL_TIMEOUT_MS) + DONE_STOP_GRACE_MS;
   const maxLockHeldMs =
@@ -1385,20 +1132,13 @@ export function resolveOwnership(options: {
       options.ownership?.waitMs ??
       maxLockHeldMs + 300_000 + (options.ownership?.pollMs ?? 1_000),
     pollMs: options.ownership?.pollMs ?? 1_000,
-    // Past the longest legitimate hold — the run's deadline AND the
-    // provisioning that precedes it — so a lock is declared stale only once no
-    // live attempt could still hold it. That is what removes the need for a
-    // heartbeat.
+    // Past the longest legitimate hold, so a lock is stale only once no live
+    // attempt could hold it: no heartbeat needed.
     staleAfterMs: options.ownership?.staleAfterMs ?? maxLockHeldMs + 300_000,
   };
 
-  // An override can make the stale window shorter than a live attempt's hold,
-  // and then a replacement clears a live lock and two agents share one
-  // checkout. Refused at construction: nothing announces it at run time.
-  // **Strictly longer than the stale window, by at least one poll**:
-  // `acquireCheckout` tests `age > staleAfterMs`, and eligibility is only seen
-  // on a poll. This covers a lock the waiter found held; one created after it
-  // started is a live holder, and timing out on it is correct.
+  // An override can shorten the stale window below a live hold, and two agents
+  // then share one checkout; refused here, since nothing announces it later.
   const minimumWaitMs = ownership.staleAfterMs + ownership.pollMs;
   if (ownership.waitMs < minimumWaitMs) {
     throw new Error(
@@ -1429,13 +1169,9 @@ export function resolveOwnership(options: {
 }
 
 /**
- * Every collection the manager and its phase read, as ONE capability. A
- * factory, because the board ledger's collection id (and so the capability's
- * name) is per manager.
- *
- * **The widened return type is load-bearing**: inferred, the literal resource
- * type would narrow `ctx.resources` on every block that lists it, and a
- * narrowed `BlockContext` isn't assignable to a plain one.
+ * Every collection the manager and its phase read, as one capability.
+ * **The widened return type is load-bearing**: inferred, it would narrow
+ * `ctx.resources` on every block that lists it.
  */
 function createManagerCapability(options: {
   /** The capability's name: the fixed board's id, or the manager's name when it has none. */
@@ -1461,19 +1197,11 @@ function createManagerCapability(options: {
     name: `harness-manager:${options.name}`,
     resources: {
       [RUNS]: runRecordCollection,
-      // Where `onUsage` records the subscription windows a run reports, in the
-      // run owner's row. The usage flow declares the same definition object.
       [HARNESS_USAGE]: harnessUsageCollection,
-      // Where the branch check writes the pull requests on the run's branch.
-      // The harness blocks declare the same definition object.
       [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection,
-      // The user's list of worktrees: the host writes the run's row when it
-      // provisions the checkout and reads it again when the run settles.
       [WORKTREES]: worktreesCollection,
-      // Declared so the fence can read the LIVE claim off the board row. The
-      // board declares the same definition object, so this is one registration
-      // rather than a second storage slot that looks like the first. A board
-      // read from the claim is resolved by the host's resolver instead.
+      // So the fence reads the live claim off the board row; the board
+      // declares the same object, so this is one registration.
       ...(boardCollectionId !== undefined && boardCollection !== undefined
         ? { [boardCollectionId]: boardCollection }
         : {}),
@@ -1485,19 +1213,16 @@ function createManagerCapability(options: {
 
 
 /**
- * The pull requests on the run's branch, added to the run session's record
- * where it lacks them, stamped with this request. The harness block records
- * the ones its create calls name as they settle; this catches one opened any
- * other way. A run with no repository, or with no checkout yet, has no branch
- * to check. Never throws: a missing or signed-out `gh` is a status note.
+ * Add the pull requests on the run's branch to the session's record, catching
+ * one opened other than through the harness. Never throws: a missing or
+ * signed-out `gh` is a status note.
  */
 async function checkBranchPullRequests(ctx: ManagerContext, host: WorkspaceHost, worktree?: string | null): Promise<void> {
   // Read raw, not through `managerState`: a run that failed before its checkout has none, and that is not an error here.
   const state = ctx.sequencer?.state;
   if (state?.workspacePath == null || state.branch == null || !existsSync(state.workspacePath)) return;
   const worktrees = worktreesOf(ctx);
-  // The repository the host pinned for the run's base: `gh` is told it, and never reads the run's checkout.
-  // A host that rejects is a host with no pinned repository: this check never throws.
+  // `gh` is told the host's pinned repository and never reads the run's checkout.
   const repository = await host
     .pullRequestRepository?.({ cwd: state.workspacePath, baseRef: state.baseRef ?? null, remote: state.remote ?? null })
     .catch(() => undefined);
@@ -1506,7 +1231,6 @@ async function checkBranchPullRequests(ctx: ManagerContext, host: WorkspaceHost,
     branches: [state.branch],
     ...(repository === undefined ? {} : { repository }),
     openedSince: state.openedAt ?? undefined,
-    // The whole check, however many branches, inside the one network-call bound the drain budget reserves.
     timeoutMs: NETWORK_CALL_TIMEOUT_MS,
     ...(worktree != null && worktrees !== undefined ? { worktree: { collection: worktrees, key: worktree } } : {}),
   });
@@ -1515,20 +1239,12 @@ async function checkBranchPullRequests(ctx: ManagerContext, host: WorkspaceHost,
   }
 }
 
-/**
- * The issue a run's branch leads with: a task's tracker issue, on a board read
- * from the claim only. A fixed board's branch is already named for its issue.
- */
+/** The issue a run's branch leads with, on a claim board only: a fixed board's branch is already named for it. */
 function branchIssue(claimBoard: boolean, trackerIssue: string | null | undefined): Pick<RunLocation, "trackerIssue"> {
   return claimBoard && trackerIssue != null ? { trackerIssue } : {};
 }
 
-/**
- * Build the manager: one dispatched worker for one mode.
- *
- * A steer on the task is in the attempt's first prompt, and one that arrives
- * while a step runs is the next step of the same request.
- */
+/** Build the manager: one dispatched worker for one mode. */
 export function harnessManager(options: ManagerOptions): TaskWorker {
   const {
     boardCollectionId,
@@ -1555,8 +1271,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   const specOptions = issueSpecOptions(issueSpec);
 
 
-  // **A board to read, named one way or the other.** A fixed board needs both
-  // halves; without one, the resolver is the only way to a board.
   if ((boardCollectionId === undefined) !== (boardCollection === undefined)) {
     throw new Error(
       "[harness-manager] give `boardCollectionId` and `boardCollection` together: the fence " +
@@ -1570,25 +1284,18 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     );
   }
 
-  // **The board id is checked HERE**, so a name no git ref can carry fails the
-  // host before anything is claimed.
+  // Here, so a name no git ref can carry fails before anything is claimed.
   if (boardCollectionId !== undefined) assertDerivedIdentity("boardCollectionId", boardCollectionId);
 
-  // **A mode is caller-owned validated configuration, so it is snapshotted.**
-  // Held by reference, a host could swap `implement` for `review` after this
-  // returns and leave the implement prompt and completion check attached to
-  // rows both runtime guards now accept. Two levels, which is all the shape needs.
+  // **Snapshotted**: held by reference, a host could swap the mode after this
+  // returns, under rows the runtime guards already accepted.
   const mode: ModeSpec = Object.freeze({ ...callerMode, doneWhen: Object.freeze({ ...callerMode.doneWhen }) });
 
-  // **The mode's own preconditions, at the manager's door**, so a host that
-  // constructs this manager directly runs them too. **Captured, not left on the
-  // mode**: what `validate` learns belongs to THIS manager.
+  // The mode's preconditions; what `validate` learns belongs to this manager.
   const validated = mode.doneWhen.validate?.(workspace);
 
-  // The mode this manager runs: this construction's `validated` bound into
-  // both hooks' run contexts (instructions and done check), by a closure of its
-  // own, so two managers from one `ModeSpec` never see each other's value. A
-  // `validate` that returns nothing costs no wrapper.
+  // `validated` bound into both hooks by this construction's own closure, so two
+  // managers from one `ModeSpec` never see each other's value.
   const runMode: ModeSpec =
     validated === undefined
       ? mode
@@ -1600,16 +1307,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   const host: WorkspaceHost = workspace;
 
-  // Checked here, before anything is claimed: a timer handed a bad number
-  // fails the claimed attempt instead (`assertPositiveInt`).
+  // Checked before anything is claimed, not inside a claimed attempt.
   const idleTimeoutMs = assertPositiveInt("harnessManager's idleTimeoutMs", options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS);
   const branchPrefix = options.branchPrefix === undefined ? undefined : assertBranchPrefix(options.branchPrefix);
   const runCapMs = resolveRunCap("harnessManager's runTimeoutMs", runTimeoutMs);
 
-  // **The run's term is its silence window, not its length.** Every event marks
-  // the lock live (`onEvent`, throttled by `LOCK_REFRESH_MS`) and a run silent
-  // for the window is stopped, so the window is the longest a live run's lock
-  // goes unrefreshed: the term the stale window has to outlast.
+  // **The run's term is its silence window, not its length**: every event marks
+  // the lock live, so the window is the longest a live lock goes unrefreshed.
   const { ownership } = resolveOwnership({
     runTimeoutMs: idleTimeoutMs,
     provisionTimeoutMs: host.provisionTimeoutMs,
@@ -1617,10 +1321,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     ...(options.ownership !== undefined ? { ownership: options.ownership } : {}),
   });
 
-  // **Three accessors are the manager's and a capability may not claim them**:
-  // `runs`, the usage record and the board's own. Claimed, the manager's writes
-  // would land where no reader looks, or the attempt fence would read unrelated
-  // rows. Refused loudly, naming the key, rather than silently overridden.
+  // **A capability may not claim the manager's accessors**: its writes would land
+  // where no reader looks, or the fence would read unrelated rows.
   const RESERVED_ACCESSORS = new Set([RUNS, HARNESS_USAGE, ...(boardCollectionId !== undefined ? [boardCollectionId] : [])]);
 
   /** Refuse a capability set that claims one of the manager's accessors. */
@@ -1651,9 +1353,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     );
   };
 
-  // **Static entries are checked here; DYNAMIC ones when they resolve**, by
-  // wrapping each one, so a host can't override a reserved accessor at run time
-  // through a conditional capability.
+  // Static entries are checked here; dynamic ones, wrapped, when they resolve.
   const staticUses = (hostUses ?? []).filter((e) => typeof e !== "function");
   assertClaimsNothingReserved(staticUses, "declared statically");
 
@@ -1677,10 +1377,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   });
 
   /**
-   * The board's rows as the SUBSTRATE sees them. The ask step's write must be
-   * the substrate's (the claim fence, the hold and the lease hang off it).
-   * Composed from the exported pieces because `board.capability` doesn't exist
-   * yet: the board is built FROM this worker.
+   * The board's rows as the substrate sees them: the ask step's write needs its
+   * claim fence, hold and lease. Composed by hand because the board is built
+   * from this worker.
    */
   const boardTasks = (ctx: BlockContext): Promise<TaskCollectionRef> => {
     if (boardCollectionId === undefined || boardCollection === undefined) {
@@ -1702,12 +1401,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     });
   };
 
-  /**
-   * The board a claim names, through the host's resolver, or `undefined` when
-   * the resolver does not answer for it or answers with another ledger or
-   * board session than the claim names. Every read of a board read from the claim
-   * goes through here.
-   */
+  /** The board a claim names, through the host's resolver; `undefined` unless it answers with exactly that board. */
   const claimLedger = async (ctx: BlockContext, claim: StateClaim): Promise<TaskCollectionRef | undefined> => {
     const session = claim.session ?? undefined;
     const resolved = await ledgers?.(claim.collectionId, ctx, session);
@@ -1736,8 +1430,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     if (row === undefined || row.status !== "in_progress") return { steers: [], taken: [] };
     let taken: readonly string[] = [];
     if (board.takeSteers !== undefined && untakenSteers(row).length > 0) {
-      // The claim this run holds, never one minted from the row now: a later
-      // turn of the attempt holds another ticket, and its steers are its own.
+      // This run's claim, never one minted from the row: a later turn's steers are its own.
       const claim = ctx.sequencer?.state.ticket ?? null;
       if (claim === null) return null;
       const outcome = await board.takeSteers(row.id, { claim, takenIn, requestId });
@@ -1768,11 +1461,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   };
 
   /**
-   * Say on the task which phase of the run this is (*Preparing worktree…*,
-   * *Checking the work…*), through the same fenced
-   * `reportProgress` the harness step's notes take, so a replaced attempt's
-   * note declines. A reading, never part of the work: a failure only warns.
-   * Each phase writes once, so the row is written a bounded number of times.
+   * Say on the task which phase of the run this is, through the fenced
+   * `reportProgress`, so a replaced attempt's note declines. A failure only
+   * warns.
    */
   const notePhase = async (ctx: ManagerContext, statusNote: string): Promise<void> => {
     try {
@@ -1788,12 +1479,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   };
 
   /**
-   * The attempt identity every run-record write is fenced against. On a board
-   * read from the claim, the fence reads the row through the resolver at the
-   * claim's ledger and board session, and compares its incarnation too.
-   *
-   * Every caller holds a block or harness-callback context, both a
-   * `BlockContext`, which is what the row resolver reads through.
+   * The attempt identity every run-record write is fenced against. On a claim
+   * board the fence reads the row through the resolver and compares its
+   * incarnation too.
    */
   const identityOf = (
     ctx: BlockContext,
@@ -1811,12 +1499,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     };
   };
 
-  /**
-   * The board this task was claimed on, from the claim on the manager's input:
-   * `null` for the fixed board (no claim, or a claim naming it with no
-   * board session), the claim otherwise. Refused when this manager cannot read
-   * the board the input names.
-   */
+  /** The board this task was claimed on: `null` for the fixed board. Refused when this manager can't read it. */
   const claimFrom = (input: z.infer<typeof harnessManagerInputSchema>): StateClaim | null => {
     const named = input.claim;
     if (named === undefined) {
@@ -1843,13 +1526,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   };
 
   /**
-   * Save the run's kept files, and let them go once saved.
-   *
-   * A save that fails is recorded on the run record's `lastSave` and leaves
-   * the files live, so the next save point tries again with nothing lost; it
-   * answers `false` rather than throwing. Conflicted and contested paths were
-   * left as they were by the flush and are named on the record. A place with
-   * no kept files (a fixed repository) writes nothing and answers `true`.
+   * Save the run's kept files, and let them go once saved. A failed save is
+   * recorded (`lastSave`) and leaves the files live for the next save point;
+   * it answers `false` rather than throwing.
    */
   const saveKeptFiles = async (ctx: ManagerContext): Promise<boolean> => {
     const state = ctx.sequencer?.state;
@@ -1879,14 +1558,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   /**
    * Hold the run's repository work, where the host holds it: write the pack,
-   * then switch the record to it, then drop the pack the record named before.
-   * Beside every save point: turn end, a question, failure.
-   *
-   * Answers `false` when the hold failed, after recording why and keeping the
-   * last good hold on the record; the caller decides whether that fails
-   * the attempt. The pack and the record write are each tried a few
-   * times first. A displaced attempt's record write is refused like every
-   * other one, and nothing is dropped. With holding off, nothing runs.
+   * switch the record to it, drop the one it named before. Answers `false`
+   * when the hold failed, keeping the last good hold on the record; the
+   * caller decides whether that fails the attempt.
    */
   const holdWork = async (ctx: ManagerContext): Promise<boolean> => {
     const state = ctx.sequencer?.state;
@@ -1914,26 +1588,21 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     }
     if (hold === null || hold.unchanged) return true;
 
-    // **The record switches after the pack is stored, to a key no earlier
-    // hold used**: a machine dying before this write leaves the record on the
-    // last good pack, and one dying after it leaves an orphan, never a gap.
+    // **Switched after the pack is stored, to a new key**: a crash leaves the
+    // record on the last good pack, or an orphan, never a gap.
     const held = heldRecordOf(hold, identity.attempt, Date.now());
     await writeHeld(held, "the run's work was held");
     await ctx.sequencer!.patchState({ held });
 
-    // **Last, and only the key the record named before**: never the one just
-    // written, and never one that parked the run, which stays as evidence. A
-    // failed drop leaves an orphan for the sweep, not a failed hold.
+    // Only the key the record named before, never one that parked the run
+    // (kept as evidence). A failed drop leaves an orphan for the sweep.
     if (previous?.key != null && previous.key !== held.key && !previous.parked) {
       await host.dropHeld(place, previous.key).catch(() => undefined);
     }
     return true;
   };
 
-  /**
-   * Write where the run's place stands, where the host holds work. With
-   * holding off this is never called and the record gains no `place`.
-   */
+  /** Write where the run's place stands, where the host holds work. */
   const recordPlace = async (ctx: ManagerContext, placeHost: string, placeState: PlaceStatus): Promise<void> => {
     await fenced(
       writeRunRecord(ctx, identityOf(ctx, ctx.sequencer?.state), {
@@ -1944,17 +1613,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   };
 
   /**
-   * Provision the run's place through the host, handing it what the record
-   * says, and write `place.state` around it in the order the rules give:
-   * `provisioning`, then `lost` and `restoring` when the host reports them,
-   * then `ready` naming this host. Until it is ready the record keeps
-   * naming the host the place was last ready on, so a machine that dies mid-
-   * rebuild never reads as the run's live place.
-   *
-   * A refusal settles the row as before. Held work that disagrees with the
-   * record holds the task on a question for the run's owner, before any
-   * harness runs. The host's setup command, when it runs, is said on the
-   * stream; a failed one is said with its tail and the run goes on.
+   * Provision the run's place, writing `place.state` around it: `provisioning`,
+   * `lost`/`restoring` as the host reports, then `ready` naming this host.
+   * Until ready the record names the last host, so a machine dying mid-rebuild
+   * never reads as the live place. Held work that disagrees with the record
+   * holds the task on a question for the run's owner.
    */
   const provisionPlace = async (
     ctx: ManagerContext,
@@ -1980,7 +1643,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               worktrees: {
                 collection: worktrees,
                 owner: { kind: "run" as const, id: state.taskId ?? placeFor(location).join("/") },
-                // Its entry in the worktrees resource reads as the branch and folder do.
                 name: runName(location),
               },
             }
@@ -1990,18 +1652,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         ignored: ASK_MARKER_IGNORED,
         ...(recorded !== undefined ? { recorded } : {}),
         ...(holding ? { progress: (reported: "lost" | "restoring") => recordPlace(ctx, before!, reported) } : {}),
-        // The host's setup command in a fresh checkout: the run waits on it,
-        // and the stream says so, then says what broke if it failed.
         onSetup: () => ctx.emit.status("Setting up the worktree…"),
       });
       if (place.setup?.status === "failed") {
         ctx.emit.status(`Setup failed: ${place.setup.tail}`, { transient: false });
       }
-      // A checkout left on another branch with uncommitted changes is the
-      // run's to sort out; running on it would commit to the wrong branch.
-      if (place.repo?.offBranch !== undefined) {
-        throw new WorkspaceRefusedError("checkout-moved", place.repo.offBranch.message);
-      }
+      refuseUnusablePlace(place);
       if (holding) await recordPlace(ctx, host.hostId(), "ready");
       return place;
     } catch (cause) {
@@ -2014,11 +1670,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     }
   };
 
-  /**
-   * Hold the run's task on `question`, through the ask step (`./ask-step`):
-   * the manager's one way to stop for a person. Stops the run when its turn
-   * no longer holds the row.
-   */
+  /** Hold the run's task on `question`, through the ask step: the manager's one way to stop for a person. */
   const holdOnQuestion = async (ctx: ManagerContext, question: string): Promise<void> => {
     if ((await askStep(ctx, await runBoard(ctx), question)) === "superseded") {
       throw new HarnessAttemptSuperseded("the run's question held its task");
@@ -2027,9 +1679,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   /**
    * Ask the run's owner: its held work cannot be used here. The place goes
-   * `lost`, the pack is marked so nothing ever drops it, the task is held on
-   * the owner's question through the ask step, and the operator's log names
-   * the run and the field, never the work's contents.
+   * `lost` and the pack is parked so nothing drops it. The log names the field,
+   * never the work's contents.
    */
   const holdOnMismatch = async (
     ctx: ManagerContext,
@@ -2056,25 +1707,18 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     throw new HeldOnQuestion(mismatch.field);
   };
 
-  /**
-   * Open the row, BEFORE the attempt waits for anything. The checkout path is
-   * derived, not read back (see `./workspace`).
-   */
+  /** Open the row, before the attempt waits for anything. */
   const openRun = handler({
     name: "harness-manager-open-run",
     inputSchema: harnessManagerInputSchema,
     outputSchema: z.void(),
     sequencerStateSchema: managerStateSchema,
-    // The host's capabilities too: the workspace's run source is asked here,
-    // and a source that reads a collection resolves it off this context.
+    // The host's too: the workspace's run source is asked here.
     uses: [managerCapability, ...(guardedUses ?? [])],
     execute: async (input, ctx) => {
-      // **Which board, from the claim, checked against the row before
-      // anything else.** The claim on the input is the entry adapter's copy of
-      // the gate's ticket; the row at that ledger and board session is the
-      // authority. It must be this task, on this attempt, still running, and
-      // of the claim's incarnation when it names one; the incarnation found is
-      // kept, so every later write is fenced against it too.
+      // **Which board, from the claim, checked against the row first**: the row
+      // is the authority, and must be this task, attempt and incarnation, still
+      // running.
       let claim = claimFrom(input);
       const board = claim === null ? await boardTasks(ctx) : await claimLedger(ctx, claim);
       if (board === undefined) {
@@ -2083,12 +1727,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             `which this manager's resolver does not answer for at that session.`,
         );
       }
-      // **The claim this run holds: its attempt AND its turn**.
-      // An answered question owes its task one more turn on the same attempt,
-      // so the attempt alone no longer tells this run from the next. The
-      // ticket is the one the claim gate stamped when it claimed this turn,
-      // and every later write presents it: the opening write below is fenced
-      // on its turn, so a turn that is already over stops there.
+      // **Attempt and turn**: an answered question owes one more turn on the same
+      // attempt, so every write presents the gate's ticket for this turn.
       const ticket = heldTicket(ctx, board, input);
       if (claim !== null) {
         const row = board.get(input.taskId);
@@ -2101,8 +1741,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         assertDerivedIdentity("the claim's ledger id", claim.collectionId);
       }
       const epic = claim === null ? boardCollectionId! : runBoardSegment(claim.collectionId, claim.session ?? undefined);
-      // On state before anything can refuse, so a refusal settles under this
-      // attempt's own claim.
+      // On state first, so a refusal settles under this attempt's own claim.
       await ctx.sequencer!.patchState({
         claim,
         epic,
@@ -2116,27 +1755,17 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         openedAt: Date.now(),
       });
 
-      // A row naming no feature work (a task a conversation filed) runs as
-      // this manager's phase, with its task id standing in for the issue
-      // (encoded by `taskIssueSegment` when the grammar refuses it). So
-      // does a feature row on a board read from the claim: such a board mints
-      // its own task ids, unique on their board, so there the task id
-      // keeps two rows with one payload out of one tree, as the derived id
-      // does on a fixed board.
+      // A row naming no feature work, or any row on a claim board, is keyed by
+      // its task id, so two rows with one payload never share a tree.
       const payload = taskPayload(input, claim === null, trackerIssueOf);
       // A fixed board's payload's own `phase` names the segment its run is keyed by.
       const segment = payload?.phase ?? mode.name;
-      // **A follow-up continues its root's run**: the same checkout, branch,
-      // run record and coding session, so it works on what the root did. Its
-      // run is keyed by its follow-up root, as every reader keys it.
+      // **A follow-up continues its root's run**: same checkout, branch, record
+      // and coding session.
       const rootOf = (id: string) => followUpRootId({ id, followUpOf: board.get(id)?.followUpOf }, (other) => board.get(other));
       const rootId = rootOf(input.taskId);
-      // **One task of a chain runs at a time**: two would share one checkout and
-      // one coding session. The claim keeps a task waiting, unclaimed and
-      // uncharged, while another task of its chain runs: Workforce's one-open-task
-      // start test, or `followUpChainClaimOrder` (`./follow-up-chain`). This is the
-      // backstop for a board wired with neither: it refuses after the claim, so
-      // the attempt is spent, and it is refused before anything is opened.
+      // **One task of a chain runs at a time.** The claim order normally keeps
+      // the others waiting; this is the backstop for a board wired without it.
       const running = chainTaskRunning(board.get(input.taskId) ?? { id: input.taskId, status: "in_progress", input: input.input }, board.list());
       if (running !== undefined) {
         throw new HarnessAttemptFailed(
@@ -2149,9 +1778,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (payload !== undefined) {
         assertFeatureRowIdentity(input.taskId, rootId, payload.issue, segment, mode, claim === null);
       }
-      // The issue the task is for, when it names one. On a board read from
-      // the claim it also leads the branch (see `branchFor`), checked as an
-      // identity segment first since it lands in a ref.
+      // On a claim board it leads the branch, so it is checked as a ref segment.
       const trackerIssue = payload?.issue ?? null;
       if (trackerIssue !== null && claim !== null) {
         try {
@@ -2161,9 +1788,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         }
       }
 
-      // **A manager serves one tenant, and refuses any other**: the board's
-      // identity is partitioned by tenant, and this is where the wrong work
-      // would execute.
+      // **A manager serves one tenant**: this is where another's work would run.
       const resolvedTenant = requestTenant(ctx);
       if (resolvedTenant !== tenant) {
         throw new HarnessAttemptFailed(
@@ -2173,10 +1798,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         );
       }
 
-      // **A review needs a host that can hold a wait**, refused
-      // before any coding run: a run whose changes it couldn't hold for review
-      // would otherwise be spent, or completed unreviewed. A host with durable
-      // execution offers `resumeWait`; one without leaves it absent.
+      // **A review needs a host that can hold a wait**, refused before any paid
+      // run, which would otherwise complete unreviewed.
       if (reviewChanges && requestHostOf(ctx)?.resumeWait === undefined) {
         throw runRefused(
           ctx,
@@ -2195,10 +1818,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         );
       }
 
-      // **On a board kept per organization, the run is its starter's** (see
-      // `./run-owner`). Checked before anything is derived from this request's
-      // principal. This refusal comes after the claim, so it is the backstop for
-      // a drain not wired with `runOwnerClaimOrder`.
+      // **On an org board, the run is its starter's** (`./run-owner`); the
+      // backstop for a drain not wired with `runOwnerClaimOrder`.
       if (claim !== null || boardCollection!.scope === "org") {
         const principal = runPrincipal(ctx);
         const tasks = await runBoard(ctx);
@@ -2212,16 +1833,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         }
       }
 
-      // **One location, three derivations.** The checkout, the branch and the run
-      // topic all partition on the same thing — the principal so two users never
-      // share a tree or a ref, and the epic so two boards never do either.
-      // Building them from one object is what stops a discriminator reaching one
-      // and missing another, which would leave the report partitioned and the
-      // overwrite on disk.
-      //
-      // **The key is folded as the checkout and the task id are**, so `DEFAULT`
-      // and `default`, which are one task, one checkout and one branch, are one
-      // run record too.
+      // **One location, three derivations**: the checkout, branch and run topic
+      // partition on the same principal and board, so no discriminator reaches
+      // one and misses another. The key folds as the task id does.
       const phaseName = assertSafeSegment("mode", segment);
       const topic = runTopic(epic, issue, phaseName);
       const recorded = await readRunRecord(ctx, topic);
@@ -2229,25 +1843,19 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       await ctx.sequencer!.patchState({
         issue,
         trackerIssue,
-        // The state key keeps its name.
         phase: phaseName,
         topic,
         taskId: input.taskId,
         attempt: input.attempts,
       });
 
-      // **Where the run works, from the workspace host.** Its source is asked
-      // now because the checkout's path is recorded on the row and named in
-      // the prompt before anything is provisioned. A run already provisioned
-      // keeps the repository its record names (see `pinnedAnswer`). On a
-      // `localRepoWorkspaceHost` this is the path `checkoutPathFor` derives.
+      // **Where the run works**, asked now because the path is named in the
+      // prompt before provisioning. A provisioned run keeps its recorded repository.
       try {
         assertPlaceAndHeld(recorded);
       } catch (corrupt) {
         throw new HarnessAttemptFailed((corrupt as Error).message);
       }
-      // The record is read first because a run it names an older branch for
-      // keeps that branch and its tree (see `locationFor`).
       const pinned = {
         remote: recorded?.remote ?? null,
         baseRef: recorded?.baseRef ?? null,
@@ -2263,11 +1871,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       });
       const answer = pinnedAnswer(await host.source(ctx), pinned);
       if (answer.kind === "refused") throw runRefused(ctx, refusedMessage("source", answer));
-      // The run is named from the task's title. A run its record
-      // names a branch for keeps that branch and its tree; a new one takes the
-      // first spelling the host reserves for it: one no other run holds and no
-      // worktree or branch here already has. A host without `reserve` takes the
-      // derived name as it is.
+      // Named from the task's title. A recorded run keeps its branch; a new one
+      // takes the first spelling the host reserves.
       let location = locationFor(
         {
           principal: runPrincipal(ctx),
@@ -2280,8 +1885,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         },
         recorded?.branch,
       );
-      // Reserve unless the record's branch was adopted: a recorded branch that
-      // is not a run's name derives afresh, and a fresh name must be reserved.
+      // A fresh name must be reserved; an adopted recorded branch need not be.
       if (branchFor(location) !== recorded?.branch && host.reserve !== undefined) {
         const reserve = host.reserve;
         const holder = runIdentityKey(location);
@@ -2294,36 +1898,25 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const workspacePath = host.locate(answer, { place: placeFor(location) }).cwd;
       await ctx.sequencer!.patchState({ workspacePath });
 
-      // **Read the session the LAST attempt confirmed, before opening clears
-      // it.** It feeds only the harness's `resume` resolver, never a prompt.
-      // `null` is the self-heal: the previous attempt confirmed no session, so
-      // this one starts fresh.
-      // **The first claim freezes the run settings**. A record that froze none and still
-      // names a session is from before the freeze: that session may be another harness's, so this
-      // attempt starts fresh, once. A follow-up continues its chain's run, so what an earlier task
-      // of its chain froze is its own: it neither freezes again nor starts fresh. Its chain is the
-      // one it was filed with, never read off which rows are still on the board.
+      // **Read the session the last attempt confirmed, before opening clears it.**
+      // **The first claim freezes the run settings**: a record that froze none
+      // may name another harness's session, so this attempt starts fresh. A
+      // follow-up inherits what its chain froze; its chain is the one it was
+      // filed with, never read off the board.
       const chainRoot = chainRootOf({ id: input.taskId, ...(ticket.followUpOf === undefined ? {} : { followUpOf: ticket.followUpOf }) });
       const freezing =
         input.runSettings !== undefined &&
         frozenRunSettingsOf(recorded, { taskId: input.taskId, incarnationId: ticket.incarnationId ?? null, chainRoot }) === undefined;
       const previousSessionId = freezing ? null : (recorded?.sessionId ?? null);
-      // **Which run this is**, counted on the record and never reset: the
-      // second number of the ask marker, so this run is never pointed at a
-      // question an earlier turn already asked (`./ask`). A replay of this
-      // run counts it once: the same request, on the same turn of the same
-      // task. An inline drain runs the turn an answer owes in the request it
-      // ran the asking turn in, so the request alone would reuse that run's
-      // number, and its marker.
+      // **Which run this is**, never reset: the ask marker's second number, so a
+      // run never reads an earlier turn's question. Keyed by request, turn and
+      // incarnation, since an inline drain can run two turns in one request.
       const runKey = `${ctx.request.identity.id}:${ticket.turn}:${ticket.incarnationId ?? ""}`;
       const run = recorded?.runKey === runKey && recorded.runs != null ? recorded.runs : (recorded?.runs ?? 0) + 1;
       await ctx.sequencer!.patchState({ previousSessionId, run, runModel: input.runSettings?.model ?? null });
 
-      // **Refusal stops the attempt**, so a stale worker never walks on into
-      // paid agent execution.
-      // **This task's requests, kept across its turns**: a pull
-      // request on the session's record is the task's when one of them opened
-      // it. A record of another task under the same id starts the list over.
+      // **This task's requests, kept across its turns**: a pull request is the
+      // task's when one of them opened it.
       const sameTask =
         recorded !== undefined &&
         recorded.taskId === input.taskId &&
@@ -2334,12 +1927,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             ctx.request.identity.id,
           ].slice(-MAX_TASK_REQUESTS)
         : undefined;
-      // The pull requests an accept on this task landed on, kept the same
-      // way whether or not this manager waits on pull requests.
-      // A follow-up continues its root's branch, so a pull request an accept on an
-      // earlier task of its chain landed on (the root, or an earlier follow-up) is open
-      // from its branch too, and is the work's: kept as well. Only the pull requests:
-      // the requests stay this task's own, and so do the attempt and turn fences.
+      // The pull requests an accept landed on, kept across the chain: a follow-up
+      // works on its root's branch. The requests and fences stay this task's own.
       const sameChain = recorded?.taskId != null && rootOf(recorded.taskId) === rootId;
       const landedPullRequests = sameTask || sameChain ? (recorded.landedPullRequests ?? []) : [];
       await fenced(
@@ -2363,11 +1952,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     },
   });
 
-  /**
-   * Provision the run's place, the one its record and prompt name, under the
-   * lease the caller holds: asked of the source on this context, refused when
-   * the source moved the run since it opened.
-   */
+  /** Provision the place the run's record and prompt name; refused when the source moved the run since it opened. */
   const provisionRunPlace = async (ctx: ManagerContext): Promise<WorkspacePlace> => {
     const state = managerState(ctx.sequencer?.state);
     const location = locationFor(
@@ -2393,12 +1978,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     return provisionPlace(ctx, answer, location);
   };
 
-  /**
-   * The run's worktree row, read again as the run settles: its branch and
-   * commits, written by the host (`recordCheckout`). Its key, for the branch
-   * check to add pull requests to; `null` for a run with no checkout or no
-   * row. Never throws: a failed read is a status note.
-   */
+  /** Refresh the run's worktree row as it settles; its key, or `null`. Never throws: a failure is a status note. */
   const recordRunCheckout = async (ctx: ManagerContext): Promise<string | null> => {
     const state = ctx.sequencer?.state;
     const worktrees = worktreesOf(ctx);
@@ -2417,12 +1997,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           state.branch,
         ),
       );
-      // The run's base, so the row counts what the review counts (`WorkspaceHost.recordCheckout`).
       const read = await host.recordCheckout(
         { place, baseRef: state.filesOnly === true ? null : state.baseRef, baseBranch: state.baseBranch ?? null },
         { worktrees, by: { kind: "run", id: state.taskId ?? place.join("/") } },
       );
-      // A null read means the place has no row.
       return read === null ? null : worktreeKey(host.hostId(), place);
     } catch (error) {
       ctx.emit.status(`The run's worktree resource was not updated: ${errorText(error)}`, {
@@ -2433,14 +2011,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   };
 
   /**
-   * Follow the session's recorded pull requests again, for this run's task:
-   * a follow is bound to the task that made it, so it ended with that task, and
-   * the record hands a pull request to the follower only the first time it is
-   * seen. A follow-up task in the same session would otherwise run, and wait
-   * on its review, deaf to its pull request's reviews, CI and merge. Each follow
-   * is one subscription per session and thread, so following again rebinds it
-   * here rather than adding one. A follow that fails is a status note, never a
-   * failed run.
+   * Follow the session's recorded pull requests again, for this run's task: a
+   * follow ends with the task that made it, so a follow-up would otherwise be
+   * deaf to its pull request. Following again rebinds rather than adds. A
+   * failure is a status note.
    */
   const refollowSessionPullRequests = async (ctx: ManagerContext): Promise<void> => {
     if (onPullRequestRecorded === undefined) return;
@@ -2462,36 +2036,25 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     }
   };
 
-  /**
-   * Build the prompt, then take the checkout. Ownership is acquired LAST, so
-   * nothing between the acquire and the harness step (whose `onSettled`
-   * releases it) can leak a held lock.
-   */
+  /** Build the prompt, then take the checkout last, so nothing before the harness step can leak a held lock. */
   const prepare = handler({
     name: "harness-manager-prepare",
     inputSchema: taskWorkerInputSchema,
     outputSchema: harnessRunInputSchema,
     sequencerStateSchema: managerStateSchema,
-    // The host's capabilities ride alongside the manager's own, so a phase's
-    // prompt builder reads its collections off `ctx.resources` like any block.
     uses: [managerCapability, ...(guardedUses ?? [])],
     execute: async (input, ctx): Promise<HarnessRunInput> => {
       const state = managerState(ctx.sequencer?.state);
       // First, so a retried task never shows its last attempt's note while this one provisions.
       await notePhase(ctx, "Preparing worktree…");
-      // The brief's files go to every run of the task, so
-      // a re-run sees what the first run saw. A harness that declares what it
-      // takes refuses any other type itself, by name, before its run starts;
-      // one that declares nothing is refused here, before the checkout is
-      // taken: it is never handed a file.
+      // The brief's files go to every run. A harness that declares nothing it
+      // accepts is refused here, before the checkout is taken.
       const attachments = input.attachments ?? [];
       if (attachments.length > 0 && harnessBlock.accepts === undefined) {
         refuseUnacceptedAttachments("This worker's harness", undefined, attachments);
       }
 
-      // **Two channels, two meanings.** `feedback` says why the last attempt
-      // failed; `answers` say what a person answered. Read here, not in the
-      // builder, so their order is the manager's and stable across replays.
+      // **Two channels**: `feedback` (why the last attempt failed) and `answers`.
       const answers = answeredQuestions(await committedRow(ctx));
       await refollowSessionPullRequests(ctx);
 
@@ -2514,65 +2077,46 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           ...(input.priorWork !== undefined ? { priorWork: input.priorWork } : {}),
         },
         answers,
-        // The prompt is the only place this path is named, which is what makes
-        // the ask FORCED rather than spontaneous — the harness offers no seam
-        // for a question to leave through (see `./ask`).
+        // Named only in the prompt: the harness offers no other seam for a question.
         askMarkerPath: askMarkerPath(state.workspacePath, input.attempts, state.run!),
         ...(replies === undefined ? {} : { replyFolder: replyFolderPath(state.workspacePath, input.attempts, state.run!) }),
       };
 
-      // **Bounded**: unbounded, this hook could leave the row `in_progress`
-      // past the budget a host sized its shutdown from. `harnessDrainBudgetMs`
-      // counts the term.
+      // **Bounded**, as `harnessDrainBudgetMs` counts it.
       const prompt = await withDeadline(
         async () => runMode.instructions(run),
         NETWORK_CALL_TIMEOUT_MS,
         `the ${state.phase} mode's instructions`,
       );
 
-      // **Ownership first, then provisioning**, so a displaced attempt still
-      // running can't switch branches between validation and the lock. The lock
-      // needs only the path.
+      // **Ownership first, then provisioning**, so a displaced attempt can't
+      // switch branches between validation and the lock.
       let waited: Promise<void> | undefined;
       const lease = await acquireCheckout(
         state.workspacePath,
         `${input.taskId}#${input.attempts}`,
         ownership,
         Date.now,
-        // Cancellation stops the WAIT. A cancelled attempt that kept polling
-        // could still acquire and provision a tree whose result it can no
-        // longer record — and the wait is now long enough for that to cost a
-        // replacement most of an hour.
+        // Cancellation stops the wait: a cancelled attempt must not go on to acquire.
         ctx.signal,
-        // A live holder makes this wait as long as its run: the task
-        // says whose it is, not that it is still preparing.
         (holder) => {
           waited = notePhase(ctx, `Waiting for the worktree, held by ${holder.owner ?? `process ${holder.pid ?? "unknown"}`}`);
         },
       );
       // Back to preparing once the wait is over, after the wait note has landed so it can't overwrite this one.
       if (waited !== undefined) await waited.then(() => notePhase(ctx, "Preparing worktree…"));
-      // **Persisted immediately, before anything that can throw.** The window
-      // between taking the lock and recording how to release it is a window in
-      // which a crash orphans the lock until the stale bound expires — the same
-      // exposure the module-level map had when the process died, now bounded to
-      // one `patchState` instead of the whole provisioning call.
+      // **Persisted immediately**: a crash before this orphans the lock until the
+      // stale bound expires.
       await ctx.sequencer!.patchState({
         lockPath: lease.lockPath,
         leaseToken: lease.token,
       });
-      // **Provisioned through the host, under the lease.** The source is asked
-      // again on THIS context, because a collection ref it hands back is bound
-      // to the context that resolved it. If its answer moved the run since
-      // the row was opened, the prompt already names the old place, so the
-      // attempt stops rather than running the agent somewhere else.
-      // The branch the run opened on decides the derivation, so this step
-      // derives the place the open step did.
+      // **Under the lease.** The source is asked again on this context, since a
+      // collection ref is bound to the context that resolved it.
       const place = await provisionRunPlace(ctx);
       // Where this round's commits start: read before the agent runs, so none of its commits are behind it.
       await ctx.sequencer!.patchState({ place, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
-      // Where the checkout's git lives, for a later talk turn's git dirs.
-      // Written once: a retry or a later round finds it already recorded.
+      // Where the checkout's git lives, for a later talk turn. Written once.
       if (place.repo !== undefined) {
         const identity = identityOf(ctx, ctx.sequencer?.state);
         if ((await readRunRecord(ctx, identity.topic))?.repository !== place.repo.clone) {
@@ -2582,17 +2126,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // The turn's level is known once the place is; a level the harness doesn't hold gets no run.
       const level = turnAccess(managerState(ctx.sequencer?.state));
       if (level !== undefined && !holds(level)) throw runRefused(ctx, notHeldNote("task", level, harnessLabel));
-      // A checkout rebuilt or started over on another machine has no vendor
-      // conversation to continue: that lives on the machine it ran on.
+      // A checkout rebuilt elsewhere has no vendor conversation to continue.
       if (place.origin === "held" || place.origin === "base") {
         await ctx.sequencer!.patchState({ previousSessionId: null });
       }
 
-      // **The repository and base the run started on, kept on its record**
-      // the first time it is provisioned, so a later change to its source
-      // applies to new rows and never moves this one. A run with no
-      // repository is kept as one, so a repository added later does not
-      // move it off the files it saved.
+      // **The repository and base the run started on, pinned on first
+      // provision**, so a later source change never moves this run.
       if (state.remote == null && state.filesOnly !== true) {
         const pin =
           place.repo !== undefined
@@ -2610,10 +2150,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         await ctx.sequencer!.patchState(pin);
       }
 
-      // Steers after the phase prompt, once the checkout exists:
-      // a third channel beside `feedback` and `answers`, so a failure and a
-      // person's answer stay their own sections. An answer is the phase's
-      // (`answers`), so it is not shown here a second time.
+      // Steers: a third channel beside `feedback` and `answers`; answers aren't repeated.
       let news: ShownSteer[] = [];
       const steers =
         (
@@ -2627,9 +2164,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         )?.steers ?? [];
       const restored = heldPromptSection(place, state.held);
       const withRestored = restored === undefined ? prompt : `${prompt}\n\n${restored}`;
-      // With `issueSpec` on, a task naming an issue opens its brief with the
-      // issue's spec, read from the checkout just provisioned: the prompt
-      // builder ran before it existed. Every attempt, since one may start cold.
+      // The issue's spec, read from the checkout just provisioned, every attempt.
       const specSection =
         specOptions === undefined || state.trackerIssue == null
           ? undefined
@@ -2645,21 +2180,18 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     },
   });
 
-/**
- * Commit what a contained turn changed in its checkout, as the host
- * (`commitTurn`): one commit for a turn that changed files, none for one
- * that didn't, named for the task. A checkout the host can't commit in
- * safely (its `.git` file moved, no git directory recorded) refuses the run,
- * with the reason, and its changes stay in the checkout.
- */
-// A files-only place has no repository to commit to: its turn's changes stay as files, uncommitted.
+  /**
+   * Commit what a contained turn changed, as the host (`commitTurn`). A
+   * checkout it can't commit in safely refuses the run; the changes stay.
+   */
   const commitContainedTurn = async (ctx: ManagerContext, state: ManagerState): Promise<void> => {
     if (state.place?.repo === undefined || state.filesOnly === true) return;
     const message =
       `${state.issue ?? "Task"}: turn ${state.attempt ?? 1} of task ${state.taskId ?? "?"}\n\n` +
       "Committed by the host: the run was contained to its checkout, so it couldn't commit.";
     try {
-      const made = await commitTurn(state.place, { message });
+      // The run-files rule is written back first: a turn may have rewritten info/exclude (epic D6).
+      const made = await commitTurn(state.place, { message, exclude: RUN_FILES_EXCLUDE_RULE });
       if (made.commit !== null) ctx.emit.status(`The host committed this turn's changes (${made.commit.slice(0, 12)}).`, { transient: false });
     } catch (cause) {
       if (cause instanceof WorkspaceRefusedError) throw runRefused(ctx, refusedMessage("host", cause));
@@ -2668,38 +2200,23 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   };
 
   /**
-   * Read the verdict, then decide. **Three outcomes, in this order; every arm
-   * is a conjunction.**
+   * Read the verdict, then decide. **Three outcomes, in this order:**
    *
-   * 1. **The verdict did NOT fail AND this run's marker holds a question**:
-   *    hold the task on it (the ask step) and return. The answer owes the task
-   *    one more turn on this attempt.
-   * 2. **The verdict succeeded AND the done-condition holds**: return.
+   * 1. **Succeeded AND this run asked**: hold the task on the question.
+   * 2. **Succeeded AND the done-condition holds**: return.
    * 3. **Anything else**: throw.
    *
-   * **The question is asked FIRST.** The done-condition is not attempt-scoped
-   * (every attempt shares the branch), so a pull request an earlier attempt
-   * opened would otherwise drop this attempt's question and record a silent
-   * success. **A failed run's question is never asked**: nobody would be
-   * waiting on its answer, and holding the task would stall it silently.
-   * **Completion is a conjunction**, because a run can open the pull request
-   * and then exhaust its budget, which the SDK reports by returning.
-   *
-   * The run record's `outcome` stays `running` while the task waits on a
-   * question: the board row is the authority on the job's state.
+   * **The question is asked first**: the done-condition is shared by every
+   * attempt on the branch, so an earlier attempt's pull request would
+   * otherwise drop this question as a silent success. A failed run's question
+   * is never asked: nobody would wait on its answer.
    */
   const decide = handler({
     name: "harness-manager-decide",
-    // **The NEUTRAL contract's fields, and no vendor field.** All four optional
-    // fields (terminal text, usage, cost, outcome) are read, so none shows the
-    // previous attempt's value. `sessionId` is deliberately NOT recorded; see
-    // the write below.
+    // **The neutral contract's fields, and no vendor field.**
     inputSchema: z.object({
       status: z.string(),
       sessionId: z.string().nullable(),
-      // Which harness produced this handle. Recorded beside the session; the
-      // CHECK that a resumed session belongs to the harness now dispatched
-      // belongs to the issue that introduces per-task harness choice.
       source: z.string(),
       outcome: z.string().nullable(),
       finalMessage: z.string().nullable(),
@@ -2712,7 +2229,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     }),
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
-    // The done-condition runs in here, and it sees a phase's collections too.
     uses: [managerCapability, ...(guardedUses ?? [])],
     execute: async (handle, ctx) => {
       const state = managerState(ctx.sequencer?.state);
@@ -2724,14 +2240,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       await checkBranchPullRequests(ctx, host, await recordRunCheckout(ctx));
 
       /**
-       * The cut every read below starts from, resolved once per settle
-       * ({@link effectiveCut}): the base branch's tip now, as the host fetches
-       * it (`WorkspaceHost.baseTip`), when the base came into the run's branch
-       * after the recorded cut, so a run that merged the moved-on base in is
-       * read as its pull request would be; else the recorded cut. Commit reads
-       * leave out the recorded cut's history too (`readRunCommits`'s `cut`). A host that can't say, or
-       * fails, keeps the cut. The record's `baseCommit` stays the cut itself:
-       * landing and the completion check read it as that.
+       * The cut every read below starts from, once per settle ({@link effectiveCut}):
+       * the base's tip now when the run merged the moved-on base in, so it reads
+       * as its pull request would; else the recorded cut, which `baseCommit` keeps.
        */
       let resolvedCut: Promise<string | null> | undefined;
       const settleCut = (): Promise<string | null> =>
@@ -2739,7 +2250,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           state.filesOnly === true || host.baseTip === undefined
             ? Promise.resolve(state.baseCommit ?? null)
             : Promise.resolve()
-                // The branch the base named at the cut; for one named only as `HEAD` with no upstream, the remote's default.
                 .then(() => host.baseTip!({ cwd: state.workspacePath, baseRef: state.baseRef, baseBranch: state.baseBranch ?? null }))
                 .then(
                   (tip) => effectiveCut(state.workspacePath, state.baseCommit ?? null, tip ?? null),
@@ -2747,13 +2257,23 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                 ));
 
       /**
-       * What this attempt hands back, kept on state for `settle`: the run's
-       * answer (cut), its branch (none for a run with only kept files) and
-       * the commits it made.
+       * Refuse a branch any of whose own commits touches `.flow-state/`; the
+       * commit it passed, which landing lands or nothing. `null` for a
+       * files-only run, which has no branch.
        */
+      const refuseFlowStateChanges = async (): Promise<string | null> => {
+        if (state.filesOnly === true) return null;
+        const head = await headCommit(state.workspacePath);
+        const changed = await flowStateChangeProblem(state.workspacePath, head, [state.baseCommit ?? null, await settleCut()]);
+        if (changed !== undefined) throw new HarnessAttemptFailed(changed);
+        return head;
+      };
+
+      /** What this attempt hands back, kept on state for `settle`. */
       const keep = async (
         settle: "asked" | "complete",
         commits: RunCommits,
+        checked: string | null,
         checks: CommandCheckResult[] | null = null,
         screenshots: ScreenshotCapture | null = null,
       ): Promise<null> => {
@@ -2781,9 +2301,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           diff !== null && state.roundStart != null && state.roundStart !== state.baseCommit
             ? await readRunCommits(state.workspacePath, state.baseRef, await settleCut(), { since: state.roundStart, cut: state.baseCommit, log: true })
             : null;
-        // The cut this settle read against, on every settle, so a file's patch read later reads as the review's files did.
+        // So a file's patch read later reads as the review's files did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
-        await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots } });
+        await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots, checked } });
         return null;
       };
       // A run of kept files alone has no branch, so nothing on one to review: a verified none.
@@ -2792,10 +2312,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           ? Promise.resolve({ count: 0, subjects: [], verified: true })
           : settleCut().then((cut) => readRunCommits(state.workspacePath, state.baseRef, cut, { cut: state.baseCommit, log: true }));
 
-      // Everything the run reported goes on the row before anything is decided.
-      // **`sessionId` is deliberately absent**: `onSession` is its sole writer.
-      // A refused resume can return a handle still carrying the id that was
-      // sent, and recording it would resume a dead session forever.
+      // **`sessionId` is deliberately absent**: `onSession` is its sole writer. A
+      // refused resume can return the id sent, and recording it resumes a dead
+      // session forever.
       await fenced(
         writeRunRecord(ctx, identity, {
         finalMessage: handle.finalMessage,
@@ -2807,38 +2326,29 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         "the verdict was recorded",
       );
 
-      // **The run's kept files, saved at the end of its turn** — before any
-      // arm, so a run that asks a question, completes, or fails its check
-      // has saved what it wrote either way. Its repository work is held first,
-      // while the place is still in hand: a save lets the place go.
+      // **Saved before any arm**, whatever the outcome. Work is held first, while
+      // the place is in hand: a save lets it go.
       const held = await holdWork(ctx);
       const saved = await saveKeptFiles(ctx);
 
-      // **The ask, before any arm.** Reading THIS run's marker path — never
-      // a fixed one: the checkout survives a retry and an answered question's
-      // next turn, so an earlier run's question file is still on disk, and a
-      // fixed path makes a run that quietly did nothing look exactly like a run
-      // that asked.
+      // **This run's marker path, never a fixed one**: an earlier run's question
+      // file survives on disk and would read as this run asking.
       const question = await readAskMarker(state.workspacePath, identity.attempt, state.run!);
       // Why the phase's check said not done, when it said (`ModeDoneVerdict.reason`).
       let notDoneReason: string | undefined;
 
       // ── Arm 1: the verdict did NOT fail AND this run asked ──────────────────
       if (succeeded && question !== undefined) {
-        // After the verdict and the saves: the run's work is held and its kept
-        // files saved before the turn ends, and the checkout lease is free.
-        // Returning normally is the point: the request ends with the task held
-        // on the question, which nothing but its answer or a cancel ends.
+        const checked = await refuseFlowStateChanges();
+        // Returning normally is the point: the task stays held on the question.
         await holdOnQuestion(ctx, question);
-        return keep("asked", await commitsOf());
+        return keep("asked", await commitsOf(), checked);
       }
 
       // ── Arm 2: succeeded AND done ──────────────────────────────────────────
       if (succeeded) {
-        // **Bounded** by the same constant `harnessDrainBudgetMs` reserves for
-        // this step. **Under the checkout's lease again**, because a check may
-        // run the project's commands in the tree; a wait for it that outlives
-        // the bound means this attempt was displaced.
+        // **Bounded, and under the checkout's lease again**: a check may run the
+        // project's commands in the tree.
         const doneBoundMs = runMode.doneWhen.timeoutMs ?? NETWORK_CALL_TIMEOUT_MS;
         const doneStarted = Date.now();
         const doneLease = await acquireCheckout(
@@ -2849,11 +2359,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           AbortSignal.any([ctx.signal, AbortSignal.timeout(doneBoundMs)]),
         );
         await ctx.sequencer!.patchState({ lockPath: doneLease.lockPath, leaseToken: doneLease.token });
-        // **Still the live attempt, now that it holds the lease.** The lock
-        // knows only who holds the files, and the wait for it can outlast a
-        // reclaim or a cancel: a replacement's checkout must not get this
-        // attempt's commands. Read from the committed row, as the steer watch
-        // does, since the request's own reads can be older than the wait.
+        // **Still the live attempt?** The wait can outlast a reclaim or cancel,
+        // so the committed row is read again.
         const rowNow = await committedRow(ctx);
         if (
           rowNow === undefined ||
@@ -2866,9 +2373,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
           throw new HarnessAttemptSuperseded(`its completion check started (the task is ${rowNow?.status ?? "gone"})`);
         }
-        // **Stopped before the lease goes**: the deadline aborts the check's
-        // signal, and the lease goes only once the check has stopped or the
-        // grace has passed.
+        // The lease goes only once the check has stopped or the grace has passed.
         await notePhase(ctx, "Checking the work…");
         const stopCheck = new AbortController();
         const checking = Promise.resolve().then(() =>
@@ -2903,20 +2408,16 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
         }
         const verdict = readVerdict(doneAnswer);
-        // A done verdict's screenshots are kept already, but on no state until `keep` writes them:
-        // a throw before that (a failed save, work held nowhere) deletes them, as no review will ever show them.
+        // A throw before `keep` stores them deletes the screenshots: no review will show them.
         try {
-          // **The checks it ran go on the run record, whatever the verdict**, so
-          // a failed attempt's row says which command was red and how.
+          // **On the record whatever the verdict**, so a failure names the red command.
           if (verdict.checks !== undefined) {
             await fenced(writeRunRecord(ctx, identity, { checks: verdict.checks }), "the checks were recorded");
           }
           notDoneReason = verdict.done ? undefined : verdict.reason;
           if (verdict.done) {
-            // **Not completed on files it could not save.** Completing is the
-            // last save point a run has, so a failed save here would settle the
-            // row with the run's work only on this machine. Failing the attempt
-            // makes the retry the next save point (`lastSave` names why).
+            // **Not completed on files it could not save**: completing is the last
+            // save point, so failing makes the retry the next one.
             if (!saved) {
               throw new HarnessAttemptFailed(
                 `the ${state.phase} phase is done, but the run's kept files could not be saved, ` +
@@ -2930,11 +2431,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                   `so it is not completed on work that exists only on this machine`,
               );
             }
-            // Arm 1 returned on every run that asked, so reaching here with a
-            // succeeded verdict means the marker was empty. The row is completed
-            // by `settle`.
-            // Awaited, so a throw inside `keep` before its state write (the fenced cut record, the write itself) reaches the catch.
-            return await keep("complete", await commitsOf(), verdict.checks ?? null, verdict.screenshots ?? null);
+            // After the completion check, which may run the project's commands in the checkout.
+            const checked = await refuseFlowStateChanges();
+            // Awaited, so a throw inside `keep` reaches the catch.
+            return await keep("complete", await commitsOf(), checked, verdict.checks ?? null, verdict.screenshots ?? null);
           }
         } catch (error) {
           await discardScreenshots(ctx, verdict.screenshots);
@@ -2944,17 +2444,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
       // ── Arm 3: anything else, INCLUDING a failed verdict with a question ───
       if (!succeeded) {
-        // The outcome word plus the run's closing text, which becomes the next
-        // attempt's feedback. `null` is "no terminal result arrived".
         const because = handle.outcome ?? "no result reported";
         throw new HarnessAttemptFailed(
           `the run stopped without finishing: ${because}` +
             (handle.finalMessage === null ? "" : ` — ${handle.finalMessage}`),
         );
       }
-      // **Phrasing, not a decision.** Names which kind of clean end the check
-      // refused, since this becomes the next attempt's feedback. Every
-      // status/outcome pairing gets its own words.
+      // **Phrasing, not a decision**: names which clean end the check refused.
       const ended =
         handle.outcome === "finished"
           ? "the run finished cleanly"
@@ -2968,10 +2464,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     },
   });
 
-  /**
-   * The one place a failure is written down, and it re-throws, so settlement
-   * stays the board's.
-   */
+  /** The one place a failure is written down; it re-throws, so settlement stays the board's. */
   const recordFailure = handler({
     name: "harness-manager-record-failure",
     inputSchema: z.unknown(),
@@ -2984,15 +2477,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // And its held call and spent grants: a retry asks again.
       heldCalls.delete(ctx.request.identity.id);
       spentGrants.delete(ctx.request.identity.id);
-      // **Release the tree on the way out, whatever failed.** A throw before the
-      // agent step was dispatched never reaches its `onSettled`. Token-guarded
-      // and idempotent, so it never removes a replacement's lock.
+      // **Release the tree, whatever failed**: a throw before the agent step never
+      // reaches its `onSettled`. Token-guarded, so never a replacement's lock.
       releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
 
-      // **A failed run keeps what it wrote.** Its repository work is held first,
-      // while the place is in hand, then its kept files are saved; both are
-      // no-ops when `decide` already did them. Their own failures must not
-      // replace the error being unwound.
+      // **A failed run keeps what it wrote**; their own failures must not replace
+      // the error being unwound.
       await holdWork(ctx).catch(() => undefined);
       await saveKeptFiles(ctx).catch(() => undefined);
       // A failed run's pull requests are still its own.
@@ -3001,45 +2491,31 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
       const reason = errorText(error);
       const state = ctx.sequencer?.state;
-      // **A run held on its owner's question is waiting, not failed.** The
-      // task is already held, and a held row settles only by cancel; the
-      // record's outcome stays `running`, as on any question.
+      // **A run held on its owner's question is waiting, not failed.**
       if (error instanceof HeldOnQuestion) throw error;
-      // A failure BEFORE the row was opened has no identity to fence against —
-      // and cannot have left stale metadata either, since nothing was written.
+      // A failure before the row was opened has nothing to fence against or clear.
       if (state?.topic != null && state.taskId != null && state.attempt != null) {
-        // **The one refusal that is deliberately not read.** This handler is
-        // already unwinding and re-throws below whatever happens, so a refusal
-        // means only that a superseded attempt recorded nothing — which is the
-        // correct outcome. Every other call site stops on refusal.
+        // **The one refusal that is deliberately not read**: this re-throws anyway, and a
+        // superseded attempt recording nothing is correct.
         await writeRunRecord(
           ctx,
           identityOf(ctx, state),
           { outcome: "failed", reason },
         );
       }
-      // A refusal's task is ended by the recorder, not retried (see
-      // `HarnessRunRefused`); this handler updates only the run record above.
       throw error;
     },
   });
 
-  /**
-   * The calls each running step was stopped on for a person's approval,
-   * by request, until the step's stop hands it on in its kept output; and the
-   * `once` grants a step spent, by their index in the sequencer state's
-   * grants, dropped there by the held-call step.
-   */
+  /** By request: the call each step was stopped on for approval, and the `once` grants it spent. */
   const heldCalls = new Map<string, HeldToolCall>();
   const spentGrants = new Map<string, Set<number>>();
 
   /**
-   * The `onToolApproval` feed. A call a grant of this try covers is allowed
-   * (a `once` grant is spent on it). Any other is held: recorded for the
-   * approval step, and the step stopped through its steer watch's stop, so
-   * the step's end, its rescue and its lease are a steer stop's. A harness
-   * whose stop doesn't wait for its process is never stopped for one: its
-   * call is denied instead, so nothing runs that nobody allowed.
+   * The `onToolApproval` feed. A call a grant covers is allowed; any other is
+   * held and the step stopped through its steer watch. A harness whose stop
+   * doesn't wait for its process gets a denial instead, so nothing runs that
+   * nobody allowed.
    */
   const askAboutToolCall: HarnessToolApprovalHook = (request, ctx) => {
     const requestId = ctx.request.identity.id;
@@ -3460,6 +2936,19 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    *
    * The prompt is read from state alone, so a resume reads nothing new.
    */
+  // A round's kept screenshots live only while its review waits. Every other way out of
+  // the review step (an answer, an end, a review not asked, a failure) deletes them; a wait,
+  // which is a suspension, runs neither point, so it keeps them.
+  const discardRoundScreenshots = handler({
+    name: `${name}-review-discard-screenshots`,
+    inputSchema: z.any(),
+    outputSchema: z.null(),
+    execute: async (_input, ctx) => {
+      await discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots);
+      return null;
+    },
+  });
+
   const reviewStep = handler({
     name: `${name}-review`,
     // State-only: `decide` hands on `null` and everything here reads `state.decided`. A review suspended
@@ -3468,10 +2957,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
     uses: [managerCapability],
-    // A round's kept screenshots live only while its review waits. Every other way out of
-    // this step (an answer, an end, a review not asked, a failure) deletes them; a wait keeps them.
-    onCompleted: (_output, ctx) => discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots),
-    onErrored: (error, ctx) => (error instanceof SuspensionError ? undefined : discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots)),
+    hooks: { blockCompleted: [discardRoundScreenshots], blockErrored: [discardRoundScreenshots] },
     execute: async (_input, ctx) => {
       const state = managerState(ctx.sequencer?.state);
       const decision = state.decided;
@@ -4037,7 +3523,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // branch is pushed to only when an accept on this task landed on it: one seen
         // on the branch or opened by the coding session may be someone else's, as above.
         const ownPullRequests = (await readRunRecord(ctx, state.topic!))?.landedPullRequests ?? [];
-        const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests };
+        // What lands is the commit settlement checked: a commit made since is refused.
+        if (decision.checked === null) {
+          throw new WorkspaceRefusedError(
+            "decided-before-check",
+            "this run's decision was stored before its branch was checked for changes to .flow-state/, so nothing lands. Send it back to the run so it is decided again.",
+          );
+        }
+        const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests, checkedCommit: decision.checked };
         const landed =
           how === "merge"
             ? await host.land(target, { kind: "merge" })

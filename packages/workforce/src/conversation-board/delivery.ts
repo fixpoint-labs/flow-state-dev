@@ -1,4 +1,4 @@
-// FIX-2078; FIX-2083; FIX-2241.
+// FIX-2078; FIX-2083; FIX-2241; FIX-3145.
 /**
  * How a session's board delivers each ending to the session that filed it:
  * the conversation ledger's `delivery`, which orchestration's one
@@ -16,9 +16,11 @@
  *   is a coordinator's, and only a coordinator files for one. From anywhere
  *   else the wake delivers, its flow read from the filer's own session record
  *   by the engine.
- * - **A notice nobody can take** (the filer's session is gone) is said where
- *   its writer runs, and a final failure's report goes to the Error Reporter
- *   from there (epic decision (f)).
+ * - **A notice nobody can take** (the filer's session is gone while its board
+ *   remains) is said where its writer runs, and a final failure's report goes
+ *   to the Error Reporter from there (epic decision (f)). Deleting a
+ *   conversation deletes its board and the tasks on it, so a task that fails
+ *   after the delete has no row to end and is not reported.
  * - **A midway question** is no ending and no notice: it reaches
  *   the filer as a message from the task's worker, sent by the running
  *   flow's `onMessageReceived` (`../messages/received-mark`).
@@ -30,7 +32,7 @@ import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, WORKSTREAM_STATE_KEY }
 import { boardSessionFromBirthState } from "./birth-state-board";
 import { DISPATCH_ENTRY, TASK_SETTLED_ENTRY } from "./board-entries";
 import { sessionIdOfFiling } from "./filing-session";
-import { sendTaskReport } from "./report-owed";
+import { sendTaskReport } from "../error-reporter/report-owed";
 import { midwayQuestionTellerOf } from "../messages/received-mark";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 

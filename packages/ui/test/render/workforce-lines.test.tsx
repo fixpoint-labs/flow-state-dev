@@ -75,10 +75,10 @@ describe("workforce's lines", () => {
     expect(container.querySelector('[data-message-id="msg_1"]')!.textContent).toContain("Messaged ADA");
     const asked = container.querySelector('[data-message-id="msg_2"]')!;
     expect(asked.textContent).toContain("Asked BO");
-    expect(asked.querySelector("[data-part=answer]")!.textContent).toBe("Bluebird.");
     const refused = container.querySelector('[data-line="sent"][data-state="refused"]')!;
     expect(refused.textContent).toContain("Not sent to NOBODY: Anyone?");
-    expect(refused.textContent).toContain("no_worker: nobody is not on your roster.");
+    fireEvent.click(within(refused as HTMLElement).getByRole("button"));
+    expect(refused.querySelector("[data-part=reason]")!.textContent).toBe("no_worker: nobody is not on your roster.");
     expect(container.querySelector('[data-line="task"]')!.textContent).toContain("Filed a task for ENG.TASKER: Fix the build");
     expect(container.querySelector('[data-line="result"]')!.getAttribute("data-status")).toBe("done");
     expect(container.querySelector('[data-line="result"]')!.textContent).toContain("ENG.TASKER finished: Fix the build");
@@ -100,13 +100,14 @@ describe("workforce's lines", () => {
     expect(document.querySelector('[data-message-id="msg_1"] [data-sent-status]')!.textContent).toBe("replied");
   });
 
-  // A popup shows the same lines with nowhere to go.
+  // A popup shows the same lines with nowhere to go: their only buttons unfold them in place.
+  const onlyFolds = () => expect(screen.queryAllByRole("button").filter((b) => !b.hasAttribute("aria-expanded"))).toEqual([]);
   it("open nothing outside a screen's context, and refused or task-addressed sends never open", () => {
     draw(items);
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    onlyFolds();
     cleanup();
     draw([sentIn("t", "tc_T", { to: { task: "task_42" }, text: "Done yet?", messageId: "msg_9" })], { openMessage: () => undefined });
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    onlyFolds();
     expect(document.querySelector('[data-line="sent"]')!.textContent).toContain("Messaged task task_42: Done yet?");
   });
 
@@ -124,7 +125,8 @@ describe("workforce's lines", () => {
     const drawn = container.querySelector('[data-line="sent"]')!;
     expect(drawn.getAttribute("data-state")).toBe("failed");
     expect(drawn.textContent).toContain("Not answered by cy: Ping?");
-    expect(drawn.textContent).toContain("undeliverable: cy's session is gone.");
+    fireEvent.click(within(drawn as HTMLElement).getByRole("button"));
+    expect(drawn.querySelector("[data-part=reason]")!.textContent).toBe("undeliverable: cy's session is gone.");
   });
 
   // The tool writes a waited send's line before it has a message id, and again if the wait fails: neither was refused.
@@ -142,19 +144,75 @@ describe("workforce's lines", () => {
     expect(waiting!.getAttribute("data-state")).toBe("waiting");
     expect(waiting!.textContent).toContain("Asking cy…: Codename?");
     expect(lost!.getAttribute("data-state")).toBe("failed");
-    expect(lost!.textContent).toContain("undeliverable: cy's session is gone.");
     // With no message there is no exchange to open.
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    onlyFolds();
+    fireEvent.click(within(lost as HTMLElement).getByRole("button"));
+    expect(lost!.querySelector("[data-part=reason]")!.textContent).toBe("undeliverable: cy's session is gone.");
   });
 
-  // A line that opens nothing is all there is to read: its words wrap rather than cut.
-  it("cut a sent message's words to the line only when the line opens its exchange", () => {
-    const sent = [sendCall("c1", "tc_A"), sentIn("out", "tc_A", { to: "ada", text: "On it.", messageId: "msg_1" })];
-    draw(sent);
-    expect(document.querySelector('[data-line="sent"] [data-part="text"]')!.classList.contains("truncate")).toBe(false);
-    cleanup();
-    draw(sent, { openMessage: () => undefined });
-    expect(document.querySelector('[data-line="sent"] [data-part="text"]')!.classList.contains("truncate")).toBe(true);
+  // A long ask once filled the conversation in two columns: every send is one row, its words cut to the line, the rest behind a click.
+  const long = "First line of a long brief.\nSecond line with more detail.\nThird line, still going.";
+  const states: [string, SentMessageValue][] = [
+    ["sent", { to: "ada", text: long, messageId: "msg_1" }],
+    ["waiting", { to: "ada", text: long, wait: { status: "waiting" } }],
+    ["answered", { to: "ada", text: long, messageId: "msg_2", wait: { status: "answered", reply: "A long answer.\nOver two lines." } }],
+    ["refused", { to: "ada", text: long, refused: "budget: you have sent 6 messages this turn." }],
+    ["failed", { to: "ada", text: long, wait: { status: "failed", error: "undeliverable: ada's session is gone." } }],
+    ["failed with its message", { to: "ada", text: long, messageId: "msg_3", wait: { status: "failed", error: "undeliverable: ada's session is gone." } }],
+  ];
+  it.each(states)("draw a send (%s) as one row, its words cut to the line and nothing under it until unfolded", (_, value) => {
+    const { container } = draw([sendCall("c", "tc"), sentIn("s", "tc", value)], { openMessage: () => undefined });
+    const drawn = container.querySelector('[data-line="sent"]')!;
+    const text = drawn.querySelector('[data-part="text"]')!;
+    expect(text.classList.contains("truncate")).toBe(true);
+    expect(text.classList.contains("whitespace-pre-wrap")).toBe(false);
+    expect(drawn.querySelector('[data-part="full-text"], [data-part="answer"], [data-part="reason"]')).toBeNull();
+  });
+
+  it("unfold a send with no exchange to open in place, to its whole words and why", () => {
+    const opened: unknown[] = [];
+    const { container } = draw(
+      [sendCall("c1", "tc_W"), sentIn("w", "tc_W", { to: "ada", text: long, wait: { status: "waiting" } }), sendCall("c2", "tc_R"), sentIn("r", "tc_R", { to: "ada", text: long, refused: "budget: you have sent 6 messages this turn." })],
+      { openMessage: (sent) => void opened.push(sent) },
+    );
+    const [waiting, refused] = [...container.querySelectorAll('[data-line="sent"]')];
+    fireEvent.click(within(waiting as HTMLElement).getByRole("button", { name: `Asking ada…: ${long}` }));
+    expect(waiting!.querySelector('[data-part="full-text"]')!.textContent).toBe(long);
+    fireEvent.click(within(refused as HTMLElement).getByRole("button", { name: `Not sent to ada: ${long}` }));
+    expect(refused!.querySelector('[data-part="full-text"]')!.textContent).toBe(long);
+    expect(refused!.querySelector('[data-part="reason"]')!.textContent).toBe("budget: you have sent 6 messages this turn.");
+    expect(opened).toEqual([]);
+  });
+
+  // FIX-3159: a pause is the workforce stopping a loop, not an error the user must read: one quiet row, the words
+  // only when asked for, and never the reason written for the model.
+  const pauses: [string, SentMessageValue, string][] = [
+    ["no_progress", { to: "ada", text: long, refused: "paused: the last messages made no progress. Nothing was sent.", paused: "no_progress" }, "Paused: agents were going in circles, so reply to continue"],
+    ["limit", { to: "ada", text: long, refused: "budget: this would be message 61. Nothing was sent.", paused: "limit" }, "Paused: agents reached their message limit, so reply to continue"],
+  ];
+  it.each(pauses)("draw a paused send (%s) as one muted row that unfolds to its words and no reason", (_, value, words) => {
+    const { container } = draw([sendCall("c", "tc"), sentIn("p", "tc", value)], { openMessage: () => undefined });
+    const drawn = container.querySelector('[data-line="sent"]')!;
+    expect(drawn.getAttribute("data-state")).toBe("paused");
+    expect(drawn.textContent).toBe(words);
+    expect(drawn.querySelector(".text-destructive")).toBeNull();
+    fireEvent.click(within(drawn as HTMLElement).getByRole("button", { name: words }));
+    expect(drawn.querySelector('[data-part="full-text"]')!.textContent).toBe(long);
+    expect(drawn.querySelector('[data-part="reason"]')).toBeNull();
+    expect(drawn.textContent).not.toContain(value.refused!);
+  });
+
+  it("open a send's exchange from its row, and unfold its answer beside it", () => {
+    const opened: unknown[] = [];
+    const asked = sentIn("a", "tc_A", { to: "bo", text: "Codename?", messageId: "msg_2", wait: { status: "answered", reply: "Bluebird." } });
+    const { container } = draw([sendCall("c", "tc_A"), asked], { openMessage: (sent) => void opened.push(sent) });
+    fireEvent.click(screen.getByRole("button", { name: "Asked bo: Codename?" }));
+    expect(opened).toEqual([{ to: "bo", messageId: "msg_2", text: "Codename?" }]);
+    expect(container.querySelector('[data-part="answer"]')).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show more: Asked bo" }));
+    expect(container.querySelector('[data-part="answer"]')!.textContent).toBe("Bluebird.");
+    // The words themselves are the exchange's to show.
+    expect(container.querySelector('[data-part="full-text"]')).toBeNull();
   });
 
   it("say a task that errored couldn't finish, and a cancelled one was cancelled, never failed", () => {

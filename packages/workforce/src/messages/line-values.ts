@@ -49,6 +49,12 @@ export type SentMessageValue = {
   wait?: SentMessageWait;
   /** Why nothing was sent: the send's own error. */
   refused?: string;
+  /**
+   * The refusal paused the chain: the loop check found the workers going in
+   * circles (`no_progress`), or the chain reached its budget (`limit`). An app
+   * draws a quiet notice from it, never from `refused`'s text.
+   */
+  paused?: "no_progress" | "limit";
 };
 
 /** A task this conversation filed (`workforce:task`). */
@@ -73,13 +79,18 @@ export type TaskResultValue = {
 
 /**
  * The key a line written in `ctx` carries: the logical id of the tool call
- * that runs it, which ties the line to that call. `undefined` outside a tool
- * call (a board pass, an entry): the line stands alone.
+ * that runs it, which ties the line to that call, also from a block the tool
+ * runs inside it (`sendMessage` is a sequencer). `undefined` outside
+ * a tool call (a board pass, an entry): the line stands alone.
  */
 export function callLineKey(ctx: unknown): string | undefined {
   const logical = logicalBlockIdOf(ctx as Parameters<typeof logicalBlockIdOf>[0]);
   if (logical === undefined) return undefined;
-  // `${requestId}:${path}`: the path's last segment names the block that runs, a tool call's `tool[name][callId]`.
-  const last = logical.slice(logical.indexOf(":") + 1).split("/").at(-1) ?? "";
-  return last.startsWith("tool[") ? logical : undefined;
+  // `${requestId}:${path}`: a tool call's own segment is `tool[name][callId]`; what the tool runs inside it follows.
+  const colon = logical.indexOf(":");
+  const segments = logical.slice(colon + 1).split("/");
+  for (let at = segments.length - 1; at >= 0; at -= 1) {
+    if (segments[at]!.startsWith("tool[")) return `${logical.slice(0, colon + 1)}${segments.slice(0, at + 1).join("/")}`;
+  }
+  return undefined;
 }

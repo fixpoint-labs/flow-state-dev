@@ -23,7 +23,7 @@ import { lstat, writeFile, readFile } from "node:fs/promises";
 import { dirname, resolve, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { CliError } from "../resolve-block";
-import { resolvePackageExport } from "../package-export";
+import { resolvePackageExport } from "@flow-state-dev/app/host";
 import { EXIT_SUCCESS, EXIT_CONFIG_ERROR, EXIT_EXECUTION_ERROR } from "../exit-codes";
 
 /** The subpath a package exports its generator on. */

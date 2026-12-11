@@ -27,6 +27,7 @@ import type {
   PresetDef,
 } from "./types";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
+import type { HookFillsConfig } from "../hooks/define-hook";
 
 // ---------------------------------------------------------------------------
 // Base capability recovery (for diamond-dependency dedup)
@@ -317,6 +318,61 @@ export function createEmptyMergedSurface(): MergedCapabilitySurface {
 // ---------------------------------------------------------------------------
 
 /**
+ * The preset keys only a generator takes: a capability's prompt and model
+ * surface. `mergeSurfaceInto` refuses each on any other block kind, and the
+ * split that lands a fill-carrying capability on two blocks turns off every
+ * preset carrying one on the copy for the declaring block.
+ */
+export const GENERATOR_ONLY_PRESET_KEYS = [
+  "context",
+  "tools",
+  "controlTools",
+  "history",
+  "model",
+  "providerOptions",
+  "caching",
+] as const satisfies readonly (keyof PresetDef)[];
+
+/** The preset keys any block kind takes. */
+const ANY_BLOCK_PRESET_KEYS = [
+  "resources",
+  "sessionStateSchema",
+  "requestStateSchema",
+  "userStateSchema",
+  "orgStateSchema",
+  "stateSchema",
+  "targetStateSchemas",
+  "hooks",
+] as const satisfies readonly (keyof PresetDef)[];
+
+/** The preset keys only a sequencer takes. */
+const SEQUENCER_ONLY_PRESET_KEYS = ["sequencerStateSchema"] as const satisfies readonly (keyof PresetDef)[];
+
+/**
+ * Compile-time proof that every `PresetDef` key is classified: a key added
+ * upstream lands in none of the three lists, `Exclude` stops being `never`,
+ * and this alias fails to compile.
+ */
+type _EveryPresetKeyHasABlockKind = AssertNever<
+  Exclude<
+    keyof PresetDef,
+    | (typeof GENERATOR_ONLY_PRESET_KEYS)[number]
+    | (typeof ANY_BLOCK_PRESET_KEYS)[number]
+    | (typeof SEQUENCER_ONLY_PRESET_KEYS)[number]
+  >
+>;
+type AssertNever<T extends never> = T;
+
+/**
+ * Whether a preset carries fills: `hooks` set, with at least one point.
+ * The one test the resolver, the split, the dynamic `uses` refusal and
+ * Workforce's worker refusal share.
+ */
+export function presetFills(preset: Partial<PresetDef>): boolean {
+  return preset.hooks !== undefined && Object.keys(preset.hooks).length > 0;
+}
+
+/**
  * Merge resource declarations from a surface into the accumulator.
  * Same reference → dedupe. Different reference, same accessor name → error.
  */
@@ -501,6 +557,28 @@ export function mergeSurfaceInto(
   // "config" rather than a preset name (FIX-915); presets keep their name.
   const source = sourceKind === "config" ? "config" : `preset "${presetName}"`;
 
+  // Hooks are read per preset by `capabilityHookFills`, as the flow is built.
+  // A config resolver's surface has no preset to name, so a fill there would
+  // be dropped in silence: refuse it.
+  if (sourceKind === "config" && surface.hooks !== undefined) {
+    throw new Error(
+      `Capability "${capName}" config returns hooks. Put a capability's fills in a preset ` +
+      `(presets: { <name>: { hooks } }), so .with({ <name>: false }) can turn them off.`
+    );
+  }
+
+  // The generator's surface is valid on a generator only.
+  if (blockKind !== "generator") {
+    for (const key of GENERATOR_ONLY_PRESET_KEYS) {
+      if (surface[key] !== undefined) {
+        throw new Error(
+          `Capability "${capName}" ${source} declares ${key}, ` +
+          `but the consuming block is a ${blockKind}. ${key} is only valid on generator blocks.`
+        );
+      }
+    }
+  }
+
   // Resources — valid on all block kinds. Flat map; resource scope is
   // intrinsic via `defineResource({ scope })` (FIX-435).
   if (surface.resources) {
@@ -556,82 +634,63 @@ export function mergeSurfaceInto(
     );
   }
 
-  // Generator context — generator only
+  // The generator's surface. Each key is guarded once, above.
   if (surface.context !== undefined) {
-    if (blockKind !== "generator") {
-      throw new Error(
-        `Capability "${capName}" ${source} declares context, ` +
-        `but the consuming block is a ${blockKind}. context is only valid on generator blocks.`
-      );
-    }
     const entries = Array.isArray(surface.context)
       ? surface.context
       : [surface.context];
     acc.contextEntries.push(...entries);
   }
+  // Fenced catalog tools, and fence-exempt control tools (FIX-1393).
+  if (surface.tools !== undefined) acc.toolEntries.push(surface.tools);
+  if (surface.controlTools !== undefined) acc.controlToolEntries.push(surface.controlTools);
+  // History query (FIX-1613).
+  if (surface.history !== undefined) acc.historyEntries.push(surface.history);
+  // Singletons: last-wins among capabilities; the generator block factory
+  // then prefers a block-level setting.
+  if (surface.model !== undefined) acc.model = surface.model;
+  if (surface.providerOptions !== undefined) acc.providerOptions = surface.providerOptions;
+  if (surface.caching !== undefined) acc.caching = surface.caching;
+}
 
-  // Generator tools — generator only
-  if (surface.tools !== undefined) {
-    if (blockKind !== "generator") {
-      throw new Error(
-        `Capability "${capName}" ${source} declares tools, ` +
-        `but the consuming block is a ${blockKind}. tools is only valid on generator blocks.`
-      );
-    }
-    acc.toolEntries.push(surface.tools);
-  }
+// ---------------------------------------------------------------------------
+// Hook fills a capability's active presets carry
+// ---------------------------------------------------------------------------
 
-  // Generator control tools — generator only, same as `tools` (FIX-1393).
-  if (surface.controlTools !== undefined) {
-    if (blockKind !== "generator") {
-      throw new Error(
-        `Capability "${capName}" ${source} declares controlTools, ` +
-        `but the consuming block is a ${blockKind}. controlTools is only valid on generator blocks.`
-      );
-    }
-    acc.controlToolEntries.push(surface.controlTools);
-  }
+/** One active preset's fills, from a capability a block lists in `uses`. */
+export type CapabilityHookFills = {
+  /** The capability's name, for a refusal. */
+  readonly capability: string;
+  /** The preset carrying them, for a refusal. */
+  readonly preset: string;
+  /** Hook name to the blocks that fill it, in order. */
+  readonly hooks: HookFillsConfig;
+};
 
-  // History query — generator only, like context (FIX-1613).
-  if (surface.history !== undefined) {
-    if (blockKind !== "generator") {
-      throw new Error(
-        `Capability "${capName}" ${source} declares history, ` +
-        `but the consuming block is a ${blockKind}. history is only valid on generator blocks.`
-      );
+/**
+ * The fills a block's capabilities carry, in `uses` order and, within one
+ * capability, in preset order. `caps` is the block's resolved list (flattened,
+ * deduplicated, filtered by `itemVisibility`), so a capability reached twice
+ * fills once. The fill resolver reads these after the block's own `hooks`
+ * config (epic ER-2); the block walks their blocks as children.
+ *
+ * @internal
+ */
+export function capabilityHookFills(caps: readonly CapabilityRef[]): CapabilityHookFills[] {
+  const found: CapabilityHookFills[] = [];
+  for (const cap of caps) {
+    const base = getBaseCapability(cap);
+    for (const { name, preset } of resolveActivePresets(cap)) {
+      if (!presetFills(preset)) continue;
+      for (const [point, list] of Object.entries(preset.hooks!)) {
+        if (!Array.isArray(list)) {
+          throw new Error(`Capability "${base.name}" preset "${name}": hooks.${point} must be a list of blocks.`);
+        }
+      }
+      found.push({ capability: base.name, preset: name, hooks: preset.hooks! });
     }
-    acc.historyEntries.push(surface.history);
   }
-
-  // Generator singletons — generator only. Last-wins among capabilities;
-  // the generator block factory then prefers a block-level setting.
-  if (surface.model !== undefined) {
-    if (blockKind !== "generator") {
-      throw new Error(
-        `Capability "${capName}" ${source} declares model, ` +
-        `but the consuming block is a ${blockKind}. model is only valid on generator blocks.`
-      );
-    }
-    acc.model = surface.model;
-  }
-  if (surface.providerOptions !== undefined) {
-    if (blockKind !== "generator") {
-      throw new Error(
-        `Capability "${capName}" ${source} declares providerOptions, ` +
-        `but the consuming block is a ${blockKind}. providerOptions is only valid on generator blocks.`
-      );
-    }
-    acc.providerOptions = surface.providerOptions;
-  }
-  if (surface.caching !== undefined) {
-    if (blockKind !== "generator") {
-      throw new Error(
-        `Capability "${capName}" ${source} declares caching, ` +
-        `but the consuming block is a ${blockKind}. caching is only valid on generator blocks.`
-      );
-    }
-    acc.caching = surface.caching;
-  }
+  return found;
 }
 
 // ---------------------------------------------------------------------------

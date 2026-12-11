@@ -195,7 +195,7 @@ function plannerFlow(installation: WorkerInstallation) {
     configSchema: workerConfigSchema(),
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
-    request: { onStarted: resolveWorker },
+    request: { hooks: { requestStarted: [resolveWorker] } },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: planned, userMessage: (i: { message: string }) => i.message }, ...board.actions },
     internal: { actions: board.entries(planned) },
     task: { actions: { work: workerTaskEntry({ name: "planner-work", turn: planned, inputSchema: triage }) } }
@@ -247,7 +247,7 @@ function filerFlow(installation: WorkerInstallation) {
     configSchema: workerConfigSchema(),
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
-    request: { onStarted: resolveWorker },
+    request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
       respond: { inputSchema: z.object({ message: z.string() }), block: turn, userMessage: (i: { message: string }) => i.message },
       batch: { inputSchema: z.object({ tasks: z.array(z.record(z.unknown())) }), block: batch },

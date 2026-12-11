@@ -60,6 +60,7 @@ import { messageLimitsOf } from "./message-limits";
 import { messageHearingOf, noReplyError, runsMessageTurn } from "./received-mark";
 import { checkTargetSession, checkTaskTarget, type MessageTarget } from "./message-target";
 import {
+  chainPaused,
   MAX_MESSAGE_CHARS,
   messageChainsOf,
   messageLogOf,
@@ -80,7 +81,18 @@ export interface SendMessageInput {
 export type SendOutcome =
   /** `requestId`: the request the send's own dispatch became, when the host accepted it. */
   | { readonly ok: true; readonly id: string; readonly requestId?: string }
-  | { readonly ok: false; readonly error: string };
+  /** `paused`: the refusal paused the chain, and why (`./loop-check`), for the send's line. */
+  | { readonly ok: false; readonly error: string; readonly paused?: ChainPause };
+
+// FIX-3159.
+/** Why a chain stopped: the loop check found no progress, or it reached the budget. */
+export type ChainPause = "no_progress" | "limit";
+
+/** What a paused send's refusal says first in its tail: its sent line is the user's notice. A publish, which has no line, swaps it out. */
+export const PAUSE_NOTICE = "Nothing was sent. The user sees a notice of this pause; don't repeat it.";
+
+/** What a paused send's refusal ends with, so the model neither restates the pause nor carries on. */
+const PAUSE_TAIL = `${PAUSE_NOTICE} End your turn.`;
 
 /**
  * Why `sender` can't message `recipient` by name (the roster's row for `to`,
@@ -182,7 +194,9 @@ function filingSessionFor(state: Record<string, unknown>, worker: string): Messa
 }
 
 /** A send's place: its id, its chain and its hop, or why the budget refused it. */
-type Place = { readonly ok: true; readonly id: string; readonly chain: string; readonly hop: number } | { readonly ok: false; readonly error: string };
+type Place =
+  | { readonly ok: true; readonly id: string; readonly chain: string; readonly hop: number }
+  | { readonly ok: false; readonly error: string; readonly paused?: ChainPause };
 
 // FIX-2269.
 /**
@@ -193,7 +207,8 @@ type Place = { readonly ok: true; readonly id: string; readonly chain: string; r
  * if the chain has no place left, so a refused send spends nothing. A `given`
  * id already paid for (a send repeated after a crash) pays nothing
  * again: neither count takes it twice. A publish pays here too, once however
- * many hear it.
+ * many hear it. A chain the loop check paused (`./loop-check`) has no place
+ * left, whatever the budget says.
  */
 export async function payPlace(ctx: BlockContext, installation: WorkerInstallation, given: string | undefined): Promise<Place> {
   const limits = messageLimitsOf(installation);
@@ -201,10 +216,14 @@ export async function payPlace(ctx: BlockContext, installation: WorkerInstallati
   const floor = turnHopOf(ctx) + 1;
   const budgetRefusal = (hop: number): Place => ({
     ok: false,
-    error:
-      `budget: this would be message ${hop} since the user's last line, and the budget is ${limits.budget}. ` +
-      "Nothing was sent. Stop passing messages on, and say that you stopped; the next line from the user lets the workers go on."
+    error: `budget: this would be message ${hop} since the user's last line, and the budget is ${limits.budget}. ${PAUSE_TAIL}`,
+    paused: "limit"
   });
+  const pausedRefusal: Place = {
+    ok: false,
+    error: `paused: the last messages between workers made no progress, so this chain is paused until the user writes. ${PAUSE_TAIL}`,
+    paused: "no_progress"
+  };
   /** The place a send takes in a chain that already holds `sent`. */
   const placeAfter = (sent: number) => Math.max(floor, sent + 1);
   const known = turnChainOf(ctx);
@@ -229,7 +248,7 @@ export async function payPlace(ctx: BlockContext, installation: WorkerInstallati
   const id = given ?? newMessageId();
   const chainRow = await chains.getOrCreate(chain);
   await chainRow.updateState((row) =>
-    row.sent.includes(id) || placeAfter(row.sent.length) > limits.budget ? row : { ...row, sent: [...row.sent, id] }
+    row.sent.includes(id) || chainPaused(row) || placeAfter(row.sent.length) > limits.budget ? row : { ...row, sent: [...row.sent, id] }
   );
   const place = chainRow.state.sent.indexOf(id);
   if (place < 0) {
@@ -237,7 +256,7 @@ export async function payPlace(ctx: BlockContext, installation: WorkerInstallati
       const sent = typeof current[TURN_SENT_STATE] === "number" ? current[TURN_SENT_STATE] : 1;
       return { [TURN_SENT_STATE]: Math.max(0, sent - 1), [TURN_PAID_STATE]: paidOf(current).filter((paid) => paid !== id) };
     });
-    return budgetRefusal(placeAfter(chainRow.state.sent.length));
+    return chainPaused(chainRow.state) ? pausedRefusal : budgetRefusal(placeAfter(chainRow.state.sent.length));
   }
   const hop = placeAfter(place);
   return { ok: true, id, chain, hop };

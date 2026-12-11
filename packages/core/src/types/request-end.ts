@@ -3,14 +3,14 @@
  * The request-end seam: a framework package asks the runtime to
  * call it back once a request's work is over.
  *
- * "Over" is later than the action's return and later than `onFinished`. The
- * runtime drains the request's background work, runs `onFinished`, and then
- * drains what `onFinished` and `onErrored` started. A hook registered here runs
+ * "Over" is later than the action's return and later than `requestFinished`. The
+ * runtime drains the request's background work, runs `requestFinished`, and then
+ * drains what `actionErrored` and `requestFinished` fills started. A hook registered here runs
  * after that last drain, on every way a request can end: completed,
  * incomplete, failed, aborted, interrupted, and suspended. It is the one place
  * that can say "nothing this request started is still writing".
  *
- * Framework-facing, not a flow-author hook. A flow author's `onFinished` keeps
+ * Framework-facing, not a flow-author hook. A flow author's `requestFinished` keeps
  * running where it does, and a throw from it cannot skip a hook registered
  * here. The slot is a symbol key, as the dispatch seam's is, so no handler body
  * reaches it by name.
@@ -118,8 +118,8 @@ export interface RequestSpend {
  * A request with a hook still owed holds back its terminal status event until
  * its hooks have run, and then emits the status they leave it with, so a
  * stream client is told once: `failed` here, never `completed` first.
- * `onFinished` and the lifecycle seams run before the hooks (the hooks wait
- * for what `onFinished` starts), so they report the request's own end; the
+ * `requestFinished` and the lifecycle seams run before the hooks (the hooks wait
+ * for what `requestFinished` starts), so they report the request's own end; the
  * recorded status may then be failed by a request-end hook.
  */
 export interface RequestEndVerdict {

@@ -47,6 +47,8 @@ Written by `docs-writer` (sonnet), 2668 words. Scenario: The support flow's look
 - After the loop (PR review, Greptile): the rescue bullet and the "With rescue" entry now split the cases: on a root block that is not a sequencer, rescue runs after the last attempt; a sequencer's own `.rescue()` runs on the first failure and the retry policy never sees it (packages/core/src/blocks/sequencer.ts:1078-1089). check-docs-page and lint-brand pass. 3008 words. Page sha256 623b9951ae15.
 - After the loop (merge): the batch 3 and batch 4 review edits above merged, both kept. check-docs-page and lint-brand pass. 3089 words. Page sha256 2e287eb9a2ad.
 
+- After the release docs pass for 2026-12-07, page sha256 b916875bc1d3: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 919a90e581bc, and the 18 Reference row(s) pass 6 moved.
@@ -66,6 +68,8 @@ Final fact check of the page as it closed, sha256 eb5c4d55d605: 1 untrue, fixed 
 
 - Re-run after the review edit: the moved content was fact-checked against the code (about 95 claims); the fixes were checked against the code they cite. No untrue claim remains open.
 - Re-run after the review edit: each finding was checked against the code by a read-only reviewer before the fix, and the fix re-read the cited lines. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 b916875bc1d3): every line the pass added or changed was checked against packages/ by a read-only code reader, about 24 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

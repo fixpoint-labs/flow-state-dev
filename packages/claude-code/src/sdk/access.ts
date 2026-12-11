@@ -1,4 +1,3 @@
-// FIX-2900, FIX-2997.
 /**
  * How each {@link HarnessAccess} level reaches Claude Code: the one place this
  * package writes a sandbox, tool or hook option for a level. `claudeCodeAgent`
@@ -55,9 +54,7 @@ export const RELOCATION_TOOLS = ["EnterWorktree", "ExitWorktree"] as const;
 export function claudeCodeContainmentSandbox(root: string) {
   return {
     enabled: true,
-    // A command asking to run unsandboxed is asking for the boundary to be
-    // lifted. Refusing here is what makes it a boundary rather than a default
-    // the run can talk its way out of.
+    // Refused, or the run could ask its way out of the boundary.
     allowUnsandboxedCommands: false,
     filesystem: { allowWrite: [root] },
   };

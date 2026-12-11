@@ -52,8 +52,13 @@ const PLANTS: Record<string, Plant[]> = {
   ],
   "no-title": [
     {
-      file: join(LAB, "fsdev.config.mts"),
-      from: "agent: { model, afterAnswer: titler() }",
+      file: join(LAB, "host.mts"),
+      from: "hooks: { answerCompleted: [titler()] }, uses",
+      to: "uses",
+    },
+    {
+      file: join(LAB, "host.mts"),
+      from: "agent: { model, hooks: { answerCompleted: [titler()] } }",
       to: "agent: { model }",
     },
   ],

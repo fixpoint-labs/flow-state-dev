@@ -1,144 +1,54 @@
-// FIX-948; FIX-917; FIX-931; FIX-939.
 /**
- * Collection caps — the two bounds a collection enforces on insertion,
- * the cumulative retry budget, and the typed breach every
- * caller must reckon with.
+ * Collection caps: the two bounds a collection enforces on insertion, the cumulative retry
+ * budget, and the typed breach.
  *
- * Four bounds sit at four scopes on a board. `concurrency` (the task-board
- * pattern's existing knob) bounds how many tasks run *at once*. Two bound
- * creation, and one bounds re-running what already exists:
+ * - `maxEnqueuedTasks`: tasks added while others wait in `pending`, checked at creation against
+ *   the resulting `pending` count, so a draining task frees a slot. Bounds one fan-out burst.
+ * - `maxTotalTasks`: the ledger's lifetime size, terminal tasks included. Never refunded, so it
+ *   catches a drain-then-re-enqueue runaway.
+ * - `maxTotalRetries`: how many times the collection may put a FAILED task back in the queue,
+ *   enforced inside `fail()`'s atomic write; at the bound the task settles `errored`. `unblock`
+ *   and `reclaim` also re-pend a task but are uncapped and spend no budget, so `pending` can
+ *   transiently exceed `maxEnqueuedTasks`.
  *
- * - `maxEnqueuedTasks` — how many tasks may be *added* while others are still
- *   waiting in `pending`. Checked at creation against the resulting `pending`
- *   count, so it refreshes as tasks drain: a task leaving `pending` frees a slot
- *   for a later `createTask`. It bounds a single up-front fan-out burst.
- * - `maxTotalTasks` — the board's lifetime size: the count of *all* tasks in the
- *   ledger, terminal ones included. Never refunded on drain, so it is the
- *   backstop that catches a drain-then-re-enqueue runaway.
+ * Caps belong to the collection, applied where it is constructed; a board handed a collection it
+ * did not build applies none.
  *
- * - `maxTotalRetries` — how many times, in total, this collection may put a
- *   FAILED task back in the queue. Not a creation bound: it counts
- *   re-runs of tasks that already exist, which is exactly what the two above
- *   cannot see. Enforced inside `fail()`'s atomic write; at the bound the
- *   failing task settles terminal `errored` instead of re-pending.
+ * ## Lifetime (the canonical statement; cite this, don't restate it)
  *
- * Roughly *in-flight ⊆ enqueued ⊆ total*, but only **at creation time**. Tasks
- * also re-enter `pending` through the lifecycle (a retry under `maxAttempts`, an
- * `unblock`, a reclaimed lease). Of those, only the RETRY
- * is bounded, and only by `maxTotalRetries`; `unblock` /
- * `reclaim` remain deliberately uncapped and do not consume the retry budget —
- * so `pending` can still transiently exceed `maxEnqueuedTasks`. The hard runaway
- * bounds are `maxTotalTasks` on creation and `maxTotalRetries` on re-runs.
+ * No cap is a stored counter: each is derived from the ledger at check time (map size, `pending`
+ * count, and the sum of each task's `retryLedger` grants, written at authorization; not
+ * `attempts`, which also moves for re-claims). So the caps persist exactly as far as the ledger:
  *
- * Caps are a property of the COLLECTION, not the board: they are applied where a
- * collection is constructed. A board handed a collection it did not build
- * applies none.
+ * - **On the request** (`backing: "state"`, no `state`): ends with the request.
+ * - **On a sequencer's state, resumed from a checkpoint**: the sequencer restores its whole
+ *   accumulator, so the counts come back with the ledger. Only a sequencer checkpoints: a board
+ *   on a generator's own state (any `StateRef` is accepted) starts over.
+ * - **Resource-backed**: no cap is enforced. `maxInstances` is a capacity limit over live
+ *   instances, not a lifetime ceiling, and `createTasks` there is not atomic. Retries are still
+ *   counted (the count feeds the board's report), but enforcement needs a CAS across instances,
+ *   so `maxTotalRetries` is a compile error on `ResourceBackingSpec` and the ref reports
+ *   `maxTotalRetries: null`.
  *
- * ## Lifetime — the canonical statement (cite this, don't restate it)
+ * Retry counting begins at upgrade: an older task carries no grant count and reads as zero. No
+ * backfill from `attempts`, which would count non-retries. The only exposed case, a sequencer
+ * board resumed across a deploy, overshoots by at most one budget, once. We promise neither that
+ * counts survive a resume nor that they reset.
  *
- * No cap is a stored counter. All three are DERIVED from the ledger's contents
- * at check time (`maxTotalTasks` = the task map's size, `maxEnqueuedTasks` = its
- * `pending` count, `maxTotalRetries` = the sum of every task's granted-retry
- * count).
+ * ## Enforcement boundary
  *
- * The two creation caps are pure derives — they read task fields that exist for
- * other reasons. `maxTotalRetries` is not: each grant is explicitly WRITTEN to
- * `task.retryLedger` at authorization time, and the check sums those stored
- * per-task grants. What is absent is a *global* counter field, not the
- * per-task record — so do not read "derived" here as "recomputed from
- * `attempts` or a status histogram". Neither would be correct: `attempts` also
- * moves for re-claims that were never retries (see "Counting begins at
- * upgrade" below).
- *
- * Either way the derivation is over the ledger, so all three persist exactly as
- * far as the ledger does, and no further:
- *
- * - **On the request** (`backing: "state"`, no `state`) — the ledger lives on
- *   `ctx.request`, so it ends with the request. A new request starts empty and
- *   both counts start from zero.
- * - **On a sequencer's state, resumed from a checkpoint** — the sequencer restores its
- *   whole accumulator on resume (`ctx.sequencer.setState(resumeState.state)` in
- *   `packages/core/src/blocks/sequencer.ts`), and the task map is part of it. The
- *   counts come back with the ledger; a post-resume wave is checked against the
- *   pre-suspension tasks, NOT against an empty board.
- *
- *   The trap, because this bullet gets cited: `backing: "state"` takes any
- *   `StateRef`, not only a sequencer's. `StateBackingSpec.state` accepts any
- *   `StateRef` (`get-or-create.ts`), so a caller can pass a GENERATOR's own
- *   state.
- *   Only a sequencer block checkpoints: the lone `state_snapshot` emitter bails
- *   when `ctx.sequencer` is undefined, and that resolves only through a parent
- *   whose `kind === "sequencer"`. A generator's own-state container is rebuilt
- *   from `stateSchema` per scope entry with no persist callback, so such a
- *   board's ledger — and its counts — start over. Durable non-sequencer block
- *   state is the deferred follow-up.
- * - **Resource-backed** — no cap is enforced. The nearest durable analogue
- *   is `defineTaskCollection({ maxInstances })`, but it is a CAPACITY limit and
- *   NOT a lifetime ceiling, so it does not substitute for `maxTotalTasks`. The
- *   registry checks it with `countInstances` over the LIVE instances
- *   (`engine/src/context/resource-registry.ts`) and throws once the namespace is
- *   full (`eviction` defaults to `"none"`). The collection's public `delete()`
- *   frees a slot, so a delete-and-requeue loop can create more tasks over the
- *   board's lifetime than `maxInstances` — it is not a runaway backstop.
- *   Neither is it all-or-nothing: resource-backed `createTasks` awaits one
- *   `collection.create` per task (`resource-backed.ts`), so a batch crossing the
- *   limit leaves every task before the throw in place — unlike the single CAS
- *   write that makes this file's caps atomic on the state backing.
- *   Bounding the `pending` subset stays deferred: the registry counts instances
- *   and has no notion of a task's status.
- *
- *   **Counting and enforcing are separate on this backing, and the distinction
- *   is deliberate.** The retry COUNT is maintained here — `fail()`'s retry patch
- *   increments the granted count exactly as the state backing does — because
- *   the count is a public `Task` field feeding the board's report, and a durable
- *   board reporting zero retries having actually retried is a false statement,
- *   not a coverage gap. What is absent is ENFORCEMENT: the budget check must be
- *   atomic against the whole ledger, and the resource layer has no CAS across
- *   instances. So `maxTotalRetries` is kept off `ResourceBackingSpec` (asking
- *   for it there is a compile error, not an accepted-and-ignored ceiling), and
- *   the ref reports `maxTotalRetries: null` so no caller can read a non-zero
- *   count as evidence a budget applied.
- *
- * ## Counting begins at upgrade (`maxTotalRetries` only)
- *
- * A task persisted by an older version carries no granted-retry count, so it reads as
- * zero and its pre-upgrade retries are not in the sum. The count means
- * "authorized retries since the upgrade", not "since the task was created".
- * Backfilling from `attempts` is deliberately NOT done: `attempts` also moves
- * for re-claims that were never failure retries, so a backfill would put
- * non-retries into both the enforcement and the report — the exact quantity this
- * budget was designed not to count.
- *
- * The exposure is narrow because enforcement and long-lived legacy records never
- * coincide: request-backed ledgers die with their request, resource-backed ones
- * live indefinitely but do not enforce, and the single real case — a sequencer
- * board resumed across a deploy — overshoots by at most one budget, once.
- *
- * "The caps reset on resume" is false for a true sequencer host and was once wrong in
- * the docs. What the spec actually scoped out was a
- * cross-resume cumulative *guarantee* — we do not promise the counts survive,
- * because that depends on the backing and on whether a checkpoint was restored.
- * We equally do not promise they reset.
- *
- * ## Enforcement boundary (the other thing not to restate wrongly)
- *
- * The caps are closed over by ONE resolved `TaskCollectionRef`, and
- * `getOrCreateTaskCollection` never caches — every call builds a fresh ref. A
- * second ref over the same ledger built WITHOUT these options enforces nothing
- * and can insert straight past the bounds. "Intrinsic to the collection"
- * therefore means intrinsic to a ref, not to the underlying storage. Every
- * writer for a bounded board must resolve through the board's own
- * `collectionFactory`/`capability`, or be handed `board.caps`.
+ * The caps are closed over by one resolved `TaskCollectionRef`, and `getOrCreateTaskCollection`
+ * never caches: a second ref built without these options enforces nothing. Every writer for a
+ * bounded board must resolve through the board's `collectionFactory`/`capability`, or be handed
+ * `board.caps`.
  */
 
 /** Which bound a {@link TaskCapExceededError} reports. */
 export type TaskCapKind = "total" | "enqueued";
 
 /**
- * A task creation was refused because it would cross one of the collection's
- * caps. Thrown from `createTask`/`createTasks` after the CAS write no-ops, so nothing
- * is inserted. The `createTask` task tool catches this and returns a soft
- * error; internal batch callers (seed, replan) let it propagate.
+ * A task creation was refused because it would cross one of the collection's caps. Thrown after
+ * the CAS write no-ops, so nothing is inserted.
  */
 export class TaskCapExceededError extends Error {
   /** Which bound was crossed. */
@@ -166,53 +76,27 @@ export class TaskCapExceededError extends Error {
 }
 
 /**
- * The collection's caps, as accepted by every construction point. A finite
- * integer sets the bound; `null` means explicitly unbounded on that axis;
- * omitting the option leaves it to whatever default the construction point
- * applies (which is why `null` exists — omission is not an off switch).
+ * The collection's caps. A finite integer sets the bound; `null` means explicitly unbounded;
+ * omission takes the construction point's default (so omission is not an off switch).
  */
 export interface TaskCapOptions {
   /** Lifetime task count, terminal tasks included. `null` = unbounded. */
   maxTotalTasks?: number | null;
   /** Enqueued-at-creation `pending` count. `null` = unbounded. */
   maxEnqueuedTasks?: number | null;
-  // FIX-948.
   /**
-   * Cumulative failure retries this collection may authorize, across every task.
-   * `null` = unbounded.
+   * Cumulative failure retries this collection may authorize, across every task. `null` =
+   * unbounded.
    *
-   * **What omission does depends on where you are constructing.** Only the
-   * DEFAULTING SURFACES turn an omitted axis into
-   * {@link DEFAULT_MAX_TOTAL_RETRIES}: `taskBoard`'s declarative branch, the
-   * task-board capability, and `eventActors` — everything that routes
-   * through {@link resolveTaskCapDefaults}. Constructing a collection DIRECTLY
-   * (`createStateBackedTaskCollection`, `getOrCreateTaskCollection({ backing:
-   * "state" })`) applies no default: an omitted axis is passed
-   * through as `undefined`, and `routeFailure` reads `undefined` as unbounded.
-   * So a direct caller who omits this option gets NO cumulative retry bound, not
-   * 50. Pass the value you want, or `resolveTaskCapDefaults` first.
+   * Only the defaulting surfaces (those that go through {@link resolveTaskCapDefaults}) turn an
+   * omitted value into {@link DEFAULT_MAX_TOTAL_RETRIES}; a direct construction leaves it unbounded.
    *
-   * Three things about it are surprising and all three are deliberate:
+   * - **`0` is legal**: run every task once, never retry. A first attempt is never refused.
+   * - **Spent at authorization**, not execution: a re-pended task never re-claimed keeps its grant
+   *   spent, so the bound can only under-spend.
+   * - **Only failure retries count**, not `unblock` or `reclaim`.
    *
-   * - **`0` is legal** and means "run every task once, never retry". Unlike the
-   *   two creation caps — where `0` would mean "this board can do nothing" and
-   *   is rightly refused — a zero retry budget is a coherent configuration, and
-   *   without accepting it there would be no way to express one: on a defaulting
-   *   surface omission gives the default, and `null` gives unbounded. A first
-   *   attempt is never refused at any budget value, by construction.
-   * - **The budget is spent at AUTHORIZATION**, not at execution. If a re-pended
-   *   task is never re-claimed (the worker died, the lease expired) the grant
-   *   stays spent. That errs conservative — the bound can only under-spend
-   *   relative to real model calls, never over-spend — and refunding it would
-   *   mean inferring abandonment from lease expiry, which the task substrate
-   *   does not treat as evidence.
-   * - **Only failure retries count.** `unblock` and
-   *   `reclaim` also return a task to `pending` and do NOT consume the budget.
-   *
-   * Enforced only on the backings that can check atomically against the whole
-   * ledger (`backing: "state"`). The resource backing still COUNTS retries but
-   * does not enforce, and reports `maxTotalRetries: null` so a caller can never
-   * read a non-zero count as evidence a budget applied.
+   * Enforced only on `backing: "state"`; the resource backing counts but reports `null`.
    */
   maxTotalRetries?: number | null;
 }
@@ -223,22 +107,10 @@ const DEFAULT_MAX_TOTAL_TASKS = 500;
 /** Default enqueue-burst ceiling applied where a board/library constructs a collection. */
 const DEFAULT_MAX_ENQUEUED_TASKS = 100;
 
-// FIX-948.
 /**
- * Default cumulative retry budget applied where a board/pattern constructs a
- * collection.
- *
- * Sized to be invisible in normal operation and decisive on a storm: a 25-task
- * board whose tasks each retry twice produces exactly 50 retries, so ordinary
- * work on a small board never reaches it, while a single task looping on a
- * permissive `maxAttempts` hits it in seconds.
- *
- * It is deliberately far tighter than the *implicit* bound it replaces
- * (`maxTotalTasks × maxAttempts` ≈ 1000 at the defaults), and it WILL bind large
- * boards under ordinary flakiness — a 500-task board on a bad day reaches 50
- * retries legitimately. That is the accepted cost of a bound an operator can
- * actually see and set: raise it with `maxTotalRetries`, or pass `null` to opt
- * out entirely.
+ * Default cumulative retry budget. Invisible in normal operation (a 25-task board retrying each
+ * task twice uses 50) and decisive on a storm. It will bind a large board on a bad day; raise it
+ * with `maxTotalRetries`, or pass `null` to opt out.
  */
 export const DEFAULT_MAX_TOTAL_RETRIES = 50;
 
@@ -252,13 +124,8 @@ function assertCapValue(label: string, name: string, value: number | null | unde
 }
 
 /**
- * Validate the retry budget — **nonnegative**, deliberately asymmetric with
- * {@link assertCapValue}'s positive rule.
- *
- * `maxTotalTasks: 0` means "this board can do nothing", which is nonsense.
- * `maxTotalRetries: 0` means "run every task once, never retry", which is a
- * coherent and probably common configuration, and is the only way to express it.
- * `NaN` / `Infinity` / negative / fractional stay refused on both.
+ * Validate the retry budget: nonnegative, unlike {@link assertCapValue}'s positive rule, because
+ * `maxTotalRetries: 0` ("never retry") is coherent where `maxTotalTasks: 0` is not.
  */
 function assertRetryBudgetValue(
   label: string,
@@ -275,10 +142,9 @@ function assertRetryBudgetValue(
 }
 
 /**
- * Reject a nonsensical cap configuration at construction, mirroring the
- * `concurrency`/`maxIterations` throws. `NaN`/`Infinity`/`0`/negative/fractional
- * are rejected rather than silently disabling the guard, and an enqueue bound
- * above the lifetime ceiling is meaningless so it is rejected too (not clamped).
+ * Reject a nonsensical cap configuration at construction: `NaN`/`Infinity`/`0`/negative/fractional,
+ * and an enqueue bound above the lifetime ceiling, are refused rather than silently disabling the
+ * guard.
  *
  * @param label Prefix identifying the construction site in the error message.
  */
@@ -286,10 +152,7 @@ export function validateTaskCaps(label: string, caps: TaskCapOptions): void {
   assertCapValue(label, "maxTotalTasks", caps.maxTotalTasks);
   assertCapValue(label, "maxEnqueuedTasks", caps.maxEnqueuedTasks);
   assertRetryBudgetValue(label, "maxTotalRetries", caps.maxTotalRetries);
-  // No cross-cap ordering rule involves the retry budget. It counts a different
-  // quantity (re-runs, not tasks), so no pairing with either creation cap is
-  // contradictory — `maxTotalRetries: 1000` on a 5-task board is a legitimate
-  // request for a board that retries hard.
+  // No ordering rule involves the retry budget: it counts re-runs, not tasks.
   if (
     typeof caps.maxTotalTasks === "number" &&
     typeof caps.maxEnqueuedTasks === "number" &&
@@ -303,41 +166,24 @@ export function validateTaskCaps(label: string, caps: TaskCapOptions): void {
 }
 
 /**
- * Apply the defaults to a caller's partial caps and validate the result — the
- * ONE place 500/100 is turned into a concrete configuration.
- *
- * Every site that constructs a collection on a caller's behalf (`taskBoard`'s
- * declarative branch, `eventActors`) goes through here rather than
- * spelling out its own defaulting. Two sites holding one definition is how a
- * default silently diverges: they agree the day they are written and nothing
- * fails when one is later changed alone.
- *
- * `null` must survive: it is the explicit unbounded opt-out, so it is NOT the
- * same as omission. `?? DEFAULT` would collapse the two and quietly delete the
- * only in-place migration a capped board has.
+ * Apply the defaults to a caller's partial caps and validate the result: the one place the
+ * defaults become a concrete configuration, so two sites cannot drift apart. `null` survives
+ * (it is the explicit unbounded opt-out), so this never uses `?? DEFAULT`.
  *
  * @param label Prefix identifying the construction site in a validation error.
  * @param caps The caller's partial options; omitted axes take their default.
  */
 export function resolveTaskCapDefaults(label: string, caps: TaskCapOptions): TaskCapOptions {
-  // Validate what the CALLER actually supplied first. The ordering rule exists
-  // to catch a contradiction the caller wrote; it must not fire on a pairing
-  // this function itself invented.
+  // Validate what the caller supplied first, so the ordering rule never fires on a pairing this
+  // function invented.
   validateTaskCaps(label, caps);
 
   const maxTotalTasks =
     caps.maxTotalTasks === undefined ? DEFAULT_MAX_TOTAL_TASKS : caps.maxTotalTasks;
 
-  // An omitted enqueue bound is DERIVED from the resolved total, not chosen
-  // independently. `taskBoard({ maxTotalTasks: 50 })` is a request for a smaller
-  // board, not a contradiction — supplying the 100 default beside it and then
-  // rejecting the pair would refuse a plainly reasonable configuration.
-  //
-  // The clamp is deliberately one-directional. Lowering the softer bound (the
-  // burst) to fit a ceiling the caller chose is always safe. Raising the harder
-  // bound to fit an explicit burst is not: it would quietly weaken a lifetime
-  // ceiling the caller never touched, so an explicit `maxEnqueuedTasks` above
-  // the resolved total still throws.
+  // An omitted enqueue bound is derived from the resolved total, so `{ maxTotalTasks: 50 }` is not
+  // a contradiction. One-directional: lowering the burst to fit a ceiling is safe; raising a
+  // ceiling the caller never touched is not, so an explicit burst above it still throws.
   const maxEnqueuedTasks =
     caps.maxEnqueuedTasks === undefined
       ? typeof maxTotalTasks === "number"
@@ -349,28 +195,14 @@ export function resolveTaskCapDefaults(label: string, caps: TaskCapOptions): Tas
     caps.maxTotalRetries === undefined ? DEFAULT_MAX_TOTAL_RETRIES : caps.maxTotalRetries;
 
   const resolved: TaskCapOptions = { maxTotalTasks, maxEnqueuedTasks, maxTotalRetries };
-  // Re-validate the resolved pair. The clamp above makes this unreachable for a
-  // derived enqueue bound, so what it still catches is an EXPLICIT enqueue bound
-  // above a defaulted total — which is a real contradiction worth naming.
+  // Still catches an explicit enqueue bound above a defaulted total.
   validateTaskCaps(label, resolved);
   return resolved;
 }
 
-// FIX-948.
 /**
- * The retry-budget opt-out a surface passes when its tasks can never retry
- * — `eventActors`.
- *
- * It is `null`, not omission, and the difference is the whole point. Omitting
- * the axis means "take the default", so every defaulting site downstream —
- * `resolveTaskCapDefaults` here, and `resolveBoardCaps` again inside
- * `taskBoard` — re-applies the finite default. A surface that merely leaves the
- * option undeclared therefore still installs a real, non-configurable cap, with
- * no way to raise it or turn it off, that starts binding the day that surface
- * gains `maxAttempts`. `null` is the value that survives every defaulting site,
- * which is exactly why it exists.
- *
- * Spelled as a named constant so the refusal is one greppable decision rather
- * than a bare `null` at two call sites.
+ * The retry-budget opt-out for a surface whose tasks never retry (`eventActors`). `null`, not
+ * omission: omission re-applies the finite default at every defaulting site, while `null`
+ * survives them all.
  */
 export const RETRY_BUDGET_NOT_APPLICABLE = null;

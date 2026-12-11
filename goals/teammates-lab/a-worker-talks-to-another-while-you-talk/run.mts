@@ -95,7 +95,7 @@ const dropSendFor = (worker: string): ModulePatch => ({
 });
 
 /** A scratch patch to the lab's host, where lead's memory is composed in. */
-const hostPatch = (from: string): ModulePatch => ({ module: "labs/teammates/host.mts", from, to: "" });
+const hostPatch = (from: string): ModulePatch => ({ module: "packages/teammates/host.mts", from, to: "" });
 /**
  * The history summary off for lead: the built-in worker flow folds older turns into one by default,
  * and lead's file, in the goal's copy of the workers' tree, turns that section off.
@@ -138,10 +138,8 @@ const CONTROLS: Record<
   // Neither memory nor the summary: nothing holds what left the window, so lead can't answer it.
   "no-memory": {
     leadFile: NO_SUMMARY_FILE,
-    patches: [
-      hostPatch(String.raw`mem\.capability\.with\(\{[^)]*\}\)`),
-      hostPatch(String.raw`afterAnswer: mem\.captureFromItems,`),
-    ],
+    // Memory listed once carries its capture, so dropping the listing drops both halves.
+    patches: [hostPatch(String.raw`mem\.capability\.with\(\{[^)]*\}\)`)],
     steps: ["4"],
     mayAlso: ["3"],
   },
@@ -169,12 +167,12 @@ function launchDate() {
 /** The README after its first line: the fixture's, with the held-out launch date. */
 const restWith = (date: string) => `${fixture.rest}\nThe launch date is ${date}.\n`;
 
-/** A scratch git checkout whose README's first line has a typo; `.fsdev/` ignored, as a run needs. */
+/** A scratch git checkout whose README's first line has a typo; `.flow-state/data/` ignored, as a run needs. */
 function scratchCheckout(dir: string, typo: Fixture["typos"][number], rest: string): string {
   const checkout = join(dir, "relay");
   mkdirSync(checkout, { recursive: true });
   writeFileSync(join(checkout, "README.md"), `${typo.readme}\n${rest}`);
-  writeFileSync(join(checkout, ".gitignore"), "**/.fsdev/\n");
+  writeFileSync(join(checkout, ".gitignore"), ".flow-state/data/\n");
   git(checkout, "init", "-q", "-b", "main");
   // Merge locally runs a plain `git merge`; a machine set to never fast-forward would make a merge
   // commit, and step 5's "at the run's commit" would fail on the machine, not the lab. This checkout's
@@ -202,7 +200,7 @@ async function startLab(env: Record<string, string>, log: string): Promise<Host>
   return startHost({
     name: "the lab",
     command: "npx",
-    args: ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", "@flow-state-dev/teammates", "--port", String(fixture.port), "--no-open"],
+    args: ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", "@flow-state-dev/teammates/app", "--port", String(fixture.port), "--no-open"],
     cwd: LAB,
     env,
     port: fixture.port,

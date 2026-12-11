@@ -63,14 +63,28 @@ describe(".with() — bag split & equivalence", () => {
   });
 
   it("a later .with() replaces only the half it carries", () => {
-    // Presets in the second call replace the first call's presets; the config
-    // the second call leaves out is kept from the receiver.
+    // A preset the second call names replaces the first call's toggle for it;
+    // the config the second call leaves out is kept from the receiver.
     const ref = skills
       .with({ allowed: ["research"], dynamicActivation: true })
       .with({ dynamicActivation: false });
     expect(getBaseCapability(ref as never)).toBe(skills);
     const merged = mergeCapabilities([ref], "generator");
     expect(merged.contextEntries).toContain("static:research");
+  });
+
+  // A later `.with()` that names one preset must not switch back on a preset an
+  // earlier `.with()` turned off: an app's `false` would silently come undone
+  // the moment anything downstream configures the same ref again.
+  it("composes preset toggles per key across a chain: .with({ a: false }).with({ b: false }) leaves both off", () => {
+    const two = defineCapability({
+      name: "two-presets",
+      presets: { a: { context: "a" }, b: { context: "b" }, c: { context: "c" } },
+    });
+    const merged = mergeCapabilities([two.with({ a: false }).with({ b: false })], "generator");
+    expect(merged.contextEntries).toEqual(["c"]);
+    // A later key still wins over an earlier one for the same preset.
+    expect(mergeCapabilities([two.with({ a: false }).with({ a: true })], "generator").contextEntries).toEqual(["a", "b", "c"]);
   });
 
   it("carries both carriers, one hop from base", () => {

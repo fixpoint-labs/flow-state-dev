@@ -238,7 +238,7 @@ function applyPatches(root: string, patches: readonly Patch[], name: string): st
  */
 function buildLabCopy(lab: string, name: string, patches: readonly Patch[]): { pages: string; diff: string[] } {
   const root = join(SCRATCH, name, "source");
-  cpSync(lab, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist-client|\.fsdev)$/.test(src) });
+  cpSync(lab, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist-client|\.flow-state)$/.test(src) });
   symlinkSync(join(lab, "node_modules"), join(root, "node_modules"));
   const tsconfig = join(root, "tsconfig.json");
   writeFileSync(tsconfig, readFileSync(tsconfig, "utf8").replace('"../../tsconfig.base.json"', JSON.stringify(join(REPO_ROOT, "tsconfig.base.json"))));

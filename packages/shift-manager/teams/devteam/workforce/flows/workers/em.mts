@@ -47,6 +47,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import {
   defineSessionBoard,
+  finishedTasksAnswerAgain,
   projectAddressSchema,
   routedTaskHistory,
   workerConfigOf,
@@ -355,7 +356,7 @@ export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
     // The board's task list and the delegates, as session views a screen watches (FIX-2776).
     views: factory.views,
     // The worker is loaded first.
-    request: { onStarted: resolveEmWorker },
+    request: { hooks: { requestStarted: [resolveEmWorker] } },
     actions: {
       [FILE_ENTRY]: { block: fileRow, description: "File one feature as a row on this session's board." },
       [DRAIN_ENTRY]: { block: factory.board.triggerPass, description: "Run this session's board until nothing it can start is waiting." },
@@ -374,7 +375,9 @@ export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
         description: "Read what this worker can see of its own configuration. Writes nothing.",
       },
       [MESSAGE_ENTRY]: {
-        block: turn,
+        // A user's line is a user's turn (Workforce marks the `respond` door),
+        // so the tasks that finished while it answered are taken in this request.
+        block: factory.board.planned(turn, finishedTasksAnswerAgain()),
         inputSchema: z.object({ message: z.string() }),
         userMessage: (input: { message: string }) => input.message,
         description: "A user's line, which the EM answers, filing the coder's tasks it calls for.",

@@ -1,0 +1,145 @@
+/**
+ * Opening an app folder for `start`: which keys reach the shared process
+ * environment depends on how many principals the host serves, and the old
+ * `.fsdev/` layout is refused by name.
+ */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { defineKit, slot } from "@flow-state-dev/core";
+import { createFlowState, createInProcessFetch } from "@flow-state-dev/engine";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { uiSlotValue } from "../src/kit/index";
+import { createAppCli } from "../src/host/cli/cli";
+import { openAppFolder } from "../src/host/cli/folder";
+import { useSandbox } from "./helpers";
+
+const box = useSandbox();
+const kit = { kitName: "note-app", configSchema: z.object({ title: z.string().default("Notes") }) };
+const NAME = "__APP_KIT_USER_KEY";
+
+afterEach(() => {
+  delete process.env[NAME];
+});
+
+describe("openAppFolder", () => {
+  it("single: sets the user's key in process.env, once", async () => {
+    box.plant(box.home, { ".flow-state/.env": `${NAME}=from-user\n` });
+    const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} });
+    expect(process.env[NAME]).toBe("from-user");
+    expect(opened.settings).toEqual({ title: "Notes" });
+    expect(opened.dataRoot).toBe(join(box.root, ".flow-state", "data", "note-app"));
+  });
+
+  it("multi: applies --dotenv and the trusted folder's .env, as start does, and never a user file's key", async () => {
+    const DOTENV = "__APP_KIT_DOTENV_KEY";
+    box.plant(box.home, { ".flow-state/.env": `${NAME}=from-user\n` });
+    box.plant(box.root, { "ops.env": `${DOTENV}=from-dotenv\n` });
+    try {
+      await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "multi", dotenv: [join(box.root, "ops.env")], write: () => {} });
+      expect(process.env[DOTENV]).toBe("from-dotenv");
+      expect(process.env[NAME]).toBeUndefined();
+    } finally {
+      delete process.env[DOTENV];
+    }
+  });
+
+  it("multi: leaves every user file's key out of process.env, the shared one", async () => {
+    box.plant(box.home, { ".flow-state/.env": `${NAME}=from-user\n` });
+    const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "multi", write: () => {} });
+    expect(process.env[NAME]).toBeUndefined();
+    expect(() => opened.models()("openai/gpt-6-luna")).toThrow(/principal/);
+  });
+
+  it("builds an installed kit's UI fills into the app's data folder, for the start hook to serve", async () => {
+    // Settings choose the kits (epic D5), so the start hook names them; the folder knows where fills are built.
+    const myApp = defineKit({ name: "my-app", slots: { panels: slot.keyed(uiSlotValue) }, install: () => ({ flows: [] }) });
+    const plugin = defineKit({
+      name: "usage-plugin",
+      requires: [myApp],
+      contributes: () => ({ [myApp.slots.panels]: { usage: { entry: "./ui/usage.tsx", title: "Usage" } } }),
+      install: () => ({ flows: [] }),
+    });
+    box.plant(box.root, { "ui/usage.tsx": `export default function Usage() { return "usage-fill"; }` });
+    const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} });
+    const kits = [myApp(), plugin()];
+    const served = await opened.uiFills(kits, { root: box.root });
+    const flowState = createFlowState({ kits: [...kits, served.kit], adapters: [served.adapter] });
+    const fetch = createInProcessFetch(flowState);
+    try {
+      const listed = await fetch("http://local/api/flows/app-ui/views/fills", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: "u1", input: { slot: "my-app.panels" } }),
+      });
+      const [fill] = ((await listed.json()) as { output: { key: string; title?: string; url: string }[] }).output;
+      expect(fill).toMatchObject({ key: "usage", title: "Usage" });
+      const file = await fetch(`http://local${fill!.url}&userId=u1`);
+      expect(file.status).toBe(200);
+      expect(await file.text()).toContain("usage-fill");
+      expect(existsSync(join(opened.dataRoot, "ui-fills"))).toBe(true);
+    } finally {
+      await flowState.dispose();
+    }
+  });
+
+  // FIX-3180: the host mounts the app kit's admin flow over the folder it opened, for the operator the app names.
+  it("hands the start hook the admin flow over its folder, answering its operator only", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n", ".flow-state/plugins/team/plugin.json": "{}" });
+    const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} });
+    const admin = opened.admin({ operator: "op" });
+    const flowState = createFlowState({ flows: [admin.flow], adapters: [admin.adapter] });
+    const fetch = createInProcessFetch(flowState);
+    const view = (userId: string) =>
+      fetch("http://local/api/flows/app-admin/views/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId, input: {} }) });
+    try {
+      const answer = (await (await view("op")).json()) as { output: { plugins: { name: string; state: string }[]; canRestart: boolean } };
+      // The folder isn't trusted: its plugin is listed by name, nothing in it read.
+      expect(answer.output.plugins).toMatchObject([{ name: "team", state: "untrusted" }]);
+      expect(answer.output.canRestart).toBe(true);
+      expect((await view("someone-else")).ok).toBe(false);
+    } finally {
+      await flowState.dispose();
+    }
+  });
+
+  it("refuses a folder holding the old .fsdev/ layout, by name", async () => {
+    box.plant(box.root, { ".fsdev/data/x": "" });
+    await expect(openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} })).rejects.toThrow(/\.fsdev/);
+  });
+
+  it("refuses a folder holding one of the app's own old paths, by name", async () => {
+    box.plant(box.root, { ".teammates/x": "" });
+    await expect(
+      openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", oldLayout: [".teammates"], write: () => {} }),
+    ).rejects.toThrow(/\.teammates/);
+  });
+});
+
+describe("start", () => {
+  // D2: `start` never watches files; watching is `fsdev dev --watch`'s.
+  it("refuses --watch as an unknown option, naming it, before anything listens", async () => {
+    const lines: string[] = [];
+    const spawned = vi.fn();
+    box.plant(box.root, { ".flow-state/settings.json": "{}" });
+    const code = await createAppCli({ app: "note-app", kit, defaultFolder: join(box.home, "NoteApp"), start: spawned }).run(["start", box.root, "--watch"], {
+      cwd: box.root,
+      write: (line) => lines.push(line),
+    });
+    expect(code).toBe(2);
+    expect(lines.join("\n")).toMatch(/--watch/);
+    expect(spawned).not.toHaveBeenCalled();
+  });
+
+  it("refuses a folder init hasn't made, before anything listens, naming init", async () => {
+    const lines: string[] = [];
+    const spawned = vi.fn();
+    const code = await createAppCli({ app: "note-app", kit, defaultFolder: join(box.home, "NoteApp"), start: spawned }).run(["start", box.root, "--no-open"], {
+      cwd: box.root,
+      write: (line) => lines.push(line),
+    });
+    expect(code).toBe(3);
+    expect(lines.join("\n")).toMatch(/note-app init/);
+    expect(spawned).not.toHaveBeenCalled();
+  });
+});

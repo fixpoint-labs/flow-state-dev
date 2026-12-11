@@ -1,7 +1,7 @@
 # Fact sheet: Models (R-21, reference, `reference/models`)
 
 Pass 1. Cites only: existing user docs (`apps/docs/**`), the exported surface and its doc comments, tests, `goals/`,
-and one example (`labs/teammates`). No spec was read. The rows other pages' depth passes moved here (the `→ R-21` lines
+and one example (`packages/teammates`). No spec was read. The rows other pages' depth passes moved here (the `→ R-21` lines
 in the `*.record.md` files) are checked in section 1; every one is carried, corrected or named as dropped.
 
 Marks: **[run]** I ran it in this pass with a throwaway vitest file (an in-memory resolver over `MockLanguageModelV3`),
@@ -39,7 +39,7 @@ Abbreviations (all under `/home/user/flow-state-dev/`):
 | `mdoc` | `apps/docs/docs/fundamentals/models.md` |
 | `cdoc` | `apps/docs/docs/advanced/custom-model-resolver.md` |
 | `idoc` | `apps/docs/docs/streaming/items.md` |
-| `tmm` | `labs/teammates/host.mts`, `labs/teammates/fsdev.config.mts` |
+| `tmm` | `packages/teammates/host.mts`, `packages/teammates/fsdev.config.mts` |
 
 Tests, all under `packages/core/test/models/`: `create-model-resolver-intents.test.ts` (`t-int`),
 `create-model-resolver-env-overrides.test.ts` (`t-env`), `create-model-resolver-intent-defaults.test.ts` (`t-def`),

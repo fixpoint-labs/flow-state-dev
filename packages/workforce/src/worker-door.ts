@@ -69,7 +69,6 @@ function takesUserMessage(action: ActionLike | undefined): boolean {
 }
 
 const SHAPE = `a public action with \`userMessage\` and a \`{ message }\` input`;
-
 /**
  * Why `name`'s public actions have no door in order, or `undefined` when
  * `respond` is its one door.

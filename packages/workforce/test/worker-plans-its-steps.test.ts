@@ -141,7 +141,7 @@ function stepperFlow(installation: WorkerInstallation, controls: Controls) {
     configSchema: workerConfigSchema(),
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
-    request: { onStarted: resolveWorker },
+    request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
       respond: { inputSchema: doorInput.strict(), block: planned, userMessage: (input: { message: string }) => input.message },
       ...board.actions

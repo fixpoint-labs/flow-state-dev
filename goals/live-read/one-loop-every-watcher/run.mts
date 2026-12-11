@@ -52,8 +52,8 @@ import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, kitFl
 import { kitchenSinkWorkforce } from "../../../apps/kitchen-sink/lib/workforce-kit.ts";
 import { LabProvider } from "../../../packages/shift-manager/src/lib/lab-data.tsx";
 import { useRoster } from "../../../packages/shift-manager/src/lib/roster.ts";
-import { AppProvider as TmAppProvider } from "../../../labs/teammates/src/app/index.ts";
-import { useWorkforce as useTmWorkforce } from "../../../labs/teammates/src/lib/roster.ts";
+import { AppProvider as TmAppProvider } from "../../../packages/teammates/src/app/index.ts";
+import { useWorkforce as useTmWorkforce } from "../../../packages/teammates/src/lib/roster.ts";
 import { AppProvider as CcAppProvider, usePins as useCcPins } from "../../../labs/claude-code-style/src/app/index.ts";
 import { defineFlow } from "@flow-state-dev/core";
 import { appPins } from "../../../labs/claude-code-style/flows/user-marks.mts";

@@ -115,7 +115,7 @@ type WrapperRecord = { message: string; cause: unknown; causeLayer: string };
  *
  * An error counts as the engine's wrapper only while its message, its cause
  * and that cause's shown layer are all as they were built. One that was
- * rebuilt without an entry here (see {@link copyWrapperMarker}), or whose
+ * rebuilt (it has no entry here), or whose
  * message or cause was changed or replaced, in place or by a rebuild, says
  * something the raw throw did not, so it is treated as an author's error and
  * its cause is shown. That fails safe: more information, never less.
@@ -153,21 +153,6 @@ function isNormalizedWrapper(error: FlowError): boolean {
     record.cause === error.cause &&
     record.causeLayer === causeLayer(error.cause)
   );
-}
-
-/**
- * Give `to` the entry `from` has, when `to` is a rebuild of the same failure
- * (it keeps `from`'s cause). The entry recorded is `from`'s, as built, so a
- * rebuild with a new message, or a cause changed since, does not count as the
- * engine's wrapper. The engine's normalized-error seam calls this on the error
- * its interceptor returns.
- */
-export function copyWrapperMarker(from: FlowError, to: FlowError): FlowError {
-  const record = NORMALIZED_WRAPPERS.get(from);
-  if (record !== undefined && to !== from && to.cause === from.cause) {
-    NORMALIZED_WRAPPERS.set(to, record);
-  }
-  return to;
 }
 
 /**

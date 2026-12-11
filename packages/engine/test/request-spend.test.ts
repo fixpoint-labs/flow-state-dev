@@ -258,7 +258,7 @@ describe("request spend ledger", () => {
     const flow = defineFlow({
       kind: "spend-startup",
       session: { [SESSION_REQUEST_END_HOOK]: () => (ending) => void endings.push(ending) },
-      request: { onStarted: sequencer({ name: "start" }).step(generator({ name: "warm", model: "openai/gpt-6-luna", prompt: () => "p", user: () => "u" })).step(boom) },
+      request: { hooks: { requestStarted: [sequencer({ name: "start" }).step(generator({ name: "warm", model: "openai/gpt-6-luna", prompt: () => "p", user: () => "u" })).step(boom)] } },
       actions: { run: { inputSchema: z.object({}), block: handler({ name: "noop", inputSchema: z.any(), execute: async () => ({}) }) } }
     })({ id: "spend-startup" });
 
@@ -284,7 +284,7 @@ describe("request spend ledger", () => {
     const flow = defineFlow({
       kind: "spend-startup-side",
       session: { [SESSION_REQUEST_END_HOOK]: () => (ending) => void endings.push(ending) },
-      request: { onStarted: sequencer({ name: "start" }).sideChain(warm).step(boom) },
+      request: { hooks: { requestStarted: [sequencer({ name: "start" }).sideChain(warm).step(boom)] } },
       actions: { run: { inputSchema: z.object({}), block: handler({ name: "noop", inputSchema: z.any(), execute: async () => ({}) }) } }
     })({ id: "spend-startup-side" });
 
@@ -436,7 +436,7 @@ describe("request spend ledger", () => {
     const flow = defineFlow({
       kind: "spend-interrupt-observer",
       session: { [SESSION_REQUEST_END_HOOK]: () => (ending) => void endings.push(ending) },
-      request: { onFinished: ask("notify") },
+      request: { hooks: { requestFinished: [ask("notify")] } },
       actions: {
         run: {
           inputSchema: z.object({}),
@@ -510,7 +510,7 @@ describe("request spend ledger", () => {
     const ask = (name: string) => generator({ name, model: "openai/gpt-6-luna", prompt: () => "p", user: () => "u" });
     const flow = defineFlow({
       kind: "spend-late-ending",
-      request: { onFinished: holdFirstObserver },
+      request: { hooks: { requestFinished: [holdFirstObserver] } },
       actions: {
         run: {
           inputSchema: z.object({}),
@@ -580,7 +580,7 @@ describe("request spend ledger", () => {
     const flow = defineFlow({
       kind: "spend-live-observer",
       session: { [SESSION_REQUEST_END_HOOK]: () => (ending) => void endings.push(ending) },
-      request: { onFinished: sequencer({ name: "notify-seq" }).sideChain(holdFirst).step(ask("notify")) },
+      request: { hooks: { requestFinished: [sequencer({ name: "notify-seq" }).sideChain(holdFirst).step(ask("notify"))] } },
       actions: {
         run: {
           inputSchema: z.object({}),
@@ -661,7 +661,7 @@ describe("request spend ledger", () => {
     const flow = defineFlow({
       kind: "spend-live-harness",
       session: { [SESSION_REQUEST_END_HOOK]: () => (ending) => void endings.push(ending) },
-      request: { onFinished: holdFirst },
+      request: { hooks: { requestFinished: [holdFirst] } },
       actions: {
         run: { inputSchema: z.object({}), block: sequencer({ name: "seq", durable: true }).step(harnessStep).step(waitOnce).step(readTotal) }
       }
@@ -726,7 +726,7 @@ describe("request spend ledger", () => {
     const flow = defineFlow({
       kind: "spend-dead-ending",
       session: { [SESSION_REQUEST_END_HOOK]: () => endOrDie },
-      request: { onFinished: ask("notify") },
+      request: { hooks: { requestFinished: [ask("notify")] } },
       actions: {
         run: {
           inputSchema: z.object({}),

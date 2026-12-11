@@ -12,7 +12,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { checkWaitable, toolCallOf, hasEnded } from "@flow-state-dev/orchestration/internal";
 import type { WorkerInstallation } from "../workers/installation";
 import { messageLogOf, newMessageId, type WorkerMessageResourceState } from "./message-log";
-import { sendMessage, type SendMessageInput } from "./send-message";
+import { sendMessage, type ChainPause, type SendMessageInput } from "./send-message";
 
 /** What a wait came to, once its checks passed. `sent` is the message's id. */
 export type WaitResult =
@@ -21,7 +21,7 @@ export type WaitResult =
   | { readonly status: "failed"; readonly sent: string; readonly error: string };
 
 /** A wait's outcome: its result, or a refusal before anything was written. */
-export type WaitOutcome = WaitResult | { readonly ok: false; readonly error: string };
+export type WaitOutcome = WaitResult | { readonly ok: false; readonly error: string; readonly paused?: ChainPause };
 
 /** How often an answer tries to wake its wait in one landing, and how far apart, before its sender's pass sends it again. */
 const WAKE_TRIES = 5;
@@ -78,7 +78,7 @@ export async function sendAndWaitForReply(
     const sent = await once(`fsd.call.send:${checked.key}`, () =>
       sendMessage(ctx, installation, flowKind, message, from, { id, replyRequested: { deadlineAt } })
     );
-    if (!sent.ok) return { ok: false, error: sent.error };
+    if (!sent.ok) return { ok: false, error: sent.error, ...(sent.paused === undefined ? {} : { paused: sent.paused }) };
     return awaitAnswer(ctx, id, checked.key, deadlineAt, sent.requestId);
   };
   // The park is owed before the row (FIX-2269): a process that dies between

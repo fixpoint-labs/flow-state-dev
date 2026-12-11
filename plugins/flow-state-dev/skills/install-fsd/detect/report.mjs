@@ -13,6 +13,7 @@
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import {
+  CLI_ENV_FILE,
   DEMO_FLOW,
   DEMO_TOKEN_KEY,
   GENERATED_MARKER,
@@ -37,7 +38,7 @@ import {
 } from "./next-project.mjs";
 import { inspectRegistry, resolveLoadedConfig } from "./fsdev-config.mjs";
 import { accountDelimiters } from "./prose-files.mjs";
-import { resolveSecretFiles, resolveSecrets } from "./secrets.mjs";
+import { cliTrust, resolveSecretFiles, resolveSecrets } from "./secrets.mjs";
 import { childProjects, declaresWorkspace, resolvePackageManager, resolveWorkspaceRoot } from "./roots.mjs";
 import { displayPath, repositoryRoot } from "./fs-util.mjs";
 
@@ -313,6 +314,18 @@ export function buildReport(targetDir, { env = process.env, nodeVersion = proces
   // --- Resolutions 9 and 10 --------------------------------------------------------------------
   const secrets = resolveSecrets(writeRoot, host.value, env);
   const secretFiles = resolveSecretFiles(writeRoot, secrets, { providerKey });
+  // fsdev reads the write root's `.env.local` on its own only once the repository is trusted. A
+  // fresh install never is yet, so the next steps name the file with `--dotenv`, which fsdev always
+  // reads, whenever that file holds or will hold a secret.
+  const { trusted: cliTrusted } = cliTrust(writeRoot, env);
+  const ownEnv = join(writeRoot, CLI_ENV_FILE);
+  const cliRun = {
+    trusted: cliTrusted,
+    dotenv: !cliTrusted && (existsSync(ownEnv) || secretFiles.some((file) => file.path === ownEnv)) ? CLI_ENV_FILE : null,
+    why: cliTrusted
+      ? "fsdev reads this repository's .env.local on its own: the repository is trusted."
+      : `this repository isn't trusted yet, and fsdev reads a repository's ${CLI_ENV_FILE} on its own only once it is, so every fsdev command names the file with --dotenv. Run \`fsdev init --trust\` at the repository root to trust it, and the --dotenv is no longer needed.`,
+  };
   // Inherited `process.env` beats every file. An empty inherited value means both loaders ignore
   // anything we write; generating into `.env.local` leaves the secret empty at runtime.
   const inScopeSecrets = SECRET_KEYS.filter((key) => key === DEMO_TOKEN_KEY || key === providerKey);
@@ -421,6 +434,8 @@ export function buildReport(targetDir, { env = process.env, nodeVersion = proces
     secrets,
     providerKeys: [...PROVIDER_KEYS],
     secretFiles,
+    // How the next steps run fsdev here: with `--dotenv .env.local` until the repository is trusted.
+    cliRun,
     ignoreFile,
     instructionsFile,
     declaredFsdDependencies: declaredFsdDependencies(writeRoot),

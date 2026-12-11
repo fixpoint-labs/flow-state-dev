@@ -104,6 +104,16 @@ export interface CreateModelResolverOptions {
    * naming convention.
    */
   env?: Record<string, string | undefined>;
+  /**
+   * The environment provider and gateway API keys are read from: a direct
+   * provider's (`OPENAI_API_KEY`), an env-detected gateway's and a named
+   * gateway's (`AI_GATEWAY_API_KEY`). Defaults to `process.env`.
+   *
+   * A host that serves more than one principal builds one resolver per
+   * principal over that principal's keys, so no principal's key is written
+   * into the shared process environment.
+   */
+  keyEnv?: Record<string, string | undefined>;
 }
 
 // ---------------------------------------------------------------------------
@@ -722,9 +732,11 @@ export function createModelResolver(
   };
 
   // Detect available providers from keys / env vars / gateways
+  const keyEnv = options?.keyEnv ?? process.env;
   const availability = detectAvailableProviders({
     keys: options?.keys,
     gateways: options?.gateways,
+    env: keyEnv,
   });
 
   // Resolve explicit provider instances if provided
@@ -884,7 +896,7 @@ export function createModelResolver(
         if (entry == null) continue;
         if (isGatewayConfig(entry)) {
           const envVar = GATEWAY_ENV_VARS[entry.type];
-          const apiKey = entry.apiKey ?? (envVar ? process.env[envVar] : undefined);
+          const apiKey = entry.apiKey ?? (envVar ? keyEnv[envVar] : undefined);
           if (apiKey) return { cacheKey: name, gatewayType: entry.type, apiKey };
         } else {
           return { cacheKey: name, gatewayType: name };
@@ -893,7 +905,7 @@ export function createModelResolver(
     }
 
     for (const [gwType, envVar] of Object.entries(GATEWAY_ENV_VARS)) {
-      const key = process.env[envVar];
+      const key = keyEnv[envVar];
       if (key) return { cacheKey: gwType, gatewayType: gwType, apiKey: key };
     }
 
@@ -959,7 +971,7 @@ export function createModelResolver(
     const gwType = isGatewayConfig(entry) ? entry.type : name;
     const apiKey =
       (isGatewayConfig(entry) ? entry.apiKey : undefined) ??
-      process.env[GATEWAY_ENV_VARS[gwType] ?? ""] ??
+      keyEnv[GATEWAY_ENV_VARS[gwType] ?? ""] ??
       undefined;
     return { cacheKey: name, gwType, apiKey };
   }

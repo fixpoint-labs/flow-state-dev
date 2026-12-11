@@ -81,7 +81,7 @@ await goal("attachments › a session keeps a list of its files", { model: "n/a"
   })
   .setup(async ({ scratch, defer, host }) => {
     defer(() => rmSync(scratch, { recursive: true, force: true }));
-    // The working directory is the scratch folder, so the default `.fsdev/blobs` lands there.
+    // The working directory is the scratch folder, so the default `.flow-state/data/app/blobs` lands there.
     const start = () =>
       host({
         name: "the host",

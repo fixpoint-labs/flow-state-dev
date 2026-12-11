@@ -29,6 +29,7 @@ import { CODING_BOARD_VIEW, HARNESSES_FLOW, MODELS_VIEW } from "../coding-board-
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { harnessSchema, type Harness } from "@flow-state-dev/core/harness";
+import { isZodSchema } from "@flow-state-dev/core/helpers";
 import {
   formatHarnessReadiness,
   harnessReadiness,
@@ -102,7 +103,7 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
     approveTools: z.boolean().optional(),
     worker: z
       .object({
-        settings: z.record(z.string(), z.custom<z.ZodTypeAny>((value) => value instanceof z.ZodType, { message: "a `worker.settings` entry is a zod schema" })).optional(),
+        settings: z.record(z.string(), z.custom<z.ZodTypeAny>(isZodSchema, { message: "a `worker.settings` entry is a zod schema" })).optional(),
         resources: z.record(z.string(), z.unknown()).optional(),
         actions: z
           .custom<NonNullable<CoderWorkerExtension["actions"]>>((value) => typeof value === "function", {

@@ -19,7 +19,7 @@
 
 **Anti-game:** graded on pixels decoded in the page and on blob-route reads, never on the review's data alone, so a reference that doesn't serve the image can't pass. The *quiet* leg reads `shots.log`, which the command appends to on every run.
 
-**Not covered here:** the org-board limit. Only the user who started the run can load its images, since they are kept in that user's files; anyone else on an org board sees the "Couldn't load" box. The lab's own `screenshots` command (`labs/teammates/screenshots.mts`) is not graded here.
+**Not covered here:** the org-board limit. Only the user who started the run can load its images, since they are kept in that user's files; anyone else on an org board sees the "Couldn't load" box. The lab's own `screenshots` command (`packages/teammates/screenshots.mts`) is not graded here.
 
 **Shared:** the lab's boot is `goals/teammates-lab/lab.mts`; Chromium comes through `goals/lib/playwright.mts`.
 

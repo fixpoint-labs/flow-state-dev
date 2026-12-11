@@ -116,7 +116,7 @@ const chatAgentFlow = defineFlow({
   // provider is MOAT (otherwise containers accumulate across requests);
   // a no-op for `local` / `just-bash` / `vercel`. Wired unconditionally
   // so swapping the provider via env vars doesn't reintroduce a leak.
-  request: { onFinished: bashCap.cleanupBlock },
+  request: { hooks: { requestFinished: [bashCap.cleanupBlock] } },
 
   user: {
     stateSchema: userStateSchema,

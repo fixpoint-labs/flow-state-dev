@@ -37,6 +37,8 @@ Written by `docs-writer` (sonnet), 749 words. Scenario: The support desk's per-u
 - After the loop (second review): Greptile finding: the flow's resolver wrapped `defaultBodyUserIdPrincipalResolver` in an arrow function, so the host no longer recognised it as the framework default, supplied no development organization, and answered `401` to every HTTP call (packages/engine/src/transports/host/createInboundTransportHost.ts:260-265, :314). The example now calls `resolveUser` from `src/lib/session`, the reader's own auth returning a verified `userId` and `orgId`, and links Auth and tenancy. Type-check in apps/kitchen-sink/zz-auth with a declared `resolveUser`, deleted afterwards: only the planted error and kitchen-sink's missing `better-sqlite3`. 791 words. Page sha256 339d7c099e92.
 - After the scheduled endpoint became built in: the `fsdev.config.ts` example drops the `createScheduledTransportAdapter` import and its `adapters` line, and the sentence before it says the route the clock calls is always there. `node scripts/check-docs-page.mjs` on the page: exit 0. 799 words. Page sha256 2a24a2ae64c1.
 
+- After the release docs pass for 2026-12-07, page sha256 96316ad4fae4: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 1d2ebfc4c106, and the 13 Reference row(s) pass 6 moved.
@@ -49,6 +51,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 1d2
 - Re-run after the review edit: the collection mirrors a schedule only when `parseNextFireAt(state.cron, state.timezone)` parses (packages/scheduled/src/defineScheduleCollection.ts:266); `parseNextFireAt` returns `null` on a cron it cannot parse (packages/scheduled/src/parseNextFireAt.ts:16-24) and is exported from the package root (packages/scheduled/src/index.ts:57).
 - Re-run after the second review edit: a configured resolver that returns no `orgId` gets `401` (packages/engine/src/transports/host/createInboundTransportHost.ts:260-265); only the unwrapped default resolver gets the development organization (:247-257, :314).
 - Re-run after the built-in endpoint edit: the router adds the scheduled endpoint to every app's adapters (packages/engine/src/routes/createFlowApiRouter.ts:608), answering `POST /api/flows/:flowKind/schedules/*scheduleId/dispatch` and `GET /api/flows/:flowKind/schedules` (packages/engine/src/transports/scheduled/createScheduledEndpointAdapter.ts:34-40); `createFlowState` no longer refuses a flow with schedules and no adapter (no such check in packages/engine/src/flowstate/createFlowState.ts). Reference row 7 is now untrue and goes: no startup refusal remains.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 96316ad4fae4): every line the pass added or changed was checked against packages/ by a read-only code reader, about 4 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

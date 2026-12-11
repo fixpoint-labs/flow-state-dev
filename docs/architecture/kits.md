@@ -20,6 +20,8 @@ It is the third way to put a feature's pieces into an app, beside a flow's `flow
 | `defineKit`, `slot.keyed` / `slot.list`, the `KitFolder` type | `core` (`packages/core/src/kit/`) | A kit's definition has no Node import, so it can sit on any entry |
 | `createFlowState({ kits, fill, root })`, ordering, slot merge, install | `engine` (`packages/engine/src/flowstate/kits.ts`) | Installing is the runtime's job; it registers into the same flow registry `flows:` uses |
 | The walk primitives and the claim pass | `engine/folder` (`packages/engine/src/folder/`), Node-only | The kit system must not depend on one kit; workforce's readers import them from here |
+| `files` / `read` / `required` on `slot.keyed` / `slot.list`, `files` / `read` on `slot.hooks`, and the `SlotFile` a reader is handed | `core` (`packages/core/src/kit/`) | A declaration only: `core` checks the pattern's spelling and matches no paths |
+| The shared walk, `treeHash` and the install report (`createFlowState({ folders })`) | `engine/folder` (`fill.ts`, `tree.ts`), Node-only | One walk per scope, beside the claim pass it shares primitives with. The host supplies the scopes and its trust and enable answers; `engine` imports no host file |
 | The naming rule (`segmentNameProblem`) | `core/helpers` | Pure; a kit name and every workforce folder name obey it |
 
 A kit has no client half (FIX-2626 D1). Screens import a kit package's views, hooks and components like any other export.
@@ -53,7 +55,8 @@ flowchart LR
   A["createFlowState · kits"] --> V["each kit factory · config checked"]
   V --> O["order by requires"]
   O --> S["merge slots · dependents first · schema checked"]
-  S --> W["read each folder · claim pass"]
+  S --> F["fill from files · one walk per scope · merge again · required"]
+  F --> W["read each folder · claim pass"]
   W --> I["each install, in order"]
   I --> G["flow registry · one per id"]
   W -.->|"any unused entry"| X["ready() rejects · app does not start"]
@@ -63,7 +66,7 @@ flowchart LR
 
 All of these throw one `FlowStateConfigError` naming every problem, as a duplicate flow id does: a kit listed twice, a requirement that is not installed, kits that require each other, a fill of an undeclared slot, a fill by a kit that does not require the slot's owner (directly or through another kit), a keyed key given twice (naming both contributors), an entry its slot's schema refuses, and two kits on one folder.
 
-**At start-up** (`#buildRuntime`, shared by `ready()`, `getRouter()` and `getRuntime()`). `installKits` opens every kit's folder, runs its reader and then the claim pass, across all kits, before any install runs. Any refusal rejects start-up with every entry named; the stores never open. Then each install runs in order and its flows are registered. `meta.flowKeys` lists a kit's flows only after start-up.
+**At start-up** (`#buildRuntime`, shared by `ready()`, `getRouter()` and `getRuntime()`). When the app passed `folders`, `installKits` first runs the shared walk (below) and merges the slots again with the files' fills, so a kit's `contributes` and `install` see them; then it checks every `required` slot. It opens every kit's folder, runs its reader and then the claim pass, across all kits, before any install runs. Any refusal rejects start-up with every entry named; the stores never open. Then each install runs in order and its flows are registered. `meta.flowKeys` lists a kit's flows only after start-up.
 
 **When the app serves.** An install may also return `onStarted(host)`. The engine invokes each hook once when it builds the router, or starts a process-only worker, alongside scheduler startup. Resolving the runtime alone does not invoke it. Hooks run without delaying startup; a rejection is logged with the kit's name and retried on the next app start. Disposal gives outstanding hooks and the recovery sweep a shared five-second drain before closing stores.
 
@@ -75,8 +78,51 @@ A slot key is `<kit>.<slot>`, read from the owning factory (`workforce.slots.wor
 
 - **Keyed**: a contributor gives a record, or a list of entries each keyed by its string `id`. A single entry goes in a list: a plain object is always read as a record. A key given twice is refused, naming both.
 - **List**: a contributor gives an entry or an array; entries append in install order, the app's last.
+- **Hooks** (`slot.hooks({ point: hook, ... })`): blocks put on named points in the flows the kit installs. The factory gives one key per point (`workforce.slots.hooks.taskSettled`), and `.at(name)` before the point narrows a fill to the one hook block of that name. Each point's fills merge as a list does. How they reach a flow and resolve is in [`hooks.md`](./hooks.md#from-a-kit).
 
-Only the app (`fill`) or a kit that requires the owner can fill a slot.
+Only the app (`fill`) or a kit that requires the owner can fill a slot, or, with `files`, the host's folders.
+
+## Slots filled from files
+
+A keyed or list slot can name its files: `slot.keyed(noteSchema, { files: "notes/*.md", read, required })`. `files` is a glob relative to each root the walk reads; `read(file)` is handed one `SlotFile` (`path`, `scope`, `plugin`, `text`, and `neighbour(path)`) and returns what a contribution gives: a record of entries for a keyed slot, an entry or a list for a list slot. A reader never lists a folder. `required: true` fails the install unless something fills the slot, a file or code.
+
+The host hands its folders to `createFlowState({ folders: { scopes, trusted, enables, plugin } })`: `scopes` is `{ path, scope }[]`, lowest first (`@flow-state-dev/app/host`'s `resolveScopes`), and the three answers come from the host's own records, never a request (BP-031). `fillFromFiles` (`engine/folder/fill.ts`) then, per scope:
+
+```mermaid
+flowchart LR
+  S["scopes · user first, folder last"] --> G{"trusted? · enabled?"}
+  G -->|"no"| N["report · not trusted / not enabled"]
+  G -->|"yes"| W["one walk of the root and plugins/*"]
+  W --> M["match each slot's files pattern"]
+  M --> R["that slot's reader · one file"]
+  M --> U["no slot · report, grouped"]
+  R --> I["merged with code contributions"]
+```
+
+- **The gate, once per root, before anything is read.** A folder scope is read only when `trusted(path)` answers yes; with `trusted` omitted none is, and the report lists it (its `settings.json` is the host's to read). A `plugins/<name>/` root, in either scope, is read only when its `treeHash` equals the hash `enables(scopePath)` returns for that name and `plugin(root)` answers `fills: true`; otherwise it is listed "not enabled" with the reason. Omitting `enables` or `plugin` enables nothing.
+- **One walk.** Each root that passes is opened through `openKitFolder` and listed once by `listFiles` (`engine/folder/tree.ts`), which never follows a link and refuses a folder or link named like an OS dropping (`.DS_Store`, `Thumbs.db`; `ignoredEntry` in `walk.ts`, the one rule the claim pass and the `plugins/` listing share); `treeHash` hashes the same listing with no exemptions (OS-dropping files included, since a plugin's code can load a file by any name), and `add` shows and installs exactly that set, so a dropping added after the enable makes the plugin "not enabled" until it is added again. A scope's own layout (`settings.json`, `.env`, `data/`, `trust.json`, `plugins/`) and a plugin's (`plugin.json`, `kit/`), named in `@flow-state-dev/core/flow-state-dir`, are neither read nor reported.
+- **Fills.** Each real file is matched against every slot's pattern and handed to each matching reader once. A neighbour a reader asks for is a path relative to its file's folder, refused when absolute, with a `..`, through a link, or resolving outside the root; the refusal fails the install even if the reader catches it, and a neighbour read is not reported. On a keyed slot two files in one scope giving one key fail the install, naming both; across scopes the later scope (the working root's folder) wins. List fills append in scope order, then root order, then path order. File fills merge after every kit's contributions and before the app's `fill`.
+- **Hook fills.** `slot.hooks(points, { files, read })` takes files too (a plugin's `hooks/`): the reader returns blocks by point name, each merges as a fill of that point and carries `origin` (`path`, `scope`, `plugin`). A file's fill for a point the slot doesn't take, or that none of that kit's flows joins (a request point: any flow), is a `deadHookFills` report line (FIX-3166 ER-5); it fails start-up only when its plugin's `required` names the file. The two are refused at different times. A point the slot doesn't take is known at planning, so a required one is refused with the slots' problems, before any install. Whether a flow joins a fill is known only once its kit's flows exist, so after each kit installs, every fill of its hooks slot (from code, or from a file) that none of those flows joined, by each flow's own resolver (`FlowInstance.joinedKitFills`), is collected. After the last install, the ones given in code (the app's `fill`, a kit's `contributes`), which must always run, and the files a plugin requires are refused together in one `FlowStateConfigError`, naming each fill, who gave it and the points the kit's flows declare (FIX-3185 D1). An install that throws first is the error start-up rejects with. A kit must hand each flow the fill objects its install was given, not copies: a fill counts as run only when a flow received that same object, so a kit that copies its fills has them refused at `ready()`.
+- **Failures**, all named at once with the rest of start-up's: a link or unreadable entry, a reader that rejects, a path a plugin's `required` names that no slot matches, and a required slot with no fill.
+- **The report** (`InstallReport`: `skipped` grouped by folder, `notTrusted`, `notEnabled`, `deadHookFills`) prints to stderr on every start that has something to say, with or without a terminal, and is on `getRuntime().installReport`. A file no slot reads is a report line, not a refusal (FIX-3166 D3), unlike the claim pass below.
+
+`directory` and the claim pass still read a kit's own folder; FIX-3172 moves Workforce onto `files` and removes `directory`.
+
+## Plugins
+
+A plugin is a folder that fills an app's slots. It is not a kit, and it may carry one. Its code is all in `src/host/plugins/` of `@flow-state-dev/app`, exported from `./host`; `engine` holds no manifest, network or git code.
+
+```
+release-notes/
+  plugin.json        { name, version, host: { "flow-state-dev": "<range>" }, required?: [paths], config?: <JSON Schema> }
+  notes/hello.md     a fill of any slot whose files pattern matches it
+  kit/index.ts       optional; pack bundles it, with every file it imports, to kit/bundle.mjs
+```
+
+- **`plugin.json`** (`manifest.ts`) is the only plugin manifest; unknown keys are refused by name. `host["flow-state-dev"]` is checked against `@flow-state-dev/core`'s installed version by `add` (a refusal) and at every start by `checkPlugin`, the walk's `plugin` answer (a "not enabled" line naming the range and the version). `required` is handed to the walk as the answer's `required`.
+- **`pack`** (`pack.ts`) always rebuilds `kit/bundle.mjs` through `bundleEntry` (platform `node`, `HOST_LIBRARIES` left as imports), then imports it once to write `config` from the kit's `configSchema` as JSON Schema, each `trustedOnly` field carrying `"x-fsd-trustedOnly": true`, and archives the folder (listed by `listFiles`, without `.git` and `node_modules`) as `<name>-<version>.fsd-plugin.tgz`. **`share`** packs and names the folder's `origin` remote too, any credential removed.
+- **`add`** (`add.ts`) judges the source's shape before anything runs: an archive file, or a git remote that `checkRemoteShape` admits as `https` or `ssh` only. Into the folder scope it needs the folder trusted (`resolveTrust`), checked before the fetch. It fetches into a temp folder (archive entries regular files and folders only, no `..`, 20 MB and 2,000 files; a shallow clone under `remoteCallConfig`, its `.git` removed), inspects the tree, shows its files and `treeHash` to `allow`, and on yes copies exactly the listed files to `<scope>/plugins/<name>/` and records the hash with `enablePlugin`. It never builds or imports the plugin's code; a `kit/` without its bundle is refused.
+- **Loading a plugin's kit.** `pluginKits(folders)` imports `kit/bundle.mjs` only for the plugins `passedPlugins` (`engine/folder/fill.ts`) lists: the walk's own gate, so code runs only from a tree whose hash is the one enabled, in a scope the walk reads. The app lists each factory in `createFlowState({ kits })`.
 
 ## The claim pass
 
@@ -94,7 +140,7 @@ The primitives under it (`classify`, `openStructuralDirectory`, `openRoot`, the 
 
 | Kit | From | Slots | Contributes | Serves |
 |---|---|---|---|---|
-| `workforce` | `@flow-state-dev/workforce/kit` | `workerFlows` (keyed: `workerFlow(…)` entries, built on the installation), `uses` (list: capabilities for the agent and coordinator flows it builds) | nothing | one copy per worker flow, the roster flow, GitHub's service flow when configured |
+| `workforce` | `@flow-state-dev/workforce/kit` | `workerFlows` (keyed: `workerFlow(…)` entries, built on the installation), `uses` (list: capabilities for the agent and coordinator flows it builds), `hooks` (`requestStarted`, `requestFinished`, `taskSettled`, on every worker flow, after Workforce's own fills) | nothing | one copy per worker flow, the roster flow, GitHub's service flow when configured |
 | `harnesses` | `@flow-state-dev/harness-manager/kit` (the only entry of that package that imports workforce) | `harnesses` (keyed: `Harness` values) | `coder`, the one coding worker flow, to `workerFlows`; the readiness capability to `uses` | the `harnesses` flow, its `readiness` view |
 
 Harnesses are plain values (`Harness`, from `@flow-state-dev/core/harness`), filled by the app: `claudeCodeHarness()` (with `plan: true` for its plan-mode value), `codexHarness()`, `cursorHarness()`. None is a kit. What a run records into is declared on its block, so the coder flow that runs it serves those collections. The workforce kit adds three capabilities of its own to the flows it builds, over its installation: consulting another conversation, the routine tools, and hiring and firing on the user's roster (`hireWorkers`: `hire` and `fire`, the roster flow's own blocks, only on a turn the user's own message started; a fire waits for the user's approval), each reaching only a worker whose file picks it or names its tools. The kit's `hire` config (`models`) is checked by the roster's own hire and edit, so the Hire form and a conversation refuse the same models. `createWorkerInstallation` and `hireWorkforce` are what its install runs.

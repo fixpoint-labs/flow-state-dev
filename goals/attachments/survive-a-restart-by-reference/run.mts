@@ -85,7 +85,7 @@ const SESSION_READ_LIMIT = 20 * 1024;
 /** Start the server in the scratch folder, on the shared store, and wait for it to answer. */
 function serve(): Promise<Host> {
   const control = PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, MARK) : {};
-  // The working directory is the scratch folder, so the default `.fsdev/blobs` lands there.
+  // The working directory is the scratch folder, so the default `.flow-state/data/app/blobs` lands there.
   return startHost({
     name: "the host",
     command: TSX,

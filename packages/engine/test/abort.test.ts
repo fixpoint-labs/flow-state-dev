@@ -1729,7 +1729,7 @@ describe("runAction — cross-process abort delivery", () => {
       kind: "xproc-started-fails",
       request: {
         heartbeatIntervalMs: 20,
-        onStarted: handler({
+        hooks: { requestStarted: [handler({
           name: "on-started-throws",
           inputSchema: z.any(),
           outputSchema: z.any(),
@@ -1737,7 +1737,7 @@ describe("runAction — cross-process abort delivery", () => {
             observerRan = true;
             throw new Error("onStarted observer failed");
           }
-        })
+        })] }
       },
       actions: {
         run: handler({
@@ -2425,14 +2425,10 @@ describe("cross-process abort delivered during the background drain", () => {
   }
 
   /**
-   * `onCompleted` "fires only on terminal success"
-   * (docs/architecture/execution-and-errors.md → Request Lifecycle). A cancel
-   * accepted during the drain ends the request as `aborted`, so the completion
-   * hooks must not run for it — otherwise a flow's `onCompleted` commits
-   * business side effects or sends a success notification for a request whose
-   * own `onFinished` reports `aborted`, in the same breath.
+   * A cancel accepted during the drain ends the request as `aborted`, and the
+   * `requestFinished` fills hear that ending, once.
    */
-  it("skips the completion hooks for a cancel accepted in that window", async () => {
+  it("ends aborted for a cancel accepted in that window, and requestFinished hears it", async () => {
     const stores = createInMemoryStores();
     const requestId = "req_drain_window_hooks_aborted";
     const bodyDone = createGate();
@@ -2442,8 +2438,7 @@ describe("cross-process abort delivered during the background drain", () => {
       kind: "drain-window-hooks-aborted",
       request: {
         heartbeatIntervalMs: 0,
-        onCompleted: recordingObserver(events, "request.completed"),
-        onFinished: recordingObserver(events, "request.finished")
+        hooks: { requestFinished: [recordingObserver(events, "request.finished")] }
       },
       actions: {
         run: {
@@ -2458,8 +2453,7 @@ describe("cross-process abort delivered during the background drain", () => {
                 bodyDone.open();
                 return "body succeeded";
               }
-            })),
-          onCompleted: recordingObserver(events, "action.completed")
+            }))
         }
       }
     })();
@@ -2484,7 +2478,7 @@ describe("cross-process abort delivered during the background drain", () => {
     expect(result.error).toBeUndefined();
     expect((await stores.request.get(requestId))?.status).toBe("aborted");
 
-    // Exact list, so this also pins `onFinished` firing exactly once and
+    // Exact list, so this also pins `requestFinished` firing exactly once and
     // reporting the terminal status the record actually carries.
     expect(events).toEqual(["request.finished:aborted"]);
   });
@@ -2492,9 +2486,9 @@ describe("cross-process abort delivered during the background drain", () => {
   /**
    * The other half of the discriminator: the same flow, the same queued work,
    * the same drain — settled normally instead of cancelled. Without this a fix
-   * that simply stopped calling `onCompleted` would pass the test above.
+   * that reported every ending as `aborted` would pass the test above.
    */
-  it("still fires them when the same drain settles without a cancel", async () => {
+  it("hears completed when the same drain settles without a cancel", async () => {
     const stores = createInMemoryStores();
     const requestId = "req_drain_window_hooks_completed";
     const bodyDone = createGate();
@@ -2505,8 +2499,7 @@ describe("cross-process abort delivered during the background drain", () => {
       kind: "drain-window-hooks-completed",
       request: {
         heartbeatIntervalMs: 0,
-        onCompleted: recordingObserver(events, "request.completed"),
-        onFinished: recordingObserver(events, "request.finished")
+        hooks: { requestFinished: [recordingObserver(events, "request.finished")] }
       },
       actions: {
         run: {
@@ -2521,8 +2514,7 @@ describe("cross-process abort delivered during the background drain", () => {
                 bodyDone.open();
                 return "body succeeded";
               }
-            })),
-          onCompleted: recordingObserver(events, "action.completed")
+            }))
         }
       }
     })();
@@ -2548,132 +2540,17 @@ describe("cross-process abort delivered during the background drain", () => {
     expect(result.error).toBeUndefined();
     expect((await stores.request.get(requestId))?.status).toBe("completed");
 
-    // Order matters: action before request, both before `onFinished`.
-    expect(events).toEqual([
-      "action.completed",
-      "request.completed",
-      "request.finished:completed"
-    ]);
+    expect(events).toEqual(["request.finished:completed"]);
   });
 
   /**
-   * The window on the OTHER side of the abort check, pinned deliberately.
-   *
-   * The check sits immediately before `action.onCompleted` — there is no
-   * statement between them — so it is already the last instant at which
-   * `aborted` is a true statement about what the request did. A cancel that
-   * lands after it stops nothing: the body's output exists, the side-chain pool has
-   * drained, and the only things left are the success hooks and the record
-   * write that reports them.
-   *
-   * So a cancel accepted here settles `completed`, and `/abort` answers 204
-   * because the record is still `in_progress` until that write commits. That
-   * pairing looks wrong and is not: the alternative is to fire `onCompleted`
-   * (committing its side effects) and then report `aborted`, telling the
-   * caller nothing happened while the success notification is already out.
-   * The record carries `abortRequested: true` beside `completed`, which is the
-   * honest account — someone asked, and they asked too late.
-   *
-   * Staged on two gates, so the cancel provably lands while the first hook is
-   * pending rather than on timing. Drives the real route handler, because the
-   * 204 is half of what is being pinned.
+   * A `requestFinished` fill runs after the action's drain. A fill that is a
+   * sequencer dispatching `.sideChain()` enqueues into the request pool after
+   * it, and an inner sequencer does not auto-await its own work while a
+   * request pool exists (FIX-554), so the request must drain once more before
+   * it returns, or a notification or state write would still be running.
    */
-  it("settles completed for a cancel that lands after the check, while a hook is pending", async () => {
-    const stores = createInMemoryStores();
-    const requestId = "req_post_check_hook_window";
-    const inHook = createGate();
-    const releaseHook = createGate();
-    const events: string[] = [];
-
-    const flow = defineFlow({
-      kind: "post-check-hook-window",
-      request: {
-        heartbeatIntervalMs: 0,
-        onCompleted: recordingObserver(events, "request.completed"),
-        onFinished: recordingObserver(events, "request.finished")
-      },
-      actions: {
-        run: {
-          block: handler({
-            name: "body-post-check",
-            inputSchema: z.object({}).passthrough(),
-            outputSchema: z.string(),
-            execute: async () => "body succeeded"
-          }),
-          // Parks the run inside the FIRST completion hook — past the abort
-          // check, before the terminal write.
-          onCompleted: handler({
-            name: "action-completed-parks",
-            inputSchema: z.any(),
-            outputSchema: z.any(),
-            execute: async () => {
-              events.push("action.completed");
-              inHook.open();
-              await releaseHook.wait;
-            }
-          })
-        }
-      }
-    })();
-
-    const resultPromise = runAction({
-      sessionId: oneOffSessionId(),
-      orgId: DEFAULT_ORG_ID,
-      flow,
-      actionName: "run",
-      input: {},
-      requestId,
-      userId: "u_post_check",
-      stores,
-      runtimeConfig: {}
-    });
-
-    await inHook.wait;
-
-    const response = await handleAbortRequest(
-      new Request(
-        `http://localhost/api/flows/post-check-hook-window/requests/${requestId}/abort`,
-        { method: "POST" }
-      ),
-      { kind: "abort_request", flowKind: "post-check-hook-window", requestId },
-      { stores }
-    );
-    // The record is still `in_progress`, so the cancel IS accepted and the
-    // controller IS fired. This is the interleave under discussion, reached on
-    // the real path rather than argued about.
-    expect(response.status).toBe(204);
-
-    releaseHook.open();
-    const result = await resultPromise;
-
-    // The output the body genuinely produced is returned, not discarded.
-    expect(result.error).toBeUndefined();
-    expect(result.output).toBe("body succeeded");
-
-    const record = await stores.request.get(requestId);
-    expect(record?.status).toBe("completed");
-    // Both halves on one record: the cancel was accepted, and it was too late.
-    expect(record?.abortRequested).toBe(true);
-
-    // Exact list. `onCompleted` and the status the request settles with agree —
-    // which is the property a re-check placed after these hooks would break.
-    expect(events).toEqual([
-      "action.completed",
-      "request.completed",
-      "request.finished:completed"
-    ]);
-  });
-
-  /**
-   * Moving the completion hooks below the work-pool drain took them out from
-   * under the barrier. A hook that is a sequencer dispatching `.sideChain()` enqueues
-   * into the request pool AFTER the only drain, and an inner sequencer does not
-   * auto-await its own work while a request pool exists (FIX-554) — so the
-   * request would emit `completed` and return with a notification or state
-   * write still running, and the item flush below could miss it. Before the
-   * move, that same work was covered by the drain.
-   */
-  it("drains work queued by the completion hooks before it settles", async () => {
+  it("drains work a requestFinished fill queued before it returns", async () => {
     const stores = createInMemoryStores();
     const requestId = "req_hook_queued_work";
     let sideChainFinished = false;
@@ -2697,16 +2574,20 @@ describe("cross-process abort delivered during the background drain", () => {
       kind: "hook-queued-work",
       request: {
         heartbeatIntervalMs: 0,
-        // A sequencer, because `.sideChain()` is what a hook uses to fan out — the
+        // A sequencer, because `.sideChain()` is what a fill uses to fan out — the
         // shape the drain has to cover.
-        onCompleted: sequencer({ name: "on-completed-seq" })
-          .sideChain(hookSideChain)
-          .step(handler({
-            name: "hook-body",
-            inputSchema: z.object({}).passthrough(),
-            outputSchema: z.string(),
-            execute: async () => "hook body done"
-          }))
+        hooks: {
+          requestFinished: [
+            sequencer({ name: "on-finished-seq" })
+              .sideChain(hookSideChain)
+              .step(handler({
+                name: "hook-body",
+                inputSchema: z.object({}).passthrough(),
+                outputSchema: z.string(),
+                execute: async () => "hook body done"
+              }))
+          ]
+        }
       },
       actions: {
         run: handler({

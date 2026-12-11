@@ -20,7 +20,9 @@ whose preset-named keys turn presets on or off (or reshape them with a function)
 and whose other keys are the open config value (see *Open config resolver*
 below). `cap.with({ tools: false })` turns a preset off;
 `skills.with({ allowed: ["research"], dynamicActivation: true })` sets config
-and turns a preset on in the same call. A key that names neither a preset nor a
+and turns a preset on in the same call. A chained `.with()` composes preset
+toggles per key (`cap.with({ a: false }).with({ b: false })` leaves both off)
+and replaces config whole when it carries config. A key that names neither a preset nor a
 config field throws at the call site, and a preset name that collides with a
 config field name is a `defineCapability` error, so the routing is never
 ambiguous.
@@ -38,6 +40,7 @@ ambiguous.
 | `providerOptions` | generator only | Singleton, last-wins; block-level wins |
 | `caching` | generator only | Singleton, last-wins; block-level wins |
 | `fns` | all | Exposed at `ctx.cap.{name}` with TypeScript inference |
+| `hooks` | all | Fills for the hook blocks the consuming block places, in `uses` order after the block's own `hooks` config. A fill reaches only a block whose own `uses` lists the capability and that places the point; any other placement is refused as the flow is built, naming the capability, the preset and the point. Presets only (a config resolver's `hooks` is refused). See [hooks.md](hooks.md) |
 
 ## The tools fence (FIX-1393)
 
@@ -205,7 +208,7 @@ generator({
 
 ### Constraint: dynamic entries contribute context, tools and control tools only
 
-Dynamic resolver functions are evaluated at runtime with `ctx`. Resources and state schemas must be flattened at build time, so capabilities returned from a dynamic `uses` function **only contribute context entries, tool entries and control-tool entries** (`controlTools`) to the consuming block. Anything else (resources, state schemas, target schemas, singletons) is silently dropped from the dynamic path.
+Dynamic resolver functions are evaluated at runtime with `ctx`. Resources and state schemas must be flattened at build time, so capabilities returned from a dynamic `uses` function **only contribute context entries, tool entries and control-tool entries** (`controlTools`) to the consuming block. Anything else (resources, state schemas, target schemas, singletons) is silently dropped from the dynamic path, except `hooks`: a preset carrying hooks that a dynamic entry has on is refused by name, since fills resolve only when the flow is built.
 
 **Workaround:** declare the resources statically — either via a static `uses` entry that always activates, or directly on the consuming block's `resources:` slot. The trading-desk's phase-3 trader uses both patterns:
 

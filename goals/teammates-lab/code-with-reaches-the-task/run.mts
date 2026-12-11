@@ -161,8 +161,8 @@ await goal("teammates-lab › the coder picked in Code with is the coder the tas
       const workdir = join(dir, "workdir");
       mkdirSync(workdir, { recursive: true });
       writeFileSync(join(workdir, "README.md"), "# The team\n");
-      // A run writes the question it needs answered under `.fsdev/ask`, which a checkout must ignore.
-      writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+      // A run writes the question it needs answered under `.flow-state/data/harness-manager/ask`, which a checkout must ignore.
+      writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
       // The lab's own workers, with one change: the researcher may file tasks, so a filing below the conversation exists to grade.
       const tree = join(dir, "workforce");
       cpSync(repoPath("labs", "teammates", "workforce"), tree, { recursive: true });

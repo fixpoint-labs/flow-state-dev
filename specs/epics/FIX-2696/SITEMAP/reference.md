@@ -200,9 +200,11 @@ the long READMEs are replaced; nothing is carried over by hand.
 | `cursor` | `@flow-state-dev/cursor` | |
 | `shift-manager` | `@flow-state-dev/shift-manager` | |
 | `voice-openai` | `@flow-state-dev/voice-openai` | |
+| `app` | `@flow-state-dev/app` (subpaths only: `./host`, `./kit`) | |
 
-Twenty-seven sections for twenty-eight published packages. `@flow-state-dev/ui` is distributed
-as a registry, not an import, so its reference is R-36. Whether `contracts` gets its own section
+Twenty-eight sections for thirty published packages. `app` publishes no root entry, so its section's index lists its subpaths (FIX-3176). `@flow-state-dev/ui` is distributed
+as a registry, not an import, so its reference is R-36. `@flow-state-dev/teammates` is a command
+with nothing to import (FIX-3152). Whether `contracts` gets its own section
 is FIX-2698's call.
 
 ## Pages that leave user docs

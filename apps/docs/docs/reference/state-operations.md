@@ -181,7 +181,35 @@ Each write that returns `true` emits one `state_change` item on the request's st
 | `deleteStateRecord(field, key)` | `"delete_key"` | `"field.key"` | `{ field: key }` |
 | `atomicState(mutator)` | `"atomic"` | none | None |
 
+For session, user and org state, the item carries only what the scope's `client.expose` lists on the flow. The write itself is whole: only the item is cut down.
+
+| The write touches | The item carries |
+|---|---|
+| Exposed fields only | `operation`, `version`, and the `path` and `delta` in the table above. |
+| Exposed and unexposed fields, through `patchState({ ... })`, `setState` or `incState` | `delta` with the exposed fields only. |
+| Only unexposed fields, through `patchState({ ... })`, `setState` or `incState` | `operation`, `version` and an empty `delta`. |
+| An unexposed field, through `pushState`, `setStateRecord` or `deleteStateRecord` | `operation` and `version`, with no `path` and no `delta`. |
+| Anything, on a scope with no `expose` list | Every field counts as unexposed, so the two rows above apply: an empty `delta`, or no `path` and no `delta`. |
+| Request state, or a block's own state | The whole change. `client.expose` does not apply to them. |
+
+The same cut applies on the live stream, on a replay of a stored request and with trace output on. `expose` names top-level fields, matched exactly. Exposing `public` streams a change anywhere inside `public`, such as `setStateRecord("public", key, value)`. It does not expose a separate top-level field whose own name is `public.secret`.
+
 The item's other fields, and which items the browser applies, are on [Items and the stream](./items.md).
+
+## A stored value that fails its schema
+
+Session, user and org state is read through the scope's schema on each run. A stored value that fails its field's schema is replaced for the read, and only that value.
+
+| Stored | A run reads |
+|---|---|
+| A field whose value fails its schema, where the field has a static default | The default. |
+| The same, where the field has no default | No value: the field is absent. |
+| A declared object with one failing child | The object, with that child replaced as above and its valid siblings kept. |
+| An array with failing elements | The array without those elements. If what is left breaks the array's own rules, such as a minimum length, the whole array is replaced. |
+| An object with a refinement or `.strict()` that fails | The whole object is replaced, since the rule is about the object. |
+| A field the schema does not declare, such as another flow's field on a shared user record | Kept as stored. |
+
+A default written as a function is never run on a read, and a field that has one is not checked on a read at all. It reads exactly as stored: absent when nothing was stored, and unchanged when the stored value does not fit. The same goes for an object that holds such a field, static defaults inside it included.
 
 ## Resource state
 

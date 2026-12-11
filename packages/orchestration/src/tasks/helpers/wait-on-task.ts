@@ -1,60 +1,26 @@
-// FIX-2082, FIX-2077; FIX-1816; BP-031; FIX-2112; FIX-2123; FIX-2170; FIX-2181.
 /**
- * Waiting on a task (one wait): a request waits on a
- * task already filed, until it ends or its deadline passes, whichever is first.
+ * Waiting on a task: a request waits on a task already filed until it ends or its deadline
+ * passes. Used by `getTask({ id, wait: true })` and by a plan board's drain waiting on a row it
+ * handed over. Both:
  *
- * Two ways in share this one function: `getTask({ id, wait: true })`, and a
- * plan board's drain waiting on a row it handed to another session. Both:
+ * 1. Pass the checks, each before anything is written and naming its rule: the host can hold a
+ *    wait; the deadline is in bounds; this session filed the task (server-written filer); its
+ *    result doesn't go to the conversation; it isn't a step a drain waits on; one wait per model
+ *    step; the chain stays within `MAX_WAIT_DEPTH`. A task already ended returns at once and its
+ *    notice is dropped (unless `onTaskSettled` already took it: then the answer says so).
+ * 2. Take the row's wait slot in one conditional write (`markWait`).
+ * 3. Park on the wait gate; the engine keeps its deadline as a wake.
+ * 4. Resume once, with the ending, or at the deadline with the task still running. The deadline
+ *    cancels nothing: the slot lapses, and an ending while this request still runs is held for
+ *    its next read. Otherwise the ending goes to the filer's `onTaskSettled` once (`releaseWait`),
+ *    at a park, at the request's end, or by the filer's next pass (`releaseEndedWaits`).
  *
- * 1. **Pass the same checks**, each before anything is written, each naming
- *    the rule: the host can hold a wait (durable execution, wakes, a sweeper);
- *    the deadline is within the host's bounds; this session filed the task
- *    (its server-written filer, never input); its result doesn't go
- *    to the conversation; it isn't a step a plan's drain handed over and
- *    waits on (the mark the drain's own wait writes on the slot, which
- *    stays while the slot is lapsed); one wait per model step; and the chain of waits it
- *    joins stays within `MAX_WAIT_DEPTH`: the waits above this request and
- *    any already below the task it waits on, counted by the engine. A wait
- *    that waits again at its deadline counts again before each new park,
- *    except a drain on a row it handed over, whose wait already exists.
- *    A task already ended is returned at once, and the notice its ending
- *    owes the filer is dropped: this answer delivered it. Unless
- *    `onTaskSettled` has already taken that notice: then the notice
- *    is the delivery, and the answer says the ending arrives as one.
- * 2. **Take the row's wait slot** in one conditional write (`markWait`): a
- *    second request waiting on the same task is refused.
- * 3. **Park** on the one wait gate (`parkOnWait`), whose deadline the engine
- *    keeps as a wake. Nothing holds a request open while it waits, and a
- *    request working a task keeps its claim (the `keptOpenBy`).
- * 4. **Resume once**, with the ending the claim gate wrote (the filing
- *    session's pass resumes it, `payOwedResumes`), or at the deadline with the
- *    task still running. The deadline cancels nothing: the slot lapses, in one
- *    conditional write that loses to an ending already written, and an ending
- *    that lands while this request still runs is held for it, so its next
- *    read of the task delivers it. Once it parks (on a person or another
- *    wait) or ends without that read, the ending goes to the filer's
- *    `onTaskSettled`, once (`releaseWait`): at a park, by the filer's pass,
- *    which the park owes a wake; at its end, in this process; and,
- *    whatever became of the process, by the filer's next pass, which the
- *    lapse owes a wake (`releaseEndedWaits`). A wait on the task after the
- *    resume then answers that its ending arrives as a notice while that
- *    notice is being delivered, and with the task once it has been.
+ * A person stopping a waiting request cancels the task it waited on. A request whose own task is
+ * cancelled while it waits ends at its resume with no further model call.
  *
- * A person stopping a waiting request ends it and cancels the task it waited
- * on, as before. A request whose own task is cancelled while it waits ends at
- * its resume with no further model call.
- *
- * The functions:
- *
- * - {@link waitOnTask}, the wait.
- * - {@link checkWait}, its checks alone: a drain runs them before it hands
- *   a row over, so a wait it can't make refuses the row with nothing started,
- *   then hands what passed to {@link waitOnTask}, which doesn't check again.
- * - {@link deliverHeldEnding}, a read of a task that delivers an ending held
- *   for the reading request: every `getTask` calls it.
- * - {@link payOwedResumes}, the waker: the filer's pass resumes every request
- *   its rows are owed, through `requestHostOf(ctx).resumeWait`. Never called
- *   inside the waiting request.
+ * {@link checkWait} runs the checks alone (a drain checks before handing a row over);
+ * {@link deliverHeldEnding} delivers a held ending on read; {@link payOwedResumes} is the waker
+ * the filer's pass runs.
  */
 import { owesUserResume, payOwedUserResume } from "./user-stop";
 import {
@@ -77,8 +43,7 @@ import type { TaskClaimTicket } from "../claim-ticket";
 import { resolveResourceCollection } from "../collection/resolve-resource-collection";
 import { getOrCreateTaskCollection } from "../collection/get-or-create";
 import { deliveredByWait, holdsAnEnding, LAPSED_SLOT_CHECK_CAP_MS, LAPSED_SLOT_CHECK_MS, noticeTakenByAnother } from "../notice/task-notice";
-// The running request's own task, as the claim and the gate know it. Reached by
-// path, not through the task-board barrel, which imports this module.
+// By path, not through the task-board barrel, which imports this module.
 import { currentWorkerClaim } from "../../task-board/flow-policy-wiring";
 import { hasEnded, requestStates } from "./request-states";
 import { admittedTaskOf } from "../../task-board/task-request";
@@ -86,9 +51,8 @@ import { TASK_SESSION_TASK_KEY } from "../../task-board/task-turn";
 import { taskTitle } from "../derived-title";
 
 /**
- * The stem of the gate a waiting request parks on: the board and the row. A
- * wait adds its own nonce after `#`, so the gate names one wait; read a row's
- * gate from `row.wait.gateId`, never by rebuilding it.
+ * The stem of a waiting request's gate (board and row); each wait adds a nonce after `#`. Read a
+ * row's gate from `row.wait.gateId`, never rebuild it.
  */
 export function waitGateId(collectionId: string, taskId: string): string {
   return `wait:${collectionId}:${taskId}`;
@@ -98,26 +62,22 @@ export function waitGateId(collectionId: string, taskId: string): string {
 export { canHoldWait };
 
 /**
- * The tool call this block runs as: its logical id, and the step it belongs to.
- *
- * The logical id is the runtime's `ctx.idempotencyKey` (`${requestId}:${blockPath}`,
- * the same on every attempt and on the replay after a resume) when the context
- * carries it. A generator's tool call does not today (only `executeBlock`
- * stamps the key), so there it is derived from the block identity, to the same
- * value. The step key is derived from the block path.
+ * The tool call this block runs as: its logical id (`ctx.idempotencyKey`, stable across
+ * attempts and replays, or derived from the block identity to the same value) and its step key.
+ * A block a tool runs inside it (a tool that is a sequencer) answers its tool call's.
  */
 export function toolCallOf(ctx: BlockContext): { logicalId: string; stepKey: string } | undefined {
   const instanceId = ctx._blockIdentity?.blockInstanceId;
   const parsed = instanceId === undefined ? undefined : parseBlockInstanceId(instanceId);
-  const logicalId = logicalBlockIdOf(ctx);
+  const ownId = logicalBlockIdOf(ctx);
   // No identity that parses: not a tool call this can key, and the caller refuses the wait.
-  if (parsed === undefined || logicalId === undefined) return undefined;
-  // A generator's tool runs at `<generator>/tool[<name>][<step>%3A<call>]`.
-  // Calls in one step share the generator and the step number. Anything else
-  // (a tool called outside a generator's loop) is its own step.
-  const match = /^(.*)\/tool\[[^\]]*\]\[(\d+)%3A[^\]]*\]$/.exec(parsed.path);
-  const stepKey = match === null ? logicalId : `${parsed.requestId}:${match[1]}:${match[2]}`;
-  return { logicalId, stepKey };
+  if (parsed === undefined || ownId === undefined) return undefined;
+  // A generator's tool runs at `<generator>/tool[<name>][<step>%3A<call>]`; calls in one step share
+  // it. What the tool runs inside it follows that segment. Anything else is its own step.
+  const match = /^(.*)\/(tool\[[^\]]*\]\[(\d+)%3A[^\]]*\])(\/.*)?$/.exec(parsed.path);
+  if (match === null) return { logicalId: ownId, stepKey: ownId };
+  const logicalId = match[4] === undefined ? ownId : `${parsed.requestId}:${match[1]}/${match[2]}`;
+  return { logicalId, stepKey: `${parsed.requestId}:${match[1]}:${match[3]}` };
 }
 
 /** Why a wait was refused, before anything was written. A model reads the message. */
@@ -126,7 +86,6 @@ export type TaskWaitRefusal =
   | "wait_unavailable"
   /** The deadline is outside the host's bounds. It is never clamped. */
   | "wait_deadline_out_of_range"
-  // FIX-2078.
   /** This session didn't file the task, or the row names no filer (filed by an older version). */
   | "wait_not_filer"
   /** The task's result goes to the conversation, which hears it when it ends. */
@@ -142,28 +101,21 @@ export type TaskWaitRefusal =
 
 /** What {@link waitOnTask} came to. */
 export type TaskWaitResult =
-  // FIX-2123.
   /**
-   * The task once it ended (`ended: true`), or as it stands at the deadline
-   * (`ended: false`, still running). The caller returns it as `getTask` would,
-   * except with `arrivesAsNotice`: the filer's `onTaskSettled`
-   * had already taken the ending's notice, which is the filer's one hearing of
-   * it, so the caller answers {@link arrivesAsNoticeAnswer} instead.
+   * The task once ended (`ended: true`) or at the deadline (`ended: false`). With
+   * `arrivesAsNotice`, the filer's `onTaskSettled` already took the ending's notice, so the caller
+   * answers {@link arrivesAsNoticeAnswer}.
    */
   | {
       readonly ok: true;
       readonly task: Task;
       readonly ended: boolean;
       readonly arrivesAsNotice?: true;
-      // FIX-2138.
       /** This answer is the filer's one hearing of the ending, in place of its notice. */
       readonly delivered?: true;
     }
   | { readonly ok: false; readonly error: TaskWaitRefusal; readonly message: string }
-  /**
-   * The request is over: a person stopped it while it waited, or its own task
-   * was cancelled. It ends with no further model call; nothing reads this.
-   */
+  /** The request is over (a person stopped it, or its own task was cancelled); nothing reads this. */
   | { readonly ok: false; readonly error: "wait_ended_the_request"; readonly message: string };
 
 /** How one wait is made. */
@@ -171,31 +123,22 @@ export interface WaitOnTaskOptions {
   /** How long to wait, in ms from the call. The host's default when unset. */
   readonly deadlineMs?: number;
   /**
-   * What this wait is recorded under with the request (`runOnce`): the same on
-   * every replay of the call that waits. A tool call's logical id for
-   * `getTask`; the row, its attempt and the round for a drain.
+   * What this wait is recorded under (`runOnce`), the same on every replay: a tool call's logical
+   * id, or the row, attempt and round for a drain.
    */
   readonly key: string;
-  /**
-   * The model step this wait belongs to, for a model's tool call: one wait per
-   * step. Omitted for a drain, which is no model step.
-   */
+  /** The model step this wait belongs to (one wait per step); omitted for a drain. */
   readonly step?: string;
-  // FIX-2082 D2.
   /**
-   * At the deadline, take the slot again and go on waiting, rather than return
-   * the task as it stands: a drain never moves past a running row. Each round is a check-in at the host's default deadline, and counts
-   * the chain again before it parks, unless `ownBoard` is set.
+   * At the deadline, take the slot again and keep waiting (a drain never moves past a running
+   * row). Each round counts the chain again, unless `ownBoard`.
    */
   readonly waitAgain?: boolean;
   /** Shown wherever the parked request is listed. */
   readonly message?: string;
-  // FIX-2082 D2.
   /**
-   * The waiting request is the board's own drain, waiting on a row it handed
-   * to another session: it waits on any row it handed over, so
-   * there is no filer check, and the request's own row is the task it works,
-   * never the row its drain claimed.
+   * The board's own drain, waiting on a row it handed over: no filer check, and the request's own
+   * row is the task it works, never the row the drain claimed.
    */
   readonly ownBoard?: true;
 }
@@ -211,10 +154,8 @@ export interface CheckedWait {
 }
 
 /**
- * Run a wait's checks (see the module header) without waiting: the refusal,
- * or the wait that passed them. The depth and the request's own row are
- * recorded under `options.key`, so a replay decides the same way. Writes
- * nothing else.
+ * Run a wait's checks without waiting. Depth and own row are recorded under `options.key`, so a
+ * replay decides the same way.
  */
 export async function checkWait(
   ctx: BlockContext,
@@ -226,12 +167,10 @@ export async function checkWait(
 }
 
 /**
- * Wait on `taskId` on `collection` until it ends or the deadline passes (see
- * the module header). Every refusal comes before anything is written. Must run
- * as a block with a stable identity on a durable host.
+ * Wait on `taskId` until it ends or the deadline passes (see the module header). Must run as a
+ * block with a stable identity on a durable host.
  *
- * @param checked What {@link checkWait} returned for this same task and key,
- *   when the caller checked first: the checks don't run again.
+ * @param checked {@link checkWait}'s result for this task and key, so the checks don't run again.
  */
 export async function waitOnTask(
   ctx: BlockContext,
@@ -274,9 +213,8 @@ async function check(
         "when it ends. Nothing was written."
     );
   }
-  // A step a plan's drain handed over and waits on. Read off the slot, which
-  // keeps the mark while it is lapsed: a wait that took it then would leave
-  // the drain nothing to wait with, and fail the plan.
+  // A step a drain handed over and waits on, read off the slot (kept while lapsed): taking it would
+  // leave the drain nothing to wait with.
   if (options.ownBoard !== true && row.wait?.drain === true && !isTerminalStatus(row.status)) {
     return refused(
       "wait_on_plan_step",
@@ -299,8 +237,7 @@ async function check(
     return refused("wait_unavailable", unavailable);
   }
   const binding = { board: collection.collectionId, taskId };
-  // Read once and recorded: a request resumed after its park may no longer
-  // hold what it was admitted with in this process.
+  // Read once and recorded: a resumed request may no longer hold what it was admitted with here.
   const own =
     ctx.runOnce === undefined
       ? undefined
@@ -339,13 +276,9 @@ export interface WaitableOptions {
 }
 
 /**
- * The checks every wait makes before anything is written, whatever it waits
- * on (`getTask`'s wait, a plan's drain, a worker's call): the host can hold a
- * wait; the deadline is within its bounds (never clamped), the host's default
- * when unset; the chain stays within {@link MAX_WAIT_DEPTH}; and, for a model's
- * tool call, one wait per step. The step is claimed last, so a wait refused
- * for its depth doesn't hold it. The depth and the claim are recorded with the
- * request, so a replay decides the same way.
+ * The checks every wait makes before writing: the host can hold a wait; the deadline is in bounds
+ * (never clamped); the chain stays within {@link MAX_WAIT_DEPTH}; one wait per model step,
+ * claimed last so a depth refusal doesn't hold it. Recorded with the request for replays.
  */
 export async function checkWaitable(
   ctx: BlockContext,
@@ -366,8 +299,7 @@ export async function checkWaitable(
   }
   const tooDeep = await depthRefusal(ctx, `fsd.wait.depth:${options.key}`, options.binding, options.own);
   if (tooDeep !== undefined) return { ok: false, error: "wait_too_deep", message: tooDeep.message };
-  // One wait per model step. The first call to claim the step holds it,
-  // durably, so a replay after the resume re-reads the same holder.
+  // The first call to claim the step holds it, durably, so a replay re-reads the same holder.
   if (options.step !== undefined) {
     const holder = await ctx.runOnce(`fsd.wait.step:${options.step}`, async () => options.key);
     if (holder !== options.key) {
@@ -378,10 +310,8 @@ export async function checkWaitable(
 }
 
 /**
- * The depth check, for one park: `wait_too_deep` when the chain this wait
- * would join passes {@link MAX_WAIT_DEPTH}. Decided once per park and recorded
- * under `memoKey`, so the replay after the resume decides as the first run
- * did: the chain it counts has changed by then.
+ * `wait_too_deep` when this park's chain passes {@link MAX_WAIT_DEPTH}; recorded under `memoKey`,
+ * so the replay decides as the first run did.
  */
 async function depthRefusal(
   ctx: BlockContext,
@@ -411,22 +341,18 @@ async function waitChecked(
   const drain = options.ownBoard === true;
   for (let round = 0; ; round += 1) {
     const roundKey = round === 0 ? options.key : `${options.key}#${round}`;
-    // A drain waiting again on a row it handed over never refuses on depth:
-    // the cap refuses new waits, and this one already exists. Refusing it
-    // can't shorten the chain, only leave the plan waiting on nothing. A lower
-    // wait made while the drain was between parks may leave the chain one too
-    // deep until one end finishes.
+    // A drain waiting again never refuses on depth: the wait already exists, and refusing would only
+    // leave the plan waiting on nothing.
     if (round > 0 && !drain) {
-      // Waiting again is a new park on a chain that may have grown while this
-      // request ran between them: count it again, once for this round.
+      // Waiting again is a new park on a chain that may have grown: count it again.
       const tooDeep = await depthRefusal(ctx, `fsd.wait.depth:${roundKey}`, binding, own);
       if (tooDeep !== undefined) {
         releaseAtRequestEnd(ctx, collection, taskId);
         return tooDeep;
       }
     }
-    // The gate carries a nonce of this wait's own, so a resume names this
-    // wait and no other, and its deadline is counted from the first call.
+    // The gate carries this wait's own nonce, so a resume names this wait only; the deadline counts
+    // from the first call.
     const planned = await ctx.runOnce!(`fsd.wait.plan:${roundKey}`, async () => ({
       gateId: `${waitGateId(collection.collectionId, taskId)}#${crypto.randomUUID()}`,
       deadline: Date.now() + deadlineMs
@@ -452,12 +378,10 @@ async function waitChecked(
       );
     }
     if (marked.outcome === "declined") {
-      // Ended before this request parked. A stop already recorded for this
-      // gate still wins (a replay after a stop ends the request).
+      // Ended before this request parked. A stop already recorded for this gate still wins.
       const recorded = await recordedWaitOutcome(ctx, park);
       if (recorded !== undefined && "stopped" in recorded) return endStopped(ctx, collection, taskId);
-      // The replay after a resume reaches here once the row has ended: the
-      // request's own task may have ended first (a cancel that cascaded to it).
+      // On the replay after a resume, the request's own task may have ended first (a cascaded cancel).
       if (await ownTaskEnded(ctx, drain)) return endQuietly(ctx, collection, taskId, "its own task ended while it waited");
       return ended(ctx, collection, taskId, planned.gateId);
     }
@@ -465,16 +389,14 @@ async function waitChecked(
     const outcome: WaitOutcome = await parkOnWait(ctx, park);
     if ("stopped" in outcome) return endStopped(ctx, collection, taskId);
     if (await ownTaskEnded(ctx, drain)) return endQuietly(ctx, collection, taskId, "its own task ended while it waited");
-    // The ending, an error naming one, or (on a gate parked before FIX-2082,
-    // replayed) the old timeout: read the row, whichever it was.
+    // The ending, an error naming one, or (a gate parked by an older build, replayed) the old timeout.
     if (!("deadline" in outcome) && !isLegacyTimeout(outcome)) return ended(ctx, collection, taskId, planned.gateId);
 
     // The deadline. The slot lapses, unless the ending already won.
     const lapsed = await collection.lapseWait!(taskId, planned.gateId, requestId);
     if (lapsed.outcome === "declined") return ended(ctx, collection, taskId, planned.gateId);
-    // Released at the request's end, waiting again or not: a drain that fails
-    // before its next mark leaves no lapsed slot, nor its `drain` mark, behind.
-    // One it marks again is live by then, and the release passes it by.
+    // Released at the request's end, so a drain that fails before its next mark leaves no lapsed slot
+    // or `drain` mark behind.
     releaseAtRequestEnd(ctx, collection, taskId);
     if (options.waitAgain === true) continue;
     return { ok: true, task: collection.get(taskId) ?? row, ended: false };
@@ -490,15 +412,9 @@ function isLegacyTimeout(outcome: WaitOutcome): boolean {
 }
 
 /**
- * The row the running request works, when it works one, read off its context:
- * the task it was admitted for, else the claim an inline worker holds, else
- * the task its session was opened for. Server-set, never input: the engine's
- * depth count reads it to find what waits on this request's own work.
- *
- * The admitted task comes first: inside a task's request, an inline plan
- * step's claim is a step of that task, which adds no depth, so the chain
- * above runs through the task. A drain's claim is the row it waits on, never
- * its own work.
+ * The row the running request works, from server-set context: the task it was admitted for,
+ * else an inline worker's claim, else the task its session was opened for. The admitted task
+ * comes first (an inline step inside it adds no depth). A drain's claim is never its own work.
  */
 function ownTaskAddressFromContext(ctx: BlockContext, drain = false): TaskAddress | undefined {
   const admitted = admittedTaskOf(ctx);
@@ -510,13 +426,8 @@ function ownTaskAddressFromContext(ctx: BlockContext, drain = false): TaskAddres
 }
 
 /**
- * Whether the task the running request works has ended: a cancel while it
- * waited. Read as committed, not as this request first read it: the cancel
- * was another request's write. The task is the one the request was admitted
- * for in this process, or, on the request resumed after its park (whose
- * admission was its first run's), the claim its gate left on the state. A
- * drain's claim is the row it waits on, not its own task, so a drain reads
- * only the task it was admitted for.
+ * Whether the task the running request works has ended (a cancel while it waited), read as
+ * committed. A drain reads only the task it was admitted for.
  */
 async function ownTaskEnded(ctx: BlockContext, drain: boolean): Promise<boolean> {
   const admitted = admittedTaskOf(ctx);
@@ -542,11 +453,7 @@ async function ownTaskEnded(ctx: BlockContext, drain: boolean): Promise<boolean>
   return row !== undefined && isTerminalStatus(row.status);
 }
 
-/**
- * The claim's board, when this flow declares it. The resource registry throws
- * on a key it doesn't hold, and a claim on a board this request can't read
- * has no ending for it to act on.
- */
+/** The claim's board when this flow declares it (the registry throws on an unknown key). */
 function claimBoardOf(ctx: BlockContext, collectionId: string, session: string | undefined) {
   try {
     // A claim on another session's board is read there, as the gate read it.
@@ -557,23 +464,16 @@ function claimBoardOf(ctx: BlockContext, collectionId: string, session: string |
   }
 }
 
-// FIX-2112; FIX-2123; FIX-2138.
 /**
- * The waited-on row ended: clear what it owes the resume, and return it. An
- * ending that came before the wait owes its filer a notice; when the filer is
- * the one waiting, this answer delivers it, so it is dropped. One
- * the filer's `onTaskSettled` already took is its delivery instead.
- * `delivered` says this answer is the filer's one hearing of the ending:
- * the ending resumed this wait, which owes no notice, or this
- * wait dropped the notice, or it read an ending held for it.
+ * The waited-on row ended: clear what it owes the resume and return it. An ending before the
+ * wait owes the filer a notice, which this answer delivers (dropped), unless `onTaskSettled`
+ * took it first. `delivered` says this answer is the filer's one hearing of the ending.
  *
  * @param gateId This round's gate, the same on the replay after the resume.
  */
 async function ended(ctx: BlockContext, collection: TaskCollectionRef, taskId: string, gateId: string): Promise<TaskWaitResult> {
   const before = collection.get(taskId);
-  // Ended onto this wait's own live slot: the ending resumed it, and owes no
-  // notice. A later wait on the row finds the slot still there (a terminal
-  // row keeps it) under another gate, and delivers nothing.
+  // Ended onto this wait's own live slot: the ending resumed it and owes no notice.
   const resumedHere =
     before !== undefined &&
     isTerminalStatus(before.status) &&
@@ -594,17 +494,12 @@ async function ended(ctx: BlockContext, collection: TaskCollectionRef, taskId: s
   };
 }
 
-// FIX-2112; FIX-2123; FIX-2181; FIX-2138.
 /**
- * Drop the notice an ending owes its filer, when the filer's own wait read it.
- * Never fails the call: a drop that fails leaves the notice owed,
- * and the filer hears the ending a second time.
+ * Drop the notice an ending owes its filer when the filer's own wait read it. Never fails: a
+ * failed drop means the filer hears it twice.
  *
- * @returns `arrivesAsNotice`: whether the filer's `onTaskSettled` took the
- *   notice first, read off the row as stored after the drop: that
- *   notice, still under way or to be sent again, is the delivery, and the wait
- *   says so. A notice already delivered is not: the wait answers with the
- *   ending, as a read does. `dropped`: this wait dropped the notice, so its answer is the delivery.
+ * @returns `arrivesAsNotice` when `onTaskSettled` took the notice first (that notice is the
+ *   delivery); `dropped` when this wait's answer is.
  */
 async function deliverEndedBeforeWait(
   ctx: BlockContext,
@@ -632,11 +527,9 @@ async function deliverEndedBeforeWait(
   return { arrivesAsNotice, dropped: owed && !arrivesAsNotice && Object.keys(deliveredByWait(row)).length === 0 };
 }
 
-// FIX-2123.
 /**
- * What a wait answers when the task's ending arrives as a notice:
- * the task, by name, and that its ending reaches the conversation as a notice
- * in its own right, so a model doesn't read it as "no result" and wait again.
+ * What a wait answers when the ending arrives as a notice, so a model doesn't read it as "no
+ * result" and wait again.
  */
 export function arrivesAsNoticeAnswer(task: Pick<Task, "id" | "goal" | "title">): {
   ok: true;
@@ -654,10 +547,7 @@ export function arrivesAsNoticeAnswer(task: Pick<Task, "id" | "goal" | "title">)
   };
 }
 
-/**
- * Clear the row's resume-owed marker. Never fails the call: a clear that fails
- * leaves the marker, and the next touch clears it, the gate already resolved.
- */
+/** Clear the row's resume-owed marker; a failed clear is left for the next touch. */
 async function clearMarker(collection: TaskCollectionRef, taskId: string): Promise<void> {
   try {
     await collection.clearResumeOwed!(taskId);
@@ -668,14 +558,10 @@ async function clearMarker(collection: TaskCollectionRef, taskId: string): Promi
   }
 }
 
-// BR-16; FIX-1844.
 /**
- * A person stopped the request while it waited: end the waited-on
- * row, clear what it owes, and end this request `aborted`, with no further
- * model call. Safe to run again on a re-drive after a crash (BR-16c): a row
- * that already ended is left as it is. The request ends even when that
- * cleanup fails: a marker left set is cleared by the next touch, and a cancel
- * that failed is owed on the row, for the next touch to pay.
+ * A person stopped the request while it waited: end the waited-on row, clear what it owes, and
+ * end the request `aborted`. Safe to re-run after a crash. A failed cleanup is left owed on the
+ * row for the next touch.
  */
 async function endStopped(ctx: BlockContext, collection: TaskCollectionRef, taskId: string): Promise<TaskWaitResult> {
   try {
@@ -687,12 +573,9 @@ async function endStopped(ctx: BlockContext, collection: TaskCollectionRef, task
   return { ok: false, error: "wait_ended_the_request", message: "The waiting request was stopped." };
 }
 
-// FIX-2082.
 /**
- * The request's own task was cancelled while it waited: the wait is
- * over and so is the request. It ends `aborted` with no further model call;
- * the claim gate refuses whatever it would have written, and its return is
- * never recorded. The waited-on task is the cancel's to cascade, not this.
+ * The request's own task was cancelled while it waited: end it `aborted`, no further model call.
+ * The waited-on task is the cancel's to cascade.
  */
 async function endQuietly(
   ctx: BlockContext,
@@ -706,10 +589,8 @@ async function endQuietly(
 }
 
 /**
- * The tasks each running request lapsed a wait on in this process, released
- * at its end: the fast path. The row records the lapse too, and the filer's
- * pass releases what this misses (a crash, or a run in another process).
- * `armed` is whether a request-end hook in the request's current run holds it.
+ * Lapsed slots each running request holds in this process, released at its end (the fast path;
+ * the filer's pass releases what this misses). `armed`: a request-end hook in the current run holds it.
  */
 const lapsedByRequest = new Map<string, { readonly tasks: Map<string, TaskCollectionRef>; armed: boolean }>();
 
@@ -718,14 +599,10 @@ export function lapsedSlotsHeldInProcess(): ReadonlyMap<string, ReadonlySet<stri
   return new Map([...lapsedByRequest].map(([requestId, entry]) => [requestId, new Set(entry.tasks.keys())]));
 }
 
-// FIX-2170.
 /**
- * Release this request's lapsed slot on `taskId` when the request ends. An
- * ending held for it and never read goes to the filer's notice, once. A park
- * releases nothing here: no row is written while a request parks. The board
- * owes the filer's pass a wake at the park, and that pass releases the slot,
- * so a parked request holds no ending. This release is what pays
- * a slot the pass hadn't reached before the resume.
+ * Release this request's lapsed slot on `taskId` when it ends; a held, unread ending goes to the
+ * filer's notice once. A park releases nothing here (no row I/O while parking): the filer's pass,
+ * woken at the park, does.
  */
 function releaseAtRequestEnd(ctx: BlockContext, collection: TaskCollectionRef, taskId: string): void {
   const requestId = ctx.request.identity.id;
@@ -738,11 +615,7 @@ function releaseAtRequestEnd(ctx: BlockContext, collection: TaskCollectionRef, t
   arm(ctx, requestId, entry);
 }
 
-/**
- * In a run after a park: arm this run's request-end hook for the slots the
- * request lapsed before it. Every wait and every read of a task calls it; a
- * run that makes neither leaves its slots to the filer's pass.
- */
+/** In a run after a park, arm the request-end hook for slots lapsed before it. */
 function rearmLapsed(ctx: BlockContext): void {
   const requestId = ctx.request.identity.id;
   const entry = lapsedByRequest.get(requestId);
@@ -753,8 +626,7 @@ function arm(ctx: BlockContext, requestId: string, entry: { readonly tasks: Map<
   if (entry.armed) return;
   const registered = onRequestEnded(ctx, async (ending) => {
     entry.armed = false;
-    // Parked: no row I/O here. The filer's pass, woken at the park, releases
-    // the slots; its run after the resume arms again for any it hadn't.
+    // Parked: no row I/O. The filer's pass, woken at the park, releases the slots.
     if (ending.status === "suspended") return;
     if (lapsedByRequest.get(requestId) === entry) lapsedByRequest.delete(requestId);
     for (const [id, ref] of entry.tasks) {
@@ -780,26 +652,13 @@ function forgetLapsed(requestId: string, taskId: string): void {
   if (entry.tasks.size === 0) lapsedByRequest.delete(requestId);
 }
 
-// FIX-2170.
 /**
- * Release every slot on `collection` that lapsed for a request that no longer
- * runs its work ({@link requestStates}): parked or ended. Run by
- * the filer's pass. An ending held for such a request goes to the filer's
- * notice, once.
+ * Release every slot on `collection` lapsed for a request that is parked or ended (the filer's
+ * pass). A held ending goes to the filer's notice once. Slots whose request still runs are looked
+ * at with backoff ({@link LAPSED_SLOT_CHECK_MS} to {@link LAPSED_SLOT_CHECK_CAP_MS}) until
+ * `maxAgeMs` past the lapse; the request's own end or park still releases them after that.
  *
- * A parked request holds no ending: the board owes this pass a wake at the
- * park, and the pass releases its slots then. A request that ended releases
- * its slots itself in the process that ran it; the pass releases what that
- * missed (a crash: the request reads ended once it is marked interrupted).
- * So the pass looks again at a slot whose request still runs less and less
- * often, from {@link LAPSED_SLOT_CHECK_MS} up to
- * {@link LAPSED_SLOT_CHECK_CAP_MS}, as the slot ages, and stops looking once
- * it is `maxAgeMs` past its lapse (the wait's deadline), as every other debt
- * of the pass ends. A slot it stops looking at is still released by its
- * request's end or park, or by a later pass that finds the request stopped.
- *
- * @returns When the pass should look again: the earliest check-in for a slot
- *   whose request still runs, or `undefined` when none is owed.
+ * @returns When to look again, or `undefined` when none is owed.
  */
 export async function releaseEndedWaits(
   ctx: BlockContext,
@@ -819,8 +678,7 @@ export async function releaseEndedWaits(
   const lookAgain = (row: Task, why: string): void => {
     const age = Math.max(0, now - row.wait!.deadline);
     if (age > maxAgeMs) {
-      // Said once, by the pass that crosses the bound: a later pass, at most a
-      // check interval on, finds it past by more.
+      // Said once, by the pass that crosses the bound.
       if (age - maxAgeMs <= LAPSED_SLOT_CHECK_CAP_MS) {
         console.warn(
           `[orchestration] wait "${row.id}": ${why} ${Math.round(age / 1000)} s past the lapse; ` +
@@ -835,10 +693,8 @@ export async function releaseEndedWaits(
   for (const row of lapsed) {
     const requestId = row.wait!.requestId!;
     const state = states?.[requestId];
-    // A request of another session reads as neither running nor ended, so as
-    // parked: only this session's own slots are released at a park. The
-    // slot's waiter is the session that filed the row (the filer check of
-    // every wait; a drain hands over rows of its own session's board).
+    // Another session's request reads as parked, so only this session's own slots (the filer's) are
+    // released at a park.
     const own = (collection.filerOf?.(row) ?? row.filer?.sessionId) === ctx.session?.identity?.id;
     if (state !== "ended" && !(state === "parked" && own)) {
       lookAgain(row, "its request still runs");
@@ -855,17 +711,12 @@ export async function releaseEndedWaits(
   return next;
 }
 
-// FIX-2082; FIX-2170; FIX-2138.
 /**
- * A read of `task` by the running request delivers an ending held for it:
- * the request's wait on the task lapsed at its deadline, the task
- * ended while the request still ran, no park has released the slot since,
- * and this read is that request's. The held
- * notice is dropped and the slot released, so the filer's `onTaskSettled` is
- * never told. A no-op for any other read.
+ * A read by the request whose wait lapsed and whose task then ended delivers the held ending:
+ * the held notice is dropped and the slot released, so `onTaskSettled` is never told. A no-op for
+ * any other read.
  *
- * @returns Whether this read delivered an ending: the task ended, and its
- *   ending was held for this request.
+ * @returns Whether this read delivered an ending.
  */
 export async function deliverHeldEnding(ctx: BlockContext, collection: TaskCollectionRef, task: Task): Promise<boolean> {
   rearmLapsed(ctx);
@@ -874,19 +725,15 @@ export async function deliverHeldEnding(ctx: BlockContext, collection: TaskColle
   if (!isTerminalStatus(task.status) && !holdsAnEnding(task)) return false;
   const released = await collection.releaseWait?.(task.id, { requestId, read: true });
   forgetLapsed(requestId, task.id);
-  // Delivered only by this write: a slot released by someone else meanwhile
-  // turned the held ending into an owed notice, which delivers it instead.
+  // Only this write delivers: a slot released elsewhere turned the ending into an owed notice.
   return released?.outcome === "recorded" && isTerminalStatus(task.status) && holdsAnEnding(task);
 }
 
-// FIX-1844.
 /**
- * {@link cancelIfOpen} for a wait that is over, which never fails the request:
- * a cancel that throws is recorded on the row as owed
- * (`Task.cancelOwed`), and the next touch of the board pays it
- * ({@link payOwedResumes}, in the pass). A mark that throws too leaves the row open.
+ * {@link cancelIfOpen} for a wait that is over, never failing the request: a throwing cancel is
+ * recorded as `Task.cancelOwed` for the next touch ({@link payOwedResumes}).
  *
- * @returns Whether this call's cancel ended the row; `false` when it threw.
+ * @returns Whether this call's cancel ended the row.
  */
 async function cancelOrOwe(collection: TaskCollectionRef, taskId: string, reason: string): Promise<boolean> {
   try {
@@ -909,21 +756,17 @@ async function cancelOrOwe(collection: TaskCollectionRef, taskId: string, reason
 }
 
 /**
- * Cancel the waited-on row unless it already ended. Idempotent: a replay after a
- * crash cancels again harmlessly, and an ending that won a race stands.
+ * Cancel the waited-on row unless it already ended; idempotent.
  *
- * @returns Whether this call's cancel ended the row; `false` when the row had
- *   already ended (or is gone), by its own ending or an earlier cancel.
+ * @returns Whether this call's cancel ended the row.
  */
 async function cancelIfOpen(collection: TaskCollectionRef, taskId: string, reason: string): Promise<boolean> {
   const row = collection.get(taskId);
   if (row === undefined || isTerminalStatus(row.status)) return false;
   try {
-    // A cancel that lost a race to the row's own ending declines (or, on a
-    // custom ref, throws): only one the backing recorded is this call's.
+    // A cancel that lost to the row's own ending declines (or throws on a custom ref).
     const outcome = await collection.cancel(taskId, reason);
-    // A ref written before cancels reported an outcome resolves to nothing:
-    // read the row to learn whether the cancel took or the row had ended.
+    // A ref that reports no outcome: read the row to learn whether the cancel took.
     if (outcome == null) return collection.get(taskId)?.status === "cancelled";
     return outcome.outcome === "recorded";
   } catch (error) {
@@ -965,25 +808,12 @@ export type ResumeOwedReport = {
 /** The reason a touch cancels a row whose wait was stopped with. A record for people, never read back. */
 const WAIT_OVER_REASON = "The waiting request was stopped before the task finished.";
 
-// FIX-1844.
 /**
- * Resume every request this board's rows are owed (the board touch).
- *
- * First it pays every cancel owed (`Task.cancelOwed`): a row whose
- * waiting request was stopped and whose cancel failed is cancelled now. That
- * ending owes no resume. A cancel that throws again stays owed for the next
- * touch.
- *
- * Reads the owed rows with one filtered `list` over the board's loaded rows,
- * and stops at once when there are none. For each owed row it resumes the
- * request with the row's ending, through the request host, which only reaches
- * this session's own gates. The marker clears when the resume is accepted, or
- * refused because the gate was already resolved. It stays when the resume or
- * the clear throws (never rethrown, so one row can't stop a touch), when the
- * gate cannot be found (the request has not parked yet, and clears it itself
- * on reaching the ended row) or the request is not resumable yet (`busy`:
- * another resume holds it, or it has not finished parking); the next touch
- * tries again.
+ * The board touch: resume every request this board's rows are owed. First pays every owed cancel
+ * (that ending owes no resume). Then, per owed row, resumes the request with the row's ending
+ * through the request host (this session's gates only). The marker clears when the resume is
+ * accepted or the gate was already resolved; it stays (for the next touch) when the resume
+ * throws, the gate isn't found yet, or the request is `busy`.
  */
 export async function payOwedResumes(ctx: BlockContext, collection: TaskCollectionRef): Promise<ResumeOwedReport> {
   for (const row of collection.list({ cancelOwed: true })) {
@@ -1001,9 +831,8 @@ export async function payOwedResumes(ctx: BlockContext, collection: TaskCollecti
   const resumed: string[] = [];
   const stillOwed: string[] = [];
   for (const row of owed) {
-    // Two debts share the mark: the request waiting on this row (`wait`), and
-    // the row's own run parked on a user's stop when the row ended (FIX-2129).
-    // The mark clears once both are paid.
+    // Two debts share the mark: the request waiting on this row, and the row's own run parked on a
+    // user's stop. It clears once both are paid.
     const userOwed = owesUserResume(row);
     const waitOwed = row.wait != null && row.wait.lapsed !== true;
     if (collection.clearResumeOwed === undefined || host.resumeWait === undefined || (!userOwed && !waitOwed)) {
@@ -1025,9 +854,7 @@ export async function payOwedResumes(ctx: BlockContext, collection: TaskCollecti
       try {
         result = await host.resumeWait({ gateId: row.wait!.gateId, outcome: outcomeOf(row) });
       } catch (error) {
-        // One row's failed resume stays owed for the next touch, and never
-        // stops the rest of the touch: the other rows, or the notices a board
-        // run sends after it.
+        // One row's failed resume stays owed and never stops the rest of the touch.
         console.warn(`[orchestration] wait "${row.id}": its resume failed and stays owed: ${(error as Error).message}`);
         stillOwed.push(row.id);
         continue;

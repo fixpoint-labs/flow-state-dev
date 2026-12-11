@@ -21,7 +21,6 @@ export async function resolveResourceTaskCollection<TInput = unknown, TOutput = 
     boardName: string;
     resourceKey: string;
     collectionId: string;
-    // FIX-982.
     /**
      * The ledger declaration this board binds. Carries the frozen-
      * assignee policy, which is read HERE — at resolution — rather than passed

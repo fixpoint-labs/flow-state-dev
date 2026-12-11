@@ -13,7 +13,7 @@
  *   from the apps but the flow API they already serve.
  * - A request target that isn't an origin-form path (`/…`) gets 400, before
  *   anything parses it.
- * - With `auth` (`auth.mjs`), nothing but the login routes gets through
+ * - With `auth` (`@flow-state-dev/node/sign-in`), nothing but the sign-in routes gets through
  *   without a signed session cookie: pages, API calls, streams and upgrades
  *   alike. The cookie never reaches an app.
  * - Without `auth` (loopback `dev` only), a request must be addressed to a
@@ -42,7 +42,7 @@ const CONTENT_TYPES = {
 /**
  * @param {object} options
  * @param {import("./apps.mjs").HostedApp[]} options.apps
- * @param {ReturnType<import("./auth.mjs").createAuth>} [options.auth]  Unset, no sign-in is asked for.
+ * @param {import("@flow-state-dev/node/sign-in").SignIn} [options.auth]  Unset, no sign-in is asked for.
  * @param {(id: string) => string} options.status  A word for an app's state on the landing page.
  * @param {string} [options.devtoolDir]  The built DevTool page (`pnpm build:devtool`), served at `/devtool/`. Unset, that route answers 404.
  * @param {(id: string) => boolean} [options.changed]  Whether an app's server code changed since it started. Unset, never.
@@ -351,7 +351,7 @@ code{font-size:12px;color:var(--muted)}.state{font-size:11px;text-transform:uppe
 .state.running{color:#16a34a}.state.stopped{color:#dc2626}
 .slot{display:flex;flex-direction:column;gap:6px}.changed{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;color:#d97706}
 .changed.quiet{color:var(--muted)}.changed button{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;cursor:pointer}
-</style></head><body><main><header><div><h1>flow-state-dev</h1><p class="sub">Every app on this server, one route each.</p></div><div class="out"><a href="/devtool/">DevTool</a>${signOut ? '<form method="post" action="/logout"><button type="submit">Sign out</button></form>' : ""}</div></header><div class="grid">${cards}</div></main>${RESTART_SCRIPT}</body></html>`);
+</style></head><body><main><header><div><h1>flow-state-dev</h1><p class="sub">Every app on this server, one route each.</p></div><div class="out"><a href="/devtool/">DevTool</a>${signOut ? '<form method="post" action="/sign-out"><button type="submit">Sign out</button></form>' : ""}</div></header><div class="grid">${cards}</div></main>${RESTART_SCRIPT}</body></html>`);
 }
 
 /** The landing page's Restart buttons: warn, ask, then reload to show the app starting. */

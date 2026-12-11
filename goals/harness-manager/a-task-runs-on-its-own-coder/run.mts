@@ -30,7 +30,6 @@ import { DEFAULT_ORG_ID, handler, sequencer } from "@flow-state-dev/core";
 import { harnessRunInputSchema, type Harness, type HarnessFeeds, type HarnessModel } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import {
-  ASK_MARKER_IGNORE_RULE,
   commitScriptedWork,
   harnessStub,
   type CompletionRunContext,
@@ -97,7 +96,6 @@ async function boot(options: BootOptions) {
     mkdirSync(repo, { recursive: true });
     git(repo, "init", "-q", "--initial-branch=main", ".");
     writeFileSync(join(repo, "tracked.txt"), "content\n");
-    writeFileSync(join(repo, ".gitignore"), `${ASK_MARKER_IGNORE_RULE}\n`);
     git(repo, "add", ".");
     git(repo, "-c", "user.email=g@example.test", "-c", "user.name=g", "commit", "-q", "-m", "root");
   }
@@ -352,13 +350,18 @@ await runGoal(async (failures, tell) => {
     check("No-pick", runs.length === 1 && runs[0]!.harness === "alpha" && runs[0]!.model === "alpha-m1" && runs[0]!.prompt.includes("You are Coder b."), `lands on worker b and runs alpha on alpha-m1 (ran ${runs.map((r) => `${r.harness}/${label(r.model)}`).join(",")})`);
     check("No-pick", record?.frozenPlan === false, `the plan setting alpha implies is frozen (${record?.frozenPlan})`);
   }
-  // No-pick and Lock: the same filing to a worker locked to beta is refused at filing, naming both, and nothing is filed.
+  // No-pick: a user's own assignment to a worker locked to beta is the pick: it runs beta, and nothing is refused.
   {
-    const before = (await app.rows()).length;
-    const refused = await app.file("core.lockedb", { harness: "beta" });
-    const named = !refused.ok && /harness_locked: worker "core\.lockedb" always runs with harness beta; this task asked for alpha\..*File it to a worker that isn't locked, or ask the user/.test(refused.error);
-    check("No-pick", named, `a filing to a worker locked to beta is refused naming both (${JSON.stringify(refused)})`);
-    check("Lock", named && (await app.rows()).length === before, "a filing that would put alpha on a worker locked to beta is refused at filing, and nothing is filed");
+    const assigned = idOf(await app.run("core.lockedb", undefined, "assigned-locked"), "the assignment to the locked worker");
+    const runs = tell.over("No-pick locked runs", app.ran("assigned-locked"));
+    check("No-pick", runs.length === 1 && runs[0]!.harness === "beta" && assigned !== undefined, `a user's assignment to a worker locked to beta runs on beta (ran ${runs.map((r) => r.harness).join(",") || "nothing"})`);
+  }
+  // Lock: a held task filed for alpha and moved onto the worker locked to beta is refused at the move, naming both, and stays where it was.
+  {
+    const held = idOf(await app.file("core.a", undefined, { goal: "move-to-locked", held: true }), "the held task");
+    const moved = await app.act("updateTask_tasks", { id: held, assignee: "core.lockedb" });
+    const named = moved?.ok === false && /harness_locked: worker "core\.lockedb" always runs with harness beta; this task asked for alpha\..*File it to a worker that isn't locked, or ask the user/.test(String(moved.error));
+    check("Lock", named && (await app.row(held))?.assignee === "core.a", `a task for alpha moved onto a worker locked to beta is refused naming both, and stays (${JSON.stringify(moved)})`);
   }
   // Lock: a stored task that reaches the locked worker is refused at claim, and nothing runs.
   {

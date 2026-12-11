@@ -18,7 +18,7 @@
  * Lifecycle: a single long-lived `moat run -d` per scope (started lazily by
  * `resolveMoatSandbox`), one `moat exec` per command. Tear down via
  * `sandbox.stop()` — typically wired through the bash capability's
- * `cleanupBlock` into `defineFlow({ request: { onFinished } })`. A
+ * `cleanupBlock` into `defineFlow({ request: { hooks: { requestFinished: [cleanupBlock] } } })`. A
  * persisting run survives `stop()`; the bash blocks stop it with
  * `stopMoatRun` once it has gone idle. A command that times out or
  * overruns its output cap is stopped inside the container as well.
@@ -698,7 +698,7 @@ export function resolveMountSource(
   }
   // Match list entries like:
   //   mounts:
-  //     - ./.fsdev/moat:/workspace
+  //     - ./moat:/workspace
   //     - "/host/path:/data:ro"
   // The `target === mountTarget` check below makes false positives
   // impossible — no other yaml field uses `src:dst` shape.
@@ -1226,7 +1226,7 @@ export interface ResolveMoatOptions {
   persist?: boolean;
   /**
    * When true, the caller asserts the workspace path is framework-derived
-   * (e.g. an auto-generated `.fsdev/workspaces/session/<sessionId>` dir)
+   * (e.g. an auto-generated `<data root>/workspaces/session/<sessionId>` dir)
    * and nothing inside it is user-authored. The resolver skips both
    * marker checks and always overwrites the workspace `moat.yaml` from
    * the source `configPath` (or the generated template).

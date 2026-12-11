@@ -213,37 +213,16 @@ describe("buildBlock", () => {
     expect(asRuntime(reshaped)._modelOutputMapper).toBeUndefined();
   });
 
-  it("calls lifecycle hooks", async () => {
-    const onCompleted = vi.fn();
-    const onErrored = vi.fn();
-    const ctx = createMockContext();
-
-    const okBlock = buildBlock({
-      kind: "handler",
-      config: {
-        name: "ok",
-        onCompleted,
-        execute: (value) => value + 1
-      }
-    });
-
-    await expect(runForTest(okBlock, 1, ctx)).resolves.toBe(2);
-    expect(onCompleted).toHaveBeenCalledWith(2, ctx, undefined);
-
-    const failingBlock = buildBlock({
-      kind: "handler",
-      config: {
-        name: "fail",
-        onErrored,
-        execute: () => {
-          throw "boom";
-        }
-      }
-    });
-
-    await expect(runForTest(failingBlock, 1, ctx)).rejects.toThrow("boom");
-    expect(onErrored).toHaveBeenCalledTimes(1);
-    expect(onErrored.mock.calls[0]?.[0]).toBeInstanceOf(Error);
+  // A block's lifecycle points are hooks now. The old callbacks are refused by
+  // name, so a block written against them fails where it is built rather than
+  // running with its cleanup silently dropped.
+  it("refuses onCompleted and onErrored by name, naming the hook that replaces each", () => {
+    expect(() =>
+      buildBlock({ kind: "handler", config: { name: "old-done", onCompleted: () => {}, execute: (v: number) => v } as never })
+    ).toThrow(/Block "old-done": onCompleted was removed\. Use hooks: \{ blockCompleted: \[block\] \}/);
+    expect(() =>
+      buildBlock({ kind: "handler", config: { name: "old-fail", onErrored: () => {}, execute: (v: number) => v } as never })
+    ).toThrow(/Block "old-fail": onErrored was removed\. Use hooks: \{ blockErrored: \[block\] \}/);
   });
 });
 

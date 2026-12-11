@@ -42,7 +42,7 @@ import {
 
 const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
 const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
-const TEAMMATES = join(REPO_ROOT, "labs/teammates");
+const TEAMMATES = join(REPO_ROOT, "packages/teammates");
 const CCS = join(REPO_ROOT, "labs/claude-code-style");
 const KITS = "packages/engine/src/flowstate/kits.ts";
 const TMP = goalTmpDir("kits-workforce-and-harnesses-install-as-kits");
@@ -134,12 +134,12 @@ async function settled(client: ReturnType<typeof createClient>, ms: number): Pro
   return false;
 }
 
-/** A git checkout with one commit that ignores `.fsdev/`: a coding run's working folder. */
+/** A git checkout with one commit that ignores `.flow-state/data/`: a coding run's working folder. */
 function workingFolder(dir: string): string {
   const workdir = join(dir, "workdir");
   mkdirSync(workdir, { recursive: true });
   writeFileSync(join(workdir, "README.md"), "# Team\n");
-  writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
   git("init", "-q", "-b", "main");
   git("add", ".");

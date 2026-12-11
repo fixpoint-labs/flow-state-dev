@@ -30,7 +30,7 @@ interface RunOutcome {
   capture: any;
 }
 
-/** A scratch working directory: where `.fsdev/data` lands for both commands. */
+/** A scratch working directory: where `.flow-state/data/app` lands for both commands. */
 function workDir(name: string): string {
   return mkdtempSync(join(tmpdir(), `fsd-goal-durable-${name}-`));
 }

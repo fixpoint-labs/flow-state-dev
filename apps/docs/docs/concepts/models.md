@@ -89,7 +89,7 @@ The choice lives in user state, so it lasts across that user's sessions. An acti
 ## What it gets you
 
 - **One edit, every block.** Change `utility`, and `classify` and every other block that names `intent/utility` use the new model.
-- **A key and a package are all a new machine needs.** With only `ANTHROPIC_API_KEY` set, `utility` runs the Anthropic model. With only `OPENAI_API_KEY`, the OpenAI one. Each provider's package has to be installed.
+- **A key and a package are all a new machine needs.** With only `ANTHROPIC_API_KEY` set, `utility` runs the Anthropic model. With only `OPENAI_API_KEY`, the OpenAI one. Each provider's package has to be installed. A gateway key, `AI_GATEWAY_API_KEY` or `OPENROUTER_API_KEY`, needs no package at all.
 - **A failed call does not fail the request.** The next model in the list answers.
 - **You can see which model answered.** Each item a generator produces records the model that ran, and the intent that chose it, if one did.
 

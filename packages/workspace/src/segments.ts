@@ -5,7 +5,7 @@
  * Two, on purpose, and both here so nothing else in the framework writes one.
  *
  * - **The scope folder** ({@link scopeFolder}): where a bash tool keeps a
- *   scope's files, `.fsdev/workspaces/<scope>/<segments>`. Each segment is
+ *   scope's files, `<data root>/workspaces/<scope>/<segments>`. Each segment is
  *   `enc-<readable>-<12 hex>`, the format bash folders have always had, so an
  *   existing folder resolves to the same path.
  * - **The checkout encoder** ({@link encodeSegment}, {@link tenantSegment}):
@@ -31,7 +31,7 @@ import { scopeComponents, type ScopeName, type ScopePrincipal } from "./scope-id
  * Scope ids reach here from caller-controllable input: the action route takes
  * `requestId` and `sessionId` straight off the request body, validating only
  * that they are strings. `scopeId` then becomes a path segment under
- * `.fsdev/workspaces/`, so `../../` in one puts a run's workspace outside the
+ * `<data root>/workspaces/`, so `../../` in one puts a run's workspace outside the
  * workspaces root entirely — and `userId`/`orgId`, which DO come from a
  * verified principal, fall back to the session id when absent.
  *
@@ -105,32 +105,32 @@ function componentSegment(component: string | undefined): string {
 }
 
 /**
- * The directory a scope's name takes under `.fsdev/workspaces`. A request's
+ * The directory a scope's name takes under `workspaces/`. A request's
  * folder is `run`, the name bash has always given it; renaming it would move
  * every existing run folder.
  */
 const SCOPE_DIRECTORY: Record<ScopeName, string> = { request: "run", session: "session", user: "user", org: "org" };
 
 /**
- * The folder every scope's folder sits under: `root/.fsdev/workspaces`. A
- * package that keeps its own records beside the scope folders (the bash run
- * ledger) puts them under this, so the root is built in one place.
+ * The folder every scope's folder sits under: `root/workspaces`, where `root`
+ * is an app's data root (`dataDir(workingRoot, app)`, a root only). A package that keeps its own records beside the scope folders
+ * (the bash run ledger) puts them under this, so the root is built in one place.
  */
 export function workspacesRoot(root: string): string {
-  return path.join(root, ".fsdev", "workspaces");
+  return path.join(root, "workspaces");
 }
 
 // BP-031.
 /**
  * The folder one instance of `scope` keeps its files in, under `root`.
  *
- * `root/.fsdev/workspaces/<scope>/<segments>`, one segment per component of
+ * `root/workspaces/<scope>/<segments>`, one segment per component of
  * {@link scopeComponents}, so the folder splits exactly where the scope does:
  * by tenant for a request or session, never for a user or org. Every segment
  * is encoded, so no id, however hostile, names a folder outside `root`.
  *
  * @example
- *   scopeFolder(process.cwd(), "session", principalFromContext(ctx))
+ *   scopeFolder(dataRoot, "session", principalFromContext(ctx))
  */
 export function scopeFolder(root: string, scope: ScopeName, principal: ScopePrincipal): string {
   return path.join(
@@ -138,6 +138,22 @@ export function scopeFolder(root: string, scope: ScopeName, principal: ScopePrin
     SCOPE_DIRECTORY[scope],
     ...scopeComponents(scope, principal).map(componentSegment),
   );
+}
+
+// BP-031.
+/**
+ * One principal's own folder under `root`: `<root>/<tenant>/<org>/<user>`,
+ * each segment encoded as {@link scopeFolder} encodes one, absence tagged.
+ *
+ * The app kit's user settings scope on a host that serves more than one
+ * principal: their settings and keys. {@link scopeFolder}'s
+ * own user scope keys on the user alone, so two tenants' users with one id
+ * would share it; this keys on all three. Every id is encoded, so no id names
+ * a folder outside `root`, and an absent tenant or org never meets one named
+ * like the absence marker.
+ */
+export function principalFolder(root: string, principal: { tenantId?: string; orgId?: string; userId: string }): string {
+  return path.join(root, componentSegment(principal.tenantId), componentSegment(principal.orgId), componentSegment(principal.userId));
 }
 
 // ---------------------------------------------------------------------------

@@ -35,13 +35,12 @@ A kit brings its own flows, and may leave typed openings, called slots, for othe
 | --- | --- | --- |
 | `workforce` | `@flow-state-dev/workforce` | Named workers read from your app's `workforce/` folder, with a roster flow and one flow per worker. |
 | `harnesses` | `@flow-state-dev/harness-manager` | A `coder` worker, and a `harnesses` flow with a `readiness` view listing each coding harness you have added and whether it is ready. Requires `workforce`. |
-| `claudeCode` | `@flow-state-dev/claude-code` | Claude Code as a harness, filled into the `harnesses` slot. Requires `harnesses`. |
 
-Codex and Cursor are not kits: `codexHarness` and `cursorHarness` are plain values you put in the `harnesses` slot yourself. The [Kits reference](../reference/kits.md) shows how.
+The coding agents are not kits: `claudeCodeHarness`, `codexHarness` and `cursorHarness` are plain values you put in the `harnesses` slot yourself. [Harnesses](./harnesses/index.md) shows how.
 
 ## From the community
 
-A kit is the value `defineKit` returns, and any package can export one. An app installs it the same way as the three above: install the package, then list the kit in `kits`.
+A kit is the value `defineKit` returns, and any package can export one. An app installs it the same way as the two above: install the package, then list the kit in `kits`.
 
 ## Libraries
 

@@ -4,7 +4,7 @@
  * A kit's reader is handed a {@link KitFolder} and claims each file or
  * directory it consumed. When it is done, {@link OpenedKitFolder.unclaimed}
  * walks the folder and reports everything nobody claimed, by path, all at
- * once. The only pass is {@link IGNORED_ENTRIES}, the names that never mean
+ * once. The only pass is an `IGNORED_ENTRIES` file (a folder by that name is refused), the names that never mean
  * anything. A file the docs don't name therefore can't load nothing and say
  * nothing: the engine refuses to start the app and names it.
  *
@@ -19,10 +19,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { KitFolder } from "@flow-state-dev/core";
-import { IGNORED_ENTRIES, classify, openRoot, refusedSymlink, unreadable, type PathReport } from "./walk";
+import { classify, ignoredEntry, openRoot, refusedIgnoredName, refusedSymlink, unreadable, type PathReport } from "./walk";
 
 /** Why an entry in a kit's folder was refused. */
-export type FolderRefusalKind = "unclaimed" | "symlink" | "unreadable";
+export type FolderRefusalKind = "unclaimed" | "symlink" | "unreadable" | "ignored-name";
 
 /** A kit's folder, opened for its reader, and the pass that runs after it. */
 export interface OpenedKitFolder {
@@ -81,12 +81,17 @@ export async function openKitFolder(root: string, what: string): Promise<OpenedK
       return;
     }
     for (const name of names.sort()) {
-      if (IGNORED_ENTRIES.has(name)) continue;
       const rel = prefix === "" ? name : `${prefix}/${name}`;
       // Classified before the claim is consulted: a link is refused whether
       // or not a reader claimed it, since claiming it is what a reader that
       // follows it would do.
       const entry = await classify(path.join(dir, name));
+      const ignored = ignoredEntry(name, entry);
+      if (ignored === "skip") continue;
+      if (ignored === "refuse") {
+        reports.push({ path: rel, kind: "ignored-name", error: refusedIgnoredName(rel, entry) });
+        continue;
+      }
       if (entry.kind === "symlink") {
         reports.push({ path: rel, kind: "symlink", error: refusedSymlink("entry", rel) });
         continue;

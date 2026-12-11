@@ -161,7 +161,7 @@ export function defineTriageFlow(installation: WorkerInstallation) {
     cardinality: "collection",
     configSchema: workerConfigSchema().extend({ desk: z.string().default("front") }),
     resources: { ...installation.resources, ...workerMessagesResources },
-    request: { onStarted: loadWorker(installation, TRIAGE_KIND) },
+    request: { hooks: { requestStarted: [loadWorker(installation, TRIAGE_KIND)] } },
     actions,
     internal: { actions: hearsMessages(installation, TRIAGE_KIND) },
     session: { ...installation.session(seatState.shape), client: clientView }
@@ -203,7 +203,7 @@ export const noContractFlow = (installation: WorkerInstallation) =>
     desk: z.string().default("front")
   }),
   resources: { ...installation.resources, ...workerMessagesResources },
-  request: { onStarted: loadWorker(installation, NO_CONTRACT_KIND) },
+  request: { hooks: { requestStarted: [loadWorker(installation, NO_CONTRACT_KIND)] } },
   actions: controlActions,
   internal: { actions: hearsMessages(installation, NO_CONTRACT_KIND) },
   session: { ...installation.session(seatState.shape), client: clientView }
@@ -233,7 +233,7 @@ export const handRolledFlow = (installation: WorkerInstallation) =>
     desk: z.string().default("front")
   }),
   resources: { ...installation.resources, ...workerMessagesResources },
-  request: { onStarted: loadWorker(installation, HAND_ROLLED_KIND) },
+  request: { hooks: { requestStarted: [loadWorker(installation, HAND_ROLLED_KIND)] } },
   actions: controlActions,
   internal: { actions: hearsMessages(installation, HAND_ROLLED_KIND) },
   session: { ...installation.session(seatState.shape), client: clientView }

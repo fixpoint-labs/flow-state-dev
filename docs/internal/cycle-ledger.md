@@ -86,3 +86,6 @@ earlier cycle files are records and are not rewritten.
 | 31 | Clean SDK epic wrap (FIX-2447) (2026-11-15) | [`cycle-31.md`](cycle-ledger/cycle-31.md) |
 | 32 | push-channel epic wrap (FIX-2367) (2026-11-20) | [`cycle-32.md`](cycle-ledger/cycle-32.md) |
 | 33 | smarter agents epic wrap (FIX-2490) (2026-12-06) | [`cycle-33.md`](cycle-ledger/cycle-33.md) |
+| 34 | vocabulary glossary epic wrap (FIX-2600) (2026-12-07) | [`cycle-34.md`](cycle-ledger/cycle-34.md) |
+| 35 | hooks epic wrap (FIX-3130) (2026-12-08) | [`cycle-35.md`](cycle-ledger/cycle-35.md) |
+| 36 | coder selection epic wrap (FIX-2876) (2026-12-11) | [`cycle-36.md`](cycle-ledger/cycle-36.md) |

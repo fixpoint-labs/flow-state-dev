@@ -1,4 +1,3 @@
-// FIX-660.
 /**
  * Wake filters for callers waiting on a task collection.
  *

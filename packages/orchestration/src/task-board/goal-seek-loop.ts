@@ -1,15 +1,7 @@
-// FIX-910; FIX-2131; FIX-2578; FIX-2210.
 /**
- * `goalSeekLoop` — a config-driven, judge-gated loop over a task board's drain.
- *
- * Several built-in orchestration recipes are the same underlying loop: hand out
- * work, drain it, ask a judge "are we done?", and if not hand out more and
- * repeat — bounded so it always terminates. `goalSeekLoop` names that loop once
- * as an outer `sequencer.loopBack` around `board.drain`, parameterized by a
- * single three-way `Verdict` contract that subsumes the drain-empty and
- * LLM-verdict termination dialects.
- *
- * Assembly (see the factory below):
+ * `goalSeekLoop`: a config-driven, judge-gated loop over a task board's drain. Hand out work,
+ * drain it, ask a judge "are we done?", and repeat, bounded so it terminates; one three-way
+ * `Verdict` covers both the drain-empty and LLM-verdict termination styles.
  *
  *   [seed?] → drainPass (board.drain → noteWaiting, again while a turn is owed) →
  *   incrementDrainCount → [afterDrain?] →
@@ -18,38 +10,16 @@
  *   loopBack(drainPass, when: decision !== "done") →
  *   emitTermination → projectBoard → [finalize?]
  *
- * A task waiting on a person. A plan board's drain returns
- * `blocked` while a task waits on a person's answer: nobody is working it,
- * and only the answer moves it. The loop never judges that board: the judge
- * would rule on unfinished work, and on every later pass the same open
- * question, until the cap. So a drain that leaves a task waiting on a person
- * ends the loop's pass there: no judge, no replan, no finalize, and no
- * iteration spent, with the termination reason `"waiting-on-a-user"`. The
- * answer owes the task its next turn; run the loop again once it is answered,
- * and its drain takes that turn and the loop goes on. A task waiting on an
- * event outside the board (an external wait) ends the pass the same
- * way, with `"waiting-on-an-event"` when no task waits on a person.
+ * A drain that leaves a task waiting on a person ends the pass without judging (the judge would
+ * rule on unfinished work), spending no iteration, with reason `"waiting-on-a-user"`
+ * (`"waiting-on-an-event"` for an external wait only). Run the loop again once it is answered.
+ * An answer that lands after the drain stops owes a turn, so the pass drains again (at most
+ * `maxIterations` times, uncounted, without re-seeding); if a turn is still owed, it ends as a
+ * wait does.
  *
- * An answer can land after the drain stops and before the loop reads the
- * board. The question is closed then, but the task still owes the
- * turn the answer earned, and judging would rule on its partial work. So the
- * pass drains again while a task owes a turn and none waits on a person, at
- * most `maxIterations` times, and none of those drains counts as an iteration.
- * If a task still owes a turn when those drains run out, the pass ends as a
- * wait on a person does: its work is unfinished, so nothing judges it.
- * Those drains take the board as it stands, without its `initialTasks` seed,
- * so a one-pass loop over id-less initial tasks still has one row per task.
- *
- * Preconditions (rejected at construction — `goalSeekLoop()` is a new public
- * API, so misuse fails fast rather than at first execution):
- *   - `maxIterations` must be a finite positive integer.
- *   - the board must be request- or resource-backed (re-enterable). A
- *     sequencer- or factory-backed board is rejected: `projectBoard` re-reads
- *     the collection through the board capability, which a sequencer board's
- *     capability throws from a sibling, and a factory board can't declare
- *     re-enterability.
- *   - a `maxIterations > 1` board must not carry idless `initialTasks` (they
- *     re-seed on every drain).
+ * Rejected at construction: a non-positive or non-integer `maxIterations`; a sequencer- or
+ * factory-backed board (`projectBoard` re-reads through the board capability); and idless
+ * `initialTasks` with `maxIterations > 1` (they re-seed every drain).
  */
 import { sequencer, handler } from "@flow-state-dev/core";
 import type {
@@ -57,6 +27,7 @@ import type {
   SequencerDefinition,
   DefinedCapability,
 } from "@flow-state-dev/core";
+import { isZodObject } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z, type ZodTypeAny } from "zod";
 import type { TaskCollectionRef, TaskInit } from "../tasks";
@@ -70,11 +41,9 @@ import { setNextDrainUnseeded } from "./blocks/seed-collection";
 // ---------------------------------------------------------------------------
 
 /**
- * A judge's verdict after one drain. Three-way (mirrors P&E's evaluator),
- * because `replan` and `continue` must NOT collapse: `continue` re-drains
- * existing in-flight work with no new tasks; `replan` adds work (inline
- * `tasks`, or via the `replanner` slot when absent). Collapsing them would
- * either fire the replanner on ordinary continues or skip it on replans.
+ * A judge's verdict after one drain. Three-way because `continue` re-drains existing work while
+ * `replan` adds work (inline `tasks`, or the `replanner`); collapsing them would misfire the
+ * replanner.
  */
 export type Verdict =
   | { decision: "done"; reason: string }
@@ -82,11 +51,9 @@ export type Verdict =
   | { decision: "replan"; reason: string; tasks?: TaskInit[] };
 
 /**
- * Input to an inline-fn judge: the resolved collection ref plus the raw drain
- * result. Built inside the judge wrapper (never placed on the chain — a live
- * ref would not survive a structured-clone step boundary). A block or
- * sub-sequencer judge instead receives the raw drain result and reads the board
- * from `ctx` (what the built-in patterns do).
+ * Input to an inline-fn judge: the resolved ref plus the raw drain result, built inside the judge
+ * wrapper because a live ref would not survive a step boundary. A block judge gets the raw drain
+ * result and reads the board from `ctx`.
  */
 export interface JudgeInput {
   collection: TaskCollectionRef;
@@ -94,10 +61,8 @@ export interface JudgeInput {
 }
 
 /**
- * The judge slot. A full block or sub-sequencer whose output maps to a
- * `Verdict` (via `mapToVerdict` or by emitting the shape directly), or an
- * inline fn returning a complete `Verdict`. Bring-your-own — `goalSeekLoop`
- * ships no per-dialect judge factories.
+ * The judge slot: a block or sub-sequencer whose output maps to a `Verdict`, or an inline fn
+ * returning a complete one.
  */
 export type JudgeSlot =
   | BlockDefinition<any, any>
@@ -107,63 +72,39 @@ export type JudgeSlot =
 export interface GoalSeekLoopConfig {
   /** Name for the loop's outer sequencer and its internal block-name prefix. */
   name: string;
-  // FIX-918.
   /**
-   * Input schema forwarded to the OUTER sequencer verbatim, so a re-expressed
-   * pattern keeps its public block metadata (and survives `GeneratorTool`
-   * wrapping). Omit for `z.unknown()`.
+   * Input schema forwarded to the outer sequencer verbatim, so a re-expressed pattern keeps its
+   * public block metadata. Omit for `z.unknown()`.
    */
   inputSchema?: ZodTypeAny;
-  /**
-   * Forwarded to the OUTER sequencer so a re-expressed pattern keeps its public
-   * status emission (`executeBlock` emits `activeStatusMessage` before the
-   * block runs).
-   */
+  /** Forwarded to the outer sequencer so a re-expressed pattern keeps its status emission. */
   activeStatusMessage?: string;
-  /**
-   * The drain substrate. MUST be request- or resource-backed (rejected at
-   * construction otherwise). `goalSeekLoop` mounts `board.drain` as the loop
-   * target.
-   */
+  /** The drain substrate, mounted as the loop target. Must be request- or resource-backed. */
   board: TaskBoardHandle<any, any, any>;
   /**
-   * Extra state fields merged into the loop's own single loop-owner state
-   * container (`ctx.self` ≡ `ctx.sequencer` for a sequencer). Required for P&E
-   * parity so its re-expressed blocks read/patch `goal`/`status`. The loop's
-   * own fields carry the `goalSeekLoop` prefix so they never collide with a
-   * caller field.
+   * Extra state fields merged into the loop-owner state container, so re-expressed blocks can read
+   * and patch their own fields. The loop's own fields are `goalSeekLoop`-prefixed.
    */
   stateSchema?: ZodTypeAny;
   /**
-   * Produces the initial tasks (the "plan"). Writes via the board accessor
-   * before the drain, so it REQUIRES request/resource backing. Accepts a
-   * sub-sequencer because the patterns' seeds are multi-step. Optional when
-   * tasks are pre-seeded.
+   * Produces the initial tasks before the drain (so it needs request/resource backing). Optional
+   * when tasks are pre-seeded.
    */
   seed?: BlockDefinition<any, any> | SequencerDefinition<any, any>;
-  /**
-   * Runs as a `.tap` immediately AFTER each drain, BEFORE the judge. (A failed
-   * or cancelled row's dependents need no step here: the board cancels them on
-   * that row's ending.)
-   */
+  /** Runs as a `.tap` after each drain, before the judge. */
   afterDrain?: BlockDefinition<any, any>;
   /** Evaluated after `afterDrain` → `Verdict`. MANDATORY. */
   judge: JudgeSlot;
   /**
-   * Runs on a `replan` verdict with no inline `tasks` array; its emitted
-   * `{ tasks }` then flow through the add step. Its output is shape-validated
-   * and rescue-wrapped like the judge.
+   * Runs on a `replan` verdict with no inline `tasks`; its `{ tasks }` flow through the add step,
+   * validated and rescue-wrapped like the judge.
    */
   replanner?: BlockDefinition<any, any>;
   /** Forwarded to the lifted `createApplyReplan` for replanned-task defaults. */
   maxAttemptsPerTask?: number;
   /** Forwarded to the lifted `createApplyReplan` for replanned-task context. */
   taskContext?: TaskContextSupply;
-  /**
-   * MANDATORY hard backstop = total drains. A finite positive integer
-   * (validated with `Number.isSafeInteger(n) && n > 0`). Threaded to `loopBack`
-   * as `maxIterations - 1` jumps (the drain runs once before the first jump).
-   */
+  /** Hard backstop: total drains, a finite positive integer (`maxIterations - 1` loop-back jumps). */
   maxIterations: number;
   /**
    * Synthesizer over the settled-board projection (`goalSeekLoop` projects the
@@ -171,18 +112,17 @@ export interface GoalSeekLoopConfig {
    */
   finalize?: BlockDefinition<any, any> | SequencerDefinition<any, any>;
   /**
-   * Judge-error posture. `"skip"` (default): a judge throw / malformed verdict
-   * lands as `{ done, "judge-error" }`. `"fail"`: it propagates as a request
-   * error. Only scopes the judge (and replanner) rescue — a seed/board.drain
-   * failure always propagates.
+   * Judge-error posture. `"skip"` (default) lands a judge throw or malformed verdict as
+   * `{ done, "judge-error" }`; `"fail"` propagates it. Covers only the judge and replanner; a seed
+   * or drain failure always propagates.
    */
   onError?: "skip" | "fail";
 }
 
-/** Data type of the loop's terminal observability record (reason + drain
- *  count). Distinct from `task-board-meta` so it never clobbers the completed
- *  board snapshot `<TaskPlan/>` scans. Stamped `{ client: false, history: false }`,
- *  so it reaches no client and no model. */
+/**
+ * Data type of the loop's terminal record (reason + drain count), distinct from
+ * `task-board-meta`. Stamped `{ client: false, history: false }`.
+ */
 export const GOAL_SEEK_LOOP_TERMINATION_DATA_TYPE = "goal-seek-loop-termination";
 
 // ---------------------------------------------------------------------------
@@ -190,11 +130,8 @@ export const GOAL_SEEK_LOOP_TERMINATION_DATA_TYPE = "goal-seek-loop-termination"
 // ---------------------------------------------------------------------------
 
 /**
- * Mapping from a bring-your-own decision shape to a `Verdict`. `decision` maps
- * the source to the loop's three-way decision; `reason`/`tasks` derive the rest
- * (a default reason is injected per decision when `reason` is omitted, so a
- * legacy decision-only source like `{ decision: "complete" }` is never treated
- * as malformed).
+ * Mapping from a bring-your-own decision shape to a `Verdict`. A default reason is injected when
+ * `reason` is omitted, so a decision-only source is not malformed.
  */
 export interface VerdictMapping<TSource> {
   decision: (source: TSource) => Verdict["decision"];
@@ -209,10 +146,8 @@ const DEFAULT_REASON: Record<Verdict["decision"], string> = {
 };
 
 /**
- * Adapt an existing decision shape to a `Verdict`, injecting a default reason
- * when the source omits one. Pure helper — patterns bring their own judge and
- * map its output through this rather than `goalSeekLoop` shipping per-dialect
- * factories.
+ * Adapt an existing decision shape to a `Verdict`, injecting a default reason when the source
+ * omits one.
  */
 export function mapToVerdict<TSource>(
   source: TSource,
@@ -247,8 +182,7 @@ const verdictSchema = z.discriminatedUnion("decision", [
     .passthrough(),
 ]);
 
-/** The loop's own bookkeeping — `goalSeekLoop`-prefixed to avoid caller
- *  collision when merged into the one loop-owner container. */
+/** The loop's own bookkeeping, `goalSeekLoop`-prefixed to avoid caller collision. */
 const goalSeekLoopStateSchema = z.object({
   goalSeekLoopDrains: z.number().default(0),
   // Keep the verdict summary across drains. Inline tasks travel to applyReplan on the chain.
@@ -259,7 +193,6 @@ const goalSeekLoopStateSchema = z.object({
   goalSeekLoopDrainResult: z.unknown().nullable().default(null),
   /** Whether the last drain left a task waiting on a person: the pass ends without a judge. */
   goalSeekLoopWaiting: z.boolean().default(false),
-  // FIX-2578.
   /** Who the waiting task waits on: a person, or only an event outside the board. `null` when none waits. */
   goalSeekLoopWaitingOn: z.enum(["user", "system"]).nullable().default(null),
   /** Whether the last drain left a task owing a turn, and none waiting on a person: the pass drains again. */
@@ -280,11 +213,9 @@ const unfinishedNow = (_input: unknown, ctx: BlockContext): boolean =>
 
 function mergeStateSchema(extra: ZodTypeAny | undefined, name: string): ZodTypeAny {
   if (extra === undefined) return goalSeekLoopStateSchema;
-  // Only a ZodObject can merge field-wise with the loop's own container. A
-  // non-object schema (intersection, lazy, refined) can't, and silently keeping
-  // only the loop's fields would drop the caller's — so fail fast at
-  // construction, consistent with the primitive's other guards.
-  if (extra instanceof z.ZodObject) {
+  // Only a ZodObject merges field-wise; dropping a caller's non-object schema silently would lose its
+  // fields, so fail fast.
+  if (isZodObject(extra)) {
     return goalSeekLoopStateSchema.merge(extra);
   }
   throw new Error(
@@ -334,9 +265,8 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
         `Use the default request backing or a defineTaskCollection resource.`,
     );
   }
-  // FIX-2076: the judge rules on the board as the drain left it, so every row
-  // must have ended when the drain returns. A delegation board's drain can
-  // return with one still running.
+  // The judge rules on the board as the drain left it, but a delegation board's drain can return
+  // with a row still running.
   if (board.mode === "delegation") {
     throw new Error(
       `[goalSeekLoop] "${name}" can't loop over "${board.capability.name}", a delegation board: ` +
@@ -357,10 +287,8 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
 
   // ---- Small state-touching helpers (read/patch the loop-owner container) --
 
-  // After each drain: does a task still wait on a person's answer (the rows
-  // the drain's exit check excuses, an open hold), or, with none waiting,
-  // owe a turn an answer that landed after the drain stopped earned? Read
-  // through the board's own accessor, as the projection below is.
+  // After each drain: does a task wait on a person, or (none waiting) owe a turn from an answer
+  // that landed after the drain stopped?
   const noteWaiting = handler({
     name: `${name}-gsl-note-waiting`,
     inputSchema: z.unknown(),
@@ -405,9 +333,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     },
   });
 
-  // Re-read the collection AFTER afterDrain (post-cascade) — the drain's carried
-  // value is the workers' loop decisions, not a projection — and stash it for
-  // `projectBoard`. Requires request/resource backing (guarded above).
+  // Re-read after `afterDrain` (post-cascade): the drain's carried value is not a projection.
   const stashDrainProjection = handler({
     name: `${name}-gsl-stash-projection`,
     inputSchema: z.unknown(),
@@ -421,12 +347,8 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
   });
 
   // ---- judgeStep: run judge → validate, judge-scoped rescue
-  //
-  // The live `TaskCollectionRef` (a methods-bearing object) is NEVER placed on
-  // the chain — a structured-clone boundary between steps would reject it. An
-  // inline-fn judge gets its `JudgeInput` built INSIDE the wrapper's `execute`
-  // (local, not a step output); a block/sub-sequencer judge receives the raw
-  // drain result and reads the board from `ctx` (what the built-in patterns do).
+  // The live ref never goes on the chain (a step boundary would reject it); an inline judge's
+  // `JudgeInput` is built inside the wrapper.
 
   const judgeBlock: BlockDefinition<any, any> =
     typeof judge === "function"
@@ -452,11 +374,8 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
         );
       }
       const v = parsed.data as Verdict;
-      // A `replan` that produces no actual work — no NON-EMPTY inline array — and
-      // has no replanner to produce any would silently re-drain the settled board
-      // to the cap. Treat it as a judge-error (mirrors the wrappedReplanner gate,
-      // which fires the replanner on the same empty-or-absent condition when one
-      // IS configured). An empty `tasks: []` is not valid inline work.
+      // A `replan` with no non-empty inline tasks and no replanner would re-drain the settled board to
+      // the cap, so it is a judge-error.
       const replanTasks = (v as { tasks?: unknown }).tasks;
       const hasInlineWork = Array.isArray(replanTasks) && replanTasks.length > 0;
       if (v.decision === "replan" && !hasInlineWork && !replanner) {
@@ -468,8 +387,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     },
   });
 
-  // Rescue block — maps a judge/validation throw to a judge-error terminal
-  // verdict AND re-stamps the stashed verdict so the terminal item reports it.
+  // Maps a judge/validation throw to a judge-error verdict and re-stamps the stashed verdict.
   const judgeErrorRescue = handler({
     name: `${name}-gsl-judge-error`,
     inputSchema: z.unknown(),
@@ -481,10 +399,8 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     },
   });
 
-  // The judge sub-sequencer intentionally declares NO stateSchema, so its inner
-  // blocks' `ctx.sequencer` resolves up to the loop-owner container. The
-  // block-level `.rescue` (skip only) is scoped to the judge + validation, so a
-  // seed/board.drain failure earlier in the outer chain is never swallowed.
+  // No stateSchema, so inner blocks' `ctx.sequencer` resolves to the loop-owner container. The
+  // rescue covers only the judge, never an earlier seed or drain failure.
   let judgeStep = sequencer({ name: `${name}-gsl-judge-step`, inputSchema: z.unknown() })
     .step(judgeBlock)
     .step(validateVerdictBlock);
@@ -492,10 +408,8 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     judgeStep = judgeStep.rescue([{ block: judgeErrorRescue }]);
   }
 
-  // Cap coercion + verdict stash. At the last allowed drain, coerce ONLY a
-  // non-done verdict → { done, "max-iterations" } (a `done` on the final drain
-  // is kept → its own reason). Runs BEFORE replan/apply so a final-drain replan
-  // adds no un-drainable work.
+  // At the last drain, coerce only a non-done verdict to `{ done, "max-iterations" }`, before
+  // replan so a final replan adds no un-drainable work.
   const coerceAtCap = handler({
     name: `${name}-gsl-coerce-cap`,
     inputSchema: z.unknown(),
@@ -514,9 +428,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     },
   });
 
-  // Configured replanner, wrapped like the judge: output shape-validated
-  // ({ tasks: non-empty }), and rescue-scoped so a no-task payload lands via
-  // onError instead of a silent re-drain.
+  // Validated and rescue-scoped like the judge, so a no-task payload lands via `onError`.
   const wrappedReplanner = replanner
     ? buildWrappedReplanner({ name, replanner, onError, judgeErrorRescue })
     : undefined;
@@ -538,9 +450,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     execute: async (_input, ctx) => {
       const { goalSeekLoopDrains: iterations, goalSeekLoopVerdict } = ctx.sequencer!.state;
       const reason = goalSeekLoopVerdict?.reason ?? "converged";
-      // A typed observability record, NOT a rendered UI element. It reaches
-      // no client and no model; it is on the request's items for tooling and
-      // the goalSeekLoop tests.
+      // An observability record for tooling and tests; it reaches no client and no model.
       ctx.emit.data(
         GOAL_SEEK_LOOP_TERMINATION_DATA_TYPE,
         { collectionId: board.collectionId, reason, iterations },
@@ -568,12 +478,9 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
 
   if (seed !== undefined) pipeline = pipeline.step(seed);
 
-  // One pass's drain: drain, read the board, and drain again while a task owes
-  // a turn and none waits on a person (see the file header). No state schema,
-  // so its blocks read and write the loop's own state, as the judge step's do.
-  // The drain that takes an owed turn does not seed the board again: the pass
-  // already did, and an id-less initial task would be added twice. It is
-  // marked for the board here, never asked for through the drain's input.
+  // One pass's drain: drain, read the board, and drain again while a task owes a turn and none
+  // waits on a person. No state schema, so it shares the loop's state. A re-drain does not re-seed
+  // (an id-less initial task would be added twice).
   const drainPass = sequencer({ name: `${name}-gsl-drain-pass`, inputSchema: z.unknown(), uses: [board.capability] })
     .step((input: unknown, ctx: BlockContext) => {
       if (board.hasIdlessInitialTasks) setNextDrainUnseeded(ctx, board.collectionId, owedNow(input, ctx));
@@ -593,11 +500,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     .step(coerceAtCap);
   if (wrappedReplanner !== undefined) {
     pipeline = pipeline.stepIf(
-      // Fire the replanner on a `replan` verdict that carries no *actual* inline
-      // work — an absent tasks array OR an empty one. An empty `tasks: []` is a
-      // judge that asked to replan but produced nothing, so fall through to the
-      // configured replanner (whose job is to produce work) rather than
-      // no-op-adding and spinning the settled board to the cap.
+      // Fire the replanner on a `replan` with no non-empty inline tasks.
       (v: Verdict) => {
         const tasks = (v as { tasks?: unknown }).tasks;
         return v.decision === "replan" && !(Array.isArray(tasks) && tasks.length > 0);
@@ -607,12 +510,8 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
   }
   pipeline = pipeline
     .stepIf(
-      // Add tasks only on a non-`done` verdict that carries an array — inline
-      // replan tasks (`decision: "replan"`) or the replanner's `{ tasks }`
-      // (no `decision`). Guard on `decision !== "done"` so a `done` verdict that
-      // slips a stray `tasks` array through the schema's passthrough is NOT
-      // mis-applied as a replan (which would return `continue` and loop instead
-      // of stopping). A cap-coerced `done` carries no tasks, so it's unaffected.
+      // Add tasks only on a non-`done` verdict carrying an array, so a stray `tasks` on a `done` is not
+      // applied as a replan.
       (v: unknown) =>
         (v as { decision?: string }).decision !== "done" &&
         Array.isArray((v as { tasks?: unknown }).tasks),
@@ -660,10 +559,8 @@ function projectCollection(ref: TaskCollectionRef): {
 }
 
 /**
- * Wrap a configured replanner so its output is shape-validated (`{ tasks }`,
- * non-empty) inside a rescue scoped like the judge's: a malformed / no-task
- * payload lands as `{ done, "judge-error" }` under `onError: "skip"` (and
- * re-stamps the stashed verdict), or propagates under `"fail"`.
+ * Wrap a configured replanner so its output (`{ tasks }`, non-empty) is validated inside a rescue
+ * scoped like the judge's.
  */
 function buildWrappedReplanner(opts: {
   name: string;

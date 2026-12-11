@@ -1,4 +1,3 @@
-// FIX-480 §3.1.
 /**
  * `task.items()` substrate utilities.
  *

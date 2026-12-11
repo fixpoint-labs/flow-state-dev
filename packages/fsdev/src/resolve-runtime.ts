@@ -25,10 +25,11 @@ import {
   type DiscoverFlowsOptions,
   type FlowImportFailure,
 } from "./resolve-flow";
+import { oldLayoutProblem } from "@flow-state-dev/core/flow-state-dir";
 import { loadFsdevConfig } from "./load-config";
 import { CliError } from "./resolve-block";
 import { EXIT_INVALID_ARGS, EXIT_CONFIG_ERROR } from "./exit-codes";
-import { loadEnvFiles, loadExplicitEnvFiles } from "./load-env";
+import { loadKeys } from "./load-keys";
 
 /** Inputs shared by every command's runtime-resolution prelude. */
 export interface ResolveRuntimeParams {
@@ -41,13 +42,13 @@ export interface ResolveRuntimeParams {
   config?: string | boolean;
   /** `--flow-dir` overrides. Rejected with a loaded config. */
   flowDir?: string[];
-  /** Explicit `--dotenv <path>` entries, loaded before the cwd `.env.local` walk-up. */
+  /** Explicit `--dotenv <path>` entries, loaded before the user's and the folder's keys. */
   dotenv?: string[];
   /**
    * Runs after `.env` files load but before the `fsdev.config.*` import — the
    * seam a command uses to set pre-config env defaults (e.g. `dev`'s
    * `FSDEV_DEBUG_ENDPOINTS` / `FSDEV_TRACING_LEVEL`). Kept as a callback rather
-   * than absorbed so a `.env` override still wins (load-env is first-set-wins),
+   * than absorbed so a `.env` override still wins (keys are first-set-wins),
    * exactly as before this prelude was extracted. Gets the env files loaded.
    */
   beforeConfigLoad?: (envFiles: readonly string[]) => void;
@@ -102,15 +103,16 @@ export async function resolveRuntimeSource(
   params: ResolveRuntimeParams,
 ): Promise<ResolvedRuntimeSource> {
   const cwd = params.cwd ?? process.cwd();
+  // Refused by name before anything is read or written (epic FIX-3165 ER-4): nothing reads the old folder.
+  // The process's directory, not `cwd` (where flows are found): it is where fsdev's data folder goes.
+  const oldLayout = oldLayoutProblem(process.cwd());
+  if (oldLayout !== undefined) throw new CliError(oldLayout, EXIT_CONFIG_ERROR);
 
-  // Load .env files. Explicit --dotenv entries first (they outrank the walk-up
-  // and let a repo-root invocation reach an app's .env.local), then the cwd
-  // .env.local walk-up. Must run before importing an fsdev.config.* so the
-  // config's providers see the app's env (gateway keys).
-  const envFiles = [
-    ...(params.dotenv === undefined ? [] : loadExplicitEnvFiles(cwd, params.dotenv)),
-    ...loadEnvFiles(cwd),
-  ];
+  // Load keys through the app kit's loader (load-keys.ts): --dotenv first, then
+  // the user's ~/.flow-state/.env, then, in a trusted repository only, the
+  // folder .env and the .env.local walk-up. Must run before importing an
+  // fsdev.config.* so the config's providers see the app's env (gateway keys).
+  const envFiles = await loadKeys(cwd, params.dotenv);
 
   // Command-specific pre-config env defaults (e.g. dev's debug/tracing flags),
   // applied after env files load and before the config imports.

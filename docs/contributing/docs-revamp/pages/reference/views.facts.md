@@ -292,7 +292,7 @@ Dropped: only the "or a worker's turn" clause of row 2 (no observable source). N
 
 ## 15. Revise round 1: wording changes the page made (facts unchanged)
 
-- Owner pin: the page says "the flow instance is pinned to an owner (its `ownerPin`)" and links `./flows.md`; the `ownerPin` field is documented on that page's instance options. `vr:103-108`, `packages/core/src/types/flow.ts:713-721`.
+- Owner pin: the page says "the flow instance is pinned to an owner (its `ownerPin`)" and links `./flows.md`; the `ownerPin` field is documented on that page (set by `register(flow, { pin })`, not a mint option). `vr:103-108`, `packages/core/src/types/flow.ts:713-721`.
 - `wrong-instance-session` (session held by a different instance than the one addressed) and `migration-required` (record with no recorded owner, kind with several instances) now have separate rows, linked to `./authentication.md`. `vr:248-253`.
 - Board rows reworded: "ledger" is the board's own resource (`eh:105-139`). A user board hears `board` notices on each session it names and on the user's board; an org board hears writes to its own resource at the org and `board` notices there.
 - The Workforce `roster` event row is cut from the events table (it collided with the page's `roster` example). The Workforce handle (`rrr:14`) is one separate sentence, marked unrelated to the example.

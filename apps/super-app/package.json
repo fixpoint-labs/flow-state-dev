@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@flow-state-dev/devtool": "workspace:*",
+    "@flow-state-dev/node": "workspace:*",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },

@@ -1,4 +1,3 @@
-// FIX-2133.
 /**
  * The Inbox's shapes: one item type over what holds a task for the user, its
  * holds, what a read hands the list, and the answer a hold takes.
@@ -119,7 +118,6 @@ export type InboxSuspension<TDetail = unknown> = {
   readonly title?: string;
   /** When it was raised, epoch ms. */
   readonly since: number;
-  // FIX-2774.
   /** When it ends unanswered (its `expiresAt`), epoch ms: the hold's `due`. Absent when no deadline is set. */
   readonly due?: number;
   readonly detail?: TDetail;

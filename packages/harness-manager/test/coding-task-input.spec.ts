@@ -49,13 +49,15 @@ function team(): string {
   const dir = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-"));
   dirs.push(dir);
   const files: Record<string, string> = {
-    "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n  - core.explainer\n  - core.planner\n  - core.reasoner\n  - core.drafter\n"),
+    "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n  - core.explainer\n  - core.planner\n  - core.locked-to-codex\n  - core.reasoner\n  - core.drafter\n  - core.sketcher\n"),
     "teams/core/workers/solo/WORKER.md": worker("Solo", "delegates:\n  - core.coder\n"),
     "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: cursor\n"),
     "teams/core/workers/explainer/WORKER.md": worker("Explainer", "flow: coder\nlock:\n  mode: answer\n"),
     "teams/core/workers/planner/WORKER.md": worker("Planner", "flow: coder\nharness: cursor\nlock:\n  harness: cursor\n"),
+    "teams/core/workers/locked-to-codex/WORKER.md": worker("Locked to codex", "flow: coder\nlock:\n  harness: codex\n"),
     "teams/core/workers/reasoner/WORKER.md": worker("Reasoner", "flow: coder\nlock:\n  model:\n    id: grok-5\n    params:\n      effort: high\n"),
     "teams/core/workers/drafter/WORKER.md": worker("Drafter", "flow: coder\nlock:\n  plan: true\n"),
+    "teams/core/workers/sketcher/WORKER.md": worker("Sketcher", "flow: coder\nlock:\n  harness: cursor\n  plan: true\n"),
   };
   for (const [file, body] of Object.entries(files)) {
     mkdirSync(join(dir, file, ".."), { recursive: true });
@@ -79,10 +81,10 @@ const shiftManager = {
 
 type Filed = { ok: true; taskId: string } | { ok: false; error: string };
 
-async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace, filer = "core.lead", codex: Partial<Harness> = {}) {
+async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace, filer = "core.lead", codex: Partial<Harness> = {}, cursor: Partial<Harness> = {}) {
   const state = createFlowState({
     kits: [harnesses({ workspace: runsIn, defaultHarness: "codex", ...shiftManager, defaultMode }), workforce({ directory: team() })],
-    fill: { [harnesses.slots.harnesses]: [harness("codex", codex), harness("cursor")] },
+    fill: { [harnesses.slots.harnesses]: [harness("codex", codex), harness("cursor", cursor)] },
     stores: { default: { primary: inMemoryStores() } },
   });
   states.push(state);
@@ -126,8 +128,19 @@ async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace
   const runModes = async (taskId: string) =>
     Object.entries(await stores.resourceState.getByPrefix("user", userKey, "runs/"))
       .filter(([key]) => key.includes(taskId.replace(/_/g, "-")) || key.includes(taskId))
-      .map(([key, record]) => ({ mode: key.split("/").at(-1), branch: (record.state as { branch?: string }).branch }));
-  return { file, tool, stored, restore, runModes };
+      .map(([key, record]) => ({
+        mode: key.split("/").at(-1),
+        branch: (record.state as { branch?: string }).branch,
+        plan: (record.state as { frozenPlan?: boolean | null }).frozenPlan,
+      }));
+  /** Set the conversation's *Code with* pick, as its picker does. */
+  const pick = async (codeWith: Record<string, unknown>) => {
+    const sent = await post(["agent", conversation, "actions", "setSessionFields"], { userId: "alice", input: { fields: { codeWith } } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+    for (let n = 0; n < 300 && (await stores.request.get(sent.body.request.id))?.status === "in_progress"; n++) await new Promise((r) => setTimeout(r, 10));
+    expect(((await stores.session.get(conversation))?.state as Record<string, unknown>).codeWith).toEqual(codeWith);
+  };
+  return { file, tool, stored, restore, runModes, pick };
 }
 
 const filedId = (filed: Filed): string => {
@@ -213,12 +226,23 @@ describe("the run settings a coding task carries", () => {
     expect(filed.input).not.toHaveProperty("model");
   });
 
-  it("refuses a filing a worker's harness lock doesn't take, naming both, and never swaps it to fit", async () => {
+  it("fills a user's filing for a worker locked to a harness with that harness, over the server's default", async () => {
     const app = await boot();
-    expect(refusal(await app.file("core.planner"))).toBe(
-      'harness_locked: worker "core.planner" always runs with harness cursor; this task asked for codex. ' +
-        "File it to a worker that isn't locked, or ask the user. Nothing was filed.",
-    );
+    // core.planner is locked to cursor: the user's assignment names it, so the lock is the pick and nothing is refused.
+    const filed = await app.stored(filedId(await app.file("core.planner")));
+    expect(filed.input).toMatchObject({ harness: "cursor", plan: false });
+    expect(filed.input).not.toHaveProperty("model");
+  });
+
+  it("keeps a user's filing for an unlocked worker on the server's default, whatever harness the worker names", async () => {
+    const app = await boot();
+    // core.coder names cursor but is not locked to it: only a lock makes the assignment a pick.
+    expect((await app.stored(filedId(await app.file("core.coder")))).input).toMatchObject({ harness: "codex" });
+  });
+
+  it("takes the default model when the worker is locked to the default harness itself", async () => {
+    const app = await boot("answer", workspace, "core.lead", { defaultModel: "codex-m1" });
+    expect((await app.stored(filedId(await app.file("core.locked-to-codex")))).input).toMatchObject({ harness: "codex", model: "codex-m1" });
   });
 });
 
@@ -240,6 +264,65 @@ describe("the plan setting a coding task carries", () => {
     );
     const plans = await boot("answer", workspace, "core.lead", { access: "read-only" });
     expect((await plans.stored(filedId(await plans.file("core.drafter")))).input).toMatchObject({ plan: true });
+  });
+});
+
+// A pick names a harness and maybe a model, never whether the run plans: the harness decides that.
+// A task stored without it reads as an edit run while its run is a plan run, and a worker that
+// must only plan then refuses the very filing its claim would take.
+describe("the plan setting a task filed under a Code with pick carries", () => {
+  const planner = { access: "read-only" } as const;
+
+  it("is the one the picked harness implies, so the stored task says what its run freezes", { timeout: 30_000 }, async () => {
+    const root = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-pick-"));
+    dirs.push(root);
+    const repo = join(root, "repo");
+    mkdirSync(repo);
+    seedRepo(repo);
+    const runsIn = localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) });
+    const app = await boot("answer", runsIn, "core.lead", {}, planner);
+    await app.pick({ harness: "cursor" });
+    const taskId = filedId(await app.file("core.coder"));
+    expect((await app.stored(taskId)).input).toMatchObject({ harness: "cursor", plan: true });
+    // The run's first claim freezes the same plan setting the task stores.
+    expect(await app.tool("updateTask_tasks", { id: taskId, status: "pending" })).toMatchObject({ ok: true });
+    let runs = await app.runModes(taskId);
+    for (let n = 0; n < 500 && runs.length === 0; n++) {
+      await new Promise((r) => setTimeout(r, 20));
+      runs = await app.runModes(taskId);
+    }
+    expect(runs.map((run) => run.plan)).toEqual([true]);
+  });
+
+  it("is false under a pick of a harness that edits, though the kit's default is a plan harness", async () => {
+    const app = await boot("answer", workspace, "core.lead", planner);
+    await app.pick({ harness: "cursor" });
+    expect((await app.stored(filedId(await app.file("core.coder")))).input).toMatchObject({ harness: "cursor", plan: false });
+  });
+
+  it("is taken by a worker locked to the picked plan harness and to plan", async () => {
+    const app = await boot("answer", workspace, "core.lead", {}, planner);
+    await app.pick({ harness: "cursor" });
+    const filed = await app.stored(filedId(await app.file("core.sketcher")));
+    expect(filed).toMatchObject({ assignee: "core.sketcher", input: { harness: "cursor", plan: true } });
+  });
+
+  it("is refused by a worker locked to plan under a pick of a harness that edits: that task did ask for false", async () => {
+    const app = await boot();
+    await app.pick({ harness: "cursor" });
+    expect(refusal(await app.file("core.sketcher"))).toMatch(/^plan_locked: worker "core.sketcher" always runs with plan true; this task asked for false\./);
+  });
+
+  // A filing can't read what a chain's run froze, so its lock compares the plan the task stores and
+  // never one inferred from the worker's harness today: a follow-up of a run frozen on a harness that
+  // edits stores none, and its claim, on the frozen settings, satisfies a lock to plan off.
+  it("is compared by a lock at filing as stored, whatever the worker's own harness implies now", async () => {
+    const resolved = resolveCoderModes(shiftManager, { name: "default", instructions: brief("kit"), doneWhen: { check: () => true } }, "coder");
+    const declaration = codingTaskInput({ modes: resolved, harnesses: ["codex", "cursor"], planHarnesses: ["cursor"] });
+    const editor = { id: "core.editor", config: { harness: "cursor", lock: { plan: false } } };
+    const check = (input: Record<string, unknown>) => declaration.check!(input, { worker: editor } as never);
+    expect(await check({})).toEqual({ mode: "answer" });
+    expect(() => check({ harness: "cursor", plan: true })).toThrow(/^worker "core.editor" always runs with plan false; this task asked for true\./);
   });
 });
 
@@ -361,7 +444,7 @@ describe("the filler", () => {
 
   // FIX-2878. A child of a plan run is a plan run: the plan setting is inherited with the harness.
   it("writes the filing coding run's plan setting, and the one the default harness implies outside a run", async () => {
-    const planning = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"], defaultPlan: true });
+    const planning = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"], planHarnesses: ["codex"] });
     const fillWith = (ctx: BlockContext) =>
       planning.fill!({ ctx, at: "filing", input: {}, assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
     expect(await fillWith(filing({ state: {} }, new Map()))).toEqual({ harness: "codex", plan: true });

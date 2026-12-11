@@ -88,7 +88,7 @@ export function githubStub(scratch: string) {
     },
     /**
      * A git checkout at `dir` on `main`, one commit of `files` (and a
-     * `.gitignore` of `.fsdev/`), its `origin` {@link REMOTE}, `main` pushed
+     * `.gitignore` of `.flow-state/data/`), its `origin` {@link REMOTE}, `main` pushed
      * there and tracked, so a run's branch has a base on the remote.
      */
     checkout(dir: string, files: Record<string, string> = {}): string {
@@ -96,7 +96,7 @@ export function githubStub(scratch: string) {
       const git = (...args: string[]) =>
         execFileSync("git", ["-c", "user.email=goal@example.com", "-c", "user.name=goal", ...args], { cwd: dir, stdio: "pipe" });
       git("init", "-q", "-b", "main");
-      writeFileSync(join(dir, ".gitignore"), ".fsdev/\n");
+      writeFileSync(join(dir, ".gitignore"), ".flow-state/data/\n");
       for (const [name, text] of Object.entries({ "README.md": "# App\n", ...files })) writeFileSync(join(dir, name), text);
       git("add", ".");
       git("commit", "-q", "-m", "start");
