@@ -64,6 +64,47 @@ describe("the sidebar's tabs", () => {
     expect(await within(sheet).findByText("Lead spent $8, Researcher $4.")).toBeTruthy();
   });
 
+  it("adds no Back step for a sheet: the page's address doesn't name one, so opening and closing it leaves the history as it was", async () => {
+    setUiFills([
+      { slot: "tabItems", key: "workers/spend", fields: { opens: "usage/spend" }, component: spendItem },
+      { slot: "sheets", key: "usage/spend", title: "Spend", component: spendSheet },
+    ]);
+    renderApp();
+    const item = await within(sidebar()).findByRole("button", { name: "Spend by teammate" });
+    const before = { length: window.history.length, href: window.location.href };
+    fireEvent.click(item);
+    const sheet = await screen.findByRole("dialog", { name: "Spend" });
+    expect({ length: window.history.length, href: window.location.href }).toEqual(before);
+    fireEvent.click(within(sheet).getByRole("button", { name: /close/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Spend" })).toBeNull());
+    expect({ length: window.history.length, href: window.location.href }).toEqual(before);
+  });
+
+  it("draws a sheet opened after one that threw, not the first sheet's error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    setUiFills([
+      { slot: "tabItems", key: "workers/broken", fields: { opens: "usage/broken" }, component: () => <span>Broken report</span> },
+      { slot: "tabItems", key: "workers/spend", fields: { opens: "usage/spend" }, component: spendItem },
+      {
+        slot: "sheets",
+        key: "usage/broken",
+        title: "Broken",
+        component: () => {
+          throw new Error("the broken sheet blew up");
+        },
+      },
+      { slot: "sheets", key: "usage/spend", title: "Spend", component: spendSheet },
+    ]);
+    renderApp();
+    fireEvent.click(await within(sidebar()).findByRole("button", { name: "Broken report" }));
+    expect((await within(await screen.findByRole("dialog", { name: "Broken" })).findByRole("alert")).textContent).toContain("the broken sheet blew up");
+    fireEvent.click(within(sidebar()).getByRole("button", { name: "Spend by teammate" }));
+    const sheet = await screen.findByRole("dialog", { name: "Spend" });
+    expect(await within(sheet).findByText("Lead spent $8, Researcher $4.")).toBeTruthy();
+    expect(within(sheet).queryByRole("alert")).toBeNull();
+    vi.mocked(console.error).mockRestore();
+  });
+
   it("draws a plugin's item in a built-in tab, under that tab's own rows", async () => {
     setUiFills([
       { slot: "tabItems", key: "workers/spend", fields: { opens: "usage/spend" }, component: spendItem },

@@ -163,7 +163,8 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, harnesses, followUp
   /** Open another popup in this one's place: an earlier task of the same run, from its line. */
   onOpen?: (next: Popup) => void;
 }) {
-  if (popup.kind === "sheet") return <SheetPopup sheet={popup.sheet} onClose={onClose} />;
+  // Keyed by sheet: another sheet never inherits this one's error boundary.
+  if (popup.kind === "sheet") return <SheetPopup key={popup.sheet} sheet={popup.sheet} onClose={onClose} />;
   return popup.kind === "task" ? (
     // Keyed by conversation: a switch never judges the task against the last conversation's rows.
     <TaskPopup key={popup.sessionId} popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} harnesses={harnesses} followUp={followUp} onClose={onClose} onMissing={onMissing} onOpen={onOpen} />
