@@ -11,7 +11,7 @@
  * {@link oldLayoutProblem} only looks. `dataDir` in `@flow-state-dev/app/host`
  * is the half that creates the folder.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { segmentNameProblem } from "./helpers/segment-name";
 
@@ -54,14 +54,34 @@ export const OLD_LAYOUT: readonly string[] = [".fsdev"];
  * it holds a path of {@link OLD_LAYOUT} or of `extra`, each one found named.
  * `undefined` when it holds none. Nothing reads the old paths, so the operator
  * moves what they keep and deletes them.
+ *
+ * A path is `/`-separated; a segment of `*` matches any one entry, so
+ * `["kits", "*", "kit.json"].join("/")` refuses a `kits/` folder only when
+ * a folder in it holds a `kit.json`.
  */
 export function oldLayoutProblem(root: string, extra: readonly string[] = []): string | undefined {
-  const found = [...OLD_LAYOUT, ...extra].map((path) => join(root, path)).filter((path) => existsSync(path));
+  const found = [...OLD_LAYOUT, ...extra].flatMap((path) => existingPaths(root, path.split("/")));
   if (found.length === 0) return undefined;
   return (
     `${found.join(", ")} ${found.length === 1 ? "is" : "are"} the old layout, which nothing reads any more. ` +
     `Move what you keep into ${join(root, FLOW_STATE_DIR)} and delete ${found.length === 1 ? "it" : "them"}.`
   );
+}
+
+/** The paths under `dir` that `segments` names, a `*` segment matching any one entry. */
+function existingPaths(dir: string, segments: readonly string[]): string[] {
+  const [first, ...rest] = segments;
+  if (first === undefined) return existsSync(dir) ? [dir] : [];
+  const names = first === "*" ? (isDirectory(dir) ? readdirSync(dir) : []) : [first];
+  return names.flatMap((name) => existingPaths(join(dir, name), rest));
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 // FIX-3171: the plugin layout the shared walk expands and leaves to the host.

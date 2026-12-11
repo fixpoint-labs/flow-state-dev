@@ -78,3 +78,22 @@ describe("the .flow-state folder's names (ER-1) and the old folder (ER-4)", () =
     ]);
   });
 });
+
+describe("oldLayoutProblem", () => {
+  it("names each old path a root holds, an app's own included, and a `*` segment matches one entry", async () => {
+    const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { oldLayoutProblem } = await import("../src/flow-state-dir");
+    const root = mkdtempSync(join(tmpdir(), "old-layout-"));
+    const kits = ["kits", "*", "kit.json"].join("/");
+    expect(oldLayoutProblem(root, ["notes.json", kits])).toBeUndefined();
+    mkdirSync(join(root, "kits", "a"), { recursive: true });
+    expect(oldLayoutProblem(root, [kits])).toBeUndefined();
+    writeFileSync(join(root, "kits", "a", "kit.json"), "{}");
+    mkdirSync(join(root, ".fsdev"));
+    const problem = oldLayoutProblem(root, ["notes.json", kits]);
+    expect(problem).toContain(join(root, ".fsdev"));
+    expect(problem).toContain(join(root, "kits", "a", "kit.json"));
+    expect(problem).not.toContain("notes.json");
+  });
+});

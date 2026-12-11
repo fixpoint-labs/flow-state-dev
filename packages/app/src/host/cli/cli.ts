@@ -37,8 +37,9 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   readonly kit: SettingsKit<C>;
   /**
    * Paths, relative to a folder, of the app's own layout before `.flow-state/`
-   * (`teammates.json`, `.teammates/`). `init`, `start` and `doctor` refuse a
-   * folder holding one by name, as they refuse core's `OLD_LAYOUT`; nothing reads them.
+   * (`teammates.json`, `.teammates/`), `/`-separated, a `*` segment matching any
+   * one entry (`oldLayoutProblem`). `init`, `start` and `doctor` refuse a folder
+   * holding one by name, as they refuse core's `OLD_LAYOUT`; nothing reads them.
    */
   readonly oldLayout?: readonly string[];
   /** Other kits whose settings the folder holds: `init` confirms their `trustedOnly` values too. */
