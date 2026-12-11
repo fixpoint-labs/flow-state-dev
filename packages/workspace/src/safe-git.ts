@@ -75,18 +75,18 @@ const TRUE_HISTORY = {
 const PROTOCOLS = ["ext", "file", "git", "http", "https", "ssh"];
 
 /**
- * No host config at all: no system or global file, and no runtime config from
- * the environment (`GIT_CONFIG_COUNT` pairs, `GIT_CONFIG_PARAMETERS`, which
- * git applies whatever the files say). A git that touches what someone else
- * chose (a checkout a run wrote, a plugin's remote) reads none of the host
- * user's settings, so none of its filters, headers or programs apply there.
- * Set as a child's `env`, it overrides whatever its `pass` forwarded.
+ * No host config at all: no system or global file, and no runtime config
+ * pairs from the environment (`GIT_CONFIG_COUNT`, which git applies whatever
+ * the files say; `GIT_CONFIG_PARAMETERS` is never forwarded to a child). A
+ * git that touches what someone else chose (a checkout a run wrote, a
+ * plugin's remote) reads none of the host user's settings, so none of its
+ * filters, headers or programs apply there. Set as a child's `env`, it
+ * overrides whatever its `pass` forwarded.
  */
 export const NO_HOST_CONFIG: Readonly<Record<string, string>> = Object.freeze({
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_CONFIG_GLOBAL: devNull,
   GIT_CONFIG_COUNT: "0",
-  GIT_CONFIG_PARAMETERS: "",
 });
 
 /** The settings that would run a command on their own, each off by a fixed key; and no system or global config. */

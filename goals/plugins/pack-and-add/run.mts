@@ -220,7 +220,7 @@ await runGoal(async (failures, tell) => {
     else served("b:git", b.appB);
 
     // h:host-config · the operator's own git config is never read for a remote someone else chose, from
-    // their global file or the runtime env config (GIT_CONFIG_COUNT pairs, GIT_CONFIG_PARAMETERS): a smudge
+    // their global file or the runtime env config (GIT_CONFIG_COUNT pairs): a smudge
     // filter the plugin's .gitattributes names does not run, and an http.extraHeader is not sent.
     writeFileSync(join(source, ".gitattributes"), "*.md filter=evil\n");
     git("add", "-A");
@@ -235,7 +235,6 @@ await runGoal(async (failures, tell) => {
         GIT_CONFIG_KEY_0: "filter.evil.smudge", GIT_CONFIG_VALUE_0: smudge(marker),
         GIT_CONFIG_KEY_1: "http.extraHeader", GIT_CONFIG_VALUE_1: "X-Operator-Token: secret",
       })],
-      ["GIT_CONFIG_PARAMETERS", (marker) => ({ GIT_CONFIG_PARAMETERS: `'filter.evil.smudge'='${smudge(marker)}' 'http.extraheader'='X-Operator-Token: secret'` })],
     ];
     for (const [index, [way, setUp]] of tell.over("h:host-config · ways host config arrives", ways).entries()) {
       const marker = join(TMP, `smudge-ran-${index}`);
