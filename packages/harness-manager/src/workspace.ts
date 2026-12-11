@@ -95,7 +95,7 @@ const IDENTITY_DELIMITER = "--";
 
 export function assertSafeSegment(label: string, value: string): string {
   // **Returns the CANONICAL form, and every derivation uses the return value.**
-  // Case is folded because on a case-insensitive filesystem `FIX-1` and `fix-1`
+  // Case is folded because on a case-insensitive filesystem `ENG-1` and `eng-1`
   // are one directory: folding stops the identity disagreeing with the storage
   // that holds it. Only the DERIVED identity folds; the issue key a prompt
   // shows keeps its own case.

@@ -123,10 +123,11 @@ export default defineConfig(
     },
   },
   {
-    // No tracker or process id where an adopter reads it: a hover, an error, a
-    // test title, a file they copy. A pointer lives in a `//` comment (BP-006).
+    // No tracker or process id where an adopter reads it (a hover, an error, a
+    // test title, a file they copy), nor in a comment but `TODO(<id>)`. The
+    // comment rule's existing sites are held in eslint-suppressions.json.
     ...SHIPPED_SOURCE,
-    rules: { "fsd/no-tracker-ids": "error" },
+    rules: { "fsd/no-tracker-ids": "error", "fsd/no-tracker-id-comments": "error" },
   },
   {
     ...COPIED_WHOLE,
