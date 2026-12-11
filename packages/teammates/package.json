@@ -24,10 +24,6 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": {
-      "types": "./dist/cli/index.d.ts",
-      "default": "./cli/index.ts"
-    },
     "./app": {
       "types": "./dist/cli/index.d.ts",
       "default": "./cli/index.ts"
@@ -50,10 +46,6 @@
   "publishConfig": {
     "access": "public",
     "exports": {
-      ".": {
-        "types": "./dist/cli/index.d.ts",
-        "default": "./dist/cli/index.js"
-      },
       "./app": {
         "types": "./dist/cli/index.d.ts",
         "default": "./dist/cli/index.js"
@@ -86,7 +78,6 @@
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/cursor": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
-    "@flow-state-dev/fsdev": "workspace:*",
     "@flow-state-dev/harness-manager": "workspace:*",
     "@flow-state-dev/memory": "workspace:*",
     "@flow-state-dev/node": "workspace:*",

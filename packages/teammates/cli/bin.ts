@@ -42,6 +42,7 @@ const cli = createAppCli({
   defaultFolder: "~/Teammates",
   defaultPort: DEFAULT_PORT,
   oldLayout: OLD_LAYOUT,
+  pages: "@flow-state-dev/teammates/app",
   readiness: () => readiness.read(),
   start: (opened) => teammatesApp(opened),
 });

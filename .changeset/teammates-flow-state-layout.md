@@ -1,6 +1,7 @@
 ---
 "@flow-state-dev/teammates": minor
 "@flow-state-dev/app": patch
+"@flow-state-dev/fsdev": patch
 ---
 
 Teammates runs from the folder it works in, on the app kit's `.flow-state/` layout (FIX-3169). This replaces the `teammates.json` / `.env.local` / `.teammates/` app folder the pending Teammates changesets describe.
@@ -11,6 +12,7 @@ Teammates runs from the folder it works in, on the app kit's `.flow-state/` layo
 - **Old layout refused.** `init`, `start` and `doctor` refuse a folder holding `teammates.json`, `.teammates/` or `kits/<name>/kit.json` by name, and read, move or delete nothing. Move what you keep into `.flow-state/`.
 - **Variables.** `TEAMMATES_WORKDIR`, `TEAMMATES_APP` and `TEAMMATES_PORT` are gone. The other `TEAMMATES_*` variables still pin their setting, read only from where Teammates was started, never from a `.env` file.
 - **Server installs.** The Docker image keeps its folder at `/data/app` (a git repository) and sets `HOME=/data/home`, so trust and keys survive a new container; `install.sh` makes `/var/lib/teammates/app` the same way. A volume or folder on the old layout stops with the refusal.
-- `@flow-state-dev/app`: `start` refuses a folder on the old layout by name (with no folder named, the current one) instead of opening the default folder past it. `openAppFolder` is exported from `./host`, and the admin flow's names and the keys route's address from `./react`.
+- `@flow-state-dev/app`: `start` refuses a folder on the old layout by name (with no folder named, the current one) instead of opening the default folder past it. `createAppCli({ pages })` names the app's pages as `fsdev dev --app` does, when they aren't the package's root. `openAppFolder` is exported from `./host`, and the admin flow's names and the keys route's address from `./react`.
+- `@flow-state-dev/fsdev`: `executeDevCommand` and its `DevCommandOptions` and `DevServer` types are no longer exported; Teammates was their last user. Run `fsdev dev`, or serve through the app kit's `runAppHost`.
 
 Docs: `catalog/starters/teammates.md` and the package README move to the folder layout, the trust step and the key file.

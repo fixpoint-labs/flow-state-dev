@@ -47,6 +47,12 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   readonly kits?: readonly TrustedKit[];
   /** The port `start` listens on when `--port` names none. Default: a free one. */
   readonly defaultPort?: number;
+  /**
+   * The app's pages as `fsdev dev --app` names them: a package or subpath whose
+   * `getAssetPath()` returns them, resolved from the app's own package. Default:
+   * the package whose command this process runs.
+   */
+  readonly pages?: string;
   /** The folder `start` and `init` open when none is named and this one isn't an app's (D1). `~` is the home folder. */
   readonly defaultFolder: string;
   /**
@@ -161,7 +167,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       host: values.host,
       port,
       cwd: pkg?.root ?? io.cwd,
-      app: pkg?.name,
+      app: options.pages ?? pkg?.name,
       supervise: true,
       open: values["no-open"] !== true,
       banner: [folderLine(workingRoot, choice)],
