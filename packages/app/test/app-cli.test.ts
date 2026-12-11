@@ -7,13 +7,14 @@
  * fails only on a real problem.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createAppCli, type AppCliIo, type AppCommand } from "../src/host/cli/cli";
 import { resolveFolder } from "../src/host/cli/folder";
-import { resolveTrust } from "../src/trust";
+import { packPlugin } from "../src/host/plugins/pack";
+import { readEnables, resolveTrust } from "../src/trust";
 import { trustedOnly } from "../src/trusted-only";
 import { useSandbox } from "./helpers";
 
@@ -420,5 +421,117 @@ describe("init with gitRepository", () => {
     expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
     expect(out.lines.join("\n")).toMatch(/gitfile/);
     expect((await resolveTrust(box.root, [kit])).trusted).toBe(false);
+  });
+});
+
+// The plugin commands every app has: thin over `addPlugin`, `packPlugin` and `sharePlugin`.
+describe("add, pack and share", () => {
+  /** A plugin folder, as its author lays it out, outside the working root. */
+  function pluginDir(): string {
+    const dir = join(box.home, "release-notes");
+    box.plant(dir, {
+      "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }),
+      "notes/hello.md": "hello from the plugin\n",
+    });
+    return dir;
+  }
+
+  it("add shows a packed archive's tree and hash, and on the operator's yes enables it in the trusted folder", async () => {
+    expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
+    const { file } = await packPlugin(pluginDir(), join(box.home, "out"));
+    const out = io("y");
+    expect(await cli().run(["add", file, box.root], out)).toBe(0);
+    const enabled = (await readEnables(join(box.root, ".flow-state")))["release-notes"];
+    expect(enabled).toBeDefined();
+    const text = out.lines.join("\n");
+    expect(text).toContain("notes/hello.md");
+    expect(text).toContain(enabled!.hash);
+    expect(existsSync(join(box.root, ".flow-state/plugins/release-notes/notes/hello.md"))).toBe(true);
+  });
+
+  it("add enables nothing when the operator says no (exit 0), or when there is no terminal to ask on (exit 1)", async () => {
+    expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
+    const { file } = await packPlugin(pluginDir(), join(box.home, "out"));
+    const declined = io("n");
+    expect(await cli().run(["add", file, box.root], declined)).toBe(0);
+    expect(declined.lines.at(-1)).toBe("Nothing added.");
+    const unasked = io();
+    expect(await cli().run(["add", file, box.root], unasked)).toBe(1);
+    expect(unasked.lines.join("\n")).toContain("Hash: ");
+    expect(unasked.lines.at(-1)).toBe("Nothing added: there is no terminal to ask on.");
+    expect(existsSync(join(box.root, ".flow-state/plugins"))).toBe(false);
+    expect(await readEnables(join(box.root, ".flow-state"))).toEqual({});
+  });
+
+  it("add into an untrusted folder fails naming the folder and init, and leaves nothing in plugins/", async () => {
+    expect(await cli().run(["init", box.root], io())).toBe(0);
+    const { file } = await packPlugin(pluginDir(), join(box.home, "out"));
+    const out = io("y");
+    expect(await cli().run(["add", file, box.root], out)).toBe(1);
+    expect(out.lines.join("\n")).toMatch(new RegExp(`${join(box.root, ".flow-state")} is not trusted.*\`init\``));
+    expect(existsSync(join(box.root, ".flow-state/plugins"))).toBe(false);
+    expect(existsSync(join(box.home, ".flow-state/trust.json"))).toBe(false);
+  });
+
+  it("add refuses a hostile source by its shape, starting no process", async () => {
+    // A `git` first on PATH that records each start: the refusal must come before any.
+    const shim = join(box.home, "shim");
+    const starts = join(box.home, "git-starts");
+    box.plant(shim, { git: `#!/bin/sh\necho "$@" >> ${starts}\nexit 1\n` });
+    chmodSync(join(shim, "git"), 0o755);
+    vi.stubEnv("PATH", `${shim}:${process.env.PATH}`);
+    const marker = join(box.root, "marker");
+    // Unquoted, a leading `-` is read as an option the command doesn't take: a usage error.
+    expect(await cli().run(["add", `-oProxyCommand=touch ${marker}`, box.root, "--scope", "user"], io("y"))).toBe(2);
+    // After `--` it is the source, and add's shape check refuses it.
+    for (const source of [`-oProxyCommand=touch ${marker}`, `ext::sh -c touch% ${marker}`]) {
+      const out = io("y");
+      expect(await cli().run(["add", "--scope", "user", "--", source, box.root], out), source).toBe(1);
+      expect(out.lines.join("\n")).toMatch(/https|ssh|not a usable git remote/);
+    }
+    expect(existsSync(starts)).toBe(false);
+    expect(existsSync(marker)).toBe(false);
+    // The control: a remote of an admitted shape does reach git, through the shim.
+    expect(await cli().run(["add", "https://example.invalid/plugin.git", box.root, "--scope", "user"], io("y"))).toBe(1);
+    expect(readFileSync(starts, "utf8")).toContain("https://example.invalid/plugin.git");
+  });
+
+  it("pack archives a plugin folder named against the io's folder, into --out, and names the file", async () => {
+    pluginDir();
+    const out = { ...io(), cwd: box.home };
+    expect(await cli().run(["pack", "release-notes", "--out", "dist"], out)).toBe(0);
+    const file = join(box.home, "dist/release-notes-1.2.0.fsd-plugin.tgz");
+    expect(existsSync(file)).toBe(true);
+    expect(out.lines).toEqual([`Packed release-notes 1.2.0: ${file}`]);
+    expect(execFileSync("tar", ["tzf", file], { encoding: "utf8" }).split("\n").filter(Boolean).sort()).toEqual(["notes/hello.md", "plugin.json"]);
+  });
+
+  it("share packs the folder and names both ways to add it: the archive, and its git remote with no credential", async () => {
+    const dir = pluginDir();
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    execFileSync("git", ["remote", "add", "origin", "https://someone:secret@example.com/release-notes.git"], { cwd: dir });
+    const out = { ...io(), cwd: box.home };
+    expect(await cli().run(["share", dir], out)).toBe(0);
+    const file = join(box.home, "release-notes-1.2.0.fsd-plugin.tgz");
+    expect(existsSync(file)).toBe(true);
+    expect(out.lines).toEqual([
+      `Packed: ${file}`,
+      `Add it from the file: note-app add ${file}`,
+      "Add it from git: note-app add https://example.com/release-notes.git",
+    ]);
+  });
+
+  it("are listed in every app's help, beside the built-ins and before the app's own", async () => {
+    const out = io();
+    expect(await cliWith({ greet }).run(["help"], out)).toBe(0);
+    const help = out.lines.join("\n");
+    expect(help).toMatch(/note-app add +Add a plugin, shown first: <source> \[folder\] \(--scope folder\|user\)/);
+    expect(help).toMatch(/note-app pack +Pack a plugin folder into one archive/);
+    expect(help).toMatch(/note-app share +Pack a plugin, and name the ways to add it/);
+    expect(help.indexOf("note-app share")).toBeLessThan(help.indexOf("note-app greet"));
+  });
+
+  it("are built-in: an app's own command by one of their names is refused when the cli is made", () => {
+    for (const name of ["add", "pack", "share"]) expect(() => cliWith({ [name]: greet }), name).toThrow(`"${name}" is a built-in one`);
   });
 });
