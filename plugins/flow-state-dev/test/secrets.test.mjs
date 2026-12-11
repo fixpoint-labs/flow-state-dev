@@ -100,6 +100,18 @@ describe("the two runtimes search differently, and the report says so", () => {
     expect(secrets[KEY].divergent).toBe(false);
   });
 
+  it("walks up through a folder whose name starts with two dots, in a trusted repository", async () => {
+    // `..cache` is a child of the repository, not its parent: the walk must not stop there.
+    const root = makeTree({
+      ".env.local": `${KEY}=parent-secret\n`,
+      "package.json": manifest({ workspaces: ["..cache/*"] }),
+      "..cache/api/package.json": manifest({ packageManager: "npm@10.0.0" }),
+    });
+    initGit(root);
+    const secrets = resolveSecrets(join(root, "..cache/api"), "node", await trustedEnv(root));
+    expect(secrets[KEY].cli).toMatchObject({ status: "non-empty", path: join(root, ".env.local") });
+  });
+
   it("reports a variable exported in the shell as configured for this shell, not absent", () => {
     const root = makeTree({ "package.json": manifest({ packageManager: "npm@10.0.0" }) });
     const report = buildReport(root, { env: { [KEY]: "exported" } });
