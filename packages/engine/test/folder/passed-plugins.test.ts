@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { fillFromFiles } from "../../src/folder/fill";
 import { passedPlugins, treeHash, type FolderSources } from "../../src/folder/index";
 
 const dirs: string[] = [];
@@ -45,5 +46,12 @@ describe("passedPlugins", () => {
     const base = { scopes: [{ path: folder, scope: "folder" as const }], enables: () => enables };
     expect(await passedPlugins({ ...base, trusted: () => false, plugin: () => ({ fills: true }) })).toEqual([]);
     expect(await passedPlugins({ ...base, trusted: () => true, plugin: () => ({ fills: false, reason: "no" }) })).toEqual([]);
+  });
+
+  it("refuses a plugins/ entry with an ignored name that is a folder, rather than pass over it", async () => {
+    const folder = scope({ "plugins/.DS_Store/plugin.json": "{}", "plugins/Thumbs.db": "a dropping" });
+    const { problems, report } = await fillFromFiles([], { scopes: [{ path: folder, scope: "folder" }], trusted: () => true, enables: () => ({}), plugin: () => ({ fills: true }) });
+    expect(problems.join("\n")).toMatch(/"\.DS_Store" is a directory/);
+    expect(report.skipped).toEqual([]);
   });
 });

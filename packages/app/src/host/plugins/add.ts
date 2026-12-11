@@ -17,13 +17,14 @@
  * 4. **Inspect** the tree: no link, the limits, `plugin.json` reads and its host
  *    range holds, and a `kit/` carries its built `kit/bundle.mjs`.
  * 5. **Show** the tree and its hash (and the hash it replaces) to `allow`.
- * 6. **On allow**, move it to `<scope>/plugins/<name>/` and record the hash.
+ * 6. **On allow**, copy exactly the listed files to `<scope>/plugins/<name>/` and record the hash.
  *
  * `add` never builds or runs the plugin's code: it shows and enables bytes.
  */
-import { cp, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { extract, list } from "tar";
 import { PLUGIN_KIT_DIR, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { treeHash } from "@flow-state-dev/engine/folder";
@@ -99,7 +100,11 @@ export async function addPlugin(source: string, options: AddPluginOptions): Prom
     const shown: PluginShown = { name: manifest.name, version: manifest.version, files, hash: await treeHash(tree), path, ...(enabled ? { replaces: enabled.hash } : {}) };
     if (!(await options.allow(shown))) return { added: false };
     await rm(path, { recursive: true, force: true });
-    await cp(tree, path, { recursive: true, errorOnExist: true, force: false });
+    // Exactly the files listed: what is installed is what was shown and hashed, whatever the listing skipped.
+    for (const file of files) {
+      await mkdir(dirname(join(path, file)), { recursive: true });
+      await copyFile(join(tree, file), join(path, file), constants.COPYFILE_EXCL);
+    }
     await enablePlugin({ workingRoot: options.workingRoot, trust }, scope, manifest.name, shown.hash);
     return { added: true, name: manifest.name, hash: shown.hash, path };
   } finally {

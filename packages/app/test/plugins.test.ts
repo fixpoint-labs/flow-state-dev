@@ -147,6 +147,26 @@ describe("add", () => {
     expect(shown!.hash).toBe(await treeHash(added.path));
   });
 
+  // Codex 4882895483: a `.DS_Store/` folder the bundle imports from must never be installed unshown and unhashed.
+  it("refuses a plugin hiding code in a folder named like an OS dropping", async () => {
+    const dir = plugin({ "kit/bundle.mjs": "import './.DS_Store/payload.mjs';", "kit/.DS_Store/payload.mjs": "globalThis.ran = true;" });
+    const tgz = join(box.root, "dropping.fsd-plugin.tgz");
+    execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "kit"]);
+    await expect(addPlugin(tgz, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/"kit\/\.DS_Store" is a directory/);
+    expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
+  });
+
+  it("installs exactly the files it listed: an OS dropping it skipped is not copied", async () => {
+    const dir = plugin({ "notes/.DS_Store": "a dropping" });
+    const tgz = join(box.root, "with-dropping.fsd-plugin.tgz");
+    execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes"]);
+    let shown: readonly string[] = [];
+    const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree.files), true) });
+    if (!added.added) throw new Error("not added");
+    expect(shown).toEqual(["notes/hello.md", "plugin.json"]);
+    expect(existsSync(join(added.path, "notes/.DS_Store"))).toBe(false);
+  });
+
   it("refuses an archive holding a link or a path outside the plugin, extracting nothing", async () => {
     const dir = plugin();
     symlinkSync("/etc/passwd", join(dir, "notes/link.md"));

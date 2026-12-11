@@ -51,6 +51,23 @@ describe("treeHash", () => {
   });
 });
 
+// Codex 4882895483: an ignored name is skipped only as the file it names. A `.DS_Store/` folder can
+// hold code a bundle imports, so the listing and the hash refuse it rather than pass over it.
+describe("an ignored name that is not a file", () => {
+  it("is refused by listFiles at any depth, and its files are never listed", async () => {
+    const dir = tree({ "kit/bundle.mjs": "import './.DS_Store/payload.mjs';", "kit/.DS_Store/payload.mjs": "evil", "notes/.DS_Store": "dropping" });
+    const { files, refused } = await listFiles(dir);
+    expect(files).toEqual(["kit/bundle.mjs"]);
+    expect(refused.map((report) => [report.path, report.kind])).toEqual([["kit/.DS_Store", "ignored-name"]]);
+    expect(refused[0]!.error.message).toMatch(/"kit\/\.DS_Store" is a directory/);
+  });
+
+  it("makes treeHash refuse the tree, so no hash is ever enabled over it", async () => {
+    const dir = tree({ "Thumbs.db/x.mjs": "evil", "a.md": "a" });
+    await expect(treeHash(dir)).rejects.toThrow(/"Thumbs\.db" is a directory/);
+  });
+});
+
 describe("listFiles", () => {
   it("lists every real file, sorted, past the top-level names it is told to skip", async () => {
     const dir = tree({ "b.md": "", "a/x.md": "", "settings.json": "{}", "deep/settings.json": "{}" });

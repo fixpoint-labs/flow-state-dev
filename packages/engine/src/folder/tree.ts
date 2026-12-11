@@ -12,10 +12,10 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { IGNORED_ENTRIES, classify, openRoot, refusedSymlink, unreadable, type PathReport } from "./walk";
+import { IGNORED_ENTRIES, classify, ignoredEntry, openRoot, refusedIgnoredName, refusedSymlink, unreadable, type PathReport } from "./walk";
 
-/** Why an entry under a root can't be read: a link, or a failure to read it. */
-export type TreeRefusalKind = "symlink" | "unreadable";
+/** Why an entry under a root can't be read: a link, a failure to read it, or an ignored name that is not a file. */
+export type TreeRefusalKind = "symlink" | "unreadable" | "ignored-name";
 
 /** What {@link listFiles} found under a root. */
 export interface ListedTree {
@@ -26,7 +26,7 @@ export interface ListedTree {
 }
 
 /**
- * List every real file under `root`, past {@link IGNORED_ENTRIES} and the
+ * List every real file under `root`, past {@link IGNORED_ENTRIES} files (a folder or link by one of those names is refused, {@link ignoredEntry}) and the
  * top-level names in `skip` (lowercase; matched whatever the entry's case, since
  * on a case-insensitive file system `PLUGINS/` is `plugins/`). Does not open the root: callers open it first
  * (`openRoot`, `openKitFolder`), which refuses a linked root.
@@ -43,10 +43,13 @@ export async function listFiles(root: string, skip: ReadonlySet<string> = new Se
       return;
     }
     for (const name of names.sort()) {
-      if (IGNORED_ENTRIES.has(name) || (prefix === "" && skip.has(name.toLowerCase()))) continue;
+      if (prefix === "" && skip.has(name.toLowerCase())) continue;
       const rel = prefix === "" ? name : `${prefix}/${name}`;
       const entry = await classify(path.join(dir, name));
-      if (entry.kind === "symlink") refused.push({ path: rel, kind: "symlink", error: refusedSymlink("entry", rel) });
+      const ignored = ignoredEntry(name, entry);
+      if (ignored === "skip") continue;
+      if (ignored === "refuse") refused.push({ path: rel, kind: "ignored-name", error: refusedIgnoredName(rel, entry) });
+      else if (entry.kind === "symlink") refused.push({ path: rel, kind: "symlink", error: refusedSymlink("entry", rel) });
       else if (entry.kind === "unreadable") refused.push({ path: rel, kind: "unreadable", error: unreadable("Entry", rel, entry.error) });
       else if (entry.kind === "directory") await walk(path.join(dir, name), rel);
       else if (entry.kind === "file") files.push(rel);

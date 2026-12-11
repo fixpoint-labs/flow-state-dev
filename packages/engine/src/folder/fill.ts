@@ -41,7 +41,7 @@ import {
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
 import { listFiles, treeHash } from "./tree";
-import { IGNORED_ENTRIES, classify, openRoot, openStructuralDirectory, refusedSymlink } from "./walk";
+import { classify, ignoredEntry, openRoot, openStructuralDirectory, refusedIgnoredName, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
 export interface FolderScope {
@@ -277,9 +277,14 @@ async function pluginRoots(
   const roots: OpenRoot[] = [];
   let enables: Readonly<Record<string, { readonly hash: string }>> | undefined;
   for (const name of (opened.entries ?? []).sort()) {
-    if (IGNORED_ENTRIES.has(name)) continue;
     const pluginPath = path.join(dir, name);
     const entry = await classify(pluginPath);
+    const ignored = ignoredEntry(name, entry);
+    if (ignored === "skip") continue;
+    if (ignored === "refuse") {
+      problems.push(`${refusedIgnoredName(name, entry).message} (${dir})`);
+      continue;
+    }
     if (entry.kind === "symlink") {
       problems.push(`${refusedSymlink("plugin", name).message} (${dir})`);
       continue;

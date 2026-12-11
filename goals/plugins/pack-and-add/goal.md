@@ -28,3 +28,5 @@
 | 2026-12-11 | fix/fix-3173 @ df1004b | n/a | FAIL (expected) | `no-trust-check`: g:untrusted, added, landed in `plugins/`, `trust.json` changed |
 | 2026-12-11 | fix/fix-3173 (round 1, pre-push) | n/a | PASS | as above, on tar 8.0.2, with `enablePlugin`'s trust backstop and no node sourcemap; f:bundle 1009 bytes |
 | 2026-12-11 | fix/fix-3173 (round 1, pre-push) | n/a | FAIL (expected) | `ignore-enable`: d:tamper filled. `no-remote-shape`: c:hostile, git started. `no-trust-check` (retargeted at the moved line): g:untrusted, the tree landed in `plugins/` before `enablePlugin`'s backstop refused the enable; `trust.json` unchanged |
+| 2026-12-11 | fix/fix-3173 (round 2, pre-push) | n/a | PASS | as round 1; `listFiles` refuses an ignored name that is a folder, and `add` copies exactly the listed files |
+| 2026-12-11 | fix/fix-3173 (round 2, pre-push) | n/a | FAIL (expected) | `ignore-enable`: d:tamper filled. `no-remote-shape`: c:hostile, git started. `no-trust-check`: g:untrusted, the tree landed in `plugins/` |

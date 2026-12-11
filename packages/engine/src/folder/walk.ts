@@ -255,6 +255,22 @@ export function refusedSymlink(what: string, name: string): Error {
   return new Error(`Symlinked ${what} "${name}" — refused for safety`);
 }
 
+/**
+ * The one rule for an {@link IGNORED_ENTRIES} name met in a walk, once the
+ * entry is classified: `"skip"` for the dropping it names, a regular file;
+ * `"refuse"` for anything else spelled that way (a folder, a link), which can
+ * hold code and so is never passed over unread; `undefined` for any other name.
+ */
+export function ignoredEntry(name: string, entry: Entry): "skip" | "refuse" | undefined {
+  if (!IGNORED_ENTRIES.has(name)) return undefined;
+  return entry.kind === "file" ? "skip" : "refuse";
+}
+
+/** The one wording for an ignored name that is not the file it names. */
+export function refusedIgnoredName(name: string, entry: Entry): Error {
+  return new Error(`"${name}" is a ${entry.kind === "symlink" ? "link" : entry.kind}, not the OS dropping that name means — refused, so nothing in it is passed over unread`);
+}
+
 /** The one wording for a path that is there and could not be read. */
 export function unreadable(what: string, name: string, cause: Error | undefined): Error {
   const detail = cause === undefined ? "" : `: ${cause.message}`;
