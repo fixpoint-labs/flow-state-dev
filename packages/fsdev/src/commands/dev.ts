@@ -1,10 +1,10 @@
 /**
  * `fsdev dev` command — starts an HTTP dev server serving the flow API and DevTool UI.
  *
- * Discovers flows from conventional directories, registers them in a FlowRegistry,
- * then delegates the HTTP server to `@flow-state-dev/node`'s `serve()`, which
- * routes `/api/flows/*` to createFlowApiRouter and serves the DevTool static
- * assets (with SPA fallback) for all other requests.
+ * Loads an `fsdev.config.*` (or discovers flows from conventional directories
+ * and registers them in a FlowRegistry), then hands the runtime to the app
+ * kit's host, which mounts `/api/flows/*` and serves the DevTool static assets
+ * (with SPA fallback) for all other requests.
  *
  * With `--app <package|dir>`, an app's built pages take the root of the port
  * instead, beside the same API, and the DevTool moves to a port of its own over
@@ -17,10 +17,12 @@
  *
  * `--watch` (loopback only) runs this command again as a child under
  * `node --watch` and restarts it on a Lab change, reloading the open pages; an
- * `--app` with a source folder is served through its own Vite (`dev-watch.ts`,
- * `dev-vite.ts`).
+ * `--app` with a source folder is served through its own Vite.
+ *
+ * Serving is the app kit's one host (`runAppHost` from `@flow-state-dev/app/host`),
+ * the same one an app's own CLI starts on. What is fsdev's here is the runtime:
+ * an `fsdev.config.*`'s FlowState, or flows discovered over local stores.
  */
-import { exec } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import type { Command } from "commander";
@@ -31,34 +33,18 @@ import {
   type FlowState
 } from "@flow-state-dev/engine";
 import { createModelResolver } from "@flow-state-dev/core";
-import { type DevToolConnectionConfig, type FlowApiRouter } from "@flow-state-dev/engine/host";
-import {
-  createPageHtmlTransform,
-  isLoopbackHost,
-  serve,
-  type ServeHandle,
-} from "@flow-state-dev/node";
+import type { DevToolConnectionConfig, FlowApiRouter } from "@flow-state-dev/engine/host";
+import { isLoopbackHost } from "@flow-state-dev/node";
+import { DEFAULT_HOST, reportWatchFiles, runAppHost, type AppHostOptions, type HostRuntime } from "@flow-state-dev/app/host";
 import { openLocalStores, parseStoreFlag, STORE_FLAG_HELP, type LocalStoreKind } from "../local-store";
 import { declaredDevtoolConfig } from "../devtool-config";
-import { resolveApp, type AppPages } from "../dev-app";
-import { createVitePages } from "../dev-vite";
-import {
-  announceReady,
-  chainPageHandlers,
-  createReloadSignal,
-  reportWatchFiles,
-  superviseDev,
-  takeWatchChild,
-  watchLabFiles,
-  type ReloadSignal,
-} from "../dev-watch";
 import { formatFailedImportSection } from "../resolve-flow";
 import { locateConfig } from "../load-config";
 import { resolveRuntimeSource, assertNoFlowDirWithConfig } from "../resolve-runtime";
 import { forceModelResolver } from "@flow-state-dev/core/internal";
 import { CliError } from "../resolve-block";
 import { cliAction, collectValues } from "../cli-options";
-import { EXIT_SUCCESS, EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR, EXIT_CONFIG_ERROR } from "../exit-codes";
+import { EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR, EXIT_CONFIG_ERROR } from "../exit-codes";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Options for {@link executeDevCommand}: the `fsdev dev` flags, plus programmatic extras. */
@@ -109,9 +95,6 @@ export interface DevCommandOptions {
   store?: LocalStoreKind;
 }
 
-/** Name of the meta tag that carries the DevTool's address to an app's pages. */
-const DEVTOOL_URL_META = "fsdev-devtool-url";
-
 /** The running dev server, as {@link executeDevCommand} returns it. */
 export interface DevServer {
   /** Address of the pages at the root of the port (the DevTool, or the `--app` pages). */
@@ -124,9 +107,6 @@ export interface DevServer {
    */
   close(): Promise<void>;
 }
-
-/** The default bind: loopback only. */
-const DEFAULT_HOST = "127.0.0.1";
 
 /** Registers the `dev` subcommand on the given commander program. */
 export function registerDevCommand(program: Command): void {
@@ -155,8 +135,8 @@ export function registerDevCommand(program: Command): void {
  * the server listens, with a handle to stop it; SIGINT/SIGTERM stop it and exit.
  *
  * With `watch`, the process supervises instead: it resolves once a child runs
- * the server under `node --watch` (see `dev-watch.ts`), and the child, which
- * runs this same function, serves.
+ * the server under `node --watch`, and the child, which runs this same
+ * function, serves. Both halves are the app kit's host.
  */
 export async function executeDevCommand(options: DevCommandOptions): Promise<DevServer> {
   // A whole number in range: parseInt would bind 12 for "12abc".
@@ -166,104 +146,58 @@ export async function executeDevCommand(options: DevCommandOptions): Promise<Dev
     throw new CliError(`Invalid port: ${options.port}`, EXIT_CONFIG_ERROR);
   }
   const host = options.host ?? DEFAULT_HOST;
-  const loopback = isLoopbackHost(host);
   const cwd = options.cwd ?? process.cwd();
-  // Set when this process is a child a `--watch` parent started.
-  const watchChild = takeWatchChild();
 
-  if (options.watch === true && !loopback) {
-    throw new CliError(
-      `Refusing --watch on ${host}: it restarts the server and reloads its pages for local development, ` +
-        `so it binds loopback only. Bind --host 127.0.0.1.`,
-      EXIT_CONFIG_ERROR,
-    );
-  }
-
-  // The app's pages, checked before the config loads so bad input fails first.
-  const app =
-    options.app === undefined
-      ? undefined
-      : await resolveApp(options.app, cwd, options.watch === true);
-
-  if (options.watch === true && watchChild === undefined) {
-    // The parent: bad input fails here, since a child that fails before it
-    // reports a file leaves `node --watch` nothing to restart it on.
-    if (typeof options.config === "string") locateConfig({ cwd, configPath: options.config });
-    for (const file of options.dotenv ?? []) {
-      const path = isAbsolute(file) ? file : resolve(cwd, file);
-      if (!existsSync(path)) throw new CliError(`--dotenv file not found: ${path}`, EXIT_CONFIG_ERROR);
-    }
-    // The child loads the config.
-    let devtool = false;
-    if (app !== undefined && options.devtool !== false) devtool = await resolveDevToolAssets().then(() => true, () => false);
-    const supervisor = await superviseDev({
-      host,
-      port,
-      devtool,
-      onFirstReady: (url) => {
-        if (options.open !== false) openBrowser(shownUrl(url, host));
-      },
-    });
-    process.stderr.write(
-      `\n  Watching: a save to a file the config loaded restarts the server, and open pages reload.\n`,
-    );
-    return withSignals(supervisor);
-  }
-  if (app?.note !== undefined) process.stderr.write(`${app.note}\n`);
-
-  let reload: ReloadSignal | undefined;
-  if (watchChild !== undefined) {
-    // Before the config loads, so a save to a file it reads at import (a tree
-    // file, say) restarts this child even when that file made the load fail.
-    const configPath =
-      options.config === false
-        ? undefined
-        : locateConfig({ cwd, configPath: typeof options.config === "string" ? options.config : undefined });
-    if (configPath !== undefined) {
-      const pages = app?.pages.kind === "source" ? app.pages.root : app?.pages.dir;
-      watchLabFiles(dirname(configPath), pages === undefined ? [] : [pages]);
-    }
-    reload = createReloadSignal();
-  }
-
-  const runtime = await resolveDevRuntime(options, host, loopback);
-
-  const server = await startListeners({
-    ...runtime,
-    allowUnauthenticated: options.allowUnauthenticated,
+  return runAppHost({
     host,
-    port: watchChild?.port ?? port,
-    devtool: options.devtool !== false,
-    devtoolPort: watchChild?.devtoolPort ?? 0,
-    appPages: app?.pages,
+    port,
+    cwd,
+    app: options.app,
+    watch: options.watch === true,
+    open: options.open,
+    allowUnauthenticated: options.allowUnauthenticated,
     pageMeta: options.pageMeta,
-    // A child's browser opens from the parent, once.
-    open: watchChild === undefined && options.open !== false,
-    reload,
+    ...devHostOptions({ ...options, cwd, host }),
   });
-  announceReady();
-  return server;
 }
 
-/** The runtime `fsdev dev` serves, and what it takes to print and release it. */
-interface DevRuntime {
-  /** The config's FlowState, or the discovery path's router. */
-  serveApp: FlowState | FlowApiRouter;
-  flowNames: string[];
-  dataLine: string;
-  /** DevTool connection config declared in the config (userId / bearer token). */
-  devtoolConfig: DevToolConnectionConfig | undefined;
-  /** Closes the discovery path's SQLite stores, which no FlowState owns. */
-  closeStores: (() => void) | undefined;
-  /** Dispose the runtime when a server fails to bind. */
-  releaseRuntime(): Promise<void>;
+/**
+ * fsdev's half of a host: the runtime `fsdev dev` serves (an `fsdev.config.*`'s
+ * FlowState, or discovered flows over local stores), the DevTool beside it, the
+ * parent's input checks and the folder a `--watch` child watches. Hand it to
+ * `runAppHost` from `@flow-state-dev/app/host` with the address and the app; a
+ * command that serves a Lab through the app kit's host does too.
+ */
+export function devHostOptions(
+  options: Pick<DevCommandOptions, "cwd" | "config" | "flowDir" | "dotenv" | "model" | "store" | "devtool" | "host">,
+): Pick<AppHostOptions, "runtime" | "devtool" | "check" | "watchDir"> {
+  const cwd = options.cwd ?? process.cwd();
+  const host = options.host ?? DEFAULT_HOST;
+  return {
+    devtool: options.devtool === false ? undefined : resolveDevToolAssets,
+    check: () => {
+      if (typeof options.config === "string") locateConfig({ cwd, configPath: options.config });
+      for (const file of options.dotenv ?? []) {
+        const path = isAbsolute(file) ? file : resolve(cwd, file);
+        if (!existsSync(path)) throw new CliError(`--dotenv file not found: ${path}`, EXIT_CONFIG_ERROR);
+      }
+    },
+    watchDir: () => {
+      const configPath =
+        options.config === false
+          ? undefined
+          : locateConfig({ cwd, configPath: typeof options.config === "string" ? options.config : undefined });
+      return configPath === undefined ? undefined : dirname(configPath);
+    },
+    runtime: () => resolveDevRuntime({ ...options, cwd }, host, isLoopbackHost(host)),
+  };
 }
 
 /**
  * Load the config (or discover flows) and resolve the runtime, applying the
  * network-bind guards. Throws a CliError for bad input, as `fsdev dev` reports it.
  */
-async function resolveDevRuntime(options: DevCommandOptions, host: string, loopback: boolean): Promise<DevRuntime> {
+async function resolveDevRuntime(options: Pick<DevCommandOptions, "cwd" | "config" | "flowDir" | "dotenv" | "model" | "store" | "devtool">, host: string, loopback: boolean): Promise<HostRuntime> {
   // 0-1. Load .env and resolve the runtime source (shared prelude). With an
   // fsdev.config.*, the dev server serves the app's own router (so the DevTool
   // observes the app's real stores/flows); otherwise it discovers flows and
@@ -447,239 +381,6 @@ async function resolveDevRuntime(options: DevCommandOptions, host: string, loopb
   };
 }
 
-/** What {@link startListeners} serves, and where. */
-interface ListenerOptions extends DevRuntime {
-  allowUnauthenticated?: boolean;
-  host: string;
-  port: number;
-  /** Whether to serve the DevTool ({@link DevCommandOptions.devtool}). */
-  devtool: boolean;
-  /** The DevTool's port beside an app: fixed by a `--watch` parent, else `0`. */
-  devtoolPort: number;
-  appPages: AppPages | undefined;
-  /** Extra page meta from a programmatic caller. */
-  pageMeta: Record<string, string> | undefined;
-  open: boolean;
-  /** Set in a `--watch` child: the pages reload when the next child is up. */
-  reload: ReloadSignal | undefined;
-}
-
-/** How long a `--watch` child's servers wait for open requests before a restart closes them. */
-const WATCH_SHUTDOWN_GRACE_MS = 1_000;
-
-/**
- * How long a `--watch` child's whole shutdown may take before it exits anyway.
- * The runtime waits up to its drain budget (30 s by default) for runs still
- * going, and a held run would hold every restart that long. A restart is a new
- * process either way; a run cut off here is left as a killed process leaves it.
- *
- * A ceiling on the exit rather than a smaller drain budget, because the budget
- * (`dispatchDrainTimeoutMs`) is fixed when the config builds its FlowState and
- * `dispose()` takes none. Exiting before the stores close is what a kill does:
- * a committed SQLite write survives an unclosed connection, and the run left
- * `in_progress` is marked interrupted by the restarted child's recovery sweep
- * (`detectInterruptedRequests`) once its heartbeat goes stale.
- */
-const WATCH_SHUTDOWN_CEILING_MS = 3_000;
-
-/**
- * Start the servers over a resolved runtime, print the banner, and install the
- * SIGINT/SIGTERM teardown. Releases the runtime when a server fails to bind.
- */
-async function startListeners(o: ListenerOptions): Promise<DevServer> {
-  const { host, appPages, reload } = o;
-
-  // 2. Resolve DevTool asset path. Done after the runtime resolves so invalid
-  // args or an empty discovery surface as their own errors before this IO.
-  // Beside an app the DevTool is optional: without its pages the app still
-  // starts, and its pages get no address.
-  let devtoolAssets: string | undefined;
-  try {
-    if (o.devtool) devtoolAssets = await resolveDevToolAssets();
-  } catch (err) {
-    if (appPages === undefined) throw err;
-    process.stderr.write(
-      `DevTool not served beside the app, so its pages get no ${DEVTOOL_URL_META}: ` +
-        `${errorText(err)}\n`,
-    );
-  }
-
-  // Under --watch, each server stamps its pages with the boot id and serves
-  // the stream they reload from, and drains quickly so a restart isn't held up.
-  const watchOptions =
-    reload === undefined
-      ? {}
-      : { pageScript: reload.pageScript, pageHandler: reload.handler, shutdownGraceMs: WATCH_SHUTDOWN_GRACE_MS };
-
-  // 3. Serve over HTTP via the shared Node host adapter. `serve` owns the
-  // node:http bridge (incl. unbuffered SSE) and static serving; the dev server
-  // binds loopback by default (not the PaaS-default 0.0.0.0) and mounts the
-  // API under /api/flows. Passing a FlowState lets serve() resolve and dispose
-  // it; passing a router leaves store lifecycle to the dev command. The dev
-  // command owns shutdown, so each serve() opts out of its signal handlers.
-  //
-  // With an app, the DevTool gets a port of its own over the same runtime (its
-  // build loads its files from `/`, so it can't share the app's origin), and
-  // starts first because its address goes into the app's pages.
-  let devtoolHandle: ServeHandle | undefined;
-  if (appPages !== undefined && devtoolAssets !== undefined) {
-    devtoolHandle = await serve(o.serveApp, {
-      port: o.devtoolPort,
-      host,
-      allowUnauthenticated: o.allowUnauthenticated,
-      basePath: "/api/flows",
-      staticDir: devtoolAssets,
-      devtoolConfig: o.devtoolConfig,
-      ...(reload === undefined ? {} : { pageMeta: reload.pageMeta }),
-      ...watchOptions,
-      handleSignals: false,
-      // The app's server owns the shared runtime and disposes it last.
-      disposeOnClose: false,
-    }).catch(async (err: unknown) => {
-      await o.releaseRuntime();
-      throw new CliError(errorText(err), EXIT_CONFIG_ERROR);
-    });
-  }
-  const devtoolUrl = devtoolHandle === undefined ? undefined : `http://${urlHost(host)}:${devtoolHandle.port}/`;
-  // A wildcard bind address reaches nothing from a browser, and the server
-  // can't know which of its addresses the browser used, so the page gets no
-  // DevTool address then; the banner still prints the port.
-  const pageMeta = {
-    ...o.pageMeta,
-    ...reload?.pageMeta,
-    ...(devtoolUrl === undefined || isWildcardHost(host) ? {} : { [DEVTOOL_URL_META]: devtoolUrl }),
-  };
-
-  // From source, Vite answers the page requests a built directory would, and
-  // its index goes through the same page transform serve() applies.
-  const vite =
-    appPages?.kind === "source"
-      ? createVitePages({
-          root: appPages.root,
-          viteEntry: appPages.viteEntry,
-          htmlTransform: createPageHtmlTransform({
-            host,
-            devtoolConfig: o.devtoolConfig,
-            pageMeta,
-            pageScript: reload?.pageScript,
-          }),
-        })
-      : undefined;
-  const pageHandler =
-    reload === undefined ? vite?.handler : chainPageHandlers(reload.handler, vite?.handler);
-
-  let handle: ServeHandle;
-  try {
-    handle = await serve(o.serveApp, {
-      port: o.port,
-      host,
-      allowUnauthenticated: o.allowUnauthenticated,
-      basePath: "/api/flows",
-      staticDir: appPages === undefined ? devtoolAssets : appPages.kind === "built" ? appPages.dir : undefined,
-      devtoolConfig: o.devtoolConfig,
-      pageMeta,
-      ...watchOptions,
-      pageHandler,
-      handleSignals: false,
-    });
-    await vite?.attach(handle.server).catch(async (err: unknown) => {
-      await handle.close();
-      throw err;
-    });
-  } catch (err) {
-    // A server failed to bind (e.g. EADDRINUSE) or Vite failed to start.
-    // Ownership of the resolved runtime never transferred, so release it here.
-    reload?.close();
-    await devtoolHandle?.close().catch(() => {});
-    await vite?.close().catch(() => {});
-    await o.releaseRuntime();
-    throw new CliError(errorText(err), EXIT_CONFIG_ERROR);
-  }
-
-  const url = `http://${urlHost(host)}:${handle.port}/`;
-  const shown = (u: string) => shownUrl(u, host);
-  process.stderr.write("\n");
-  if (appPages === undefined) {
-    process.stderr.write(`  DevTool server running at ${shown(url)}\n`);
-  } else {
-    const from = appPages.kind === "built" ? appPages.dir : `${appPages.root}, through Vite`;
-    process.stderr.write(`  App:     ${shown(url)}  (${from})\n`);
-    if (o.devtool) process.stderr.write(`  DevTool: ${devtoolUrl === undefined ? "not served" : shown(devtoolUrl)}\n`);
-  }
-  process.stderr.write("\n");
-  process.stderr.write(`  Flows:  ${o.flowNames.join(", ")}\n`);
-  process.stderr.write(`  API:    ${shown(url)}/api/flows\n`);
-  process.stderr.write(`  Data:   ${o.dataLine}\n`);
-  process.stderr.write("\n");
-
-  if (o.open) {
-    openBrowser(shown(url));
-  }
-
-  // Graceful shutdown. Open reload streams end first, so the pages reconnect
-  // to the next server. The DevTool's server drains without disposing; then
-  // the app's server drains and (in the config path) disposes the FlowState
-  // both share, so the runtime outlives every in-flight request. The discovery
-  // path additionally closes the SQLite stores it owns. serve's own signal
-  // handling is disabled above so this is the single teardown path.
-  return withSignals(
-    {
-      url,
-      devtoolUrl,
-      close: async () => {
-        reload?.close();
-        await devtoolHandle?.close();
-        await vite?.close();
-        await handle.close();
-        o.closeStores?.();
-      },
-    },
-    reload === undefined ? undefined : WATCH_SHUTDOWN_CEILING_MS,
-  );
-}
-
-/**
- * `server`, with SIGINT/SIGTERM closing it and exiting. Its `close()` becomes
- * idempotent and removes the handlers once closed, so a second signal
- * mid-shutdown is ignored. With `ceilingMs`, a signal exits once that long has
- * passed even if the close has not finished.
- */
-function withSignals(server: DevServer, ceilingMs?: number): DevServer {
-  let closing: Promise<void> | undefined;
-  const close = (): Promise<void> => {
-    closing ??= (async () => {
-      await server.close();
-      process.off("SIGINT", onSignal);
-      process.off("SIGTERM", onSignal);
-    })();
-    return closing;
-  };
-  const onSignal = () => {
-    if (closing !== undefined) return;
-    process.stderr.write("\nShutting down...\n");
-    void close().then(() => process.exit(EXIT_SUCCESS));
-    if (ceilingMs !== undefined) setTimeout(() => process.exit(EXIT_SUCCESS), ceilingMs).unref();
-  };
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
-  return { url: server.url, devtoolUrl: server.devtoolUrl, close };
-}
-
-/** `url` as the banner prints it: `localhost` for the default bind, as it always has, without a trailing slash. */
-function shownUrl(url: string, host: string): string {
-  return (host === DEFAULT_HOST ? url.replace(DEFAULT_HOST, "localhost") : url).replace(/\/$/, "");
-}
-
-/** Whether `host` is an all-interfaces bind address rather than one a browser can reach. */
-function isWildcardHost(host: string): boolean {
-  return host === "0.0.0.0" || host === "::" || host === "[::]";
-}
-
-/** `host` as it goes in a URL: an IPv6 address in brackets. */
-function urlHost(host: string): string {
-  return host.includes(":") ? `[${host}]` : host;
-}
-
 /**
  * Resolves the DevTool static assets directory.
  * Tries the published @flow-state-dev/devtool package first,
@@ -712,18 +413,4 @@ async function resolveDevToolAssets(): Promise<string> {
     "  # or in the monorepo: cd apps/devtool && pnpm build",
     EXIT_CONFIG_ERROR,
   );
-}
-
-/** Opens a URL in the default browser (best-effort, non-blocking). */
-function openBrowser(url: string): void {
-  const platform = process.platform;
-
-  const command =
-    platform === "darwin" ? `open "${url}"` :
-    platform === "win32" ? `start "" "${url}"` :
-    `xdg-open "${url}"`;
-
-  exec(command, () => {
-    // Ignore errors — browser opening is best-effort
-  });
 }

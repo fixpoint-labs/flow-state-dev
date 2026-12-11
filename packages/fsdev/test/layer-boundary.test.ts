@@ -23,10 +23,11 @@ const packages = resolve(import.meta.dirname, "..", "..");
 /** The modules that make up the hook. */
 const HOOK_MODULES = [
   "fsdev/src/commands/dev.ts",
-  "fsdev/src/dev-app.ts",
-  "fsdev/src/dev-vite.ts",
-  "fsdev/src/dev-watch.ts",
-  "fsdev/src/dev-watch-preload.ts",
+  "app/src/host/app-pages.ts",
+  "app/src/host/vite-pages.ts",
+  "app/src/host/restart-parent.ts",
+  "app/src/host/watch-preload.ts",
+  "app/src/host/serve-host.ts",
   "fsdev/src/commands/gen.ts",
   "node/src/serve.ts",
   "node/src/page-html.ts",

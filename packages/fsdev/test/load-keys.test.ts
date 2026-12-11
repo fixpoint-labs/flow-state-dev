@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { grantTrust } from "@flow-state-dev/app/host";
 import { loadKeys } from "../src/load-keys";
+import { executeInitCommand } from "../src/commands/init";
 import { CliError } from "../src/resolve-block";
 import { EXIT_CONFIG_ERROR } from "../src/exit-codes";
 
@@ -48,7 +49,7 @@ describe("loadKeys in a repository nobody trusted", () => {
     expect(process.env.__FSDEV_USER).toBe("user");
     expect(files).toEqual([join(top, "home", ".flow-state", ".env")]);
     expect(stderr).toContain(`skipped ${join(app, ".env.local")}: ${repo} is not a trusted folder`);
-    expect(stderr).toContain("Pass the file with --dotenv, or move its keys to ~/.flow-state/.env");
+    expect(stderr).toContain("Trust it with `fsdev init --trust` there. Pass the file with --dotenv, or move its keys to ~/.flow-state/.env");
   });
 });
 
@@ -92,5 +93,31 @@ describe("loadKeys --dotenv", () => {
     expect(failed).toBeInstanceOf(CliError);
     expect((failed as CliError).exitCode).toBe(EXIT_CONFIG_ERROR);
     expect((failed as CliError).message).toBe(`--dotenv file not found: ${join(app, "missing.env")}`);
+  });
+});
+
+// FIX-3181: the fix the skip line names. `fsdev init` grants trust to the repository only on
+// confirmation, so the walk-up reads its .env.local after, and never on its own.
+describe("fsdev init", () => {
+  it("with no terminal and no --trust, leaves the repository untrusted and says how to trust it", async () => {
+    await executeInitCommand({ cwd: app });
+    expect(stderr).toContain("fsdev init --trust");
+    await loadKeys(app);
+    expect(process.env.__FSDEV_LOCAL).toBeUndefined();
+  });
+
+  it("with --trust, trusts the repository's root, so the walk-up reads its .env.local", async () => {
+    await executeInitCommand({ cwd: app, trust: true });
+    await loadKeys(app);
+    expect(process.env.__FSDEV_LOCAL).toBe("local");
+  });
+
+  it("on a terminal, trusts only on yes", async () => {
+    await executeInitCommand({ cwd: app, ask: async () => "no" });
+    await loadKeys(app);
+    expect(process.env.__FSDEV_LOCAL).toBeUndefined();
+    await executeInitCommand({ cwd: app, ask: async () => "y" });
+    await loadKeys(app);
+    expect(process.env.__FSDEV_LOCAL).toBe("local");
   });
 });

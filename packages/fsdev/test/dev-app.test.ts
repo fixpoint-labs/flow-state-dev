@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { join, resolve } from "node:path";
 import { executeDevCommand, type DevServer } from "../src/commands/dev";
-import { CliError } from "../src/resolve-block";
+import { AppHostError as CliError } from "@flow-state-dev/app/host";
 import { EXIT_CONFIG_ERROR } from "../src/exit-codes";
 
 const devtool = vi.hoisted(() => ({ dir: undefined as string | undefined }));

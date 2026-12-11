@@ -109,6 +109,15 @@ export interface ReadKeysOptions {
  * @throws Error from `resolveScopes` on a multi-principal host with no principal.
  */
 export async function readKeys(from: ReadFrom, options: ReadKeysOptions = {}): Promise<ReadKeysResult> {
+  return readKeysNow(from, options);
+}
+
+/**
+ * {@link readKeys}, synchronously: for a model resolver, which resolves a
+ * call's model synchronously and reads the principal's keys at the call.
+ * Host-internal (`principal-models.ts`); never exported from `./host`.
+ */
+export function readKeysNow(from: ReadFrom, options: ReadKeysOptions = {}): ReadKeysResult {
   const keys: Record<string, string> = { ...definedOnly(options.launchEnv ?? launchEnv()) };
   const refused: { name: string; file: string }[] = [];
   const files: string[] = [];

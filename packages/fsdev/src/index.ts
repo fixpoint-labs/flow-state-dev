@@ -13,7 +13,7 @@ export {
   EXIT_SCAFFOLD_ERROR,
   EXIT_INTERNAL_ERROR,
 } from "./exit-codes";
-export { executeDevCommand } from "./commands/dev";
+export { executeDevCommand, devHostOptions } from "./commands/dev";
 export type { DevCommandOptions, DevServer } from "./commands/dev";
 export type { FsdevGenerator, GeneratedModule } from "./commands/gen";
 // Three names, not six. A shipper embeds the block, renders it, and asserts its own copy —

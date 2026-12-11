@@ -181,7 +181,7 @@ describe("renderNextSteps", () => {
       for (const line of rendered.split("\n")) {
         const subcommand = /(?:^|\s)fsdev\s+(\w[\w-]*)/.exec(line)?.[1];
         if (subcommand === undefined) continue;
-        if (["run", "block", "chat", "benchmark"].includes(subcommand)) continue;
+        if (["run", "block", "chat", "benchmark", "init"].includes(subcommand)) continue;
         const port = /--port[= ](\d+)/.exec(line)?.[1];
         expect(port, `\`${line.trim()}\` binds a port without naming one`).toBeDefined();
         expect(Number(port)).toBeGreaterThanOrEqual(4210);

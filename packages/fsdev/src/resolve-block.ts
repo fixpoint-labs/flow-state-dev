@@ -5,6 +5,7 @@
 import { resolve, isAbsolute } from "node:path";
 import { existsSync } from "node:fs";
 import type { BlockDefinition, BlockKind } from "@flow-state-dev/core/types";
+import { AppHostError } from "@flow-state-dev/app/host";
 import { EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR } from "./exit-codes";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -34,12 +35,10 @@ export function isBlockDefinition(value: unknown): value is BlockDefinition {
   );
 }
 
-export class CliError extends Error {
-  constructor(
-    message: string,
-    public readonly exitCode: number,
-  ) {
-    super(message);
+/** fsdev's refusal: printed, then the command exits with `exitCode`. The app host's refusals are its base, so fsdev prints both alike. */
+export class CliError extends AppHostError {
+  constructor(message: string, exitCode: number) {
+    super(message, exitCode);
     this.name = "CliError";
   }
 }

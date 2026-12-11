@@ -1,7 +1,7 @@
 {
   "name": "@flow-state-dev/app",
   "version": "0.0.0",
-  "description": "The app kit: an FSD app's .flow-state/ folder — settings scopes, keys, each app's data folder and folder trust.",
+  "description": "The app kit: an FSD app's .flow-state/ folder \u2014 settings scopes, keys, each app's data folder and folder trust.",
   "keywords": [
     "ai",
     "agents",
@@ -58,6 +58,7 @@
   "dependencies": {
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
+    "@flow-state-dev/node": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
     "zod": "^3.25.76"
   },

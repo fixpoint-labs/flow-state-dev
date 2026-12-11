@@ -1,5 +1,5 @@
 /**
- * Preloaded (`--import`) into each child `fsdev dev --watch` runs under
+ * Preloaded (`--import`) into each child the restart parent runs under
  * `node --watch`, before any other module loads.
  *
  * `node --watch` restarts on a change to any module its child reports loading.

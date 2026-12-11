@@ -1,0 +1,55 @@
+/**
+ * Opening an app folder for `start`: which keys reach the shared process
+ * environment depends on how many principals the host serves, and the old
+ * `.fsdev/` layout is refused by name.
+ */
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { createAppCli } from "../src/host/cli";
+import { openAppFolder } from "../src/host/folder";
+import { useSandbox } from "./helpers";
+
+const box = useSandbox();
+const kit = { kitName: "note-app", configSchema: z.object({ title: z.string().default("Notes") }) };
+const NAME = "__APP_KIT_USER_KEY";
+
+afterEach(() => {
+  delete process.env[NAME];
+});
+
+describe("openAppFolder", () => {
+  it("single: sets the user's key in process.env, once", async () => {
+    box.plant(box.home, { ".flow-state/.env": `${NAME}=from-user\n` });
+    const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} });
+    expect(process.env[NAME]).toBe("from-user");
+    expect(opened.settings).toEqual({ title: "Notes" });
+    expect(opened.dataRoot).toBe(join(box.root, ".flow-state", "data", "note-app"));
+  });
+
+  it("multi: leaves every user file's key out of process.env, the shared one", async () => {
+    box.plant(box.home, { ".flow-state/.env": `${NAME}=from-user\n` });
+    const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "multi", write: () => {} });
+    expect(process.env[NAME]).toBeUndefined();
+    expect(() => opened.models()("openai/gpt-6-luna")).toThrow(/principal/);
+  });
+
+  it("refuses a folder holding the old .fsdev/ layout, by name", async () => {
+    box.plant(box.root, { ".fsdev/data/x": "" });
+    await expect(openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} })).rejects.toThrow(/\.fsdev/);
+  });
+});
+
+describe("start", () => {
+  it("refuses a folder init hasn't made, before anything listens, naming init", async () => {
+    const lines: string[] = [];
+    const spawned = vi.fn();
+    const code = await createAppCli({ app: "note-app", kit, defaultFolder: join(box.home, "NoteApp"), start: spawned }).run(["start", box.root, "--no-open"], {
+      cwd: box.root,
+      write: (line) => lines.push(line),
+    });
+    expect(code).toBe(3);
+    expect(lines.join("\n")).toMatch(/note-app init/);
+    expect(spawned).not.toHaveBeenCalled();
+  });
+});

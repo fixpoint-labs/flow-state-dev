@@ -5,12 +5,13 @@
  *     shift-manager [--config <path>] [--port <n>] [--host <host>] [--shift <day|evening|night>]
  *                   [--dev] [--assets <dir>] [--no-open]
  *
- * A thin wrapper over `fsdev dev`'s app hook (`executeDevCommand`) with this
- * package as the app: one port serves the Lab's API under `/api/flows` and
+ * Served by the app kit's host (`runAppHost` from `@flow-state-dev/app/host`)
+ * with this package as the app, over the Lab's runtime as fsdev resolves it
+ * (`devHostOptions`): one port serves the Lab's API under `/api/flows` and
  * Shift Manager's pages, and the DevTool runs over the same Lab on a port of
  * its own, its address handed to the page as the `fsdev-devtool-url` meta.
- * Everything about serving, the network-bind guards and `--dev`'s restarts is
- * fsdev's. What is Shift Manager's own: the default port, and the shift
+ * Serving, the network-bind guards and `--dev`'s restarts are the host's; the
+ * Lab's runtime is fsdev's. What is Shift Manager's own: the default port, and the shift
  * profile, whose theme goes to the page as the `shift-manager-theme`
  * meta (and, for an older build of the pages, `shift-manager-color-scheme`).
  * `--assets <dir>` is fsdev's `--app <dir>` under the name this command
@@ -34,7 +35,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { EXIT_CONFIG_ERROR, EXIT_INTERNAL_ERROR, executeDevCommand, locateConfig } from "@flow-state-dev/fsdev";
+import { runAppHost } from "@flow-state-dev/app/host";
+import { EXIT_CONFIG_ERROR, EXIT_INTERNAL_ERROR, devHostOptions, locateConfig } from "@flow-state-dev/fsdev";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The shift profiles `--shift` picks from, one `<name>.json` each. */
@@ -116,15 +118,17 @@ async function main(): Promise<void> {
 
   // Process-global: a Lab's relative paths resolve from where the command was typed.
   process.chdir(invokedFrom);
-  await executeDevCommand({
+  const port = /^\d+$/.test(values.port) && Number(values.port) <= 65535 ? Number(values.port) : undefined;
+  if (port === undefined) throw new Refusal(`Invalid port: ${values.port}`);
+  await runAppHost({
     cwd: invokedFrom,
-    config,
-    port: values.port,
+    port,
     host: values.host,
     watch: values.dev === true,
     open: values["no-open"] !== true,
     app: values.assets === undefined ? APP : resolve(invokedFrom, values.assets),
     pageMeta: theme === undefined ? undefined : { [THEME_META]: theme, [LEGACY_SCHEME_META]: theme === "night" ? "dark" : "light" },
+    ...devHostOptions({ cwd: invokedFrom, config, host: values.host }),
   });
 }
 

@@ -324,7 +324,7 @@ export function buildReport(targetDir, { env = process.env, nodeVersion = proces
     dotenv: !cliTrusted && (existsSync(ownEnv) || secretFiles.some((file) => file.path === ownEnv)) ? CLI_ENV_FILE : null,
     why: cliTrusted
       ? "fsdev reads this repository's .env.local on its own: the repository is trusted."
-      : `this repository isn't trusted yet, and fsdev reads a repository's ${CLI_ENV_FILE} on its own only once it is, so every fsdev command names the file with --dotenv.`,
+      : `this repository isn't trusted yet, and fsdev reads a repository's ${CLI_ENV_FILE} on its own only once it is, so every fsdev command names the file with --dotenv. Run \`fsdev init --trust\` at the repository root to trust it, and the --dotenv is no longer needed.`,
   };
   // Inherited `process.env` beats every file. An empty inherited value means both loaders ignore
   // anything we write; generating into `.env.local` leaves the secret empty at runtime.
