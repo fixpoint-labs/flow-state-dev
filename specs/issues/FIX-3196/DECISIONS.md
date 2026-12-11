@@ -102,14 +102,17 @@ log-and-continue `.handler()`. Then that handler ships as a helper, still not an
 
 ## Settled
 
-- **Today a fill is already a traced child of the block that raises it, and a hook block nests
-  its fills with no new trace code.** **CONFIRMED** by
-  [`poc/fill-nesting/`](poc/fill-nesting/check.mts) on a real host: a handler's `ctx.hook` fill
-  has the handler as parent; a sequencer's `.hook()` fill has the sequencer as parent, and the
-  point itself has no node; a stand-in hook block that runs its fill through the child runner at
-  `fill[<name>][0]` has its fill under it. Under `POC_CONTROL=raw` (the fill's body called
-  directly) only `as-block-nests` fails, with no trace node. Guard 2 is a rule on `hook()`, not
-  DevTool work.
+- **The child runner nests a fill under whatever block calls it, so the DevTool needs no
+  change.** **CONFIRMED** by [`poc/fill-nesting/`](poc/fill-nesting/check.mts) on a real host
+  ([run output](poc/fill-nesting/OUTPUT.md)). A handler's `ctx.hook` fill has the handler as
+  parent. A sequencer's `.hook()` fill has the sequencer as parent, and the point itself has no
+  node. A stand-in hook block that calls one fill twice through `executeChildBlock` gets two
+  children under itself, at `fill[<name>][0]` and `fill[<name>][1]`. Under `POC_CONTROL=raw` (the
+  fill's body called directly), `as-block-nests` and `same-fill-twice` fail with no trace node.
+  **What this does not show:** that the hook block needs no new code. The stand-in builds the path
+  and counts calls by hand. With a hard-coded `[0]`, the two calls fell onto one trace node (the
+  red run in the output). That path building and per-name count are new code in `hook()`, which
+  the implementation builds and tests.
 - **Kit fills are known when the flow is built, not per request.** The issue's reason says
   they arrive per request. `defineFlow` reads `SESSION_HOOK_FILLS` from the flow's own `session`
   config (`core/src/flow/defineFlow.ts:1414`), which a kit sets in `install`

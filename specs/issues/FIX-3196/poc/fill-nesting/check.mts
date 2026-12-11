@@ -1,6 +1,7 @@
 /**
- * The experiment: where do a hook's fills sit in the trace today, and does a
- * hook placed as a block nest its fills under it with no new trace code?
+ * The experiment: where do a hook's fills sit in the trace today, and does the
+ * child runner nest a fill under a block that calls it, once per call, so the
+ * DevTool needs no change? It does not test `hook()`, which is not built yet.
  *
  * **Retained evidence, not a goal check and not production code.** FIX-3196's
  * guard 2 says every fill call is a child block, nested in the DevTool and the
@@ -13,13 +14,14 @@
  *   - `seq-hook`: a sequencer's `.hook(h)` step (today's form);
  *   - `raiser`: a handler's `ctx.hook(h, value)` (today's form);
  *   - `as-block`: a handler that stands in for `h.block`, placed with `.tap()`,
- *     running the same fill as a child with the substrate's child runner
- *     (`executeChildBlock`), at `fill[<name>][0]` under itself. The sketch of
- *     the new form, built from what ships.
+ *     calling the same fill twice through the substrate's child runner
+ *     (`executeChildBlock`), at `fill[<name>][<n>]` under itself, where `n`
+ *     counts earlier calls of that fill name. The path and the count are
+ *     written here by hand: they are the new code `hook()` must own.
  *
  * Run:
  *   pnpm tsx --tsconfig tsconfig.base.json specs/issues/FIX-3196/poc/fill-nesting/check.mts
- * Control (must FAIL `as-block-nests`, and only it):
+ * Control (must FAIL `as-block-nests` and `same-fill-twice`, and only those):
  *   POC_CONTROL=raw — the stand-in calls its fill's body directly
  *   (`asRuntime(fill).run`), the BP-011 bypass, instead of through the child
  *   runner. The fill still runs, but no trace node exists for it.
@@ -57,12 +59,19 @@ const asBlock = handler({
   inputSchema: z.any(),
   execute: async (input, ctx) => {
     const base = (ctx as { _blockIdentity?: { blockPath: string } })._blockIdentity?.blockPath ?? "";
-    const path = extendBlockPath(base, `fill[${theFill.name}][0]`);
-    if (control === "raw") {
-      // Around the substrate: the fill runs, and the trace never hears of it.
-      await asRuntime(theFill).run(input, ctx);
-    } else {
-      await executeChildBlock(theFill, input, ctx, path);
+    // The same fill, called twice: the take-style placement calls a fill once per task.
+    // `n` counts earlier calls of this fill name in this run: the rule `hook()` must own.
+    const calls = new Map<string, number>();
+    for (let call = 0; call < 2; call += 1) {
+      const n = calls.get(theFill.name) ?? 0;
+      calls.set(theFill.name, n + 1);
+      const path = extendBlockPath(base, `fill[${theFill.name}][${n}]`);
+      if (control === "raw") {
+        // Around the substrate: the fill runs, and the trace never hears of it.
+        await asRuntime(theFill).run(input, ctx);
+      } else {
+        await executeChildBlock(theFill, input, ctx, path);
+      }
     }
   }
 });
@@ -106,6 +115,11 @@ for (const item of (record?.items ?? []) as Array<{ provenance?: Prov }>) {
   const prov = item.provenance;
   if (prov !== undefined && !blocks.has(prov.blockInstanceId)) blocks.set(prov.blockInstanceId, prov);
 }
+const pathOf = (prov: Prov) => prov.blockInstanceId.split(":")[1] ?? "";
+const asBlockNode = [...blocks.values()].find((prov) => prov.blockName === "as-block");
+const twice = [...blocks.values()].filter((prov) => prov.blockName === "fill-of-as-block");
+const twicePaths = twice.map(pathOf).sort();
+const wantPaths = [0, 1].map((n) => `${asBlockNode === undefined ? "?" : pathOf(asBlockNode)}/fill[fill-of-as-block][${n}]`);
 const byName = (name: string) => [...blocks.values()].find((prov) => prov.blockName === name);
 const parentName = (name: string) => {
   const node = byName(name);
@@ -123,7 +137,14 @@ const checks: Array<[string, boolean, string]> = [
   ["seq-hook-fill-under-sequencer", parentName("fill-of-seq-hook") === "seq-hook", parentName("fill-of-seq-hook")],
   ["no-node-for-the-point", ![...blocks.values()].some((prov) => prov.blockName.startsWith("hook:")), "a hook step has no trace node of its own"],
   ["raiser-fill-under-handler", parentName("fill-of-raiser") === "raiser", parentName("fill-of-raiser")],
-  ["as-block-nests", parentName("fill-of-as-block") === "as-block", parentName("fill-of-as-block")]
+  ["as-block-nests", parentName("fill-of-as-block") === "as-block", parentName("fill-of-as-block")],
+  [
+    "same-fill-twice",
+    twice.length === 2 &&
+      twice.every((prov) => prov.parentBlockInstanceId === asBlockNode?.blockInstanceId) &&
+      JSON.stringify(twicePaths) === JSON.stringify(wantPaths),
+    `${twice.length} node(s) at ${JSON.stringify(twicePaths)}; want ${JSON.stringify(wantPaths)}, both under as-block`
+  ]
 ];
 let failed = 0;
 for (const [name, ok, detail] of checks) {
