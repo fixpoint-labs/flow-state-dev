@@ -42,7 +42,7 @@ await runGoal(async (failures) => {
   const workdir = join(dir, "workdir");
   mkdirSync(workdir, { recursive: true });
   writeFileSync(join(workdir, "README.md"), "# Team\n");
-  writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
   git("init", "-q", "-b", "main");
   git("add", ".");

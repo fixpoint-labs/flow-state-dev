@@ -12,6 +12,7 @@
  * `start` script can tell a build that is older than its source and rebuild it.
  */
 import { fileURLToPath } from "node:url";
+import { DATA_DIR, FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -28,7 +29,7 @@ export default defineConfig({
   // (`apps/super-app`), which rewrites that `<base>` to its prefix.
   base: "./",
   build: { outDir: "dist-client" },
-  // `.fsdev/` holds the Lab's store and its runs' places, worktrees of the
+  // `.flow-state/data/` holds the Lab's store and its runs' places, worktrees of the
   // whole checkout among them: nothing a page imports, and too many files to watch.
-  server: { watch: { ignored: ["**/.fsdev/**"] } },
+  server: { watch: { ignored: [`**/${FLOW_STATE_DIR}/${DATA_DIR}/**`] } },
 });

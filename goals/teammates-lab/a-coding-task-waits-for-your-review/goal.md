@@ -6,7 +6,7 @@
 
 **Input:** `fixtures/input.json`: one coding task (add a line to the README and commit it), filed on the Cursor worker from Lead's conversation through the board's `createTask`, and the words a revision asks for. **Held out**: nothing in the lab's workers or flows names the task or the revision.
 
-**Signal:** `fsdev dev --app @flow-state-dev/teammates/app` on a fresh store over a git checkout holding one commit (a README, and a `.gitignore` for `.fsdev/`), driven over HTTP. The run is a real Cursor run.
+**Signal:** `fsdev dev --app @flow-state-dev/teammates/app` on a fresh store over a git checkout holding one commit (a README, and a `.gitignore` for `.flow-state/data/`), driven over HTTP. The run is a real Cursor run.
 
 - *review*: the task's row holds a review and isn't completed. The run session's review stop, read with harness-manager's `reviewDetail` as the popup reads it, names a branch and at least one commit.
 - *revise*: answered through the Inbox client with `{ verdict: "revise", words }`, the row comes back with a new review, still on attempt 1 and in the same run session, over more commits than the first.

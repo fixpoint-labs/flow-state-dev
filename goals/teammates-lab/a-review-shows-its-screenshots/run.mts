@@ -109,7 +109,7 @@ function fixtureRepo(dir: string, log: string): string {
   writeFileSync(join(workdir, "page", "still.html"), STILL);
   writeFileSync(join(workdir, "shoot.mjs"), shootScript(log));
   writeFileSync(join(workdir, "fail.mjs"), `console.error("no browser on this machine"); process.exit(1);\n`);
-  writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
   git("init", "-q", "-b", "main");
   git("add", ".");

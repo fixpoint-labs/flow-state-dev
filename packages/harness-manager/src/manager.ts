@@ -138,7 +138,9 @@ import {
   recordedHoldOf,
   withHoldRetries,
 } from "./held";
-import { askMarkerPath, readAskMarker } from "./ask";
+import { askMarkerPath, readAskMarker, ASK_MARKER_IGNORE_RULE } from "./ask";
+import { flowStateChangeProblem } from "./run-files";
+import { oldLayoutProblem } from "@flow-state-dev/core/flow-state-dir";
 import { planRunWrote } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
 import { HeldOnQuestion, askStep } from "./ask-step";
@@ -1654,6 +1656,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (place.repo?.offBranch !== undefined) {
         throw new WorkspaceRefusedError("checkout-moved", place.repo.offBranch.message);
       }
+      // A checkout still holding the old run-file folder is refused by name: nothing reads or moves it (epic ER-4).
+      const oldLayout = oldLayoutProblem(place.cwd);
+      if (oldLayout !== undefined) throw new WorkspaceRefusedError("old-layout", oldLayout);
       if (holding) await recordPlace(ctx, host.hostId(), "ready");
       return place;
     } catch (cause) {
@@ -2186,7 +2191,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       `${state.issue ?? "Task"}: turn ${state.attempt ?? 1} of task ${state.taskId ?? "?"}\n\n` +
       "Committed by the host: the run was contained to its checkout, so it couldn't commit.";
     try {
-      const made = await commitTurn(state.place, { message });
+      // The run-files rule is written back first: a turn may have rewritten info/exclude (epic D6).
+      const made = await commitTurn(state.place, { message, exclude: ASK_MARKER_IGNORE_RULE });
       if (made.commit !== null) ctx.emit.status(`The host committed this turn's changes (${made.commit.slice(0, 12)}).`, { transient: false });
     } catch (cause) {
       if (cause instanceof WorkspaceRefusedError) throw runRefused(ctx, refusedMessage("host", cause));
@@ -2311,6 +2317,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // the place is in hand: a save lets it go.
       const held = await holdWork(ctx);
       const saved = await saveKeptFiles(ctx);
+
+      // **No branch that changes `.flow-state/` settles, in any arm**: what keeps a
+      // question or a reply out of a commit is a rule a run can reach (epic D6).
+      if (state.filesOnly !== true) {
+        const changed = await flowStateChangeProblem(state.workspacePath, await settleCut());
+        if (changed !== undefined) throw new HarnessAttemptFailed(changed);
+      }
 
       // **This run's marker path, never a fixed one**: an earlier run's question
       // file survives on disk and would read as this run asking.

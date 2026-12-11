@@ -33,7 +33,7 @@
  * machine the operator named, or the host's own clone of an allowed remote.
  * Nothing here knows which.
  */
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { CHECKOUT_CLEANUP_TIMEOUT_MS } from "./exec";
 import { hostGit } from "./host-git";
@@ -44,15 +44,17 @@ import { identityFromCommonDir } from "./repository";
  * A directory inside the checkout that git must never commit — somewhere the
  * caller writes files of its own, such as a question a run asks.
  *
- * Provisioning refuses a checkout whose repository tracks a guarded file there
- * or does not ignore the directory, before any worker runs. Refused rather than
- * fixed: the rule belongs in the repository's own `.gitignore`, which is the
- * operator's file.
+ * The host writes {@link IgnoredDirectory.rule} into the repository's
+ * `info/exclude` (in its common git directory, which every worktree of it
+ * shares) before it checks, so the operator adds nothing to their own
+ * `.gitignore`. Provisioning still refuses a checkout whose repository tracks
+ * a guarded file there, or un-ignores the directory in a `.gitignore` of its
+ * own, before any worker runs.
  */
 export interface IgnoredDirectory {
   /** The directory, relative to the checkout, `/`-separated. */
   dir: string;
-  /** The `.gitignore` line that satisfies the check, named in the refusal. */
+  /** The `info/exclude` line the host writes, root-anchored with no trailing slash (`/<dir>`), so it covers `dir` before it exists and nothing else of the operator's. */
   rule: string;
   /**
    * Which tracked paths under `dir` (as `git ls-files` prints them) are the
@@ -586,6 +588,8 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
     ignored: IgnoredDirectory,
     preserved: { checkoutStillAttached: boolean } | undefined,
   ): Promise<void> {
+    // From `repo`, never the checkout: a run can rewrite its checkout's `.git` file.
+    await writeExcludeRule((args) => git(repo, args, left()), repo, ignored.rule);
     const problem = await ignoredProblem(checkout, ignored, (args) => git(checkout, args, left()));
     if (problem !== undefined) throw new Error(problem + staleBranchRemedy(preserved));
   }
@@ -682,12 +686,35 @@ export async function ignoredProblem(
     if (!gitAnsweredNo(error)) throw error;
   }
   return (
-    `the repository behind ${checkout} does not ignore the directory "${ignored.dir}". ` +
-    `${ignored.why} Nothing here can stop a commit of everything from staging a file git ` +
-    `does not ignore. The DIRECTORY is what is checked, because a rule naming one file ` +
-    `leaves the next one unprotected. Add \`${ignored.rule}\` to that repository's ` +
-    `.gitignore.`
+    `the repository behind ${checkout} does not ignore the directory "${ignored.dir}", though ` +
+    `the host writes \`${ignored.rule}\` into its info/exclude. ${ignored.why} A .gitignore ` +
+    `in the repository outranks info/exclude, so one of them un-ignores it: remove that ` +
+    `line. Nothing here can stop a commit of everything from staging a file git does not ignore.`
   );
+}
+
+/**
+ * Write `rule` into the `info/exclude` of the repository `git` runs in, as its
+ * last line, so a negation a run wrote above it no longer wins (the last
+ * matching pattern does, and git does not descend into an excluded
+ * directory). The common git directory, so every worktree of the repository
+ * reads it; a clone has its own. Rewritten before each git command the host
+ * runs against a checkout a run had a hand in, and never removed: permanent
+ * by design.
+ *
+ * @param git Runs git in `cwd`; its output trimmed.
+ */
+export async function writeExcludeRule(git: (args: string[]) => Promise<string>, cwd: string, rule: string): Promise<void> {
+  const common = resolve(cwd, await git(["rev-parse", "--git-common-dir"]));
+  const file = join(common, "info", "exclude");
+  const before = existsSync(file) ? readFileSync(file, "utf8") : "";
+  // The operator's own lines are kept as they are; only this rule moves.
+  const lines = before.replace(/\n$/, "").split("\n").filter((line) => line !== rule);
+  if (lines.length === 1 && lines[0] === "") lines.pop();
+  const after = [...lines, rule].join("\n") + "\n";
+  if (after === before) return;
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, after);
 }
 
 /**

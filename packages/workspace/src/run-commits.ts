@@ -56,6 +56,17 @@ export interface RunCommits {
   verified: boolean;
 }
 
+/**
+ * The paths under `dir` (relative to the repository root, `/`-separated,
+ * matched ignoring case for a case-folding filesystem) that `cwd`'s HEAD
+ * changes against `base`: added, modified, deleted or renamed. A
+ * settlement check reads it, so unlike the reads above it throws when git
+ * can't answer: an unreadable diff never reads as "touched nothing".
+ */
+export async function pathsChangedUnder(cwd: string, base: string, dir: string): Promise<string[]> {
+  return pathsOf(await git(cwd, ["diff", "--name-only", "-z", "--no-renames", base, "HEAD", "--", `:(icase)${dir}`]));
+}
+
 /** The commit `cwd`'s checkout is on, or `null` when git can't read one there. */
 export async function headCommit(cwd: string): Promise<string | null> {
   try {

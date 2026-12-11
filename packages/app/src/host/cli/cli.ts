@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
-import { ENV_FILE, FLOW_STATE_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
+import { ENV_FILE, FLOW_STATE_DIR, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { readKeys } from "../../keys";
 import { SettingsError, kitSettings } from "../../settings";
@@ -35,6 +35,12 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   readonly app: string;
   /** The kit whose `config` is the app's settings. */
   readonly kit: SettingsKit<C>;
+  /**
+   * Paths, relative to a folder, of the app's own layout before `.flow-state/`
+   * (`teammates.json`, `.teammates/`). `init`, `start` and `doctor` refuse a
+   * folder holding one by name, as they refuse core's `OLD_LAYOUT`; nothing reads them.
+   */
+  readonly oldLayout?: readonly string[];
   /** Other kits whose settings the folder holds: `init` confirms their `trustedOnly` values too. */
   readonly kits?: readonly TrustedKit[];
   /** The folder `start` and `init` open when none is named and this one isn't an app's (D1). `~` is the home folder. */
@@ -101,6 +107,9 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
   async function init(argv: readonly string[], io: AppCliIo): Promise<number> {
     const { values, positionals } = args(argv, { trust: { type: "boolean" } });
     const { workingRoot } = folderOf(positionals, io);
+    // Before anything is made: a folder still on the old layout isn't made an app's.
+    const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
+    if (oldLayout !== undefined) throw new AppHostError(oldLayout);
     const folder = join(workingRoot, FLOW_STATE_DIR);
     mkdirSync(folder, { recursive: true });
     if (!existsSync(join(folder, SETTINGS_FILE))) writeFileSync(join(folder, SETTINGS_FILE), "{}\n");
@@ -147,7 +156,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       check,
       runtime: async () => {
         check();
-        const opened = await openAppFolder({ app, kit: options.kit, workingRoot, principals, dotenv: values.dotenv ?? [] });
+        const opened = await openAppFolder({ app, kit: options.kit, workingRoot, principals, dotenv: values.dotenv ?? [], oldLayout: options.oldLayout ?? [] });
         const flowState = await options.start(opened);
         let flowNames: string[];
         try {
@@ -171,6 +180,8 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       io.write(`${status.padEnd(5)} ${name.padEnd(14)} ${detail}${fix === undefined ? "" : `\n      ${"".padEnd(14)} ${fix}`}`);
     };
     io.write(folderLine(workingRoot, choice));
+    const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
+    if (oldLayout !== undefined) line("fail", "Old layout", oldLayout);
     if (!existsSync(join(workingRoot, FLOW_STATE_DIR, SETTINGS_FILE))) {
       line("fail", "Folder", `no ${FLOW_STATE_DIR}/${SETTINGS_FILE}`, `Run: ${app} init${choice === "named" ? ` ${workingRoot}` : ""}`);
       return 1;

@@ -109,12 +109,12 @@ await runGoal(async (failures, tell) => {
     const fail = (what: string) => failures.push(`run ${n} · ${what}`);
     const dir = goalTmpDir(`a-coding-task-waits-for-your-review-${n}`);
     const mark = join(dir, "patched.txt");
-    // A checkout with one commit, so a run has a HEAD to cut its branch from, that ignores `.fsdev/`.
+    // A checkout with one commit, so a run has a HEAD to cut its branch from, that ignores `.flow-state/data/`.
     const workdir = join(dir, "workdir");
     mkdirSync(workdir, { recursive: true });
     writeFileSync(join(workdir, "README.md"), "# Team\n");
-    // A run writes the question it needs answered under `.fsdev/ask`, which a checkout must ignore.
-    writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+    // A run writes the question it needs answered under `.flow-state/data/harness-manager/ask`, which a checkout must ignore.
+    writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
     const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
     git("init", "-q", "-b", "main");
     git("add", ".");

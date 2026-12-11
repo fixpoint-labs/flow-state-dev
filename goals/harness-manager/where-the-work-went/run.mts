@@ -104,7 +104,7 @@ function scratchRepo(): { root: string; repo: string } {
   git(repo, "init", "-q", "-b", "main");
   writeFileSync(join(repo, "README.md"), "scratch\n");
   // The manager refuses a repository that would commit a run's question file.
-  writeFileSync(join(repo, ".gitignore"), "**/.fsdev/\n");
+  writeFileSync(join(repo, ".gitignore"), ".flow-state/data/\n");
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "base");
   return { root, repo };

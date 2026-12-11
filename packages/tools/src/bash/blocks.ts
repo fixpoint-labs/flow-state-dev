@@ -55,6 +55,7 @@ import {
 } from "@flow-state-dev/workspace";
 import type { ProjectedEntryExtra, ProjectionSession, ScopeName, ScopePrincipal } from "@flow-state-dev/workspace";
 import { collectionMountSpec } from "@flow-state-dev/workspace/internal";
+import { flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
 import { KEEP_MARKER, TMP_DIR, isScratch } from "./sandbox-place";
 import { holdRunFolder, releaseRunFolder, sweepRunFoldersOnce } from "./run-folders";
 import {
@@ -327,8 +328,8 @@ function defaultMoatRunName(identity: ScopePrincipal): string {
   return `fsdev-${readableSegment(identity.sessionId).slice(0, 20)}-${digest}`;
 }
 
-function defaultMoatWorkspace(identity: ScopePrincipal): string {
-  return workspaceFolder("session", identity);
+function defaultMoatWorkspace(root: string, identity: ScopePrincipal): string {
+  return workspaceFolder(root, "session", identity);
 }
 
 /**
@@ -378,8 +379,9 @@ export function resolveRegistryKeyForTest(
 export function resolveWorkspaceCwdForTest(
   scope: WorkspaceScope,
   identity: Pick<ScopePrincipal, "requestId" | "sessionId"> & Partial<ScopePrincipal>,
+  ctx?: Pick<BlockContext, "dataRoot">,
 ): string {
-  return workspaceFolder(scope, identity as ScopePrincipal);
+  return workspaceFolder(dataRootOf(ctx), scope, identity as ScopePrincipal);
 }
 
 /**
@@ -440,9 +442,19 @@ function coreScope(scope: WorkspaceScope): ScopeName {
   return scope === "run" ? "request" : scope;
 }
 
-/** The folder a scope's files live in: workspace's rule, so the path is written once. */
-function workspaceFolder(scope: WorkspaceScope, identity: ScopePrincipal): string {
-  return scopeFolder(process.cwd(), coreScope(scope), identity);
+/** The folder a scope's files live in, under the app's data root: workspace's rule, so the path is written once. */
+function workspaceFolder(root: string, scope: WorkspaceScope, identity: ScopePrincipal): string {
+  return scopeFolder(root, coreScope(scope), identity);
+}
+
+// FIX-3177 D1, amended: the host names the root, and the engine puts it on the block's context.
+/**
+ * The data root the scope folders and the run ledger sit under: the one the
+ * block's context carries, or, on a context no engine built, the working
+ * directory's `app` folder, the engine's own fallback.
+ */
+function dataRootOf(ctx: Pick<BlockContext, "dataRoot"> | undefined): string {
+  return ctx?.dataRoot ?? flowStateDataPath(process.cwd(), "app");
 }
 
 // ---------------------------------------------------------------------------
@@ -475,12 +487,13 @@ function discoverMounts(
 async function createScopedSandbox(
   provider: SandboxProvider,
   identity: ScopePrincipal,
+  root: string,
   destination: string,
   access: HarnessAccess | undefined,
 ): Promise<Sandbox> {
   let cwd: string | undefined;
   if (provider.type === "local" && !provider.cwd) {
-    cwd = workspaceFolder(effectiveScope(provider), identity);
+    cwd = workspaceFolder(root, effectiveScope(provider), identity);
   }
 
   // MOAT defaults: per-session runName + workspace + persist=true.
@@ -497,7 +510,7 @@ async function createScopedSandbox(
     // projection to the first principal's live container.
     if (!provider.runName) overrides.runName = defaultMoatRunName(identity);
     if (!provider.workspace) {
-      overrides.workspace = defaultMoatWorkspace(identity);
+      overrides.workspace = defaultMoatWorkspace(root, identity);
       frameworkManaged = true;
     }
     if (provider.persist === undefined) overrides.persist = true;
@@ -637,9 +650,9 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
   };
 
   // A `run` folder is the request's own: it goes when the request ends, and
-  // the start-up sweep takes those of requests that died first.
+  // the sweep takes those of requests that died first, once per data root, on
+  // first use: the root is the block context's, which construction has none of.
   const ownsRunFolders = keepsRunFolders(provider);
-  if (ownsRunFolders) void sweepRunFoldersOnce(process.cwd());
 
   // A persisting MOAT container survives `stop()` (createScopedSandbox
   // defaults `persist` on), so releasing the entry alone would leave it
@@ -649,12 +662,12 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
   // container is left to its operator.
   const outlivesRelease =
     provider.type === "moat" && provider.persist !== false && provider.runName === undefined;
-  const stopPersistentMoatRun = (identity: ScopePrincipal): Promise<void> => {
+  const stopPersistentMoatRun = (identity: ScopePrincipal, root: string): Promise<void> => {
     if (provider.type !== "moat") return Promise.resolve();
     return stopMoatRun({
       runName: provider.runName ?? defaultMoatRunName(identity),
       bin: provider.bin,
-      workspace: provider.workspace ?? defaultMoatWorkspace(identity),
+      workspace: provider.workspace ?? defaultMoatWorkspace(root, identity),
       runtime: provider.runtime,
     });
   };
@@ -664,7 +677,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     const identity = principalFromContext(ctx);
     armIdleRelease(
       resolveScopeKey(effectiveScope(provider), identity).key,
-      outlivesRelease ? () => stopPersistentMoatRun(identity) : null,
+      outlivesRelease ? () => stopPersistentMoatRun(identity, dataRootOf(ctx)) : null,
     );
   }
 
@@ -704,10 +717,12 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
       // Install a pending placeholder *before* awaiting so concurrent callers
       // for the same key share a single in-flight sandbox creation.
       const pending = (async () => {
+        const root = dataRootOf(ctx);
         if (ownsRunFolders) {
-          await holdRunFolder(ctx, process.cwd(), identity, () => releaseNow(registryKey));
+          void sweepRunFoldersOnce(root);
+          await holdRunFolder(ctx, root, identity, () => releaseNow(registryKey));
         }
-        const sandbox = await createScopedSandbox(provider, identity, destination, access);
+        const sandbox = await createScopedSandbox(provider, identity, root, destination, access);
         const mounts = discoverMounts(ctx, collections, exclude);
         const created: SandboxEntry = {
           sandbox,
@@ -1030,7 +1045,7 @@ function resolveHostMountSourceForWrite(
   ctx: BlockContext,
 ): string | undefined {
   if (provider.type !== "moat") return undefined;
-  return provider.workspace ?? defaultMoatWorkspace(principalFromContext(ctx));
+  return provider.workspace ?? defaultMoatWorkspace(dataRootOf(ctx), principalFromContext(ctx));
 }
 
 /**
@@ -1083,7 +1098,7 @@ export async function releaseBashSandbox(
   const { key: registryKey } = resolveScopeKey(scope, identity);
   await releaseNow(registryKey);
   // Only when no request-end hook will remove the folder; see releaseRunFolder.
-  if (keepsRunFolders(provider)) await releaseRunFolder(process.cwd(), identity);
+  if (keepsRunFolders(provider)) await releaseRunFolder(dataRootOf(ctx), identity);
 }
 
 /**

@@ -41,7 +41,7 @@
  *   is the tree's `error-reporter`. It drafts with Claude Code even when the
  *   coder is scripted, and a draft waits for an account when there is none.
  * - **Its own store**: SQLite at `FSD_STORE` or
- *   `packages/shift-manager/.fsdev/fsd.sqlite`. DevTeam's rows never show
+ *   `packages/shift-manager/.flow-state/data/shift-manager/fsd.sqlite`. DevTeam's rows never show
  *   here. Delete the file for a fresh start.
  *
  * The default export is the Lab's `FlowState`, as every fsdev config's is.
@@ -50,6 +50,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { CHECKOUT, CHECKOUTS } from "./fsd-checkouts.mts";
 import { FSD_DOCUMENTS, FSD_MCP_SERVERS, FSD_PROJECTS, FSD_SKILLS } from "./fsd-projects.mts";
@@ -59,7 +60,7 @@ import { operatorGitHubToken } from "@flow-state-dev/workforce";
 import { LAB_TREE, labCoderWorkerId, openLab, readDevTeamTree } from "./host.mts";
 
 /** Where this Lab keeps what it was told, across restarts. */
-const STORE = process.env.FSD_STORE ?? fileURLToPath(new URL("../../.fsdev/fsd.sqlite", import.meta.url));
+const STORE = process.env.FSD_STORE ?? join(flowStateDataPath(fileURLToPath(new URL("../..", import.meta.url)), "shift-manager"), "fsd.sqlite");
 mkdirSync(dirname(STORE), { recursive: true });
 
 // Read off the tree, as DevTeam's profile reads it: the EM, and the coder its

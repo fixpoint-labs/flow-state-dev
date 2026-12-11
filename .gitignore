@@ -16,7 +16,7 @@ apps/docs/.api-reference
 .codex/
 .zenflow/
 /todos/*
-**/.fsdev/**
+**/.flow-state/data/**
 docs/superpowers/*
 
 .mcp.json

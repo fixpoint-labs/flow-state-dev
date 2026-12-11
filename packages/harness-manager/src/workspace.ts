@@ -31,7 +31,7 @@
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createHash } from "node:crypto";
-import { resolve, sep } from "node:path";
+import { basename, resolve, sep } from "node:path";
 import {
   acquireLock,
   encodeSegment,
@@ -48,6 +48,9 @@ import {
   type RunSourceAnswer,
 } from "@flow-state-dev/workspace";
 import { ASK_MARKER_DIR, ASK_MARKER_IGNORE_RULE, isAskMarkerPath } from "./ask";
+import { REPLY_DIR } from "./replies";
+import { RUN_FILES_DIR } from "./run-files";
+import { oldLayoutProblem } from "@flow-state-dev/core/flow-state-dir";
 import { DERIVED_IDENTITY, LOCK_SUFFIX, OWNED_SEGMENT } from "./identity";
 
 export { isStrictlyInside } from "@flow-state-dev/workspace";
@@ -542,19 +545,35 @@ export function placeFor(location: RunLocation): string[] {
 }
 
 /**
- * The directory a run writes its question into, which no repository may
- * commit (see `./ask`). Handed to the workspace host on every provision, so a
- * checkout whose repository would commit a question is refused before the
- * agent runs, on a reused branch as well as a new one.
+ * Which tracked paths under {@link RUN_FILES_DIR} are a run's own files, as
+ * `git ls-files` prints them: a marker in `ask/` (`isAskMarkerPath`'s shape),
+ * or any file under `replies/`. The channel segment is compared ignoring case,
+ * as `isAskMarkerPath` is, for a case-folding filesystem.
+ */
+function isRunFilePath(gitPath: string): boolean {
+  const depth = RUN_FILES_DIR.split(sep).length;
+  const segments = gitPath.split("/");
+  const channel = segments[depth]?.toLowerCase();
+  if (channel === basename(ASK_MARKER_DIR)) return isAskMarkerPath(gitPath);
+  return channel === basename(REPLY_DIR) && segments.length > depth + 1;
+}
+
+/**
+ * The directory a run writes its question and reply drafts into, which no
+ * repository may commit (see `./ask`, `./replies`). Handed to the workspace
+ * host on every provision: the host writes its `info/exclude` line first,
+ * then a checkout whose repository tracks a run file there, or un-ignores the
+ * directory, is refused before the agent runs, on a reused branch as well as
+ * a new one.
  */
 export const ASK_MARKER_IGNORED: IgnoredDirectory = {
-  dir: ASK_MARKER_DIR.split(sep).join("/"),
+  dir: RUN_FILES_DIR.split(sep).join("/"),
   rule: ASK_MARKER_IGNORE_RULE,
-  guards: isAskMarkerPath,
+  guards: isRunFilePath,
   why:
-    "A run writes the question it needs answered to a file named for its attempt and run inside " +
-    "that directory, and the coding agent's `git add -A` would commit it to the branch and " +
-    "the pull request.",
+    "A run writes the question it needs answered, and its replies to review comments, to files " +
+    "named for its attempt and run inside that directory, and the coding agent's `git add -A` " +
+    "would commit them to the branch and the pull request.",
 };
 
 /**
@@ -578,6 +597,9 @@ export async function provisionCheckout(
   if (place.repo?.offBranch !== undefined) {
     throw new WorkspaceRefusedError("checkout-moved", place.repo.offBranch.message);
   }
+  // The old run-file folder is refused by name: nothing reads or moves it (epic ER-4).
+  const oldLayout = oldLayoutProblem(place.cwd);
+  if (oldLayout !== undefined) throw new WorkspaceRefusedError("old-layout", oldLayout);
   return { path: place.cwd, branch, created: place.repo?.created ?? false };
 }
 

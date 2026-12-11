@@ -1,8 +1,8 @@
 /**
  * The lab's run source admits a session's repository as a project's create
  * did: one the lab lists runs in a worktree of it, and any other must pass
- * the workspace host's repository check (a git repository that ignores
- * `.fsdev/` in a commit) or a source read and a coding run are refused
+ * the workspace host's repository check (a git repository whose committed
+ * `.gitignore` doesn't un-ignore the run files) or a source read and a coding run are refused
  * `repository-unusable`. The session's repository is whatever its open wrote,
  * so the check runs where it is used. On the lab's own host, in process, with
  * a scripted model and the scripted coder.
@@ -26,11 +26,15 @@ afterEach(async () => {
 
 const GIT = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 
-/** A committed git repository; `ignoresFsdev` commits the `.fsdev/` rule a run's checkout needs. */
-function repository(dir: string, ignoresFsdev: boolean): string {
+/**
+ * A committed git repository. The host writes the run files' rule into its
+ * info/exclude; with `guarded` false its own `.gitignore` un-ignores them,
+ * which outranks that rule.
+ */
+function repository(dir: string, guarded: boolean): string {
   execFileSync("git", ["init", "-q", "-b", "main", dir]);
   writeFileSync(join(dir, "README.md"), "# Notes\n");
-  if (ignoresFsdev) writeFileSync(join(dir, ".gitignore"), "**/.fsdev/\n");
+  if (!guarded) writeFileSync(join(dir, ".gitignore"), "!/.flow-state/data/harness-manager\n");
   execFileSync("git", ["-C", dir, "add", "-A"], { env: GIT });
   execFileSync("git", ["-C", dir, "commit", "-q", "-m", "init"], { env: GIT });
   return execFileSync("realpath", [dir], { encoding: "utf8" }).trim();
@@ -78,7 +82,7 @@ async function lab(listed: string[], data: string) {
 }
 
 describe("the lab's run source", () => {
-  it("refuses a source read and a run in an unlisted repository that doesn't ignore `.fsdev/`", { timeout: 60_000 }, async () => {
+  it("refuses a source read and a run in an unlisted repository whose .gitignore un-ignores the run files", { timeout: 60_000 }, async () => {
     const data = mkdtempSync(join(tmpdir(), "ccs-source-"));
     const bare = repository(join(data, "bare"), false);
     const h = await lab([], data);

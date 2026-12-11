@@ -16,7 +16,7 @@ export default createFlowState({
   stores: {
     default: {
       primary: filesystemStores({
-        rootDir: ".fsdev/data",
+        rootDir: ".flow-state/data/app",
         developmentOnly: true,
       }),
     },

@@ -7,9 +7,11 @@
  * needs one of these names imports it from here; `@flow-state-dev/app/host`'s
  * `resolveScopes` and `dataDir` are the only other places that join them.
  *
- * Pure: {@link flowStateDataPath} names a path and writes nothing. `dataDir`
- * in `@flow-state-dev/app/host` is the half that creates it.
+ * Writes nothing: {@link flowStateDataPath} names a path, and
+ * {@link oldLayoutProblem} only looks. `dataDir` in `@flow-state-dev/app/host`
+ * is the half that creates the folder.
  */
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { segmentNameProblem } from "./helpers/segment-name";
 
@@ -37,6 +39,29 @@ export function flowStateDataPath(root: string, app: string): string {
     throw new Error(`"${app}" can't name an app's data folder (${problem}): use lowercase letters, digits and single hyphens.`);
   }
   return join(root, FLOW_STATE_DIR, DATA_DIR, app);
+}
+
+// FIX-3177: epic FIX-3165 ER-4, BP-034.
+/**
+ * The paths, relative to a root, that `.flow-state/` replaced for every app:
+ * refused by name where a host starts, never read, written or migrated. An app
+ * that had a layout of its own adds its paths (`createAppCli`'s `oldLayout`).
+ */
+export const OLD_LAYOUT: readonly string[] = [".fsdev"];
+
+/**
+ * Why `root` (a working root, or a coding run's checkout) can't be started on:
+ * it holds a path of {@link OLD_LAYOUT} or of `extra`, each one found named.
+ * `undefined` when it holds none. Nothing reads the old paths, so the operator
+ * moves what they keep and deletes them.
+ */
+export function oldLayoutProblem(root: string, extra: readonly string[] = []): string | undefined {
+  const found = [...OLD_LAYOUT, ...extra].map((path) => join(root, path)).filter((path) => existsSync(path));
+  if (found.length === 0) return undefined;
+  return (
+    `${found.join(", ")} ${found.length === 1 ? "is" : "are"} the old layout, which nothing reads any more. ` +
+    `Move what you keep into ${join(root, FLOW_STATE_DIR)} and delete ${found.length === 1 ? "it" : "them"}.`
+  );
 }
 
 // FIX-3171: the plugin layout the shared walk expands and leaves to the host.

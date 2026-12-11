@@ -152,6 +152,8 @@ export async function executeChatCommand(
   let baseRuntimeConfig: RuntimeConfig | undefined;
   let configDefault: string | undefined;
   let runtimeSnapshot: { source: string; store: string };
+  /** fsdev's data root when chat opened its local store: its blocks' `ctx.dataRoot`. */
+  let localDataRoot: string | undefined;
   // Where a turn held on a stop is answered, said in the chat notice.
   let answerAt = "Answer it in a server on these stores.";
   // Set only for resources this command owns: the config's FlowState, or a
@@ -197,15 +199,18 @@ export async function executeChatCommand(
     askPrincipal = (question) => resolveInProcessPrincipal({ registry: discovered }, question);
     // The store `fsdev run` and `fsdev dev` share, so a stop a turn makes is
     // answered in the DevTool. Durable by the one engine rule, set below.
+    let storeLine = "the stores handed in";
     if (options.stores !== undefined) {
       stores = options.stores;
     } else {
       const local = await openLocalStores();
       stores = local.stores;
+      storeLine = local.dataLine;
+      localDataRoot = local.dataRoot;
       answerAt = `Answer it in fsdev dev, which reads this store: ${local.dataLine}.`;
       dispose = async () => local.close();
     }
-    runtimeSnapshot = { source: "discovery", store: ".fsdev/data/fsdev.db (SQLite)" };
+    runtimeSnapshot = { source: "discovery", store: storeLine };
   }
   // The session and request writes chat makes beside runAction publish on the
   // bus too (FIX-2426), so a view elsewhere on these stores hears them.
@@ -246,7 +251,7 @@ export async function executeChatCommand(
     const runtimeConfig: RuntimeConfig =
       baseRuntimeConfig !== undefined
         ? { ...baseRuntimeConfig, modelResolver, logger }
-        : { modelResolver, logger, durabilityProvider: resolveDurabilityProvider({ stores }) };
+        : { modelResolver, logger, durabilityProvider: resolveDurabilityProvider({ stores }), ...(localDataRoot !== undefined ? { dataRoot: localDataRoot } : {}) };
 
     // Session guard (§4.4): reject an existing session owned by another flow
     // instance, or whose completed-request history belongs to one.
