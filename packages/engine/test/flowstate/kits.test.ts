@@ -477,9 +477,9 @@ describe("a hooks slot", () => {
   /** A flow carrying a kit's fills on its session config, as Workforce's do; `root` is its one action's block. */
   const flowWith = (kind: string, fills: readonly HookSlotFill[], root: unknown) =>
     defineFlow({ kind, session: { [SESSION_HOOK_FILLS]: fills }, actions: { go: { inputSchema: z.any(), block: root } } } as never)();
-  /** A block named `name` that declares `hooks`. */
+  /** A sequencer that places each of `hooks`, each hook block named `name`, so `.at(name)` reaches it. */
   const declaring = (name: string, ...hooks: (typeof settled)[]) =>
-    hooks.reduce((built, hook) => built.hook(hook), sequencer({ name, inputSchema: z.any() }).step(block(`${name}-step`)));
+    hooks.reduce((built, hook) => built.tap(hook.block.as({ name })), sequencer({ name, inputSchema: z.any() }).step(block(`${name}-step`)));
 
   function hooksKits() {
     const seen: { fills?: readonly { hook: { name: string }; at?: string; block: { name: string } }[] } = {};

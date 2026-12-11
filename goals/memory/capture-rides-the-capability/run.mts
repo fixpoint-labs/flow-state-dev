@@ -111,8 +111,8 @@ const PLANTS: Record<string, Plant[]> = {
   double: [
     {
       file: join(KITCHEN_SINK, "flows/chat-agent/run/run.ts"),
-      from: "  .hook(answerCompleted, { alongside: true })\n",
-      to: "  .hook(answerCompleted, { alongside: true })\n  .sideChain(mem.captureFromItems)\n"
+      from: "  .sideChain(answerCompleted.block)\n",
+      to: "  .sideChain(answerCompleted.block)\n  .sideChain(mem.captureFromItems)\n"
     }
   ],
   main: []

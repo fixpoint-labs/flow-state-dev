@@ -312,10 +312,11 @@ describe("hooks/ files", () => {
   const quiet = defineHook({ name: "test.quiet", inputSchema: z.any() });
   const block = (name: string) => handler({ name, inputSchema: z.any(), execute: () => ({}) });
 
-  /** A kit with a hooks slot read from `hooks/*.json` (`{ <point>: <block name> }`); its one flow declares `settled` only. */
+  /** A kit with a hooks slot read from `hooks/*.json` (`{ <point>: <block name> }`); its one flow places `settled` only. */
   function hooksKit() {
     const seen: { fills?: readonly HookSlotFill[]; resolved?: readonly string[] } = {};
-    const root = sequencer({ name: "root" }).step(block("noop")).hook(settled);
+    const point = settled.block;
+    const root = sequencer({ name: "root" }).step(block("noop")).tap(point);
     const kit = defineKit({
       name: "host",
       slots: {
@@ -335,9 +336,7 @@ describe("hooks/ files", () => {
           session: { [SESSION_HOOK_FILLS]: slots.hooks },
           actions: { run: { inputSchema: z.any(), block: root } },
         } as never)();
-        for (const [declaration, list] of flow.hookFills?.get(root) ?? []) {
-          if (declaration.hook === settled) seen.resolved = list.map((fill) => fill.name);
-        }
+        seen.resolved = flow.hookFills?.get(point)?.get(settled)?.map((fill) => fill.name);
         return { flows: [flow] };
       },
     });

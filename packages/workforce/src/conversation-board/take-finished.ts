@@ -91,16 +91,18 @@ export function takesNotice(notice: TaskNotice, resultTo: string | undefined): b
  * Empty outside a turn a user's own message started, and when nothing
  * finished. Input is ignored.
  */
-export const takeFinishedTasks = handler({
+export const takeFinishedTasks = taskSettledHook.handler({
   name: "workforce-take-finished-tasks",
+  // Placed in the answer-again step, whose input it ignores; each raise below
+  // is checked against the hook's own input.
   inputSchema: z.unknown(),
   outputSchema: z.array(finishedTaskSchema),
   sessionStateSchema: conversationBoardStateSchema,
   requestStateSchema: taskEndingReadsStateSchema,
   resources: { ...conversationLedgerResources, ...taskChainResources },
-  // A notice this turn takes is settled here, so its `taskSettled` is raised here.
-  declares: [taskSettledHook],
-  execute: async (_input, ctx): Promise<FinishedTask[]> => {
+  // A notice this turn takes is settled here, so this handler is a placement
+  // of `taskSettled`, and raises it once per notice it takes.
+  execute: async (_input, ctx, { fills, hook }): Promise<FinishedTask[]> => {
     if (!isUserTurn(ctx)) return [];
     const ref = await conversationLedgerAt(ctx);
     if (ref === undefined) return [];
@@ -120,10 +122,8 @@ export const takeFinishedTasks = handler({
         try {
           // Before it is acknowledged, as the notice entry raises it: a fill
           // that fails (a report the intake didn't take) leaves it owed.
-          await ctx.hook(
-            taskSettledHook,
-            taskSettledValue({ notice, task: row, boardId: CONVERSATION_LEDGER_ID, session: ctx.session.identity.id })
-          );
+          const settled = taskSettledValue({ notice, task: row, boardId: CONVERSATION_LEDGER_ID, session: ctx.session.identity.id });
+          for (const fill of fills) await hook(fill, settled);
           first = await settleTakenNotice(ctx, ref, row, notice);
         } catch (error) {
           // Left taken by this request: the queued copy takes it over after the turn.

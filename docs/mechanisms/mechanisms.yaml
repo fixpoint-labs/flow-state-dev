@@ -269,13 +269,13 @@ mechanisms:
     doc: docs/architecture/capabilities.md
 
   - id: hook
-    job: Let any block declare a named point and run an ordered list of blocks there, filled from the block's config and resolved as the flow is built, instead of an option threaded by hand.
+    job: Let a flow place a named point as a block (h.block with the sequencer's own verbs, or h.handler() for a placement that decides) and run an ordered list of blocks there as the hook block's traced children, filled from the placing block's config, its capabilities and kits, resolved as the flow is built, instead of an option threaded by hand. A hook with an outputSchema answers.
     package: "@flow-state-dev/core"
     anchor: defineHook
-    file: packages/core/src/hooks/define-hook.ts
+    file: packages/core/src/hooks/define.ts
     builtOn: [block, sequencer-dsl]
     overlaps:
-      - { id: capability, relation: distinct-jobs, note: "A capability bundles what one block uses; a hook is a point a block raises, which config fills with blocks." }
+      - { id: capability, relation: distinct-jobs, note: "A capability bundles what one block uses; a hook is a point a flow places as a block, which config fills with blocks." }
     status: canonical
     doc: docs/architecture/hooks.md
 

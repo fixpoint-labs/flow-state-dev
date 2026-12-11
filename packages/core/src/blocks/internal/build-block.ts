@@ -9,6 +9,7 @@ import type {
   BlockRuntime,
   ConnectorFn,
   DeclaredResources,
+  HookPlacementInfo,
   RescueHandlerSpec
 } from "../../types/block";
 import { asRuntime } from "../../types/block";
@@ -21,8 +22,8 @@ import { capabilityHookFills, getBaseCapability } from "../../capability/merge";
 import { matchesRescueHandler, toError } from "./utils";
 import { emitToolOutputAround } from "./emit-tool-output";
 import { SuspensionError } from "../../errors/suspension-error";
-import { fillBlocksOf, rescueBlocksOf, type HookDeclaration } from "../../hooks/define-hook";
-import { blockPathHook, boundHook } from "../../hooks/raise";
+import { fillBlocksOf, type HookDeclaration } from "../../hooks/define-hook";
+import { blockPathHook } from "../../hooks/raise";
 import { BLOCK_COMPLETED, BLOCK_ERRORED, refuseRetiredBlockFields } from "../../hooks/lifecycle";
 import { filledPointsOf } from "../../hooks/resolve";
 import { extendBlockPath, ROOT_BLOCK_PATH } from "./block-instance-id";
@@ -133,8 +134,8 @@ export type BuildBlockOptions<
    * time — `defineFlow` walks it to find every dispatcher the flow can reach.
    */
   childBlocks?: readonly BlockDefinition<any, any>[];
-  /** The points this block declares. See `BlockDefinition.declaredHooks`. */
-  declaredHooks?: readonly HookDeclaration[];
+  /** The hook this block places, when it is a hook block. See `BlockDefinition.hookPlacement`. */
+  hookPlacement?: HookPlacementInfo;
   /** The block whose fills this one raises with. See `BlockDefinition.hookOwner`. */
   hookOwner?: BlockDefinition<any, any>;
   /**
@@ -287,9 +288,7 @@ export function buildBlock<
     ...(options.childBlocks ?? []),
     ...(config.rescue ?? []).map((handler) => handler.block),
     ...fillBlocksOf(config.hooks),
-    ...capabilityHooks.flatMap((entry) => fillBlocksOf(entry.hooks)),
-    // A declaration's own rescue handlers run as real blocks too.
-    ...rescueBlocksOf(options.declaredHooks)
+    ...capabilityHooks.flatMap((entry) => fillBlocksOf(entry.hooks))
   ];
 
   /**
@@ -314,7 +313,7 @@ export function buildBlock<
       ownDeclaredResources: definition.ownDeclaredResources,
       resolvedCapabilities: options.resolvedCapabilities,
       childBlocks: options.childBlocks,
-      declaredHooks: options.declaredHooks,
+      hookPlacement: options.hookPlacement,
       // An adapted copy raises with its original's fills.
       hookOwner: definition.hookOwner ?? definition,
       completedRaisedByExecute: options.completedRaisedByExecute,
@@ -336,9 +335,7 @@ export function buildBlock<
     declaredResources: options.declaredResources,
     ownDeclaredResources: options.ownDeclaredResources,
     childBlocks,
-    ...(options.declaredHooks !== undefined && options.declaredHooks.length > 0
-      ? { declaredHooks: options.declaredHooks }
-      : {}),
+    ...(options.hookPlacement !== undefined ? { hookPlacement: options.hookPlacement } : {}),
     ...(capabilityHooks.length > 0 ? { capabilityHooks } : {}),
     ...(filledPoints.size > 0 ? { filledPoints } : {}),
     ...(options.hookOwner !== undefined ? { hookOwner: options.hookOwner } : {}),
@@ -346,12 +343,6 @@ export function buildBlock<
     ...(options.dispatch !== undefined ? { dispatch: options.dispatch } : {}),
     _modelOutputMapper: options.modelOutputMapper,
     async run(rawInput: TInput, ctx: BlockContext): Promise<TOutput> {
-      // A handler's `ctx.hook` raises as THIS handler. Put back on the way
-      // out, because a hand-built context is shared by every block that runs
-      // in it. Any other kind keeps the engine's refusal: only a handler
-      // raises with ctx.hook(); a sequencer uses .hook().
-      const outerHook = ctx.hook;
-      if (kind === "handler") ctx.hook = boundHook(ctx, definition);
       try {
         // FIX-688 Wave 3: load this block's OWN declared resources into the
         // per-scope cache before it runs, so single resources (eager or lazy)
@@ -480,8 +471,6 @@ export function buildBlock<
         }
 
         throw normalizedError;
-      } finally {
-        if (kind === "handler") ctx.hook = outerHook;
       }
     },
     connectInput<TFrom>(mapper: ConnectorFn<TFrom, TInput>): BlockDefinition<ZodTypeAny, TOutputSchema> {

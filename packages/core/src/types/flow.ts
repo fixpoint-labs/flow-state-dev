@@ -807,10 +807,12 @@ export type FlowInstance<
   };
   /**
    * Internal, read by the engine: every hook fill the flow resolved at
-   * `defineFlow`, by declaring block and declaration, in order. Absent on an
-   * instance not built by `defineFlow`, which runs no fills.
+   * `defineFlow`, by block and point, in order. Absent on an instance not
+   * built by `defineFlow`, which runs no fills.
    */
   hookFills?: import("../hooks/resolve").HookFills;
+  /** Internal, read by the engine: for each placed hook block, the name of the block that places it, for a failed fill's report. */
+  hookPlacers?: ReadonlyMap<import("../types/block").BlockDefinition<any, any>, string>;
   /** Internal, read by the engine: the kit fills on the session config this flow runs, as the resolvers joined them. */
   joinedKitFills?: ReadonlySet<import("../kit/define-kit").HookSlotFill>;
   /**
@@ -882,6 +884,8 @@ export type FlowType<
   scopeStateSchemas?: FlowInstance["scopeStateSchemas"];
   /** Mirror of `FlowInstance.hookFills`. */
   hookFills?: FlowInstance["hookFills"];
+  /** Mirror of `FlowInstance.hookPlacers`. */
+  hookPlacers?: FlowInstance["hookPlacers"];
   /** Mirror of `FlowInstance.joinedKitFills`. */
   joinedKitFills?: FlowInstance["joinedKitFills"];
   /** Mirror of `FlowInstance.lifecycleFills`. */
