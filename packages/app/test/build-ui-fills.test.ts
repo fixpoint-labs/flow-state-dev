@@ -14,7 +14,7 @@ import { networkAuthenticationError } from "@flow-state-dev/engine/host";
 import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 import { buildUiFills, serveUiFills } from "../src/host/index";
-import { itemRenderers, uiSlotValue } from "../src/kit/index";
+import { itemRenderers, uiSlotValue, uiSlotValueWith } from "../src/kit/index";
 import { UI_FILLS_PATH } from "../src/ui/contract";
 import { useSandbox } from "./helpers";
 
@@ -88,6 +88,21 @@ describe("buildUiFills", () => {
     box.plant(box.root, { "ui/own.tsx": `export default () => null;` });
     const fills = await buildUiFills([myApp()], join(box.root, "built"), { root: box.root, fill: { [myApp.slots.panels]: { own: { entry: "./ui/own.tsx" } } } });
     expect(fills.listed.map((fill) => fill.key)).toEqual(["own"]);
+  });
+
+  it("builds a UI slot whose value adds fields, and lists each fill with them", async () => {
+    box.plant(box.root, { "ui/usage.tsx": `export default () => null;` });
+    const tab = uiSlotValueWith({ title: z.string().min(1), order: z.number().optional(), opens: z.string().optional() });
+    const shell = defineKit({ name: "shell", slots: { tabs: slot.keyed(tab) }, install: () => ({ flows: [] }) });
+    const usage = defineKit({ name: "u", requires: [shell], contributes: () => ({ [shell.slots.tabs]: { usage: { entry: "./ui/usage.tsx", title: "Usage", order: 3, opens: "usage/spend" } } }), install: () => ({ flows: [] }) });
+    const fills = await buildUiFills([shell(), usage()], join(box.root, "built"), { root: box.root });
+    expect(fills.listed).toEqual([expect.objectContaining({ slot: "shell.tabs", key: "usage", title: "Usage", fields: { order: 3, opens: "usage/spend" }, url: expect.any(String) })]);
+  });
+
+  it("refuses a value field that isn't a string, number or boolean: the view lists fields as they are", () => {
+    // @ts-expect-error -- an object field can't ride on the listing.
+    expect(() => uiSlotValueWith({ extra: z.object({ a: z.string() }) })).toThrow(/extra/);
+    expect(() => uiSlotValueWith({ entry: z.number() })).toThrow(/entry/);
   });
 
   it("lists the renderers slot's fills under item-renderers.renderers", async () => {
