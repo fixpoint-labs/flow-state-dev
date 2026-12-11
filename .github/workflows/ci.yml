@@ -523,6 +523,15 @@ jobs:
         if: github.event_name == 'push'
         run: node scripts/check-docs-page.mjs
 
+      # Warn-only for now: a PR that adds or grows a comment block past 12 lines in
+      # package source gets an annotation, never a red run. Adding `--fail` to the
+      # command makes it a gate. The script header owns what counts as a block.
+      - name: The long-comment warning reads its plants
+        run: node --test scripts/check-long-comments.test.mjs
+      - name: Comment blocks this PR adds past 12 lines (warning)
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-long-comments.mjs HEAD^1
+
       # A goal that guards a check with `xs.length > 0 &&` skips it on an empty
       # list and prints PASS having read nothing (FIX-1183). Goals floor the
       # list with tell.over instead; the script header owns the one shape it
