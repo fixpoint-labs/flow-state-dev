@@ -41,10 +41,10 @@ import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { acquireLock, releaseLock, type LockBounds } from "@flow-state-dev/workspace";
 import { valueHash } from "./confirmed";
 import { realOrResolved } from "./real-path";
-import { hostUserFolder } from "./scopes";
+import { hostUserFolder, scopeFolderOf } from "./scopes";
 import { getAt, readSettingsFile } from "./settings";
 import { trustedOnlyValues } from "./trusted-only";
-import type { FolderTrust } from "./where";
+import type { FolderTrust, ReadFrom, SettingsScope } from "./where";
 
 /** One plugin a scope enabled, by the hash of the files enabled. */
 export interface PluginEnable {
@@ -198,14 +198,22 @@ export async function grantTrust(workingRoot: string, kits: readonly TrustedKit[
 }
 
 /**
- * Record that the scope at `scopePath` (a `.flow-state` folder, from
- * `resolveScopes`) enables plugin `name` at `hash`. Never records trust.
+ * Record that `scope` of the read `from` (the user's own `.flow-state/`, or
+ * the working root's) enables plugin `name` at `hash`, as `writeKey` writes a
+ * key. Never records trust.
  *
- * @throws Error when `name` is not a legal segment name.
+ * @throws Error naming the folder for a `"folder"` enable in an untrusted folder.
+ * @throws Error when `name` is not a legal segment name, or the read has no user scope and `scope` is `"user"`.
  */
-export async function enablePlugin(scopePath: string, name: string, hash: string): Promise<void> {
+export async function enablePlugin(from: ReadFrom, scope: SettingsScope, name: string, hash: string): Promise<void> {
   const problem = segmentNameProblem(name);
   if (problem !== undefined) throw new Error(`"${name}" can't name a plugin (${problem}).`);
+  const scopePath = scopeFolderOf(from, scope);
+  if (scopePath === undefined) throw new Error(`This read has no user scope to enable plugin "${name}" in.`);
+  // FIX-3176 D:89: the write-time backstop; a commit in an untrusted folder can never enable its own plugin.
+  if (scope === "folder" && !from.trust.trusted) {
+    throw new Error(`${scopePath} is not a trusted folder, so its plugins can't be enabled. Trust it with \`init\` first.`);
+  }
   const key = recordKey(scopePath);
   await updateRecord((record) => {
     const entry = record[key] ?? { plugins: {} };

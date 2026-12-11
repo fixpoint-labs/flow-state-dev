@@ -3,7 +3,7 @@
 import { cpSync, mkdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { dataDir, enablePlugin, grantTrust, readEnables, resolveScopes, resolveTrust } from "../src/host/index";
+import { dataDir, enablePlugin, grantTrust, readEnables, resolveTrust } from "../src/host/index";
 import { useSandbox } from "./helpers";
 
 const box = useSandbox();
@@ -50,9 +50,9 @@ describe("folder trust", () => {
     await expect(resolveTrust(box.root, [])).rejects.toThrow(/trust\.json is not JSON/);
   });
 
-  it("is written 0600, keyed by real path, and keeps the folder's enables", async () => {
-    const scope = resolveScopes({ workingRoot: box.root })[1]!.path;
-    await enablePlugin(scope, "lint", "h1");
+  it("is written 0600, keyed by real path, and a later grant keeps the folder's enables", async () => {
+    await grantTrust(box.root, []);
+    await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, "folder", "lint", "h1");
     await grantTrust(box.root, []);
     const record = JSON.parse(readFileSync(trustFile(), "utf8"));
     expect(record[join(box.root, ".flow-state")]).toMatchObject({ trusted: true, plugins: { lint: { hash: "h1" } } });
@@ -61,16 +61,26 @@ describe("folder trust", () => {
 });
 
 describe("plugin enables", () => {
-  it("never record trust, and concurrent writes all land", async () => {
-    const scope = join(box.root, ".flow-state");
-    await Promise.all([enablePlugin(scope, "a", "ha"), enablePlugin(scope, "b", "hb"), grantTrust(join(box.root, "..", "other"), [])]);
-    expect(Object.keys(await readEnables(scope)).sort()).toEqual(["a", "b"]);
+  const untrusted = () => ({ workingRoot: box.root, trust: { trusted: false } });
+
+  it("in the user scope need no trust, never record it, and concurrent writes all land", async () => {
+    const user = join(box.home, ".flow-state");
+    await Promise.all([enablePlugin(untrusted(), "user", "a", "ha"), enablePlugin(untrusted(), "user", "b", "hb"), grantTrust(join(box.root, "..", "other"), [])]);
+    expect(Object.keys(await readEnables(user)).sort()).toEqual(["a", "b"]);
     expect(await resolveTrust(box.root, [])).toMatchObject({ trusted: false });
     expect(await resolveTrust(join(box.root, "..", "other"), [])).toMatchObject({ trusted: true });
   });
 
+  // FIX-3176 D:89: a repo's own commit can never enable its plugin; only a trusted folder takes an enable.
+  it("refuse a folder that isn't trusted, naming it and init, and record nothing", async () => {
+    await expect(enablePlugin(untrusted(), "folder", "a", "ha")).rejects.toThrow(
+      `${join(box.root, ".flow-state")} is not a trusted folder, so its plugins can't be enabled. Trust it with \`init\` first.`,
+    );
+    expect(await readEnables(join(box.root, ".flow-state"))).toEqual({});
+  });
+
   it("refuses a name that isn't a segment", async () => {
-    await expect(enablePlugin(join(box.root, ".flow-state"), "../x", "h")).rejects.toThrow(/can't name a plugin/);
+    await expect(enablePlugin(untrusted(), "user", "../x", "h")).rejects.toThrow(/can't name a plugin/);
   });
 });
 

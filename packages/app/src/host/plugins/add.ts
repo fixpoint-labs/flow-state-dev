@@ -12,8 +12,8 @@
  * 2. **Trust.** Into the folder scope only when the folder is trusted; the user
  *    scope needs none. `enablePlugin` refuses an untrusted folder too, at write time.
  * 3. **Fetch** into a temp folder: the archive extracted confined (regular files
- *    and folders only, no `..`, at most 20 MB and 2,000 files), or a shallow clone,
- *    its `.git` removed.
+ *    and folders only, no `..`, at most 20 MB and 2,000 files), or a shallow clone;
+ *    then `.git` and `node_modules` are dropped, as `pack` never ships them.
  * 4. **Inspect** the tree: no link, the limits, `plugin.json` reads and its host
  *    range holds, and a `kit/` carries its built `kit/bundle.mjs`.
  * 5. **Show** the tree and its hash (and the hash it replaces) to `allow`.
@@ -32,7 +32,7 @@ import { HOST_REMOTE_PASS, checkRemoteShape, remoteCallConfig } from "@flow-stat
 import { resolveScopes } from "../../scopes";
 import { enablePlugin, readEnables, resolveTrust } from "../../trust";
 import { PLUGIN_BUNDLE, readPluginManifest } from "./manifest";
-import { PLUGIN_ARCHIVE_EXTENSION, pluginFiles } from "./pack";
+import { NOT_PACKED, PLUGIN_ARCHIVE_EXTENSION, pluginFiles } from "./pack";
 
 /** The most a plugin may hold. */
 const MAX_PLUGIN_BYTES = 20 * 1024 * 1024;
@@ -75,7 +75,8 @@ export async function addPlugin(source: string, options: AddPluginOptions): Prom
   const from = sourceOf(source);
   const scope = options.scope ?? "folder";
   const scopePath = resolveScopes({ workingRoot: options.workingRoot }).find((entry) => entry.scope === scope)!.path;
-  if (scope === "folder" && !(await resolveTrust(options.workingRoot, [])).trusted) {
+  const trust = await resolveTrust(options.workingRoot, []);
+  if (scope === "folder" && !trust.trusted) {
     throw new Error(`${scopePath} is not trusted, so no plugin is added to it. Run \`init\` to trust the folder, then add again.`);
   }
   const work = await mkdtemp(join(tmpdir(), "fsd-plugin-add-"));
@@ -83,6 +84,8 @@ export async function addPlugin(source: string, options: AddPluginOptions): Prom
     const tree = join(work, "tree");
     if (from.kind === "archive") await extractArchive(from.file, tree);
     else await clone(from.url, from.scheme, work, tree);
+    // What pack never ships is dropped here, so the files shown, counted, hashed and installed are one set.
+    for (const name of NOT_PACKED) await rm(join(tree, name), { recursive: true, force: true });
     const files = await pluginFiles(tree);
     const bytes = (await Promise.all(files.map(async (file) => (await stat(join(tree, file))).size))).reduce((sum, size) => sum + size, 0);
     if (files.length > MAX_PLUGIN_FILES) throw new Error(`${source} holds ${files.length} files; a plugin holds at most ${MAX_PLUGIN_FILES}.`);
@@ -97,7 +100,7 @@ export async function addPlugin(source: string, options: AddPluginOptions): Prom
     if (!(await options.allow(shown))) return { added: false };
     await rm(path, { recursive: true, force: true });
     await cp(tree, path, { recursive: true, errorOnExist: true, force: false });
-    await enablePlugin(scopePath, manifest.name, shown.hash);
+    await enablePlugin({ workingRoot: options.workingRoot, trust }, scope, manifest.name, shown.hash);
     return { added: true, name: manifest.name, hash: shown.hash, path };
   } finally {
     await rm(work, { recursive: true, force: true });
@@ -127,13 +130,12 @@ async function extractArchive(file: string, tree: string): Promise<void> {
   try {
     await list({
       file,
-      onReadEntry: (entry) => {
+      onEntry: (entry) => {
         const path = entry.path.replace(/^\.\//, "");
         if (entry.type !== "File" && entry.type !== "Directory") problems.push(`${entry.path} is a ${entry.type}; a plugin holds files and folders only.`);
         else if (path.startsWith("/") || /^[a-zA-Z]:/.test(path) || path.split("/").includes("..")) problems.push(`${entry.path} points outside the plugin.`);
         if (entry.type === "File") count++;
         bytes += entry.size ?? 0;
-        entry.resume();
       },
     });
   } catch (error) {
@@ -147,7 +149,7 @@ async function extractArchive(file: string, tree: string): Promise<void> {
 }
 
 /**
- * A shallow clone of `url` into `tree`, its `.git` removed: git as an argv,
+ * A shallow clone of `url` into `tree` (its `.git` is dropped with the rest of `NOT_PACKED`): git as an argv,
  * the remote after `--`, under the settings every host remote call runs with
  * (no hooks, no askpass, only `scheme`), no submodules.
  */
@@ -168,5 +170,4 @@ async function clone(url: string, scheme: "https" | "ssh", work: string, tree: s
     const stderr = (error as { stderr?: string }).stderr?.trim();
     throw new Error(`could not fetch ${url}: ${stderr || (error as Error).message}`);
   }
-  await rm(join(tree, ".git"), { recursive: true, force: true });
 }

@@ -35,6 +35,7 @@ export default defineConfig({
       "@flow-state-dev/core": resolve(root, "packages/core/src/index.ts"),
       "@flow-state-dev/engine/host": resolve(root, "packages/engine/src/host.ts"),
       "@flow-state-dev/engine/internal": resolve(root, "packages/engine/src/internal.ts"),
+      "@flow-state-dev/engine/folder": resolve(root, "packages/engine/src/folder/index.ts"),
       "@flow-state-dev/engine": resolve(root, "packages/engine/src/index.ts"),
       "@flow-state-dev/testing/benchmark": resolve(root, "packages/testing/src/benchmark/index.ts"),
       "@flow-state-dev/testing": resolve(root, "packages/testing/src/index.ts"),

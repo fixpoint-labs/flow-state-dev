@@ -1,6 +1,7 @@
 // FIX-3173: a plugin is a folder with `plugin.json`; `pack` bundles its kit
 // and archives it, and `add` enables exactly the tree it showed, in a scope it
 // may write, from a source it judged before anything ran.
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -130,6 +131,32 @@ describe("add", () => {
     const { create } = await import("tar");
     await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["plugin.json", "notes/hello.md", "kit/index.ts"]);
     await expect(addPlugin(tgz, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/kit\/bundle\.mjs/);
+  });
+
+  // Codex 4882628165: what is shown, counted and hashed must be exactly what is installed.
+  it("installs only the files it showed and counted: a fetched node_modules/ is dropped, as pack drops it", async () => {
+    const dir = plugin();
+    const many = Object.fromEntries(Array.from({ length: 5 }, (_, index) => [`node_modules/pkg/f${index}.js`, "x"]));
+    box.plant(dir, many);
+    const tgz = join(box.root, "with-modules.fsd-plugin.tgz");
+    execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "node_modules"]);
+    let shown: { files: readonly string[]; hash: string } | undefined;
+    const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree), true) });
+    if (!added.added) throw new Error("not added");
+    expect(existsSync(join(added.path, "node_modules"))).toBe(false);
+    expect(shown!.hash).toBe(await treeHash(added.path));
+  });
+
+  it("refuses an archive holding a link or a path outside the plugin, extracting nothing", async () => {
+    const dir = plugin();
+    symlinkSync("/etc/passwd", join(dir, "notes/link.md"));
+    const linked = join(box.root, "linked.fsd-plugin.tgz");
+    execFileSync("tar", ["czf", linked, "-C", dir, "plugin.json", "notes"]);
+    await expect(addPlugin(linked, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/notes\/link\.md is a SymbolicLink/);
+    const escaping = join(box.root, "escaping.fsd-plugin.tgz");
+    execFileSync("tar", ["czf", escaping, "-P", "-C", dir, "--transform", "s,^notes/hello.md,../escape.md,", "plugin.json", "notes/hello.md"]);
+    await expect(addPlugin(escaping, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/\.\.\/escape\.md points outside the plugin/);
+    expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
   });
 
   it("refuses each hostile or unspoken source by its shape, before any process starts", async () => {

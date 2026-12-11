@@ -29,7 +29,7 @@ import { PLUGIN_BUNDLE, readPluginManifest, type PluginKit } from "./manifest";
 export const PLUGIN_ARCHIVE_EXTENSION = ".fsd-plugin.tgz";
 
 /** A plugin's own top-level entries that are never part of its tree: its repository, and installed packages. */
-const NOT_PACKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
+export const NOT_PACKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
 
 /** Every file of the plugin at `dir`, as the walk lists it. @throws Error naming each link or unreadable entry. */
 export async function pluginFiles(dir: string): Promise<readonly string[]> {

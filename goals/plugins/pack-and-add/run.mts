@@ -42,7 +42,7 @@ const CONTROLS: Record<string, ModulePatch[]> = {
     { module: ADD, from: "if \\(hasScheme \\|\\| source\\.startsWith\\(\"-\"\\)\\) \\{", to: "if (false) {" },
   ],
   // `add` writes into a folder scope it never asked about.
-  "no-trust-check": [{ module: ADD, from: 'if \\(scope === "folder" && !\\(await resolveTrust\\(options\\.workingRoot, \\[\\]\\)\\)\\.trusted\\) \\{', to: "if (false) {" }],
+  "no-trust-check": [{ module: ADD, from: 'if \\(scope === "folder" && !trust\\.trusted\\) \\{', to: "if (false) {" }],
 };
 
 const control = process.env.GOAL_CONTROL;

@@ -22,3 +22,9 @@
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-11 | fix/fix-3173 @ df1004b | n/a | PASS | a:archive and b:git (git http-backend over https) serve `release` and the bundled kit answers; c:hostile four strings refused, no git start, no marker; d:tamper not enabled; e:range names `>=9.0.0` and `0.7.0`; f:bundle imports react and zod; g:untrusted names the folder and `init` |
+| 2026-12-11 | fix/fix-3173 @ df1004b | n/a | FAIL (expected) | `ignore-enable`: d:tamper, the changed tree filled |
+| 2026-12-11 | fix/fix-3173 @ df1004b | n/a | FAIL (expected) | `no-remote-shape`: c:hostile, git started with `-oProxyCommand=…` |
+| 2026-12-11 | fix/fix-3173 @ df1004b | n/a | FAIL (expected) | `no-trust-check`: g:untrusted, added, landed in `plugins/`, `trust.json` changed |
+| 2026-12-11 | fix/fix-3173 (round 1, pre-push) | n/a | PASS | as above, on tar 8.0.2, with `enablePlugin`'s trust backstop and no node sourcemap; f:bundle 1009 bytes |
+| 2026-12-11 | fix/fix-3173 (round 1, pre-push) | n/a | FAIL (expected) | `ignore-enable`: d:tamper filled. `no-remote-shape`: c:hostile, git started. `no-trust-check` (retargeted at the moved line): g:untrusted, the tree landed in `plugins/` before `enablePlugin`'s backstop refused the enable; `trust.json` unchanged |
