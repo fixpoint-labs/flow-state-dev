@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { executeDevCommand, type DevServer } from "@flow-state-dev/fsdev";
 import { setStartExchange, type OpenAppOverrides, type StartExchange } from "./open.ts";
+import { SIGN_IN_META } from "./admin-ref.ts";
 import { appSettings } from "./settings.ts";
 
 /** `.ts` in a checkout, `.js` in an install. */
@@ -26,6 +27,8 @@ export interface StartOptions extends Omit<OpenAppOverrides, "port"> {
   readonly open?: boolean;
   /** Serve pages from this folder in place of the package's own build. */
   readonly pages?: string;
+  /** The server sits behind `teammates serve`'s sign-in: the page says so, and offers Sign out. */
+  readonly signIn?: boolean;
 }
 
 /**
@@ -37,7 +40,7 @@ export interface StartOptions extends Omit<OpenAppOverrides, "port"> {
  * @throws What opening the folder throws, or a bind failure naming the port.
  */
 export async function startServer(appDir: string, options: StartOptions = {}): Promise<DevServer> {
-  const { open, pages, ...overrides } = options;
+  const { open, pages, signIn, ...overrides } = options;
   // The environment as it is before `.env.local` loads: a key from the file stays the file's, which Settings can change.
   const exchange: StartExchange = { overrides: { ...overrides, env: overrides.env ?? { ...process.env } } };
   const settings = appSettings(appDir, process.env);
@@ -52,7 +55,7 @@ export async function startServer(appDir: string, options: StartOptions = {}): P
       port: String(port),
       open: open === true,
       devtool: false,
-      pageMeta: { "teammates-name": settings.name },
+      pageMeta: { "teammates-name": settings.name, ...(signIn === true ? { [SIGN_IN_META]: "1" } : {}) },
     });
   } catch (error) {
     if (errorText(error).includes("EADDRINUSE")) {

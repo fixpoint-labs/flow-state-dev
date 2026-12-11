@@ -4,7 +4,7 @@
  * proxy.
  *
  * Vite is imported from the app's own install (see `resolveViteEntry` in
- * `dev-app.ts`), never from fsdev's dependencies. Vite answers what it knows
+ * `app-pages.ts`), never from the host's own dependencies. Vite answers what it knows
  * (modules, its client, the app's public files); every other page request gets
  * the app's `index.html`, transformed by Vite and then by the same page
  * transform `serve()` applies to built pages, so both carry the same meta and

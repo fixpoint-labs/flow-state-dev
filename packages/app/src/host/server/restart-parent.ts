@@ -1,24 +1,8 @@
 /**
- * `fsdev dev --watch`: restart the dev server when the Lab changes, and reload
- * the pages open on it.
- *
- * The command runs as a parent that re-runs its own entry, with the same
- * arguments, as a child under `node --watch`, the one watch authority. The
- * parent fixes the ports once (so `--port 0` keeps one address across
- * restarts), hands them to every child, opens the browser when the first child
- * is up, and keeps running when a child fails: `node --watch` waits for the
- * next save.
- *
- * A Lab change is a module the Lab loaded, a file under its config's
- * directory, or an `.env.local` file it loaded, which a child reports to
- * `node --watch` itself. Never a module under `node_modules` (see
- * `dev-watch-preload.ts`), the app's pages, or a data file. A file created
- * under the config's directory after a child started is one `node --watch`
- * can't know of, so that child asks the parent to start it over.
- *
- * Each child stamps its pages with a boot id meta and serves a stream that
- * sends that id. The page script compares the two and reloads when a new child
- * answers its reconnecting stream, so built pages reload too.
+ * The app host's one restart parent: the command re-runs itself as a child on
+ * fixed ports, restarts it on exit 75 always and on a file change only under
+ * `--watch` (`node --watch`, loopback only), opens the browser once, and drains
+ * it on SIGTERM. A `--watch` child's pages reload when the next child answers.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -32,6 +16,10 @@ import type { PageHandler } from "@flow-state-dev/node";
 /** The environment variable a parent hands its children their ports in. */
 const CHILD_ENV = "FSDEV_DEV_WATCH_CHILD";
 
+/** The exit code that asks the restart parent to start the child again: `EX_TEMPFAIL`. */
+const RESTART_EXIT_CODE = 75;
+
+
 /** The meta tag carrying the boot id of the server that rendered the page. */
 const DEV_BOOT_META = "fsdev-dev-boot";
 
@@ -43,12 +31,14 @@ export interface WatchChild {
   readonly port: number;
   /** The DevTool's port beside an app; absent when it isn't served. */
   readonly devtoolPort?: number;
+  /** Set for a child that runs without `node --watch`, restarted only on exit 75. Absent: a `--watch` child. */
+  readonly restartOnly?: boolean;
 }
 
 /**
- * The ports this process was handed as a `--watch` child, or `undefined` when
- * it is not one. Removed from the environment once read, so nothing the Lab
- * starts inherits it; `node --watch` hands it to every restart.
+ * The ports this process was handed as a supervised child, or `undefined` when
+ * it is not one. Removed from the environment once read, so nothing the app
+ * starts inherits it; the parent hands it to every restart.
  */
 export function takeWatchChild(): WatchChild | undefined {
   const raw = process.env[CHILD_ENV];
@@ -57,47 +47,60 @@ export function takeWatchChild(): WatchChild | undefined {
   return JSON.parse(raw) as WatchChild;
 }
 
-/** Options for {@link superviseDev}. */
+/**
+ * Ask the restart parent to start this process again, on the same ports, and
+ * exit with {@link RESTART_EXIT_CODE}. A `--watch` parent hears the message
+ * (its child is `node --watch`, which doesn't pass the exit on); any other
+ * parent reads the exit code. Outside a parent the process just exits 75.
+ */
+export function requestRestart(): never {
+  process.send?.({ fsdevDevRestart: true });
+  process.exit(RESTART_EXIT_CODE);
+}
+
+/** Options for {@link superviseHost}. */
 export interface SuperviseOptions {
   host: string;
   /** The port asked for; `0` picks one, once. */
   port: number;
   /** Fix a port for the DevTool beside an app too. */
   devtool: boolean;
+  /** Run the child under `node --watch`, restarting on a file change too (loopback only). */
+  watch: boolean;
   /** Called with the pages' address once, when the first child is up. */
   onFirstReady(url: string): void;
+  /** Called each time a child is started again. */
+  onRestarting?(): void;
 }
 
-/** The supervising parent, as `executeDevCommand` returns it. */
+/** The supervising parent. */
 export interface Supervisor {
   readonly url: string;
   readonly devtoolUrl: string | undefined;
+  /**
+   * Settles with the exit code the command should end with: `0` once closed, or,
+   * without `watch`, the code of a child that exited for another reason than a restart.
+   */
+  readonly exited: Promise<number>;
   close(): Promise<void>;
 }
 
 /**
- * Fix the ports, then run this process's entry again under `node --watch`
- * with them. Resolves once the watcher is started; a port that can't be bound
- * rejects first.
+ * Fix the ports, then run this process's entry again as a child with them:
+ * under `node --watch` when `watch`, else plainly. Resolves once the child is
+ * started; a port that can't be bound rejects first.
  */
-export async function superviseDev(options: SuperviseOptions): Promise<Supervisor> {
+export async function superviseHost(options: SuperviseOptions): Promise<Supervisor> {
   const port = await reservePort(options.host, options.port);
   const devtoolPort = options.devtool ? await reservePort(options.host, 0) : undefined;
-  const child: WatchChild = { port, ...(devtoolPort === undefined ? {} : { devtoolPort }) };
-  const preload = new URL(`./dev-watch-preload${extname(fileURLToPath(import.meta.url))}`, import.meta.url);
+  const child: WatchChild = { port, ...(devtoolPort === undefined ? {} : { devtoolPort }), ...(options.watch ? {} : { restartOnly: true }) };
+  const preload = new URL(`./watch-preload${extname(fileURLToPath(import.meta.url))}`, import.meta.url);
+  const watchArgs = options.watch ? ["--watch", "--watch-preserve-output", "--import", preload.href] : [];
 
   const start = (): ChildProcess =>
     spawn(
       process.execPath,
-      [
-        ...process.execArgv,
-        "--watch",
-        "--watch-preserve-output",
-        "--import",
-        preload.href,
-        process.argv[1]!,
-        ...process.argv.slice(2),
-      ],
+      [...process.execArgv, ...watchArgs, process.argv[1]!, ...process.argv.slice(2)],
       { stdio: ["inherit", "inherit", "inherit", "ipc"], env: { ...process.env, [CHILD_ENV]: JSON.stringify(child) } },
     );
   const host = options.host.includes(":") ? `[${options.host}]` : options.host;
@@ -106,7 +109,9 @@ export async function superviseDev(options: SuperviseOptions): Promise<Superviso
   let closing = false;
   let restarting = false;
   let watcher: ChildProcess;
-  let exited: Promise<void>;
+  let exitedOnce: Promise<void>;
+  let settle!: (code: number) => void;
+  const exited = new Promise<number>((resolve) => (settle = resolve));
   // `node --watch` can miss a SIGTERM that lands while it is restarting its
   // child (it then waits on an exit that already happened), so send it again
   // until it exits.
@@ -117,24 +122,37 @@ export async function superviseDev(options: SuperviseOptions): Promise<Superviso
     const again = setInterval(() => current.kill("SIGTERM"), 2_000);
     current.once("exit", () => clearInterval(again));
   };
+  const again = () => {
+    options.onRestarting?.();
+    run();
+  };
   const run = () => {
     watcher = start();
-    exited = new Promise<void>((resolve) => watcher.once("exit", () => resolve()));
+    exitedOnce = new Promise<void>((resolve) => watcher.once("exit", () => resolve()));
     watcher.on("message", (message) => {
       if (typeof message !== "object" || message === null) return;
       if (!ready && "fsdevDevReady" in message) {
         ready = true;
         options.onFirstReady(url);
       }
-      // A file appeared that `node --watch` can't know of: start it over, on the same ports.
+      // A file appeared that `node --watch` can't know of, or the child asked
+      // for a restart: start it over, on the same ports.
       if ("fsdevDevRestart" in message && !restarting && !closing) {
         restarting = true;
         stop();
-        void exited.then(() => {
+        void exitedOnce.then(() => {
           restarting = false;
-          if (!closing) run();
+          if (!closing) again();
         });
       }
+    });
+    watcher.once("exit", (code, signal) => {
+      if (closing) return settle(0);
+      if (restarting) return;
+      // Exit 75 asks for a new child, under any parent (D2).
+      if (code === RESTART_EXIT_CODE) return again();
+      // `node --watch` exits only when it is stopped; a plain child that failed ends the command.
+      settle(code ?? (signal === null ? 1 : 128));
     });
   };
   run();
@@ -142,10 +160,12 @@ export async function superviseDev(options: SuperviseOptions): Promise<Superviso
   return {
     url,
     devtoolUrl: devtoolPort === undefined ? undefined : `http://${host}:${devtoolPort}/`,
+    exited,
     async close() {
       closing = true;
       stop();
-      await exited;
+      await exitedOnce;
+      settle(0);
     },
   };
 }
@@ -239,9 +259,10 @@ export function reportWatchFiles(files: readonly string[]): void {
 /** A database file and its journals: the Lab writes these, so they never restart it. */
 const DATA_FILE = /\.(sqlite3?|db)(-wal|-shm|-journal)?$/i;
 
-/** Tell the supervising parent this child is serving. A no-op outside a `--watch` child. */
-export function announceReady(): void {
-  if (process.env.WATCH_REPORT_DEPENDENCIES === undefined) return;
+/** Tell the supervising parent this `child` is serving. A no-op outside a supervised child, and in a `--watch` child outside `node --watch`. */
+export function announceReady(child: WatchChild | undefined): void {
+  if (child === undefined) return;
+  if (child.restartOnly !== true && process.env.WATCH_REPORT_DEPENDENCIES === undefined) return;
   process.send?.({ fsdevDevReady: true });
 }
 

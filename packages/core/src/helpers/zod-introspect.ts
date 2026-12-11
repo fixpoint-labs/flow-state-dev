@@ -54,6 +54,19 @@ export function getZodUnionOptions(schema: ZodTypeAny): ZodTypeAny[] | undefined
   return (schema as any)._def.options as ZodTypeAny[];
 }
 
+/** Returns the item schemas of a `z.tuple()` (its fixed items, not a `.rest()`), or `undefined` for non-tuples. */
+export function getZodTupleItems(schema: ZodTypeAny): ZodTypeAny[] | undefined {
+  if (getZodTypeName(schema) !== "ZodTuple") return undefined;
+  return (schema as any)._def.items as ZodTypeAny[];
+}
+
+/** Returns the two sides of a `z.intersection()` (`.and()`), or `undefined` for any other schema. */
+export function getZodIntersectionSides(schema: ZodTypeAny): [ZodTypeAny, ZodTypeAny] | undefined {
+  if (getZodTypeName(schema) !== "ZodIntersection") return undefined;
+  const def = (schema as any)._def;
+  return [def.left as ZodTypeAny, def.right as ZodTypeAny];
+}
+
 /**
  * Returns the value schema of a `z.record()` (the type behind every key), or
  * `undefined` for non-records. A record's value type lives on `_def.valueType`.
@@ -71,6 +84,20 @@ export function getZodInnerType(schema: ZodTypeAny): ZodTypeAny | undefined {
   const def = (schema as any)._def;
   if (!def) return undefined;
   return def.innerType ?? def.schema ?? undefined;
+}
+
+/**
+ * {@link getZodInnerType}, and also a `.brand()`'s branded schema (`_def.type`, read by kind:
+ * an array keeps its element there too) and a `.pipe()`'s input (`_def.in`). For a reader that
+ * needs what a value is checked against first, through every wrapper: the app kit's
+ * `trustedOnly` mark. Not for comparing kinds, where a pipe's output matters
+ * ({@link compareStateFieldKinds} stops at it).
+ */
+export function getZodInputInnerType(schema: ZodTypeAny): ZodTypeAny | undefined {
+  const def = (schema as any)._def;
+  if (def?.typeName === "ZodBranded") return def.type;
+  if (def?.typeName === "ZodPipeline") return def.in;
+  return getZodInnerType(schema);
 }
 
 /**
@@ -278,6 +305,8 @@ function peelZodWrappers(schema: ZodTypeAny): ZodTypeAny {
   while (!seen.has(current) && !isZodTransform(current)) {
     seen.add(current);
     const typeName = getZodTypeName(current);
+    // A pipe's output is part of the field's kind, so it is compared whole, like a transform.
+    if (typeName === "ZodPipeline") break;
     const def = (current as any)._def;
     const inner =
       typeName === "ZodBranded" ? (def.type as ZodTypeAny)

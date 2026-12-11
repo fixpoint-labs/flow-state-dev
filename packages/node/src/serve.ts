@@ -44,7 +44,8 @@ import {
 import { type FlowState } from "@flow-state-dev/engine";
 import { createServerApp } from "./app";
 import { createPageHtmlTransform } from "./page-html";
-import { assertNetworkBindIsAuthenticated, isLoopbackAuthority, isLoopbackHost } from "./bind-guard";
+import { assertNetworkBindIsAuthenticated, isLoopbackAuthority } from "./bind-guard";
+import { isLoopbackHost } from "./sign-in";
 
 /** Options for {@link serve}. All have sensible defaults for PaaS hosting. */
 export interface ServeOptions {

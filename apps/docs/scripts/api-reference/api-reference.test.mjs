@@ -26,7 +26,9 @@ after(() => {
  * A scratch workspace: `packages/<dir>` per entry, each with a manifest, a `dist/index.d.ts`
  * and `node_modules` links to the workspace packages it depends on, the way pnpm lays them out.
  *
- * @param {Record<string, { name?: string, private?: boolean, deps?: string[], dts?: string }>} packages by directory
+ * A package may instead publish `subpaths` only, each `dist/<subpath>.d.ts` holding its text.
+ *
+ * @param {Record<string, { name?: string, private?: boolean, deps?: string[], dts?: string, subpaths?: Record<string, string> }>} packages by directory
  */
 function scratchWorkspace(packages) {
   const root = mkdtempSync(join(tmpdir(), "api-reference-test-"));
@@ -44,11 +46,17 @@ function scratchWorkspace(packages) {
         version: "0.0.0",
         ...(spec.private ? { private: true } : {}),
         type: "module",
-        exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" } },
+        exports:
+          spec.subpaths === undefined
+            ? { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" } }
+            : Object.fromEntries(
+                Object.keys(spec.subpaths).map((sub) => [`./${sub}`, { types: `./dist/${sub}.d.ts`, default: `./dist/${sub}.js` }]),
+              ),
         dependencies: Object.fromEntries(deps.map((d) => [nameOf(d), "workspace:*"])),
       }),
     );
     if (spec.dts !== undefined) writeFileSync(join(pkgDir, "dist", "index.d.ts"), spec.dts);
+    for (const [sub, text] of Object.entries(spec.subpaths ?? {})) writeFileSync(join(pkgDir, "dist", `${sub}.d.ts`), text);
     for (const dep of deps) {
       const link = join(pkgDir, "node_modules", ...nameOf(dep).split("/"));
       mkdirSync(dirname(link), { recursive: true });
@@ -73,13 +81,13 @@ function generate(root, extra = {}) {
 const pageOf = (root, slug) => readFileSync(join(root, "out", slug, "index.md"), "utf8");
 
 describe("sections", () => {
-  it("are exactly the sitemap's 27 slugs, so the reference's addresses are the ones the sitemap promised", () => {
+  it("are exactly the sitemap's 28 slugs, so the reference's addresses are the ones the sitemap promised", () => {
     // The docs-revamp epic's sitemap, the one spec that holds the reference's slug table.
     const [sitemapFile] = globSync("specs/epics/*/SITEMAP/reference.md", { cwd: REPO_ROOT });
     const sitemap = readFileSync(join(REPO_ROOT, sitemapFile), "utf8");
     const table = sitemap.slice(sitemap.indexOf("## Generated API reference"));
     const promised = [...table.matchAll(/^\| `([a-z0-9-]+)` \| `@flow-state-dev\//gm)].map((m) => m[1]).sort();
-    assert.equal(promised.length, 27);
+    assert.equal(promised.length, 28);
     const { sections } = listSections(REPO_ROOT);
     assert.deepEqual(sections.map((s) => s.slug).sort(), promised);
   });
@@ -138,6 +146,29 @@ describe("a failing section", () => {
     const started = readdirSync(join(root, "cache")).filter((d) => d.startsWith("good-"));
     // At most the renders already running beside `aaa` (the pool is at most 4 wide); never all 8.
     assert.ok(started.length <= 3, `${started.length} renders started: ${started.join(", ")}`);
+  });
+});
+
+// FIX-3176: `@flow-state-dev/app` publishes `./host` and `./kit` and no root entry.
+describe("a package with subpath entries only", () => {
+  it("gets a section: an index listing its subpaths, and a page for each", async () => {
+    const root = scratchWorkspace({
+      sub: {
+        subpaths: {
+          host: "/** Reads the folder. */\nexport declare function readIt(): void;\n",
+          kit: "/** Marks a field. */\nexport declare function markIt(): void;\n",
+        },
+      },
+    });
+    const { sections } = await generate(root);
+    assert.equal(sections[0].exports, 2);
+    assert.match(pageOf(root, "sub"), /\[host\]\(host\.md\)/);
+    assert.match(readFileSync(join(root, "out", "sub", "host.md"), "utf8"), /^# @t\/sub\/host/);
+  });
+
+  it("still fails, naming the package, when none of its subpaths exports anything", async () => {
+    const root = scratchWorkspace({ empty: { subpaths: { host: "export {};\n", kit: "export {};\n" } } });
+    await assert.rejects(generate(root), /cannot read @t\/empty: none of its subpath entries exports anything/);
   });
 });
 

@@ -10,8 +10,8 @@
  * - `PORT` (default 80 for `serve`, 8080 for `dev`) and `HOST` (default
  *   `0.0.0.0` for `serve`, `127.0.0.1` for `dev`): where the proxy listens.
  * - `SUPER_APP_USERNAME` and `SUPER_APP_PASSWORD`: the one sign-in. With them
- *   set, nothing but `/login` gets through without the session cookie it sets
- *   (`auth.mjs`). `serve` refuses to start without them, and so does `dev` on
+ *   set, nothing but `/sign-in` gets through without the session cookie it sets
+ *   (`@flow-state-dev/node/sign-in`). `serve` refuses to start without them, and so does `dev` on
  *   any host but loopback: the labs run coding agents on this machine.
  * - `SUPER_APP_SECRET`: signs the session cookie, so sign-ins survive a
  *   restart. Unset, a random one per process.
@@ -38,8 +38,8 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
+import { createSignIn, hashPassword } from "@flow-state-dev/node/sign-in";
 import { REPO } from "./apps.mjs";
-import { createAuth } from "./auth.mjs";
 import { createLifecycle } from "./lifecycle.mjs";
 import { createProxy } from "./proxy.mjs";
 import { rebuildOnChange } from "./rebuild.mjs";
@@ -60,10 +60,19 @@ if (settings.error !== undefined) {
   process.exit(settings.exitCode);
 }
 const { port, host, apps } = settings;
+// The sign-in keeps only a hash of the password, made once here.
+const passwordHash = settings.credentials === undefined ? undefined : hashPassword(settings.credentials.password);
 const auth =
   settings.credentials === undefined
     ? undefined
-    : createAuth({ ...settings.credentials, ...(settings.secret === undefined ? {} : { secret: settings.secret }) });
+    : createSignIn({
+        cookie: "fsd_super_app",
+        name: "flow-state-dev",
+        username: settings.credentials.username,
+        passwordHash: () => passwordHash,
+        secureCookie: process.env.SUPER_APP_SECURE_COOKIE === "1",
+        ...(settings.secret === undefined ? {} : { secret: settings.secret }),
+      });
 
 const lifecycle = createLifecycle({
   apps,

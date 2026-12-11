@@ -7,7 +7,7 @@
  */
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { encodeSegment, scopeFolder, tenantSegment, segmentDigest, workspacesRoot } from "../src/segments";
+import { encodeSegment, principalFolder, scopeFolder, tenantSegment, segmentDigest, workspacesRoot } from "../src/segments";
 import type { ScopePrincipal } from "../src/scope-identity";
 
 const ROOT = "/srv/app";
@@ -78,5 +78,25 @@ describe("the checkout encoder", () => {
   it("tags tenant presence rather than defaulting it", () => {
     expect(tenantSegment(undefined)).toBe("t0");
     expect(tenantSegment("t0")).not.toBe("t0");
+  });
+});
+
+// FIX-3176: the app kit's per-principal user scope keys on tenant, org and user, and no id escapes its root.
+describe("principalFolder", () => {
+  const root = "/home/u/.flow-state/principals";
+
+  it("splits by tenant and org as well as user, and tags an absent one", () => {
+    const alice = principalFolder(root, { tenantId: "t", orgId: "o", userId: "alice" });
+    expect(principalFolder(root, { tenantId: "t2", orgId: "o", userId: "alice" })).not.toBe(alice);
+    expect(principalFolder(root, { tenantId: "t", userId: "alice" })).not.toBe(alice);
+    expect(principalFolder(root, { tenantId: "t", orgId: "enc-none", userId: "alice" })).not.toBe(
+      principalFolder(root, { tenantId: "t", userId: "alice" }),
+    );
+  });
+
+  it("keeps a hostile id under the root", () => {
+    const relative = path.relative(root, principalFolder(root, { userId: "../../../etc" }));
+    expect(relative.startsWith("..")).toBe(false);
+    expect(relative.split(path.sep)).toHaveLength(3);
   });
 });

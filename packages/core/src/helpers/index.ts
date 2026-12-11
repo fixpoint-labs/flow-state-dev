@@ -10,7 +10,7 @@
 export { cloneValue } from "@flow-state-dev/contracts/helpers/clone";
 export { mapLimit } from "@flow-state-dev/contracts/helpers/concurrency";
 export { deepEqual, looseDeepEqual } from "@flow-state-dev/contracts/helpers/deep-equal";
-export { deepMerge } from "./deep-merge";
+export { deepMerge, isUnsafeObjectKey } from "./deep-merge";
 export { __resetDeprecationWarningsForTests } from "./deprecation";
 export { sanitizeToolName, ensureUniqueAlias, computeToolAliases } from "./tool-name";
 export {
@@ -27,7 +27,12 @@ export {
   isZodObject,
   getZodObjectShape,
   getZodArrayElement,
+  getZodUnionOptions,
+  getZodRecordValueType,
+  getZodTupleItems,
+  getZodIntersectionSides,
   getZodInnerType,
+  getZodInputInnerType,
   getReadonlyStateKeys,
   compareZodSchemasStructurally,
   containsZodLazy,
@@ -74,3 +79,7 @@ export {
   type VersionedRow,
   type VersionConflict,
 } from "@flow-state-dev/contracts/helpers/write-version";
+
+// Deterministic JSON (object keys sorted at any depth): what a stable hash of a value is taken
+// over. One declaration, exported from the core root as `canonicalizeToolArgs` for the tool cache.
+export { canonicalize as canonicalJson } from "../blocks/internal/cache-tool-call";

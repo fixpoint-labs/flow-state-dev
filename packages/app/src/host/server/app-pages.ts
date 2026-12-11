@@ -1,5 +1,5 @@
 /**
- * Resolve `fsdev dev --app <package|dir>` to what serves its pages: a
+ * Resolve an app (`fsdev dev --app <package|dir>`, or an app CLI's own package) to what serves its pages: a
  * directory of built pages, or, under `--watch`, its source through Vite.
  *
  * A directory (a path that exists, or one written as a path) must hold an
@@ -16,10 +16,9 @@ import { existsSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { CliError } from "./resolve-block";
-import { resolvePackageExport } from "./package-export";
-import { EXIT_CONFIG_ERROR } from "./exit-codes";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { AppHostError } from "./host-error";
+import { resolvePackageExport } from "./package-export";
 
 /** How `--app`'s pages are served: its built pages, or its source through Vite. */
 export type AppPages =
@@ -30,7 +29,7 @@ export type AppPages =
  * What serves the pages `app` names, and a line to print when `--watch` falls
  * back from source to built pages. Without `watch`, always the built pages.
  *
- * @throws CliError (exit 3) as {@link resolveAppPages}; also when
+ * @throws AppHostError (exit 3) as {@link resolveAppPages}; also when
  *   `getSourceRoot()` throws, returns a non-string, or names a folder with no
  *   `index.html`.
  */
@@ -82,7 +81,7 @@ function moduleFile(app: string, cwd: string): string | undefined {
  * The absolute directory of built pages `app` names. Relative paths and package
  * names resolve from `cwd`.
  *
- * @throws CliError (exit 3) when the directory or package is missing, the
+ * @throws AppHostError (exit 3) when the directory or package is missing, the
  *   package has no `getAssetPath()` or it throws, or the directory holds no
  *   `index.html`.
  */
@@ -90,7 +89,7 @@ async function resolveAppPages(app: string, cwd: string): Promise<string> {
   const asPath = resolve(cwd, app);
   if (looksLikeDirectory(app, cwd)) {
     if (!existsSync(asPath) || !statSync(asPath).isDirectory()) {
-      throw new CliError(`--app: no directory at ${asPath}.`, EXIT_CONFIG_ERROR);
+      throw new AppHostError(`--app: no directory at ${asPath}.`);
     }
     return requireIndex(asPath, `--app ${app}`);
   }
@@ -101,9 +100,8 @@ async function resolveAppPages(app: string, cwd: string): Promise<string> {
 async function packageAssetPath(name: string, cwd: string): Promise<string> {
   const mod = await importAppPackage(name, cwd);
   if (typeof mod.getAssetPath !== "function") {
-    throw new CliError(
-      `--app: package "${name}" doesn't export getAssetPath(), the function returning its built pages' directory.`,
-      EXIT_CONFIG_ERROR,
+    throw new AppHostError(
+      `--app: package "${name}" doesn't export getAssetPath(), the function returning its built pages' directory.`
     );
   }
   return callExport(name, "getAssetPath", mod.getAssetPath, false)!;
@@ -118,18 +116,16 @@ async function importAppPackage(
   try {
     entry = moduleFile(name, cwd) ?? createRequire(join(cwd, "package.json")).resolve(name);
   } catch (err) {
-    throw new CliError(
+    throw new AppHostError(
       `--app: "${name}" is neither a directory nor a package installed from ${cwd}: ` +
-        `${err instanceof Error ? err.message.split("\n")[0] : String(err)}`,
-      EXIT_CONFIG_ERROR,
+        `${err instanceof Error ? err.message.split("\n")[0] : String(err)}`
     );
   }
   try {
     return (await import(pathToFileURL(entry).href)) as { getAssetPath?: unknown; getSourceRoot?: unknown };
   } catch (err) {
-    throw new CliError(
-      `--app: package "${name}" failed to load: ${errorText(err)}`,
-      EXIT_CONFIG_ERROR,
+    throw new AppHostError(
+      `--app: package "${name}" failed to load: ${errorText(err)}`
     );
   }
 }
@@ -140,14 +136,13 @@ function callExport(name: string, fn: string, call: unknown, optional: boolean):
   try {
     dir = (call as () => unknown)();
   } catch (err) {
-    throw new CliError(
-      `--app: ${fn}() of "${name}" failed: ${errorText(err)}`,
-      EXIT_CONFIG_ERROR,
+    throw new AppHostError(
+      `--app: ${fn}() of "${name}" failed: ${errorText(err)}`
     );
   }
   if (optional && (dir === undefined || dir === null)) return undefined;
   if (typeof dir !== "string") {
-    throw new CliError(`--app: ${fn}() of "${name}" returned no directory path.`, EXIT_CONFIG_ERROR);
+    throw new AppHostError(`--app: ${fn}() of "${name}" returned no directory path.`);
   }
   return dir;
 }
@@ -155,7 +150,7 @@ function callExport(name: string, fn: string, call: unknown, optional: boolean):
 /** `dir`, once it holds an `index.html`. */
 function requireIndex(dir: string, label: string): string {
   if (!existsSync(join(dir, "index.html"))) {
-    throw new CliError(`${label}: no index.html in ${dir}.`, EXIT_CONFIG_ERROR);
+    throw new AppHostError(`${label}: no index.html in ${dir}.`);
   }
   return dir;
 }

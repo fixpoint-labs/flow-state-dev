@@ -913,16 +913,20 @@ function npmInstall(dir, specs) {
 }
 
 /**
- * Pack every publishable workspace package into `dest`. Exported for the
- * tarball scan (`scan-tracker-ids-in-tarballs.mjs --all`).
+ * Pack every publishable workspace package into `dest`, or, given `only`, the
+ * ones it names. Exported for the tarball scan (`scan-tracker-ids-in-tarballs.mjs
+ * --all`) and Teammates' packing from a checkout (`packages/teammates/scripts/pack-install.mjs`).
+ * @param {string} dest
+ * @param {ReadonlySet<string>} [only] package names
  * @returns {{ name: string, dir: string, tarball: string, manifest: object }[]}
  */
-export function packAll(dest) {
+export function packAll(dest, only) {
   const dirs = readdirSync(PACKAGES, { withFileTypes: true })
     .filter((e) => e.isDirectory() && existsSync(join(PACKAGES, e.name, "package.json")))
     .map((e) => e.name);
   const read = (d) => JSON.parse(readFileSync(join(PACKAGES, d, "package.json"), "utf8"));
-  return publishableDists(dirs, read).map((d) => {
+  const wanted = (d) => only === undefined || only.has(read(d).name);
+  return publishableDists(dirs, read).filter(wanted).map((d) => {
     const before = new Set(readdirSync(dest));
     sh("pnpm", ["--dir", join(PACKAGES, d), "pack", "--pack-destination", dest], ROOT);
     const tarball = readdirSync(dest).find((f) => !before.has(f));

@@ -320,14 +320,19 @@ export interface GeneratorModel {
 }
 
 /**
- * Per-call options for the {@link ModelResolver} callable. Currently only
- * carries `preferProvider` — a provider preference that overrides any
- * resolver-level default for this single resolution. Used to plumb a
- * `selectModel`-collected preference through to intent resolution.
+ * Per-call options for the {@link ModelResolver} callable: a provider
+ * preference that overrides any resolver-level default for this single
+ * resolution (plumbed from `selectModel`), and the principal the call runs for.
  */
 export interface ResolveModelCallOptions {
   /** Preferred provider(s). Overrides resolver-level providerPreference. */
   preferProvider?: string | string[];
+  /**
+   * Who the call runs for: the run's verified identity, which the engine
+   * passes on every model call. A resolver that serves more than one
+   * principal picks that principal's keys from it; any other ignores it.
+   */
+  principal?: { readonly userId: string; readonly orgId?: string; readonly tenantId?: string };
 }
 
 export type ModelResolver = ((

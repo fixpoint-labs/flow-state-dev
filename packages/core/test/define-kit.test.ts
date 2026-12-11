@@ -67,3 +67,17 @@ describe("defineKit", () => {
     expect(installed.without(owner.slots.items, "coder").withheld).toEqual([{ slot: "owner.items", key: "coder" }]);
   });
 });
+
+// FIX-3176: the app kit reads an app's settings with a kit's schema, without installing the kit.
+describe("a kit factory's configSchema", () => {
+  it("is the schema the kit's config is checked against, readable without calling the factory", () => {
+    const config = z.object({ model: z.string().default("m") });
+    const kit = defineKit({ name: "with-config", config, install: () => ({ flows: [] }) });
+    expect(kit.configSchema).toBe(config);
+    expect(kit.configSchema.parse({})).toEqual({ model: "m" });
+  });
+
+  it("is undefined for a kit that takes no config", () => {
+    expect(defineKit({ name: "no-config", install: () => ({ flows: [] }) }).configSchema).toBeUndefined();
+  });
+});

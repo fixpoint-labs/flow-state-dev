@@ -35,6 +35,8 @@ export interface SuperviseOptions {
   readonly port?: number;
   /** Open the page in a browser the first time the server listens. */
   readonly open?: boolean;
+  /** The server sits behind `teammates serve`'s sign-in, so the page offers Sign out. */
+  readonly signIn?: boolean;
   /** Each time the server listens: the first start and every restart. */
   readonly onReady?: (ready: { url: string; port: number; restart: boolean }) => void;
   /** Each time the server is started again. */
@@ -55,7 +57,7 @@ export function superviseServer(options: SuperviseOptions): Promise<number> {
     // Why the current start failed, and whether it is the start after an undone change.
     let failed: string | undefined;
     let recovering = false;
-    const args = [options.appDir, ...(options.port === undefined ? [] : ["--port", String(options.port)])];
+    const args = [options.appDir, ...(options.port === undefined ? [] : ["--port", String(options.port)]), ...(options.signIn === true ? ["--sign-in"] : [])];
     const start = () => {
       const restart = starts > 0;
       starts += 1;

@@ -41,3 +41,7 @@ export {
   type CollectionMountSkip,
   type CollectionMountSpec
 } from "./collection-mounts";
+
+// The app kit's per-principal user scope (`@flow-state-dev/app/host`'s `resolveScopes`):
+// scopeFolder's encoder, keyed on tenant, org and user.
+export { principalFolder } from "./segments";

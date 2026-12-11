@@ -133,5 +133,8 @@ Run over the set, not per member: see the spec-set PR body.
   `enablePlugin` as the backstop; the `config` marking follows FIX-3165 and FIX-3176, and this
   issue only generates the key; `createAppCli`'s ownership; `bundleEntry` and `kitSettings`
   specced on main, code pending.
+- **Epic amendment 3 (2026-12-10)** — one line: `hooks/` fills through FIX-3171's `slot.hooks`
+  reader, and this child adds none ([the epic's call](../../epics/FIX-3166/DECISIONS.md#decided-hooks-reader)).
+  D1 to D3 unchanged.
 
 **Open: none.**

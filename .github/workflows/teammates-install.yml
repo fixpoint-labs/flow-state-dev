@@ -1,0 +1,118 @@
+name: Teammates installs
+
+# The ways a person installs Teammates, each built from this checkout's packed release and run the
+# way a person runs it: the Docker image, and install.sh on a plain Linux machine. Each ends with
+# scripts/check-server.mjs against the running server: signed out it lets nothing through, the
+# password signs in, and the page and the flow API answer.
+on:
+  pull_request:
+    paths:
+      - "packages/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/teammates-install.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/teammates-install.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pack:
+    name: Pack Teammates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Builds Teammates and the packages it depends on, and packs each as npm would publish it (tarballs/ under the folder).
+      - name: Pack the release
+        run: node packages/teammates/scripts/pack-install.mjs "$RUNNER_TEMP/teammates"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teammates-tarballs
+          path: ${{ runner.temp }}/teammates/tarballs/*.tgz
+          retention-days: 3
+
+  docker:
+    name: Docker image signs in and serves
+    needs: [pack]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: teammates-tarballs
+          path: packages/teammates/deploy/tarballs
+      - name: Build the image
+        run: docker build -t teammates:ci packages/teammates/deploy
+      - name: Run it
+        # Plain HTTP on the runner's own loopback: the check opts in, as an operator on a trusted network would.
+        # No password hash given: the first start makes a password, prints it once, and keeps only its hash.
+        run: docker run -d --name teammates -p 8080:8080 -e TEAMMATES_ALLOW_HTTP=1 teammates:ci
+      - name: Check it from outside, with the password the log printed
+        run: |
+          for _ in $(seq 60); do docker logs teammates 2>&1 | grep -q "made a sign-in password" && break; sleep 1; done
+          password="$(docker logs teammates 2>&1 | grep -A1 "made a sign-in password" | tail -1 | tr -d ' ')"
+          node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ "$password"
+      - name: The volume holds the app folder and the hash, and no password
+        run: |
+          docker exec teammates test -f /data/app/teammates.json
+          docker exec teammates grep -q '^scrypt:' /data/sign-in.hash
+          ! docker exec teammates sh -c 'grep -q TEAMMATES_PASSWORD /data/app/.env.local 2>/dev/null'
+      - name: Logs
+        if: always()
+        run: docker logs teammates 2>&1 | tail -100
+
+  install-script:
+    name: install.sh installs, then serves
+    needs: [pack]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: teammates-tarballs
+          path: ${{ runner.temp }}/tarballs
+      # The runner has systemd, so this is the whole path: package, user, app folder, password, service.
+      - name: install.sh
+        run: sudo env "PATH=$PATH" bash packages/teammates/deploy/install.sh --port 8080 --from "$RUNNER_TEMP/tarballs" | tee "$RUNNER_TEMP/install.log"
+      # Until root's /etc/teammates/serve.env chooses HTTPS or plain HTTP, the service is installed but not started; do what the output says.
+      - name: Choose plain HTTP, as the output says to
+        run: |
+          grep -q "installed but not started" "$RUNNER_TEMP/install.log"
+          ! systemctl is-active --quiet teammates
+          test "$(sudo stat -c '%U %a' /etc/teammates/serve.env)" = "root 600"
+          echo TEAMMATES_ALLOW_HTTP=1 | sudo tee -a /etc/teammates/serve.env >/dev/null
+          sudo systemctl restart teammates
+      # The password is printed once; only its hash is written down, in serve.env, never in the app folder.
+      - name: Check it from outside, with the password install.sh printed
+        run: |
+          password="$(sed -n 's/^  Sign-in password: //p' "$RUNNER_TEMP/install.log")"
+          test -n "$password"
+          sudo grep -q '^TEAMMATES_PASSWORD_HASH=scrypt:' /etc/teammates/serve.env
+          ! sudo grep -rq "$password" /etc/teammates/serve.env /var/lib/teammates/app
+          node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ "$password"
+      - name: Run again, as an upgrade, keeps the folder and the password
+        run: |
+          before="$(sudo sha256sum /etc/teammates/serve.env)"
+          sudo env "PATH=$PATH" bash packages/teammates/deploy/install.sh --port 8080 --from "$RUNNER_TEMP/tarballs"
+          test "$before" = "$(sudo sha256sum /etc/teammates/serve.env)"
+          node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ "$(sed -n 's/^  Sign-in password: //p' "$RUNNER_TEMP/install.log")"
+      - name: Logs
+        if: always()
+        run: sudo journalctl -u teammates --no-pager | tail -100

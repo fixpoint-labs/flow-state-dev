@@ -9,7 +9,7 @@
  * substitutes at emit time; {@link assertCanonicalNextSteps} proves its copy has not drifted.
  *
  * **Values** — `{{run}}`, `{{runSep}}`, `{{exec}}`, `{{execSep}}`, `{{devScript}}`, `{{devUrl}}`,
- * `{{mountPath}}`, `{{devPort}}`, `{{servePort}}`. **Conditional sections** — `{{#mounted-route}}`
+ * `{{mountPath}}`, `{{devPort}}`, `{{servePort}}`, `{{envFlag}}`. **Conditional sections** — `{{#mounted-route}}`
  * and `{{#second-process}}`, a closed set of two, because a mounted-route host runs FSD inside the
  * server it already has and a second-process host starts one beside it. **Every shipper embeds
  * every branch and renders only its own** — trimming an unreachable branch looks like tidying and
@@ -111,6 +111,12 @@ export interface NextStepsValues {
   devUrl?: string;
   /** The path the mount answers on, `basePath` included. Never the bare `/api/flows`. */
   mountPath?: string;
+  /**
+   * An env file every `fsdev` command names with `--dotenv` (`{{envFlag}}`), such as `.env.local`
+   * in a repository nobody has trusted yet: fsdev reads a repository's own `.env.local` only once
+   * the repository is trusted, and always reads a file named with `--dotenv`. Absent: no flag.
+   */
+  envFile?: string;
 }
 
 /** Everything {@link renderNextSteps} needs. */
@@ -120,7 +126,7 @@ export interface RenderNextStepsOptions extends NextStepsValues {
 }
 
 /**
- * The canonical block. One text, two conditional branches, six value placeholders.
+ * The canonical block. One text, two conditional branches, its value placeholders.
  *
  * Edit this and every shipper's embedded copy fails its own comparison until it is updated,
  * which is the point: the steps, what each process is for, the ports they land on, and the
@@ -133,25 +139,25 @@ export const CANONICAL_NEXT_STEPS = `Next steps
       your app, now serving FSD at {{mountPath}}
       → {{devUrl}}
 
-  {{exec}}{{execSep}} fsdev dev --port {{devPort}}
+  {{exec}}{{execSep}} fsdev dev{{envFlag}} --port {{devPort}}
       the FSD DevTool, in a second process
       → http://localhost:{{devPort}}
 
-  {{exec}}{{execSep}} fsdev run hello send --input '{"userId":"u1","message":"hi"}'
+  {{exec}}{{execSep}} fsdev run{{envFlag}} hello send --input '{"userId":"u1","message":"hi"}'
       run the demo flow from your terminal
 {{/mounted-route}}
 {{#second-process}}
-  {{exec}}{{execSep}} fsdev dev --port {{devPort}}
+  {{exec}}{{execSep}} fsdev dev{{envFlag}} --port {{devPort}}
       the FSD API and the DevTool, in one process beside your own server
       → http://localhost:{{devPort}}
 
-  {{exec}}{{execSep}} fsdev serve --host 127.0.0.1 --port {{servePort}}
+  {{exec}}{{execSep}} fsdev serve{{envFlag}} --host 127.0.0.1 --port {{servePort}}
       the same API without the DevTool
       → http://127.0.0.1:{{servePort}}
       Keep the --host 127.0.0.1. It binds the listener to loopback, so nothing
       off this machine can reach it.
 
-  {{exec}}{{execSep}} fsdev run hello send --input '{"userId":"u1","message":"hi"}'
+  {{exec}}{{execSep}} fsdev run{{envFlag}} hello send --input '{"userId":"u1","message":"hi"}'
       run the demo flow from your terminal
 
   Your own server is untouched and starts exactly the way it did before.
@@ -171,6 +177,12 @@ Worth knowing before you build on this
   fsdev run never authenticates. It executes in-process as a local, trusted
   path and does not look at the token at all, which is why the command above
   works without one. That is what the CLI does, not a gap in the HTTP route.
+
+  Where a command above passes --dotenv .env.local, it is because the CLI
+  reads a repository's .env.local on its own only once the repository is
+  trusted, and this one is not yet. A file named with --dotenv is always read.
+  To trust it, run fsdev init --trust at the repository root; the commands
+  then work without --dotenv.
 
   Sessions are kept on disk by the development file store. It expects one
   process at a time: two FSD servers over the same data directory can each
@@ -233,7 +245,7 @@ function hostPortOf(devUrl: string | undefined): number | null {
  * `fsdev` subcommands that start no listener. **Default-deny**: anything not named here has to
  * bind explicitly, so a subcommand added later is covered without anyone remembering to add it.
  */
-const NON_BINDING_SUBCOMMANDS = new Set(["run", "block", "chat", "benchmark"]);
+const NON_BINDING_SUBCOMMANDS = new Set(["run", "block", "chat", "benchmark", "init"]);
 
 /**
  * Every `fsdev` command line in the block, so the invariant can be checked over the source.
@@ -380,6 +392,7 @@ export function renderNextSteps(options: RenderNextStepsOptions): string {
     mountPath: options.mountPath,
     devPort: ports.devPort,
     servePort: ports.servePort,
+    envFlag: options.envFile === undefined ? "" : ` --dotenv ${shellQuote(options.envFile)}`,
   };
 
   const missing: string[] = [];
