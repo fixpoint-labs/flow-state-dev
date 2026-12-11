@@ -21,12 +21,13 @@
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { Validator, type Schema } from "@cfworker/json-schema";
+import { analyzeSettingsSchema, type SettingsField } from "@flow-state-dev/contracts/types/suspension";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { ENV_FILE, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
 import { createKeyedAsyncGate, guardSecretRoute, type InboundTransportAdapter } from "@flow-state-dev/engine/host";
+import { jsonSchemaIssues, type JsonSchemaIssue } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
 import { envLine, launchEnv, readKeys, writeKey } from "../keys";
 import { clearLastFailure, readLastFailure } from "../host/server/last-failure";
@@ -83,42 +84,41 @@ const NOT_OPERATOR = "Only this folder's operator can read or change its setting
 /** The most a key's value may be, in bytes. */
 const MAX_KEY_BYTES = 4096;
 
-/** Who a block's caller is, as the host signed them in. */
-type Caller = { readonly user?: { readonly identity?: { readonly userId?: string; readonly orgId?: string; readonly tenantId?: string } } };
+/**
+ * Who a block's caller is, as the host signed them in: the request's identity, which carries the
+ * run's verified user, org and tenant (the user scope's carries no org), so a flow read names the
+ * same principal the keys route and the runtime's model resolver do.
+ */
+type Caller = { readonly request?: { readonly identity?: { readonly userId?: string; readonly orgId?: string; readonly tenantId?: string } } };
 
 /** The keys an app takes: every model provider's and gateway's, then its own, each once. */
 function allowedKeys(own: readonly string[] = []): string[] {
   return [...new Set([...Object.values(PROVIDER_ENV_VARS), ...Object.values(GATEWAY_ENV_VARS), ...own])];
 }
 
-/** A JSON Schema as a zod schema `kitSettings` validates with: the engine's validator, every problem by its path. */
+/** A JSON Schema as a zod schema `kitSettings` validates with: the engine's check, every problem by its path. */
 function jsonSchemaValidator(schema: Record<string, unknown>): z.ZodTypeAny {
-  const validator = new Validator(schema as Schema, "7", false);
   return z.unknown().superRefine((value, ctx) => {
-    let result: ReturnType<Validator["validate"]>;
+    let issues: JsonSchemaIssue[];
     try {
-      result = validator.validate(value);
+      issues = jsonSchemaIssues(schema, value);
     } catch (error) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: errorText(error) });
       return;
     }
-    for (const unit of result.errors) {
-      // A unit's location is a JSON pointer, `#/a/b`; its parent schema's own units repeat the leaf's.
-      if (unit.keyword === "properties" || unit.keyword === "items" || unit.keyword === "allOf") continue;
-      const path = unit.instanceLocation.replace(/^#\/?/, "").split("/").filter((part) => part !== "");
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: unit.error, path });
+    // A parent's `properties`, `items` and `allOf` units repeat the leaf's problem.
+    for (const issue of issues) {
+      if (issue.keyword === "properties" || issue.keyword === "items" || issue.keyword === "allOf") continue;
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue.message, path: [...issue.path] });
     }
   });
 }
 
-/** Whether `value` sets a field `schema` (a JSON Schema) marks `"x-fsd-trustedOnly": true`. */
-function setsTrustedOnly(schema: unknown, value: unknown): boolean {
-  if (value === undefined || typeof schema !== "object" || schema === null) return false;
-  const s = schema as Record<string, unknown>;
-  if (s["x-fsd-trustedOnly"] === true) return true;
-  const properties = s.properties;
-  if (typeof properties !== "object" || properties === null || typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  return Object.entries(value).some(([key, field]) => setsTrustedOnly((properties as Record<string, unknown>)[key], field));
+/** Whether `value` sets one of `fields` marked `trustedOnly`, a fieldset's own fields included. */
+function setsMarked(fields: readonly SettingsField[] | null, value: unknown): boolean {
+  if (fields === null || typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return fields.some((field) => record[field.key] !== undefined && (field.trustedOnly === true || setsMarked(field.fields ?? null, record[field.key])));
 }
 
 function buildFlow(options: AppAdminOptions, state: AdminState) {
@@ -162,7 +162,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
             if (listed === undefined) throw new Error(`No plugin "${plugin}" is installed in the ${scope} scope.`);
             if (listed.state !== "ready") throw new Error(listed.problem ?? `"${plugin}" is ${listed.state}.`);
             if (listed.config === null) throw new Error(`"${plugin}" has no settings.`);
-            target = { kit: { kitName: plugin, configSchema: jsonSchemaValidator(listed.config) }, key: pluginSettingsKey(plugin), trustedOnly: setsTrustedOnly(listed.config, value) };
+            target = { kit: { kitName: plugin, configSchema: jsonSchemaValidator(listed.config) }, key: pluginSettingsKey(plugin), trustedOnly: setsMarked(analyzeSettingsSchema(listed.config), value) };
           }
           const settings = kitSettings(target.kit, { key: target.key });
           await state.inTurn(from, scope, () => settings.write(from, scope, value));
@@ -275,7 +275,7 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
     saved: false,
     // The files start-up read: on a multi-principal host, the folder's only (no principal's user scope).
     changed: () => state.saved || [...startedFrom].some(([file, was]) => fingerprint(file) !== was),
-    readFrom: (caller) => fromPrincipal(caller.user?.identity),
+    readFrom: (caller) => fromPrincipal(caller.request?.identity),
     inTurn: (from, scope, write) => {
       const folder = scopeFolderOf(from, scope);
       if (folder === undefined) throw new Error(`This read has no ${scope} scope.`);

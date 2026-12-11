@@ -16,7 +16,6 @@ vi.mock("@flow-state-dev/react", async (original) => {
   const actual = await original<typeof import("@flow-state-dev/react")>();
   return {
     ...actual,
-    useView: () => ({ value: { app: null, plugins, canRestart: false, ...status }, stale: false, refresh: () => undefined }),
     useAction: () => ({ execute: async (input: unknown) => (sent.push(input), { status: "completed", output: { ok: true, needsInit } }) }),
   };
 });
@@ -46,7 +45,7 @@ afterEach(cleanup);
 describe("PluginSettingsPage", () => {
   it("saves a typed nested value nested, lines as a list, and keeps what it doesn't draw", async () => {
     plugins = [ready({ greeting: "hi", either: 7, limits: { perHour: 1, keep: "me" }, unknown: { a: 1 } })];
-    const { container } = render(createElement(PluginSettingsPage, { plugin: "team" }));
+    const { container } = render(createElement(PluginSettingsPage, { listed: plugins[0]! }));
     const input = (field: string) => container.querySelector(`[data-field="${field}"] input, [data-field="${field}"] textarea`) as HTMLInputElement;
     fireEvent.change(input("plugins.team.limits.perHour"), { target: { value: "12" } });
     fireEvent.change(input("plugins.team.tags"), { target: { value: "a\n\n b \n" } });
@@ -62,14 +61,14 @@ describe("PluginSettingsPage", () => {
 
   it("shows a field it can't draw read-only, with its settings.json key, and a trustedOnly field's note", () => {
     plugins = [ready({ either: 7 })];
-    const { container } = render(createElement(PluginSettingsPage, { plugin: "team" }));
+    const { container } = render(createElement(PluginSettingsPage, { listed: plugins[0]! }));
     expect(container.querySelector('[data-field="plugins.team.either"]')!.textContent).toContain('Edit "plugins.team.either" in settings.json by hand.');
     expect(container.querySelector('[data-field="plugins.team.setup"] [data-trusted-only]')!.textContent).toBe("Runs on this machine.");
   });
 
   it("lists a plugin in a folder nobody trusted as untrusted, with no fields", () => {
     plugins = [{ name: "team", scope: "folder", key: "plugins.team", state: "untrusted", problem: "not trusted", config: null, value: null }];
-    const { container } = render(createElement(PluginSettingsPage, { plugin: "team" }));
+    const { container } = render(createElement(PluginSettingsPage, { listed: plugins[0]! }));
     expect(container.textContent).toContain("Untrusted");
     expect(container.querySelector("[data-field]")).toBeNull();
     expect(container.querySelector("form")).toBeNull();
@@ -78,7 +77,7 @@ describe("PluginSettingsPage", () => {
   it("says a saved field that runs on this machine needs init before it applies", async () => {
     plugins = [ready({})];
     needsInit = true;
-    const { container } = render(createElement(PluginSettingsPage, { plugin: "team" }));
+    const { container } = render(createElement(PluginSettingsPage, { listed: plugins[0]! }));
     fireEvent.change(container.querySelector('[data-field="plugins.team.setup"] input')!, { target: { value: "make" } });
     fireEvent.click(screen.getByText("Save"));
     await vi.waitFor(() => expect(container.querySelector("[data-needs-init]")?.textContent).toContain("`init`"));
@@ -88,13 +87,13 @@ describe("PluginSettingsPage", () => {
 describe("SettingsStatus", () => {
   it("says a change waits for a restart, and shows the last failed start", () => {
     status = { changed: true, lastFailure: { message: "settings.json doesn't read", at: "2026-12-11T10:00:00.000Z" } };
-    const { container } = render(createElement(SettingsStatus));
+    const { container } = render(createElement(SettingsStatus, status));
     expect(container.querySelector("[data-changed]")!.textContent).toContain("Restart to apply");
     expect(container.querySelector("[data-last-failure]")!.textContent).toContain("settings.json doesn't read");
   });
 
   it("shows nothing when nothing waits and no start failed", () => {
-    const { container } = render(createElement(SettingsStatus));
+    const { container } = render(createElement(SettingsStatus, status));
     expect(container.querySelector("[data-changed], [data-last-failure]")).toBeNull();
   });
 });

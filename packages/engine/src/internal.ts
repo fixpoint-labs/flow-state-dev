@@ -51,3 +51,7 @@ export { planKits, rootPath, type KitPlan } from "./flowstate/kits";
 // FIX-3189: the app kit's fills route resolves its caller at the `app-ui` address as a session-less
 // engine route does, so a claimed user id reaches the development resolver alone.
 export { resolveFlowCaller } from "./resources/scope-address";
+// FIX-3180: the one JSON Schema check, shared by the resume route and the app kit's plugin settings save.
+export { jsonSchemaIssues, type JsonSchemaIssue } from "./utils/json-schema-issues";
+// FIX-3180: the hash a plugin is enabled by, for the app kit's plugin listing (app may import engine only as ./host and ./internal).
+export { treeHash } from "./folder/tree";

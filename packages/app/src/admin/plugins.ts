@@ -15,7 +15,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { PLUGIN_MANIFEST, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, isUnsafeObjectKey, segmentNameProblem } from "@flow-state-dev/core/helpers";
-import { treeHash } from "@flow-state-dev/engine/folder";
+import { treeHash } from "@flow-state-dev/engine/internal";
 import { resolveScopes } from "../scopes";
 import { getAt, readSettingsFile } from "../settings";
 import { readEnables } from "../trust";

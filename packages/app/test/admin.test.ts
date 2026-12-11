@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createClient, viewRef } from "@flow-state-dev/client";
 import { createFlowState, createInProcessFetch, PrincipalResolutionError } from "@flow-state-dev/engine";
-import { treeHash } from "@flow-state-dev/engine/folder";
+import { treeHash } from "@flow-state-dev/engine/internal";
 import { APP_ADMIN_FLOW, APP_ADMIN_KEYS_PATH, APP_ADMIN_KEYS_VIEW, APP_ADMIN_SETTINGS_VIEW } from "../src/admin/contract";
 import { appAdmin, enablePlugin, grantTrust, kitSettings, resolveTrust } from "../src/host/index";
 import { recordFailure } from "../src/host/server/last-failure";
@@ -322,5 +322,44 @@ describe("a signed-in caller who isn't the operator", () => {
     expect((await as(OPERATOR).send("restart", {})).status).toBe("completed");
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(restarted).toBe(1);
+  });
+});
+
+// Codex P2 on #6358: on a multi-principal host the flow's views and actions and the keys route must
+// read one principal, org included, the one the runtime reads keys for: else a key set through the
+// route shows as unset, and a settings save lands in another user folder.
+describe("a multi-principal host", () => {
+  it("reads and writes the same user folder through the keys route, the views and the actions, org included", async () => {
+    await installPlugin(folderScope(), "team-plugin");
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    await grantTrust(box.root, []);
+    const admin = appAdmin({ workingRoot: box.root, operator: OPERATOR, keys: [KEY], kit: appKit, principals: "multi" });
+    const state = createFlowState({
+      flows: [admin.flow],
+      adapters: [admin.adapter],
+      resolvePrincipal: ({ request }) => ({ userId: request?.headers.get("x-user") ?? "", orgId: "acme" }),
+    });
+    cleanups.push(() => state.dispose());
+    const inProcess = createInProcessFetch(state as never) as unknown as typeof fetch;
+    const fetcher = ((input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("x-user", OPERATOR);
+      return inProcess(input, { ...init, headers });
+    }) as typeof fetch;
+    const client = createClient({ userId: OPERATOR, baseUrl: "", fetcher });
+
+    const saved = await fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: { [KEY]: "sk-acme" } }) });
+    expect(saved.status).toBe(200);
+    const keys = (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: { name: string; from: string | null }[] };
+    expect(keys.keys.find((k) => k.name === KEY)?.from).toBe("user");
+
+    const flow = client.flow(APP_ADMIN_FLOW);
+    const { id: sessionId } = await flow.createSession();
+    const result = (await (await flow.send("saveSettings" as never, { scope: "user", value: { title: "mine" } } as never, { sessionId })).result()) as { status: string };
+    expect(result.status).toBe("completed");
+    // The principal's own folder, as the runtime's model resolver reads it: tenant, org, user.
+    const principalFolder = (await import("@flow-state-dev/workspace/internal")).principalFolder(join(userScope(), "principals"), { userId: OPERATOR, orgId: "acme" });
+    expect(JSON.parse(readFileSync(join(principalFolder, "settings.json"), "utf8"))["note-app"]).toEqual({ title: "mine" });
+    expect(readFileSync(join(principalFolder, ".env"), "utf8")).toContain(`${KEY}=sk-acme`);
   });
 });

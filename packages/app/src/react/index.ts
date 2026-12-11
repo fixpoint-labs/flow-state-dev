@@ -11,4 +11,4 @@
  */
 export { UiSlot, useUiSlot, UiRenderers, type UiSlotProps, type UiRenderersProps, type UiSlotFill } from "./ui-slot";
 export { provideHostLibraries } from "./host-libraries";
-export { PluginSettingsPage, SettingsStatus, useAppSettings, type PluginSettingsPageProps, type AppSettings } from "./plugin-settings";
+export { PluginSettingsPage, SettingsStatus, useAppSettings, type PluginSettingsPageProps, type SettingsStatusProps, type AppSettings } from "./plugin-settings";

@@ -1237,9 +1237,6 @@ importers:
 
   packages/app:
     dependencies:
-      '@cfworker/json-schema':
-        specifier: ^4.1.1
-        version: 4.1.1
       '@flow-state-dev/client':
         specifier: workspace:*
         version: link:../client

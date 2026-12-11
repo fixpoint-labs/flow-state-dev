@@ -7,13 +7,15 @@ import { FlowProvider } from "@flow-state-dev/react";
 import { PluginSettingsPage, SettingsStatus, useAppSettings } from "@flow-state-dev/app/react";
 
 function Settings() {
-  const { plugins, failure } = useAppSettings();
+  // One read at the screen's root; each piece is handed what it shows.
+  const { plugins, changed, lastFailure, failure, refresh } = useAppSettings();
   if (failure !== undefined) return <p role="alert">Settings didn't load: {failure}</p>;
+  if (plugins === undefined) return <p>Loading…</p>;
   return (
     <>
-      <SettingsStatus />
-      {(plugins ?? []).map((p) => (
-        <PluginSettingsPage key={`${p.scope}:${p.name}`} plugin={p.name} scope={p.scope} />
+      <SettingsStatus changed={changed} lastFailure={lastFailure} onCleared={refresh} />
+      {plugins.map((p) => (
+        <PluginSettingsPage key={`${p.scope}:${p.name}`} listed={p} onSaved={refresh} />
       ))}
     </>
   );

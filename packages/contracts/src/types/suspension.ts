@@ -218,8 +218,11 @@ export interface SettingsField extends Omit<SchemaField, "kind"> {
   trustedOnly?: boolean;
 }
 
-/** The JSON Schema keyword a `trustedOnly` field carries in `plugin.json` → `config`. */
-const TRUSTED_ONLY_MARK = "x-fsd-trustedOnly";
+/**
+ * The keyword a `trustedOnly` field carries: in its zod definition and in its JSON Schema
+ * (`plugin.json` → `config`). The one spelling the app kit marks, reads and classifies by.
+ */
+export const TRUSTED_ONLY_MARK = "x-fsd-trustedOnly";
 
 /** One property of a settings schema as a field: a scalar or enum as the suspension form classes it, else a fieldset, a list, or read-only. */
 function settingsField(key: string, prop: JsonSchema, required: boolean): SettingsField {

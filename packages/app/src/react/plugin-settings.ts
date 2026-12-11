@@ -58,16 +58,23 @@ export function useAppSettings(): AppSettings {
   };
 }
 
+/** Props for {@link SettingsStatus}: what `useAppSettings` read. */
+export interface SettingsStatusProps {
+  readonly changed: boolean;
+  readonly lastFailure: AppSettings["lastFailure"];
+  /** Called once Dismiss has cleared the failure: read the settings again. */
+  readonly onCleared?: () => void;
+}
+
 /**
  * The line a Settings screen shows once, above its pages: that a change waits
  * for a restart, and the last start that failed, with Dismiss.
  */
-export function SettingsStatus(): ReactNode {
-  const { changed, lastFailure, refresh } = useAppSettings();
+export function SettingsStatus({ changed, lastFailure, onCleared }: SettingsStatusProps): ReactNode {
   const { execute } = useAction({ flowKind: APP_ADMIN_FLOW, action: APP_ADMIN_CLEAR_FAILURE, result: true });
   const dismiss = async () => {
     await execute({}, oneOffSessionId());
-    refresh();
+    onCleared?.();
   };
   return createElement(
     "div",
@@ -86,10 +93,10 @@ export function SettingsStatus(): ReactNode {
 
 /** Props for {@link PluginSettingsPage}. */
 export interface PluginSettingsPageProps {
-  /** The plugin's name: its folder under `plugins/`. */
-  readonly plugin: string;
-  /** The scope it is installed in, when both hold one of that name. Default: the first listed. */
-  readonly scope?: "user" | "folder";
+  /** The plugin, as `useAppSettings().plugins` lists it. */
+  readonly listed: ListedPlugin;
+  /** Called after a save: read the settings again (`useAppSettings().refresh`). */
+  readonly onSaved?: () => void;
 }
 
 type Draft = Record<string, unknown>;
@@ -133,19 +140,17 @@ function notice(text: string): ReactNode {
 
 /**
  * One plugin's settings page: its fields from `plugin.json` → `config`, its
- * scope's saved value, and Save. A plugin in a folder the operator hasn't
+ * scope's saved value, and Save. It reads nothing itself: the screen reads
+ * `useAppSettings()` once and hands each plugin in. A plugin in a folder the operator hasn't
  * trusted is shown as untrusted, with no fields.
  */
-export function PluginSettingsPage({ plugin, scope }: PluginSettingsPageProps): ReactNode {
-  const { plugins, failure, refresh } = useAppSettings();
+export function PluginSettingsPage({ listed, onSaved }: PluginSettingsPageProps): ReactNode {
+  const plugin = listed.name;
   // Kept here, not in the form: a save refreshes the value, which starts the form again.
   const [needsInit, setNeedsInit] = useState(false);
-  const listed = plugins?.find((entry) => entry.name === plugin && (scope === undefined || entry.scope === scope));
   const heading = createElement("h3", { style: { margin: "0 0 8px 0" } }, plugin);
   let body: ReactNode;
-  if (listed === undefined) {
-    body = notice(failure ?? (plugins === undefined ? "Loading…" : `No plugin named ${plugin} is installed.`));
-  } else if (listed.state === "untrusted") {
+  if (listed.state === "untrusted") {
     body = notice(`Untrusted: ${plugin} is in a folder you haven't trusted, so its settings aren't read. Trust the folder with init to edit them.`);
   } else if (listed.state !== "ready") {
     body = notice(listed.problem ?? `${plugin} is ${listed.state}.`);
@@ -160,15 +165,15 @@ export function PluginSettingsPage({ plugin, scope }: PluginSettingsPageProps): 
             fields,
             onSaved: (saved: boolean) => {
               setNeedsInit(saved);
-              refresh();
+              onSaved?.();
             },
           });
   }
   return createElement(
     "section",
-    { "data-plugin": plugin, "data-scope": listed?.scope, "data-state": listed?.state },
+    { "data-plugin": plugin, "data-scope": listed.scope, "data-state": listed.state },
     heading,
-    listed === undefined ? null : createElement("p", { style: { fontSize: 11, opacity: 0.7, margin: "0 0 8px 0" } }, `Saved in the ${listed.scope === "user" ? "user" : "folder"} settings.json under "${listed.key}".`),
+    createElement("p", { style: { fontSize: 11, opacity: 0.7, margin: "0 0 8px 0" } }, `Saved in the ${listed.scope === "user" ? "user" : "folder"} settings.json under "${listed.key}".`),
     body,
     needsInit
       ? createElement("p", { role: "status", "data-needs-init": "" }, "Saved. A field that runs on this machine applies from the next start only once `init` confirms it on this machine.")
