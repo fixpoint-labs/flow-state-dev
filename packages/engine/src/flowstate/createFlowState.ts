@@ -1008,7 +1008,7 @@ class InternalFlowState<TSettings extends object>
     // store opens, and every entry point that reaches the runtime gets the
     // same refusal. Registered here, so `meta.flowKeys` lists a kit's flows
     // only after start-up.
-    const kits = await installKits(this.#kitPlan);
+    const kits = await installKits(this.#kitPlan, this.#options.folders);
     for (const flow of kits.flows) {
       this.#registry.register(flow);
     }
@@ -1158,6 +1158,7 @@ class InternalFlowState<TSettings extends object>
       stores,
       runtimeConfig,
       resolvePrincipal: this.#options.resolvePrincipal ?? defaultBodyUserIdPrincipalResolver,
+      installReport: kits.report,
       ...(this.#options.chat !== undefined ? { chat: this.#options.chat } : {})
     };
 

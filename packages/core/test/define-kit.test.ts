@@ -81,3 +81,26 @@ describe("a kit factory's configSchema", () => {
     expect(defineKit({ name: "no-config", install: () => ({ flows: [] }) }).configSchema).toBeUndefined();
   });
 });
+
+// FIX-3171: a slot names its files; core only checks the spelling, the engine's walk matches.
+describe("a slot filled from files", () => {
+  const read = () => ({});
+
+  it("carries its pattern, its reader and whether it is required", () => {
+    const declared = slot.keyed(z.string(), { files: "notes/*.md", read, required: true });
+    expect(declared).toMatchObject({ kind: "keyed", files: { pattern: "notes/*.md", read }, required: true });
+    expect(slot.list(z.string())).toEqual({ kind: "list", schema: expect.anything() });
+  });
+
+  it("takes files and read only together, so no pattern goes unread and no reader unfed", () => {
+    expect(() => slot.keyed(z.string(), { files: "notes/*.md" })).toThrow(/`files` and `read` go together/);
+    expect(() => slot.list(z.string(), { read: () => "x" })).toThrow(/`files` and `read` go together/);
+  });
+
+  it.each(["../notes/*.md", "/etc/*", "notes/../../x.md", "C:/x/*.md"])(
+    "refuses %j, a pattern that could leave the folder it is read in",
+    (files) => {
+      expect(() => slot.keyed(z.string(), { files, read })).toThrow(/must stay under the folder/);
+    },
+  );
+});

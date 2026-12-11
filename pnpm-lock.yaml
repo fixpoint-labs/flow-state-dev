@@ -1558,6 +1558,9 @@ importers:
       path-to-regexp:
         specifier: ^8.2.0
         version: 8.4.2
+      picomatch:
+        specifier: ^4.0.2
+        version: 4.0.4
       unpdf:
         specifier: 1.9.1
         version: 1.9.1
@@ -1571,6 +1574,9 @@ importers:
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.13
+      '@types/picomatch':
+        specifier: ^3.0.1
+        version: 3.0.2
       ai:
         specifier: ^7.0.133
         version: 7.0.138(zod@3.25.76)

@@ -30,6 +30,10 @@ export interface KeyedSlot<T = unknown> {
   readonly kind: "keyed";
   /** Every entry contributed is checked against it. */
   readonly schema: z.ZodType<T, z.ZodTypeDef, unknown>;
+  /** The files that fill it, and their reader: one record of entries per file. */
+  readonly files?: SlotFiles<Readonly<Record<string, T>>>;
+  /** Set when the install fails unless something fills it, a file or code. */
+  readonly required?: boolean;
 }
 
 /**
@@ -40,6 +44,54 @@ export interface ListSlot<T = unknown> {
   readonly kind: "list";
   /** Every entry contributed is checked against it. */
   readonly schema: z.ZodType<T, z.ZodTypeDef, unknown>;
+  /** The files that fill it, and their reader: an entry, or a list of them, per file. */
+  readonly files?: SlotFiles<T | readonly T[]>;
+  /** Set when the install fails unless something fills it, a file or code. */
+  readonly required?: boolean;
+}
+
+/**
+ * One file a slot's `files` pattern matched, as its reader is handed it. The
+ * reader is given one file at a time and never a folder: the engine's one walk
+ * per scope finds the files.
+ */
+export interface SlotFile {
+  /** Its slash-separated path, relative to the root it was found under: a scope's folder, or one plugin in it. */
+  readonly path: string;
+  /** The scope it was found in: the user's own folder, or the working root's. */
+  readonly scope: "user" | "folder";
+  /** The plugin it came from, by name; `undefined` for a file in the scope's own folder. */
+  readonly plugin?: string;
+  /** Its text, as UTF-8. */
+  readonly text: string;
+  /**
+   * The text of another file under the same root, by a slash-separated path
+   * relative to this file's folder (`"blocks/group.ts"`). Rejects, failing
+   * the install and naming the path, when the path is absolute, uses `..`,
+   * meets a symlink, or is not a readable file under the root.
+   */
+  neighbour(relativePath: string): Promise<string>;
+}
+
+/** A slot's `files`: the pattern its files match, and the reader each one is handed to. */
+export interface SlotFiles<Fill> {
+  /**
+   * A glob relative to each root the walk reads (`"notes/*.md"`): every
+   * scope's folder, and every enabled plugin in it.
+   */
+  readonly pattern: string;
+  /** Reads one file into what it fills; a rejection fails the install, naming the file. */
+  readonly read: (file: SlotFile) => Fill | Promise<Fill>;
+}
+
+/** What `slot.keyed` and `slot.list` take beside their schema. */
+export interface SlotOptions<Fill> {
+  /** A glob, relative to each root the walk reads, naming the files that fill the slot. Needs `read`. */
+  readonly files?: string;
+  /** Reads one file `files` matched. Needs `files`. */
+  readonly read?: (file: SlotFile) => Fill | Promise<Fill>;
+  /** The install fails unless at least one fill, from a file or from code, lands in the slot. */
+  readonly required?: boolean;
 }
 
 /**
@@ -94,15 +146,48 @@ const blockSchema = z.custom<BlockDefinition<any, any>>(
   { message: "a hook fill is a block" },
 );
 
+/**
+ * A slot's options, checked: `files` and `read` come together, and the
+ * pattern is a relative path that cannot leave its root. Only the spelling is
+ * checked here; matching is the engine's walk.
+ */
+function slotOptions<Fill>(options: SlotOptions<Fill> | undefined): { files?: SlotFiles<Fill>; required?: boolean } {
+  if (options === undefined) return {};
+  const { files, read, required } = options;
+  if ((files === undefined) !== (read === undefined)) {
+    throw new Error("slot: `files` and `read` go together: name the files, and the reader each one is handed to.");
+  }
+  if (files !== undefined) {
+    if (typeof files !== "string" || files.length === 0) throw new Error("slot: `files` is a glob, as a non-empty string.");
+    if (files.startsWith("/") || /^[A-Za-z]:/.test(files) || files.split(/[\\/]/).includes("..")) {
+      throw new Error(`slot: \`files\` "${files}" must stay under the folder it is read in: a relative glob with no "..".`);
+    }
+    if (typeof read !== "function") throw new Error("slot: `read` is a function of one file.");
+  }
+  return {
+    ...(files !== undefined ? { files: { pattern: files, read: read! } } : {}),
+    ...(required === true ? { required: true } : {}),
+  };
+}
+
 /** The slot shapes, each with the schema its entries are checked against. */
 export const slot = {
-  /** A slot of entries by key; a key given twice is refused, naming both contributors. */
-  keyed<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>): KeyedSlot<T> {
-    return { kind: "keyed", schema };
+  /**
+   * A slot of entries by key; a key given twice is refused, naming both
+   * contributors. With `files`, each matched file's reader returns a record
+   * of entries: two files in one scope giving one key fail the install, and
+   * across scopes the working root's folder wins.
+   */
+  keyed<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, options?: SlotOptions<Readonly<Record<string, T>>>): KeyedSlot<T> {
+    return { kind: "keyed", schema, ...slotOptions(options) };
   },
-  /** A slot of entries in a list, appended in install order, the app's last. */
-  list<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>): ListSlot<T> {
-    return { kind: "list", schema };
+  /**
+   * A slot of entries in a list, appended in install order, the app's last.
+   * With `files`, each matched file's reader returns an entry or a list of
+   * them, appended in scope order (the user's first), then root order.
+   */
+  list<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, options?: SlotOptions<T | readonly T[]>): ListSlot<T> {
+    return { kind: "list", schema, ...slotOptions(options) };
   },
   /**
    * A slot of hook fills for `points`, keyed by the name a contribution uses.

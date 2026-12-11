@@ -22,6 +22,7 @@ export default defineConfig({
       "@flow-state-dev/core/helpers": resolve(root, "packages/core/src/helpers/index.ts"),
       "@flow-state-dev/core/blocks/handler": resolve(root, "packages/core/src/blocks/handler.ts"),
       "@flow-state-dev/core/blocks/sequencer": resolve(root, "packages/core/src/blocks/sequencer-builder.ts"),
+      "@flow-state-dev/core/flow-state-dir": resolve(root, "packages/core/src/flow-state-dir.ts"),
       "@flow-state-dev/core": resolve(root, "packages/core/src/index.ts"),
       "@flow-state-dev/engine/host": resolve(root, "packages/engine/src/host.ts"),
       "@flow-state-dev/engine/internal": resolve(root, "packages/engine/src/internal.ts"),

@@ -38,3 +38,11 @@ export function flowStateDataPath(root: string, app: string): string {
   }
   return join(root, FLOW_STATE_DIR, DATA_DIR, app);
 }
+
+// FIX-3171: the plugin layout the shared walk expands and leaves to the host.
+/** The folder of plugins in a scope's `.flow-state/`, one folder per plugin. */
+export const PLUGINS_DIR = "plugins";
+/** A plugin's manifest, at its root: read by the host, never filled into a slot. */
+export const PLUGIN_MANIFEST = "plugin.json";
+/** A plugin's bundled kit, at its root: loaded by the host, never filled into a slot. */
+export const PLUGIN_KIT_DIR = "kit";

@@ -87,7 +87,7 @@ mechanisms:
     doc: docs/architecture/flows-and-actions.md
 
   - id: kit-folder
-    job: Read a folder an app hands a kit without following a symlink, and refuse every entry no reader claimed. The walk primitives (classify, openRoot, openStructuralDirectory and the refusal wordings) on the Node-only engine/folder subpath, and the claim pass createFlowState runs over each kit's folder.
+    job: Read a folder an app hands a kit without following a symlink, and refuse every entry no reader claimed. The walk primitives (classify, openRoot, openStructuralDirectory and the refusal wordings) on the Node-only engine/folder subpath, and the claim pass createFlowState runs over each kit's folder. Also the shared walk that fills slots from files (fillFromFiles), one walk per scope across a host's trusted scopes and enabled plugins, with treeHash, the hash a plugin is enabled by, and the install report.
     package: "@flow-state-dev/engine"
     anchor: openRoot
     file: packages/engine/src/folder/walk.ts

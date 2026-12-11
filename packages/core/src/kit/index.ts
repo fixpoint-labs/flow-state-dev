@@ -21,6 +21,9 @@ export {
   type KitWithheld,
   type ListSlot,
   type SlotDeclaration,
+  type SlotFile,
+  type SlotFiles,
   type SlotKey,
+  type SlotOptions,
   type SlotValue,
 } from "./define-kit";
