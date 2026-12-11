@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const flag = process.argv.indexOf("--root");
 const root = flag === -1 ? resolve(dirname(fileURLToPath(import.meta.url)), "..") : resolve(process.argv[flag + 1]);
-const required = ["dist-client/index.html", "dist/cli/bin.js", "dist/cli/index.js", "dist/server/main.js", "dist/fsdev.config.mjs", "dist/host.mjs", "workforce"];
+const required = ["dist-client/index.html", "dist/cli/bin.js", "dist/cli/index.js", "dist/server/app.js", "dist/fsdev.config.mjs", "dist/host.mjs", "workforce"];
 const missing = required.filter((file) => !existsSync(resolve(root, file)));
 if (missing.length > 0) {
   console.error(`@flow-state-dev/teammates: refusing to publish without its build.\n  missing: ${missing.join(", ")}\n  build it: pnpm --filter @flow-state-dev/teammates build`);

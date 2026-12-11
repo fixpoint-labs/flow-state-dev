@@ -1,24 +1,24 @@
 // @vitest-environment happy-dom
 /**
- * The Settings screen, drawn against a real app folder's server (in process): what a person changes
- * there lands in the folder's settings and keys and nothing else, a key is never shown back, and a
- * setting a variable pins is shown but not offered.
+ * The Settings screen, drawn against a real folder's server (in process), over the app kit's admin
+ * flow: what a person changes there lands in the folder's `settings.json` → `teammates` and the
+ * person's own key file and nothing else, a key is never shown back, and a setting a variable pins is
+ * shown but not offered.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { grantTrust, openAppFolder } from "@flow-state-dev/app/host";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { scriptedModels } from "../../../labs/test-support/contract";
 import { AppProvider } from "../src/app";
 import { SettingsScreen } from "../src/components/SettingsScreen";
-import { initAppFolder } from "../server/init";
-import { openTeammatesApp } from "../server/open";
-import { readSettings } from "../server/settings";
+import { teammatesApp } from "../server/app";
+import { teammatesKit } from "../server/kit";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -26,83 +26,75 @@ afterEach(async () => {
   for (const step of cleanups.splice(0).reverse()) await step();
 });
 
+/** A home of the tests' own: the person's key file and trust record are under it. */
+const HOME = mkdtempSync(join(tmpdir(), "teammates-screens-home-"));
+const homeBefore = process.env.HOME;
+beforeAll(() => {
+  process.env.HOME = HOME;
+});
+afterAll(() => {
+  process.env.HOME = homeBefore;
+  rmSync(HOME, { recursive: true, force: true });
+});
+const KEY_FILE = join(HOME, ".flow-state", ".env");
+
 const LOAD = { timeout: 10_000 };
-/** The page's stylesheet, as a build names it: a content hash only that build has. */
-const STYLESHEET = "/assets/index-t3ammat5.css";
-// Each case opens an app folder's server: its first read takes seconds under a full suite.
+// Each case opens a folder's server: its first read takes seconds under a full suite.
 vi.setConfig({ testTimeout: 40_000 });
 
-/** An app folder opened in process, and `ui` drawn over its server. */
-async function drawn(ui: React.ReactElement, { env = {}, restart }: { env?: Record<string, string>; restart?: () => void } = {}) {
+/** Every file under `dir` whose bytes hold `text`. */
+function filesHolding(dir: string, text: string): string[] {
+  return readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .map((entry) => join(dir, entry))
+    .filter((path) => statSync(path).isFile() && readFileSync(path).includes(text));
+}
+
+/** The folder's own `teammates` settings, as saved. */
+const savedSettings = (root: string) => (JSON.parse(readFileSync(join(root, ".flow-state", "settings.json"), "utf8")) as { teammates?: Record<string, unknown> }).teammates ?? {};
+
+/** A trusted repository opened in process as `teammates start` opens it, and `ui` drawn over its server. */
+async function drawn(ui: React.ReactElement, { launch = {} }: { launch?: Record<string, string> } = {}) {
   const root = mkdtempSync(join(tmpdir(), "teammates-screens-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  const appDir = join(root, "app");
-  await initAppFolder(appDir);
-  const app = await openTeammatesApp(appDir, { env: { PATH: process.env.PATH, ...env }, modelResolver: scriptedModels({}) as never, ...(restart === undefined ? {} : { restart }) });
-  cleanups.push(() => app.state.dispose().catch(() => {}));
-  const loopback = createInProcessFetch(app.state as never) as unknown as typeof fetch;
+  cleanups.push(() => rmSync(KEY_FILE, { force: true }));
+  execFileSync("git", ["init", "-q", root]);
+  mkdirSync(join(root, ".flow-state"));
+  writeFileSync(join(root, ".flow-state", "settings.json"), "{}\n");
+  await grantTrust(root, [teammatesKit]);
+  const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: root, principals: "single", write: () => {} });
+  const state = await teammatesApp({ ...opened, launchEnv: { ...opened.launchEnv, ...launch } }, { modelResolver: scriptedModels({}) as never });
+  cleanups.push(() => state.dispose().catch(() => {}));
+  const loopback = createInProcessFetch(state as never) as unknown as typeof fetch;
   const connection = { basePath: "", fetcher: ((input, init) => loopback(input, init)) as typeof fetch };
-  const client = createClient({ userId: app.settings.user, baseUrl: "", fetcher: connection.fetcher });
+  const client = createClient({ userId: "you", baseUrl: "", fetcher: connection.fetcher });
   render(
     <AppProvider client={client} connection={connection} pollIntervalMs={100}>
       {ui}
     </AppProvider>,
   );
-  return { appDir, root };
+  return { root };
 }
 
 describe("the Settings screen", () => {
-  it("saves a changed setting to teammates.json, and says it waits for a restart", async () => {
-    const { appDir } = await drawn(<SettingsScreen />);
+  it("saves a changed setting to the folder's settings.json, and says it waits for a restart", async () => {
+    const { root } = await drawn(<SettingsScreen />);
     const name = await screen.findByLabelText("Team name", undefined, LOAD);
     fireEvent.change(name, { target: { value: "Acme" } });
     // The view keeps polling while a person types: an answer that hasn't changed leaves the edit alone.
     await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
     expect((name as HTMLInputElement).value).toBe("Acme");
     fireEvent.click(within(screen.getByRole("form", { name: "Team" })).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(readSettings(appDir).name).toBe("Acme"), LOAD);
-    expect(await screen.findByText(/Restart Teammates where it runs to apply them/, undefined, LOAD)).toBeTruthy();
+    await waitFor(() => expect(savedSettings(root).name).toBe("Acme"), LOAD);
+    expect(await screen.findByText(/Restart Teammates to apply them/, undefined, LOAD)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Restart now" })).toBeTruthy();
   });
 
-  /**
-   * Save the port of a server `answer` runs, then *Restart now*, on a page that loads its stylesheet
-   * from `STYLESHEET`. The old server never comes back: a restart that moved the port leaves nothing at
-   * the page's address. Resolves with the page's `location.assign` spy.
-   */
-  async function restartOnto(answer: Parameters<typeof createServer>[1]) {
-    // A browser takes a cross-origin answer it can't read without asking; happy-dom wants the header first.
-    const next = createServer((req, res) => (res.setHeader("access-control-allow-origin", "*"), answer!(req, res)));
-    await new Promise<void>((done) => next.listen(0, "127.0.0.1", done));
-    cleanups.push(() => new Promise<void>((done) => next.close(() => done())));
-    const port = (next.address() as AddressInfo).port;
-    const { happyDOM } = window as unknown as { happyDOM: { setURL(url: string): void } };
-    const before = window.location.href;
-    happyDOM.setURL("http://127.0.0.1:4400/?screen=settings");
-    cleanups.push(() => happyDOM.setURL(before));
-    const own = Object.assign(document.createElement("link"), { rel: "stylesheet", href: STYLESHEET });
-    document.head.append(own);
-    cleanups.push(() => own.remove());
-    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
-    cleanups.push(() => assign.mockRestore());
-    await drawn(<SettingsScreen />, { restart: () => {} });
-    fireEvent.change(await screen.findByLabelText("Port", undefined, LOAD), { target: { value: String(port) } });
-    fireEvent.click(within(screen.getByRole("form", { name: "Server" })).getByRole("button", { name: "Save" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Restart now" }, LOAD));
-    return { assign, port };
-  }
-
-  it("follows the server to the port a saved change moves it to, when Restart now starts Teammates there", async () => {
-    // Teammates on the new port serves the page's own stylesheet, the file only its build has.
-    const { assign, port } = await restartOnto((req, res) => (req.url === STYLESHEET ? res.writeHead(200, { "content-type": "text/css" }).end("body{}") : res.writeHead(404).end()));
-    await waitFor(() => expect(assign).toHaveBeenCalledWith(`http://127.0.0.1:${port}/?screen=settings`), { timeout: 10_000 });
-  });
-
-  // Teammates failed to take the port, and the supervisor put it back where it was; another app holds
-  // the new one, and answers its own health route but has no file of Teammates' build.
-  it("doesn't follow to the new port when what answers there isn't Teammates", async () => {
-    const { assign } = await restartOnto((req, res) => (req.url === "/healthz" ? res.writeHead(200, { "content-type": "text/plain" }).end("ok") : res.writeHead(404, { "content-type": "text/html" }).end("<h1>Not found</h1>")));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 4_000)));
-    expect(assign).not.toHaveBeenCalled();
+  it("says a saved check applies only once init confirms it", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    fireEvent.change(await screen.findByLabelText("Checks", undefined, LOAD), { target: { value: "pnpm test" } });
+    fireEvent.click(within(screen.getByRole("form", { name: "Coding" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(savedSettings(root).checks).toEqual(["pnpm test"]), LOAD);
+    expect(await screen.findByText(/apply once you confirm them with teammates init/, undefined, LOAD)).toBeTruthy();
   });
 
   it("keeps what a person types the moment the screen appears, before React has run its effects", async () => {
@@ -125,30 +117,33 @@ describe("the Settings screen", () => {
   });
 
   it("keeps what a person typed while the settings change elsewhere, as another group's save does", async () => {
-    const { appDir } = await drawn(<SettingsScreen />);
+    await drawn(<SettingsScreen />);
     const name = (await screen.findByLabelText("Team name", undefined, LOAD)) as HTMLInputElement;
     fireEvent.change(name, { target: { value: "Acme" } });
-    writeFileSync(join(appDir, ".env.local"), "OPENAI_API_KEY=sk-elsewhere\n");
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    writeFileSync(KEY_FILE, "OPENAI_API_KEY=sk-elsewhere\n");
     await screen.findByRole("button", { name: "Remove OpenAI key" }, LOAD);
     expect(name.value).toBe("Acme");
   });
 
   it("shows a setting a variable pins without offering it, naming the variable", async () => {
-    await drawn(<SettingsScreen />, { env: { TEAMMATES_MODEL: "openai/gpt-6-luna" } });
+    await drawn(<SettingsScreen />, { launch: { TEAMMATES_MODEL: "openai/gpt-6-luna" } });
     const model = (await screen.findByLabelText("Model", undefined, LOAD)) as HTMLInputElement;
     expect(model.disabled).toBe(true);
     expect(model.value).toBe("openai/gpt-6-luna");
     expect(screen.getByText(/Set by TEAMMATES_MODEL where Teammates was started/)).toBeTruthy();
   });
 
-  it("saves a key to .env.local and shows it as set, never its value", async () => {
-    const { appDir } = await drawn(<SettingsScreen />);
+  it("saves a key to the person's own key file, not the folder, and shows it as set, never its value", async () => {
+    const { root } = await drawn(<SettingsScreen />);
     fireEvent.click(await screen.findByRole("button", { name: "Add OpenAI key" }, LOAD));
     fireEvent.change(screen.getByLabelText("OPENAI_API_KEY"), { target: { value: "sk-from-the-screen" } });
     fireEvent.click(within(screen.getByRole("form", { name: "OpenAI key" })).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(readFileSync(join(appDir, ".env.local"), "utf8")).toMatch(/^OPENAI_API_KEY=sk-from-the-screen$/m), LOAD);
+    await waitFor(() => expect(readFileSync(KEY_FILE, "utf8")).toMatch(/^OPENAI_API_KEY=sk-from-the-screen$/m), LOAD);
     await screen.findByRole("button", { name: "Remove OpenAI key" }, LOAD);
     expect(document.body.textContent).not.toContain("sk-from-the-screen");
+    // Nowhere in the folder: not its .env, its settings, or the store the server keeps there.
+    expect(filesHolding(join(root, ".flow-state"), "sk-from-the-screen")).toEqual([]);
   });
 
   it("offers Sign out only behind teammates serve's sign-in, posting to its route", async () => {

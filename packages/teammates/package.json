@@ -24,6 +24,10 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    ".": {
+      "types": "./dist/cli/index.d.ts",
+      "default": "./cli/index.ts"
+    },
     "./app": {
       "types": "./dist/cli/index.d.ts",
       "default": "./cli/index.ts"
@@ -46,6 +50,14 @@
   "publishConfig": {
     "access": "public",
     "exports": {
+      ".": {
+        "types": "./dist/cli/index.d.ts",
+        "default": "./dist/cli/index.js"
+      },
+      "./app": {
+        "types": "./dist/cli/index.d.ts",
+        "default": "./dist/cli/index.js"
+      },
       "./package.json": "./package.json"
     }
   },
@@ -67,6 +79,7 @@
     "@ai-sdk/openai": "^4.0.75",
     "@anthropic-ai/claude-agent-sdk": "^0.3.316",
     "@cursor/sdk": "1.0.40",
+    "@flow-state-dev/app": "workspace:*",
     "@flow-state-dev/claude-code": "workspace:*",
     "@flow-state-dev/client": "workspace:*",
     "@flow-state-dev/codex": "workspace:*",

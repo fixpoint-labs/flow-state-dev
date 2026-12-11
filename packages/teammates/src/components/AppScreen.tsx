@@ -1,17 +1,24 @@
 /**
  * The frame the Settings screen sits in, in the conversation's place, and the banners over it. A
- * change to the app folder is saved at once and applies on a restart: *Restart now* asks the server
- * to start again, waits until the new server answers, and reloads the page on it: at the new port
- * when the restart moved it there, once Teammates (not just any server) answers there. A start that failed after a change was undone by the supervisor;
- * the failure banner says what failed, until dismissed.
+ * change to the folder is saved at once and applies on a restart: *Restart now* asks the server to
+ * start again (the app kit's admin flow), waits until the new server answers, and reloads the page.
+ * The last start that failed, which the app kit records, is shown until dismissed.
  */
 import { useCallback, useState, type ReactNode } from "react";
 import { useAction, useView } from "@flow-state-dev/react";
+import { APP_ADMIN_CLEAR_FAILURE, APP_ADMIN_FLOW, APP_ADMIN_RESTART, type SettingsAnswer } from "@flow-state-dev/app/react";
 import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
-import { ADMIN_FLOW, adminSettingsView } from "../../server/admin-ref.ts";
+import { adminSettingsView } from "../../server/admin-ref.ts";
 import { cn } from "../lib/utils";
 import { plain, primary } from "./TeammateForms";
+
+/** The settings view's answer, as the page reads it. */
+export function useAdminSettings(): { value: SettingsAnswer | undefined; stale: boolean; failure: string | undefined; refresh: () => void } {
+  const { client, pollIntervalMs } = useAppClient();
+  const read = useView(adminSettingsView, {} as never, { client, pollIntervalMs });
+  return { value: read.value as SettingsAnswer | undefined, stale: read.stale, failure: read.failure?.message, refresh: read.refresh };
+}
 
 /** A screen in the conversation's place: its heading, a line under it, and its body. */
 export function ScreenFrame({ title, description, actions, children }: { title: string; description?: ReactNode; actions?: ReactNode; children: ReactNode }) {
@@ -49,11 +56,11 @@ export function ScreenSection({ title, description, children, className }: { tit
  * doesn't complete.
  */
 export function useAdminAction<O = unknown>(action: string): (input: unknown) => Promise<O> {
-  const { execute } = useAction({ flowKind: ADMIN_FLOW, action, result: true });
+  const { execute } = useAction({ flowKind: APP_ADMIN_FLOW, action, result: true });
   return useCallback(
     async (input: unknown) => {
       const result = await execute(input, oneOffSessionId());
-      if (result.status !== "completed") throw new Error(result.error?.message ?? `${ADMIN_FLOW}.${action} ended ${result.status}.`);
+      if (result.status !== "completed") throw new Error(result.error?.message ?? `${APP_ADMIN_FLOW}.${action} ended ${result.status}.`);
       return result.output as O;
     },
     [execute, action],
@@ -63,48 +70,12 @@ export function useAdminAction<O = unknown>(action: string): (input: unknown) =>
 /** How long Restart waits for the new server before saying so. */
 const RESTART_WAIT_MS = 120_000;
 
-/** This page's address on `port`, or `undefined` when the page is on it already. */
-function addressOn(port: number | null): string | undefined {
-  const here = new URL(window.location.href);
-  if (port === null || String(port) === (here.port || (here.protocol === "https:" ? "443" : "80"))) return undefined;
-  here.port = String(port);
-  return here.href;
-}
-
-/** How long one look at the new port waits for its answer. */
-const PROBE_MS = 5_000;
-
-/**
- * Whether Teammates answers at `address`, not just any server. Another port is another origin, whose
- * answers can't be read, so this loads the page's own stylesheet from there: a file named by its
- * build's content hash, which a browser takes only as CSS. Something else on that port has no such
- * file. `false` on a page with no stylesheet of its own, such as the dev server's.
- */
-function isTeammatesAt(address: string): Promise<boolean> {
-  const own = document.querySelector<HTMLLinkElement>('link[rel="stylesheet"][href]');
-  if (own === null) return Promise.resolve(false);
-  const { pathname } = new URL(own.href);
-  return new Promise((resolve) => {
-    const probe = Object.assign(document.createElement("link"), { rel: "stylesheet", media: "not all" });
-    const done = (found: boolean) => {
-      clearTimeout(timer);
-      probe.remove();
-      resolve(found);
-    };
-    const timer = setTimeout(() => done(false), PROBE_MS);
-    probe.onload = () => done(true);
-    probe.onerror = () => done(false);
-    probe.href = new URL(pathname, address).href;
-    document.head.append(probe);
-  });
-}
-
 /** The banners over a screen: a failed start that was undone, and a change waiting for a restart. */
 function RestartBanner() {
-  const { client, pollIntervalMs } = useAppClient();
-  const settings = useView(adminSettingsView, {}, { client, pollIntervalMs });
-  const restartServer = useAdminAction<{ port: number | null }>("restart");
-  const clearFailure = useAdminAction("clearFailure");
+  const { client } = useAppClient();
+  const settings = useAdminSettings();
+  const restartServer = useAdminAction(APP_ADMIN_RESTART);
+  const clearFailure = useAdminAction(APP_ADMIN_CLEAR_FAILURE);
   const [restarting, setRestarting] = useState(false);
   const [problem, setProblem] = useState<string>();
   const value = settings.value;
@@ -113,21 +84,18 @@ function RestartBanner() {
   const restart = async () => {
     setRestarting(true);
     setProblem(undefined);
-    let moved: string | undefined;
     try {
-      moved = addressOn((await restartServer({})).port);
+      await restartServer({});
     } catch (error) {
       setRestarting(false);
       return setProblem(errorText(error));
     }
-    // The old server answers until it closes: wait for one that has no change waiting, or that undid it.
-    // A changed port moves the new server: go to it there. One that undid the change comes back here.
+    // The old server answers until it closes: wait for one that has no change waiting, or that failed anew.
     const deadline = Date.now() + RESTART_WAIT_MS;
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     while (Date.now() < deadline) {
-      if (moved !== undefined && (await isTeammatesAt(moved))) return window.location.assign(moved);
       try {
-        const next = (await client.view(adminSettingsView)).value;
+        const next = (await client.view(adminSettingsView, {} as never)).value as SettingsAnswer | undefined;
         if (next !== undefined && (!next.changed || next.lastFailure?.at !== value.lastFailure?.at)) return window.location.reload();
       } catch {
         // Between servers: nothing answers yet.
@@ -142,8 +110,7 @@ function RestartBanner() {
     <>
       {value.lastFailure === null ? null : (
         <div role="alert" className="rounded-md border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-text">
-          <p className="font-semibold">Your last change stopped Teammates from starting, so it was undone.</p>
-          <p className="mt-1">The settings went back to the ones that last worked.</p>
+          <p className="font-semibold">The last start of Teammates failed.</p>
           <pre className="mt-2 max-h-40 overflow-auto rounded-sm bg-background/60 p-2 font-mono text-xs whitespace-pre-wrap text-foreground">{value.lastFailure.message}</pre>
           <button type="button" className={cn(plain, "mt-2 bg-background text-xs text-foreground")} onClick={() => void clearFailure({}).then(settings.refresh)}>
             Dismiss

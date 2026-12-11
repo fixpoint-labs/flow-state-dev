@@ -1,20 +1,13 @@
 /**
- * The Teammates server, as fsdev loads it: the app folder `TEAMMATES_APP` names (default: the folder
- * fsdev runs in), opened by `openTeammatesApp`, which reads its settings and the `TEAMMATES_*`
- * variables over them. `teammates start` serves this file through `fsdev dev`'s app hook
- * (`server/start.ts`), and hands it what the command knows (`startExchange`): how Restart starts the
- * server again, the port the command pins, and the environment from before fsdev read `.env.local`.
- * In a checkout, `pnpm --filter @flow-state-dev/teammates dev` serves it with the DevTool beside the pages.
- *
- * `GOAL_HARNESS=stub` is for goal checks only: every coding worker runs on a scripted harness whose
- * steps are `GOAL_HARNESS_STEP_MS` apart (default 2000).
+ * The Teammates server as `fsdev dev --app @flow-state-dev/teammates/app` serves it: the folder fsdev
+ * runs in, opened by the app kit as `teammates start` opens one (`openAppFolder`), and built by the
+ * same start hook (`server/app.ts`). In a checkout, `pnpm --filter @flow-state-dev/teammates dev`
+ * serves it with the DevTool beside the pages. `teammates start` itself doesn't load this file.
  */
-import { openTeammatesApp, startExchange } from "./server/open.ts";
+import { openAppFolder } from "@flow-state-dev/app/host";
+import { teammatesApp } from "./server/app.ts";
+import { OLD_LAYOUT, teammatesKit } from "./server/kit.ts";
 
-const exchange = startExchange();
-const app = await openTeammatesApp(process.env.TEAMMATES_APP ?? process.cwd(), {
-  ...(process.env.GOAL_HARNESS === "stub" ? { scriptedHarnessStepMs: Number(process.env.GOAL_HARNESS_STEP_MS ?? 2_000) } : {}),
-  ...exchange?.overrides,
-});
+const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: process.cwd(), principals: "single", oldLayout: OLD_LAYOUT });
 
-export default app.state;
+export default await teammatesApp(opened);

@@ -1,41 +1,45 @@
 /**
- * The Settings screen: the app folder's `teammates.json` and `.env.local`, changed in place. Each
- * group saves on its own *Save*, writing only what changed: a field emptied goes back to its
- * default. A setting a variable pins (`TEAMMATES_*` where Teammates was started) is shown but not
- * offered, naming the variable. A key is shown as set or not and where from, never its value; one
- * the environment sets wins over the file, so the screen says so instead of offering to change it.
- * Every change applies on a restart (`AppScreen`'s banner). Behind `teammates serve`'s sign-in it
- * also offers Sign out.
+ * The Settings screen, over the app kit's admin flow: the folder's settings (`.flow-state/settings.json`
+ * → `teammates`) and the person's own keys (`~/.flow-state/.env`), changed in place. Each group saves
+ * on its own *Save*, writing only what changed: a field emptied goes back to its default. A setting a
+ * variable pins (`TEAMMATES_*` where Teammates was started) is shown but not offered, naming the
+ * variable. A key is shown as set or not and where from, never its value; one set where Teammates was
+ * started, or in a `--dotenv` file, wins over the person's file, so the screen says so instead of
+ * offering to change it. Every change applies on a restart (`AppScreen`'s banner). Behind
+ * `teammates serve`'s sign-in it also offers Sign out.
  */
 import { useMemo, useState, type FormEvent } from "react";
 import { useView } from "@flow-state-dev/react";
+import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
-import { ADMIN_KEYS_PATH, adminSettingsView, SIGN_IN_META } from "../../server/admin-ref.ts";
+import { appContextView } from "../../flows/lab-context-ref.mts";
+import { adminKeysView, SIGN_IN_META } from "../../server/admin-ref.ts";
 import { cn } from "../lib/utils";
-import { ScreenFrame, ScreenSection, useAdminAction } from "./AppScreen";
+import { ScreenFrame, ScreenSection, useAdminAction, useAdminSettings } from "./AppScreen";
 import { Field, field, plain, primary } from "./TeammateForms";
 
-type View = NonNullable<ReturnType<typeof useView<typeof adminSettingsView>>["value"]>;
-/** The view of a settings file that reads: what it resolves to is there. */
-type Ready = View & { resolved: NonNullable<View["resolved"]> };
-const ready = (value: View): value is Ready => value.problem === null && value.resolved !== null;
+/** The coding agents a task can run on, as the `harness` setting names them. */
+const HARNESSES = ["claude-code", "codex", "cursor"] as const;
+
+/** `settings.json` → `teammates` in this folder, as saved. */
+type Saved = Record<string, unknown>;
+/** What the screen shows a pinned setting as, from the server's context. */
+type Context = NonNullable<ReturnType<typeof useView<typeof appContextView>>["value"]>;
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const listText = (value: unknown) => (Array.isArray(value) ? value.join("\n") : "");
 
-/** The form's fields, as text; how each reads back into `teammates.json`. */
+/** The form's fields, as text; how each reads back into the settings. */
 const FIELDS = {
-  name: { label: "Team name", hint: "In the page's title and the sidebar.", read: (v: View) => text(v.file.name), write: (input: string) => input.trim() },
-  model: { label: "Model", hint: "The model the team answers on, as provider/model.", read: (v: View) => text(v.file.model), write: (input: string) => input.trim() },
-  models: { label: "Models a teammate can be given", hint: "One per line. Hire and Edit offer these.", read: (v: View) => listText(v.file.models), write: lines },
-  workdir: { label: "Working folder", hint: "A git checkout on this machine. Empty: a workspace the app keeps.", read: (v: View) => text(v.file.workdir), write: (input: string) => input.trim() },
-  harness: { label: "Coding agent", hint: "What a coding task runs on, unless the conversation picks another.", read: (v: View) => text(v.file.harness), write: (input: string) => input },
-  setup: { label: "Setup command", hint: "Run first in each new coding worktree, such as pnpm install --frozen-lockfile.", read: (v: View) => text(v.file.setup), write: (input: string) => input.trim() },
-  checks: { label: "Checks", hint: "One command per line. A coding task is done only when each passes.", read: (v: View) => listText(v.file.checks), write: lines },
-  runTimeoutMs: { label: "Run time limit (minutes)", hint: "Empty: a run stops after 20 quiet minutes or 4 hours.", read: (v: View) => (typeof v.file.runTimeoutMs === "number" ? String(Math.round(v.file.runTimeoutMs / 60_000)) : ""), write: (input: string) => (input.trim() === "" ? "" : Number(input) * 60_000) },
-  port: { label: "Port", hint: "Where Teammates listens. After a restart the page is at the new port.", read: (v: View) => (typeof v.file.port === "number" ? String(v.file.port) : ""), write: (input: string) => (input.trim() === "" ? "" : Number(input)) },
+  name: { label: "Team name", hint: "In the page's title and the sidebar.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
+  model: { label: "Model", hint: "The model the team answers on, as provider/model.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
+  models: { label: "Models a teammate can be given", hint: "One per line. Hire and Edit offer these.", read: (v: Saved) => listText(v.models), write: lines },
+  harness: { label: "Coding agent", hint: "What a coding task runs on, unless the conversation picks another.", read: (v: Saved) => text(v.harness), write: (input: string) => input },
+  setup: { label: "Setup command", hint: "Run first in each new coding worktree, such as pnpm install --frozen-lockfile.", read: (v: Saved) => text(v.setup), write: (input: string) => input.trim() },
+  checks: { label: "Checks", hint: "One command per line. A coding task is done only when each passes.", read: (v: Saved) => listText(v.checks), write: lines },
+  runTimeoutMs: { label: "Run time limit (minutes)", hint: "Empty: a run stops after 20 quiet minutes or 4 hours.", read: (v: Saved) => (typeof v.runTimeoutMs === "number" ? String(Math.round(v.runTimeoutMs / 60_000)) : ""), write: (input: string) => (input.trim() === "" ? "" : Number(input) * 60_000) },
 } as const;
 type FieldName = keyof typeof FIELDS;
 
@@ -46,28 +50,26 @@ function lines(text: string): string[] | "" {
 
 const GROUPS: readonly { title: string; description: string; fields: readonly FieldName[] }[] = [
   { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "models"] },
-  { title: "Coding", description: "Where the team works, and how a coding task runs and is checked.", fields: ["workdir", "harness", "setup", "checks", "runTimeoutMs"] },
-  { title: "Server", description: "How this copy of Teammates is reached.", fields: ["port"] },
+  { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["harness", "setup", "checks", "runTimeoutMs"] },
 ];
+
+const isRecord = (value: unknown): value is Saved => typeof value === "object" && value !== null && !Array.isArray(value);
 
 export function SettingsScreen() {
   const { client, pollIntervalMs } = useAppClient();
-  const read = useView(adminSettingsView, {}, { client, pollIntervalMs });
-  const value = read.value;
+  const settings = useAdminSettings();
+  const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
+  const value = settings.value;
   return (
-    <ScreenFrame title="Settings" description={value === undefined ? undefined : <span>Saved in <code className="font-mono text-xs">{value.appDir}</code></span>}>
-      {value === undefined ? (
-        <p className="text-sm text-text-3">{read.stale ? `The settings didn't load: ${read.failure?.message ?? "no answer"}` : "Loading…"}</p>
-      ) : !ready(value) ? (
-        <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-sm whitespace-pre-wrap text-danger">
-          {value.problem}
-        </p>
+    <ScreenFrame title="Settings" description={context === undefined ? undefined : <span>Saved in <code className="font-mono text-xs">{context.folder}/.flow-state/settings.json</code></span>}>
+      {value === undefined || context === undefined ? (
+        <p className="text-sm text-text-3">{settings.stale ? `The settings didn't load: ${settings.failure ?? "no answer"}` : "Loading…"}</p>
       ) : (
         <>
           {GROUPS.map((group) => (
-            <SettingsGroup key={group.title} group={group} value={value} onSaved={read.refresh} />
+            <SettingsGroup key={group.title} group={group} saved={isRecord(value.app?.folder) ? value.app.folder : {}} context={context} onSaved={settings.refresh} />
           ))}
-          <KeysGroup value={value} onSaved={read.refresh} />
+          <KeysGroup />
           {behindSignIn() ? <SignOut /> : null}
         </>
       )}
@@ -75,9 +77,9 @@ export function SettingsScreen() {
   );
 }
 
-function SettingsGroup({ group, value, onSaved }: { group: (typeof GROUPS)[number]; value: Ready; onSaved: () => void }) {
-  const saveSettings = useAdminAction("saveSettings");
-  const saved = useMemo(() => Object.fromEntries(group.fields.map((name) => [name, FIELDS[name].read(value)])) as Record<FieldName, string>, [group, value]);
+function SettingsGroup({ group, saved: folder, context, onSaved }: { group: (typeof GROUPS)[number]; saved: Saved; context: Context; onSaved: () => void }) {
+  const saveSettings = useAdminAction<SaveAnswer>(APP_ADMIN_SAVE);
+  const saved = useMemo(() => Object.fromEntries(group.fields.map((name) => [name, FIELDS[name].read(folder)])) as Record<FieldName, string>, [group, folder]);
   const [draft, setDraft] = useState(saved);
   // A save of this group, here or anywhere, lands as the new starting point; a change elsewhere (a key, another group) leaves an edit here alone.
   // Compared while rendering, not in an effect: an effect also runs on mount, after the fields are on
@@ -90,25 +92,24 @@ function SettingsGroup({ group, value, onSaved }: { group: (typeof GROUPS)[numbe
   }
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const [done, setDone] = useState(false);
-  const pinned = new Map(value.pinned.map((p) => [p.setting, p.variable]));
+  const [done, setDone] = useState<SaveAnswer>();
+  const pinned = new Map((context.pinned ?? []).map((p) => [p.setting, p.variable]));
   const changed = group.fields.filter((name) => draft[name] !== saved[name]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setProblem(undefined);
-    setDone(false);
-    const set: Record<string, unknown> = {};
-    const unset: string[] = [];
+    setDone(undefined);
+    // The whole key is saved: this group's changes over what the folder holds now.
+    const next: Saved = { ...folder };
     for (const name of changed) {
-      const next = FIELDS[name].write(draft[name]);
-      if (next === "") unset.push(name);
-      else set[name] = next;
+      const value = FIELDS[name].write(draft[name]);
+      if (value === "") delete next[name];
+      else next[name] = value;
     }
     try {
-      await saveSettings({ set, unset });
-      setDone(true);
+      setDone(await saveSettings({ scope: "folder", value: next }));
       onSaved();
     } catch (error) {
       setProblem(errorText(error));
@@ -124,15 +125,15 @@ function SettingsGroup({ group, value, onSaved }: { group: (typeof GROUPS)[numbe
           const spec = FIELDS[name];
           const variable = pinned.get(name);
           const hint = variable === undefined ? spec.hint : `Set by ${variable} where Teammates was started; change it there.`;
-          const shown = variable === undefined ? draft[name] : resolvedText(name, value);
+          const shown = variable === undefined ? draft[name] : pinnedText(name, context);
           const set = (text: string) => setDraft((before) => ({ ...before, [name]: text }));
           const common = { "aria-label": spec.label, disabled: variable !== undefined || busy, className: cn(field, "w-full disabled:opacity-60") };
           return (
             <Field key={name} label={spec.label} hint={hint}>
               {name === "harness" ? (
                 <select {...common} value={shown} onChange={(e) => set(e.target.value)}>
-                  <option value="">Default ({value.resolved.harness})</option>
-                  {value.harnesses.map((h) => (
+                  <option value="">Default ({context.harness})</option>
+                  {HARNESSES.map((h) => (
                     <option key={h} value={h}>
                       {h}
                     </option>
@@ -144,10 +145,10 @@ function SettingsGroup({ group, value, onSaved }: { group: (typeof GROUPS)[numbe
                 <input
                   {...common}
                   value={shown}
-                  inputMode={name === "port" || name === "runTimeoutMs" ? "numeric" : undefined}
-                  placeholder={placeholderOf(name, value)}
+                  inputMode={name === "runTimeoutMs" ? "numeric" : undefined}
+                  placeholder={name === "name" ? "Teammates" : name === "model" ? context.model : undefined}
                   onChange={(e) => set(e.target.value)}
-                  className={cn(common.className, (name === "workdir" || name === "setup" || name === "model") && "font-mono text-xs")}
+                  className={cn(common.className, (name === "setup" || name === "model") && "font-mono text-xs")}
                 />
               )}
             </Field>
@@ -159,7 +160,11 @@ function SettingsGroup({ group, value, onSaved }: { group: (typeof GROUPS)[numbe
               {problem}
             </p>
           )}
-          {done && changed.length === 0 && problem === undefined ? <span className="mr-auto text-xs text-text-3">Saved.</span> : null}
+          {done !== undefined && changed.length === 0 && problem === undefined ? (
+            <span role="status" className="mr-auto text-xs text-text-3">
+              {done.needsInit ? "Saved. The coding agent, setup, checks and user apply once you confirm them with teammates init." : "Saved."}
+            </span>
+          ) : null}
           <button type="button" className={plain} disabled={busy || changed.length === 0} onClick={() => setDraft(saved)}>
             Reset
           </button>
@@ -172,62 +177,88 @@ function SettingsGroup({ group, value, onSaved }: { group: (typeof GROUPS)[numbe
   );
 }
 
-/** What a field falls back to when empty: the value the folder resolves to now. */
-function placeholderOf(name: FieldName, value: Ready): string | undefined {
-  const r = value.resolved;
-  if (name === "name") return r.name;
-  if (name === "model") return r.model;
-  if (name === "workdir") return "The app's own workspace";
-  if (name === "port") return String(r.port);
-  return undefined;
-}
-
-/** A pinned setting as the variable sets it. */
-function resolvedText(name: FieldName, value: Ready): string {
-  const r = value.resolved;
+/** A pinned setting as the server took it, where the context says; else empty. */
+function pinnedText(name: FieldName, context: Context): string {
   switch (name) {
+    case "model":
+      return context.model;
     case "models":
-      return r.models.join("\n");
+      return context.models.map((m) => m.id).join("\n");
+    case "harness":
+      return context.harness;
+    case "setup":
+      return context.setup ?? "";
     case "checks":
-      return r.checks.join("\n");
-    case "runTimeoutMs":
-      return r.runTimeoutMs === undefined ? "" : String(Math.round(r.runTimeoutMs / 60_000));
-    case "port":
-      return String(r.port);
+      return context.checks.join("\n");
     default:
-      return String(r[name] ?? "");
+      return "";
   }
 }
 
-function KeysGroup({ value, onSaved }: { value: View; onSaved: () => void }) {
+/** What the screen calls each key; one it doesn't name goes by its variable. */
+const KEY_LABELS: Readonly<Record<string, string>> = {
+  OPENAI_API_KEY: "OpenAI",
+  ANTHROPIC_API_KEY: "Anthropic (also Claude Code)",
+  GOOGLE_GENERATIVE_AI_API_KEY: "Google",
+  AI_GATEWAY_API_KEY: "Vercel AI Gateway",
+  OPENROUTER_API_KEY: "OpenRouter",
+  CODEX_API_KEY: "Codex",
+  CURSOR_API_KEY: "Cursor",
+  GITHUB_TOKEN: "GitHub",
+};
+const labelOf = (name: string) => KEY_LABELS[name] ?? name;
+
+function KeysGroup() {
+  const { client, pollIntervalMs } = useAppClient();
+  const read = useView(adminKeysView, {} as never, { client, pollIntervalMs });
+  const keys = (read.value as { keys: ListedKey[] } | undefined)?.keys;
   return (
-    <ScreenSection title="Keys" description="Saved in .env.local in the app folder. Teammates never shows a key once it is saved.">
-      <ul className="flex flex-col divide-y divide-border">
-        {value.keys.map((key) => (
-          <KeyRow key={key.name} entry={key} onSaved={onSaved} />
-        ))}
-      </ul>
+    <ScreenSection title="Keys" description="Saved in your own key file, ~/.flow-state/.env, so they work in every folder and never sit in a repository. Teammates never shows a key once it is saved.">
+      {keys === undefined ? (
+        <p className="text-sm text-text-3">{read.stale ? `The keys didn't load: ${read.failure?.message ?? "no answer"}` : "Loading…"}</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border">
+          {keys.map((key) => (
+            <KeyRow key={key.name} entry={key} onSaved={read.refresh} />
+          ))}
+        </ul>
+      )}
     </ScreenSection>
   );
 }
 
 /**
- * Set key `name` in `.env.local`, or remove it with `null`, through the keys route: a key's value is
- * never an action's input, which the server keeps. Rejects with the server's reason.
+ * Set key `name` in the person's own key file, or remove it with `null`, through the app kit's keys
+ * route: a key's value is never an action's input, which the server keeps. Rejects with the server's reason.
  */
 async function writeKey({ basePath = "", fetcher = (input, init) => fetch(input, init) }: AppConnection, name: string, value: string | null): Promise<void> {
-  const response = await fetcher(`${basePath.replace(/\/+$/, "")}${ADMIN_KEYS_PATH}`, { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ keys: { [name]: value } }) });
+  const response = await fetcher(`${basePath.replace(/\/+$/, "")}${APP_ADMIN_KEYS_PATH}`, {
+    method: "POST",
+    headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify({ scope: "user", keys: { [name]: value } }),
+  });
   if (response.ok) return;
   const body = (await response.json().catch(() => undefined)) as { message?: unknown } | undefined;
   throw new Error(typeof body?.message === "string" ? body.message : `The key wasn't saved (${response.status}).`);
 }
 
-function KeyRow({ entry, onSaved }: { entry: View["keys"][number]; onSaved: () => void }) {
+/** How each source of a key reads on the screen, and whether the screen can change it there. */
+const KEY_STATUS: Readonly<Record<NonNullable<ListedKey["from"]> | "none", { text: string; editable: boolean }>> = {
+  environment: { text: "Set where Teammates was started", editable: false },
+  dotenv: { text: "Set in a --dotenv file", editable: false },
+  user: { text: "Set", editable: true },
+  folder: { text: "Set in this folder's .env", editable: true },
+  none: { text: "Not set", editable: true },
+};
+
+function KeyRow({ entry, onSaved }: { entry: ListedKey; onSaved: () => void }) {
   const { connection } = useAppClient();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const label = labelOf(entry.name);
+  const status = KEY_STATUS[entry.from ?? "none"];
   const save = async (next: string | null) => {
     setBusy(true);
     setProblem(undefined);
@@ -242,24 +273,23 @@ function KeyRow({ entry, onSaved }: { entry: View["keys"][number]; onSaved: () =
       setBusy(false);
     }
   };
-  const status = entry.from === "environment" ? "Set where Teammates was started" : entry.from === "file" ? "Set" : "Not set";
   return (
     <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-foreground">{entry.label}</p>
+          <p className="text-sm font-medium text-foreground">{label}</p>
           <p className="font-mono text-xs text-text-3">{entry.name}</p>
         </div>
         <span data-key-status={entry.from ?? "none"} className={cn("rounded-full px-2 py-0.5 text-xs", entry.from === null ? "bg-accent text-text-2" : "bg-success-soft text-success-text")}>
-          {status}
+          {status.text}
         </span>
-        {entry.from === "environment" || editing ? null : (
+        {!status.editable || editing ? null : (
           <>
-            <button type="button" className={cn(plain, "text-xs")} onClick={() => setEditing(true)} aria-label={`${entry.from === null ? "Add" : "Replace"} ${entry.label} key`}>
-              {entry.from === null ? "Add" : "Replace"}
+            <button type="button" className={cn(plain, "text-xs")} onClick={() => setEditing(true)} aria-label={`${entry.from === "user" ? "Replace" : "Add"} ${label} key`}>
+              {entry.from === "user" ? "Replace" : "Add"}
             </button>
-            {entry.from === "file" ? (
-              <button type="button" className={cn(plain, "text-xs")} disabled={busy} onClick={() => void save(null)} aria-label={`Remove ${entry.label} key`}>
+            {entry.from === "user" ? (
+              <button type="button" className={cn(plain, "text-xs")} disabled={busy} onClick={() => void save(null)} aria-label={`Remove ${label} key`}>
                 Remove
               </button>
             ) : null}
@@ -268,11 +298,11 @@ function KeyRow({ entry, onSaved }: { entry: View["keys"][number]; onSaved: () =
       </div>
       {editing ? (
         <form
-          aria-label={`${entry.label} key`}
+          aria-label={`${label} key`}
           className="flex items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            void save(text);
+            void save(text.trim());
           }}
         >
           <input type="password" autoComplete="off" autoFocus aria-label={entry.name} placeholder={entry.name} value={text} onChange={(e) => setText(e.target.value)} className={cn(field, "min-w-0 flex-1 font-mono text-xs")} />
@@ -293,13 +323,13 @@ function KeyRow({ entry, onSaved }: { entry: View["keys"][number]; onSaved: () =
   );
 }
 
-/** Whether the page was served behind `teammates serve`'s sign-in, which writes a meta tag saying so. */
+/** Whether the page was served behind `teammates serve`'s sign-in, whose gateway writes a meta tag saying so. */
 const behindSignIn = () => document.querySelector(`meta[name="${SIGN_IN_META}"]`) !== null;
 
 /** Sign out of this server: the sign-in's own route, which clears its cookie and shows the sign-in page. */
 function SignOut() {
   return (
-    <ScreenSection title="Sign-in" description="This server keeps only a hash of its password, TEAMMATES_PASSWORD_HASH, set where teammates serve was started (never in .env.local). Make one with teammates hash-password. A new password, and every restart of teammates serve, signs everyone out.">
+    <ScreenSection title="Sign-in" description="This server keeps only a hash of its password, TEAMMATES_PASSWORD_HASH, set where teammates serve was started (never in a key file). Make one with teammates hash-password. A new password, and every restart of teammates serve, signs everyone out.">
       <form method="post" action="sign-out" className="flex justify-end">
         <button type="submit" className={plain}>
           Sign out

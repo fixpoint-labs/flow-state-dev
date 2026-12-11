@@ -61,11 +61,8 @@
     "labs/knowledge-hub/test/**/*.spec.ts",
     "labs/knowledge-hub/scripts/**/*.mts",
     "packages/teammates/fsdev.config.mts",
-    // `teammates start` spawns the server process by path; the publish check runs by path.
-    "packages/teammates/server/main.ts",
+    // The publish check runs by path.
     "packages/teammates/scripts/*.mjs",
-    // A preload a start test passes to the server process with `--import`.
-    "packages/teammates/test/app-folder/fail-record.mjs",
 
     // Loaded by `fsdev dev --config`, which no import reaches.
     "labs/claude-code-style/fsdev.config.mts",

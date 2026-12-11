@@ -45,6 +45,11 @@ async function setup(overrides: Partial<GatewayOptions> = {}) {
       res.end(health.body);
       return;
     }
+    if (req.url === "/page") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end("<!doctype html><html><head><title>Teammates</title></head><body>upstream page</body></html>");
+      return;
+    }
     res.writeHead(200, { "content-type": req.url === "/" ? "text/html" : "text/plain" });
     res.end(`upstream ${req.url}`);
   });
@@ -110,7 +115,7 @@ describe("the sign-in gateway", () => {
     expect(page.status).toBe(302);
     expect(page.headers.location).toBe(`/sign-in?next=${encodeURIComponent("/?worker=w")}`);
     expect((await call(port, "/api/flows")).status).toBe(401);
-    expect((await call(port, "/api/flows/teammates-keys")).status).toBe(401);
+    expect((await call(port, "/api/flows/app-admin-keys")).status).toBe(401);
     expect(await upgrade(port, {})).toBe(401);
     expect(seen).toEqual([]);
 
@@ -148,6 +153,17 @@ describe("the sign-in gateway", () => {
     const out = await call(port, "/sign-out", { method: "POST", headers: { cookie: session } });
     expect(out.status).toBe(303);
     expect(String(out.headers["set-cookie"])).toContain("Max-Age=0");
+  });
+
+  // The page offers Sign out only when it knows it sits behind the sign-in: the gateway says so, the server can't.
+  it("marks each page it passes on as behind the sign-in, and leaves other answers as they are", async () => {
+    const { port } = await setup();
+    const cookie = sessionOf((await signIn(port, "correct horse battery")).headers);
+    const page = await call(port, "/page", { headers: { accept: "text/html", cookie } });
+    expect(page.status).toBe(200);
+    expect(page.body).toBe('<!doctype html><html><head><title>Teammates</title><meta name="teammates-sign-in" content="1"></head><body>upstream page</body></html>');
+    expect(Number(page.headers["content-length"])).toBe(Buffer.byteLength(page.body));
+    expect((await call(port, "/api/flows", { headers: { cookie } })).body).toBe("upstream /api/flows");
   });
 
   it("signs everyone out when the password changes", async () => {

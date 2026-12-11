@@ -1,21 +1,35 @@
 #!/bin/sh
-# The image's start: make the app folder on the first run, make sure there is a sign-in password
+# The image's start: make the folder on the first run, make sure there is a sign-in password
 # hash, then serve. Given a command (`docker run … teammates hash-password`), it runs that instead.
 #
 # The server keeps only the password's hash. A TEAMMATES_PASSWORD_HASH from the container's
 # environment is used as it is. Without one, the hash kept in /data/sign-in.hash is used, and on the
 # first start a password is made, printed once to this log, and only its hash is kept there, beside
-# the app folder (/data/app), not in it. `serve` reads the hash from its environment only.
+# the folder (/data/app), not in it. `serve` reads the hash from its environment only.
 set -eu
 if [ "$#" -gt 0 ]; then exec "$@"; fi
 
-APP="${TEAMMATES_APP:-/data/app}"
+APP=/data/app
 HASH_FILE=/data/sign-in.hash
 
-if [ ! -f "$APP/teammates.json" ]; then
-  # --yes asks nothing: model keys come from the environment, and the team works in its own workspace.
-  teammates init "$APP" --yes >/dev/null
-  echo "Teammates: made the app folder $APP (in the /data volume)."
+# HOME is /data/home (the Dockerfile's), so the trust record and the operator's keys survive a new container.
+mkdir -p "$HOME"
+# A volume made by another uid is still the team's repository.
+git config --global --get-all safe.directory 2>/dev/null | grep -qxF "$APP" || git config --global --add safe.directory "$APP"
+
+if [ ! -f "$APP/.flow-state/settings.json" ]; then
+  # Made here, so trusted here. A volume from before Teammates' .flow-state/ layout is refused by
+  # name, with nothing written: say so once and stop, rather than restart over it.
+  if ! teammates init "$APP" --trust >/dev/null 2>/tmp/teammates-init.log; then
+    cat /tmp/teammates-init.log >&2
+    echo "Teammates: $APP wasn't made into a Teammates folder (the reason is above). Fix it and start the container again." >&2
+    exit 0
+  fi
+  # A repository whose first commit holds the folder's settings: the team works in it.
+  [ -e "$APP/.git" ] || git init --quiet "$APP"
+  git -C "$APP" add .flow-state
+  git -C "$APP" -c user.name=Teammates -c user.email=teammates@localhost commit --quiet -m "Start Teammates" || true
+  echo "Teammates: made the folder $APP (in the /data volume)."
 fi
 
 if [ -z "${TEAMMATES_PASSWORD_HASH:-}" ]; then

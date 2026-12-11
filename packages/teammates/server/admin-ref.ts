@@ -1,19 +1,17 @@
 /**
- * The page's handle on the `teammates-admin` flow (`admin.ts`): its address and its settings view,
- * typed through a type import. A leaf with no block, beside the flow as `flows/lab-context-ref.mts`
- * is beside its own, so the page bundles it without the server's file code.
+ * The page's handles on the app kit's admin flow (`@flow-state-dev/app/host`'s `appAdmin`, which
+ * `server/app.ts` serves): its settings and keys views. A leaf with no block, beside the flow as
+ * `flows/lab-context-ref.mts` is beside its own, so the page bundles it without the server's code.
+ * Also the meta tag `teammates serve`'s gateway writes into each page it passes on.
  */
 import { viewRef } from "@flow-state-dev/client";
-import type { AdminSettingsView } from "./admin.ts";
+import { APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW, APP_ADMIN_SETTINGS_VIEW } from "@flow-state-dev/app/react";
 
-/** The flow the Settings screen reads and changes the app folder through. */
-export const ADMIN_FLOW = "teammates-admin";
+/** The folder's settings by scope, whether a change waits for a restart, and the last failed start. */
+export const adminSettingsView = viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW);
 
-/** Where the Settings screen sets keys: a route of its own (`adminKeysAdapter`), so a key's value is never an action's recorded input. */
-export const ADMIN_KEYS_PATH = "/api/flows/teammates-keys";
-
-/** The app folder's settings, keys and whether a change waits for a restart. */
-export const adminSettingsView = viewRef<AdminSettingsView>(ADMIN_FLOW, "settings");
+/** Each key the app takes: set or not, and where from. Never its value. */
+export const adminKeysView = viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW);
 
 /** The page meta tag that says the page sits behind `teammates serve`'s sign-in, where `POST /sign-out` signs out. */
 export const SIGN_IN_META = "teammates-sign-in";

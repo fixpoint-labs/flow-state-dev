@@ -1,0 +1,16 @@
+---
+"@flow-state-dev/teammates": minor
+"@flow-state-dev/app": patch
+---
+
+Teammates runs from the folder it works in, on the app kit's `.flow-state/` layout (FIX-3169). This replaces the `teammates.json` / `.env.local` / `.teammates/` app folder the pending Teammates changesets describe.
+
+- **One folder.** `teammates init` in a repository makes it a Teammates folder; `teammates start` with no folder opens this one when it holds `.flow-state/settings.json`, else `~/Teammates`. Settings live in `.flow-state/settings.json` under `teammates` (committed); the store and coding runs in `.flow-state/data/teammates/` (ignored). The team works in the repository holding the folder: there is no `workdir` setting any more, and no `port` setting (`--port`, default 4400).
+- **Trust.** `setup`, `checks`, `harness` and `user` from a folder are used only once the folder is trusted with `teammates init` (or `init --trust`); a cloned repository's commands never run before that, and `doctor` says the folder is untrusted.
+- **Keys** typed on the Settings screen are saved to your own key file, `~/.flow-state/.env`, so they work in every folder and never sit in a repository.
+- **Old layout refused.** `init`, `start` and `doctor` refuse a folder holding `teammates.json`, `.teammates/` or `kits/<name>/kit.json` by name, and read, move or delete nothing. Move what you keep into `.flow-state/`.
+- **Variables.** `TEAMMATES_WORKDIR`, `TEAMMATES_APP` and `TEAMMATES_PORT` are gone. The other `TEAMMATES_*` variables still pin their setting, read only from where Teammates was started, never from a `.env` file.
+- **Server installs.** The Docker image keeps its folder at `/data/app` (a git repository) and sets `HOME=/data/home`, so trust and keys survive a new container; `install.sh` makes `/var/lib/teammates/app` the same way. A volume or folder on the old layout stops with the refusal.
+- `@flow-state-dev/app`: `start` refuses a folder on the old layout by name (with no folder named, the current one) instead of opening the default folder past it. `openAppFolder` is exported from `./host`, and the admin flow's names and the keys route's address from `./react`.
+
+Docs: `catalog/starters/teammates.md` and the package README move to the folder layout, the trust step and the key file.

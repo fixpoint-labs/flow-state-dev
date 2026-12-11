@@ -138,6 +138,17 @@ describe("the old layout", () => {
     expect(said).toContain(join(box.root, ".notes"));
   });
 
+  it("start refuses it by name before anything listens, and with no folder named refuses this one, not the default", async () => {
+    box.plant(box.root, { "notes.json": "{}" });
+    const named = io();
+    expect(await cli({ oldLayout: ["notes.json"] }).run(["start", box.root, "--no-open"], named)).not.toBe(0);
+    expect(named.lines.join("\n")).toContain(join(box.root, "notes.json"));
+    const here = io();
+    expect(await cli({ oldLayout: ["notes.json"] }).run(["start", "--no-open"], here)).not.toBe(0);
+    expect(here.lines.join("\n")).toContain(join(box.root, "notes.json"));
+    expect(existsSync(join(box.home, "NoteApp"))).toBe(false);
+  });
+
   it("leaves a folder with none of them alone", async () => {
     box.plant(box.root, { ".flow-state/settings.json": "{}" });
     const out = io();
