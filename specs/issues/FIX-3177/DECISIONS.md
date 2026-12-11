@@ -33,11 +33,21 @@ It comes down to removing one app's data: one folder, not one per package.
 ## Decided, not asked
 
 - **Each writer's channel for the root:** the engine's blob store and stores take
-  `createFlowState({ dataRoot })`; fsdev's `local-store.ts` takes it from fsdev's host; the bash
-  tools and the workspace host take it as the `root` they already pass to `workspacesRoot` and
-  `scopeFolder`; orchestration's skill mounts take their in-sandbox path from the names module;
-  harness-manager keeps its checkout path (D3). `RuntimeConfig` is not a channel: it rides only
-  the `runAction` chain.
+  `createFlowState({ dataRoot })`; fsdev's `local-store.ts` takes it from fsdev's host; the
+  workspace host takes it as the `root` it already passes to `workspacesRoot` and `scopeFolder`;
+  orchestration's skill mounts take their in-sandbox path from the names module;
+  harness-manager keeps its checkout path (D3). `RuntimeConfig` is not a channel for the
+  writers built before any request runs (the stores, the attachments, fsdev's store): it
+  rides only the `runAction` chain, so it never reaches them.
+- **The bash tools read the root from the block context** (amended, see
+  [the amendment](#amendment-bash-root)): the engine resolves its data root once
+  (`dataRoot`, else `flowStateDataPath(cwd, "app")`) and puts it on every block's context as
+  an optional, read-only `dataRoot`, through the same pass-through that carries
+  `ctx.settings`. The bash tools pass it as the `root` they give `workspacesRoot` and
+  `scopeFolder`; a context with none (a test harness, a host that builds its own context)
+  falls back to `flowStateDataPath(process.cwd(), "app")`, from the names module. The
+  start-up sweep of stale `run` folders, which ran when the tool was built and had no context,
+  moves to the tool's first use, once per root.
 - **Who hits the fallback:** only an embedder that calls `createFlowState` with no `dataRoot` (its
   own Next.js or Node host). `createAppCli` always passes `dataDir(workingRoot, app)`; fsdev passes
   `"fsdev"` for `run` and `serve`, and the app's name for `dev --app`. Two kit apps in one working
@@ -71,12 +81,35 @@ It comes down to removing one app's data: one folder, not one per package.
   `teammates/server/open.ts` and `teammates/screenshots.mts`. This issue changes only their
   `.fsdev` spellings; FIX-3169 deletes or moves them. The second to merge rebases.
 
+<a name="amendment-bash-root"></a>
+## Amendment · the bash tools' channel (2026-12-11)
+
+The approved line said `RuntimeConfig` reaches none of the writers. That holds for the
+stores, the attachments and fsdev's store, which are built before any request runs. It does
+not hold for the bash tools: they run inside a request, and `ctx.settings` already reaches
+them through it (`engine/src/execution/runAction.ts`, `runView.ts`). Their root today is
+`process.cwd()` (`tools/src/bash/blocks.ts`). The other way, a `root` option on each bash
+tool, would leave every tool not given one (all of `fsdev run`, any kit app that doesn't wire
+it) writing to the shared `data/app/`. That would break "Who hits the fallback" below and D1's
+one-folder promise.
+
+| | |
+|---|---|
+| **Changes** | The "not a channel" line is narrowed to the writers built before any request runs. The block context gains one optional, read-only field, `dataRoot` (a public `@flow-state-dev/core` type). The bash run-folder sweep moves from construction to first use |
+| **Keeps** | D1, every other writer's channel, "Who hits the fallback", the epic's ER-1 and ER-9 |
+| **If wrong** | One public context field a later spec may want back out |
+
+**What would change my mind:** the block context being meant to stay exactly as it is (the
+boundary type-test on `BlockContext`), or bash scratch folders being fine outside the app's
+folder. Either one makes a per-tool option, with its shared fallback, the call.
+
 ## Considered and dropped
 
 | Alternative | Why not |
 |---|---|
 | Read `.fsdev/` once and move it | A dual-read, BP-034 |
 | Each package's own subfolder | D1 |
+| A `root` option on each bash tool | Every tool not given one, all of `fsdev run` included, falls back to `data/app/`: one app's data in two folders ([amendment](#amendment-bash-root)) |
 | Run files in the checkout's git dir | Epic D3: a worktree's git dir is outside the run's reach |
 
 ## Analysis
@@ -93,3 +126,6 @@ epic's watermark, so the implementer re-derives it with the repository check, no
 - **Round 1** — settlement refuses a branch touching `.flow-state/`, and `info/exclude` is
   rewritten before each host git command (Cursor's security review; amends epic D6); each writer's channel named (not `RuntimeConfig`); the engine's fallback moved onto
   `core/flow-state-dir`'s pure path function; the fallback's callers named.
+- **Amendment, 2026-12-11** — found while implementing: the bash tools run inside a request,
+  so the root reaches them on the block context; the "not a channel" line narrowed to the
+  writers built before any request runs; the run-folder sweep moved to first use.

@@ -121,13 +121,15 @@ export function isRequestPointFill(kind: string, fill: HookSlotFill): boolean {
  * @param kitFills A kit's fills for points blocks declare (not the request
  *   points), as the session config carries them. Each joins every declaring
  *   block of its point, or the one `.at()` names, after that block's own.
+ * @returns The fills, and the kit fills that joined a block here; one no
+ *   block of the flow declares joins nothing, and is not in `joined`.
  * @internal
  */
 export function resolveHookFills(
   kind: string,
   blocks: readonly BlockDefinition<any, any>[],
   kitFills: readonly HookSlotFill[] = []
-): HookFills {
+): { readonly fills: HookFills; readonly joined: ReadonlySet<HookSlotFill> } {
   // The lifecycle points come first, so a `defineHook` of a flow's own under
   // one of their names is refused as a second hook with that name.
   const registry = new Map<string, HookDefinition>(LIFECYCLE_HOOKS.map((hook) => [hook.name, hook]));
@@ -183,6 +185,7 @@ export function resolveHookFills(
 
   // A kit's fills, after each block's own (ER-2's order), in the order the
   // slot merged them.
+  const joined = new Set<HookSlotFill>();
   for (const fill of kitFills) {
     register(`a kit's fill "${fill.block.name}"`, fill.hook);
     const targets: [BlockDefinition<any, any>, HookDeclaration[]][] = [];
@@ -201,10 +204,11 @@ export function resolveHookFills(
               "block names can repeat, so .at() must name exactly one. Rename one, or fill the point without .at()."
       );
     }
+    if (targets.length > 0) joined.add(fill);
     for (const [owner, declared] of targets) {
       const byDeclaration = resolved.get(owner)!;
       for (const declaration of declared) byDeclaration.set(declaration, [...byDeclaration.get(declaration)!, fill.block]);
     }
   }
-  return resolved;
+  return { fills: resolved, joined };
 }

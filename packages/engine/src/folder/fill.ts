@@ -93,7 +93,7 @@ export interface InstallReport {
   /** Plugins not read, each with why. */
   readonly notEnabled: readonly { readonly name: string; readonly path: string; readonly scope: "user" | "folder"; readonly reason: string }[];
   /** Hook fills from files that never run: the point is not the slot's, or no installed flow of its kit declares it. */
-  readonly deadHookFills: readonly { readonly slot: string; readonly point: string; readonly from: string; readonly reason: string }[];
+  readonly deadHookFills: readonly { readonly slot: string; readonly point: string; readonly from: string; readonly block?: string; readonly reason: string }[];
 }
 
 /** One slot with `files`, by its slot key. */
@@ -342,9 +342,9 @@ async function confined(root: string, realRoot: string, rel: string): Promise<st
   return absolute;
 }
 
-/** A hook fill from a file that never runs, as one line names it. */
+/** A hook fill that never runs, as one line names it; `block` names a fill given in code, whose `from` doesn't single it out. */
 export function deadHookLine(fill: InstallReport["deadHookFills"][number]): string {
-  return `${fill.from} fills "${fill.point}" on hooks slot "${fill.slot}", ${fill.reason}`;
+  return `${fill.from} fills "${fill.point}" on hooks slot "${fill.slot}"${fill.block === undefined ? "" : ` (block "${fill.block}")`}, ${fill.reason}`;
 }
 
 /**

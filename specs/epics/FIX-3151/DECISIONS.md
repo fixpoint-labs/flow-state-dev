@@ -269,7 +269,7 @@ review a coding task gets.
 | ~~**ER-2** Settings have one home, `teammates.json`, with keys in `.env.local`; variables only override~~ (superseded) | FIX-3152 |
 | ~~**ER-3** A kit adds through the kit system's slots and the workforce convention; a framework change it needs is its own commit, with a test, named in its PR~~ (superseded) | FIX-3153 |
 | **ER-4** A plugin's code is shown as code before it is installed, and again on any upgrade that changes its code | [FIX-3166](https://linear.app/fixpoint-labs/issue/FIX-3166) |
-| **ER-5** Nothing the app writes leaves the app folder, except coding runs in the working folder's worktrees | FIX-3152 |
+| **ER-5** What the app writes stays in the working folder, except coding runs' worktrees and the person's own key scope (`~/.flow-state/`, per principal under FIX-3165 ER-11): the trust record and their keys (reworded by FIX-3169) | FIX-3152 |
 
 ## Coordination seams
 
