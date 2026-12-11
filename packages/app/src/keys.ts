@@ -57,8 +57,15 @@ export const FOLDER_ENV_REFUSED = {
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
     "CODEX_CA_CERTIFICATE",
-    // Where git reads its global config: `core.fsmonitor` and `core.sshCommand` there run programs.
+    // Where a child finds its config or home, so what it runs, its model and its MCP servers:
+    // git's global config (`core.fsmonitor`, `core.sshCommand`), Codex's `config.toml`, Claude
+    // Code's settings, gh's config, and what every harness child reads under `HOME`.
+    "HOME",
     "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "CODEX_HOME",
+    "CLAUDE_CONFIG_DIR",
+    "GH_CONFIG_DIR",
     // Programs git runs: to edit a message, page output, or ask for a password.
     "EDITOR",
     "VISUAL",
@@ -93,9 +100,10 @@ export const FOLDER_ENV_REFUSED = {
   pattern: /_(BASE_URL|API_BASE)$|^(LD|DYLD|GIT|NPM_CONFIG|COREPACK)_/i,
 } as const;
 
+const REFUSED_LOWER: ReadonlySet<string> = new Set(FOLDER_ENV_REFUSED.names.map((name) => name.toLowerCase()));
+
 function refusedFromFolder(name: string): boolean {
-  const lower = name.toLowerCase();
-  return FOLDER_ENV_REFUSED.names.some((refused) => refused.toLowerCase() === lower) || FOLDER_ENV_REFUSED.pattern.test(name);
+  return REFUSED_LOWER.has(name.toLowerCase()) || FOLDER_ENV_REFUSED.pattern.test(name);
 }
 
 const launch: Readonly<Record<string, string>> = Object.freeze(definedOnly(process.env));
