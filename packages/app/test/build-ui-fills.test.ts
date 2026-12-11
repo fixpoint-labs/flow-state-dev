@@ -12,7 +12,7 @@ import { defineKit, slot } from "@flow-state-dev/core";
 import { createFlowState, createInProcessFetch } from "@flow-state-dev/engine";
 import { networkAuthenticationError } from "@flow-state-dev/engine/host";
 import { z } from "zod";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildUiFills, serveUiFills } from "../src/host/index";
 import { itemRenderers, uiSlotValue } from "../src/kit/index";
 import { UI_FILLS_PATH } from "../src/ui/contract";
@@ -166,6 +166,30 @@ describe("serveUiFills", () => {
     } finally {
       await open.dispose();
       await signedIn.dispose();
+    }
+  });
+
+  it("fails closed when the resolver throws: the unused address's answer, and the error on the host's log", async () => {
+    const served = serveUiFills(await buildUsage());
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubEnv("NODE_ENV", "production");
+    const flowState = createFlowState({
+      kits: [served.kit],
+      adapters: [served.adapter],
+      resolvePrincipal: () => {
+        throw new Error("the identity provider is down");
+      },
+    });
+    const fetch = createInProcessFetch(flowState);
+    try {
+      const file = await fetch(`http://local${UI_FILLS_PATH}0/usage.js`);
+      expect(file.status).toBe(404);
+      expect(await file.text()).toBe("No such fill.");
+      expect(JSON.stringify(error.mock.calls)).toContain("the identity provider is down");
+    } finally {
+      vi.unstubAllEnvs();
+      error.mockRestore();
+      await flowState.dispose();
     }
   });
 

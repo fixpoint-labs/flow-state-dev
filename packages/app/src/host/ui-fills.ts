@@ -13,8 +13,9 @@ import { readFile, rm } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineFlow, defineKit, defineView, handler, type KitInstance, type SlotDeclaration } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { pinRejectsCaller, type InboundTransportAdapter, type InboundTransportHost } from "@flow-state-dev/engine/host";
-import { planKits, PrincipalResolutionError, rootPath } from "@flow-state-dev/engine/internal";
+import { planKits, rootPath } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
 import { bundleEntry } from "../ui/bundle-entry";
 import { listedUiFill, UI_FILLS_FLOW, UI_FILLS_PATH, UI_FILLS_VIEW, type ListedUiFill } from "../ui/contract";
@@ -87,6 +88,10 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = { js: "text/javascript; 
  * so a resolver reads the request as it does on any GET. `?userId=` is the
  * address's stand-in for the body the view gets: only the framework's
  * development resolver reads it, as it reads `body.userId` there.
+ *
+ * Fails closed: whatever the resolver throws refuses the caller. A refusal it
+ * meant (a `PrincipalResolutionError`, by name) is quiet; anything else is a
+ * fault in the resolver, reported on the host's error log.
  */
 async function admitsCaller(host: InboundTransportHost, request: Request): Promise<boolean> {
   const flow = host.registry.get(UI_FILLS_FLOW);
@@ -100,8 +105,12 @@ async function admitsCaller(host: InboundTransportHost, request: Request): Promi
     });
     return !pinRejectsCaller(flow.ownerPin, principal);
   } catch (error) {
-    if (error instanceof PrincipalResolutionError) return false;
-    throw error;
+    if (!(error instanceof Error && error.name === "PrincipalResolutionError")) {
+      const report = { flowKind: flow.id, error: errorText(error) };
+      if (host.logger?.error !== undefined) host.logger.error("[flow-state] the resolver threw on a fill's request; the caller is refused", report);
+      else console.error("[flow-state] the resolver threw on a fill's request; the caller is refused", report);
+    }
+    return false;
   }
 }
 

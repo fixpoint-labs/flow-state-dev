@@ -48,6 +48,3 @@ export {
 // fills it builds are exactly the ones the running app holds, two fills under one key refused alike,
 // and reads a fill's relative entry against the root `createFlowState({ root })` names, as a kit's folder is.
 export { planKits, rootPath, type KitPlan } from "./flowstate/kits";
-// FIX-3178: the app kit's fills route resolves its caller through `host.resolvePrincipal`, as the fills view does,
-// and answers a refusal (this error) as an unused address; any other error is the host's own.
-export { PrincipalResolutionError } from "./transports/errors";
