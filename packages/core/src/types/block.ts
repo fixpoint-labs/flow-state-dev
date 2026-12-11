@@ -23,7 +23,7 @@ import { REQUEST_RESUME_SEAM, type RequestResume } from "./request-resume";
 import { BOARD_NOTICE_SEAM, BOARD_READ_SEAM, type BoardNoticeSeam, type BoardReadSeam } from "./board-notice";
 import type { TracingLevel } from "../helpers/tracing-level";
 import type { ReplayLog } from "../blocks/internal/replay-log";
-import type { HookDeclaration, HookDefinition, HookFillsConfig, HookInput } from "../hooks/define-hook";
+import type { HookDeclaration, HookFillsConfig, HookPoint } from "../hooks/define-hook";
 import type { Content } from "../items/content";
 import type {
   ItemVisibility,
@@ -632,28 +632,23 @@ export interface BlockContext<
   saveCheckpoint?(): Promise<void>;
 
   /**
-   * Raise a point this handler declares (`declares`): run the blocks the flow
-   * filled it with, as the declaration says. Resolves once the fills that wait
-   * have run. Refuses a point this block does not declare. A sequencer raises
-   * with `.hook()` instead.
+   * @internal Run the fills the flow resolved for one of `owner`'s own
+   * lifecycle points (`blockCompleted`, `blockErrored`), through the engine's
+   * one list runner, as children at `path`. Absent in a hand-built context,
+   * where no flow resolved any fill.
    */
-  hook<THook extends HookDefinition>(hook: THook, value: HookInput<THook>): Promise<void>;
+  _runHook?(owner: BlockDefinition<any, any>, declaration: HookDeclaration, value: unknown, path: string): Promise<void>;
 
   /**
-   * @internal Run the fills the flow resolved for `owner`'s `declaration`,
-   * through the engine's one list runner, as children at `path`. `scopeId` is
-   * the raising sequencer's side-chain scope, so a `.waitForSideChain()` after
-   * it waits for `alongside` fills; a handler has none, so its `alongside`
-   * fills drain with the request. Absent in a hand-built context, where no
-   * flow resolved any fill.
+   * @internal The fills the flow resolved for the hook block `block`, in
+   * order, and the name of the block that places it. Refuses a hook block the
+   * build walk never reached. Absent in a hand-built context, where no flow
+   * resolved any fill, so a hook block there runs none.
    */
-  _runHook?(
-    owner: BlockDefinition<any, any>,
-    declaration: HookDeclaration,
-    value: unknown,
-    path: string,
-    scopeId?: string
-  ): Promise<void>;
+  _hookFills?(block: BlockDefinition<any, any>): { readonly fills: readonly BlockDefinition<any, any>[]; readonly placedBy?: string };
+
+  /** @internal Write one `warn` for a failed fill to the request's logger. Absent where there is none. */
+  _reportHookFill?(context: Record<string, unknown>): void;
 
   /** @internal Server-side instrumentation hooks. Not part of the public API. */
   _runtimeHooks?: {
@@ -1117,11 +1112,11 @@ export interface BlockConfig<
   outputSchema?: TOutputSchema;
   stateSchema?: ZodTypeAny;
   /**
-   * Fills for the points this block declares: hook name to the blocks that
-   * fill it, in order. A fill for a point this block does not declare is
-   * refused as the flow is built.
+   * Fills for the hook blocks this block places (`.tap(h.block)`, a
+   * `h.handler()` step): hook name to the blocks that fill it, in order. A
+   * fill for a hook this block places nowhere is refused as the flow is built.
    *
-   * Every block also declares two lifecycle points of its own:
+   * Every block also has two lifecycle points of its own:
    * `blockCompleted`, with the block's output once it passes its schema (a
    * fill that throws fails the block), and `blockErrored`, with the error when
    * the block throws anything but a suspension (a fill that throws is reported
@@ -1296,10 +1291,11 @@ export interface BlockDefinition<
    */
   childBlocks?: readonly BlockDefinition<any, any>[];
   /**
-   * The points this block declares: `.hook()` steps on a sequencer, `declares`
-   * on a handler. `defineFlow` registers each hook and resolves its fills.
+   * @internal The hook this block places, when it is a hook block (`h.block`
+   * or `h.handler()`). `defineFlow` registers the hook and resolves this
+   * placement's fills from the block that places it.
    */
-  declaredHooks?: readonly HookDeclaration[];
+  hookPlacement?: HookPlacementInfo;
   /**
    * @internal The fills this block's capabilities carry, from the active
    * presets of what its own `uses` lists, in `uses` order. The fill resolver
@@ -1576,3 +1572,13 @@ export type InferTargetStatesFromSchemas<TSchemas> =
       ? Record<string, StateRef | undefined>
       : { [K in keyof TSchemas]: StateRef<z.infer<TSchemas[K]>> | undefined }
     : Record<string, never>;
+
+/**
+ * @internal What a hook block places: its hook, and whether it is the default
+ * placement (`h.block`), which applies the default rules (one answer, one
+ * failure rule per fill count), or a `.handler()`, which decides.
+ */
+export type HookPlacementInfo = {
+  readonly hook: HookPoint;
+  readonly isDefault: boolean;
+};

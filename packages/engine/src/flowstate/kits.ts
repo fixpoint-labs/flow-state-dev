@@ -510,7 +510,7 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
       const joined = new Set(installed.flows.flatMap((flow) => [...(flow.joinedKitFills ?? [])]));
       // For the refusal: the points its flows declare (a request point, in any of them).
       const declared = new Set(
-        installed.flows.flatMap((flow) => [...(flow.hookFills?.values() ?? [])].flatMap((byDeclaration) => [...byDeclaration.keys()].map(({ hook }) => hook))),
+        installed.flows.flatMap((flow) => [...(flow.hookFills?.values() ?? [])].flatMap((byHook) => [...byHook.keys()])),
       );
       if (installed.flows.length > 0) declared.add(REQUEST_STARTED.hook).add(REQUEST_FINISHED.hook);
       for (const [name, declaration] of Object.entries((kit.definition.slots ?? {}) as Record<string, SlotDeclaration>)) {

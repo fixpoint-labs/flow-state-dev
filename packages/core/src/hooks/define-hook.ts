@@ -1,79 +1,95 @@
 /**
- * Hooks: a named point a block declares, which blocks fill.
+ * Hooks: a named point, placed in a flow as a block, which blocks fill.
  *
- * `defineHook` makes the point: a name and the schema of the value it is
- * raised with. A block declares it (`.hook(h)` in a sequencer, `declares` in a
- * handler) and the block's config fills it (`hooks: { [name]: [blocks] }`).
- * `defineFlow` resolves every fill as the flow is built; the engine runs them.
- *
- * The declaration fixes how a point runs, never a fill: `alongside` runs the
- * fills as side-chain work, `rescue` says what a fill's failure does. The
- * default is the `.tap()` rule: wait for each fill in order, and a failure
- * fails the step.
+ * `defineHook` makes the point: a name, the schema of the value it is raised
+ * with and, when its fills answer, the schema of what they return
+ * (`outputSchema`). A flow places it with the sequencer's own verbs:
+ * `.tap(h.block)`, `.sideChain(h.block)`, `.step(h.block)`, or a
+ * `h.handler()` for a placement that decides. The block that places it fills
+ * it from its config (`hooks: { [name]: [blocks] }`) and the capabilities in
+ * its `uses`; a kit's fills come after. `defineFlow` resolves every fill as
+ * the flow is built; the hook block runs them as its traced children.
  */
 import type { ZodTypeAny, z } from "zod";
-import type { BlockDefinition, RescueHandlerSpec } from "../types/block";
+import type { BlockDefinition } from "../types/block";
+import type { HookBlock, HookHandlerBuilder } from "../blocks/hook-block";
+
+/**
+ * A hook's identity and schemas, as the framework's own records carry it (a
+ * block's placement, a kit's fill, a flow's resolved fills). Compared by
+ * identity. Every {@link HookDefinition} is one.
+ */
+export type HookPoint = {
+  readonly kind: "hook";
+  readonly name: string;
+  readonly inputSchema: ZodTypeAny;
+  readonly outputSchema: ZodTypeAny | undefined;
+};
 
 /** A point blocks can fill, made by {@link defineHook}. Compared by identity. */
-export type HookDefinition<TSchema extends ZodTypeAny = ZodTypeAny> = {
+export type HookDefinition<
+  TSchema extends ZodTypeAny = ZodTypeAny,
+  TOutputSchema extends ZodTypeAny | undefined = ZodTypeAny | undefined
+> = {
   readonly kind: "hook";
   /** The name a block's `hooks` config fills it under. Unique in a flow. */
   readonly name: string;
   /** The value the point is raised with. Each fill gets this value as its input. */
   readonly inputSchema: TSchema;
+  /**
+   * What every fill returns, when the fills answer. Each fill's output is
+   * checked against it, and the default placement returns it. Absent, the hook
+   * is observe-only: fills are taps, and `h.block` passes its input on.
+   */
+  readonly outputSchema: TOutputSchema;
+  /**
+   * The default placement: a block that runs this placement's fills in order.
+   * Each read makes a new block, so each placement gets its own fills.
+   */
+  readonly block: HookBlock<TSchema, TOutputSchema>;
+  /**
+   * A placement that decides: a handler whose `execute` gets the fills and
+   * `hook(fill, value)`, the one way to run one, as a traced child.
+   */
+  readonly handler: HookHandlerBuilder<TSchema, TOutputSchema>;
 };
 
 /** The value a hook is raised with. */
 export type HookInput<THook extends HookDefinition> = z.input<THook["inputSchema"]>;
 
 /**
- * What a fill's failure does, set by the declaration:
- * - `"report"`: the failure is logged on the request's logger, and the next fill runs.
- * - handlers: `.rescue()`'s own handlers; the first that matches runs, and an
- *   error no handler matches fails the step.
- *
- * Left out, a failure fails the step, as a `.tap()` failure does.
+ * @internal How an engine-raised point (a request, action or block lifecycle
+ * point) runs. `"report"`: a failed fill is logged on the request's logger and
+ * the next fill runs; left out, a failure throws. A hook a flow places has no
+ * declaration: its placement decides.
  */
-export type HookRescue = "report" | readonly RescueHandlerSpec[];
-
-/** How a declared point runs. Chosen by the declaring block; a fill never chooses. */
-export type HookDeclarationOptions = {
-  /** Run the fills as side-chain work that drains with the request, instead of waiting for them. */
-  alongside?: boolean;
-  /** What a fill's failure does. See {@link HookRescue}. */
-  rescue?: HookRescue;
+export type HookDeclaration = {
+  readonly hook: HookPoint;
+  readonly rescue?: "report";
 };
-
-/** One block's declaration of a point. The engine looks a point's fills up by it. */
-export type HookDeclaration = Readonly<HookDeclarationOptions> & {
-  readonly hook: HookDefinition;
-};
-
-/** What `declares` takes: a hook, or a hook with its options. */
-export type HookDeclarationInput = HookDefinition | ({ hook: HookDefinition } & HookDeclarationOptions);
 
 /** A block config's fills: hook name to the blocks that fill it, in order. */
 export type HookFillsConfig = Readonly<Record<string, readonly BlockDefinition<any, any>[]>>;
 
 /**
- * Make a hook: a named point, and the schema of the value it is raised with.
+ * Check a hook's config and make its point: the name and schemas, frozen. A
+ * point the framework raises itself (a lifecycle point) is just this;
+ * `defineHook` (`./define`) adds the placements.
  *
- * ```ts
- * export const reviewed = defineHook({ name: "reviewed", inputSchema: reviewSchema });
- * sequencer({ name: "review", hooks: { reviewed: [notify] } }).step(judge).hook(reviewed);
- * ```
+ * @internal
  */
-export function defineHook<TSchema extends ZodTypeAny>(config: {
+export function hookPointOf<TSchema extends ZodTypeAny, TOutputSchema extends ZodTypeAny | undefined>(config: {
   name: string;
   inputSchema: TSchema;
-}): HookDefinition<TSchema> {
+  outputSchema?: TOutputSchema;
+}): { readonly kind: "hook"; readonly name: string; readonly inputSchema: TSchema; readonly outputSchema: TOutputSchema } {
   if (typeof config.name !== "string" || config.name.trim().length === 0) {
     throw new Error("defineHook: a hook needs a non-empty name.");
   }
   if (config.inputSchema === undefined) {
     throw new Error(`defineHook: hook "${config.name}" needs an inputSchema.`);
   }
-  return Object.freeze({ kind: "hook" as const, name: config.name, inputSchema: config.inputSchema });
+  return { kind: "hook" as const, name: config.name, inputSchema: config.inputSchema, outputSchema: config.outputSchema as TOutputSchema };
 }
 
 /**
@@ -86,26 +102,12 @@ export function isHookDefinition(value: unknown): value is HookDefinition {
 }
 
 /**
- * One declaration from what `declares` or `.hook()` was handed. Refuses
- * anything that is not a hook, so a typo fails where the block is built.
+ * The declaration an engine-raised point runs by.
  *
  * @internal
  */
-export function toHookDeclaration(
-  blockName: string,
-  input: HookDeclarationInput,
-  options?: HookDeclarationOptions
-): HookDeclaration {
-  const hook = isHookDefinition(input) ? input : (input as { hook?: unknown }).hook;
-  if (!isHookDefinition(hook)) {
-    throw new Error(`Block "${blockName}" declares something that is not a hook. Make the point with defineHook().`);
-  }
-  const merged: HookDeclarationOptions = isHookDefinition(input) ? { ...options } : { ...input, ...options };
-  return Object.freeze({
-    hook,
-    ...(merged.alongside === true ? { alongside: true } : {}),
-    ...(merged.rescue !== undefined ? { rescue: merged.rescue } : {})
-  });
+export function lifecycleDeclaration(hook: HookPoint, rescue?: "report"): HookDeclaration {
+  return Object.freeze({ hook, ...(rescue !== undefined ? { rescue } : {}) });
 }
 
 /**
@@ -117,16 +119,4 @@ export function toHookDeclaration(
 export function fillBlocksOf(hooks: HookFillsConfig | undefined): BlockDefinition<any, any>[] {
   if (hooks === undefined) return [];
   return Object.values(hooks).flatMap((fills) => [...fills]);
-}
-
-/**
- * Every rescue-handler block a set of declarations lists. Children like any
- * other, so their resources install and their own hooks resolve.
- *
- * @internal
- */
-export function rescueBlocksOf(declarations: readonly HookDeclaration[] | undefined): BlockDefinition<any, any>[] {
-  return (declarations ?? []).flatMap((declaration) =>
-    typeof declaration.rescue === "object" ? declaration.rescue.map((handler) => handler.block) : []
-  );
 }

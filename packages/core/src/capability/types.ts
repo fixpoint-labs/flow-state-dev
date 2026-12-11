@@ -136,9 +136,10 @@ export type PresetDef<TSessionState = any> = {
   history?: ItemQuery | ((ctx: BlockContext) => MaybePromise<ItemQuery>);
 
   /**
-   * Fills for points a consuming block declares: hook name to the blocks that
-   * fill it, in order. Valid on any block kind. A fill reaches only a block
-   * whose own `uses` lists the capability and that declares the point; any
+   * Fills for the hook blocks a consuming block places: hook name to the
+   * blocks that fill it, in order. Valid on any block kind. A fill reaches
+   * only a block whose own `uses` lists the capability and that places a hook
+   * block of the point (or its own `blockCompleted` / `blockErrored`); any
    * other placement is refused as the flow is built, naming the capability,
    * the preset and the point. Resolved at build time only: a preset carrying
    * `hooks` reached through a dynamic `uses` entry is refused.

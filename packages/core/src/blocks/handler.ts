@@ -21,8 +21,7 @@ import type {
   UsesEntry,
 } from "../capability/types";
 
-import { buildBlock, extractDeclaredResources } from "./internal/build-block";
-import { toHookDeclaration, type HookDeclarationInput } from "../hooks/define-hook";
+import { buildBlock, extractDeclaredResources, type BuildBlockOptions } from "./internal/build-block";
 import { resolveCapabilities } from "./internal/resolve-capabilities";
 
 export interface HandlerConfig<
@@ -108,11 +107,6 @@ export interface HandlerConfig<
   /** Capabilities to install. Merges resources, state schemas, targets,
    *  and any active preset surfaces into this block's config. */
   uses?: TUses;
-  /**
-   * The points this handler raises with `ctx.hook()`: a hook, or a hook with
-   * how it runs (`alongside`, `rescue`). Its `hooks` config fills them.
-   */
-  declares?: readonly HookDeclarationInput[];
   execute: (
     input: TInput,
     ctx: BlockContext<
@@ -165,19 +159,39 @@ export function handler<
     TFlowConfigSchema, TFlowConfig
   >
 ): BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput> {
+  return buildHandler(config as never) as BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput>;
+}
+
+/**
+ * Build a handler. `internal` is a builder's own: an `execute` that also gets
+ * the running definition, and the hook a hook block places. Without it,
+ * `buildBlock` runs the author's `config.execute` with `(input, ctx)` only,
+ * and still refuses a handler that has none.
+ *
+ * @internal
+ */
+export function buildHandler(
+  config: HandlerConfig<any, any, any, any>,
+  internal?: Pick<BuildBlockOptions, "execute" | "hookPlacement">
+): BlockDefinition<any, any> {
+  // retired-name-refusal: `declares` and `ctx.hook()` were how a handler raised a point.
+  if ((config as { declares?: unknown }).declares !== undefined) {
+    throw new Error(
+      `Block "${config.name}": declares was removed. A handler that raises a point mid-work is the hook's placement: ` +
+        "h.handler({ execute(input, ctx, { fills, hook }) }), calling hook(fill, value) for each fill. A sequencer places it with .tap(h.block)."
+    );
+  }
   const { declaredResources, resolvedCapabilities, stateSchema } = resolveCapabilities(config, "handler");
 
-  return buildBlock<TInputSchema, TOutputSchema, TInput, TOutput>({
+  return buildBlock({
     kind: "handler",
-    config: { ...config, stateSchema } as unknown as BlockConfig<TInputSchema, TOutputSchema, TInput, TOutput>,
-    // No `execute` option: `buildBlock` runs the author's `config.execute`
-    // with `(input, ctx)` only, and still refuses a handler that has none.
+    config: { ...config, stateSchema } as unknown as BlockConfig,
     declaredResources,
     // A handler is a leaf — its OWN declarations equal its bubble-up set
     // (own `resources` + capability-injected resources, no descendants).
     ownDeclaredResources: declaredResources,
     resolvedCapabilities,
-    declaredHooks: (config.declares ?? []).map((input) => toHookDeclaration(config.name, input)),
+    ...internal
   });
 }
 

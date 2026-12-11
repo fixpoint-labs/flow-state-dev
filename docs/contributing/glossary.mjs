@@ -811,10 +811,19 @@ export const ENTRIES = [
   },
   {
     term: "Hook",
-    means: "A named point a block declares (`defineHook`; `.hook()` in a sequencer, `declares` and `ctx.hook()` in a handler), filled with an ordered list of blocks from the block's `hooks` config. The declaration fixes how the point runs (wait, or `alongside`) and what a fill's failure does (`rescue`); a fill never chooses. A block on a hook is a *fill*. A hook is not a React hook, a view, a kit's `onStarted`, or the request-end list's type.",
-    decision: "Owner, 2026-12-07 (epic FIX-3130 D4, ER-1 to ER-3); FIX-3133 D1, D2",
+    means: "A named point, placed in a flow as a block (`h.block`, or `h.handler()` for a placement that decides). It declares the value it is raised with and, when its fills answer, the value they return (`outputSchema`). The block that places it fills it from its `hooks` config and the capabilities in its `uses`, then kits fill it; each fill runs as a traced child of the hook block. A block on a hook is a *fill*, and a tap only on a hook with no `outputSchema`. A hook is not a React hook, a view, a kit's `onStarted`, or the request-end list's type.",
+    decision: "Owner, 2026-12-07 (epic FIX-3130 D4, ER-1 to ER-3); FIX-3133 D1, D2; owner, 2026-12-11 (FIX-3196 D1 to D3, O1, O2)",
     // The observers it replaces retire in the PRs that delete them.
     retires: [
+      {
+        // The second set of placement verbs and the handler raise path, removed (FIX-3196): a hook is
+        // placed as a block. Identifiers and call shapes only, so the English verb "declares" and a
+        // React hook pass. A refusal names them with the marker.
+        id: "hook-declarations",
+        check: "sweep",
+        files: CODE,
+        pattern: /\bHookDeclarationOptions\b|\bHookRescue\b|\bHookDeclarationInput\b|\bdeclaredHooks\b|\btoHookDeclaration\b|\bboundHook\b|\braiseHook\b|\bctx\.hook\b|\bdeclares\s*:\s*\[|\)\s*\.hook\(|^\s*\.hook\(/,
+      },
       {
         // The request lifecycle observers and the generator's completion meta, removed (FIX-3133): the
         // lifecycle points are hooks. Identifiers only, never the English words, so a kit's `onStarted`

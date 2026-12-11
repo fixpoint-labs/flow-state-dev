@@ -78,7 +78,7 @@ A slot key is `<kit>.<slot>`, read from the owning factory (`workforce.slots.wor
 
 - **Keyed**: a contributor gives a record, or a list of entries each keyed by its string `id`. A single entry goes in a list: a plain object is always read as a record. A key given twice is refused, naming both.
 - **List**: a contributor gives an entry or an array; entries append in install order, the app's last.
-- **Hooks** (`slot.hooks({ point: hook, ... })`): blocks put on named points in the flows the kit installs. The factory gives one key per point (`workforce.slots.hooks.taskSettled`), and `.at(name)` before the point narrows a fill to one declaring block. Each point's fills merge as a list does. How they reach a flow and resolve is in [`hooks.md`](./hooks.md#from-a-kit).
+- **Hooks** (`slot.hooks({ point: hook, ... })`): blocks put on named points in the flows the kit installs. The factory gives one key per point (`workforce.slots.hooks.taskSettled`), and `.at(name)` before the point narrows a fill to the one hook block of that name. Each point's fills merge as a list does. How they reach a flow and resolve is in [`hooks.md`](./hooks.md#from-a-kit).
 
 Only the app (`fill`) or a kit that requires the owner can fill a slot, or, with `files`, the host's folders.
 

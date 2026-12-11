@@ -4,7 +4,7 @@
  * Pipeline order:
  *   recordPullRequests → applyRequestedMode → applyFeatures → skillActivator → resolveThinkingStyle
  *     → thinkingStyleRouter → biasCheck (.sideChain) → perspective capture (.sideChainIf)
- *     → answerCompleted (.hook, alongside: memory's capture fills it) → autoTitle (.sideChain)
+ *     → answerCompleted (.sideChain(answerCompleted.block): memory's capture fills it) → autoTitle (.sideChain)
  *     → incrementRequestCount
  *
  * The router dispatches to the assistant generator (default) or the
@@ -12,8 +12,8 @@
  * the terminal request-count bump.
  *
  * Memory is listed twice, by hand: here with its prompt presets off, so its
- * `capture` preset fills the `answerCompleted` point this sequencer declares,
- * and on the assistant with `capture: false`. The generator declares no answer
+ * `capture` preset fills the `answerCompleted` hook block this sequencer places,
+ * and on the assistant with `capture: false`. The generator places no answer
  * point, so memory with capture on there would be refused as the flow is built.
  *
  * The first step starts core's pull-request recorder for the turn, before any
@@ -72,7 +72,7 @@ export const runSequencer = sequencer({
     (response: string) => ({ content: response }),
     analystPerspective.capture,
   )
-  .hook(answerCompleted, { alongside: true })
+  .sideChain(answerCompleted.block)
   .sideChain(autoTitle)
 
   .tap(incrementRequestCount);
