@@ -8,7 +8,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { openTeammates } from "../../../../labs/teammates/host.mts";
+import { openTeammates } from "../../../../packages/teammates/host.mts";
 import { signedInUser } from "../../../teammates-lab/lab.mts";
 
 const need = (key: string) => {
