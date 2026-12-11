@@ -1038,8 +1038,8 @@ mechanisms:
   - id: fsdev
     job: The terminal interface. fsdev run executes a flow, fsdev dev serves it with the DevTool, fsdev gen calls a package's generator hook.
     package: "@flow-state-dev/fsdev"
-    anchor: executeDevCommand
-    file: packages/fsdev/src/commands/dev.ts
+    anchor: loadFsdevConfig
+    file: packages/fsdev/src/load-config.ts
     builtOn: [execution, host]
     overlaps: []
     status: canonical
