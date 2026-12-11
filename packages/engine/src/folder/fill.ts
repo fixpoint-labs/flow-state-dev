@@ -22,7 +22,8 @@
  *
  * The scope's own layout (`settings.json`, the keys file, `data/`, the trust
  * record, `plugins/` itself) and a plugin's (`plugin.json`, `kit/`) are the
- * host's, so they are neither read, reported, nor reachable as a neighbour.
+ * host's, so they are neither read nor reported, and a reader's neighbour must
+ * be a file the walk listed.
  *
  * Node-only (`node:fs`).
  */
@@ -39,7 +40,7 @@ import {
   SETTINGS_FILE,
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
-import { inLayout, listFiles, treeHash } from "./tree";
+import { listFiles, treeHash } from "./tree";
 import { IGNORED_ENTRIES, classify, openRoot, openStructuralDirectory, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
@@ -168,6 +169,8 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
       continue;
     }
     const realRoot = await fs.realpath(root.path);
+    /** A neighbour must be one of these: the listing already left out the layout and ignored names. */
+    const listing = new Set(files);
     const read = new Set<string>();
     /** Neighbour refusals already named, so a reader that rethrows one is not named twice. */
     const named = new WeakSet<object>();
@@ -187,7 +190,8 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
             text: await fs.readFile(absolute, "utf8"),
             neighbour: async (asked) => {
               try {
-                const rel = neighbourPath(file, asked, root.skip);
+                const rel = neighbourPath(file, asked);
+                if (!listing.has(rel)) throw new Error(`"${rel}" is not a file this root lists for slots — refused.`);
                 const text = await fs.readFile(await confined(root.path, realRoot, rel), "utf8");
                 read.add(rel);
                 return text;
@@ -297,20 +301,17 @@ function labelOf(root: OpenRoot, file: string): string {
 
 /**
  * A neighbour's path under the root, from a path relative to `file`'s folder.
- * Refuses an absolute path, any `..`, and the root's own layout (`skip`: a
- * scope's `plugins/`, `.env`, `data/`, a plugin's manifest): a reader reaches
- * only what is beside or below the file it was handed, and only what a slot could.
+ * Refuses an absolute path and any `..`: a reader reaches only what is beside
+ * or below the file it was handed.
  */
-function neighbourPath(file: string, asked: string, skip: ReadonlySet<string>): string {
+function neighbourPath(file: string, asked: string): string {
   if (typeof asked !== "string" || asked.length === 0 || path.isAbsolute(asked) || /^[A-Za-z]:/.test(asked)) {
     throw new Error(`a neighbour is a path relative to the file's folder; "${String(asked)}" is refused.`);
   }
   const segments = asked.split(/[\\/]/).filter((segment) => segment !== "" && segment !== ".");
   if (segments.includes("..")) throw new Error(`"${asked}" steps out of the file's folder with ".." — refused.`);
   const folder = path.posix.dirname(file);
-  const rel = [...(folder === "." ? [] : folder.split("/")), ...segments];
-  if (inLayout(skip, rel[0] ?? "")) throw new Error(`"${asked}" is the host's, not a slot's to read — refused.`);
-  return rel.join("/");
+  return [...(folder === "." ? [] : folder.split("/")), ...segments].join("/");
 }
 
 /**

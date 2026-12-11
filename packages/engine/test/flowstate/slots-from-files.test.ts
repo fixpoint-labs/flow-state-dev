@@ -227,7 +227,7 @@ describe("slots filled from files", () => {
     it.each([
       ["../outside.md", /steps out of the file's folder/],
       ["/etc/passwd", /relative to the file's folder/],
-      ["linked.md", /Symlinked path "notes\/linked\.md"/],
+      ["linked.md", /"notes\/linked\.md" is not a file this root lists/],
     ])("is refused the neighbour %s even when it swallows the refusal", async (asked, refusal) => {
       const { kit, seen } = notesKit({
         read: async (file) => ({ n: await file.neighbour(asked).catch(() => "swallowed") }),
@@ -243,11 +243,12 @@ describe("slots filled from files", () => {
     ["a plugin nobody enabled", "plugins/p/notes/secret.md"],
     ["the scope's .env", ".env"],
     ["the scope's data", "data/secret.txt"],
+    ["an ignored name", ".DS_Store"],
   ])("is refused %s as a neighbour of a file at the scope's top, even when it swallows the refusal", async (_, asked) => {
     const { kit, seen } = notesKit({ files: "*.md", read: async (file) => ({ n: await file.neighbour(asked).catch(() => "swallowed") }) });
     const { folders } = scopes({}, { "top.md": "body", [asked]: "secret" });
     await expect(start([kit], folders({ enables: () => ({}), plugin: () => ({ fills: true }) }))).rejects.toThrow(
-      new RegExp(`asked for "${asked.replace(/\./g, "\\.")}": .*the host's`),
+      new RegExp(`asked for "${asked.replace(/\./g, "\\.")}": .*not a file this root lists`),
     );
     expect(JSON.stringify(seen.notes ?? {})).not.toContain("secret");
   });
