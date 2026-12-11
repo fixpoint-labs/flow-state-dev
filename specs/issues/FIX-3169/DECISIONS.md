@@ -79,7 +79,7 @@ loopback instead of Teammates' supervisor.
   changes here.
 - **`createAppCli`'s command mount is FIX-3173's** (#6353: a `commands` option, final names with
   it). If it lands before FIX-3169 is built, Teammates uses it directly and writes no switch.
-- **An `init` hook on `createAppCli` for D1's `git init`** has no carrier yet.
+- **An `init` hook on `createAppCli` for D1's `git init`**: carrier pending FIX-3165.
 - **FIX-3173 (#6353).** Builds on `resolveTrust`, `grantTrust`, `trustedOnly` as on `main` at
   `8128b0e`; a changed signature or fingerprint is followed here. **FIX-3170:** the second to touch the goals rebases.
 

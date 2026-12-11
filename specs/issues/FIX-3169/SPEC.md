@@ -94,13 +94,14 @@ One folder in place of two, and the app kit's code in place of Teammates' copies
 | Whatever else reads Teammates' folder | Searched `teammates.json`, `.teammates/`, `TEAMMATES_APP`, `TEAMMATES_WORKDIR` in `packages/`, `goals/`, `docs/`: Teammates, 11 goal files, two docs. Each updated (BP-034) |
 | FIX-3151 [D7](../../epics/FIX-3151/DECISIONS.md#d7) | **Superseded in part**: `teammates-admin` goes to the app kit (accepted 2026-12-10); exit 75 kept |
 | FIX-3151 [D8](../../epics/FIX-3151/DECISIONS.md#d8) and its amendment | **Kept.** The opt-ins come from `launchEnv` |
-| FIX-3151 ER-5 | **Reworded** in this PR: the person's own key scope is the one place outside the working folder (FIX-3176 D1 already writes there) |
+| FIX-3151 ER-5 | **Reworded** in this PR: the person's own key scope, per principal (FIX-3165 ER-11), is the one place outside the working folder (FIX-3176 D1 already writes there) |
 | FIX-3176: `setup`, `checks`, `user`, `workdir`, `harness` are `trustedOnly` | **Kept**, less `workdir`, which this removes |
 
 | Adds | Existing piece considered | Why it doesn't fit, or how composed |
 |---|---|---|
 | The `teammates` kit's `config` | `kit` · FIX-3165 D5 | Composed: D5 names it; FIX-3179 may declare the kit first |
 | `createAppCli({ defaultPort })` (FIX-3180 builds it) | `app-cli` · `--port`, default `0` | Extends: a free port each start loses the address people keep |
+| An `init` hook on `createAppCli` (carrier pending FIX-3165) | `app-cli` · `init`, which has no app step | Extends: [D1](DECISIONS.md#d1)'s `git init` runs where the person confirms |
 
 | The debt | |
 |---|---|
@@ -115,8 +116,9 @@ One folder in place of two, and the app kit's code in place of Teammates' copies
 **[The goal](#the-goal-and-how-well-know-its-met), at that size.** If wrong: Teammates 1.0 ships a
 second loader a cloned repository can steer.
 
-**[The debt](#whats-already-here-and-the-debt), net down:** Teammates' copies go; one `createAppCli`
-option and a refusal list come. If wrong: Teammates keeps a copy and leg b fails.
+**[The debt](#whats-already-here-and-the-debt), net down:** Teammates' copies go; two `createAppCli`
+additions (`defaultPort`, an `init` hook) and a refusal list come. If wrong: Teammates keeps a copy
+and leg b fails.
 
 1. **[D1](DECISIONS.md#d1) · The folder you `init` becomes a git repository if it isn't one.** If
    wrong: someone's `teammates init ~/Documents` puts their documents under git.
