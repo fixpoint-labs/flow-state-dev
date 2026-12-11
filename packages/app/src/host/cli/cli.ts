@@ -67,11 +67,14 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   readonly commands?: Readonly<Record<string, AppCommand>>;
   /**
    * `true`: when no git repository holds the folder (`git rev-parse
-   * --show-toplevel` fails there), `init` says so before trust is confirmed,
-   * and runs `git init` in it once `.flow-state/` is written and trust is
-   * granted. A repository that holds it, a parent's included, is left alone; a
-   * folder already trusted, or left untrusted, gets none. A failed `git init`
-   * exits 1 with git's message, and the trust just granted stays. Default `false`.
+   * --show-toplevel` fails there), `init` runs `git init` in it once
+   * `.flow-state/` is written and the folder is trusted, whether this run
+   * granted trust (a first grant, or changed values re-confirmed) or the folder
+   * was trusted already. When `init` asks, it says first that it makes one;
+   * either way it prints `Created a git repository in <folder>.`. A repository
+   * that holds the folder, a parent's included, is left alone. A confirmation
+   * declined, or an `init` refused, makes none. A failed `git init` exits 1
+   * with git's message, and the folder's trust stays. Default `false`.
    */
   readonly gitRepository?: boolean;
 }
@@ -176,16 +179,16 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       prompt: io.prompt,
       trustCommand: `${app} init --trust ${workingRoot}`,
       write: io.write,
-      ...(makeRepository ? { grantNote: `No git repository holds ${workingRoot}: trusting it makes one there (git init).` } : {}),
+      ...(makeRepository ? { grantNote: `No git repository holds ${workingRoot}: init makes one there (git init) if you confirm.` } : {}),
     });
-    if (makeRepository && outcome === "granted") {
+    if (makeRepository && (outcome === "granted" || outcome === "already")) {
       try {
         await hostGit(["init", "--quiet"], { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
       } catch (error) {
         // Trust stays: it was confirmed, and the repository is a separate step.
         throw new AppHostError(`git init in ${workingRoot} failed: ${errorText(error)}`, 1);
       }
-      io.write(`Made ${workingRoot} a git repository.`);
+      io.write(`Created a git repository in ${workingRoot}.`);
     }
     return 0;
   }

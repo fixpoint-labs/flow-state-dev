@@ -254,6 +254,47 @@ describe("init with gitRepository", () => {
     expect(nested.lines.join("\n")).not.toMatch(/git repository/);
   });
 
+  it("makes one when init runs again on a folder already trusted, and says so, since nothing was asked", async () => {
+    expect(await repoCli().run(["init", box.root, "--trust"], io())).toBe(0);
+    expect(isRepository(box.root)).toBe(false);
+    const again = io();
+    expect(await repoCli(true).run(["init", box.root], again)).toBe(0);
+    expect(git(box.root, "rev-parse", "--show-toplevel")).toBe(box.root);
+    expect(again.lines).toContain(`Created a git repository in ${box.root}.`);
+  });
+
+  it("makes none when init runs again on a folder already trusted that a parent's repository holds", async () => {
+    git(join(box.root, ".."), "init", "-q");
+    expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+    const again = io();
+    expect(await repoCli(true).run(["init", box.root], again)).toBe(0);
+    expect(isRepository(box.root)).toBe(false);
+    expect(again.lines.join("\n")).not.toMatch(/git repository/);
+  });
+
+  it("makes one when init re-confirms a trusted folder's changed values, with a note that fits a folder already trusted", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": JSON.stringify({ "note-app": { setup: "pnpm i" } }) });
+    expect(await repoCli().run(["init", box.root, "--trust"], io())).toBe(0);
+    box.plant(box.root, { ".flow-state/settings.json": JSON.stringify({ "note-app": { setup: "pnpm ci" } }) });
+    const again = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], again)).toBe(0);
+    expect(git(box.root, "rev-parse", "--show-toplevel")).toBe(box.root);
+    expect(again.lines).toContain(`No git repository holds ${box.root}: init makes one there (git init) if you confirm.`);
+    expect(again.lines).toContain(`Created a git repository in ${box.root}.`);
+    expect(again.lines.join("\n")).not.toMatch(/trusting it makes/);
+  });
+
+  it("makes none when init re-confirms a trusted folder's changed values and a parent's repository holds it", async () => {
+    git(join(box.root, ".."), "init", "-q");
+    box.plant(box.root, { ".flow-state/settings.json": JSON.stringify({ "note-app": { setup: "pnpm i" } }) });
+    expect(await repoCli(true).run(["init", box.root, "--trust"], io())).toBe(0);
+    box.plant(box.root, { ".flow-state/settings.json": JSON.stringify({ "note-app": { setup: "pnpm ci" } }) });
+    const again = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], again)).toBe(0);
+    expect(isRepository(box.root)).toBe(false);
+    expect(again.lines.join("\n")).not.toMatch(/git repository/);
+  });
+
   it("makes none with the option off", async () => {
     const out = io();
     expect(await repoCli().run(["init", box.root, "--trust"], out)).toBe(0);
