@@ -42,7 +42,8 @@ import type { HookDefinition } from "../hooks/define-hook";
 import { SuspensionError } from "../errors/suspension-error";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 import { blockPathBranch, extendBlockPath, ROOT_BLOCK_PATH } from "./internal/block-instance-id";
-import { buildHandler, type HandlerConfig } from "./handler";
+import type { HandlerConfig } from "./handler";
+import { buildHandler } from "./internal/build-handler";
 import { executeBlock as executeChildBlock } from "./sequencer";
 
 /** What a fill of a hook returns to `hook()`: the hook's `outputSchema` output, or nothing on an observe-only hook. */

@@ -21,8 +21,8 @@ import type {
   UsesEntry,
 } from "../capability/types";
 
-import { buildBlock, extractDeclaredResources, type BuildBlockOptions } from "./internal/build-block";
-import { resolveCapabilities } from "./internal/resolve-capabilities";
+import { extractDeclaredResources } from "./internal/build-block";
+import { buildHandler } from "./internal/build-handler";
 
 export interface HandlerConfig<
   TInputSchema extends ZodTypeAny = ZodTypeAny,
@@ -162,38 +162,6 @@ export function handler<
   return buildHandler(config as never) as BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput>;
 }
 
-/**
- * Build a handler. `internal` is a builder's own: an `execute` that also gets
- * the running definition, and the hook a hook block places. Without it,
- * `buildBlock` runs the author's `config.execute` with `(input, ctx)` only,
- * and still refuses a handler that has none.
- *
- * @internal
- */
-export function buildHandler(
-  config: HandlerConfig<any, any, any, any>,
-  internal?: Pick<BuildBlockOptions, "execute" | "hookPlacement">
-): BlockDefinition<any, any> {
-  // retired-name-refusal: `declares` and `ctx.hook()` were how a handler raised a point.
-  if ((config as { declares?: unknown }).declares !== undefined) {
-    throw new Error(
-      `Block "${config.name}": declares was removed. A handler that raises a point mid-work is the hook's placement: ` +
-        "h.handler({ execute(input, ctx, { fills, hook }) }), calling hook(fill, value) for each fill. A sequencer places it with .tap(h.block)."
-    );
-  }
-  const { declaredResources, resolvedCapabilities, stateSchema } = resolveCapabilities(config, "handler");
-
-  return buildBlock({
-    kind: "handler",
-    config: { ...config, stateSchema } as unknown as BlockConfig,
-    declaredResources,
-    // A handler is a leaf — its OWN declarations equal its bubble-up set
-    // (own `resources` + capability-injected resources, no descendants).
-    ownDeclaredResources: declaredResources,
-    resolvedCapabilities,
-    ...internal
-  });
-}
 
 /**
  * The subset of `HandlerConfig` fields that make sense to default — shared
