@@ -43,3 +43,4 @@
 | 2026-12-11 | fix/fix-3173 (main merged, pre-push) | n/a | PASS | every leg; h:host-config two ways (global file, `GIT_CONFIG_COUNT`), no smudge ran, no operator header |
 | 2026-12-11 | fix/fix-3173 (main merged, pre-push) | n/a | FAIL (expected) | `host-config`: h:host-config. `ignore-enable`: d:tamper. `no-remote-shape`: c:hostile. `no-trust-check`: g:untrusted |
 | 2026-12-11 | fix/fix-3173-plugin-commands (pre-push) | n/a | PASS | regression run with `add`, `pack` and `share` mounted on `createAppCli`: every leg as before, through the exported functions |
+| 2026-12-11 | fix/fix-3173-plugin-commands (review round 1, pre-push) | n/a | PASS | every leg, with plugin paths holding a terminal control character refused in `pluginFiles` and `share` quoting the remote it prints |
