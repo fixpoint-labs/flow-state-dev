@@ -65,7 +65,7 @@ cycles' fixes.
 | [#6295](https://github.com/fixpoint-labs/flow-state-dev/pull/6295) 2883 closure | 1 | 1 | 4 | A hire check that passed on any refusal (`vacuous-assertion`), fixed. Cursor's four notes: three hardening suggestions, one approving a reuse (e) | no |
 
 **Load.** Direction: 26 passes over 11 artifacts (2.4; cycle 35: 1.5). The epic itself took 2 passes
-and was amended 3 times within 3 hours of its merge (a). Implementation: 70 Gitar, Codex and Greptile
+and was amended 3 times within 3 hours of its merge (a). A fourth amendment, #6367 (lock-on-hire and a person's assignment as the pick, merged 12-11 17:27), came after the closure merged and is not scored. Implementation: 70 Gitar, Codex and Greptile
 passes over 20 PRs (3.5; cycle 35: 2.1), 120 findings, 62 Cursor notes. **Four PRs (#6025, #5631, #5802,
 #5633) took 40 passes and 85 findings (57% and 71%)**; the other sixteen took 1.9 passes each, which is
 cycle 34's level.
@@ -88,7 +88,8 @@ and resolved by refusing it at write time. No POC was requested.
   (FIX-2616's carrier), #5605 (plan is server-owned) and #5612 (phases become modes) merged between 16:18
   and 17:41. #5612 is the owner changing direction, not rework. #5605 follows from Cursor's High on #5571
   that a model-filed task could leave plan mode, which the epic had not closed. **Recorded.** The cost
-  was three more direction passes on three more PRs; no child had started.
+  was three more direction passes on three more PRs; no child had started. A fourth,
+  #6367, followed on 12-11 after FIX-3142's bug (c); it opened and merged after #6295 and is not in the counts.
 - **(b) A mechanism at a trust boundary takes a pass per variant.** #6025's plan check started as "a
   read-only run that writes a file, switches HEAD or moves its branch fails". Codex then found, one pass
   at a time, ignored paths, FIFOs, symlinked config, hard links, sparse-checkout patterns, submodules,
