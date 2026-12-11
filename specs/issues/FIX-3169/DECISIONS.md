@@ -69,10 +69,11 @@ loopback instead of Teammates' supervisor.
   `--port` still winning; the keys route and view, with no UI, so Teammates' keys UI on them is
   this issue's; and of FIX-3151's condition (c), the last-failure record, read and clear
   (`packages/app/src/host/server/last-failure.ts`, the same `last-failure.json`) and the `changed`
-  flag over the admin flow's own folder fingerprint. FIX-3169 removes `recover.ts`' failure-record
-  half (`packages/teammates/server/recover.ts:20-95`) and `folderFingerprint` for these.
+  flag over the admin flow's own folder fingerprint. FIX-3169 removes `recover.ts`'
+  `readLastFailure`, `clearLastFailure` and `folderFingerprint` for these.
 - **(c)'s rollback, restoring the last good settings after a failed restart, is FIX-3191's**
-  (blocked by FIX-3180). Related, not a blocker: `recover.ts`' rollback half stays until it lands.
+  (blocked by FIX-3180). Related, not a blocker: `recordGoodStart` and
+  `recoverFromFailedStart`, which also writes the failure record, stay until it lands.
 - **FIX-3177 carries the extensible old-layout list on `createAppCli`**, `.fsdev/` always in it,
   checked by `init`, `start` and `doctor`. `init` doesn't run the refusal today
   (`packages/app/src/host/cli/cli.ts:101-121`), so that is new work there. No `.fsdev` spelling
