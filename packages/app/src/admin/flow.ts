@@ -27,7 +27,7 @@ import { ENV_FILE, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
 import { createKeyedAsyncGate, guardSecretRoute, type InboundTransportAdapter } from "@flow-state-dev/engine/host";
-import { jsonSchemaIssues, type JsonSchemaIssue } from "@flow-state-dev/engine/internal";
+import { extractTenantId, jsonSchemaIssues, type JsonSchemaIssue } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
 import { envLine, launchEnv, readKeys, writeKey } from "../keys";
 import { clearLastFailure, readLastFailure } from "../host/server/last-failure";
@@ -54,8 +54,13 @@ import { listPlugins, pluginSettingsKey } from "./plugins";
 export interface AppAdminOptions {
   /** The folder the app opened: its `.flow-state/` is the folder scope. */
   readonly workingRoot: string;
-  /** The one user who may read and change the folder: compared with the verified caller's `userId`. */
-  readonly operator: string;
+  /**
+   * Who may read and change the folder. A `userId` alone on a single-principal
+   * host; on a `"multi"` host the full principal, `{ userId, orgId, tenantId? }`,
+   * every part compared with the verified caller's (an absent tenant matches
+   * only an absent one).
+   */
+  readonly operator: string | OperatorPrincipal;
   /** The app's own kit, whose settings (`settings.json` → its key, default its name) the screen edits too. */
   readonly kit?: { readonly kitName: string; readonly configSchema: z.ZodTypeAny; readonly key?: string };
   /** The app's data folder, where a failed start is recorded: the settings view shows it. */
@@ -68,6 +73,13 @@ export interface AppAdminOptions {
   readonly dotenv?: readonly string[];
   /** Ask the restart parent for a new server; absent when nothing would start one. */
   readonly restart?: () => void;
+}
+
+/** The operator of a host serving many principals: one verified principal, not a `userId` any org or tenant may also hold. */
+export interface OperatorPrincipal {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly tenantId?: string;
 }
 
 /** The admin flow, the keys route beside it, and their shared state. */
@@ -257,6 +269,11 @@ function keysInput(names: readonly string[]) {
  */
 export function appAdmin(options: AppAdminOptions): AppAdmin {
   const multi = options.principals === "multi";
+  const pin = typeof options.operator === "string" ? undefined : options.operator;
+  if (multi && pin === undefined) {
+    throw new Error("A host that serves more than one principal names its operator as `{ userId, orgId, tenantId? }`, not a userId any org or tenant may also hold.");
+  }
+  const operatorId = typeof options.operator === "string" ? options.operator : options.operator.userId;
   const writes = createKeyedAsyncGate();
   // The settings and key files as they were when this server started: a later change waits for a restart.
   const startedFrom = new Map<string, string>();
@@ -264,7 +281,10 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
   const startRead: ReadFrom = { workingRoot: options.workingRoot, trust: { trusted: false }, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
   for (const file of scopeFiles(startRead)) startedFrom.set(file, fingerprint(file));
   const fromPrincipal = async (who: { userId?: string; orgId?: string; tenantId?: string } | undefined): Promise<ReadFrom> => {
-    if (who?.userId === undefined || who.userId !== options.operator) throw new Error(NOT_OPERATOR);
+    // Every part of a pinned operator must match, an absent tenant only an absent one: a userId alone
+    // can be another org's or tenant's. The stored principal is that same full identity.
+    if (who?.userId === undefined || who.userId !== operatorId) throw new Error(NOT_OPERATOR);
+    if (pin !== undefined && (who.orgId !== pin.orgId || who.tenantId !== pin.tenantId)) throw new Error(NOT_OPERATOR);
     const principal: SettingsPrincipal = { userId: who.userId, ...(who.orgId === undefined ? {} : { orgId: who.orgId }), ...(who.tenantId === undefined ? {} : { tenantId: who.tenantId }) };
     // Trust is read per request, from the host's own record (BP-031): a grant made since start counts.
     const trust = await resolveTrust(options.workingRoot, []);
@@ -291,17 +311,25 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
           method: "POST",
           path: APP_ADMIN_KEYS_PATH,
           handler: async (req) => {
+            // The request's tenant, read as every flow route reads it (the resolver's principal carries none),
+            // so a key lands in the principal folder the run's model calls read.
+            let tenantId: string | undefined;
+            try {
+              tenantId = extractTenantId(req);
+            } catch (error) {
+              return Response.json({ error: "invalid-tenant", message: errorText(error) }, { status: 400 });
+            }
             // `setKeys` is a label for the resolver to read: no action answers to it.
             const caller = await guardSecretRoute(host, req, {
               source: KEYS_SOURCE,
-              envelope: { flowKind: APP_ADMIN_FLOW, action: "setKeys", input: {} },
+              envelope: { flowKind: APP_ADMIN_FLOW, action: "setKeys", input: {}, ...(tenantId === undefined ? {} : { tenantId }) },
               crossSite: "A key can't be set from another site.",
               jsonBody: 'Send the keys as `application/json`: `{ "keys": { "NAME": "<key>" } }`.',
             });
             if (caller instanceof Response) return caller;
             let from: ReadFrom;
             try {
-              from = await fromPrincipal(caller);
+              from = await fromPrincipal({ userId: caller.userId, ...(caller.orgId === undefined ? {} : { orgId: caller.orgId }), ...(tenantId === undefined ? {} : { tenantId }) });
             } catch {
               return Response.json({ error: "forbidden", message: NOT_OPERATOR }, { status: 403 });
             }

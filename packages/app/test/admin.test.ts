@@ -11,7 +11,7 @@ import { createClient, viewRef } from "@flow-state-dev/client";
 import { createFlowState, createInProcessFetch, PrincipalResolutionError } from "@flow-state-dev/engine";
 import { treeHash } from "@flow-state-dev/engine/internal";
 import { APP_ADMIN_FLOW, APP_ADMIN_KEYS_PATH, APP_ADMIN_KEYS_VIEW, APP_ADMIN_SETTINGS_VIEW } from "../src/admin/contract";
-import { appAdmin, enablePlugin, grantTrust, kitSettings, resolveTrust } from "../src/host/index";
+import { appAdmin, enablePlugin, grantTrust, kitSettings, readKeys, resolveTrust } from "../src/host/index";
 import { recordFailure } from "../src/host/server/last-failure";
 import { trustedOnly } from "../src/kit/index";
 import { useSandbox } from "./helpers";
@@ -325,41 +325,79 @@ describe("a signed-in caller who isn't the operator", () => {
   });
 });
 
-// Codex P2 on #6358: on a multi-principal host the flow's views and actions and the keys route must
-// read one principal, org included, the one the runtime reads keys for: else a key set through the
-// route shows as unset, and a settings save lands in another user folder.
+// Codex P2 and Cursor's security review on #6358: on a multi-principal host the operator is one full
+// principal (user, org, tenant), and every path (the views, the actions, the keys route) stores to the
+// same principal folder the runtime's model resolver reads, the request's tenant included.
 describe("a multi-principal host", () => {
-  it("reads and writes the same user folder through the keys route, the views and the actions, org included", async () => {
-    await installPlugin(folderScope(), "team-plugin");
+  const PIN = { userId: OPERATOR, orgId: "acme" };
+
+  async function multiHost(pin: unknown) {
     box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
     await grantTrust(box.root, []);
-    const admin = appAdmin({ workingRoot: box.root, operator: OPERATOR, keys: [KEY], kit: appKit, principals: "multi" });
+    const admin = appAdmin({ workingRoot: box.root, operator: pin as never, keys: [KEY], kit: appKit, principals: "multi" });
     const state = createFlowState({
       flows: [admin.flow],
       adapters: [admin.adapter],
-      resolvePrincipal: ({ request }) => ({ userId: request?.headers.get("x-user") ?? "", orgId: "acme" }),
+      resolvePrincipal: ({ request }) => ({ userId: request?.headers.get("x-user") ?? "", orgId: request?.headers.get("x-org") ?? "acme" }),
     });
     cleanups.push(() => state.dispose());
     const inProcess = createInProcessFetch(state as never) as unknown as typeof fetch;
-    const fetcher = ((input, init) => {
-      const headers = new Headers(init?.headers);
-      headers.set("x-user", OPERATOR);
-      return inProcess(input, { ...init, headers });
-    }) as typeof fetch;
-    const client = createClient({ userId: OPERATOR, baseUrl: "", fetcher });
+    const as = (who: { org?: string; tenant?: string } = {}) => {
+      const fetcher = ((input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("x-user", OPERATOR);
+        if (who.org !== undefined) headers.set("x-org", who.org);
+        if (who.tenant !== undefined) headers.set("x-tenant-id", who.tenant);
+        return inProcess(input, { ...init, headers });
+      }) as typeof fetch;
+      const client = createClient({ userId: OPERATOR, baseUrl: "", fetcher });
+      const flow = client.flow(APP_ADMIN_FLOW);
+      return {
+        setKey: (value: string) => fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: { [KEY]: value } }) }),
+        keyFrom: async () => ((await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: { name: string; from: string | null }[] }).keys.find((k) => k.name === KEY)?.from,
+        view: () => client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW)),
+        save: async (value: unknown) => {
+          const { id: sessionId } = await flow.createSession();
+          return (await (await flow.send("saveSettings" as never, { scope: "folder", value } as never, { sessionId })).result()) as { status: string };
+        },
+        saveUser: async (value: unknown) => {
+          const { id: sessionId } = await flow.createSession();
+          return (await (await flow.send("saveSettings" as never, { scope: "user", value } as never, { sessionId })).result()) as { status: string };
+        },
+      };
+    };
+    return { as };
+  }
 
-    const saved = await fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: { [KEY]: "sk-acme" } }) });
-    expect(saved.status).toBe(200);
-    const keys = (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: { name: string; from: string | null }[] };
-    expect(keys.keys.find((k) => k.name === KEY)?.from).toBe("user");
+  it("refuses to build with an operator named by userId alone", () => {
+    expect(() => appAdmin({ workingRoot: box.root, operator: OPERATOR, principals: "multi" })).toThrow("{ userId, orgId, tenantId? }");
+  });
 
-    const flow = client.flow(APP_ADMIN_FLOW);
-    const { id: sessionId } = await flow.createSession();
-    const result = (await (await flow.send("saveSettings" as never, { scope: "user", value: { title: "mine" } } as never, { sessionId })).result()) as { status: string };
-    expect(result.status).toBe("completed");
-    // The principal's own folder, as the runtime's model resolver reads it: tenant, org, user.
-    const principalFolder = (await import("@flow-state-dev/workspace/internal")).principalFolder(join(userScope(), "principals"), { userId: OPERATOR, orgId: "acme" });
-    expect(JSON.parse(readFileSync(join(principalFolder, "settings.json"), "utf8"))["note-app"]).toEqual({ title: "mine" });
-    expect(readFileSync(join(principalFolder, ".env"), "utf8")).toContain(`${KEY}=sk-acme`);
+  const cellOf = async (principal: { userId: string; orgId: string; tenantId?: string }) =>
+    (await import("@flow-state-dev/workspace/internal")).principalFolder(join(userScope(), "principals"), principal);
+
+  it("refuses the operator's userId in another org, and in another tenant, every view, save and key", async () => {
+    const { as } = await multiHost(PIN);
+    for (const who of [{ org: "other-org" }, { tenant: "other-tenant" }]) {
+      const caller = as(who);
+      await expect(caller.view(), JSON.stringify(who)).rejects.toThrow();
+      expect((await caller.save({ title: "theirs" })).status, JSON.stringify(who)).toBe("failed");
+      expect((await caller.setKey("sk-theirs")).status, JSON.stringify(who)).toBe(403);
+    }
+    expect(readFileSync(folderSettings(), "utf8")).toBe("{}\n");
+  });
+
+  it("stores the matching principal's key and settings in the cell the model resolver reads, tenant included", async () => {
+    const { as } = await multiHost({ ...PIN, tenantId: "t1" });
+    const op = as({ tenant: "t1" });
+    expect((await op.setKey("sk-t1")).status).toBe(200);
+    expect(await op.keyFrom()).toBe("user");
+    expect((await op.saveUser({ title: "mine" })).status).toBe("completed");
+    const principal = { userId: OPERATOR, orgId: "acme", tenantId: "t1" };
+    const cell = await cellOf(principal);
+    expect(JSON.parse(readFileSync(join(cell, "settings.json"), "utf8"))["note-app"]).toEqual({ title: "mine" });
+    // What principalModelResolver reads for this principal's model calls.
+    const { keys } = await readKeys({ workingRoot: box.root, principal, principals: "multi", trust: await resolveTrust(box.root, []) }, { launchEnv: {} });
+    expect(keys[KEY]).toBe("sk-t1");
   });
 });

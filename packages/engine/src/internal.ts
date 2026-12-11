@@ -55,3 +55,5 @@ export { resolveFlowCaller } from "./resources/scope-address";
 export { jsonSchemaIssues, type JsonSchemaIssue } from "./utils/json-schema-issues";
 // FIX-3180: the hash a plugin is enabled by, for the app kit's plugin listing (app may import engine only as ./host and ./internal).
 export { treeHash } from "./folder/tree";
+// FIX-3180: the request's tenant, read as every flow route reads it, for the app kit's keys route.
+export { extractTenantId } from "./routes/route-utils";
