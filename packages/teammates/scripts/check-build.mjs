@@ -6,13 +6,19 @@
  *
  * `--root <dir>` checks another copy of the package, for a test. No dependencies.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const flag = process.argv.indexOf("--root");
 const root = flag === -1 ? resolve(dirname(fileURLToPath(import.meta.url)), "..") : resolve(process.argv[flag + 1]);
-const required = ["dist-client/index.html", "dist/cli/bin.js", "dist/cli/index.js", "dist/server/main.js", "dist/fsdev.config.mjs", "dist/host.mjs", "dist/kit.mjs", "workforce", "dist/src/sidebar-fills/workers.js"];
+// Every built-in sidebar fill the kit can name (`BUILT_IN_TABS` in `kit.mts`), read off their sources so a fill
+// added later is required too, without loading the kit and its dependencies here.
+const fillSources = resolve(root, "src", "sidebar-fills");
+const fills = existsSync(fillSources)
+  ? readdirSync(fillSources).filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts")).map((file) => `dist/src/sidebar-fills/${file.replace(/\.ts$/, ".js")}`)
+  : [];
+const required = ["dist-client/index.html", "dist/cli/bin.js", "dist/cli/index.js", "dist/server/main.js", "dist/fsdev.config.mjs", "dist/host.mjs", "dist/kit.mjs", "workforce", ...fills];
 const missing = required.filter((file) => !existsSync(resolve(root, file)));
 if (missing.length > 0) {
   console.error(`@flow-state-dev/teammates: refusing to publish without its build.\n  missing: ${missing.join(", ")}\n  build it: pnpm --filter @flow-state-dev/teammates build`);
