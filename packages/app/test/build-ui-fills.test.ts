@@ -99,6 +99,22 @@ describe("buildUiFills", () => {
     expect(fills.listed).toEqual([expect.objectContaining({ slot: "shell.tabs", key: "usage", title: "Usage", fields: { order: 3, opens: "usage/spend" }, url: expect.any(String) })]);
   });
 
+  it("takes a field made by another copy of zod, as a kit in an install hands it", () => {
+    // Another copy's string schema: its kind and behaviour, but not an instance of this copy's classes.
+    const fromAnotherCopy = (schema: z.ZodTypeAny) => {
+      const copy = Object.assign(Object.create(Object.getPrototypeOf(Object.getPrototypeOf(schema)) as object), schema) as z.ZodTypeAny;
+      Object.defineProperty(copy, "_parse", { value: (schema as unknown as { _parse: (...args: unknown[]) => unknown })._parse.bind(schema) });
+      return copy;
+    };
+    const title = fromAnotherCopy(z.string().min(1));
+    const order = fromAnotherCopy(z.number().optional());
+    expect(title instanceof z.ZodString).toBe(false);
+    const tab = uiSlotValueWith({ title, order });
+    expect(tab.parse({ entry: "./t.tsx", title: "Usage", order: 2 })).toEqual({ entry: "./t.tsx", title: "Usage", order: 2 });
+    expect(tab.safeParse({ entry: "./t.tsx", title: 3 }).success).toBe(false);
+    expect(() => uiSlotValueWith({ extra: fromAnotherCopy(z.object({ a: z.string() })) as never })).toThrow(/extra/);
+  });
+
   it("refuses a value field that isn't a string, number or boolean: the view lists fields as they are", () => {
     // @ts-expect-error -- an object field can't ride on the listing.
     expect(() => uiSlotValueWith({ extra: z.object({ a: z.string() }) })).toThrow(/extra/);

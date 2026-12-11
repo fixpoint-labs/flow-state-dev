@@ -5,6 +5,7 @@
  * kit has no client runtime. The host builds each fill and a view lists it.
  */
 import { defineKit, slot } from "@flow-state-dev/core";
+import { getZodInnerType, getZodTypeName } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 import { ITEM_RENDERERS_KIT } from "./contract";
 
@@ -52,10 +53,18 @@ export function isUiSlotValue(schema: unknown): boolean {
   return schema === uiSlotValue || (typeof schema === "object" && schema !== null && extended.has(schema as z.ZodTypeAny));
 }
 
-/** A string, number or boolean field, optional or defaulted or not. */
+/** The kinds a field may be, under any optional or default. */
+const SCALAR = new Set(["ZodString", "ZodNumber", "ZodBoolean", "ZodLiteral", "ZodEnum"]);
+const WRAPPER = new Set(["ZodOptional", "ZodDefault"]);
+
+/**
+ * A string, number or boolean field, optional or defaulted or not. Read from the schema's kind, not
+ * `instanceof`: a kit's fields come from its own copy of zod in an install, never this module's.
+ */
 function isScalar(field: z.ZodTypeAny): boolean {
-  const inner = field instanceof z.ZodOptional || field instanceof z.ZodDefault ? (field._def.innerType as z.ZodTypeAny) : field;
-  return inner instanceof z.ZodString || inner instanceof z.ZodNumber || inner instanceof z.ZodBoolean || inner instanceof z.ZodLiteral || inner instanceof z.ZodEnum;
+  let inner: z.ZodTypeAny | undefined = field;
+  while (inner !== undefined && WRAPPER.has(getZodTypeName(inner) ?? "")) inner = getZodInnerType(inner);
+  return inner !== undefined && SCALAR.has(getZodTypeName(inner) ?? "");
 }
 
 /**
