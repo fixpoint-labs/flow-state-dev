@@ -98,24 +98,14 @@ FAIL two-fills-one-warn · 0 warn(s): []
 exit 1
 ```
 
-**A zero-fill stand-in that passes its input on.** The next step got `{}`, not the schema's defaults, so `zero-fills-returns-defaults` failed.
-
-```
-zero-fills: request ended completed
-zero-fills: the next step got {}
-FAIL zero-fills-returns-defaults · request completed; the next step got {}; want {"allow":true,"notes":[]}
-PASS strict-schema-cannot-default · strict parses {}: false; defaulted parses {}: true
-exit 1
-```
-
 ## Default mode
 
-All fourteen checks pass.
+All twelve checks pass.
 
 - **One fill that throws** (`fails`): the fill's node is `failed` under the hook block, and the hook block, sequencer and request are `failed`.
 - **Recovered with `.rescue()`** (`recovers`): the fill's node stays `failed`. The hook block reads `completed`, its rescue handler sits under it at `rescue[0]`, and the next step runs.
 - **Two fills, the first throws** (`two-fills`): the failed fill's node is `failed`, the second fill runs and completes, the hook block and the request complete, and there is exactly one warn, naming the point, the fill and the placing block.
-- **No fills on a hook with an `outputSchema`** (`zero-fills`): the next step gets `{"allow":true,"notes":[]}`, the schema's defaults. A schema with a required field and no default fails to parse `{}`: the case the flow refuses at build.
+- **No fills on a hook with an `outputSchema`** is not tested here. A stand-in can only show its own `outputSchema.parse({})`, which can't fail when framework logic changes. The real default block's empty value, and the build refusal of a schema that can't parse `{}`, are tested red-first in the implementation PR (SPEC.md → How we verify).
 
 ```
 go: request ended completed
@@ -142,12 +132,7 @@ two-fills: request ended completed
   as-two-fills       completed path root/tap[0]                                  parent seq-two-fills
   fill-that-throws   failed    path root/tap[0]/fill[fill-that-throws][0]        parent as-two-fills
   fill-after-the-throw completed path root/tap[0]/fill[fill-after-the-throw][0]    parent as-two-fills
-zero-fills: request ended completed
-  seq-zero-fills     completed path root                                         parent (top level)
-  as-zero-fills      completed path root/step[0]                                 parent seq-zero-fills
-  reads-the-answer   completed path root/step[1]                                 parent seq-zero-fills
-zero-fills: the next step got {"allow":true,"notes":[]}
-two-fills: warns [{"requestId":"req_1797007741164_94baf90927b75","point":"midway","fill":"fill-that-throws","raisedBy":"seq-two-fills","error":"Error: fill-that-throws threw"}]
+two-fills: warns [{"requestId":"req_1797007943310_a726b932e0ccf","point":"midway","fill":"fill-that-throws","raisedBy":"seq-two-fills","error":"Error: fill-that-throws threw"}]
 PASS seq-hook-fill-under-sequencer · seq-hook
 PASS no-node-for-the-point · a hook step has no trace node of its own
 PASS raiser-fill-under-handler · raiser
@@ -157,17 +142,15 @@ PASS failed-fill-shows · fill failed at root/tap[0]/fill[fill-that-throws][0] u
 PASS failure-fails-the-block · hook block failed, request failed
 PASS recovered-fill-shows · fill failed at root/tap[0]/fill[fill-that-throws][0] under as-failing; hook block completed
 PASS step-recovered · request completed; rescue handler ran; after-recovery completed
-PASS zero-fills-returns-defaults · request completed; the next step got {"allow":true,"notes":[]}; want {"allow":true,"notes":[]}
-PASS strict-schema-cannot-default · strict parses {}: false; defaulted parses {}: true
 PASS two-fills-failed-node-shows · failing fill failed under as-two-fills
 PASS two-fills-next-runs-block-succeeds · next fill completed; hook block completed; request completed
-PASS two-fills-one-warn · 1 warn(s): [{"requestId":"req_1797007741164_94baf90927b75","point":"midway","fill":"fill-that-throws","raisedBy":"seq-two-fills","error":"Error: fill-that-throws threw"}]
+PASS two-fills-one-warn · 1 warn(s): [{"requestId":"req_1797007943310_a726b932e0ccf","point":"midway","fill":"fill-that-throws","raisedBy":"seq-two-fills","error":"Error: fill-that-throws threw"}]
 exit 0
 ```
 
 ## Control: `POC_CONTROL=raw`
 
-Each stand-in calls its fills' bodies directly, around the child runner. The fills run and still throw, but they have no trace node. Exactly the six trace checks fail: `as-block-nests`, `same-fill-twice`, `failed-fill-shows`, `recovered-fill-shows`, `two-fills-failed-node-shows` and `two-fills-next-runs-block-succeeds`. `two-fills-one-warn` and the two zero-fill checks still pass: they check the stand-in's own rules, not the trace.
+Each stand-in calls its fills' bodies directly, around the child runner. The fills run and still throw, but they have no trace node. Exactly the six trace checks fail: `as-block-nests`, `same-fill-twice`, `failed-fill-shows`, `recovered-fill-shows`, `two-fills-failed-node-shows` and `two-fills-next-runs-block-succeeds`. `two-fills-one-warn` still passes: it checks the stand-in's own rule, not the trace or framework code.
 
 ```
 go: request ended completed
@@ -188,12 +171,7 @@ recovers: request ended completed
 two-fills: request ended completed
   seq-two-fills      completed path root                                         parent (top level)
   as-two-fills       completed path root/tap[0]                                  parent seq-two-fills
-zero-fills: request ended completed
-  seq-zero-fills     completed path root                                         parent (top level)
-  as-zero-fills      completed path root/step[0]                                 parent seq-zero-fills
-  reads-the-answer   completed path root/step[1]                                 parent seq-zero-fills
-zero-fills: the next step got {"allow":true,"notes":[]}
-two-fills: warns [{"requestId":"req_1797007742937_08ba7b3670e1e","point":"midway","fill":"fill-that-throws","raisedBy":"seq-two-fills","error":"Error: fill-that-throws threw"}]
+two-fills: warns [{"requestId":"req_1797007944970_f68d037dde6fd","point":"midway","fill":"fill-that-throws","raisedBy":"seq-two-fills","error":"Error: fill-that-throws threw"}]
 PASS seq-hook-fill-under-sequencer · seq-hook
 PASS no-node-for-the-point · a hook step has no trace node of its own
 PASS raiser-fill-under-handler · raiser
@@ -203,10 +181,8 @@ FAIL failed-fill-shows · fill (no trace node); hook block failed
 PASS failure-fails-the-block · hook block failed, request failed
 FAIL recovered-fill-shows · fill (no trace node); hook block completed
 PASS step-recovered · request completed; rescue handler ran; after-recovery completed
-PASS zero-fills-returns-defaults · request completed; the next step got {"allow":true,"notes":[]}; want {"allow":true,"notes":[]}
-PASS strict-schema-cannot-default · strict parses {}: false; defaulted parses {}: true
 FAIL two-fills-failed-node-shows · failing fill (no trace node)
 FAIL two-fills-next-runs-block-succeeds · next fill (no node); hook block completed; request completed
-PASS two-fills-one-warn · 1 warn(s): [{"requestId":"req_1797007742937_08ba7b3670e1e","point":"midway","fill":"fill-that-throws","raisedBy":"seq-two-fills","error":"Error: fill-that-throws threw"}]
+PASS two-fills-one-warn · 1 warn(s): [{"requestId":"req_1797007944970_f68d037dde6fd","point":"midway","fill":"fill-that-throws","raisedBy":"seq-two-fills","error":"Error: fill-that-throws threw"}]
 exit 1
 ```

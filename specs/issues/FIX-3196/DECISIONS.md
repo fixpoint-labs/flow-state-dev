@@ -104,9 +104,8 @@ recommended and the second differently.
   owner's call, against the recommendation to refuse. The default block returns the schema's
   empty value with its defaults applied: the result of parsing `{}` through `outputSchema`. So a
   point that nothing fills still answers, with the answer its author wrote into the defaults. The
-  [POC](poc/fill-nesting/OUTPUT.md) shows a stand-in with no fills handing the next step
-  `{ "allow": true, "notes": [] }` from `z.object({ allow: z.boolean().default(true), notes:
-  z.array(z.string()).default([]) })`, red first against a stand-in that passed its input on.
+  implementation PR tests this through the real default block, red first (SPEC.md → How we
+  verify). The POC does not: a stand-in can only show its own `parse({})`.
 
 ## Decided, not asked
 
@@ -133,7 +132,8 @@ recommended and the second differently.
   build a placement of the default block that resolves zero fills for such a hook, naming the hook
   and the placement, and saying to give the fields defaults or place a `.handler()`. A placement
   with a fill, or a `.handler()`, is not refused: neither needs the empty value. It follows from
-  the owner's rule, so it is not asked; the POC records that such a schema fails to parse `{}`.
+  the owner's rule, so it is not asked. The implementation PR tests the refusal at flow build,
+  red first; the POC does not.
 - **Typing.** With no `outputSchema`, `h.block` returns the hook's value (`z.output` of its
   `inputSchema`), so `.step(h.block)` passes it on, typed; `.tap()` is the form the docs show.
   With one, `h.block` returns `z.output` of the hook's `outputSchema`, and `.step(h.block)` is the
@@ -252,6 +252,8 @@ Nothing folded. Findings 6 and 7 recorded.
 - **Owner's answers (Dec 11)** — O1 as recommended: several fills on the default block of a hook
   with an `outputSchema` are refused at build. O2 against the recommendation: no fills returns
   `outputSchema.parse({})`; a schema that can't parse `{}` is refused at build for that placement
-  only. The POC gained the zero-fills check.
+  only. A zero-fills check briefly sat in the POC and was dropped on review: it asserted the
+  stand-in's own `parse({})` and could not fail when framework logic changed. The implementation
+  PR tests both rules, red first.
 
 **Open: none.**
