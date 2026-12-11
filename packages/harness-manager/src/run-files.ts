@@ -10,7 +10,7 @@
  * check here holds the folders above it.
  */
 import { realpath } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { DATA_DIR, FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { isStrictlyInside } from "@flow-state-dev/workspace";
 import { pathsCommittedUnder, type RegularFileRefusal } from "@flow-state-dev/workspace/internal";
@@ -25,13 +25,14 @@ export const RUN_FILES_DIR = join(FLOW_STATE_DIR, DATA_DIR, "harness-manager");
 
 /**
  * The line the host writes into the checkout's common git directory's
- * `info/exclude` before provisioning and before each git command it runs
- * (`writeExcludeRule` in workspace), so no target repository needs a
- * `.gitignore` line. Root-anchored: a checkout's run files
- * are always at its root. No trailing slash: `git check-ignore` reads a path
- * that doesn't exist yet as a file, and a directory-only rule would miss it.
+ * `info/exclude` (`writeExcludeRule` in workspace) when it provisions a
+ * checkout, when it rebuilds one from held work, and before it commits a
+ * contained turn (`commitTurn({ exclude })`), so no target repository needs a
+ * `.gitignore` line. Root-anchored: a checkout's run files are always at its
+ * root. No trailing slash: `git check-ignore` reads a path that doesn't exist
+ * yet as a file, and a directory-only rule would miss it.
  */
-export const RUN_FILES_EXCLUDE_RULE = `/${[FLOW_STATE_DIR, DATA_DIR, "harness-manager"].join("/")}`;
+export const RUN_FILES_EXCLUDE_RULE = `/${RUN_FILES_DIR.split(sep).join("/")}`;
 
 /** The longest run file read (a question, a reply draft); a longer one is refused whole, never cut. */
 export const RUN_FILE_MAX_BYTES = 32 * 1024;

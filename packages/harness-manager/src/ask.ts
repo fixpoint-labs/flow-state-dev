@@ -19,8 +19,8 @@
  * - **Writable.** Inside `cwd` is the only place the harness lets a run write
  *   without extra config, and a denied write still ends the run as `"success"`.
  * - **Not committable.** The host writes `RUN_FILES_EXCLUDE_RULE` (`./run-files`) into
- *   the repository's `info/exclude` before provisioning and before each git
- *   command it runs, provisioning refuses a repository that tracks a marker or
+ *   the repository's `info/exclude` when it provisions or rebuilds a checkout
+ *   and before it commits a contained turn, provisioning refuses a repository that tracks a marker or
  *   un-ignores the folder (`ASK_MARKER_IGNORED` in `./workspace`), and
  *   settlement refuses a branch whose diff touches `.flow-state/` whatever the
  *   ignore state (`flowStateChangeProblem` in `./run-files`).

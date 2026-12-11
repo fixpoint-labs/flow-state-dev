@@ -698,9 +698,9 @@ export async function ignoredProblem(
  * last line, so a negation a run wrote above it no longer wins (the last
  * matching pattern does, and git does not descend into an excluded
  * directory). The common git directory, so every worktree of the repository
- * reads it; a clone has its own. Rewritten before each git command the host
- * runs against a checkout a run had a hand in, and never removed: permanent
- * by design.
+ * reads it; a clone has its own. Written when a checkout is provisioned or
+ * rebuilt from held work, and before the host commits a contained turn
+ * (`commitTurn`'s `exclude`); never removed: permanent by design.
  *
  * @param git Runs git in `cwd`; its output trimmed.
  */
