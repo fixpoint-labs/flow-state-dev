@@ -21,7 +21,6 @@ import type {
   UsesEntry,
 } from "../capability/types";
 
-import { extractDeclaredResources } from "./internal/build-block";
 import { buildHandler } from "./internal/build-handler";
 
 export interface HandlerConfig<
