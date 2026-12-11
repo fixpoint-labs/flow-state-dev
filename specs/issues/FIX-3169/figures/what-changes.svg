@@ -1,0 +1,80 @@
+<svg viewBox="0 0 940 420" role="img" aria-label="What changes. Today: an app folder holds teammates.json, .env.local and .teammates with the store, runs, a hidden workspace and last-good.json; a workdir setting points at a separate checkout; Teammates keeps its own init, doctor, settings, env-file, supervise and admin (recover.ts until FIX-3191). After: the repository is the working root; its .flow-state holds settings.json under teammates (committed), .env and data/teammates with the store and runs (ignored); the person's own key scope holds defaults, keys and the trust record; Teammates keeps only its kit, its start hook and serve, and calls the app kit's createAppCli, kitSettings, readKeys, dataDir and admin flow."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .n-box { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .gone  { fill:var(--surface); stroke:var(--gone); stroke-width:1.2; stroke-dasharray:5 4; }
+    .done  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .kit   { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .arrow { stroke:var(--ink-3); stroke-width:1.4; fill:none; }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .t-s   { fill:var(--ink-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+    .t-x   { fill:var(--gone); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+    .t-k   { fill:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="420"/>
+  <g id="today">
+    <text class="t-lbl" x="16" y="24">TODAY</text>
+    <rect class="gone" x="16" y="36" width="250" height="150" rx="5"/>
+    <text class="t-b" x="30" y="58">my-team/ · the app folder</text>
+    <text class="t-x" x="30" y="82">teammates.json</text>
+    <text class="t-x" x="30" y="100">.env.local</text>
+    <text class="t-x" x="30" y="118">.teammates/teammates.sqlite</text>
+    <text class="t-x" x="30" y="136">.teammates/runs/</text>
+    <text class="t-x" x="30" y="154">.teammates/workspace/</text>
+    <text class="t-x" x="30" y="172">.teammates/last-good.json</text>
+    <rect class="n-box" x="286" y="36" width="160" height="80" rx="5"/>
+    <text class="t-b" x="300" y="58">~/code/app</text>
+    <text class="t-s" x="300" y="82">a separate checkout</text>
+    <text class="t-x" x="300" y="100">named by "workdir"</text>
+    <path class="arrow" d="M266 80 L284 80"/>
+    <rect class="gone" x="16" y="204" width="430" height="110" rx="5"/>
+    <text class="t-b" x="30" y="226">Teammates' own copies</text>
+    <text class="t-x" x="30" y="250">init · doctor · settings · env-file</text>
+    <text class="t-x" x="30" y="268">supervise · main · start (recover: FIX-3191)</text>
+    <text class="t-x" x="30" y="286">teammates-admin · keys adapter</text>
+    <text class="t-x" x="30" y="304">#6322's startedWith snapshot</text>
+  </g>
+  <g id="after">
+    <text class="t-lbl" x="494" y="24">AFTER</text>
+    <rect class="done" x="494" y="36" width="250" height="150" rx="5"/>
+    <text class="t-b" x="508" y="58">~/code/app · the working root</text>
+    <text class="t-s" x="508" y="82">.flow-state/settings.json</text>
+    <text class="t-s" x="520" y="100">→ "teammates" · committed</text>
+    <text class="t-s" x="508" y="118">.flow-state/.env · ignored</text>
+    <text class="t-s" x="508" y="136">.flow-state/data/teammates/</text>
+    <text class="t-s" x="520" y="154">store · runs · ignored</text>
+    <text class="t-s" x="508" y="172">no workdir: this is the checkout</text>
+    <rect class="n-box" x="764" y="36" width="160" height="80" rx="5"/>
+    <text class="t-b" x="778" y="58">~/.flow-state/</text>
+    <text class="t-s" x="778" y="82">defaults · keys</text>
+    <text class="t-s" x="778" y="100">trust.json</text>
+    <rect class="kit" x="494" y="204" width="430" height="110" rx="5"/>
+    <text class="t-b" x="508" y="226">The app kit, called by Teammates</text>
+    <text class="t-k" x="508" y="250">createAppCli · init, start, doctor</text>
+    <text class="t-k" x="508" y="268">kitSettings · readKeys · launchEnv · dataDir</text>
+    <text class="t-k" x="508" y="286">trust · old-layout refusal · admin flow</text>
+    <text class="t-s" x="508" y="304">Teammates keeps: its kit, its start hook, serve</text>
+  </g>
+  <g id="arrow">
+    <path class="arrow" d="M456 180 L484 180"/>
+    <path class="arrow" d="M478 175 L484 180 L478 185"/>
+  </g>
+  <g id="legend">
+    <rect class="gone" x="16" y="346" width="16" height="12" rx="2"/>
+    <text class="t-s" x="40" y="356">removed, or refused by name</text>
+    <rect class="done" x="250" y="346" width="16" height="12" rx="2"/>
+    <text class="t-s" x="274" y="356">the folder Teammates works in</text>
+    <rect class="kit" x="494" y="346" width="16" height="12" rx="2"/>
+    <text class="t-s" x="518" y="356">shipped by FIX-3165, composed in</text>
+    <text class="t-s" x="16" y="392">A pre-1.0 folder (teammates.json, .teammates/, a draft kits/) is refused by every command. Nothing is moved.</text>
+  </g>
+</svg>

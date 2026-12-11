@@ -1,0 +1,120 @@
+# FIX-3169 · Decisions
+
+[Spec](SPEC.md) · **Decisions**
+
+The app kit's contract (FIX-3165, FIX-3176, FIX-3181), FIX-3151 D1, D7 and D8, and the
+agreements on the Linear issue are inputs here. One call is this issue's.
+
+## The tree
+
+```mermaid
+flowchart TD
+  I["FIX-3169"] --> D1["D1 · init makes the folder a git repository if it isn't one"]
+  D1 -.->|"rejected · a second working folder nobody can find"| X1["a hidden workspace under data/teammates"]
+```
+
+<a name="d1"></a>
+## D1 · The folder you `init` becomes a git repository if it isn't one
+
+| | |
+|---|---|
+| **Instead of** | Today's fallback, moved: a workspace Teammates keeps under `.flow-state/data/teammates/workspace` |
+| **Because** | Coding runs cut worktrees from a repository, and harness-manager refuses anything else (`packages/harness-manager/src/guards.ts:55-60`). The issue says Teammates works in the folder it was started in; a hidden workspace leaves `~/Teammates` holding only settings. `init` is where the person confirms, and FIX-3181 makes it the only writer of a new `settings.json`, so the prompt names the folder and says it becomes a repository |
+| **Locks in** | `~/Teammates` and a server's `/data/app` are repositories whose first commit holds `.flow-state/settings.json` and its `.gitignore` (FIX-3165 ER-2). `init` runs `git init` only when no repository holds the folder; inside one, the team works in that repository |
+
+![D1, where the team works when the folder isn't a repository: init makes the folder one, chosen, beside a hidden workspace under data. Decides it: where the team's work is. Price: a folder you init gains a .git](figures/d1-working-folder.svg)
+
+It comes down to where the work is: a hidden workspace keeps it where nobody looks.
+
+**What would change my mind:** people running `init` in folders they don't want under git.
+
+<a name="out-of-scope"></a>
+## Out of scope, pending the product owner
+
+**What `serve` becomes** — `fsdev serve` as the private app server, or `teammates serve`'s front
+door (`server/gateway.ts`) as today. Neither answer is designed around. `serve` changes only where
+it reads the folder, the settings and the opt-ins, and it fronts the app kit's `start` on
+loopback instead of Teammates' supervisor.
+
+## Decided, not asked
+
+- **The `teammates` kit's `config`** is this issue's; whichever of FIX-3169 and FIX-3179 merges
+  first declares the kit (FIX-3165 seam). Fields: today's, less `workdir` and `port`.
+  `trustedOnly`: `user`, `harness`, `setup`, `checks` (FIX-3176). The working root is where
+  `teammates` starts, never a value a folder sets.
+- **A typed key is saved to the person's own key scope**: `~/.flow-state/.env` on a
+  single-principal install, that principal's own scope on a multi-principal one, never the host
+  OS user's shared file (FIX-3165 D7: the person's file outranks the folder's; ER-11). The write
+  is FIX-3180's key action. FIX-3151 ER-5 is reworded in this PR to match.
+- **A command setting saved on the Settings screen is held until `init`**, as any other change
+  to it is. Whether the operator's save may re-record trust is FIX-3180's question.
+- **The old layout is refused by name; no dual-read, no migration** (BP-034; FIX-3151's
+  amendment). Teammates adds `teammates.json`, `.teammates/`, and `kits/` only when it holds a
+  `*/kit.json` (#6284's draft; FIX-3166 assigns this refusal here) to the app kit's old-layout
+  list. A bare `kits/` is ordinary in a repository.
+- **Every `TEAMMATES_*` variable comes from `launchEnv`.** A trusted folder's `.env` reaches
+  `process.env` at start, outside the trust fingerprint, so `TEAMMATES_CHECKS` there would run an
+  unconfirmed command. `serve`'s opt-ins and hash come from it too; #6322's `startedWith` goes,
+  and the folder-file refusal test stays. `TEAMMATES_WORKDIR`, `_APP` and `_PORT` go.
+- **Docker sets `HOME=/data/home`**, so trust and the operator's key scope survive a new
+  container. The entrypoint runs `init --trust` only when it makes the folder; `install.sh` too.
+- **`serve` and `hash-password`** go through `createAppCli`'s one command mount, which the plugin
+  commands (`add`, `pack`, `share`) use too. Until it lands, a few lines of argv switch in
+  `cli/bin.ts` route them, and FIX-3173 deletes the switch. `doctor`'s git and GitHub
+  lines become `readiness` rows.
+
+## Dependencies
+
+- **FIX-3180 blocks all of FIX-3169.** On `main`, `admin-ops.ts` writes `teammates.json` and
+  `.env.local`, the layout this refuses, so Settings moves in the same change and no bridge is
+  built. FIX-3180 carries: the admin flow writing `settings.json` → `teammates`;
+  `createAppCli({ defaultPort })`, `--port` still winning; and of FIX-3151's condition (c), the
+  last failed start record and the `changed` flag.
+- **(c)'s rollback, restoring the last good settings after a failed restart, is FIX-3191's**
+  (under FIX-3165, blocked by FIX-3180). It is related, not a blocker: `recover.ts` stays in
+  Teammates until FIX-3191 lands. Nothing of (c) is on `main` today.
+- **FIX-3177 carries the extensible old-layout list on `createAppCli`**, `.fsdev/` always in it,
+  checked by `init`, `start` and `doctor`. `init` doesn't run the refusal today
+  (`packages/app/src/host/cli/cli.ts:101-121`), so that is new work there. No `.fsdev` spelling
+  changes here.
+- **`createAppCli`'s command mount is FIX-3173's** (#6353: a `commands` option, final names with
+  it). If it lands before FIX-3169 is built, Teammates uses it directly and writes no switch.
+- **D1 is `createAppCli({ gitRepository: true })`**: the kit's `init` runs `git init` when no
+  repository holds the working root, and its confirmation says so. Teammates adds no `init` code.
+  Carrier: FIX-3173's command-mount PR, fallback FIX-3180; final names with it.
+- **FIX-3173 (#6353).** Builds on `resolveTrust`, `grantTrust`, `trustedOnly` as on `main` at
+  `8128b0e`; a changed signature or fingerprint is followed here. **FIX-3170:** the second to touch the goals rebases.
+
+## Implementer notes
+
+- `docker-entrypoint.sh` and the Dockerfile test `.flow-state/settings.json`, not
+  `TEAMMATES_APP` or `teammates.json`.
+- An old volume prints the refusal in the logs and stops, not a silent restart loop.
+- A volume owned by another uid needs git's `safe.directory`.
+- With `HOME=/data/home`, an unsandboxed coding run can write `trust.json` and the key file: D8's
+  residual, FIX-3183.
+
+## Considered and dropped
+
+| Alternative | Why not |
+|---|---|
+| Ship before FIX-3180, keeping `teammates-admin` | It writes the refused layout |
+| `git init` at first `start` | `init` is where the person confirms |
+| A `teammates migrate` command | BP-034 |
+| The starter team as a plugin | It ships with the package |
+
+## Analysis
+
+2026-12-11 · watermark 2026-12-10 · **Right approach, with changes.** Run by the author (no
+sub-agent tool). Reuse: every *Adds* row extends `app-cli` or composes `kit`. Prior art: direnv
+and VS Code trust by path (FIX-3176 D1). Concerns: (c)'s owners and the Settings-trust hold,
+resolved in round 1.
+
+## How it got here
+
+- **Draft** — Teammates onto the app kit; the working root becomes the repository (D1).
+- **Round 1 (EM)** — FIX-3180 blocks the whole issue; (c) split between FIX-3180 and FIX-3191;
+  the key scope decided from FIX-3165 D7 and ER-11, with ER-5 reworded; the Settings-trust
+  question moved to FIX-3180; D1's `git init` moved to `init`.
+
+**Open: none.**
