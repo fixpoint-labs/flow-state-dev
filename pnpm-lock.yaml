@@ -2152,9 +2152,6 @@ importers:
       '@flow-state-dev/engine':
         specifier: workspace:*
         version: link:../engine
-      '@flow-state-dev/fsdev':
-        specifier: workspace:*
-        version: link:../fsdev
       '@flow-state-dev/harness-manager':
         specifier: workspace:*
         version: link:../harness-manager

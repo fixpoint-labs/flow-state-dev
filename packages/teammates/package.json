@@ -50,6 +50,10 @@
   "publishConfig": {
     "access": "public",
     "exports": {
+      "./app": {
+        "types": "./dist/cli/index.d.ts",
+        "default": "./dist/cli/index.js"
+      },
       "./package.json": "./package.json",
       "./kit": {
         "types": "./dist/kit.d.mts",
@@ -82,7 +86,6 @@
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/cursor": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
-    "@flow-state-dev/fsdev": "workspace:*",
     "@flow-state-dev/harness-manager": "workspace:*",
     "@flow-state-dev/memory": "workspace:*",
     "@flow-state-dev/node": "workspace:*",

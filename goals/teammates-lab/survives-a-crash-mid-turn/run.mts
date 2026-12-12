@@ -3,16 +3,16 @@
  * on the same store, shows the conversation, the cut turn and the coding
  * task's next state, with no action from the person. See goal.md.
  *
- * `fsdev dev --app @flow-state-dev/teammates/app` on a scratch store
- * (`TEAMMATES_STORE`), its coding workers on the lab's scripted harness
+ * `teammates start` over a scratch repository as its folder (its store in
+ * `.flow-state/data/teammates/`), its coding workers on the lab's scripted harness
  * (`GOAL_HARNESS=stub`) paced slow enough that the run is still going when
  * the host is killed. The person's turn before it is on the lab's own model.
  *
  * Run:      pnpm tsx goals/teammates-lab/survives-a-crash-mid-turn/run.mts
- * Controls: GOAL_CONTROL=fresh-store (the second serve gets a new store; `conversation` must FAIL)
+ * Controls: GOAL_CONTROL=fresh-store (the folder's data is moved aside before the second serve; `conversation` must FAIL)
  */
 import { execFileSync, type ChildProcess } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -48,8 +48,7 @@ await runGoal(async (failures) => {
   git("add", ".");
   git("commit", "-q", "-m", "Start the README");
   const env = { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: String(STEP_MS) };
-  const serve = (store?: string): Promise<{ child: ChildProcess; origin: string }> =>
-    startTeammates(dir, USER, store === undefined ? env : { ...env, TEAMMATES_STORE: store }, workdir);
+  const serve = (): Promise<{ child: ChildProcess; origin: string }> => startTeammates(dir, USER, env, workdir);
 
   let lab = await serve();
   try {
@@ -91,10 +90,15 @@ await runGoal(async (failures) => {
     const attempts = before!.attempts ?? 1;
     say(`before the kill: ${JSON.stringify({ conversation: conversation.id, ended: first.id, cut, taskId, attempts })}`);
 
-    const fresh = CONTROL === "fresh-store" ? join(dir, "fresh.sqlite") : undefined;
-    lab = await crashAndRestart(lab.child, () => serve(fresh));
+    const fresh = CONTROL === "fresh-store";
+    const data = join(workdir, ".flow-state", "data", "teammates");
+    lab = await crashAndRestart(lab.child, () => {
+      // The control: the store the first serve kept is moved aside, so the second starts on a new one.
+      if (fresh) renameSync(data, `${data}-before`);
+      return serve();
+    });
     me = createClient({ userId: USER, baseUrl: lab.origin });
-    say(`served again on ${fresh === undefined ? "the same store" : "a fresh store"}`);
+    say(`served again on ${fresh ? "a fresh store" : "the same store"}`);
 
     const lost = await readConversation(me, conversation.id, said, [first.id, filed.id]);
     if (lost !== undefined) failures.push(`conversation — ${lost}`);

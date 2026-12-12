@@ -38,8 +38,12 @@ export interface TeammatesOptions {
   model: string;
   models?: readonly string[];
   userId: string; user?: (context: PrincipalResolutionContext) => string | undefined;
-  workdir: string | undefined;
+  workdir: string;
   runsRoot: string;
+  /** The app's data root (`.flow-state/data/teammates/`), handed to the runtime. Unset: the runtime's own default. */
+  dataRoot?: string;
+  /** Settings a `TEAMMATES_*` variable pins, for the Settings screen to show as pinned. */
+  pinned?: readonly { setting: string; variable: string; value: unknown }[];
   tree?: string;
   runTimeoutMs?: number;
   harness?: string;
@@ -70,12 +74,11 @@ export interface TeammatesOptions {
   uiFillsDir?: string;
 }
 
-/** The working folder: an existing git checkout, as an absolute path, never a fallback. @throws When unset, missing or not a checkout. */
-export function workingFolder(workdir: string | undefined): string {
-  if (workdir === undefined || workdir.trim() === "") throw new Error("teammates: TEAMMATES_WORKDIR is not set. Set it to the git checkout the team works in.");
+/** The working folder: an existing git checkout, as an absolute path, never a fallback. @throws When it is missing or not a checkout. */
+export function workingFolder(workdir: string): string {
   const folder = resolve(workdir);
-  if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error(`teammates: TEAMMATES_WORKDIR names ${folder}, which is not a folder on this machine.`);
-  if (!existsSync(join(folder, ".git"))) throw new Error(`teammates: TEAMMATES_WORKDIR names ${folder}, which is not a git checkout.`);
+  if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error(`teammates: the working folder ${folder} is not a folder on this machine.`);
+  if (!existsSync(join(folder, ".git"))) throw new Error(`teammates: the working folder ${folder} is not a git checkout.`);
   return folder;
 }
 
@@ -92,7 +95,7 @@ export function screenshotCommand(command: string | undefined, paths: string | u
   return { command: named, paths: globs };
 }
 
-/** The lab's host. @throws When the working folder is unset, missing or not a checkout, or the workers' tree doesn't load. */
+/** The lab's host. @throws When the working folder is missing or not a checkout, or the workers' tree doesn't load. */
 export async function openTeammates(options: TeammatesOptions) {
   const workdir = workingFolder(options.workdir);
   const tree = options.tree ?? join(packageRoot(import.meta.url), "workforce");
@@ -162,9 +165,10 @@ export async function openTeammates(options: TeammatesOptions) {
   const state = createFlowState({
     kits: [...kits, ui.kit],
     fill,
-    flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates })), ...(options.flows ?? [])],
+    flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates, pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
+    ...(options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot }),
     dispatchDrainTimeoutMs: codingDrainBudgetMs({ ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }), checks, ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots] } }) }),
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
     resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: LAB_ORG }),

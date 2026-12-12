@@ -92,6 +92,20 @@ describe("SettingsStatus", () => {
     expect(container.querySelector("[data-last-failure]")!.textContent).toContain("settings.json doesn't read");
   });
 
+  it("offers Restart now only with the app's restart, calls it, and shows why it failed", async () => {
+    status = { changed: true, lastFailure: null };
+    const { container, unmount } = render(createElement(SettingsStatus, status));
+    expect(container.querySelector("[data-changed] button")).toBeNull();
+    unmount();
+    const onRestart = vi.fn(async () => {
+      throw new Error("the server didn't come back");
+    });
+    render(createElement(SettingsStatus, { ...status, onRestart }));
+    fireEvent.click(screen.getByText("Restart now"));
+    await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toContain("the server didn't come back"));
+    expect(onRestart).toHaveBeenCalledOnce();
+  });
+
   it("shows nothing when nothing waits and no start failed", () => {
     const { container } = render(createElement(SettingsStatus, status));
     expect(container.querySelector("[data-changed], [data-last-failure]")).toBeNull();

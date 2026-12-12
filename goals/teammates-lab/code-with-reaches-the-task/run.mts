@@ -174,7 +174,7 @@ await runGoal(async (failures, tell) => {
     git("add", "-A");
     git("commit", "-q", "-m", "start");
     const gate = join(dir, "delegate-gate");
-    const lab = await startTeammates(dir, USER, { TEAMMATES_TREE: tree, GOAL_DELEGATE_MARK: DELEGATE_MARK, GOAL_DELEGATE_GATE: gate, GOAL_DELEGATE_ASK: pick(fixture.delegated), GOAL_DELEGATE_TO: fixture.researcher, ...(PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, mark) : {}) }, workdir, undefined, undefined, CONFIG);
+    const lab = await startTeammates(dir, USER, { GOAL_WORKERS_TREE: tree, GOAL_DELEGATE_MARK: DELEGATE_MARK, GOAL_DELEGATE_GATE: gate, GOAL_DELEGATE_ASK: pick(fixture.delegated), GOAL_DELEGATE_TO: fixture.researcher, ...(PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, mark) : {}) }, workdir, undefined, undefined, CONFIG);
     try {
       const me = signedInClient(USER, lab.origin);
       const workforce = createWorkforceClient(me);
