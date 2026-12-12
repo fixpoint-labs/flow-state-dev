@@ -39,6 +39,7 @@ import {
   stopProcessGroup,
   type ModulePatch,
 } from "../../lib/index.mts";
+import { serveTeammatesFolder, teammatesFolder } from "../../teammates-lab/lab.mts";
 
 const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
 const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
@@ -161,16 +162,15 @@ await runGoal(async (failures, tell) => {
   // The conversation's pick is the source of the harness: the worker file names none, and the app's default is another.
   const coderFile = readFileSync(join(TEAMMATES, "workforce/teams/teammates/workers/coder/WORKER.md"), "utf8");
   if (/^harness:/m.test(coderFile) || !/^flow: coder$/m.test(coderFile)) throw new Error("setup: Teammates' coder worker no longer names `flow: coder` with no `harness:`");
-  const teammates = await serve("teammates", TEAMMATES, labEnv({
-    TEAMMATES_STORE: join(teammatesDir, "teammates.sqlite"),
+  const teammatesFolderAt = workingFolder(teammatesDir);
+  // `teammates start` over its folder, as the shared Teammates lab starts it.
+  const teammates = await serveTeammatesFolder({ workdir: teammatesFolderAt, port: 47_000 + randomInt(0, 9_000), log: join(TMP, "teammates.log"), env: teammatesFolder(teammatesFolderAt, join(teammatesDir, "home"), labEnv({
     TEAMMATES_USER: USER,
-    TEAMMATES_WORKDIR: workingFolder(teammatesDir),
-    TEAMMATES_RUNS: join(teammatesDir, "runs"),
     // Not codex: a task that runs on codex was routed by the conversation's pick.
     TEAMMATES_HARNESS: "cursor",
     GOAL_HARNESS: "stub",
     GOAL_HARNESS_STEP_MS: "200",
-  }));
+  })) });
   try {
     if (teammates.exited !== undefined) {
       failures.push(`a:start: Teammates did not start (exit ${teammates.exited}): ${teammates.log().split("\n").filter((line) => /refus|can't|names no flow|problem/i.test(line)).slice(0, 4).join(" | ")}`);

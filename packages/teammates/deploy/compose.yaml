@@ -7,12 +7,12 @@
 #
 # The sign-in password: the server keeps only its hash. Leave TEAMMATES_PASSWORD_HASH out and the
 # first start makes a password, prints it once to the log, and keeps its hash in the volume
-# (/data/sign-in.hash, beside the app folder at /data/app). To choose your own, make its hash and
+# (/data/sign-in.hash, beside the folder at /data/app). To choose your own, make its hash and
 # put it in that .env as TEAMMATES_PASSWORD_HASH (at least 10 characters):
 #   docker compose run --rm -T teammates teammates hash-password <<< 'your password'
 # A restart signs everyone out.
 #
-# It won't start until that .env (the container's environment, not /data/app/.env.local, which it
+# It won't start until that .env (the container's environment, not a key file in the volume, which it
 # ignores for these) says how the password reaches it, and the log says so:
 #   TEAMMATES_SECURE_COOKIE=1   HTTPS is in front of it (Caddy, nginx, a load balancer)
 #   TEAMMATES_ALLOW_HTTP=1      plain HTTP, on a network you trust: the password crosses it unencrypted
@@ -20,7 +20,8 @@ services:
   teammates:
     build: .
     image: teammates:latest
-    restart: unless-stopped
+    # A crash restarts it; a folder it refuses (the layout from before .flow-state/) stops it, saying why.
+    restart: on-failure
     ports:
       - "8080:8080"
     environment:

@@ -7,16 +7,23 @@
  * fails only on a real problem.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createAppCli, type AppCliIo, type AppCommand } from "../src/host/cli/cli";
+import { hostGit } from "@flow-state-dev/workspace/internal";
+import { createAppCli, repositoryTop, type AppCliIo, type AppCommand } from "../src/host/cli/cli";
 import { resolveFolder } from "../src/host/cli/folder";
 import { packPlugin } from "../src/host/plugins/pack";
 import { readEnables, resolveTrust } from "../src/trust";
 import { trustedOnly } from "../src/trusted-only";
 import { useSandbox } from "./helpers";
+
+// The host git, spied on and still run, so a test can read what each call was given.
+vi.mock("@flow-state-dev/workspace/internal", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@flow-state-dev/workspace/internal")>();
+  return { ...actual, hostGit: vi.fn(actual.hostGit) };
+});
 
 const box = useSandbox();
 
@@ -140,6 +147,17 @@ describe("the old layout", () => {
     expect(said).toContain(join(box.root, ".notes"));
   });
 
+  it("start refuses it by name before anything listens, and with no folder named refuses this one, not the default", async () => {
+    box.plant(box.root, { "notes.json": "{}" });
+    const named = io();
+    expect(await cli({ oldLayout: ["notes.json"] }).run(["start", box.root, "--no-open"], named)).not.toBe(0);
+    expect(named.lines.join("\n")).toContain(join(box.root, "notes.json"));
+    const here = io();
+    expect(await cli({ oldLayout: ["notes.json"] }).run(["start", "--no-open"], here)).not.toBe(0);
+    expect(here.lines.join("\n")).toContain(join(box.root, "notes.json"));
+    expect(existsSync(join(box.home, "NoteApp"))).toBe(false);
+  });
+
   it("leaves a folder with none of them alone", async () => {
     box.plant(box.root, { ".flow-state/settings.json": "{}" });
     const out = io();
@@ -260,6 +278,125 @@ describe("init with gitRepository", () => {
     });
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
   const isRepository = (dir: string) => existsSync(join(dir, ".git"));
+
+  // A folder another user owns (a host bind mount): git refuses it, and init says whose it is and what to do,
+  // in whatever language the machine speaks. Needs root to give the folder away.
+  it.runIf(process.getuid?.() === 0).each([
+    ["English", {}],
+    ["a German machine", { LANG: "de_DE.UTF-8", LC_ALL: "de_DE.UTF-8", LANGUAGE: "de" }],
+  ] as const)("refuses a repository another user owns, naming the owner and how to run as them, on %s", async (_name, locale) => {
+    const owned = join(box.root, "owned");
+    mkdirSync(owned);
+    execFileSync("git", ["init", "-q", owned]);
+    chownSync(owned, 12345, 12345);
+    chownSync(join(owned, ".git"), 12345, 12345);
+    const before = { LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, LANGUAGE: process.env.LANGUAGE };
+    Object.assign(process.env, locale);
+    try {
+      const out = io();
+      expect(await repoCli(true).run(["init", owned, "--trust"], out)).toBe(1);
+      const said = out.lines.join("\n");
+      expect(said).toContain(`${owned} belongs to uid 12345`);
+      expect(said).toContain("docker run --user 12345:12345");
+      expect(said).toContain("chown");
+    } finally {
+      for (const [name, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  // A home directory under git (dotfiles) holds every folder below it: init writes nothing into it.
+  it("refuses a folder in a repository whose top is $HOME, before writing anything, naming the repository", async () => {
+    execFileSync("git", ["init", "-q", box.home]);
+    // Not made yet, as `init ~/NoteApp` finds it the first time.
+    const folder = join(box.home, "NoteApp");
+    const out = io();
+    expect(await repoCli(true).run(["init", folder, "--trust"], out)).toBe(1);
+    const said = out.lines.join("\n");
+    expect(said).toContain(`inside the git repository at ${box.home}`);
+    expect(said).toContain(`git init ${folder}`);
+    expect(existsSync(join(folder, ".flow-state"))).toBe(false);
+    expect(existsSync(join(folder, ".gitignore"))).toBe(false);
+    expect((await resolveTrust(folder, [kit])).trusted).toBe(false);
+  });
+
+  it("refuses a repository whose top is above $HOME, through a symlinked $HOME", async () => {
+    const above = dirname(box.home);
+    execFileSync("git", ["init", "-q", above]);
+    const link = join(box.root, "home-link");
+    symlinkSync(box.home, link);
+    vi.stubEnv("HOME", link);
+    const out = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+    expect(out.lines.join("\n")).toContain(`inside the git repository at ${above}`);
+    expect(existsSync(join(box.root, ".flow-state"))).toBe(false);
+  });
+
+  it("still makes an app folder in a package of a repository below $HOME", async () => {
+    execFileSync("git", ["init", "-q", box.root]);
+    const pkg = join(box.root, "packages", "app");
+    mkdirSync(pkg, { recursive: true });
+    expect(await repoCli(true).run(["init", pkg, "--trust"], io())).toBe(0);
+    expect(existsSync(join(pkg, ".flow-state", "settings.json"))).toBe(true);
+    expect(isRepository(pkg)).toBe(false);
+  });
+
+  // Git refuses over who owns the repository's top, not the folder asked about: the advice names that
+  // top and its owner, here a subfolder someone else owns.
+  it.runIf(process.getuid?.() === 0)("names the repository top's owner and path, not a subfolder's", async () => {
+    const top = join(box.root, "owned");
+    const sub = join(top, "packages", "app");
+    mkdirSync(sub, { recursive: true });
+    execFileSync("git", ["init", "-q", top]);
+    chownSync(top, 12345, 12345);
+    chownSync(join(top, ".git"), 12345, 12345);
+    chownSync(sub, 23456, 23456);
+    const out = io();
+    expect(await repoCli(true).run(["init", sub, "--trust"], out)).toBe(1);
+    const said = out.lines.join("\n");
+    expect(said).toContain(`${top} belongs to uid 12345`);
+    expect(said).toContain("docker run --user 12345:12345");
+    expect(said).toContain(`chown -R $(id -u):$(id -g) ${top}`);
+    expect(said).not.toContain("23456");
+  });
+
+  // Git quotes the path it names with single quotes and doesn't escape one inside it.
+  it.runIf(process.getuid?.() === 0)("names a repository top whose path holds an apostrophe", async () => {
+    const top = join(box.root, "jo's repo");
+    const sub = join(top, "app");
+    mkdirSync(sub, { recursive: true });
+    execFileSync("git", ["init", "-q", top]);
+    chownSync(top, 12345, 12345);
+    chownSync(join(top, ".git"), 12345, 12345);
+    const out = io();
+    expect(await repoCli(true).run(["init", sub, "--trust"], out)).toBe(1);
+    const said = out.lines.join("\n");
+    expect(said).toContain(`${top} belongs to uid 12345`);
+    expect(said).toContain(`chown -R $(id -u):$(id -g) ${top}`);
+  });
+
+  // The refusals are matched as git prints them in the C locale, whatever the machine's language.
+  it("asks git in the C locale, so its refusals read the same on every machine", async () => {
+    vi.mocked(hostGit).mockClear();
+    expect(await repositoryTop(box.root)).toBeUndefined();
+    const call = vi.mocked(hostGit).mock.calls.find(([args]) => args.includes("rev-parse"));
+    expect(call?.[1].env).toMatchObject({ LC_ALL: "C" });
+  });
+
+  // With no git on the machine, every app's init and start say so and how to get it.
+  it("says git isn't installed, and how to install it, when there is no git", async () => {
+    const path = process.env.PATH;
+    process.env.PATH = "";
+    try {
+      const out = io();
+      expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+      expect(out.lines.join("\n")).toMatch(/git is not installed.*xcode-select --install/);
+    } finally {
+      process.env.PATH = path;
+    }
+  });
 
   it("makes the trusted folder a git repository when none holds it", async () => {
     const out = io();

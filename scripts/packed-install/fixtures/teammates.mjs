@@ -1,8 +1,9 @@
 /**
  * Runs inside the project the packed-install check installs Teammates into,
- * and does what someone who installed it does: `teammates init` an app folder,
- * `teammates doctor` it, then `teammates start` it and read the page, one of
- * its assets, and the team's flows from the address it prints.
+ * and does what someone who installed it does: `teammates init --trust` a git
+ * repository, `teammates doctor` it, then `teammates start` it and read the
+ * page, one of its assets, and the team's flows from the address it prints.
+ * Its trust record and key file go under a home of its own.
  *
  * Before it runs anything, it reads the installed package: it must hold the
  * built command, server and pages and the starter team, and none of the
@@ -14,7 +15,7 @@
  * Exits 0 and prints `teammates: ok` on success; anything else exits 1 with
  * the step that failed.
  */
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,7 +30,7 @@ const fail = (step, detail) => {
 
 // ---- the installed package ---------------------------------------------------
 const installed = realpathSync(join(process.cwd(), "node_modules", "@flow-state-dev", "teammates"));
-for (const file of ["bin/teammates.mjs", "dist/cli/bin.js", "dist/server/main.js", "dist/fsdev.config.mjs", "dist-client/index.html", "workforce"]) {
+for (const file of ["bin/teammates.mjs", "dist/cli/bin.js", "dist/server/app.js", "dist/fsdev.config.mjs", "dist-client/index.html", "workforce"]) {
   if (!existsSync(join(installed, file))) fail("contents", `the installed package has no ${file}`);
 }
 for (const dir of ["cli", "server", "src", "test", "scripts"]) {
@@ -40,16 +41,18 @@ for (const dir of ["cli", "server", "src", "test", "scripts"]) {
 const bin = join(process.cwd(), "node_modules", ".bin", "teammates");
 if (!existsSync(bin)) fail("bin", "npm linked no teammates command");
 // No key of the runner's reaches the app: a fresh install has none.
-const env = { ...process.env, ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", NO_COLOR: "1" };
+const home = mkdtempSync(join(tmpdir(), "teammates-home-"));
+const env = { ...process.env, HOME: home, ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", NO_COLOR: "1" };
 const appDir = join(mkdtempSync(join(tmpdir(), "teammates-app-")), "my-team");
+execFileSync("git", ["init", "-q", appDir]);
 
-const init = spawnSync(bin, ["init", appDir, "--yes"], { env, encoding: "utf8", timeout: 30_000 });
+const init = spawnSync(bin, ["init", appDir, "--trust"], { env, encoding: "utf8", timeout: 30_000 });
 if (init.status !== 0) fail("init", `exited ${init.status}: ${`${init.stderr}${init.stdout}`.trim().slice(-600)}`);
-if (!existsSync(join(appDir, "teammates.json"))) fail("init", `wrote no teammates.json in ${appDir}`);
+if (!existsSync(join(appDir, ".flow-state", "settings.json"))) fail("init", `wrote no .flow-state/settings.json in ${appDir}`);
 
-const doctor = spawnSync(bin, ["doctor", appDir], { env, encoding: "utf8", timeout: 30_000 });
+const doctor = spawnSync(bin, ["doctor", appDir], { env, encoding: "utf8", timeout: 120_000 });
 if (doctor.error !== undefined || doctor.status === null) fail("doctor", `did not finish: ${doctor.error ?? doctor.signal}`);
-if (!/teammates\.json/.test(`${doctor.stdout}${doctor.stderr}`)) fail("doctor", `said nothing about the app folder: ${`${doctor.stdout}${doctor.stderr}`.trim().slice(-600)}`);
+if (!/Trust\s+trusted/.test(`${doctor.stdout}${doctor.stderr}`)) fail("doctor", `didn't say the folder is trusted: ${`${doctor.stdout}${doctor.stderr}`.trim().slice(-600)}`);
 
 child = spawn(bin, ["start", appDir, "--port", "0", "--no-open"], { env, stdio: ["ignore", "pipe", "pipe"] });
 let log = "";
@@ -59,7 +62,7 @@ const exited = new Promise((resolve) => child.on("exit", (code) => resolve(code)
 
 let origin;
 for (let waited = 0; waited < 45_000 && origin === undefined; waited += 250) {
-  const running = /running at (http:\/\/\S+)/.exec(log);
+  const running = /App:\s+(http:\/\/\S+)/.exec(log);
   if (running !== null) origin = new URL(running[1]).origin;
   else if (child.exitCode !== null) fail("start", `exited ${child.exitCode}: ${log.trim().slice(-600)}`);
   else await new Promise((r) => setTimeout(r, 250));

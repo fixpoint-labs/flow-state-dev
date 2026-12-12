@@ -1,266 +1,153 @@
 #!/usr/bin/env node
 /**
- * `teammates` — install, run and extend a Teammates app from its folder.
+ * `teammates` — run Teammates from the folder it works in.
  *
- *     teammates init [folder] [--yes] [--model m] [--workdir path] [--harness id]
- *     teammates start [folder] [--port n] [--no-open]
+ *     teammates init [folder] [--trust]
+ *     teammates start [folder] [--port n] [--host h] [--no-open] [--dotenv file]
+ *     teammates doctor [folder]
  *     teammates serve [folder] [--port n] [--host h]
  *     teammates hash-password < password
- *     teammates doctor [folder]
  *
- * Every command takes the app folder as its first argument, the current folder when it is left out.
- * Bad input stops a command with exit code 2 before anything is written or listens.
+ * Every command is the app kit's `createAppCli`: `init`, `start` and `doctor` its own, `serve`,
+ * `hash-password` and `--version` mounted as Teammates' `commands`. The folder's settings are
+ * `.flow-state/settings.json` → `teammates`, its data `.flow-state/data/teammates/`, and keys the
+ * person's own (`~/.flow-state/.env`). With no folder named: this one if it holds
+ * `.flow-state/settings.json`, else `~/Teammates`. A folder on Teammates' layout from before
+ * `.flow-state/` is refused by name. `init` makes a folder no repository holds one (`gitRepository`).
+ * `start` binds loopback only; `serve` puts a sign-in in front of it for a network.
  */
 import type { AddressInfo } from "node:net";
-import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { parseArgs, styleText, type ParseArgsOptionsConfig } from "node:util";
-import { createInterface } from "node:readline/promises";
-import { errorText } from "@flow-state-dev/core/helpers";
-import { freePort } from "@flow-state-dev/workspace";
-import { checkAppFolder } from "../server/doctor.ts";
-import { initAppFolder, InitRefusal, MODEL_FOR_KEY, TEAMMATES_COMMAND, type InitAnswers } from "../server/init.ts";
-import { appSettings, HARNESSES, SettingsError, SETTINGS_FILE } from "../server/settings.ts";
-import { superviseServer } from "../server/supervise.ts";
-import { createGateway } from "../server/gateway.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { styleText } from "node:util";
+import { AppHostError, createAppCli, launchEnv, resolveFolder, type AppCommandArgs } from "@flow-state-dev/app/host";
 import { plainHttpRefusal } from "@flow-state-dev/node/sign-in";
-import { HASH_VARIABLE, makePasswordHash, readPasswordHash } from "../server/sign-in.ts";
+import { freePort } from "@flow-state-dev/workspace";
+import { teammatesApp } from "../server/app.ts";
+import { SIGN_IN_META } from "../server/sign-in-ref.ts";
+import { createGateway } from "../server/gateway.ts";
+import { DEFAULT_PORT, OLD_LAYOUT, teamName, teammatesKit } from "../server/kit.ts";
 import { packageRoot } from "../server/package-root.ts";
+import { teammatesReadiness } from "../server/readiness.ts";
+import { HASH_VARIABLE, makePasswordHash, readPasswordHash } from "../server/sign-in.ts";
 
-/** Bad arguments or a folder a command refuses. */
-const EXIT_USAGE = 2;
+/** Bad arguments or a folder a command refuses: exit 2, before anything is written or listens. */
+const refused = (message: string) => new AppHostError(message, 2);
 
-class UsageError extends Error {}
+const readiness = teammatesReadiness();
 
-const HELP = `teammates — a team of AI teammates you talk to, in your own app folder
+/** The folder a command opens with none named and this one not Teammates'. */
+const DEFAULT_FOLDER = "~/Teammates";
 
-Usage:
-  teammates init [folder]     Make an app folder (asks for a model key and a working folder)
-  teammates start [folder]    Open the app in your browser
-  teammates serve [folder]    Run it as a server others reach, behind a password (its hash in ${HASH_VARIABLE})
-  teammates hash-password     Read a password on stdin and print the hash serve takes
-  teammates doctor [folder]   Check what the app folder needs
+/**
+ * Set by `serve` for the `start` it fronts (its restart parent passes it on): every page that start
+ * serves says it sits behind the sign-in, so the Settings screen offers Sign out. Not a secret, and
+ * nothing else reads it.
+ */
+const BEHIND_SIGN_IN = "TEAMMATES_BEHIND_SIGN_IN";
 
-Options:
-  init    --yes               Ask nothing: defaults, and keys from the environment
-          --model <model>     The model the team answers on
-          --workdir <path>    The git checkout the team works in
-          --harness <id>      The default coding agent: ${HARNESSES.join(", ")}
-  start   --port <n>          The port (default: the app's port setting, 4400)
-          --no-open           Don't open a browser
-  serve   --port <n>          The port people reach (default: $PORT, then the app's port setting)
-          --host <host>       The host to bind (default: 0.0.0.0, every interface). Off loopback it
-                              needs HTTPS in front (TEAMMATES_SECURE_COOKIE=1) or TEAMMATES_ALLOW_HTTP=1
-
-The folder is the current one when it is left out.
-`;
+const cli = createAppCli({
+  app: "teammates",
+  kit: teammatesKit,
+  defaultFolder: DEFAULT_FOLDER,
+  defaultPort: DEFAULT_PORT,
+  oldLayout: OLD_LAYOUT,
+  pages: "@flow-state-dev/teammates/app",
+  // D1: the folder `init` makes Teammates' becomes a git repository when none holds it.
+  gitRepository: true,
+  // `start` serves with no sign-in: off loopback, that would be every machine on the network.
+  loopbackOnly: { hint: "To serve others on a network, run: teammates serve --host <host>" },
+  pageMeta: (): Record<string, string> => (launchEnv()[BEHIND_SIGN_IN] === "1" ? { [SIGN_IN_META]: "1" } : {}),
+  readiness: () => readiness.read(),
+  start: (opened) => teammatesApp(opened),
+  commands: {
+    serve: {
+      summary: `Run it as a server others reach, behind a password (its hash in ${HASH_VARIABLE})`,
+      options: { port: { type: "string" }, host: { type: "string" } },
+      run: ({ values, positionals }) => serve(values, positionals),
+    },
+    "hash-password": {
+      summary: "Read a password on stdin and print the hash serve takes",
+      run: () => hashPasswordCommand(),
+    },
+    "--version": {
+      summary: "Print the version",
+      run: async () => {
+        process.stdout.write(`${version()}\n`);
+        return 0;
+      },
+    },
+  },
+});
 
 /** The package's version, for `--version`. */
 function version(): string {
   return (JSON.parse(readFileSync(join(packageRoot(import.meta.url), "package.json"), "utf8")) as { version: string }).version;
 }
 
-async function main(argv: readonly string[]): Promise<number> {
-  const [command, ...rest] = argv;
-  switch (command) {
-    case undefined:
-    case "help":
-    case "--help":
-    case "-h":
-      process.stdout.write(HELP);
-      return 0;
-    case "--version":
-    case "-v":
-      process.stdout.write(`${version()}\n`);
-      return 0;
-    case "init":
-      return init(rest);
-    case "start":
-      return start(rest);
-    case "serve":
-      return serve(rest);
-    case "hash-password":
-      return hashPasswordCommand(rest);
-    case "doctor":
-      return doctor(rest);
-    default:
-      throw new UsageError(`Unknown command "${command}". Run: teammates help`);
-  }
-}
-
-/** `parseArgs` with its refusals as usage errors. */
-function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], options: T) {
-  try {
-    return parseArgs({ args: [...argv], options, allowPositionals: true, strict: true });
-  } catch (error) {
-    throw new UsageError(errorText(error));
-  }
-}
-
-async function init(argv: readonly string[]): Promise<number> {
-  const { values, positionals } = args(argv, {
-    yes: { type: "boolean", short: "y" },
-    model: { type: "string" },
-    workdir: { type: "string" },
-    harness: { type: "string" },
-  });
-  const dir = resolve(positionals[0] ?? process.cwd());
-  if (values.harness !== undefined && !(HARNESSES as readonly string[]).includes(values.harness)) throw new UsageError(`--harness must be one of ${HARNESSES.join(", ")}`);
-  const answers: InitAnswers = {
-    ...(values.model === undefined ? {} : { model: values.model }),
-    ...(values.workdir === undefined ? {} : { workdir: values.workdir }),
-    ...(values.harness === undefined ? {} : { harness: values.harness as InitAnswers["harness"] }),
-  };
-  const asked = values.yes === true || !process.stdin.isTTY ? answers : await ask(answers);
-  let made;
-  try {
-    made = await initAppFolder(dir, asked);
-  } catch (error) {
-    if (error instanceof InitRefusal) throw new UsageError(error.message);
-    throw error;
-  }
-  const where = positionals[0] === undefined ? "" : ` ${positionals[0]}`;
-  process.stdout.write(`\n${styleText("green", "✓")} Made ${made.dir}\n\nNext:\n${where === "" ? "" : `  cd${where}\n`}  ${TEAMMATES_COMMAND} start\n\n`);
-  return 0;
-}
-
-/** The questions `init` asks at a terminal; each one Enter skips. */
-async function ask(given: InitAnswers): Promise<InitAnswers> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    process.stdout.write(`\n${styleText("bold", "Set up a Teammates app")}\n\n`);
-    const present = Object.keys(MODEL_FOR_KEY).filter((key) => process.env[key]);
-    let keys: Record<string, string> = {};
-    if (present.length > 0) {
-      process.stdout.write(`Model key: ${present.join(", ")} found in your environment.\n`);
-    } else {
-      process.stdout.write("The team needs one model key. AI_GATEWAY_API_KEY (Vercel AI Gateway) reaches every provider;\nOPENAI_API_KEY or ANTHROPIC_API_KEY reach one. It is saved to .env.local in the app folder.\n");
-      const choices = Object.keys(MODEL_FOR_KEY);
-      choices.forEach((key, i) => process.stdout.write(`  ${i + 1}. ${key}\n`));
-      const pick = (await rl.question("Which key? [1] ")).trim();
-      const name = choices[Number(pick === "" ? "1" : pick) - 1];
-      if (name !== undefined) {
-        const value = (await rl.question(`${name}: `)).trim();
-        if (value !== "") keys = { [name]: value };
-      }
-    }
-    const workdir = given.workdir ?? ((await rl.question("\nThe git checkout the team works in (Enter: a workspace the app keeps): ")).trim() || undefined);
-    return { ...given, ...(workdir === undefined ? {} : { workdir }), keys };
-  } finally {
-    rl.close();
-  }
-}
-
-/** The app folder a command runs on, refused when it has no settings file. */
-function appFolder(positional: string | undefined): string {
-  const dir = resolve(positional ?? process.cwd());
-  if (!existsSync(join(dir, SETTINGS_FILE))) throw new UsageError(`${dir} is not a Teammates app folder (no ${SETTINGS_FILE}). Make one with: ${TEAMMATES_COMMAND} init my-team`);
-  return dir;
-}
-
-async function start(argv: readonly string[]): Promise<number> {
-  const { values, positionals } = args(argv, {
-    port: { type: "string" },
-    "no-open": { type: "boolean" },
-  });
-  const appDir = appFolder(positionals[0]);
-  if (values.port !== undefined && !/^\d+$/.test(values.port)) throw new UsageError(`--port must be a number, not "${values.port}"`);
-  // Read the settings here too, so a bad file stops the command before a server process starts. Into
-  // a copy: the server reads `.env.local` itself, so a restart sees the file as it is then.
-  try {
-    appSettings(appDir);
-  } catch (error) {
-    if (error instanceof SettingsError) throw new UsageError(error.message);
-    throw error;
-  }
-  process.stdout.write(`Starting Teammates from ${appDir} …\n`);
-  return superviseServer({
-    appDir,
-    ...(values.port === undefined ? {} : { port: Number(values.port) }),
-    open: values["no-open"] !== true,
-    onReady: ({ url, restart }) => {
-      process.stdout.write(restart ? `${styleText("green", "✓")} Restarted at ${url}\n` : `\n  ${styleText("green", "✓")} Teammates is running at ${styleText("bold", url)}\n  Stop it with Ctrl+C.\n\n`);
-    },
-    onRestarting: () => process.stdout.write("Restarting to apply your change …\n"),
-    onRecovered: (message) =>
-      process.stdout.write(`${styleText("yellow", "!")} The change stopped Teammates from starting:\n    ${message.replace(/\n/g, "\n    ")}\n  Put the settings back as they last worked, and starting again …\n`),
-  });
-}
-
 /**
- * `teammates serve`: the server on a loopback port, supervised as `start` runs it, and in front of
- * it the sign-in gateway on the public address (`gateway.ts`). The gateway listens first, showing a
- * page that reloads until the server is up, and stays up across the server's restarts.
+ * `teammates serve`: the sign-in gateway (`gateway.ts`) on the public address, in front of `start`
+ * on a loopback port. The gateway listens first, showing a page that reloads until the server is up,
+ * and stays up across the server's restarts. The password's hash and how the sign-in meets the
+ * network (`TEAMMATES_PASSWORD_HASH`, `TEAMMATES_SECURE_COOKIE`, `TEAMMATES_ALLOW_HTTP`,
+ * `TEAMMATES_TRUST_PROXY`) are read only from the launch environment, never a key file: anything
+ * that writes the folder, or a coding run, can change those.
  */
-async function serve(argv: readonly string[]): Promise<number> {
-  const { values, positionals } = args(argv, { port: { type: "string" }, host: { type: "string" } });
-  const appDir = appFolder(positionals[0]);
+async function serve(values: AppCommandArgs["values"], positionals: readonly string[]): Promise<number> {
+  const startedWith = launchEnv();
   // An empty PORT, as a host or compose file can set it, means no port was given.
-  const port = values.port ?? (process.env.PORT || undefined);
-  if (port !== undefined && !/^\d+$/.test(port)) throw new UsageError(`--port must be a number, not "${port}"`);
-  // The password's hash and how the sign-in meets the network are the operator's call:
-  // TEAMMATES_PASSWORD_HASH, TEAMMATES_SECURE_COOKIE, TEAMMATES_ALLOW_HTTP and TEAMMATES_TRUST_PROXY
-  // are read only from where Teammates was started, never from `.env.local`, which anything that
-  // writes the app folder can change.
-  const startedWith = { ...process.env };
-  // The inner server doesn't inherit the hash. This process's own /proc entry still holds it, and a
-  // coding run under the same user can read it there: D8 accepts that (an offline guess at the hash).
-  delete process.env[HASH_VARIABLE];
-  const env = { ...startedWith };
-  let settings;
-  try {
-    settings = appSettings(appDir, env);
-  } catch (error) {
-    if (error instanceof SettingsError) throw new UsageError(error.message);
-    throw error;
-  }
+  const port = (values.port as string | undefined) ?? (startedWith.PORT || undefined);
+  if (port !== undefined && !/^\d+$/.test(port)) throw refused(`--port must be a number, not "${port}"`);
   const credential = readPasswordHash(startedWith);
-  if ("problem" in credential) throw new UsageError(credential.problem);
-  const host = values.host ?? "0.0.0.0";
+  if ("problem" in credential) throw refused(credential.problem);
+  const host = (values.host as string | undefined) ?? "0.0.0.0";
   const refusal = plainHttpRefusal(host, {
     secureCookie: startedWith.TEAMMATES_SECURE_COOKIE === "1",
     allowHttp: startedWith.TEAMMATES_ALLOW_HTTP === "1",
     names: { secureCookie: "TEAMMATES_SECURE_COOKIE", allowHttp: "TEAMMATES_ALLOW_HTTP" },
   });
-  if (refusal !== undefined) throw new UsageError(refusal);
-  let target: number | undefined;
-  // The cookie key is random per process (`createSignIn`'s default): a restart ends every session.
+  if (refusal !== undefined) throw refused(refusal);
+  // The server doesn't inherit the hash. This process's own /proc entry still holds it, and a
+  // coding run under the same user can read it there: D8 accepts that (an offline guess at the hash).
+  delete process.env[HASH_VARIABLE];
+  process.env[BEHIND_SIGN_IN] = "1";
+  // The folder, chosen once by `start`'s own rules: the gateway's cookie is named after it, and `start` is handed it.
+  const { workingRoot } = resolveFolder({ folder: positionals[0], cwd: process.cwd(), defaultFolder: DEFAULT_FOLDER, oldLayout: OLD_LAYOUT });
+  const inner = await freePort();
+  // The cookie key is random per process (`createSignIn`'s default): a restart of serve ends every session.
   const gateway = createGateway({
     passwordHash: () => credential.hash,
-    target: () => target,
-    appDir,
-    name: settings.name,
+    target: () => inner,
+    appDir: workingRoot,
+    name: await teamName(workingRoot, startedWith),
     secureCookie: startedWith.TEAMMATES_SECURE_COOKIE === "1",
     trustProxy: startedWith.TEAMMATES_TRUST_PROXY === "1",
   });
-  const publicPort = port === undefined ? settings.port : Number(port);
+  const publicPort = port === undefined ? DEFAULT_PORT : Number(port);
   await new Promise<void>((resolveListen, reject) => {
     gateway.once("error", (error: NodeJS.ErrnoException) =>
-      reject(error.code === "EADDRINUSE" ? new UsageError(`Port ${publicPort} is in use. Is Teammates already serving? Pick another with --port.`) : error),
+      reject(error.code === "EADDRINUSE" ? refused(`Port ${publicPort} is in use. Is Teammates already serving? Pick another with --port.`) : error),
     );
     gateway.listen(publicPort, host, () => resolveListen());
   });
   const shown = `http://${host === "0.0.0.0" || host === "::" ? "localhost" : host}:${(gateway.address() as AddressInfo).port}/`;
-  process.stdout.write(`Starting Teammates from ${appDir} …\n`);
-  const code = await superviseServer({
-    appDir,
-    port: await freePort(),
-    signIn: true,
-    onReady: ({ port: ready, restart }) => {
-      target = ready;
-      process.stdout.write(
-        restart
-          ? `${styleText("green", "✓")} Restarted\n`
-          : `\n  ${styleText("green", "✓")} Teammates is serving at ${styleText("bold", shown)}, behind a sign-in\n  Sessions end when this command restarts. Stop it with Ctrl+C.\n\n`,
-      );
-    },
-    onRestarting: () => {
-      target = undefined;
-      process.stdout.write("Restarting to apply a change …\n");
-    },
-    onRecovered: (message) =>
-      process.stdout.write(`${styleText("yellow", "!")} The change stopped Teammates from starting:\n    ${message.replace(/\n/g, "\n    ")}\n  Put the settings back as they last worked, and starting again …\n`),
-  });
+  // `start` runs this process's command again for each server it starts (its restart parent), so the
+  // command becomes that `start`: on loopback, at the port the gateway passes requests to.
+  process.argv = [process.argv[0]!, process.argv[1]!, "start", workingRoot, "--port", String(inner), "--host", "127.0.0.1", "--no-open"];
+  let stopped = false;
+  const running = cli.run(process.argv).finally(() => (stopped = true));
+  // Serving is said once the server behind the gateway answers: a folder `start` refuses never gets the line.
+  void (async () => {
+    while (!stopped) {
+      const up = await fetch(`http://127.0.0.1:${inner}/healthz`, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false);
+      if (up && !stopped) {
+        process.stdout.write(`\n  ${styleText("green", "✓")} Teammates is serving at ${styleText("bold", shown)}, behind a sign-in\n  Sessions end when this command restarts. Stop it with Ctrl+C.\n\n`);
+        return;
+      }
+      await new Promise((resolveWait) => setTimeout(resolveWait, 250));
+    }
+  })();
+  const code = await running;
   // The server has stopped: end the browsers' open streams and sockets with it.
   gateway.closeAllConnections();
   await new Promise((resolveClose) => gateway.close(resolveClose));
@@ -272,8 +159,7 @@ async function serve(argv: readonly string[]): Promise<number> {
  * takes as TEAMMATES_PASSWORD_HASH. On stdin, not as an argument, so it stays out of shell history
  * and the process list. A password under 10 characters is refused here, the one place it is seen.
  */
-async function hashPasswordCommand(argv: readonly string[]): Promise<number> {
-  args(argv, {});
+async function hashPasswordCommand(): Promise<number> {
   if (process.stdin.isTTY) process.stderr.write("Password (at least 10 characters), then Enter: ");
   let input = "";
   for await (const chunk of process.stdin) {
@@ -281,31 +167,13 @@ async function hashPasswordCommand(argv: readonly string[]): Promise<number> {
     if (input.includes("\n")) break;
   }
   const made = makePasswordHash(input.split(/\r?\n/)[0] ?? "");
-  if ("problem" in made) throw new UsageError(made.problem);
+  // On stderr, never stdout: stdout is the hash, and a script writes it to a file.
+  if ("problem" in made) {
+    process.stderr.write(`${made.problem}\n`);
+    return 2;
+  }
   process.stdout.write(`${made.hash}\n`);
   return 0;
 }
 
-async function doctor(argv: readonly string[]): Promise<number> {
-  const { positionals } = args(argv, {});
-  const appDir = resolve(positionals[0] ?? process.cwd());
-  const checks = await checkAppFolder(appDir);
-  const mark = { ok: styleText("green", "✓"), off: styleText("dim", "–"), warn: styleText("yellow", "!"), fail: styleText("red", "✗") };
-  for (const check of checks) {
-    process.stdout.write(`${mark[check.status]} ${styleText("bold", check.name)}: ${check.detail}\n`);
-    if (check.fix !== undefined && check.status !== "ok" && check.status !== "off") process.stdout.write(`    ${check.fix}\n`);
-  }
-  const failed = checks.filter((c) => c.status === "fail").length;
-  process.stdout.write(failed === 0 ? `\nReady to start: ${TEAMMATES_COMMAND} start\n` : `\n${failed} problem${failed === 1 ? "" : "s"} to fix before it starts.\n`);
-  return failed === 0 ? 0 : 1;
-}
-
-main(process.argv.slice(2)).then(
-  (code) => {
-    process.exitCode = code;
-  },
-  (error: unknown) => {
-    process.stderr.write(`${styleText("red", "Error:")} ${errorText(error)}\n`);
-    process.exitCode = error instanceof UsageError ? EXIT_USAGE : 1;
-  },
-);
+await cli.run(process.argv);

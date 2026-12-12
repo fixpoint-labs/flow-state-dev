@@ -74,3 +74,8 @@ export const listedKey = z.object({
   name: z.string(),
   from: z.enum(["environment", "dotenv", "user", "folder"]).nullable(),
 });
+
+/** What a save answers. */
+export type SaveAnswer = z.infer<typeof saveAnswer>;
+/** One key as the keys view lists it. */
+export type ListedKey = z.infer<typeof listedKey>;

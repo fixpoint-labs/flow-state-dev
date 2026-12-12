@@ -1,32 +1,16 @@
 /**
- * The Teammates lab leg a serves: the lab's own host (`packages/teammates/host.mts`)
- * on its own workers, with every coding harness scripted (two models each, its
- * answer naming the harness, model and access it ran with), the app's one
- * default coder read from `TEAMMATES_HARNESS`, and each request taken as the
- * user it is signed in as (`signedInUser`), so a second principal can post.
- * `fsdev dev --config` serves it.
+ * The Teammates lab leg a serves: the folder this process runs in, opened as `teammates start`
+ * opens one and built by the same start hook (`teammatesApp`), with every coding harness scripted
+ * (two models each, its answer naming the harness, model and access it ran with), the default
+ * coder pinned by `TEAMMATES_HARNESS`, and each request taken as the user it is signed in as
+ * (`signedInUser`, an in-process override), so a second principal can post. `fsdev dev --config`
+ * serves it.
  */
-import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { openTeammates } from "../../../../packages/teammates/host.mts";
+import { teammatesApp } from "../../../../packages/teammates/server/app.ts";
+import { openTeammatesFolder } from "../../../../packages/teammates/server/kit.ts";
 import { signedInUser } from "../../../teammates-lab/lab.mts";
 
-const need = (key: string) => {
-  const value = process.env[key];
-  if (value === undefined || value === "") throw new Error(`closure lab: ${key} is unset`);
-  return value;
-};
+/** The folder this process runs in, opened as `teammates start` opens one. */
+const opened = await openTeammatesFolder();
 
-const store = need("TEAMMATES_STORE");
-mkdirSync(dirname(store), { recursive: true });
-
-export default await openTeammates({
-  store,
-  model: process.env.TEAMMATES_MODEL ?? "openai/gpt-6-luna",
-  userId: need("TEAMMATES_USER"),
-  user: signedInUser,
-  workdir: need("TEAMMATES_WORKDIR"),
-  runsRoot: join(dirname(store), "teammates-runs"),
-  harness: need("TEAMMATES_HARNESS"),
-  scriptedHarnessStepMs: 200,
-});
+export default await teammatesApp(opened, { user: signedInUser, scriptedHarnessStepMs: 200 });

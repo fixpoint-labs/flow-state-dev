@@ -17,7 +17,7 @@
 - `GOAL_CONTROL=no-reply-back`: Lead asks with `replyRequested`, and the answer the framework sends back when researcher's turn ends is never sent (a scratch patch to `owed-replies.ts`). Step 3 FAILS.
 - `GOAL_CONTROL=no-lead-send`: Lead's `sendMessage` is dropped from its tools (a scratch patch to `message-tool.ts`). Steps 2 and 3 FAIL. Step 5 may fail too: with no way to message, Lead files its research ask as a coding task, and after the pick it filed nothing again (2 of 2 runs).
 - `GOAL_CONTROL=no-reply-tool`: researcher's `sendMessage` is dropped. Step 3 FAILS.
-- `GOAL_CONTROL=no-summary`: Lead's file, in the goal's copy of the workers' tree (`TEAMMATES_TREE`), turns its history summary off (`defaults: { historySummary: false }`; the built-in worker flow folds one by default and the lab wires none of its own); memory stays. Step 4 FAILS: the divider can't say *summarized*.
+- `GOAL_CONTROL=no-summary`: Lead's file, in the goal's copy of the workers' tree, turns its history summary off (`defaults: { historySummary: false }`; the built-in worker flow folds one by default and the lab wires none of its own); memory stays. Step 4 FAILS: the divider can't say *summarized*.  It is served through the goal's own `lab.config.mts`, the same start hook with the copy as its workers' tree.
 - `GOAL_CONTROL=no-memory`: the summary off as above, and memory dropped from the host (a scratch patch to `host.mts`). Step 4 FAILS: nothing holds what left the window.
 
 Step 4 is skipped under `no-model`, `no-lead-send` and `no-reply-back`: its 60 lines test nothing about the step each control reddens.

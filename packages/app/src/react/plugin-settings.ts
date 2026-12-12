@@ -64,22 +64,50 @@ export interface SettingsStatusProps {
   readonly lastFailure: AppSettings["lastFailure"];
   /** Called once Dismiss has cleared the failure: read the settings again. */
   readonly onCleared?: () => void;
+  /**
+   * The app's restart: with it, a waiting change offers *Restart now*, which
+   * calls it. It resolves once the new server answers, or rejects with why
+   * not, which the line shows. The restart itself, and the wait, are the app's.
+   */
+  readonly onRestart?: () => Promise<void>;
 }
 
 /**
  * The line a Settings screen shows once, above its pages: that a change waits
- * for a restart, and the last start that failed, with Dismiss.
+ * for a restart (with *Restart now*, given `onRestart`), and the last start
+ * that failed, with Dismiss.
  */
-export function SettingsStatus({ changed, lastFailure, onCleared }: SettingsStatusProps): ReactNode {
+export function SettingsStatus({ changed, lastFailure, onCleared, onRestart }: SettingsStatusProps): ReactNode {
   const { execute } = useAction({ flowKind: APP_ADMIN_FLOW, action: APP_ADMIN_CLEAR_FAILURE, result: true });
+  const [restarting, setRestarting] = useState(false);
+  const [problem, setProblem] = useState<string>();
   const dismiss = async () => {
     await execute({}, oneOffSessionId());
     onCleared?.();
   };
+  const restart = async () => {
+    setRestarting(true);
+    setProblem(undefined);
+    try {
+      await onRestart!();
+    } catch (error) {
+      setProblem(errorText(error));
+    } finally {
+      setRestarting(false);
+    }
+  };
   return createElement(
     "div",
     { "data-settings-status": "" },
-    changed ? createElement("p", { role: "status", "data-changed": "" }, "Settings changed since this server started. Restart to apply them.") : null,
+    changed
+      ? createElement(
+          "div",
+          { role: "status", "data-changed": "" },
+          createElement("p", null, "Settings changed since this server started. Restart to apply them."),
+          onRestart === undefined ? null : createElement("button", { type: "button", disabled: restarting, onClick: () => void restart() }, restarting ? "Restarting…" : "Restart now"),
+        )
+      : null,
+    problem === undefined ? null : createElement("p", { role: "alert", "data-restart-problem": "" }, problem),
     lastFailure === null
       ? null
       : createElement(

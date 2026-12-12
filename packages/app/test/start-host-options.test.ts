@@ -59,3 +59,24 @@ describe("a start that fails", () => {
     expect(Number.isNaN(Date.parse(failure!.at))).toBe(false);
   });
 });
+
+describe("start's pages and host", () => {
+  it("hands the host the app's page meta, read when start runs", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}" });
+    await createAppCli({ app: "note-app", kit, defaultFolder: box.root, pageMeta: () => ({ "note-app-mark": "1" }), start: vi.fn() }).run(["start", box.root], io());
+    expect(given?.pageMeta).toEqual({ "note-app-mark": "1" });
+  });
+
+  it("with loopbackOnly, refuses a host that isn't loopback before anything listens, with the app's hint", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}" });
+    const lines: string[] = [];
+    const cli = createAppCli({ app: "note-app", kit, defaultFolder: box.root, loopbackOnly: { hint: "Run: note-app share" }, start: vi.fn() });
+    for (const host of ["0.0.0.0", "::", "192.0.2.10"]) {
+      expect(await cli.run(["start", box.root, "--host", host], { cwd: box.root, write: (line) => lines.push(line) })).toBe(2);
+      expect(given).toBeUndefined();
+    }
+    expect(lines.join("\n")).toContain("Run: note-app share");
+    expect(await cli.run(["start", box.root, "--host", "127.0.0.1"], io())).toBe(0);
+    expect(given?.host).toBe("127.0.0.1");
+  });
+});

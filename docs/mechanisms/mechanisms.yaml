@@ -128,7 +128,7 @@ mechanisms:
     file: packages/app/src/settings.ts
     builtOn: [kit, app-folder-scopes, app-folder-trust]
     overlaps:
-      - { id: kit, relation: distinct-jobs, note: "A kit's factory checks the config an app passes at install. This reads the same schema (configSchema) from settings.json without installing the kit. Teammates' server/settings.ts does the same job and goes in FIX-3169." }
+      - { id: kit, relation: distinct-jobs, note: "A kit's factory checks the config an app passes at install. This reads the same schema (configSchema) from settings.json without installing the kit. Teammates reads its settings through this (its kit's config, server/kit.ts) and keeps no loader of its own." }
     status: canonical
     doc: specs/issues/FIX-3176/SPEC.md
 
@@ -139,7 +139,7 @@ mechanisms:
     file: packages/app/src/keys.ts
     builtOn: [app-folder-scopes, app-folder-trust]
     overlaps:
-      - { id: fsdev, relation: distinct-jobs, note: "fsdev's own loader (load-env.ts, an unrestricted .env.local walk-up) moved here and was deleted. fsdev now applies readKeys' result to process.env at one site. Teammates' server/env-file.ts is the same job as this row and goes in FIX-3169." }
+      - { id: fsdev, relation: distinct-jobs, note: "fsdev's own loader (load-env.ts, an unrestricted .env.local walk-up) moved here and was deleted. fsdev now applies readKeys' result to process.env at one site. Teammates keeps no env-file loader of its own: its keys come through this row." }
       - { id: coding-harness, relation: distinct-jobs, note: "harnessEnv decides which names a harness child sees. This decides which values the host process holds. The proxy names are one list (PROXY_ENV_NAMES) shared by both." }
     status: canonical
     doc: specs/issues/FIX-3176/SPEC.md
@@ -177,7 +177,7 @@ mechanisms:
     builtOn: [host]
     overlaps:
       - { id: host, relation: distinct-jobs, note: "host is the process that holds createFlowState and answers a platform; node's serve() is its adapter. This decides which process serves (parent or child), restarts it and serves an app's pages beside the API, through that adapter." }
-      - { id: fsdev, relation: distinct-jobs, note: "fsdev dev was the host; it now resolves only its runtime (a config, or discovered flows) and hands it here. Teammates' server/supervise.ts is a second restart parent and goes in FIX-3169." }
+      - { id: fsdev, relation: distinct-jobs, note: "fsdev dev was the host; it now resolves only its runtime (a config, or discovered flows) and hands it here. Teammates' start is createAppCli's, so it runs under this restart parent too; its serve fronts that start." }
     status: canonical
     doc: specs/issues/FIX-3181/SPEC.md
 
@@ -1038,8 +1038,8 @@ mechanisms:
   - id: fsdev
     job: The terminal interface. fsdev run executes a flow, fsdev dev serves it with the DevTool, fsdev gen calls a package's generator hook.
     package: "@flow-state-dev/fsdev"
-    anchor: executeDevCommand
-    file: packages/fsdev/src/commands/dev.ts
+    anchor: loadFsdevConfig
+    file: packages/fsdev/src/load-config.ts
     builtOn: [execution, host]
     overlaps: []
     status: canonical
