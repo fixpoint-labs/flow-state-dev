@@ -8,7 +8,7 @@
 
 **Signal:** the real `teammates` command (`packages/teammates/bin/teammates.mjs`) and the clone's own `dev` script; no model is called, and coding workers are on the scripted harness (`GOAL_HARNESS=stub`).
 
-- *a* (a fresh clone): `teammates start <clone>` opens it with no step first: the banner reads `Folder: <clone>  (named)` and the store is at `<clone>/.flow-state/data/teammates/teammates.sqlite`. Then `teammates init <clone> --trust` exits 0 and `git status --porcelain` is empty. The root holds no `teammates.json`, `.teammates`, `kits` or `.fsdev` (FIX-3199's R3).
+- *a* (a fresh clone): `teammates start <clone>` opens it with no step first: the banner reads `Folder: <clone>  (named)` and the store is at `<clone>/.flow-state/data/teammates/teammates.sqlite`. Then `teammates init <clone> --trust` exits 0 and `git status --porcelain` is empty. The root holds no old-layout path: the app kit's `oldLayoutProblem` with Teammates' own list finds none (FIX-3199's R3).
 - *b* (the root, no folder named): `teammates start` run in the clone's root reads `Folder: <clone>  (this folder has .flow-state/settings.json)`; the app context (`lab-context` → `context`) lists the committed `setup` and `checks`.
 - *c* (the dev script): `pnpm run dev` in the clone's `packages/teammates` (the clone's own script, with the checkout's installed packages linked in) keeps its data under the root's `.flow-state/data/teammates/` and makes no `packages/teammates/.flow-state/`.
 - *d* (capped to a named set): `goals/teammates-lab/runs-from-its-folder/` and `goals/app-kit/a-plugin-tab-in-teammates/` (the one goal this issue edits) each pass. `GOAL_SKIP_D=1` leaves them out, and the verdict then fails on *d*.

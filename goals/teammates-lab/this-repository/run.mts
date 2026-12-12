@@ -13,6 +13,8 @@ import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient, viewRef } from "@flow-state-dev/client";
+import { oldLayoutProblem } from "@flow-state-dev/core/flow-state-dir";
+import { OLD_LAYOUT } from "../../../packages/teammates/server/kit.ts";
 import { goalTmpDir, intentFreeEnv, REPO_ROOT, runGoal, sleep, stopProcessGroup } from "../../lib/index.mts";
 
 const BIN = join(REPO_ROOT, "packages/teammates/bin/teammates.mjs");
@@ -21,8 +23,6 @@ const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 if (!["", "no-folder"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
 const USER = "u_goal";
-/** FIX-3199's R3, and the app kit's refusal list: none of these may be at the root. */
-const OLD_LAYOUT = ["teammates.json", ".teammates", "kits", ".fsdev"];
 
 const dir = goalTmpDir("teammates-this-repository");
 const HOME = join(dir, "home");
@@ -105,8 +105,9 @@ await runGoal(async (failures, tell) => {
   if (init.status !== 0) failures.push(`a:init: exited ${init.status}: ${said(init).slice(-400)}`);
   const dirty = git(root, "status", "--porcelain").trim();
   if (dirty !== "") failures.push(`a:clean: init left the tree changed:\n${dirty}`);
-  const old = OLD_LAYOUT.filter((path) => existsSync(join(root, path)));
-  if (old.length > 0) failures.push(`a:no-old-layout: the root holds ${old.join(", ")}`);
+  // FIX-3199's R3: the refusal `start` itself runs, with Teammates' own list beside the app kit's.
+  const old = oldLayoutProblem(root, OLD_LAYOUT);
+  if (old !== undefined) failures.push(`a:no-old-layout: ${old}`);
   evidence.push(`a: init exit ${init.status}, git status ${JSON.stringify(dirty)}`);
 
   // ---- b · start at the root with no folder named opens the root, with the committed commands ----
