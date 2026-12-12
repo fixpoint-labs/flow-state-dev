@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 330" role="img" aria-label="Today: the super app runs fsdev dev --app on packages/teammates, sets TEAMMATES_APP for the preview boot, and clones into TEAMMATES_WORKDIR, which Teammates no longer reads. After: the super app runs teammates start on one named folder, SUPER_APP_TEAMMATES_FOLDER or this checkout, whose committed .flow-state/settings.json makes it a Teammates folder; the clone fills that folder when it is empty; the two old variables are refused by name."
+<svg viewBox="0 0 940 330" role="img" aria-label="Today: the super app runs fsdev dev --app on packages/teammates, sets TEAMMATES_APP for the preview boot, and clones into TEAMMATES_WORKDIR, which Teammates no longer reads. After: the super app runs teammates start on one named folder, SUPER_APP_TEAMMATES_FOLDER or this checkout, whose .flow-state/, committed by FIX-3170, makes it a Teammates folder; the clone fills that folder when it is empty; the two old variables are refused by name."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -58,9 +58,9 @@
   <text class="t-m" x="498" y="120">the clone fills it when empty</text>
   <text class="t-x" x="498" y="138">TEAMMATES_WORKDIR, TEAMMATES_APP: refused by name</text>
   <rect class="kit" x="484" y="162" width="440" height="96" rx="5"/>
-  <text class="t-bb" x="498" y="184">the folder · a repository</text>
-  <text class="t-k" x="498" y="206">.flow-state/settings.json   {}   committed</text>
-  <text class="t-k" x="498" y="224">.flow-state/.gitignore      .env</text>
+  <text class="t-bb" x="498" y="184">this repository · its .flow-state/ from FIX-3170</text>
+  <text class="t-k" x="498" y="206">.flow-state/settings.json   committed by FIX-3170</text>
+  <text class="t-m" x="498" y="224">contents: FIX-3170 · needs R1 committed, R2 untrusted, R3</text>
   <text class="t-m" x="498" y="242">.flow-state/data/teammates/   the store, ignored</text>
   <path class="arrow" d="M704 146 L704 160"/>
   <text class="t-s" x="484" y="286">Teammates and the app kit do not change: teammates start</text>

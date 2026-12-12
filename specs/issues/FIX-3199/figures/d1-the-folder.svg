@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 432" role="img" aria-label="D1, which folder the super app opens Teammates on. Chosen: this repository, by a committed settings file. Instead of: a folder of its own made by teammates init. It comes down to what the team works on: this repository against an empty one. The price: a setting saved in pnpm dev dirties a tracked file. Locks in: the repository root is a Teammates folder. Flips if the super app&#x27;s team should not work on this repository."
+<svg viewBox="0 0 940 432" role="img" aria-label="D1, which folder the super app opens Teammates on. Chosen: this repository, on the .flow-state folder FIX-3170 commits. Instead of: a folder of its own made by teammates init. It comes down to what the team works on: this repository against an empty one. The price: a setting saved in pnpm dev dirties a tracked file. Locks in: the super app opens this checkout, named; FIX-3170 owns its contents. Flips if the super app&#x27;s team should not work on this repository."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -43,7 +43,7 @@
   <text class="t-q" x="32" y="52">Which folder does the super app open Teammates on?</text>
   <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
   <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-  <text class="t-h c-code" x="228" y="112">This repository, by a committed file</text>
+  <text class="t-h c-code" x="228" y="112">This repository, FIX-3170&#x27;s .flow-state</text>
   <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
   <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
   <text class="t-h c-lost" x="592" y="112">A folder of its own, made by init</text>
@@ -71,15 +71,15 @@
   <text class="t-lbl" x="32" y="301">ON A VOLUME</text>
   <text class="mark plus" x="228" y="294">+</text>
   <text class="t-b" x="248" y="293">Opens with no step</text>
-  <text class="t-s" x="248" y="311">the file comes with the clone</text>
+  <text class="t-s" x="248" y="311">FIX-3170 commits the folder; the clone has it</text>
   <text class="mark minus" x="592" y="294">−</text>
   <text class="t-b" x="612" y="293">Needs init at start</text>
   <text class="t-s" x="612" y="311">an extra step the super app runs</text>
   <line class="row" x1="16" y1="322" x2="924" y2="322"/>
   <rect class="foot" x="16" y="344" width="446" height="74" rx="5"/>
   <text class="t-lbl" x="32" y="365">LOCKS IN</text>
-  <text class="t-b" x="32" y="385">The repository root is a Teammates folder</text>
-  <text class="t-s" x="32" y="403">{} and .gitignore, as teammates init writes them; never trusted by the super app</text>
+  <text class="t-b" x="32" y="385">The super app opens this checkout, named</text>
+  <text class="t-s" x="32" y="403">its .flow-state/ is FIX-3170&#x27;s; never trusted by the super app</text>
   <rect class="foot" x="478" y="344" width="446" height="74" rx="5"/>
   <text class="t-lbl" x="494" y="365">FLIPS IF</text>
   <text class="t-b" x="494" y="385">The team should not work on this repository</text>

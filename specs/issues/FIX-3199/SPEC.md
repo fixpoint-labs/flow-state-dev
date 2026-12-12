@@ -6,7 +6,7 @@
 
 | Someone who… | Today | After |
 |---|---|---|
-| **runs `pnpm dev` in the super app** | Teammates opens `packages/teammates` through `fsdev dev`, the one route that skips the `teammates` command. A `.teammates/` left there from before 1.0 stops it | Teammates opens this checkout, named, through `teammates start`. The checkout's committed `.flow-state/settings.json` makes it a Teammates folder ([D1](DECISIONS.md#d1)) |
+| **runs `pnpm dev` in the super app** | Teammates opens `packages/teammates` through `fsdev dev`, the one route that skips the `teammates` command. A `.teammates/` left there from before 1.0 stops it | Teammates opens this checkout, named, through `teammates start`. The checkout's own `.flow-state/`, which [FIX-3170](../FIX-3170/) commits, makes it a Teammates folder ([D1](DECISIONS.md#d1)) |
 | **deploys the super app on Railway with a volume** | Sets `TEAMMATES_WORKDIR` for the checkout and `TEAMMATES_APP` for the data. Teammates ignores both since #6378 | Sets one variable, `SUPER_APP_TEAMMATES_FOLDER`. The super app clones this repository there when it is empty, and Teammates' data lives in it, under `.flow-state/data/teammates/` |
 | **still has `TEAMMATES_WORKDIR` or `TEAMMATES_APP` set** | Silently ignored | Teammates is not started; the log names the variable and says to use `SUPER_APP_TEAMMATES_FOLDER`. The other apps start ([D2](DECISIONS.md#d2)) |
 | **has a volume checkout cloned before this change** | n/a | `teammates start` refuses it by name: it holds no `.flow-state/settings.json`. Pull, or delete the folder for a fresh clone |
@@ -26,7 +26,7 @@ reads or sets Teammates' retired variables.**
 
 ```mermaid
 flowchart LR
-  F["a temp clone of this repository · settings file committed"] --> S["super app serve · SUPER_APP_ONLY=teammates · SUPER_APP_TEAMMATES_FOLDER set"]
+  F["a temp clone of this repository · FIX-3170 .flow-state committed"] --> S["super app serve · SUPER_APP_ONLY=teammates · SUPER_APP_TEAMMATES_FOLDER set"]
   S -->|"sign in · GET /teammates/ is the page · banner names the folder as named · store under its .flow-state/data/teammates"| P["PASS"]
   O["TEAMMATES_WORKDIR set"] --> S
   S -->|"teammates not started · log names the variable · kitchen-sink untouched"| P
@@ -37,7 +37,7 @@ flowchart LR
 |---|---|
 | **Goal check** | `goals/teammates-lab/the-super-app-opens-it-on-a-folder/` · real `run.mjs serve`, scripted model · run by the implementer at completion · verdict in the implementation PR |
 | **Signal** | Signed in, `GET /teammates/` answers 200 with Teammates' page; Teammates' stdout banner reads `Folder: <the folder>  (named)`; its store exists under `<folder>/.flow-state/data/teammates/`. Without sign-in the route answers the sign-in redirect. With `TEAMMATES_WORKDIR` or `TEAMMATES_APP` set: no process on 3130, a stderr line naming the variable |
-| **Input** | A shallow clone of this repository's branch on a temp path, so the settings file is the committed one |
+| **Input** | A shallow clone of this repository's branch on a temp path, so the `.flow-state/` is the one FIX-3170 commits, opened untrusted |
 | **Anti-game** | Read the banner and the store path on disk, never `apps.mjs`' arguments |
 | **Control that must fail** | `GOAL_CONTROL=no-folder-arg` starts `teammates start` with no folder: the banner is not `(named)`, so the check FAILS. Today's `main` fails the banner leg too |
 
@@ -62,10 +62,10 @@ One folder, named, in place of a working directory and two variables Teammates s
 + SUPER_APP_TEAMMATES_FOLDER=/fsdev/flow-state-dev
 ```
 
-```diff
-+ .flow-state/settings.json     {}        (committed, as `teammates init` writes it)
-+ .flow-state/.gitignore        .env      (FIX-3165 ER-2)
-```
+The repository root's `.flow-state/` is not this issue's: [FIX-3170](../FIX-3170/) owns its
+contents and how it is made. This issue needs three things of it, stated in
+[DECISIONS → D1](DECISIONS.md#d1): committed at the root (R1), opens untrusted (R2), no
+old-layout path at the root (R3).
 
 **Docs:** no user docs. `apps/super-app/README.md` (Railway table, the volume notes, Settings)
 and `docs/contributing/teammates-from-a-checkout.md` where it names the super app, in the
@@ -94,7 +94,7 @@ implementation PR. No changeset: `apps/super-app` is private.
 | Adds | Existing piece considered | Why it doesn't fit, or how composed |
 |---|---|---|
 | `SUPER_APP_TEAMMATES_FOLDER` | `TEAMMATES_WORKDIR`, `TEAMMATES_APP` | Replaces both with one: since FIX-3169 the checkout and the data are one folder |
-| A committed `.flow-state/settings.json` at this repository's root | `teammates init` | Composed: the same file `init` writes, committed once, so a clone carries it ([D1](DECISIONS.md#d1)) |
+| The super app's default folder: this checkout, named | FIX-3170's committed `.flow-state/` | Composed: opens the folder FIX-3170 sets up; adds no file ([D1](DECISIONS.md#d1)) |
 | The super app's refusal of the two old names | BP-034 | Composed: one check at start, beside the existing "Teammates will fail to start" line ([D2](DECISIONS.md#d2)) |
 
 | The debt | |
@@ -111,16 +111,19 @@ implementation PR. No changeset: `apps/super-app` is private.
 second wiring into Teammates, and ER-1 is false for it.
 
 **[The debt](#whats-already-here-and-the-debt), net down:** a route and two variables go; one
-variable and one committed settings file come. If wrong: a deployment opens the wrong folder
+variable comes. If wrong: a deployment opens the wrong folder
 without saying so.
 
-1. **[D1](DECISIONS.md#d1) · This repository is the super app's Teammates folder, by a committed
-   `.flow-state/settings.json`.** If wrong: a setting saved on Teammates' Settings in `pnpm dev`
+1. **[D1](DECISIONS.md#d1) · The super app opens Teammates on this repository, on the
+   `.flow-state/` FIX-3170 sets up.** If wrong: a setting saved on Teammates' Settings in `pnpm dev`
    dirties a tracked file.
 2. **[D2](DECISIONS.md#d2) · The two old variables are refused by name, so they appear once, in
    that refusal.** If wrong: the done-when's "no longer appear" is read as written, and an
    operator's volume is skipped with no message.
 
 **Open in this spec: none.** No app-kit change, so no cross-epic dependency on FIX-3165.
+
+**Blocked by [FIX-3170](https://linear.app/fixpoint-labs/issue/FIX-3170)** (in spec): its committed
+`.flow-state/` must meet R1–R3 before the implementation PR can pass its goal check.
 
 Feature · `super-app` · small · epic [FIX-3151](../../epics/FIX-3151/SPEC.md)
