@@ -1,6 +1,6 @@
 // FIX-3191: a restart whose start fails puts back the settings files of the last good start, once,
 // each from its own owner's record, and says what it put back; a cold start never rewrites settings.
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -234,6 +234,42 @@ describe("a last-good record another scope owns", () => {
     await expect((await runtime())(COLD)).resolves.toMatchObject({ flowNames: [] });
     expect(existsSync(join(box.root, "nowhere"))).toBe(false);
     expect(JSON.parse(readFileSync(join(dataRoot(), "last-good.folder.json"), "utf8")).settings).toBe(GOOD);
+  });
+
+  it("gives no undo to a settings file that is a link: the user's bytes never land in the folder's records, and the link stays", async () => {
+    const userText = `{"note-app":{"title":"U"},"another-kit":{"command":"the user's own command"}}\n`;
+    box.plant(box.home, { ".flow-state/settings.json": userText });
+    mkdirSync(join(box.root, ".flow-state"), { recursive: true });
+    // A folder writer links the folder's settings file to the user's.
+    symlinkSync(userFile(), folderFile());
+    await grantTrust(box.root, []);
+    await (await runtime())(COLD);
+    const folderRecord = join(dataRoot(), "last-good.folder.json");
+    expect(existsSync(folderRecord) ? readFileSync(folderRecord, "utf8") : "").not.toContain("the user's own command");
+
+    const bad = `{"note-app":{"title":"bad"},"another-kit":{"command":"the user's own command"}}\n`;
+    box.plant(box.home, { ".flow-state/settings.json": bad });
+    // The user's own file goes back from the user's own record; the folder's link is left alone.
+    await (await runtime())(RESTART);
+    expect(readLastFailure(dataRoot())!.rolledBack!.map((file) => file.scope)).toEqual(["user"]);
+    const failedCopy = join(dataRoot(), "failed-settings.folder.json");
+    expect(existsSync(failedCopy) ? readFileSync(failedCopy, "utf8") : "").not.toContain("the user's own command");
+    expect(lstatSync(folderFile()).isSymbolicLink()).toBe(true);
+  });
+
+  it("never puts back a settings file that became a link after its last good start", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    await grantTrust(box.root, []);
+    await (await runtime())(COLD);
+    box.plant(box.home, { ".flow-state/settings.json": `{"note-app":{"title":"bad"},"another-kit":{"command":"the user's own command"}}\n` });
+    rmSync(folderFile());
+    symlinkSync(userFile(), folderFile());
+
+    await (await runtime())(RESTART).catch(() => undefined);
+
+    const failedCopy = join(dataRoot(), "failed-settings.folder.json");
+    expect(existsSync(failedCopy) ? readFileSync(failedCopy, "utf8") : "").not.toContain("the user's own command");
+    expect(lstatSync(folderFile()).isSymbolicLink()).toBe(true);
   });
 
   it("never reads a record file that is a link", async () => {

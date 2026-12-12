@@ -93,9 +93,23 @@ export function startSettingsFiles(app: string, workingRoot: string, principals:
   return files;
 }
 
-/** Each file's text as on disk now, by its `.flow-state/` folder. */
+/**
+ * Each file's text as on disk now, by its `.flow-state/` folder. A settings file
+ * that is a link gets no undo: it is left out, with one line, so its target's
+ * bytes are never copied into this scope's records.
+ */
 export function readStartTexts(files: readonly StartSettingsFile[]): Map<string, string | null> {
-  return new Map(files.map((file) => [file.folder, readSettingsText(file.folder)]));
+  const texts = new Map<string, string | null>();
+  for (const file of files) {
+    if (settingsIsLink(file)) process.stderr.write(`No undo for ${settingsPathOf(file)}: it is a link\n`);
+    else texts.set(file.folder, readSettingsText(file.folder));
+  }
+  return texts;
+}
+
+/** Whether `file`'s settings file is a link. */
+function settingsIsLink(file: StartSettingsFile): boolean {
+  return lstatSync(settingsPathOf(file), { throwIfNoEntry: false })?.isSymbolicLink() === true;
 }
 
 /**
@@ -170,7 +184,8 @@ export async function rollBackSettings(files: readonly StartSettingsFile[], fold
 
 async function rollBackEach(files: readonly StartSettingsFile[], folderTrusted: boolean, rolledBack: RolledBackFile[]): Promise<void> {
   for (const file of files) {
-    if (file.scope === "folder" && !folderTrusted) continue;
+    // A link is never put back: no failed copy of its target, and the link stays as it is.
+    if ((file.scope === "folder" && !folderTrusted) || settingsIsLink(file)) continue;
     const good = readLastGood(file);
     if (good === undefined) continue;
     const failedCopy = join(file.recordDir, failedFile(file.scope));
