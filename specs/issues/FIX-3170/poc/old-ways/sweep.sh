@@ -14,7 +14,7 @@ if [ "${1:-}" = "--control" ]; then
   trap 'rm -rf "$scratch"' EXIT
   mkdir -p "$scratch/goals"
   echo 'process.env.TEAMMATES_WORKDIR' > "$scratch/goals/zz-sweep-control.mts"
-  planted=$(grep -rlE "$PATTERN" "$scratch" | sed "s|^$scratch/||")
+  planted=$(grep -rlE "$PATTERN" "$scratch" | sed "s|^$scratch/||" || true)
   [ -n "$planted" ] || { echo "control: the pattern missed the planted name"; exit 2; }
 fi
 classify() {

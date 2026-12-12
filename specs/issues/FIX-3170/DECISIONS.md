@@ -37,7 +37,7 @@ It comes down to what reaches the app today: a folder's workers reach none until
 | | |
 |---|---|
 | **Instead of** | `dev` keeping `packages/teammates/` as its folder, apart from `start`'s |
-| **Because** | One checkout, one store, one trust record: a conversation started under `dev` is there under `start`. `pnpm` runs a root script from the root, so `pnpm teammates …` opens it from any subfolder. The issue's "the old ways of running it here point at it" |
+| **Because** | One checkout, one store, one trust record: a conversation started under `dev` is there under `start`. `pnpm teammates …` at the repository root opens it; inside a package folder pnpm runs that package's `package.json`, which has no `teammates` script. The issue's "the old ways of running it here point at it" |
 | **Locks in** | The `dev` script runs `fsdev dev` with the root as its working directory; `fsdev.config.mts` keeps opening its own (goals pass scratch folders through it). A store `dev` made in `packages/teammates/.flow-state/` since FIX-3169 is not read or moved (BP-034); the guide says to delete it |
 
 ![D2, which folder dev opens in a checkout. Chosen: the repository root, as start does. Instead of: packages/teammates as its own folder. It comes down to one store per checkout against two that drift apart. The price: conversations dev kept since FIX-3169 stay behind. Locks in: dev runs from the root; fsdev.config.mts still opens its working directory. Flips if dev needs a team apart from start's](figures/d2-one-folder.svg)

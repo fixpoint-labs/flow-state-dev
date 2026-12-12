@@ -6,7 +6,7 @@
 
 | Someone who… | Today | After |
 |---|---|---|
-| **clones this repository and wants Teammates on it** | No `.flow-state/` at the root, so `teammates start` there opens `~/Teammates`, and `teammates start <checkout>` refuses it | With no step first, `pnpm teammates start` from anywhere in the checkout, or `teammates start <checkout>`, opens this repository. `pnpm teammates init` once turns on the committed `setup` and `checks`, and changes no file |
+| **clones this repository and wants Teammates on it** | No `.flow-state/` at the root, so `teammates start` there opens `~/Teammates`, and `teammates start <checkout>` refuses it | With no step first, `pnpm teammates start` from the repository root, or `teammates start <checkout>`, opens this repository. `pnpm teammates init` once turns on the committed `setup` and `checks`, and changes no file |
 | **runs `pnpm --filter @flow-state-dev/teammates dev`** | It opens `packages/teammates/` as its folder: settings and store there, apart from `start`'s | It opens the repository root, the same settings and store `start` uses ([D2](DECISIONS.md#d2)) |
 | **is a coding run Teammates starts on this repository** | Starts with no install and no checks, unless the person set `TEAMMATES_SETUP` and `TEAMMATES_CHECKS` | Runs the committed `setup` (`pnpm install`) first and must pass the committed `checks`, once the folder is trusted |
 | **pulls a change to those committed commands** | n/a | `doctor` says the folder's settings changed; `setup` and `checks` stay unused until `pnpm teammates init` confirms them again |
