@@ -31,3 +31,5 @@
 | 2026-12-12 | 78e1611 | n/a | sweep (leg *e*) | `sweep.sh`: exit 0, 36 files, every one classified, none `fix-3170` (5 FIX-3199, 23 release-docs, 8 the refusal) |
 | 2026-12-12 | 946b25d26f | n/a | PASS | a, b, c, f pass on the shared host helpers |
 | 2026-12-12 | 946b25d26f | n/a | FAIL (expected) | `GOAL_CONTROL=no-folder`: *a:opens*, *a:clean*, *b:commands* |
+| 2026-12-12 | 9749bbb1bd | n/a | PASS | a (run from the scratch parent, the clone named), b, c, f pass |
+| 2026-12-12 | 9749bbb1bd | n/a | FAIL (expected) | `GOAL_CONTROL=no-folder`: *a:opens*, *a:clean*, *b:commands* |
