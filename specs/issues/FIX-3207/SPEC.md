@@ -60,7 +60,9 @@ The walk and its gate are FIX-3171's; the slots are FIX-3172's. Teammates only a
 questions from records the app kit already keeps.
 
 **Teammates' start hook (`server/app.ts`), on top of FIX-3172's change.** Illustrative. The
-built-in team is not a scope: it is a code fill of `workforce.slots.workers` and `teams`.
+built-in team is not a scope: this issue moves it, in `host.mts`, to a code fill of
+`workforce.slots.workers` and `teams` (the workforce kit's `contributes`), since two folder-kind
+scopes share one root key ([cross-spec note on #6411](https://github.com/fixpoint-labs/flow-state-dev/pull/6411#issuecomment-7662243941)).
 
 ```diff
 + const where = { workingRoot: opened.workingRoot, trust: opened.trust };

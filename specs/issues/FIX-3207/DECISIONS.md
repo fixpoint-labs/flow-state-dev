@@ -28,7 +28,7 @@ An EM call, on Gitar's security finding on #6410.
 | | |
 |---|---|
 | **Instead of** | The later folder wins a built-in's name, as the walk wins any other key: the first draft's call |
-| **Because** | FIX-3172's rule for a worker id in two scopes is that the later scope replaces the earlier (user first, folder last), with the winner's skills and packages from its own root (`packages/workforce/test/workforce-files.test.ts`, #6411); one id twice in one scope is refused, naming both files (FIX-3171's keyed-slot rule). Read as one more scope, the built-in team would lose a key to any user or folder worker by that rule. The host gives two privileges by worker: who may hand work on (`delegates`) and who holds the reviewers' tool, which changes who is trusted as a GitHub reviewer. Today one built-in holds both: `teammates.chief-of-staff` (`delegates: all`, `capabilities.githubReviewers`); `coder`, `researcher` and `writer` hold neither. With the later folder winning, a trusted repository that ships `chief-of-staff/WORKER.md` inherits both by name (Gitar). Privileges stay where the package put them. A refusal by name (BP-034) says why; a silent skip would hide it |
+| **Because** | FIX-3172's rule for a worker id in two scopes is that the later scope replaces the earlier (user first, folder last), with the winner's skills and packages from its own root (`packages/workforce/test/workforce-files.test.ts`, #6411); one id twice in one scope is refused, naming both files (FIX-3171's keyed-slot rule). The built-in team is filled from code, and without a check a user or folder file could still claim one of its keys. The host gives two privileges by worker: who may hand work on (`delegates`) and who holds the reviewers' tool, which changes who is trusted as a GitHub reviewer. Today one built-in holds both: `teammates.chief-of-staff` (`delegates: all`, `capabilities.githubReviewers`); `coder`, `researcher` and `writer` hold neither. With the later folder winning, a trusted repository that ships `chief-of-staff/WORKER.md` inherits both by name (Gitar). Privileges stay where the package put them. A refusal by name (BP-034) says why; a silent skip would hide it |
 | **Locks in** | At start, a user- or folder-scope file that gives a key the built-in team gives (a worker, or the team's `TEAM.md`) fails the install, naming the file and the built-in. So does a user or folder worker that declares `delegates` or `capabilities.githubReviewers`, naming the file and the privilege. Both privileges are read from the built-in team alone. A repository that wants its own coding brief adds a worker under a new name |
 
 ![D1: what happens when a user or folder worker claims a built-in's name or privilege. Chosen: reserved, refused at start, naming the file. Instead of: the later folder wins. Decides it: whether a trusted repository inherits chief-of-staff's delegation and reviewers' tool by name. Price: a repository can't rewrite a built-in's brief in place. Locks in the built-in names and the two privileges. Flips if a folder worker needs a privilege, through an explicit grant](figures/d1-reserved-names.svg)
@@ -67,20 +67,20 @@ same release. Then FIX-3211 comes first, and Teammates calls it.
   note on #6411](https://github.com/fixpoint-labs/flow-state-dev/pull/6411#issuecomment-7662243941)).
   Teammates contributes it to `workforce.slots.workers` and `teams` in code. Handed as a second
   folder-kind scope it would share the repository's root key (`folder:`), so each would see the
-  other's org and team skills; FIX-3172 now refuses two scopes with one root key. Whether
-  #6411's `host.mts` or this issue makes the move is settled between the two PRs. When a goal
+  other's org and team skills; FIX-3172 now refuses two scopes with one root key. This issue
+  carries the `host.mts` move, confirmed by the plugins EM. When a goal
   passes `tree`, that tree is the code fill.
-- **A file never takes a built-in's name.** The code fill and a file filling one key of a keyed
-  slot is FIX-3171's refusal at start, naming both (`packages/engine/test/flowstate/kits.test.ts`).
-  Across scopes the folder's file wins over the user's, and the winner meets the code fill, so
-  no claim is shadowed: the folder's is refused first, the user's at the next start.
-- **The privileges are Teammates' one check, over one read.** Two reads, named: the built-in
-  read (the code fill's source) gives the reserved set and the two privileges; one read of the
-  `folders` handed to Workforce, the person's and the folder's scopes, is the only walk of
-  them before Workforce's own at install. Every worker in that read is non-built-in by
-  construction, so no origin field is needed. A worker there that declares `delegates` or
-  `capabilities.githubReviewers` is refused, naming its file and the privilege. Every writer of
-  a worker passes through it: the user scope, the folder scope, an enabled plugin's worker files.
+- **The check is one read of the person's and the folder's scopes**, the `folders` handed to
+  Workforce, which leaves out the built-in team by construction. The reserved set is the code
+  fill's worker ids and team keys. Any reserved key in that read is a claimant and is refused,
+  naming its file and the built-in. Any worker in that read that declares `delegates` or
+  `capabilities.githubReviewers` is refused, naming its file and the privilege. That read is the
+  only walk of those scopes before Workforce's own at install. Every writer of a worker passes
+  through it: the user scope, the folder scope, an enabled plugin's worker files.
+- **No claimant is shadowed**, since a built-in never competes in that read. When the user and
+  the folder both claim a reserved name, the folder's wins the read and is refused; the user's
+  is refused at the next start. FIX-3171's refusal of a key filled by both code and a file
+  stands behind it.
 - **Chief of Staff can hand a folder's worker work**: its `delegates: all` reaches every worker
   on the roster. Only the right to delegate, and the reviewers' tool, are reserved.
 - **The scopes come from `resolveScopes`** (ER-1): Teammates never joins `.flow-state` itself.
@@ -105,11 +105,11 @@ same release. Then FIX-3211 comes first, and Teammates calls it.
 
 ## Dependencies
 
-- **FIX-3172, unmerged**: spec merged; implementation in draft [#6411](https://github.com/fixpoint-labs/flow-state-dev/pull/6411) (`fix/fix-3172`). This
-  spec relies on what its owner calls stable: the Workforce slot names and `folders.scopes` on
-  `createFlowState`. It needs no new field from #6411
+- **FIX-3172, unmerged**: implementation in draft [#6411](https://github.com/fixpoint-labs/flow-state-dev/pull/6411) (`fix/fix-3172`), which refuses two
+  scopes that share a root key, so the built-in team is a code fill
   ([cross-spec note](https://github.com/fixpoint-labs/flow-state-dev/pull/6411#issuecomment-7662243941)).
-  The implementation PR is **stacked on #6411**, with `fix/fix-3172` merged up into it as it moves.
+  This issue carries the `host.mts` move to the code fill (the plugins EM). The implementation PR
+  is **stacked on #6411**, with `fix/fix-3172` merged up into it as it moves.
 - **FIX-3171, FIX-3173, FIX-3176, FIX-3179, FIX-3180:** merged. The walk, `add`, trust and
   enables, the plugin tabs, the plugin settings page.
 - **Blocks FIX-3162** (the closure's "a worker added there shows up after a restart") and
