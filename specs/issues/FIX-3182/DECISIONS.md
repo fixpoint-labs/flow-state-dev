@@ -30,7 +30,7 @@ org, but for now it can be per app". So leg d asserts that every model call on a
 host, a generator's and an evaluator's, uses the app's key, and asserts no key per principal.
 Leg d keeps the data half (ER-9): principals and tenants land in separate directories and read
 none of each other's. Leg d depends on FIX-3212, which removes the per-principal key path and
-into which FIX-3204 folds. The epic's D8 and ER-11 still say per principal; their amendment is
+into which FIX-3204 is to fold once Jake has seen FIX-3212's list. The epic's D8 and ER-11 still say per principal; their amendment is
 its own small epic-spec PR, opened now, not at wrap.
 
 <a name="decided-not-asked"></a>
@@ -43,7 +43,7 @@ its own small epic-spec PR, opened now, not at wrap.
   |---|---|---|
   | FIX-3203 (#6400) | a · `a:fill` | The fill's stylesheet applies, read as computed style |
   | FIX-3205 (#6396) | a · `a:link` | A linked folder `settings.json` is refused |
-  | FIX-3212 (FIX-3204 folded in; #6399 paused) | d · `d:app-key` | On a multi-principal host, generators and evaluators both use the app's key |
+  | FIX-3212 (FIX-3204 to fold in; #6399 paused) | d · `d:app-key` | On a multi-principal host, generators and evaluators both use the app's key |
   | FIX-3198 (#6403, spec) | d · sign-in; item 3 | How leg d's host knows its caller; its own goal joins item 3 |
   | FIX-3209 (none yet) | the repository check | The spelling test fails on a violation outside `core` in CI; the run already runs it uncached |
 
@@ -79,8 +79,9 @@ its own small epic-spec PR, opened now, not at wrap.
 - **Every finding becomes a child of FIX-3165 that blocks this issue**, filed through
   `issue-manager`; none is deferred to another epic.
 - **Blocks relations.** FIX-3169, 3176, 3177, 3178, 3179, 3180, 3181, 3189, 3191, 3198, 3203,
-  3204, 3205, 3209 and 3212 block this issue (written 2026-12-12 with this spec). FIX-3189 and 3191
-  were merged before it, and the run re-runs their goals in item 3.
+  3205, 3209 and 3212 block this issue, and FIX-3204 until it closes in favour of FIX-3212
+  (written 2026-12-12 with this spec). FIX-3189 and 3191 were merged before it, and the run
+  re-runs their goals in item 3.
 
 ## Considered and dropped
 
@@ -106,7 +107,8 @@ one commit and one host. Watermark: `main` at `bf9d4f17ba`.
   now named one by one, FIX-3189 and 3191 included.
 - **Direction approved by the EM under Jake's delegation (2026-12-12): no one-way door.**
 - **Owner decision (Jake, 2026-12-12)** — model keys are per app: leg d drops its per-principal
-  key check for `d:app-key`, and its key control for `no-evaluation-model`. Leg d then points at
+  key check for `d:app-key`, whose control is `principal-key-file`: a different key in alice's
+  user-scope `.env`, which the app's key must still win over. Leg d then points at
   FIX-3212, and the D8 and ER-11 amendment moves to its own epic-spec PR (Architect's coherence check).
 
 **Open: none.**
