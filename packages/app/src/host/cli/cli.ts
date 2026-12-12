@@ -22,6 +22,7 @@ import { resolveTrust, type TrustedKit } from "../../trust";
 import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
 import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
+import { isLoopbackHost } from "@flow-state-dev/node";
 import { AppHostError } from "../server/host-error";
 import { recordFailure } from "../server/last-failure";
 import { runAppHost } from "../server/serve-host";
@@ -98,6 +99,19 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * the folder's trust stays. Default `false`.
    */
   readonly gitRepository?: boolean;
+  /**
+   * Extra `<meta name content>` on every page `start` serves (`runAppHost`'s
+   * `pageMeta`), read in the process that serves, so a value can come from its
+   * launch environment. Never a secret: every page carries it.
+   */
+  readonly pageMeta?: () => Readonly<Record<string, string>>;
+  /**
+   * `start` binds loopback only: a `--host` that isn't loopback is refused
+   * (exit 2) before anything listens, with this line after the refusal (the
+   * app's own command for a network, say). For an app whose `start` serves
+   * with no sign-in of its own. Absent: any host, under `runAppHost`'s guard.
+   */
+  readonly loopbackOnly?: { readonly hint: string };
 }
 
 /**
@@ -244,6 +258,9 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       "no-open": { type: "boolean" },
       dotenv: { type: "string", multiple: true },
     });
+    if (options.loopbackOnly !== undefined && values.host !== undefined && !isLoopbackHost(values.host)) {
+      throw new UsageError(`${app} start serves with no sign-in, so it binds loopback only, not ${values.host}. ${options.loopbackOnly.hint}`);
+    }
     const port = values.port === undefined ? (options.defaultPort ?? 0) : Number(values.port);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port ?? options.defaultPort}`);
     const { workingRoot, choice } = folderOf(positionals, io);
@@ -264,6 +281,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       supervise: true,
       open: values["no-open"] !== true,
       banner: [folderLine(workingRoot, choice)],
+      ...(options.pageMeta === undefined ? {} : { pageMeta: options.pageMeta() }),
       check,
       runtime: async () => {
         check();

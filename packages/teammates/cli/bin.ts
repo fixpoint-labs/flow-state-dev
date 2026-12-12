@@ -8,37 +8,43 @@
  *     teammates serve [folder] [--port n] [--host h]
  *     teammates hash-password < password
  *
- * `init`, `start` and `doctor` are the app kit's (`createAppCli`): the folder's settings are
+ * Every command is the app kit's `createAppCli`: `init`, `start` and `doctor` its own, `serve`,
+ * `hash-password` and `--version` mounted as Teammates' `commands`. The folder's settings are
  * `.flow-state/settings.json` → `teammates`, its data `.flow-state/data/teammates/`, and keys the
  * person's own (`~/.flow-state/.env`). With no folder named: this one if it holds
  * `.flow-state/settings.json`, else `~/Teammates`. A folder on Teammates' layout from before
- * `.flow-state/` is refused by name. `serve` puts a sign-in in front of `start` for a network.
+ * `.flow-state/` is refused by name. `init` makes a folder no repository holds one (`gitRepository`).
+ * `start` binds loopback only; `serve` puts a sign-in in front of it for a network.
  */
 import type { AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseArgs, styleText, type ParseArgsOptionsConfig } from "node:util";
-import { createAppCli, launchEnv, resolveFolder } from "@flow-state-dev/app/host";
-import { errorText } from "@flow-state-dev/core/helpers";
-import { isLoopbackHost } from "@flow-state-dev/node";
+import { styleText } from "node:util";
+import { AppHostError, createAppCli, launchEnv, resolveFolder, type AppCommandArgs } from "@flow-state-dev/app/host";
 import { plainHttpRefusal } from "@flow-state-dev/node/sign-in";
 import { freePort } from "@flow-state-dev/workspace";
 import { teammatesApp } from "../server/app.ts";
+import { SIGN_IN_META } from "../server/sign-in-ref.ts";
 import { createGateway } from "../server/gateway.ts";
 import { DEFAULT_PORT, OLD_LAYOUT, teamName, teammatesKit } from "../server/kit.ts";
 import { packageRoot } from "../server/package-root.ts";
 import { teammatesReadiness } from "../server/readiness.ts";
 import { HASH_VARIABLE, makePasswordHash, readPasswordHash } from "../server/sign-in.ts";
 
-/** Bad arguments or a folder a command refuses. */
-const EXIT_USAGE = 2;
-
-class UsageError extends Error {}
+/** Bad arguments or a folder a command refuses: exit 2, before anything is written or listens. */
+const refused = (message: string) => new AppHostError(message, 2);
 
 const readiness = teammatesReadiness();
 
 /** The folder a command opens with none named and this one not Teammates'. */
 const DEFAULT_FOLDER = "~/Teammates";
+
+/**
+ * Set by `serve` for the `start` it fronts (its restart parent passes it on): every page that start
+ * serves says it sits behind the sign-in, so the Settings screen offers Sign out. Not a secret, and
+ * nothing else reads it.
+ */
+const BEHIND_SIGN_IN = "TEAMMATES_BEHIND_SIGN_IN";
 
 const cli = createAppCli({
   app: "teammates",
@@ -47,72 +53,36 @@ const cli = createAppCli({
   defaultPort: DEFAULT_PORT,
   oldLayout: OLD_LAYOUT,
   pages: "@flow-state-dev/teammates/app",
+  // D1: the folder `init` makes Teammates' becomes a git repository when none holds it.
+  gitRepository: true,
+  // `start` serves with no sign-in: off loopback, that would be every machine on the network.
+  loopbackOnly: { hint: "To serve others on a network, run: teammates serve --host <host>" },
+  pageMeta: (): Record<string, string> => (launchEnv()[BEHIND_SIGN_IN] === "1" ? { [SIGN_IN_META]: "1" } : {}),
   readiness: () => readiness.read(),
   start: (opened) => teammatesApp(opened),
+  commands: {
+    serve: {
+      summary: `Run it as a server others reach, behind a password (its hash in ${HASH_VARIABLE})`,
+      options: { port: { type: "string" }, host: { type: "string" } },
+      run: ({ values, positionals }) => serve(values, positionals),
+    },
+    "hash-password": {
+      summary: "Read a password on stdin and print the hash serve takes",
+      run: () => hashPasswordCommand(),
+    },
+    "--version": {
+      summary: "Print the version",
+      run: async () => {
+        process.stdout.write(`${version()}\n`);
+        return 0;
+      },
+    },
+  },
 });
-
-const MORE_HELP = `
-  teammates serve [folder]           Run it as a server others reach, behind a password (its hash in ${HASH_VARIABLE})
-  teammates hash-password            Read a password on stdin and print the hash serve takes
-`;
 
 /** The package's version, for `--version`. */
 function version(): string {
   return (JSON.parse(readFileSync(join(packageRoot(import.meta.url), "package.json"), "utf8")) as { version: string }).version;
-}
-
-/**
- * The commands `createAppCli` doesn't have yet. FIX-3173 deletes this switch: `createAppCli({ commands })`
- * mounts `serve` and `hash-password`.
- */
-async function main(argv: readonly string[]): Promise<number> {
-  const [command, ...rest] = argv;
-  switch (command) {
-    case "serve":
-      return serve(rest);
-    case "hash-password":
-      return hashPasswordCommand(rest);
-    case "--version":
-    case "-v":
-      process.stdout.write(`${version()}\n`);
-      return 0;
-    case undefined:
-    case "help":
-    case "--help":
-    case "-h": {
-      const code = await cli.run(process.argv);
-      process.stdout.write(MORE_HELP);
-      return code;
-    }
-    case "start":
-      refuseOffLoopback(rest);
-      return cli.run(process.argv);
-    default:
-      return cli.run(process.argv);
-  }
-}
-
-/**
- * `start` serves with no sign-in, so it binds loopback only: off loopback that would be every
- * machine on the network. `serve` puts the sign-in in front.
- *
- * @throws UsageError for a `--host` that isn't loopback.
- */
-function refuseOffLoopback(argv: readonly string[]): void {
-  const { values } = parseArgs({ args: [...argv], options: { host: { type: "string" } }, allowPositionals: true, strict: false });
-  const host = values.host;
-  if (typeof host === "string" && !isLoopbackHost(host)) {
-    throw new UsageError(`teammates start serves with no sign-in, so it binds loopback only, not ${host}. To serve others on a network, run: teammates serve --host ${host}`);
-  }
-}
-
-/** `parseArgs` with its refusals as usage errors. */
-function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], options: T) {
-  try {
-    return parseArgs({ args: [...argv], options, allowPositionals: true, strict: true });
-  } catch (error) {
-    throw new UsageError(errorText(error));
-  }
 }
 
 /**
@@ -123,24 +93,24 @@ function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], o
  * `TEAMMATES_TRUST_PROXY`) are read only from the launch environment, never a key file: anything
  * that writes the folder, or a coding run, can change those.
  */
-async function serve(argv: readonly string[]): Promise<number> {
-  const { values, positionals } = args(argv, { port: { type: "string" }, host: { type: "string" } });
+async function serve(values: AppCommandArgs["values"], positionals: readonly string[]): Promise<number> {
   const startedWith = launchEnv();
   // An empty PORT, as a host or compose file can set it, means no port was given.
-  const port = values.port ?? (startedWith.PORT || undefined);
-  if (port !== undefined && !/^\d+$/.test(port)) throw new UsageError(`--port must be a number, not "${port}"`);
+  const port = (values.port as string | undefined) ?? (startedWith.PORT || undefined);
+  if (port !== undefined && !/^\d+$/.test(port)) throw refused(`--port must be a number, not "${port}"`);
   const credential = readPasswordHash(startedWith);
-  if ("problem" in credential) throw new UsageError(credential.problem);
-  const host = values.host ?? "0.0.0.0";
+  if ("problem" in credential) throw refused(credential.problem);
+  const host = (values.host as string | undefined) ?? "0.0.0.0";
   const refusal = plainHttpRefusal(host, {
     secureCookie: startedWith.TEAMMATES_SECURE_COOKIE === "1",
     allowHttp: startedWith.TEAMMATES_ALLOW_HTTP === "1",
     names: { secureCookie: "TEAMMATES_SECURE_COOKIE", allowHttp: "TEAMMATES_ALLOW_HTTP" },
   });
-  if (refusal !== undefined) throw new UsageError(refusal);
+  if (refusal !== undefined) throw refused(refusal);
   // The server doesn't inherit the hash. This process's own /proc entry still holds it, and a
   // coding run under the same user can read it there: D8 accepts that (an offline guess at the hash).
   delete process.env[HASH_VARIABLE];
+  process.env[BEHIND_SIGN_IN] = "1";
   // The folder, chosen once by `start`'s own rules: the gateway's cookie is named after it, and `start` is handed it.
   const { workingRoot } = resolveFolder({ folder: positionals[0], cwd: process.cwd(), defaultFolder: DEFAULT_FOLDER, oldLayout: OLD_LAYOUT });
   const inner = await freePort();
@@ -156,7 +126,7 @@ async function serve(argv: readonly string[]): Promise<number> {
   const publicPort = port === undefined ? DEFAULT_PORT : Number(port);
   await new Promise<void>((resolveListen, reject) => {
     gateway.once("error", (error: NodeJS.ErrnoException) =>
-      reject(error.code === "EADDRINUSE" ? new UsageError(`Port ${publicPort} is in use. Is Teammates already serving? Pick another with --port.`) : error),
+      reject(error.code === "EADDRINUSE" ? refused(`Port ${publicPort} is in use. Is Teammates already serving? Pick another with --port.`) : error),
     );
     gateway.listen(publicPort, host, () => resolveListen());
   });
@@ -189,8 +159,7 @@ async function serve(argv: readonly string[]): Promise<number> {
  * takes as TEAMMATES_PASSWORD_HASH. On stdin, not as an argument, so it stays out of shell history
  * and the process list. A password under 10 characters is refused here, the one place it is seen.
  */
-async function hashPasswordCommand(argv: readonly string[]): Promise<number> {
-  args(argv, {});
+async function hashPasswordCommand(): Promise<number> {
   if (process.stdin.isTTY) process.stderr.write("Password (at least 10 characters), then Enter: ");
   let input = "";
   for await (const chunk of process.stdin) {
@@ -198,17 +167,13 @@ async function hashPasswordCommand(argv: readonly string[]): Promise<number> {
     if (input.includes("\n")) break;
   }
   const made = makePasswordHash(input.split(/\r?\n/)[0] ?? "");
-  if ("problem" in made) throw new UsageError(made.problem);
+  // On stderr, never stdout: stdout is the hash, and a script writes it to a file.
+  if ("problem" in made) {
+    process.stderr.write(`${made.problem}\n`);
+    return 2;
+  }
   process.stdout.write(`${made.hash}\n`);
   return 0;
 }
 
-main(process.argv.slice(2)).then(
-  (code) => {
-    process.exitCode = code;
-  },
-  (error: unknown) => {
-    process.stderr.write(`${styleText("red", "Error:")} ${errorText(error)}\n`);
-    process.exitCode = error instanceof UsageError ? EXIT_USAGE : 1;
-  },
-);
+await cli.run(process.argv);

@@ -106,16 +106,16 @@ describe("teammates serve", () => {
     const appDir = await appFolder();
     const none = run(["serve", appDir, "--port", "0"], ENV);
     expect(none.status).toBe(2);
-    expect(none.stderr).toContain("TEAMMATES_PASSWORD_HASH isn't set");
-    expect(none.stderr).toContain("teammates hash-password");
+    expect(none.stdout).toContain("TEAMMATES_PASSWORD_HASH isn't set");
+    expect(none.stdout).toContain("teammates hash-password");
     // Anything that writes the folder could put its own hash there: it is never read from a key file.
     writeFileSync(join(appDir, ".flow-state", ".env"), `TEAMMATES_PASSWORD_HASH=${HASH}\n`);
-    expect(run(["serve", appDir, "--port", "0"], ENV).stderr).toContain("TEAMMATES_PASSWORD_HASH isn't set");
+    expect(run(["serve", appDir, "--port", "0"], ENV).stdout).toContain("TEAMMATES_PASSWORD_HASH isn't set");
     inKeyFile(`TEAMMATES_PASSWORD_HASH=${HASH}`);
-    expect(run(["serve", appDir, "--port", "0"], ENV).stderr).toContain("TEAMMATES_PASSWORD_HASH isn't set");
+    expect(run(["serve", appDir, "--port", "0"], ENV).stdout).toContain("TEAMMATES_PASSWORD_HASH isn't set");
     const garbled = run(["serve", appDir, "--port", "0"], { ...ENV, TEAMMATES_PASSWORD_HASH: PASSWORD });
     expect(garbled.status).toBe(2);
-    expect(garbled.stderr).toContain("isn't a hash from `teammates hash-password`");
+    expect(garbled.stdout).toContain("isn't a hash from `teammates hash-password`");
   });
 
   // The sign-in page shows the team's own name, as the Settings screen does: the folder's setting, or TEAMMATES_NAME over it.
@@ -177,7 +177,7 @@ describe("teammates serve", () => {
     const refused = run(["serve", appDir, "--port", "0", "--host", "127.0.0.1"], { ...ENV, TEAMMATES_PASSWORD_HASH: oddN });
     expect(refused.status).toBe(2);
     expect(refused.stdout).not.toContain("serving at");
-    expect(refused.stderr).toContain("isn't a hash from `teammates hash-password`");
+    expect(refused.stdout).toContain("isn't a hash from `teammates hash-password`");
   });
 
   // Off loopback the password and the session cookie cross a network: only over HTTPS, unless the operator says otherwise.
@@ -185,9 +185,9 @@ describe("teammates serve", () => {
     const appDir = await appFolder();
     const refused = run(["serve", appDir, "--port", "0"], STARTED);
     expect(refused.status).toBe(2);
-    expect(refused.stderr).toContain("Refusing to serve on 0.0.0.0 over plain HTTP");
-    expect(refused.stderr).toContain("TEAMMATES_SECURE_COOKIE=1");
-    expect(refused.stderr).toContain("TEAMMATES_ALLOW_HTTP=1");
+    expect(refused.stdout).toContain("Refusing to serve on 0.0.0.0 over plain HTTP");
+    expect(refused.stdout).toContain("TEAMMATES_SECURE_COOKIE=1");
+    expect(refused.stdout).toContain("TEAMMATES_ALLOW_HTTP=1");
   });
 
   it("serves plain HTTP off loopback once the operator allows it, or says HTTPS is in front", async () => {
@@ -209,7 +209,7 @@ describe("teammates serve", () => {
     const refused = run(["serve", appDir, "--port", "0"], STARTED);
     expect(refused.status).toBe(2);
     expect(refused.stdout).not.toContain("serving at");
-    expect(refused.stderr).toContain("Refusing to serve on 0.0.0.0 over plain HTTP");
+    expect(refused.stdout).toContain("Refusing to serve on 0.0.0.0 over plain HTTP");
   });
 
   // Trusting X-Forwarded-For moves who failed onto a header a client writes: the operator's call too, never a key file's.

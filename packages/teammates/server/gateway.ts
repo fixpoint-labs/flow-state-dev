@@ -3,8 +3,7 @@
  * (`@flow-state-dev/node/sign-in`, password only), then every request of a signed-in browser passed
  * to the Teammates server on loopback: pages, the flow API, live streams and WebSocket upgrades.
  * `GET /healthz` is answered here without signing in, for a container's health check: up or not,
- * never the server's own reason. Each page it passes on is marked as behind a sign-in
- * (`SIGN_IN_META`), so the Settings screen offers Sign out.
+ * never the server's own reason.
  */
 import { request as httpRequest, createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
@@ -12,7 +11,6 @@ import { connect } from "node:net";
 import { resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import { createSignIn, type SignInOptions } from "@flow-state-dev/node/sign-in";
-import { SIGN_IN_META } from "./sign-in-ref.ts";
 
 /** What the gateway signs in to, and where it passes requests. */
 export interface GatewayOptions extends Omit<SignInOptions, "cookie" | "username" | "secret"> {
@@ -48,7 +46,6 @@ export function createGateway({ target, appDir, ...options }: GatewayOptions): S
       up.on("close", () => {
         if (!up.complete) res.destroy();
       });
-      if (isPage(up.headers)) return markPage(up, res);
       res.writeHead(up.statusCode ?? 502, withoutHopHeaders(up.headers));
       up.pipe(res);
     });
@@ -105,26 +102,6 @@ export function createGateway({ target, appDir, ...options }: GatewayOptions): S
     headers.host = `127.0.0.1:${port}`;
     return headers;
   }
-}
-
-/** An uncompressed HTML page: small, and the only answer the mark goes into. */
-function isPage(headers: IncomingHttpHeaders): boolean {
-  return /^text\/html\b/i.test(String(headers["content-type"] ?? "")) && headers["content-encoding"] === undefined;
-}
-
-/** Pass `up`, a page, on with the sign-in mark in its head. */
-function markPage(up: IncomingMessage, res: ServerResponse): void {
-  const chunks: Buffer[] = [];
-  up.on("data", (chunk: Buffer) => chunks.push(chunk));
-  up.on("end", () => {
-    const mark = `<meta name="${SIGN_IN_META}" content="1">`;
-    const html = Buffer.concat(chunks).toString("utf8");
-    const body = Buffer.from(html.includes("</head>") ? html.replace("</head>", `${mark}</head>`) : html, "utf8");
-    const headers = withoutHopHeaders(up.headers);
-    delete headers["content-length"];
-    res.writeHead(up.statusCode ?? 502, { ...headers, "content-length": String(body.length) });
-    res.end(body);
-  });
 }
 
 /** A request target this gateway passes on: a path, not an absolute URL or an authority. */

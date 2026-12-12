@@ -71,18 +71,11 @@ mkdir -p "$HOME_DIR"
 chown "$SERVICE_USER:" "$HOME_DIR"
 as_service() { runuser -u "$SERVICE_USER" -- "$@"; }
 
-# Made once, here, where it is confirmed: a repository whose first commit holds the folder's settings.
-# A folder on the old layout stops this with init's refusal, naming what to move, and nothing written.
-# Only a repository made here gets that commit; a .git already there is left as it is. Every git
-# this runs ignores the repository's hooks and fsmonitor.
-git_() { as_service git -c core.hooksPath=/dev/null -c core.fsmonitor= "$@"; }
+# Made once, here, where it is confirmed. `init` makes the folder a git repository when none holds
+# it, and a .git already there is left as it is. A folder on the old layout stops this with init's
+# refusal, naming what to move, and nothing written.
 if [ ! -f "$APP_DIR/.flow-state/settings.json" ]; then
   as_service "$BIN" init "$APP_DIR" --trust >/dev/null || fail "teammates init refused $APP_DIR (its reason is above)."
-  if [ ! -e "$APP_DIR/.git" ]; then
-    git_ init --quiet "$APP_DIR"
-    git_ -C "$APP_DIR" add .flow-state
-    git_ -C "$APP_DIR" -c user.name=Teammates -c user.email=teammates@localhost commit --quiet -m "Start Teammates"
-  fi
   say "  Made the folder $APP_DIR"
 fi
 

@@ -52,7 +52,7 @@ async function workingRepository(workingRoot: string): Promise<string> {
   // The app kit's check: the workspace's host git (an allowlisted environment, hooks and fsmonitor
   // off), git's own message for any failure but "not a git repository".
   const top = await repositoryTop(workingRoot);
-  if (top === undefined) throw new Error(`teammates: ${workingRoot} is not in a git repository, and the team works in one. Run: git init ${workingRoot}`);
+  if (top === undefined) throw new Error(`teammates: ${workingRoot} is not in a git repository, and the team works in one. Run: teammates init ${workingRoot}`);
   return top;
 }
 
