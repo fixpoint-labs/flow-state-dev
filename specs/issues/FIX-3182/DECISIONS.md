@@ -15,7 +15,7 @@ flowchart TD
   I --> B["leg b · Teammates' own goal plus two git commands"]
   I --> K["a control per leg"]
   K -.->|"rejected · already green for leg b"| X2["today's main as the one control"]
-  I --> S["leg d's sign-in · FIX-3198's approved shape"]
+  I --> S["leg d's principals · a test-only fixture resolver"]
   S -.->|"rejected · guesses an unapproved spec"| X3["a sign-in shape chosen here"]
 ```
 
@@ -44,7 +44,7 @@ its own small epic-spec PR, opened now, not at wrap.
   | FIX-3203 (#6400) | a · `a:fill` | The fill's stylesheet applies, read as computed style |
   | FIX-3205 (#6396) | a · `a:link` | A linked folder `settings.json` is refused |
   | FIX-3212 (FIX-3204 to fold in; #6399 paused) | d · `d:app-key` | On a multi-principal host, generators and evaluators both use the app's key |
-  | FIX-3198 (#6403, spec) | d · sign-in; item 3 | How leg d's host knows its caller; its own goal joins item 3 |
+  | FIX-3198 (#6403, spec) | d · gate rule; item 3 | Leg d takes only its gate rule: loopback, so no sign-in. Its own goal joins item 3 |
   | FIX-3209 (none yet) | the repository check | The spelling test fails on a violation outside `core` in CI; the run already runs it uncached |
 
   FIX-3206 duplicates FIX-3205 and does not block this issue; closing it is the coordinator's.
