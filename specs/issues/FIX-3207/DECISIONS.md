@@ -63,13 +63,22 @@ same release. Then FIX-3211 comes first, and Teammates calls it.
   imported from a tree whose hash is not the enabled one. Each kit gets its value from
   `kitSettings(kit, { key: "plugins.<name>" })`, the key its settings page writes (FIX-3165 ER-10).
   They go in through `openTeammates`' `kits`, so their UI fills are built as FIX-3179's are.
-- **The reservation's convergence point is one check in Teammates' start hook, before the
-  scopes are handed to Workforce**, so nothing is loaded first. It reads the built-in team and
-  the user and folder scopes each through FIX-3172's `readWorkforceRoster` (the shared walk,
-  under the same trust and enable gate), compares worker ids and team keys, and checks the
-  user and folder workers' `delegates` and `capabilities`. Every writer of a worker passes
-  through it: the user scope, the folder scope, and an enabled plugin's worker files. No second
-  walk. Who may delegate, and who holds the reviewers' tool, are read from the built-in roster.
+- **The reservation's convergence point is one check in Teammates' start hook, over one read
+  of the full `folders`, before Workforce installs anything.** The reserved set is the built-in
+  team's worker ids and team keys, from the built-in-only read #6411's `host.mts` already makes
+  (the same read gives the two privileges). Over the merged roster, a worker or team key is
+  refused when its winner's origin is not the built-in scope and its key is reserved; a
+  non-built-in worker that declares `delegates` or `capabilities.githubReviewers` is refused too.
+  A winner from a later scope is enough to find the collision. Every writer of a worker passes
+  through it: the user scope, the folder scope, and an enabled plugin's worker files. One read
+  over the merged result, keyed by origin: no per-scope reads.
+- **This needs one field from FIX-3172 (#6411): each roster worker's and team's origin root,
+  told apart per scope.** Today a root is keyed by its scope's kind and plugin (`rootKey`,
+  `workforce/src/loader/tree-path.ts`), and `assembleRoster` drops it. Teammates hands Workforce
+  two folder-kind scopes (its package's team and the repository's `.flow-state/`), so the two
+  roots share one key: the check cannot tell a folder's `chief-of-staff` from the built-in one,
+  and a folder's org-level skills would reach the built-in workers, against FIX-3172's
+  rule that a worker's skills come from its own root. Asked of #6411; not built around.
 - **Chief of Staff can hand a folder's worker work**: its `delegates: all` reaches every worker
   on the roster. Only the right to delegate, and the reviewers' tool, are reserved.
 - **The built-in team's scope is FIX-3172's.** However FIX-3172 hands the package's `workforce/`
@@ -98,7 +107,8 @@ same release. Then FIX-3211 comes first, and Teammates calls it.
 - **FIX-3172, unmerged**: spec merged; implementation in draft [#6411](https://github.com/fixpoint-labs/flow-state-dev/pull/6411) (`fix/fix-3172`). This
   spec relies on two things from it, which its owner says are stable: the Workforce slot
   names and `folders.scopes` on `createFlowState`. The implementation PR is **stacked on
-  #6411**, with `fix/fix-3172` merged up into it as it moves.
+  #6411**, with `fix/fix-3172` merged up into it as it moves. It also needs one field from
+  #6411: each roster entry's origin root, told apart per scope (Decided, not asked).
 - **FIX-3171, FIX-3173, FIX-3176, FIX-3179, FIX-3180:** merged. The walk, `add`, trust and
   enables, the plugin tabs, the plugin settings page.
 - **Blocks FIX-3162** (the closure's "a worker added there shows up after a restart") and
@@ -133,3 +143,6 @@ scoped; nothing in user space reaches Teammates' kits, since its host is the pac
   reserved, because Gitar showed that a later folder winning a name hands it
   `chief-of-staff`'s delegation and reviewers' tool. Goal leg `e` and the `no-reserve` control
   added.
+- **Review round 2 (EM call, the architect's shape)** — the reservation check reads the merged
+  roster once, keyed by origin, in place of one read per scope; it asks #6411 for each entry's
+  origin root.
