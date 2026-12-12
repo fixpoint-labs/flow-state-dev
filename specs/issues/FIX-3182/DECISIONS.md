@@ -50,7 +50,7 @@ its own small epic-spec PR, opened now, not at wrap.
   FIX-3206 duplicates FIX-3205 and does not block this issue; closing it is the coordinator's.
 - **Leg d's sign-in is FIX-3198's, not this plan's.** FIX-3198 is a spec still in review, and as
   drafted it gives a kit app one operator off loopback. Leg d runs on loopback, where an app's own
-  resolver still names each caller from a cookie, as `a-ui-slot-fill-draws` does today. If the
+  resolver still names each caller from a signed credential (below). If the
   approved FIX-3198 changes what a kit app's resolver may do on loopback, leg d takes the
   approved way and the report says so: a stale check, updated, not a finding. This plan chooses
   no sign-in shape.
@@ -66,8 +66,14 @@ its own small epic-spec PR, opened now, not at wrap.
 - **Leg c runs on Teammates.** It is the one app on the kit that runs coding work, and its goal's
   scripted harness already reaches harness-manager. `run-files-stay-out-of-git` stays the small
   version, re-run in item 3.
-- **Leg d uses two users named `alice` in two tenants.** A path keyed on the user id alone puts
-  them in one folder, so the control bites on the tenant segment ER-9 and D8 keep.
+- **Leg d has four callers, so each segment has its own pair.** The two `alice`s in one org and
+  two tenants test the tenant segment (`user-id-only-paths` must fail on them). A third `alice`,
+  in the first one's tenant and another org, tests the org segment (`no-org-segment`, paths keyed
+  on tenant and user only, must fail on that pair). Cursor's security review, 2026-12-12.
+- **Leg d's resolver reads tenant, org and user from a signed fixture credential.** Copying
+  `a-ui-slot-fill-draws`'s cookie, which names only the user and stamps one org on every caller,
+  is explicitly not allowed here: it cannot name the org-only pair. If the approved FIX-3198 shape
+  cannot name two orgs on loopback, that is a finding, not a stale check.
 - **Leg d's key is read at a local OpenAI-compatible endpoint**, set through the host's launch
   environment (the operator's choice, unrestricted under D7). No model is called; the signal is
   the key each request carries.
@@ -110,5 +116,7 @@ one commit and one host. Watermark: `main` at `bf9d4f17ba`.
   key check for `d:app-key`, whose control is `principal-key-file`: a different key in alice's
   user-scope `.env`, which the app's key must still win over. Leg d then points at
   FIX-3212, and the D8 and ER-11 amendment moves to its own epic-spec PR (Architect's coherence check).
+- **Cursor's security review (2026-12-12)** — no two callers differed by org alone: leg d gains a
+  fourth caller and the `no-org-segment` control, read from a signed credential.
 
 **Open: none.**
