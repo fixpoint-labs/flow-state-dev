@@ -51,7 +51,7 @@ export async function loadKeys(cwd: string, dotenv: readonly string[] = []): Pro
     );
   }
   for (const { name, file } of read.refused) {
-    process.stderr.write(`fsdev: ignored ${name} in ${file}: a found env file can't set a proxy or a provider base URL. Set it in the shell or a --dotenv file.\n`);
+    process.stderr.write(`fsdev: ignored ${name} in ${file}: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs. Set it in the shell or a --dotenv file.\n`);
   }
   // The one place fsdev's keys reach process.env: after the launch snapshot readKeys took, never over a
   // set name, and only the files' names (the launch environment is the process's already).

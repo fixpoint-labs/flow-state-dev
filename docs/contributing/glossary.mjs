@@ -1485,6 +1485,12 @@ const EXEMPTIONS = [
     why: "git's own setting name",
   },
   {
+    path: /^packages\/app\/(src\/keys|test\/keys\.test)\.ts$/,
+    line: /SSH_ASKPASS/,
+    rules: ["ask-symbol"],
+    why: "ssh's and git's own variable name, refused from a found env file",
+  },
+  {
     path: /^packages\/ui\/test\/render\/status-tokens\.test\.tsx$/,
     line: /never as an ask/,
     rules: ["ask-prose"],

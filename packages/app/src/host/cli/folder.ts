@@ -136,7 +136,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   const where = { workingRoot, trust, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
   const keys = await readKeys(where, { dotenv: o.dotenv ?? [] });
   for (const file of keys.skipped) write(`skipped ${file}: ${workingRoot} is not a trusted folder. Trust it with init --trust.`);
-  for (const { name, file } of keys.refused) write(`ignored ${name} in ${file}: a found env file can't set a proxy or a provider base URL.`);
+  for (const { name, file } of keys.refused) write(`ignored ${name} in ${file}: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs.`);
   // The one place start-up keys reach process.env, never over a launch name. On a multi host these
   // are only the launch environment, --dotenv and the trusted folder's .env (`principal: null` above),
   // which FIX-3181 DECISIONS has start apply; no principal's own key is read here.

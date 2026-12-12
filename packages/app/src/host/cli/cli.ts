@@ -314,7 +314,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       for (const problem of error.problems) line("fail", "Settings", `${problem.file}: ${problem.message}`);
     }
     const keys = await readKeys(where);
-    for (const { name, file } of keys.refused) line("warn", "Keys", `${name} in ${file} is ignored: a found env file can't set a proxy or a provider base URL`, "Set it in the shell, or remove it");
+    for (const { name, file } of keys.refused) line("warn", "Keys", `${name} in ${file} is ignored: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs`, "Set it in the shell, or remove it");
     if (keys.refused.length === 0) line("ok", "Keys", `${keys.files.length} env file${keys.files.length === 1 ? "" : "s"} read`);
     for (const harness of (await options.readiness?.()) ?? []) {
       if (harness.ready) line("ok", harness.label, "ready");
