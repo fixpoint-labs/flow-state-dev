@@ -116,3 +116,13 @@ Manager is a third caller, so the closure's leg a must not be satisfied by fsdev
 - **Amendment, 2026-12-12** — recorded what shipped: the plugin commands and their mount are
   FIX-3173's; the last failed start and `changed` are FIX-3180's; a multi-principal host has no
   `resolveEvaluationModel` (a debt line).
+- **Amendment, 2026-12-12: the evaluator debt line, paid by FIX-3204.** No direction change.
+  EM calls, each checked against ER-11 (a call's principal is the verified identity; none falls
+  back): (1) the principal reaches the evaluation hook as a generator's call gets it, an optional
+  third `ResolveModelCallOptions` argument on `resolveEvaluationModel` that the engine fills from
+  the run's identity; the engine still never substitutes the default resolver, which would read
+  the process's keys. Additive: a resolver that ignores the argument is unchanged.
+  (2) `principalModelResolver` resolves it through the same per-principal resolver as a
+  generator's call, throws with no principal, and has the hook only when the resolvers it builds
+  do, as with `providerOf`. (3) `forceModelResolver` (`fsdev --model`) forwards the argument, so a
+  forced model on a multi-principal host keeps the principal.

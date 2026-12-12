@@ -25,8 +25,8 @@ export function forceModelResolver(base: ModelResolver, modelId: string): ModelR
   // model strings through the base resolver's evaluation hook, when it has one.
   const resolveEvaluationModel = base.resolveEvaluationModel;
   if (resolveEvaluationModel !== undefined) {
-    override.resolveEvaluationModel = (id: string, blockName?: string) =>
-      resolveEvaluationModel.call(base, id, blockName);
+    override.resolveEvaluationModel = (id: string, blockName?: string, options?: ResolveModelCallOptions) =>
+      resolveEvaluationModel.call(base, id, blockName, options);
   }
   return override;
 }

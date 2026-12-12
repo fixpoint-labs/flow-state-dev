@@ -42,6 +42,18 @@ describe("principalModelResolver", () => {
     expect(() => resolver("openai/x", "b")).toThrow(/principal/);
   });
 
+  it("resolves an evaluator's model string with no principal by throwing, never with the process's keys", () => {
+    const withHook = (options: CreateModelResolverOptions): ModelResolver =>
+      Object.assign(keyEcho(options), { resolveEvaluationModel: () => ({ id: options.keyEnv?.OPENAI_API_KEY ?? "none" }) as never });
+    const resolver = principalModelResolver({ workingRoot: box.root, trust: { trusted: false }, launchEnv: { OPENAI_API_KEY: "sk-launch" }, build: withHook, options: {} });
+    expect(() => resolver.resolveEvaluationModel!("openai/x", "b")).toThrow(/principal/);
+  });
+
+  it("has no evaluation hook when the resolvers it builds have none, so an evaluator's string refuses as on any such resolver", () => {
+    const resolver = principalModelResolver({ workingRoot: box.root, trust: { trusted: false }, launchEnv: {}, build: keyEcho, options: {} });
+    expect(resolver.resolveEvaluationModel).toBeUndefined();
+  });
+
   it("gives a principal with no key of its own the launch environment's, never another principal's", async () => {
     const trust = { trusted: false };
     await writeKey({ workingRoot: box.root, principal: { userId: "alice" }, trust }, "user", "OPENAI_API_KEY", "sk-alice");

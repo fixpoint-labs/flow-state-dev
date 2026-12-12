@@ -2,8 +2,9 @@
  * The model resolver of a host that serves more than one principal
  * (`createAppCli({ principals: "multi" })`, the epic's D8 and ER-11).
  *
- * Each model call carries its principal (the engine passes the run's verified
- * identity on every call), and is resolved by a resolver built over that
+ * Each model call, a generator's or an evaluator's, carries its principal (the
+ * engine passes the run's verified identity on every call), and is resolved by
+ * a resolver built over that
  * principal's keys: `readKeys` for the principal's own user scope, read at the
  * call so a key written a moment ago is the one used. No principal's key is
  * ever written to `process.env`, which every principal's calls share. A call
@@ -33,10 +34,11 @@ export interface PrincipalModelsOptions {
 /**
  * A resolver that resolves each call with its principal's keys.
  *
- * `resolveId` and `providerOf` read only the app's configuration, so they
- * answer from a resolver over the launch environment's keys.
+ * `resolveEvaluationModel` resolves with the principal's keys as a generator's
+ * call does. `resolveId` and `providerOf` read only the app's configuration, so
+ * they answer from a resolver over the launch environment's keys.
  *
- * @throws Error, on a model call with no `principal`.
+ * @throws Error, on a model call (generator or evaluator) with no `principal`.
  */
 export function principalModelResolver(o: PrincipalModelsOptions): ModelResolver {
   // One slot per principal: the resolver over its keys, beside the SHA-256 of those keys (never the
@@ -59,7 +61,7 @@ export function principalModelResolver(o: PrincipalModelsOptions): ModelResolver
   };
   const launch = resolverOver(o.launchEnv);
 
-  const resolver = ((modelId: string, blockName?: string, options?: ResolveModelCallOptions) => {
+  const callerOf = (modelId: string, options?: ResolveModelCallOptions): ModelResolver => {
     const principal = options?.principal;
     if (principal === undefined) {
       throw new Error(
@@ -67,9 +69,21 @@ export function principalModelResolver(o: PrincipalModelsOptions): ModelResolver
           `so it can't tell whose keys to use. The engine passes the run's principal on every model call.`,
       );
     }
-    return forPrincipal(principal)(modelId, blockName, options);
-  }) as ModelResolver;
+    return forPrincipal(principal);
+  };
+
+  const resolver = ((modelId: string, blockName?: string, options?: ResolveModelCallOptions) =>
+    callerOf(modelId, options)(modelId, blockName, options)) as ModelResolver;
   resolver.resolveId = (modelId, options) => launch.resolveId(modelId, options);
   if (launch.providerOf !== undefined) resolver.providerOf = (modelId) => launch.providerOf!(modelId);
+  // An evaluator's model string resolves with its principal's keys too, through the same resolver
+  // a generator's call gets. Only when the built resolvers have the hook: without it, an evaluator
+  // given a string refuses, as on any resolver without one.
+  if (launch.resolveEvaluationModel !== undefined) {
+    resolver.resolveEvaluationModel = (modelId, blockName, options) => {
+      const own = callerOf(modelId, options);
+      return own.resolveEvaluationModel!(modelId, blockName, options);
+    };
+  }
   return resolver;
 }

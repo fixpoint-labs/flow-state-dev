@@ -3225,10 +3225,11 @@ export async function createExecutionContext<
   // app-supplied resolver has no `resolveEvaluationModel`, the hook stays
   // absent and the evaluator refuses the string; the default resolver is
   // never substituted, since it would read keys the app did not configure.
+  // The call carries the run's principal, as a generator's does (FIX-3204).
   const resolveEvaluationModel = modelResolver.resolveEvaluationModel;
   if (resolveEvaluationModel !== undefined) {
     resolveModel.resolveEvaluationModel = (modelId: string, blockName?: string) =>
-      resolveEvaluationModel.call(modelResolver, modelId, blockName);
+      resolveEvaluationModel.call(modelResolver, modelId, blockName, { principal });
   }
 
   const readLiveItems = (): RuntimeItem[] => {

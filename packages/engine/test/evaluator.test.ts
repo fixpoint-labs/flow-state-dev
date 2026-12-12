@@ -299,7 +299,7 @@ describe("evaluator on an app-supplied model resolver (D4, BR-29, BR-30)", () =>
     const { result } = await run(triage("typesafe-ai/jev"), { requestId: "req_eval_custom_hook", modelResolver: resolver });
     expect(result.error).toBeUndefined();
     expect(hook).toHaveBeenCalledTimes(1);
-    expect(hook).toHaveBeenCalledWith("typesafe-ai/jev", "triage");
+    expect(hook).toHaveBeenCalledWith("typesafe-ai/jev", "triage", { principal: { userId: "user_1", orgId: DEFAULT_ORG_ID } });
     expect(model.calls).toHaveLength(1);
   });
 

@@ -26,8 +26,10 @@ describe("forceModelResolver", () => {
     forced("anthropic/claude-haiku-4-5", "writer");
     expect(generate).toHaveBeenCalledWith("openai/gpt-5.4-mini", "writer", undefined);
 
-    expect(await forced.resolveEvaluationModel!("typesafe-ai/jev", "triage")).toBe(evaluationModel);
-    expect(hook).toHaveBeenCalledWith("typesafe-ai/jev", "triage");
+    // The call's principal goes through too, so a multi-principal base reads that principal's keys.
+    const options = { principal: { userId: "alice" } };
+    expect(await forced.resolveEvaluationModel!("typesafe-ai/jev", "triage", options)).toBe(evaluationModel);
+    expect(hook).toHaveBeenCalledWith("typesafe-ai/jev", "triage", options);
   });
 
   it("forwards the per-call options (a provider preference) to the base", () => {

@@ -372,10 +372,14 @@ export type ModelResolver = ((
    * framework never substitutes another resolver when this is absent.
    * `createModelResolver` implements it with the same direct-then-gateway
    * precedence as generator strings.
+   *
+   * `options` carries the call's principal, as on a generator's call, so a
+   * resolver that serves more than one principal picks that principal's keys.
    */
   resolveEvaluationModel?(
     modelId: string,
-    blockName?: string
+    blockName?: string,
+    options?: ResolveModelCallOptions
   ): EvaluationModel | Promise<EvaluationModel>;
 
   /**
