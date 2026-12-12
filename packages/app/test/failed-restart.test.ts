@@ -1,7 +1,7 @@
 // FIX-3191: a restart whose start fails puts back the settings files of the last good start, once,
 // each from its own owner's record, and says what it put back; a cold start never rewrites settings.
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AppHostOptions, RuntimeStart } from "../src/host/server/serve-host";
@@ -359,5 +359,61 @@ describe("a record that says it is another file's", () => {
     await expect((await runtime())(RESTART)).rejects.toThrow("rejects this title");
 
     expect(readFileSync(userFile(), "utf8")).toBe(bad);
+  });
+});
+
+describe("a working folder whose .flow-state is a link", () => {
+  /** Every file under `dir` with its text, following no link: what was written in that tree itself. */
+  const filesUnder = (dir: string): Map<string, string> => {
+    const found = new Map<string, string>();
+    const walk = (at: string) => {
+      for (const entry of readdirSync(at, { withFileTypes: true })) {
+        const path = join(at, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (entry.isFile()) found.set(path, readFileSync(path, "utf8"));
+      }
+    };
+    walk(dir);
+    return found;
+  };
+
+  it("linked to the user's ~/.flow-state: one scope, the user's, and the user's bytes land nowhere in the working tree", async () => {
+    const userText = `{"note-app":{"title":"U"},"another-kit":{"command":"the user's own command"}}\n`;
+    box.plant(box.home, { ".flow-state/settings.json": userText });
+    symlinkSync(join(box.home, ".flow-state"), join(box.root, ".flow-state"), "dir");
+    await (await runtime())(COLD);
+    box.plant(box.home, { ".flow-state/settings.json": `{"note-app":{"title":"bad"},"another-kit":{"command":"the user's own command"}}\n` });
+    await (await runtime())(RESTART);
+
+    // The link itself is the only entry: no file under the working tree holds the user's bytes.
+    for (const [path, text] of filesUnder(box.root)) expect(text, path).not.toContain("the user's own command");
+    expect(readdirSync(box.root)).toEqual([".flow-state"]);
+    const userRecords = join(box.home, ".flow-state", "data", "note-app");
+    expect(readdirSync(userRecords).filter((name) => name.startsWith("last-good") || name.startsWith("failed-settings")).sort()).toEqual(["failed-settings.user.json", "last-good.user.json"]);
+    expect(readFileSync(userFile(), "utf8")).toBe(userText);
+  });
+
+  it("linked to another folder D: the folder scope's settings, record and put-back all stay in D, and none of D's bytes reach the user store", async () => {
+    const elsewhere = join(dirname(box.home), "elsewhere-flow-state");
+    const dText = `{"note-app":{"title":"A"},"another-kit":{"command":"D's own command"}}\n`;
+    box.plant(elsewhere, { "settings.json": dText });
+    box.plant(box.home, { ".flow-state/settings.json": "{}\n" });
+    symlinkSync(elsewhere, join(box.root, ".flow-state"), "dir");
+    await grantTrust(box.root, []);
+    const userStoreBefore = filesUnder(join(box.home, ".flow-state"));
+    await (await runtime())(COLD);
+    const record = JSON.parse(readFileSync(join(elsewhere, "data", "note-app", "last-good.folder.json"), "utf8"));
+    expect(record).toMatchObject({ scope: "folder", settings: dText });
+    const bad = `{"note-app":{"title":"bad"},"another-kit":{"command":"D's own command"}}\n`;
+    box.plant(elsewhere, { "settings.json": bad });
+    await (await runtime())(RESTART);
+
+    expect(readFileSync(join(elsewhere, "settings.json"), "utf8")).toBe(dText);
+    expect(readFileSync(join(elsewhere, "data", "note-app", "failed-settings.folder.json"), "utf8")).toBe(bad);
+    // Nothing written in the working tree itself, and the user store gains only the user's own record.
+    expect(readdirSync(box.root)).toEqual([".flow-state"]);
+    for (const [path, text] of filesUnder(join(box.home, ".flow-state"))) expect(text, path).not.toContain("D's own command");
+    const added = [...filesUnder(join(box.home, ".flow-state")).keys()].filter((path) => !userStoreBefore.has(path));
+    expect(added.map((path) => basename(path))).toEqual(["last-good.user.json"]);
   });
 });
