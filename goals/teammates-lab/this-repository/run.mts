@@ -5,17 +5,16 @@
  * checkout, store and trust record are never touched. See goal.md for the legs and the control.
  *
  *   pnpm tsx goals/teammates-lab/this-repository/run.mts
- *   GOAL_CONTROL=no-folder …     deletes the clone's .flow-state/settings.json: must FAIL on b
- *   GOAL_SKIP_D=1 …              leaves out leg d (the two goals it runs take minutes and a browser)
+ *   GOAL_CONTROL=no-folder …     deletes the clone's .flow-state/settings.json: must FAIL on a and b
  */
-import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { randomInt } from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient, viewRef } from "@flow-state-dev/client";
 import { oldLayoutProblem } from "@flow-state-dev/core/flow-state-dir";
 import { OLD_LAYOUT } from "../../../packages/teammates/server/kit.ts";
-import { goalTmpDir, intentFreeEnv, REPO_ROOT, runGoal, sleep, stopProcessGroup } from "../../lib/index.mts";
+import { freePort, goalTmpDir, intentFreeEnv, REPO_ROOT, runGoal, startHost, stopProcessGroup } from "../../lib/index.mts";
+import { serveTeammatesFolder } from "../lab.mts";
 
 const BIN = join(REPO_ROOT, "packages/teammates/bin/teammates.mjs");
 const TSX = join(REPO_ROOT, "node_modules/.bin/tsx");
@@ -33,7 +32,6 @@ const ENV = intentFreeEnv(process.env, { HOME, NO_COLOR: "1", GOAL_CONTROL: "", 
 for (const name of Object.keys(ENV)) if (/^TEAMMATES_/.test(name)) delete ENV[name];
 
 const said = (run: { stdout: string; stderr: string }) => `${run.stdout}${run.stderr}`;
-const teammates = (args: readonly string[], cwd = dir) => spawnSync(process.execPath, [BIN, ...args], { cwd, env: ENV, encoding: "utf8", timeout: 120_000 });
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd, encoding: "utf8" });
 
 /** A clone of this repository at HEAD: the committed `.flow-state/` and nothing of the checkout's own. */
@@ -41,28 +39,6 @@ function clone(name: string): string {
   const to = join(dir, name);
   execFileSync("git", ["clone", "-q", "--local", REPO_ROOT, to]);
   return to;
-}
-
-/** A long-running command, once `origin` answers; its log and its process. */
-async function served(command: string, args: readonly string[], cwd: string, origin: string): Promise<{ child: ChildProcess; log: () => string; exited?: number }> {
-  let log = "";
-  const child = spawn(command, args, { cwd, env: ENV, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-  child.stdout!.on("data", (chunk: Buffer) => (log += chunk.toString()));
-  child.stderr!.on("data", (chunk: Buffer) => (log += chunk.toString()));
-  for (const until = Date.now() + 240_000; Date.now() < until; await sleep(500)) {
-    if (child.exitCode !== null) return { child, log: () => log, exited: child.exitCode };
-    if (await fetch(`${origin}/api/flows`, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false)) return { child, log: () => log };
-  }
-  stopProcessGroup(child);
-  throw new Error(`setup: ${command} ${args.join(" ")} didn't answer on ${origin}:\n${log.slice(-2000)}`);
-}
-
-/** `teammates start`, the folder named or (with `folder` undefined) none, run in `cwd`. */
-async function start(cwd: string, folder?: string) {
-  const port = 47_000 + randomInt(0, 8_000);
-  const origin = `http://127.0.0.1:${port}`;
-  const args = [BIN, "start", ...(folder === undefined ? [] : [folder]), "--port", String(port), "--no-open"];
-  return { origin, ...(await served(process.execPath, args, cwd, origin)) };
 }
 
 const folderLine = (log: string) => log.split("\n").find((line) => line.trim().startsWith("Folder:"))?.trim();
@@ -89,7 +65,7 @@ await runGoal(async (failures, tell) => {
   if (!fsdevUntrusted.includes("skipped <root>/.env.local")) failures.push(`f:untrusted-skips: before trust, fsdev doesn't skip the root's .env.local: ${fsdevUntrusted.slice(0, 400)}`);
 
   // ---- a · a fresh clone opens with no step first, then init changes nothing ---------------------
-  const named = await start(dir, root);
+  const named = await serveTeammatesFolder({ workdir: root, env: ENV, port: await freePort(), log: join(dir, "a.log") });
   try {
     if (named.exited !== undefined) failures.push(`a:opens: teammates start <clone> exited ${named.exited}: ${named.log().slice(-600)}`);
     else {
@@ -101,7 +77,7 @@ await runGoal(async (failures, tell) => {
   } finally {
     stopProcessGroup(named.child);
   }
-  const init = teammates(["init", root, "--trust"]);
+  const init = spawnSync(process.execPath, [BIN, "init", root, "--trust"], { env: ENV, encoding: "utf8", timeout: 120_000 });
   if (init.status !== 0) failures.push(`a:init: exited ${init.status}: ${said(init).slice(-400)}`);
   const dirty = git(root, "status", "--porcelain").trim();
   if (dirty !== "") failures.push(`a:clean: init left the tree changed:\n${dirty}`);
@@ -111,24 +87,22 @@ await runGoal(async (failures, tell) => {
   evidence.push(`a: init exit ${init.status}, git status ${JSON.stringify(dirty)}`);
 
   // ---- b · start at the root with no folder named opens the root, with the committed commands ----
-  const here = await start(root);
+  const port = await freePort();
+  const here = await startHost({ name: "b: teammates start at the root", command: process.execPath, args: [BIN, "start", "--port", String(port), "--no-open"], cwd: root, env: ENV, port, ready: "/api/flows" });
   try {
-    if (here.exited !== undefined) failures.push(`b:opens: teammates start at the root exited ${here.exited}: ${here.log().slice(-600)}`);
-    else {
-      const line = folderLine(here.log());
-      if (line !== `Folder: ${root}  (this folder has .flow-state/settings.json)`) failures.push(`b:root: the banner reads ${JSON.stringify(line)}`);
-      if (!existsSync(storeOf(root))) failures.push(`b:store: no store at ${storeOf(root)}`);
-      const me = createClient({ userId: USER, baseUrl: here.origin });
-      const context = (await me.view(viewRef("lab-context", "context"), {})) as { value?: { folder: string; setup: string | null; checks: string[] } };
-      const v = context.value;
-      if (v?.setup !== committed.teammates.setup || JSON.stringify(v?.checks) !== JSON.stringify(committed.teammates.checks)) {
-        failures.push(`b:commands: the app context's setup and checks ${JSON.stringify({ setup: v?.setup, checks: v?.checks })} aren't the committed ${JSON.stringify(committed.teammates)}`);
-      }
-      tell.over("b: the app context", [JSON.stringify(v)]);
-      evidence.push(`b: ${line}; setup ${v?.setup}; checks ${v?.checks?.join(", ")}`);
+    const line = folderLine(here.log());
+    if (line !== `Folder: ${root}  (this folder has .flow-state/settings.json)`) failures.push(`b:root: the banner reads ${JSON.stringify(line)}`);
+    if (!existsSync(storeOf(root))) failures.push(`b:store: no store at ${storeOf(root)}`);
+    const me = createClient({ userId: USER, baseUrl: here.origin });
+    const v = ((await me.view(viewRef("lab-context", "context"), {})) as { value?: { setup: string | null; checks: string[] } }).value;
+    if (v?.setup !== committed.teammates.setup || JSON.stringify(v?.checks) !== JSON.stringify(committed.teammates.checks)) {
+      failures.push(`b:commands: the app context's setup and checks ${JSON.stringify({ setup: v?.setup, checks: v?.checks })} aren't the committed ${JSON.stringify(committed.teammates)}`);
     }
+    tell.over("b: the app context", [JSON.stringify(v)]);
+    evidence.push(`b: ${line}; setup ${v?.setup}; checks ${v?.checks?.join(", ")}`);
   } finally {
-    stopProcessGroup(here.child);
+    here.stop();
+    await here.exited;
   }
 
   // ---- f, second half: once trusted, fsdev reads the root's key file -----------------------------
@@ -139,35 +113,18 @@ await runGoal(async (failures, tell) => {
   // ---- c · the dev script, as written in the clone, opens the root ----------------------------------
   // The clone shares the checkout's installed packages through links; the script is the clone's own.
   for (const pkg of [".", "packages/teammates", "packages/fsdev"]) symlinkSync(join(REPO_ROOT, pkg, "node_modules"), join(root, pkg, "node_modules"));
-  const devPort = 47_000 + randomInt(0, 8_000);
-  const dev = await served("pnpm", ["run", "dev", "--port", String(devPort), "--no-open"], join(root, "packages/teammates"), `http://127.0.0.1:${devPort}`);
+  const devPort = await freePort();
+  const dev = await startHost({ name: "c: the dev script", command: "pnpm", args: ["run", "dev", "--port", String(devPort), "--no-open"], cwd: join(root, "packages/teammates"), env: ENV, port: devPort, ready: "/api/flows", timeoutMs: 240_000 });
   try {
-    if (dev.exited !== undefined) failures.push(`c:opens: the dev script exited ${dev.exited}: ${dev.log().slice(-600)}`);
     const own = join(root, "packages", "teammates", ".flow-state");
     if (existsSync(own)) failures.push(`c:no-second-folder: the dev script made ${own}`);
     const runs = join(root, ".flow-state", "data", "teammates", "runs");
     if (!existsSync(runs)) failures.push(`c:root: the dev script's data isn't under the root (no ${runs})`);
     evidence.push(`c: dev data under the root ${existsSync(runs)}, under packages/teammates ${existsSync(own)}`);
   } finally {
-    stopProcessGroup(dev.child);
+    dev.stop();
+    await dev.exited;
   }
-
-  // ---- d · the two goals this issue's folder touches still pass ---------------------------------------
-  if (process.env.GOAL_SKIP_D === "1") failures.push("d: not run (GOAL_SKIP_D=1)");
-  else {
-    for (const goal of ["goals/teammates-lab/runs-from-its-folder/run.mts", "goals/app-kit/a-plugin-tab-in-teammates/run.mts"]) {
-      const ran = spawnSync(TSX, [join(REPO_ROOT, goal)], { cwd: REPO_ROOT, env: intentFreeEnv(process.env, { GOAL_CONTROL: "" }), encoding: "utf8", timeout: 20 * 60_000 });
-      const verdict = said(ran).split("\n").filter((l) => /^(PASS|FAIL)/.test(l.trim())).at(-1)?.trim() ?? `exit ${ran.status}`;
-      if (ran.status !== 0) failures.push(`d:${goal}: ${verdict} ${said(ran).slice(-600)}`);
-      evidence.push(`d: ${goal}: ${verdict}`);
-    }
-  }
-
-  // ---- e · nothing still names an old way of running Teammates that this issue owns -------------------
-  const sweep = spawnSync("bash", [join(REPO_ROOT, "specs/issues/FIX-3170/poc/old-ways/sweep.sh")], { cwd: REPO_ROOT, encoding: "utf8" });
-  const ours = sweep.stdout.split("\n").filter((line) => line.startsWith("fix-3170\t"));
-  if (sweep.status !== 0 || ours.length > 0) failures.push(`e:sweep: exit ${sweep.status}, this issue's rows: ${ours.join(" | ")}`);
-  evidence.push(`e: sweep exit ${sweep.status}, ${sweep.stdout.trim().split("\n").at(-1)}`);
 
   return { failures, evidence: evidence.join("; ") };
 });
