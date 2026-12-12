@@ -22,14 +22,12 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-/** Each evaluation call, named by the key of the resolver that built its model. */
-const evaluatedWith: string[] = [];
-
 /**
- * Stands in for core's `createModelResolver`: its evaluation model records the
- * `OPENAI_API_KEY` it was built over, so a run shows whose key its call got.
+ * Stands in for core's `createModelResolver`: its evaluation model records, in
+ * `evaluatedWith`, the `OPENAI_API_KEY` it was built over, so a run shows whose
+ * key its call got.
  */
-function keyEcho(options: CreateModelResolverOptions): ModelResolver {
+const keyEcho = (evaluatedWith: string[]) => (options: CreateModelResolverOptions): ModelResolver => {
   const key = options.keyEnv?.OPENAI_API_KEY ?? "none";
   const model: EvaluationModel = {
     specificationVersion: "v4",
@@ -45,7 +43,7 @@ function keyEcho(options: CreateModelResolverOptions): ModelResolver {
     resolveId: (id: string) => id,
     resolveEvaluationModel: () => model,
   });
-}
+};
 
 const flow = defineFlow({
   kind: "triage",
@@ -64,10 +62,10 @@ const flow = defineFlow({
 })();
 
 /** A multi-principal host over `principalModelResolver`, the principal set from a trusted header. */
-function multiHost() {
+function multiHost(build: (options: CreateModelResolverOptions) => ModelResolver) {
   const state = createFlowState({
     flows: [flow],
-    modelResolver: principalModelResolver({ workingRoot: box.root, trust: { trusted: false }, launchEnv: {}, build: keyEcho, options: {} }),
+    modelResolver: principalModelResolver({ workingRoot: box.root, trust: { trusted: false }, launchEnv: {}, build, options: {} }),
     resolvePrincipal: ({ request }) => ({ userId: request?.headers.get("x-user") ?? "", orgId: "acme" }),
   });
   cleanups.push(() => state.dispose());
@@ -92,8 +90,9 @@ describe("an evaluator with a string model on a multi-principal host", () => {
     const trust = { trusted: false };
     await writeKey({ workingRoot: box.root, principal: { userId: "alice", orgId: "acme" }, trust }, "user", "OPENAI_API_KEY", "sk-alice");
     await writeKey({ workingRoot: box.root, principal: { userId: "bob", orgId: "acme" }, trust }, "user", "OPENAI_API_KEY", "sk-bob");
-    const runAs = multiHost();
-    evaluatedWith.length = 0;
+    // Each evaluation call, named by the key of the resolver that built its model.
+    const evaluatedWith: string[] = [];
+    const runAs = multiHost(keyEcho(evaluatedWith));
 
     const alice = await runAs("alice");
     expect(alice.error?.message).toBeUndefined();

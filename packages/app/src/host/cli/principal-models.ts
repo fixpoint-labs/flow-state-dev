@@ -80,10 +80,8 @@ export function principalModelResolver(o: PrincipalModelsOptions): ModelResolver
   // a generator's call gets. Only when the built resolvers have the hook: without it, an evaluator
   // given a string refuses, as on any resolver without one.
   if (launch.resolveEvaluationModel !== undefined) {
-    resolver.resolveEvaluationModel = (modelId, blockName, options) => {
-      const own = callerOf(modelId, options);
-      return own.resolveEvaluationModel!(modelId, blockName, options);
-    };
+    resolver.resolveEvaluationModel = (modelId, blockName, options) =>
+      callerOf(modelId, options).resolveEvaluationModel!(modelId, blockName, options);
   }
   return resolver;
 }
