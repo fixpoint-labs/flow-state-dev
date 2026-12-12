@@ -1,5 +1,65 @@
 # @flow-state-dev/fsdev
 
+## 2.1.0
+
+### Minor Changes
+
+- cf0bc25: New package `@flow-state-dev/app`: an app reads its settings (its kit's `config`, in `.flow-state/settings.json` under the kit's name, user scope then folder), its keys and its data folder from `.flow-state/` through `@flow-state-dev/app/host` (`resolveScopes`, `dataDir`, `kitSettings`, `readKeys`, `writeKey`, `resolveTrust`, `grantTrust`), and marks a config field the host acts on with authority with `trustedOnly` from `@flow-state-dev/app/kit`. A folder's own `.env` is read only once the folder is trusted, only fills names still unset, and never sets a proxy or a provider base URL; `~/.flow-state/.env` holds your own keys and outranks it. Changing a trusted folder's commands or identity settings requires re-confirming trust. Core adds `@flow-state-dev/core/flow-state-dir` (the folder's names) and a kit factory's `configSchema`. **Breaking for fsdev:** `fsdev run`, `serve`, `dev` and `benchmark` no longer read the `.env.local` of a repository nobody has trusted; fsdev names each skipped file on stderr. Move your keys to `~/.flow-state/.env`, or pass the file with `--dotenv`, which is still read as before; `renderNextSteps` takes `envFile` so the printed commands pass it (FIX-3176).
+- cbd536e: `.fsdev/` is replaced by `.flow-state/data/<app>/`, and a coding run's files stay out of git with no `.gitignore` line (FIX-3177).
+
+  - **One data folder per app.** `createFlowState({ dataRoot })` names it; `createAppCli` passes `dataDir(workingRoot, app)`. A durable profile's default attachments go under `<dataRoot>/blobs/<profile>`, and every block reads the folder as `ctx.dataRoot`. An app that names none uses `<cwd>/.flow-state/data/app/` (`flowStateDataPath(cwd, "app")` from `@flow-state-dev/core/flow-state-dir`).
+  - **fsdev** keeps its local store in `.flow-state/data/fsdev/` (`fsdev.db`, or the JSON files with `--store filesystem`); `fsdev dev --app` names the folder for the app it serves.
+  - **Bash workspaces** sit under `<dataRoot>/workspaces/`, read from `ctx.dataRoot`. The sweep of dead `run` folders runs on a tool's first use, per data root, not when the tools are built. The keep marker is `.flow-state-keep`. `workspacesRoot(root)` is `<root>/workspaces`: pass the data root.
+  - **`.fsdev/` is refused by name** where a host starts (`fsdev run`, `dev`, `chat`, `serve`, an app's `init`, `start` and `doctor`, `createFlowState` with no `dataRoot`, and a coding run's checkout). Nothing reads, moves or migrates it: move what you keep and delete it. `OLD_LAYOUT` and `oldLayoutProblem` are exported from `@flow-state-dev/core/flow-state-dir`, and `createAppCli({ oldLayout })` adds an app's own old paths to the list.
+  - **Coding runs need no `.gitignore` line.** A run's question and reply files live in `<checkout>/.flow-state/data/harness-manager/`. The host writes `/.flow-state/data/harness-manager` into the repository's `info/exclude` before it provisions and before it commits a contained turn (`commitTurn({ exclude })`). A branch with any commit of the run's own that touches `.flow-state/` (each commit read, after the completion check's commands ran; changes the base made don't count) is refused when the run settles, and landing lands only the commit that check passed: `LandTarget.checkedCommit`, refused `moved-since-check` when the branch moved since. A repository is still refused when it tracks a run file, or when its own `.gitignore` un-ignores the folder. `checkRepository` counts the host's line. The rule's export is removed from `@flow-state-dev/harness-manager`: no repository needs the line any more. A landing a check passed carries that commit through the merge or push, so a commit made since never lands.
+
+  Docs: the app kit's folder story (FIX-3176's) says `data/<app>/` holds the store, attachments and bash workspaces, and that `.fsdev/` is refused by name. The harness-manager and coding-run pages drop the `.gitignore` line target repositories needed, and say what settlement refuses. The fsdev reference names `.flow-state/data/fsdev/` as the local store.
+
+- d1cebb2: An app on the app kit gets its command line from `createAppCli` (`@flow-state-dev/app/host`): `init [folder] [--trust]` makes the folder's `.flow-state/` and trusts it only when you confirm (a yes on a terminal, or `--trust`); `start [folder]` serves the app on the kit's one host and restarts it when it exits with code 75, never on a file change; `doctor [folder]` reports the folder's settings, trust, refused env names and each coding harness's readiness. With no folder named, `start` opens the current folder when it holds `.flow-state/settings.json`, else the app's default folder, and its banner says which. `createAppCli({ principals: "multi" })` serves many people from one process: each model call uses its own principal's keys, never written to `process.env`, and a call with no principal is refused. Also from `./host`: `runAppHost`, the host `fsdev dev` and Shift Manager now serve through, and `requestRestart()`.
+
+  fsdev adds `fsdev init [--trust]`, which trusts the repository fsdev runs in so it reads the repository's `.env.local` again; the line fsdev prints for a skipped file now names it. Core's `createModelResolver` takes `keyEnv`, the environment it reads provider and gateway keys from (default `process.env`), and a model call's options carry the run's `principal`, which the engine now passes on every call (FIX-3181).
+
+### Patch Changes
+
+- 06edd17: A trusted folder's `.flow-state/.env` and fsdev's `.env.local` walk-up can no longer set a variable that changes what a child process (node, git, npm, a shell) loads or runs. `FOLDER_ENV_REFUSED` (`@flow-state-dev/app/host`) now also refuses, in any case: `NODE_OPTIONS`, `NODE_PATH`; the certificate settings `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CODEX_CA_CERTIFICATE`; where a child finds its config or home: `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GH_CONFIG_DIR`; `EDITOR`, `VISUAL`, `PAGER`, `SSH_ASKPASS`; the shell's `BASH_ENV`, `ENV`, `ZDOTDIR`, `SHELLOPTS`, `BASHOPTS`, `PS4`; `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONHOME`, `PERL5OPT`, `PERL5LIB`, `PERLLIB`, `RUBYOPT`, `RUBYLIB`; and every name starting `LD_`, `DYLD_`, `GIT_`, `npm_config_` or `COREPACK_`. A refused name is skipped and reported with its file, as proxies and provider base URLs already were. If your folder's `.env` or `.env.local` set one of these (a `GIT_AUTHOR_NAME`, a `NODE_OPTIONS=--max-old-space-size=...`, a corporate `NODE_EXTRA_CA_CERTS`), set it in the shell, `~/.flow-state/.env`, or a `--dotenv` file instead: those stay unrestricted (FIX-3200).
+- a6f5a11: `executeDevCommand` takes `devtool: false`, for a command that serves its app's pages through `fsdev dev` and shows its users no DevTool: no DevTool port, no DevTool address in the pages, and the anonymous debug surface and verbose tracing stay off on loopback too (FIX-3152).
+- Updated dependencies [1e37284]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [ffe148d]
+- Updated dependencies [858493a]
+- Updated dependencies [9576300]
+- Updated dependencies [8e79a8c]
+- Updated dependencies [719fd01]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [d1cebb2]
+- Updated dependencies [ecb0df1]
+- Updated dependencies [57c5dfa]
+- Updated dependencies [9159061]
+- Updated dependencies [bc5eb2f]
+- Updated dependencies [ae65366]
+- Updated dependencies [ae65366]
+- Updated dependencies [fde45a5]
+- Updated dependencies [06edd17]
+- Updated dependencies [e5237cf]
+- Updated dependencies
+- Updated dependencies [187964b]
+- Updated dependencies [0f58984]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [b63162a]
+- Updated dependencies [187964b]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/engine@0.8.0
+  - @flow-state-dev/app@0.1.0
+  - @flow-state-dev/workspace@0.7.0
+  - @flow-state-dev/claude-code@0.6.0
+  - @flow-state-dev/node@0.4.2
+  - @flow-state-dev/cursor@0.4.1
+  - @flow-state-dev/devtool@0.5.1
+  - @flow-state-dev/store-sqlite@0.6.1
+  - @flow-state-dev/testing@0.4.2
+
 ## 2.0.0
 
 ### Minor Changes

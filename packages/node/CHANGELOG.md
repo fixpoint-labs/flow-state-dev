@@ -1,5 +1,30 @@
 # @flow-state-dev/node
 
+## 0.4.2
+
+### Patch Changes
+
+- 187964b: `@flow-state-dev/node/sign-in` puts a password sign-in in front of a Node HTTP server (FIX-3155).
+
+  - **`hashPassword(password)`** makes the hash a sign-in stores, `scrypt:<N>:<r>:<p>:<salt>:<hash>` with a new random salt, and **`isPasswordHash(value)`** says whether a string reads as one.
+  - **`createSignIn({ cookie, name, passwordHash, username?, secret?, secureCookie?, trustProxy? })`** takes the password's hash, never the password, and checks a sign-in against it with scrypt in constant time. It returns `handle(req, res)` (answers `GET`/`POST /sign-in` and `POST /sign-out`, sends a page load that isn't signed in to the sign-in page and answers anything else 401; `true` when it answered), `signedIn(req)` for an upgrade, and `strip(headers)`, which takes the session cookie off before the server behind sees a request. Leave `username` out to ask for the password alone. The cookie is `HttpOnly`, `SameSite=Lax`, signed with HMAC-SHA256 over the user name, a digest of the hash and its expiry, under `secret`, which is random per process unless given and is never taken from the hash, so the hash alone can't make a cookie. It lasts seven days, and is `Secure` over HTTPS (`x-forwarded-proto`) or with `secureCookie`. A new password signs everyone out. `POST /sign-out` clears the cookie only for a request that is signed in, so a cross-site form signs no one out.
+  - **Guessing is slow**: after five failures from one address (an IPv6 address counts as its /64) each further attempt waits twice as long, up to 15 minutes; past 60 failures a minute across all addresses, an address that has failed within that minute waits it out. The address is the socket's. With `trustProxy`, a request whose socket is loopback counts against the last `X-Forwarded-For` hop instead, for a reverse proxy on the same machine.
+  - **`plainHttpRefusal(host, { secureCookie, allowHttp, names })`** returns why a server behind the sign-in shouldn't listen on `host`, or `undefined`: off loopback, plain HTTP is refused unless HTTPS is in front (`secureCookie`) or the operator allows it (`allowHttp`). `names` holds the app's variable for each, so the message tells the operator what to set. Read both from the environment the server was started with, never from a file the app can write. `isLoopbackHost` is exported here too, as well as from the package root.
+
+- Updated dependencies [ffe148d]
+- Updated dependencies [858493a]
+- Updated dependencies [9576300]
+- Updated dependencies [cbd536e]
+- Updated dependencies [d1cebb2]
+- Updated dependencies [57c5dfa]
+- Updated dependencies [ae65366]
+- Updated dependencies [fde45a5]
+- Updated dependencies
+- Updated dependencies [0f58984]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [b63162a]
+  - @flow-state-dev/engine@0.8.0
+
 ## 0.4.1
 
 ### Patch Changes

@@ -1,5 +1,25 @@
 # @flow-state-dev/patterns
 
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [1e37284]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [9576300]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [d1cebb2]
+- Updated dependencies [ae65366]
+- Updated dependencies
+- Updated dependencies [08e5a3f]
+- Updated dependencies [b63162a]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/orchestration@0.9.0
+  - @flow-state-dev/testing@0.4.2
+
 ## 0.4.0
 
 ### Minor Changes

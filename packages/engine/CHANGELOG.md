@@ -1,5 +1,116 @@
 # @flow-state-dev/engine
 
+## 0.8.0
+
+### Minor Changes
+
+- 858493a: A hook is placed as a block (FIX-3196). Place a point with the verbs any block uses, `.tap(h.block)`, `.sideChain(h.block)` or `.step(h.block)`, or with `h.handler({ execute(input, ctx, { fills, hook }) })` for a placement that decides; `hook(fill, value)` runs one of the placement's fills as a traced child of the hook block. Fills still come from the placing block's `hooks` config, then its `uses` capabilities, then kits, in that order; `.at(name)` now names the hook block (`h.block.as({ name })`, or `name` on `.handler()`).
+
+  - **`outputSchema` on `defineHook`.** A hook whose fills answer: every fill's output is checked against it, and `h.block` returns its one fill's answer, or `outputSchema.parse({})` when nothing fills it. Two fills on that default block, or none with a schema that can't parse `{}`, are refused as the flow is built.
+  - **A failed fill** writes one `warn` to the request's logger and its own trace node shows failed. With several fills the rest still run and the hook block succeeds; with one, the hook block fails, and `.rescue()` on the step recovers it.
+  - **Removed, each refused by name:** a sequencer's `.hook()` and its `alongside` and `rescue` options, a handler's `declares`, `ctx.hook()`, and the `HookDeclarationOptions`, `HookRescue` and `HookDeclarationInput` types. Move `.hook(h)` to `.tap(h.block)`, `.hook(h, { alongside: true })` to `.sideChain(h.block)`, and a handler that called `ctx.hook(h, value)` to `h.handler()`.
+  - **New types** on `@flow-state-dev/core` (and `/hooks`): `HookDefinition` (now with `outputSchema`, `block` and `handler`), `HookInput`, `HookPoint` (a hook's identity and schemas, as a kit's `HookSlotFill` carries it), `HookBlock`, `HookPlacement` (the `{ fills, hook }` an `execute` gets), `HookAnswer`, `HookHandlerConfig` and `HookHandlerBuilder`.
+  - Workforce's `answerStarted` fills follow the default rule: with several fills, one that throws is logged and no longer fails the turn. A request suspended before this change runs its hook fills again on resume.
+
+  Docs: packages/core/README.md gains the hook types above. The hooks page (FIX-3133's, written at release) describes placing a hook as a block, `h.handler()`, `outputSchema` and the failure rule; the Capabilities reference's `hooks` preset field says "places" for "declares".
+
+- cbd536e: `.fsdev/` is replaced by `.flow-state/data/<app>/`, and a coding run's files stay out of git with no `.gitignore` line (FIX-3177).
+
+  - **One data folder per app.** `createFlowState({ dataRoot })` names it; `createAppCli` passes `dataDir(workingRoot, app)`. A durable profile's default attachments go under `<dataRoot>/blobs/<profile>`, and every block reads the folder as `ctx.dataRoot`. An app that names none uses `<cwd>/.flow-state/data/app/` (`flowStateDataPath(cwd, "app")` from `@flow-state-dev/core/flow-state-dir`).
+  - **fsdev** keeps its local store in `.flow-state/data/fsdev/` (`fsdev.db`, or the JSON files with `--store filesystem`); `fsdev dev --app` names the folder for the app it serves.
+  - **Bash workspaces** sit under `<dataRoot>/workspaces/`, read from `ctx.dataRoot`. The sweep of dead `run` folders runs on a tool's first use, per data root, not when the tools are built. The keep marker is `.flow-state-keep`. `workspacesRoot(root)` is `<root>/workspaces`: pass the data root.
+  - **`.fsdev/` is refused by name** where a host starts (`fsdev run`, `dev`, `chat`, `serve`, an app's `init`, `start` and `doctor`, `createFlowState` with no `dataRoot`, and a coding run's checkout). Nothing reads, moves or migrates it: move what you keep and delete it. `OLD_LAYOUT` and `oldLayoutProblem` are exported from `@flow-state-dev/core/flow-state-dir`, and `createAppCli({ oldLayout })` adds an app's own old paths to the list.
+  - **Coding runs need no `.gitignore` line.** A run's question and reply files live in `<checkout>/.flow-state/data/harness-manager/`. The host writes `/.flow-state/data/harness-manager` into the repository's `info/exclude` before it provisions and before it commits a contained turn (`commitTurn({ exclude })`). A branch with any commit of the run's own that touches `.flow-state/` (each commit read, after the completion check's commands ran; changes the base made don't count) is refused when the run settles, and landing lands only the commit that check passed: `LandTarget.checkedCommit`, refused `moved-since-check` when the branch moved since. A repository is still refused when it tracks a run file, or when its own `.gitignore` un-ignores the folder. `checkRepository` counts the host's line. The rule's export is removed from `@flow-state-dev/harness-manager`: no repository needs the line any more. A landing a check passed carries that commit through the merge or push, so a commit made since never lands.
+
+  Docs: the app kit's folder story (FIX-3176's) says `data/<app>/` holds the store, attachments and bash workspaces, and that `.fsdev/` is refused by name. The harness-manager and coding-run pages drop the `.gitignore` line target repositories needed, and say what settlement refuses. The fsdev reference names `.flow-state/data/fsdev/` as the local store.
+
+- ae65366: `guardSecretRoute` is exported from `@flow-state-dev/engine/host`, for an adapter route that sets or clears a secret (FIX-3154). It refuses a request a browser marks cross-site (403), a caller the host's principal resolver refuses (with that refusal's own 4xx, where it used to surface as a server error), and a body that isn't `application/json` (415), each as `{ error, message }` JSON with the words the route gives. It returns the caller's principal, or the `Response` that refuses the request. The cross-site and body checks are each optional, for a read or a route with no body.
+
+  `@flow-state-dev/engine/host` also exports `createKeyedAsyncGate` (with its `KeyedAsyncGate` and `GateLease` types): a first-in, first-out lock per string key, for an adapter that must take writes to one file or record in turn (FIX-3154).
+
+- **The lifecycle points are hooks now, each taking an ordered list of blocks (FIX-3133).** Every old field is refused by name, naming its replacement (no alias).
+
+  - **`request: { hooks: { requestStarted: [...], requestFinished: [...] } }`** replaces `request.onStarted` / `request.onFinished`. A `requestStarted` fill that throws fails the request, as before.
+  - **An entry's `hooks: { actionErrored: [...] }`** replaces the entry's `onErrored`. It runs on actions, internal and task entries, webhook bindings and static schedules alike.
+  - **A block's `hooks: { blockCompleted: [...], blockErrored: [...] }`** replaces the `onCompleted` / `onErrored` callbacks: fills are blocks, not functions. Every block has the two points without declaring them. `blockCompleted` gets the output (a fill that throws fails the block); `blockErrored` gets the error and never runs for a suspension. A generator's `onCompleted` `meta` argument goes with it, and `GeneratorCompletedMeta` leaves core's exports.
+  - **There are no completion points.** `request.onCompleted`, `request.onErrored` and an entry's `onCompleted` are refused by name, pointing at `request.hooks.requestFinished` (it runs with `status: "completed"` or `"failed"` and the error) or the entry's `hooks.actionErrored`.
+  - **Once the action's block has returned, no fill fails the request.** A `requestFinished` or `actionErrored` fill that throws, or a `blockErrored` one, writes one `warn` on the request's logger (naming the point and the fill), and the next fill still runs. Before, a completion hook's throw failed a request whose work was done, and an error-path hook's throw was swallowed with nothing said. A flow that must fail a finished request does it with a request-end verdict.
+  - **Completion-time model identity is retired.** A generator's `onCompleted` third argument (`meta.model`) has no replacement on `blockCompleted`; nothing in the repo read it.
+  - **A generator's statically installed capability tools are walked** like its own `tools` array, so their fills resolve and their dispatchers are checked when the flow is built.
+  - **A `.connectOutput()` copy runs its `blockCompleted` fills on the authored output**, before the mapper.
+  - A request point's fill runs on its own path beside the action's block: `observer[requestStarted]`, then `observer[requestStarted.1]` for the second.
+
+  ```ts
+  defineFlow({
+    request: { hooks: { requestFinished: [bash.cleanupBlock, flushLogs] } },
+    actions: {
+      report: { block: report, hooks: { actionErrored: [releaseClaim] } },
+    },
+  });
+  handler({
+    name: "review",
+    hooks: { blockErrored: [discardScreenshots] },
+    execute,
+  });
+  ```
+
+  Docs: at release, the Hooks concept and reference pages and the blocks and flows reference pages are to name `request.hooks`, an entry's `hooks.actionErrored`, and a block's `hooks.blockCompleted` / `hooks.blockErrored`, and drop the old lifecycle fields (`/release-docs` writes them).
+
+- 0f58984: Plugins: a folder that fills an app's slots, shared as one archive or a git repository. A plugin is a folder with a `plugin.json` (`name`, `version`, `host: { "flow-state-dev": "<range>" }`, optional `required` paths and `config`), files any slot's `files` pattern matches, and an optional `kit/index.ts`. `@flow-state-dev/app/host` adds `packPlugin(dir, outDir)`, which bundles `kit/index.ts` to `kit/bundle.mjs` (React, zod and `@flow-state-dev/*` left as the host's imports), writes `config` as JSON Schema from the kit's `configSchema` with each `trustedOnly` field marked `"x-fsd-trustedOnly": true`, and archives the folder as `<name>-<version>.fsd-plugin.tgz`; `sharePlugin(dir, outDir)`, which packs and names the folder's git remote; and `addPlugin(source, { workingRoot, scope, allow })`, which adds from an archive file or an `https` or `ssh` git remote, refuses any other source string before a process starts, refuses the working root's folder until it is trusted (`init`), refuses a plugin whose host range this FSD is outside, shows the tree and its hash to `allow`, and on yes copies it to `<scope>/plugins/<name>/` and enables exactly that tree. `add` never builds or runs the plugin's code. `checkPlugin` is the `plugin` answer for `createFlowState({ folders })`: a plugin out of range fills nothing and is listed as not enabled. `pluginKits(folders)` imports the bundled kit of each plugin the walk's gate passes, for the app to list in `kits`. `@flow-state-dev/engine/folder` adds `passedPlugins(folders)`, that gate's verdict, and `listFiles`, the walk's listing (FIX-3173).
+- 08e5a3f: Slots can be filled from files. `slot.keyed(schema, { files, read, required })` and `slot.list(...)` name a glob (`"notes/*.md"`) and a reader handed one file at a time (`path`, `scope`, `plugin`, `text`, and `neighbour(path)` for a file beside it, confined to the same folder). `createFlowState({ folders: { scopes, trusted, enables, plugin } })` fills them at start-up from every scope the host hands over, the user's `.flow-state/` and the working root's, and the enabled plugins under each `plugins/`: the working root's folder wins a shared key, and two files in one scope giving one key stop the app. A folder scope is read only when `trusted` says so (omitted, none is), and a plugin only when its `treeHash` (from `@flow-state-dev/engine/folder`) matches the hash `enables` recorded and `plugin` accepts it. A file no slot reads no longer stops anything: it is listed in an install report, grouped by folder with a count, printed to stderr on every start and returned on `getRuntime().installReport`, with the folders not trusted and the plugins not enabled. `required: true` fails the install when nothing fills the slot, as does a plugin file the host marks required that no slot reads. `slot.hooks(points, { files, read })` takes files too: the reader returns blocks by point name, and each fill it gives carries `origin` (`path`, `scope`, `plugin`). A fill from a file for a point the slot doesn't take, or that no flow its kit installed declares, never runs; it is listed under `deadHookFills` in the install report, and stops the app only when its plugin requires that file. Core adds `PLUGINS_DIR`, `PLUGIN_MANIFEST` and `PLUGIN_KIT_DIR` to `@flow-state-dev/core/flow-state-dir` (FIX-3171).
+- b63162a: Tool observers and the engine's internal execution seams are removed (FIX-3133).
+
+  - **`tools.onToolStarted`, `tools.onToolCompleted` and `tools.onToolErrored` are gone.** A flow definition, a flow copy's options, or a generator's `flowTools` that sets one is refused when it is built, naming the field. There is no alias. To observe tool calls, read their `block_trace` items; to run work around one, do it in the tool block or fill a point it declares through its own `hooks`. `tools.defaults` (timeout and retry) is unchanged.
+  - **`HookHandler` and `ToolLifecycleEvent` are no longer exported from `@flow-state-dev/core`.**
+  - **`executeBlock` and `runAction` no longer take `internalSeams`**, and refuse the option by name. The seams (input, output and error interceptors, generator and action lifecycle signals) were never set outside engine tests.
+
+  Docs: the tools, flows, generators, blocks and errors reference pages drop the tool observers; the _Hooks_ pages carry the replacement.
+
+### Patch Changes
+
+- ffe148d: A hook fill no flow runs stops the app at start (FIX-3185). A fill an app gives a kit's hooks slot in `fill`, or a kit gives it in `contributes`, used to be accepted when no flow that kit installs declares its point, and then never ran. Now `ready()` rejects with one `FlowStateConfigError` that names every such fill: the point, the slot, who filled it (`the app`, or the kit), the fill's block, and the points the kit's flows do declare. A fill that runs in one of the kit's flows and not another is fine. The check runs once every kit has installed, so an install that throws is still the error you see. A fill from a plugin's `hooks/` file is unchanged: an install-report line, refused only when its plugin requires the file.
+
+  Docs: the kits reference page in apps/docs (the `hooks` slot) gains that a fill no flow of the kit runs is refused at start, and when, beside the existing refusal of a point the slot doesn't take.
+
+- 9576300: A kit fills hooks: a `hooks` slot puts blocks on named points in every flow the kit installs (FIX-3135).
+
+  - **`slot.hooks({ point: hook, ... })`** declares a kit slot of hook fills. The kit's factory gives one slot key per point (`workforce.slots.hooks.taskSettled`), and `.at("<block>")` before the point narrows a fill to the one declaring block with that name (`workforce.slots.hooks.at("task-settled").taskSettled`). An app fills it with `fill: { [workforce.slots.hooks.taskSettled]: [notify] }`; another kit through `contributes`. Each point's fills run in install order, the app's last, after the declaring block's own fills. A fill of a point the slot doesn't take, or of the slot whole, is refused at construction, naming it. `.at(name)` that matches no declaring block in a flow, or more than one (block names can repeat), is refused as the flow is built, naming the blocks; `.at()` on `requestStarted` or `requestFinished` is refused, since the request raises them, not a block. `HooksSlot`, `HookSlotFill` and `HookSlotKeys` are exported.
+  - **`orchestration.taskSettled`**: a filer is hearing a task's ending, and its notice is being settled. An app fills it through a kit's hooks slot by its key (`workforce.slots.hooks.taskSettled`); the hook object is framework-internal. `taskSettledEntry` raises it after the notice is taken and before the flow's block, with `{ notice, task, board }`, in a step named `task-settled`. Its fills wait, and one that throws fails the step, so the notice stays owed and is sent again. An ending no conversation hears raises nothing: it reaches the board's `onUndeliverable`.
+  - **The workforce kit's `hooks` slot** takes `requestStarted`, `requestFinished` and `taskSettled`, on every worker flow, built-in or the app's own (any flow that spreads `installation.session()`). Workforce's own fills run first on each point: a user's message on a worker's `respond` door is marked a user's turn, the app's declared routines are seeded when a worker request ends, and a task that failed for good is reported to the Error Reporter and its subscriptions end as its conversation settles the notice. A custom worker flow no longer marks its door: its `respond` door is marked for it, and a door tapped with the old mark step should drop the tap. An answer point is not in this slot: add a capability to `workforce.slots.uses` instead.
+  - **The devteam EM** takes the tasks that finished while it answered in the same request as a user's line, as the built-in agent flow does.
+
+  Docs: packages/workforce/README.md (the kit's `hooks` slot: its three points, what Workforce's own fills do on each, `.at()`, and that a custom worker flow's door is marked for it) and the kits reference page in apps/docs (the `hooks` slot, `slot.hooks`, `.at()` before the point and its refusals), beside the hooks story FIX-3133's changeset carries; the orchestration page that documents `taskSettledEntry` gains `orchestration.taskSettled`, the `{ notice, task, board }` a fill takes, and that it is filled through a kit's hooks slot.
+
+- d1cebb2: An app on the app kit gets its command line from `createAppCli` (`@flow-state-dev/app/host`): `init [folder] [--trust]` makes the folder's `.flow-state/` and trusts it only when you confirm (a yes on a terminal, or `--trust`); `start [folder]` serves the app on the kit's one host and restarts it when it exits with code 75, never on a file change; `doctor [folder]` reports the folder's settings, trust, refused env names and each coding harness's readiness. With no folder named, `start` opens the current folder when it holds `.flow-state/settings.json`, else the app's default folder, and its banner says which. `createAppCli({ principals: "multi" })` serves many people from one process: each model call uses its own principal's keys, never written to `process.env`, and a call with no principal is refused. Also from `./host`: `runAppHost`, the host `fsdev dev` and Shift Manager now serve through, and `requestRestart()`.
+
+  fsdev adds `fsdev init [--trust]`, which trusts the repository fsdev runs in so it reads the repository's `.env.local` again; the line fsdev prints for a skipped file now names it. Core's `createModelResolver` takes `keyEnv`, the environment it reads provider and gateway keys from (default `process.env`), and a model call's options carry the run's `principal`, which the engine now passes on every call (FIX-3181).
+
+- 57c5dfa: An app started through `createAppCli` draws its kits' UI slot fills: the folder its `start` hook receives has `uiFills(kits, { root, fill })`, which builds the fills of the kits the app installs into `.flow-state/data/<app>/ui-fills/` and returns `{ kit, adapter }` to pass to `createFlowState` (`kits: [...kits, fills.kit], adapters: [fills.adapter]`). The hook names the kits, since the app's settings choose them.
+
+  A fill's file now reaches a configured resolver with no claimed user: `?userId=` on its address is read only by the framework's development resolver, as the view's `userId` is (FIX-3189).
+
+  Engine: `InboundTransportHost` (`@flow-state-dev/engine/host`) has an optional `resolvers.principal`, the host-level principal resolver, which `createInboundTransportHost` fills in. If you build an `InboundTransportHost` by hand, set it: without it, the app kit's fills route refuses every caller.
+
+- fde45a5: `atomicWriteFile` is exported from `@flow-state-dev/engine/host`, for a store or host that keeps state in files (FIX-3152). It writes through a temporary file and a rename, so a crash leaves the old file whole; `{ mode: 0o600 }` makes a new file readable by its owner only, and `{ fsync: true }` syncs before the rename.
+
+  Docs: packages/harness-manager/README.md names `assertPositiveInt` among the guards a host runs at its own door: it refuses a timer setting (`runTimeoutMs`, `maxAttempts`, `workspace.provisionTimeoutMs`) that is not a whole number from 1 to `MAX_TIMER_MS`, before any task is claimed.
+
+- Updated dependencies [1e37284]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [9576300]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [d1cebb2]
+- Updated dependencies [ecb0df1]
+- Updated dependencies [ae65366]
+- Updated dependencies
+- Updated dependencies [08e5a3f]
+- Updated dependencies [b63162a]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/contracts@0.6.1
+
 ## 0.7.0
 
 ### Minor Changes

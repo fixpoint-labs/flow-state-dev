@@ -1,5 +1,31 @@
 # @flow-state-dev/claude-code
 
+## 0.6.0
+
+### Minor Changes
+
+- e5237cf: `claudeCodeAgent` takes `hooks` instead of `onErrored` (FIX-3133). Pass `hooks: { blockErrored: [block] }`: blocks, not a function, run in order when the run throws, and `blockCompleted` when it returns. `onErrored` is refused by name. The workspace capability's own reconcile runs first on that list and a caller's fills join it after; a reconcile that throws is reported on the request's logger and the caller's fills still run.
+
+  Docs: the Claude Code reference's `claudeCodeAgent` options and the workspace capability's failure path.
+
+### Patch Changes
+
+- Updated dependencies [1e37284]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [9576300]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [d1cebb2]
+- Updated dependencies [ae65366]
+- Updated dependencies
+- Updated dependencies [08e5a3f]
+- Updated dependencies [b63162a]
+- Updated dependencies [187964b]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/workspace@0.7.0
+
 ## 0.5.0
 
 ### Minor Changes

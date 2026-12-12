@@ -1,5 +1,108 @@
 # @flow-state-dev/core
 
+## 0.8.0
+
+### Minor Changes
+
+- 1e37284: A capability preset can fill a hook, and core defines the two answer points (FIX-3134).
+
+  - **`hooks` in a preset.** `presets: { record: { hooks: { reviewed: [notify] } } }`. A capability's fills reach only a block whose own `uses` lists it and that declares the point; they run after the block's own `hooks` config, in `uses` order. Any other placement is refused as the flow is built, naming the capability, the preset and the point. `.with({ record: false })` turns them off. A config resolver that returns `hooks` is refused: fills go in a preset.
+  - **A dynamic `uses` entry** that has a hook-carrying preset on is refused by name when it resolves: fills resolve only when the flow is built.
+  - **`answerStarted` and `answerCompleted`**, exported from `@flow-state-dev/core/hooks`: before an agent answers (any value: the turn's input) and after it answers (the answer text, a string). The block that runs the answer declares them, with `.hook(answerCompleted, { alongside: true })` or the like.
+  - **A block's `blockCompleted` and `blockErrored` run a capability's fills** as they run its config's.
+  - The history summary's "no fold has run" error now names `hooks: { answerStarted: [<name>.fold] }` on Workforce's agent option.
+  - **A chained `.with()` composes preset toggles per key.** `cap.with({ a: false }).with({ b: false })` leaves both off; before, the second call's presets replaced the first's, so `a` came back on. A later toggle for the same preset still wins. Config is unchanged: a later `.with()` that carries config replaces it whole.
+
+  Docs: the Capabilities reference gains `hooks` in its preset fields table, with the placement rule, and says chained `.with()` toggles compose per key. The Utility blocks reference's history-summary error text changes. The hooks page (FIX-3133's) gains the answer points and the capability way to fill.
+
+- d9c3ded: A flow copy is minted with `id`, `config` and `resources` only (FIX-3099).
+
+  - **Breaking: every other instance option is removed.** Calling a flow definition with `kind`, `authentication`, `actions`, `session`, `request`, `user`, `org`, `tools`, `voice`, `tokenCounter`, `costEstimator`, `isolateUserState`, `isolateOrgState` or `ownerPin` no longer type-checks, and a call that reaches past the types throws `Flow "<kind>" instance options set "<key>", which is not an instance option`, naming the key. Set these on `defineFlow(...)` instead; a copy that needs different behaviour reads it from its `config` bag. An owner pin is set by `register(flow, { pin })`.
+  - `FlowInstanceOptions` now takes two type parameters, `<TResources, TConfigSchema>`.
+
+  Docs: the flows reference's instance-options table lists `id`, `config` and `resources`, and says every other key throws.
+
+- 858493a: A hook is placed as a block (FIX-3196). Place a point with the verbs any block uses, `.tap(h.block)`, `.sideChain(h.block)` or `.step(h.block)`, or with `h.handler({ execute(input, ctx, { fills, hook }) })` for a placement that decides; `hook(fill, value)` runs one of the placement's fills as a traced child of the hook block. Fills still come from the placing block's `hooks` config, then its `uses` capabilities, then kits, in that order; `.at(name)` now names the hook block (`h.block.as({ name })`, or `name` on `.handler()`).
+
+  - **`outputSchema` on `defineHook`.** A hook whose fills answer: every fill's output is checked against it, and `h.block` returns its one fill's answer, or `outputSchema.parse({})` when nothing fills it. Two fills on that default block, or none with a schema that can't parse `{}`, are refused as the flow is built.
+  - **A failed fill** writes one `warn` to the request's logger and its own trace node shows failed. With several fills the rest still run and the hook block succeeds; with one, the hook block fails, and `.rescue()` on the step recovers it.
+  - **Removed, each refused by name:** a sequencer's `.hook()` and its `alongside` and `rescue` options, a handler's `declares`, `ctx.hook()`, and the `HookDeclarationOptions`, `HookRescue` and `HookDeclarationInput` types. Move `.hook(h)` to `.tap(h.block)`, `.hook(h, { alongside: true })` to `.sideChain(h.block)`, and a handler that called `ctx.hook(h, value)` to `h.handler()`.
+  - **New types** on `@flow-state-dev/core` (and `/hooks`): `HookDefinition` (now with `outputSchema`, `block` and `handler`), `HookInput`, `HookPoint` (a hook's identity and schemas, as a kit's `HookSlotFill` carries it), `HookBlock`, `HookPlacement` (the `{ fills, hook }` an `execute` gets), `HookAnswer`, `HookHandlerConfig` and `HookHandlerBuilder`.
+  - Workforce's `answerStarted` fills follow the default rule: with several fills, one that throws is logged and no longer fails the turn. A request suspended before this change runs its hook fills again on resume.
+
+  Docs: packages/core/README.md gains the hook types above. The hooks page (FIX-3133's, written at release) describes placing a hook as a block, `h.handler()`, `outputSchema` and the failure rule; the Capabilities reference's `hooks` preset field says "places" for "declares".
+
+- 9576300: A kit fills hooks: a `hooks` slot puts blocks on named points in every flow the kit installs (FIX-3135).
+
+  - **`slot.hooks({ point: hook, ... })`** declares a kit slot of hook fills. The kit's factory gives one slot key per point (`workforce.slots.hooks.taskSettled`), and `.at("<block>")` before the point narrows a fill to the one declaring block with that name (`workforce.slots.hooks.at("task-settled").taskSettled`). An app fills it with `fill: { [workforce.slots.hooks.taskSettled]: [notify] }`; another kit through `contributes`. Each point's fills run in install order, the app's last, after the declaring block's own fills. A fill of a point the slot doesn't take, or of the slot whole, is refused at construction, naming it. `.at(name)` that matches no declaring block in a flow, or more than one (block names can repeat), is refused as the flow is built, naming the blocks; `.at()` on `requestStarted` or `requestFinished` is refused, since the request raises them, not a block. `HooksSlot`, `HookSlotFill` and `HookSlotKeys` are exported.
+  - **`orchestration.taskSettled`**: a filer is hearing a task's ending, and its notice is being settled. An app fills it through a kit's hooks slot by its key (`workforce.slots.hooks.taskSettled`); the hook object is framework-internal. `taskSettledEntry` raises it after the notice is taken and before the flow's block, with `{ notice, task, board }`, in a step named `task-settled`. Its fills wait, and one that throws fails the step, so the notice stays owed and is sent again. An ending no conversation hears raises nothing: it reaches the board's `onUndeliverable`.
+  - **The workforce kit's `hooks` slot** takes `requestStarted`, `requestFinished` and `taskSettled`, on every worker flow, built-in or the app's own (any flow that spreads `installation.session()`). Workforce's own fills run first on each point: a user's message on a worker's `respond` door is marked a user's turn, the app's declared routines are seeded when a worker request ends, and a task that failed for good is reported to the Error Reporter and its subscriptions end as its conversation settles the notice. A custom worker flow no longer marks its door: its `respond` door is marked for it, and a door tapped with the old mark step should drop the tap. An answer point is not in this slot: add a capability to `workforce.slots.uses` instead.
+  - **The devteam EM** takes the tasks that finished while it answered in the same request as a user's line, as the built-in agent flow does.
+
+  Docs: packages/workforce/README.md (the kit's `hooks` slot: its three points, what Workforce's own fills do on each, `.at()`, and that a custom worker flow's door is marked for it) and the kits reference page in apps/docs (the `hooks` slot, `slot.hooks`, `.at()` before the point and its refusals), beside the hooks story FIX-3133's changeset carries; the orchestration page that documents `taskSettledEntry` gains `orchestration.taskSettled`, the `{ notice, task, board }` a fill takes, and that it is filled through a kit's hooks slot.
+
+- cbd536e: `.fsdev/` is replaced by `.flow-state/data/<app>/`, and a coding run's files stay out of git with no `.gitignore` line (FIX-3177).
+
+  - **One data folder per app.** `createFlowState({ dataRoot })` names it; `createAppCli` passes `dataDir(workingRoot, app)`. A durable profile's default attachments go under `<dataRoot>/blobs/<profile>`, and every block reads the folder as `ctx.dataRoot`. An app that names none uses `<cwd>/.flow-state/data/app/` (`flowStateDataPath(cwd, "app")` from `@flow-state-dev/core/flow-state-dir`).
+  - **fsdev** keeps its local store in `.flow-state/data/fsdev/` (`fsdev.db`, or the JSON files with `--store filesystem`); `fsdev dev --app` names the folder for the app it serves.
+  - **Bash workspaces** sit under `<dataRoot>/workspaces/`, read from `ctx.dataRoot`. The sweep of dead `run` folders runs on a tool's first use, per data root, not when the tools are built. The keep marker is `.flow-state-keep`. `workspacesRoot(root)` is `<root>/workspaces`: pass the data root.
+  - **`.fsdev/` is refused by name** where a host starts (`fsdev run`, `dev`, `chat`, `serve`, an app's `init`, `start` and `doctor`, `createFlowState` with no `dataRoot`, and a coding run's checkout). Nothing reads, moves or migrates it: move what you keep and delete it. `OLD_LAYOUT` and `oldLayoutProblem` are exported from `@flow-state-dev/core/flow-state-dir`, and `createAppCli({ oldLayout })` adds an app's own old paths to the list.
+  - **Coding runs need no `.gitignore` line.** A run's question and reply files live in `<checkout>/.flow-state/data/harness-manager/`. The host writes `/.flow-state/data/harness-manager` into the repository's `info/exclude` before it provisions and before it commits a contained turn (`commitTurn({ exclude })`). A branch with any commit of the run's own that touches `.flow-state/` (each commit read, after the completion check's commands ran; changes the base made don't count) is refused when the run settles, and landing lands only the commit that check passed: `LandTarget.checkedCommit`, refused `moved-since-check` when the branch moved since. A repository is still refused when it tracks a run file, or when its own `.gitignore` un-ignores the folder. `checkRepository` counts the host's line. The rule's export is removed from `@flow-state-dev/harness-manager`: no repository needs the line any more. A landing a check passed carries that commit through the merge or push, so a commit made since never lands.
+
+  Docs: the app kit's folder story (FIX-3176's) says `data/<app>/` holds the store, attachments and bash workspaces, and that `.fsdev/` is refused by name. The harness-manager and coding-run pages drop the `.gitignore` line target repositories needed, and say what settlement refuses. The fsdev reference names `.flow-state/data/fsdev/` as the local store.
+
+- d1cebb2: An app on the app kit gets its command line from `createAppCli` (`@flow-state-dev/app/host`): `init [folder] [--trust]` makes the folder's `.flow-state/` and trusts it only when you confirm (a yes on a terminal, or `--trust`); `start [folder]` serves the app on the kit's one host and restarts it when it exits with code 75, never on a file change; `doctor [folder]` reports the folder's settings, trust, refused env names and each coding harness's readiness. With no folder named, `start` opens the current folder when it holds `.flow-state/settings.json`, else the app's default folder, and its banner says which. `createAppCli({ principals: "multi" })` serves many people from one process: each model call uses its own principal's keys, never written to `process.env`, and a call with no principal is refused. Also from `./host`: `runAppHost`, the host `fsdev dev` and Shift Manager now serve through, and `requestRestart()`.
+
+  fsdev adds `fsdev init [--trust]`, which trusts the repository fsdev runs in so it reads the repository's `.env.local` again; the line fsdev prints for a skipped file now names it. Core's `createModelResolver` takes `keyEnv`, the environment it reads provider and gateway keys from (default `process.env`), and a model call's options carry the run's `principal`, which the engine now passes on every call (FIX-3181).
+
+- **The lifecycle points are hooks now, each taking an ordered list of blocks (FIX-3133).** Every old field is refused by name, naming its replacement (no alias).
+
+  - **`request: { hooks: { requestStarted: [...], requestFinished: [...] } }`** replaces `request.onStarted` / `request.onFinished`. A `requestStarted` fill that throws fails the request, as before.
+  - **An entry's `hooks: { actionErrored: [...] }`** replaces the entry's `onErrored`. It runs on actions, internal and task entries, webhook bindings and static schedules alike.
+  - **A block's `hooks: { blockCompleted: [...], blockErrored: [...] }`** replaces the `onCompleted` / `onErrored` callbacks: fills are blocks, not functions. Every block has the two points without declaring them. `blockCompleted` gets the output (a fill that throws fails the block); `blockErrored` gets the error and never runs for a suspension. A generator's `onCompleted` `meta` argument goes with it, and `GeneratorCompletedMeta` leaves core's exports.
+  - **There are no completion points.** `request.onCompleted`, `request.onErrored` and an entry's `onCompleted` are refused by name, pointing at `request.hooks.requestFinished` (it runs with `status: "completed"` or `"failed"` and the error) or the entry's `hooks.actionErrored`.
+  - **Once the action's block has returned, no fill fails the request.** A `requestFinished` or `actionErrored` fill that throws, or a `blockErrored` one, writes one `warn` on the request's logger (naming the point and the fill), and the next fill still runs. Before, a completion hook's throw failed a request whose work was done, and an error-path hook's throw was swallowed with nothing said. A flow that must fail a finished request does it with a request-end verdict.
+  - **Completion-time model identity is retired.** A generator's `onCompleted` third argument (`meta.model`) has no replacement on `blockCompleted`; nothing in the repo read it.
+  - **A generator's statically installed capability tools are walked** like its own `tools` array, so their fills resolve and their dispatchers are checked when the flow is built.
+  - **A `.connectOutput()` copy runs its `blockCompleted` fills on the authored output**, before the mapper.
+  - A request point's fill runs on its own path beside the action's block: `observer[requestStarted]`, then `observer[requestStarted.1]` for the second.
+
+  ```ts
+  defineFlow({
+    request: { hooks: { requestFinished: [bash.cleanupBlock, flushLogs] } },
+    actions: {
+      report: { block: report, hooks: { actionErrored: [releaseClaim] } },
+    },
+  });
+  handler({
+    name: "review",
+    hooks: { blockErrored: [discardScreenshots] },
+    execute,
+  });
+  ```
+
+  Docs: at release, the Hooks concept and reference pages and the blocks and flows reference pages are to name `request.hooks`, an entry's `hooks.actionErrored`, and a block's `hooks.blockCompleted` / `hooks.blockErrored`, and drop the old lifecycle fields (`/release-docs` writes them).
+
+- 08e5a3f: Slots can be filled from files. `slot.keyed(schema, { files, read, required })` and `slot.list(...)` name a glob (`"notes/*.md"`) and a reader handed one file at a time (`path`, `scope`, `plugin`, `text`, and `neighbour(path)` for a file beside it, confined to the same folder). `createFlowState({ folders: { scopes, trusted, enables, plugin } })` fills them at start-up from every scope the host hands over, the user's `.flow-state/` and the working root's, and the enabled plugins under each `plugins/`: the working root's folder wins a shared key, and two files in one scope giving one key stop the app. A folder scope is read only when `trusted` says so (omitted, none is), and a plugin only when its `treeHash` (from `@flow-state-dev/engine/folder`) matches the hash `enables` recorded and `plugin` accepts it. A file no slot reads no longer stops anything: it is listed in an install report, grouped by folder with a count, printed to stderr on every start and returned on `getRuntime().installReport`, with the folders not trusted and the plugins not enabled. `required: true` fails the install when nothing fills the slot, as does a plugin file the host marks required that no slot reads. `slot.hooks(points, { files, read })` takes files too: the reader returns blocks by point name, and each fill it gives carries `origin` (`path`, `scope`, `plugin`). A fill from a file for a point the slot doesn't take, or that no flow its kit installed declares, never runs; it is listed under `deadHookFills` in the install report, and stops the app only when its plugin requires that file. Core adds `PLUGINS_DIR`, `PLUGIN_MANIFEST` and `PLUGIN_KIT_DIR` to `@flow-state-dev/core/flow-state-dir` (FIX-3171).
+- b63162a: Tool observers and the engine's internal execution seams are removed (FIX-3133).
+
+  - **`tools.onToolStarted`, `tools.onToolCompleted` and `tools.onToolErrored` are gone.** A flow definition, a flow copy's options, or a generator's `flowTools` that sets one is refused when it is built, naming the field. There is no alias. To observe tool calls, read their `block_trace` items; to run work around one, do it in the tool block or fill a point it declares through its own `hooks`. `tools.defaults` (timeout and retry) is unchanged.
+  - **`HookHandler` and `ToolLifecycleEvent` are no longer exported from `@flow-state-dev/core`.**
+  - **`executeBlock` and `runAction` no longer take `internalSeams`**, and refuse the option by name. The seams (input, output and error interceptors, generator and action lifecycle signals) were never set outside engine tests.
+
+  Docs: the tools, flows, generators, blocks and errors reference pages drop the tool observers; the _Hooks_ pages carry the replacement.
+
+### Patch Changes
+
+- cf0bc25: New package `@flow-state-dev/app`: an app reads its settings (its kit's `config`, in `.flow-state/settings.json` under the kit's name, user scope then folder), its keys and its data folder from `.flow-state/` through `@flow-state-dev/app/host` (`resolveScopes`, `dataDir`, `kitSettings`, `readKeys`, `writeKey`, `resolveTrust`, `grantTrust`), and marks a config field the host acts on with authority with `trustedOnly` from `@flow-state-dev/app/kit`. A folder's own `.env` is read only once the folder is trusted, only fills names still unset, and never sets a proxy or a provider base URL; `~/.flow-state/.env` holds your own keys and outranks it. Changing a trusted folder's commands or identity settings requires re-confirming trust. Core adds `@flow-state-dev/core/flow-state-dir` (the folder's names) and a kit factory's `configSchema`. **Breaking for fsdev:** `fsdev run`, `serve`, `dev` and `benchmark` no longer read the `.env.local` of a repository nobody has trusted; fsdev names each skipped file on stderr. Move your keys to `~/.flow-state/.env`, or pass the file with `--dotenv`, which is still read as before; `renderNextSteps` takes `envFile` so the printed commands pass it (FIX-3176).
+- ae65366: `@flow-state-dev/core/models` exports `PROVIDER_ENV_VARS` and `GATEWAY_ENV_VARS`: the environment variable each built-in provider and gateway reads its API key from, by provider or gateway name (FIX-3154).
+- 6488ec2: A zod schema made by another copy of zod is accepted wherever a schema is checked (FIX-3157, part of FIX-3152). An npm install can give each package its own copy of zod: `@anthropic-ai/claude-agent-sdk` asks for zod 4 as a peer, npm puts it at the top of `node_modules`, and each `@flow-state-dev` package then gets a nested zod 3. A schema from one copy is not an instance of another copy's classes, so an app installing `@flow-state-dev/claude-code` beside `@flow-state-dev/workforce` refused its own session fields at start. Workforce's session fields, the harnesses kit's `worker.settings`, a resource's or collection's `edges`, and the goal-seek loop's `stateSchema` now recognise a schema by its shape.
+
+  - `@flow-state-dev/core/helpers` exports `isZodSchema(value)`, which says whether a value is a zod schema from any copy. `isZodObject` now narrows its argument to a zod object.
+
+- Updated dependencies [ecb0df1]
+  - @flow-state-dev/contracts@0.6.1
+
 ## 0.7.0
 
 ### Minor Changes
