@@ -89,5 +89,8 @@ Run over the set, not per member: see the spec-set PR body.
   - **FIX-3169's home rule** (#6378 at `34a9a64`): no app writes `.flow-state/` into a
     repository whose top is `$HOME` or above. Every fixture repository sits beside the run's
     `$HOME`, never above it.
+  - **Direction approved by the EM under Jake's delegation (2026-12-12): no one-way door.** Each
+    line above changes what the closure asserts, not a public API, stored shape, sign-in or security
+    trade-off. Whether `add` takes an archive URL is left to the owner and is not decided here.
 
 **Open: none.**
