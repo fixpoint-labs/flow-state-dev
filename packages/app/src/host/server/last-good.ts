@@ -152,7 +152,7 @@ function leaves(value: unknown, at: string, into: Map<string, string>): Map<stri
 }
 
 /** The setting names, as dotted paths, that differ between two texts; `null` when either isn't a JSON object. */
-export function changedSettings(failed: string | null, good: string | null): string[] | null {
+function changedSettings(failed: string | null, good: string | null): string[] | null {
   const a = parseObject(failed);
   const b = parseObject(good);
   if (a === undefined || b === undefined) return null;
