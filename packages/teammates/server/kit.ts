@@ -1,18 +1,14 @@
 /**
- * The `teammates` kit: its `config` is Teammates' settings, read from `.flow-state/settings.json` →
- * `teammates` (the user file, then the folder's over it) by the app kit (`kitSettings`). The fields
- * that run a command on this machine or choose who and what runs it (`user`, `harness`, `setup`,
- * `checks`) are `trustedOnly`: a folder nobody trusted can't set them. The working root is where
- * `teammates` was started, never a value a folder sets.
+ * Teammates' settings: the `teammates` kit's `config` (`kit.mts`), read from `.flow-state/settings.json`
+ * → `teammates` (the user file, then the folder's over it) by the app kit (`kitSettings`). The working
+ * root is where `teammates` was started, never a value a folder sets.
  *
  * `TEAMMATES_*` variables from the launch environment (`launchEnv`, never a found `.env` file) are
  * read over the settings, so a container or a service unit can pin a value without editing the folder.
  */
 import { kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
-import { defineKit } from "@flow-state-dev/core";
-import { trustedOnly } from "@flow-state-dev/app/kit";
-import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { z } from "zod";
+import { teammates } from "../kit.mts";
 import { HARNESSES } from "./harnesses.ts";
 
 /** The model a new folder answers on. */
@@ -27,42 +23,8 @@ export const DEFAULT_PORT = 4400;
  */
 export const OLD_LAYOUT: readonly string[] = ["teammates.json", ".teammates", "kits/*/kit.json"];
 
-/** A line a coding run starts with no shell: one command, refused when it is read, where it was written. */
-const command = z
-  .string()
-  .trim()
-  .min(1)
-  .superRefine((line, ctx) => {
-    const problem = checkoutCommandProblem(line);
-    if (problem !== undefined) ctx.addIssue({ code: "custom", message: problem });
-  });
-
-/**
- * `settings.json` → `teammates`. Every key is optional: an empty object is a working folder. Unknown
- * keys are refused by name, so a misspelled setting never reads as unset.
- */
-const configSchema = z
-  .object({
-    name: z.string().trim().min(1).max(60).optional().describe("The name in the page's title and the sidebar."),
-    model: z.string().trim().min(1).optional().describe("The model the team answers on."),
-    models: z.array(z.string().trim().min(1)).optional().describe("The models a teammate may be given in *Edit teammate* and *Hire a teammate*."),
-    harness: trustedOnly(z.enum(HARNESSES)).optional().describe("The coding agent a conversation with no *Code with* pick runs its tasks on."),
-    setup: trustedOnly(command).optional().describe("A command each fresh coding worktree runs first, such as `pnpm install --frozen-lockfile`."),
-    checks: trustedOnly(z.array(command)).optional().describe("The commands a coding run must pass before its task is done."),
-    runTimeoutMs: z.number().int().positive().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
-    user: trustedOnly(z.string().trim().min(1)).optional().describe("Who the page acts as: the folder's operator."),
-  })
-  .strict();
-
 /** `settings.json` → `teammates`, as read. */
-export type TeammatesConfig = z.output<typeof configSchema>;
-
-/** The `teammates` kit. It installs nothing itself: `teammates start` builds the server from its settings. */
-export const teammatesKit = defineKit({
-  name: "teammates",
-  config: configSchema,
-  install: () => ({ flows: [] }),
-});
+export type TeammatesConfig = z.output<typeof teammates.configSchema>;
 
 /**
  * Open `workingRoot` for Teammates as `teammates start` opens it: the app kit's `openAppFolder`,
@@ -70,7 +32,7 @@ export const teammatesKit = defineKit({
  * config hand `teammatesApp`.
  */
 export function openTeammatesFolder(workingRoot: string = process.cwd()) {
-  return openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot, principals: "single", oldLayout: OLD_LAYOUT });
+  return openAppFolder({ app: "teammates", kit: teammates, workingRoot, principals: "single", oldLayout: OLD_LAYOUT });
 }
 
 /** The variable each setting is pinned by. */
@@ -113,7 +75,7 @@ class VariableError extends Error {
 }
 
 /**
- * `settings` (as `kitSettings(teammatesKit).read` answers them) with each `TEAMMATES_*` variable set in
+ * `settings` (as `kitSettings(teammates).read` answers them) with each `TEAMMATES_*` variable set in
  * `launchEnv` over them, then the defaults.
  *
  * @throws VariableError naming each variable whose value isn't valid for its setting.
@@ -128,7 +90,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     overrides[setting] = variableValue(setting, value);
   }
   // The variables are checked on their own first, so a problem is put to the variable, never the folder's file.
-  const pins = configSchema.partial().safeParse(overrides);
+  const pins = teammates.configSchema.partial().safeParse(overrides);
   if (!pins.success) {
     throw new VariableError(pins.error.issues.map((issue) => `${SETTING_VARIABLES[issue.path[0] as keyof TeammatesConfig] ?? issue.path.join(".")}: ${issue.message}`));
   }
@@ -171,7 +133,7 @@ function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
  */
 export async function teamName(workingRoot: string, launchEnv: Readonly<Record<string, string | undefined>>): Promise<string> {
   try {
-    const settings = await kitSettings(teammatesKit).read({ workingRoot, trust: await resolveTrust(workingRoot, [teammatesKit]) });
+    const settings = await kitSettings(teammates).read({ workingRoot, trust: await resolveTrust(workingRoot, [teammates]) });
     return resolveSettings(settings, launchEnv).name;
   } catch {
     return resolveSettings({}, launchEnv).name;

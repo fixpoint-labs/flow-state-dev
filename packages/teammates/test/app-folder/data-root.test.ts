@@ -24,7 +24,7 @@ vi.mock("@flow-state-dev/engine", async (importOriginal) => {
 
 const { openAppFolder } = await import("@flow-state-dev/app/host");
 const { teammatesApp } = await import("../../server/app.ts");
-const { teammatesKit } = await import("../../server/kit.ts");
+const { teammates } = await import("../../kit.mts");
 const { scriptedModels } = await import("../../../../labs/test-support/contract");
 
 const root = mkdtempSync(join(tmpdir(), "teammates-data-root-"));
@@ -35,7 +35,7 @@ describe("the start hook", () => {
     execFileSync("git", ["init", "-q", root]);
     mkdirSync(join(root, ".flow-state"));
     writeFileSync(join(root, ".flow-state", "settings.json"), "{}\n");
-    const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: root, principals: "single", write: () => {} });
+    const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {} });
     const state = await teammatesApp(opened, { modelResolver: scriptedModels({}) as never });
     try {
       expect(opened.dataRoot).toBe(join(root, ".flow-state", "data", "teammates"));

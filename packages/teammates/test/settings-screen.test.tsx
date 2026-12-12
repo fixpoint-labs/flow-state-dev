@@ -18,7 +18,7 @@ import { scriptedModels } from "../../../labs/test-support/contract";
 import { AppProvider } from "../src/app";
 import { SettingsScreen } from "../src/components/SettingsScreen";
 import { teammatesApp } from "../server/app";
-import { teammatesKit } from "../server/kit";
+import { teammates } from "../kit.mts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -60,8 +60,8 @@ async function drawn(ui: React.ReactElement, { launch = {} }: { launch?: Record<
   execFileSync("git", ["init", "-q", root]);
   mkdirSync(join(root, ".flow-state"));
   writeFileSync(join(root, ".flow-state", "settings.json"), "{}\n");
-  await grantTrust(root, [teammatesKit]);
-  const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: root, principals: "single", write: () => {} });
+  await grantTrust(root, [teammates]);
+  const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {} });
   const state = await teammatesApp({ ...opened, launchEnv: { ...opened.launchEnv, ...launch } }, { modelResolver: scriptedModels({}) as never });
   cleanups.push(() => state.dispose().catch(() => {}));
   const loopback = createInProcessFetch(state as never) as unknown as typeof fetch;

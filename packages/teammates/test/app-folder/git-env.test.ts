@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openAppFolder } from "@flow-state-dev/app/host";
 import { scriptedModels } from "../../../../labs/test-support/contract";
 import { teammatesApp } from "../../server/app.ts";
-import { teammatesKit } from "../../server/kit.ts";
+import { teammates } from "../../kit.mts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -34,7 +34,7 @@ describe("the git Teammates runs", () => {
     mkdirSync(join(folder, ".flow-state"));
     writeFileSync(join(folder, ".flow-state", "settings.json"), "{}\n");
     process.env.GIT_DIR = join(elsewhere, ".git");
-    const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: folder, principals: "single", write: () => {} });
+    const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: folder, principals: "single", write: () => {} });
     await expect(teammatesApp(opened, { modelResolver: scriptedModels({}) as never })).rejects.toThrow(/is not in a git repository/);
   }, 60_000);
 });

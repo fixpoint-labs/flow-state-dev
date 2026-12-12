@@ -26,7 +26,8 @@ import { freePort } from "@flow-state-dev/workspace";
 import { teammatesApp } from "../server/app.ts";
 import { SIGN_IN_META } from "../server/sign-in-ref.ts";
 import { createGateway } from "../server/gateway.ts";
-import { DEFAULT_PORT, OLD_LAYOUT, teamName, teammatesKit } from "../server/kit.ts";
+import { teammates } from "../kit.mts";
+import { DEFAULT_PORT, OLD_LAYOUT, teamName } from "../server/kit.ts";
 import { packageRoot } from "../server/package-root.ts";
 import { teammatesReadiness } from "../server/readiness.ts";
 import { HASH_VARIABLE, makePasswordHash, readPasswordHash } from "../server/sign-in.ts";
@@ -48,7 +49,7 @@ const BEHIND_SIGN_IN = "TEAMMATES_BEHIND_SIGN_IN";
 
 const cli = createAppCli({
   app: "teammates",
-  kit: teammatesKit,
+  kit: teammates,
   defaultFolder: DEFAULT_FOLDER,
   defaultPort: DEFAULT_PORT,
   oldLayout: OLD_LAYOUT,

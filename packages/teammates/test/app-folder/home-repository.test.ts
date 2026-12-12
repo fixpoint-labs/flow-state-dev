@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openAppFolder } from "@flow-state-dev/app/host";
 import { scriptedModels } from "../../../../labs/test-support/contract";
 import { teammatesApp } from "../../server/app.ts";
-import { teammatesKit } from "../../server/kit.ts";
+import { teammates } from "../../kit.mts";
 
 const HOME = process.env.HOME;
 const roots: string[] = [];
@@ -32,7 +32,7 @@ const temp = () => {
 async function start(folder: string) {
   mkdirSync(join(folder, ".flow-state"), { recursive: true });
   writeFileSync(join(folder, ".flow-state", "settings.json"), "{}\n");
-  const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: folder, principals: "single", write: () => {} });
+  const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: folder, principals: "single", write: () => {} });
   return teammatesApp(opened, { modelResolver: scriptedModels({}) as never });
 }
 

@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { grantTrust, kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
-import { OLD_LAYOUT, resolveSettings, teamName, teammatesKit } from "../../server/kit.ts";
+import { teammates } from "../../kit.mts";
+import { OLD_LAYOUT, resolveSettings, teamName } from "../../server/kit.ts";
 
 const BIN = fileURLToPath(new URL("../../bin/teammates.mjs", import.meta.url));
 const HOME = mkdtempSync(join(tmpdir(), "teammates-layout-home-"));
@@ -46,12 +47,12 @@ const CHECKS = { ".flow-state/settings.json": JSON.stringify({ teammates: { mode
 describe("the teammates kit's settings", () => {
   it("leaves a command an untrusted folder sets unread, and reads it once init confirmed it", async () => {
     const root = folder(CHECKS);
-    const read = async () => kitSettings(teammatesKit).read({ workingRoot: root, trust: await resolveTrust(root, [teammatesKit]) });
+    const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
     const untrusted = await read();
     expect(untrusted.model).toBe("openai/gpt-6-luna");
     expect(untrusted.checks).toBeUndefined();
     expect(untrusted.setup).toBeUndefined();
-    await grantTrust(root, [teammatesKit]);
+    await grantTrust(root, [teammates]);
     const trusted = await read();
     expect(trusted.checks).toEqual(["node -e 1"]);
     expect(trusted.setup).toBe("node -e 2");
@@ -60,7 +61,7 @@ describe("the teammates kit's settings", () => {
   it("refuses a misspelled setting by name, and the settings it no longer has", async () => {
     for (const [key, value] of [["modle", "x"], ["workdir", "/repo"], ["port", 4401]] as const) {
       const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { [key]: value } }) });
-      await expect(kitSettings(teammatesKit).read({ workingRoot: root, trust: await resolveTrust(root, [teammatesKit]) })).rejects.toThrow(new RegExp(`"${key}" is not a setting`));
+      await expect(kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) })).rejects.toThrow(new RegExp(`"${key}" is not a setting`));
     }
   });
 
@@ -85,9 +86,9 @@ describe("the teammates kit's settings", () => {
   // A trusted folder's .env reaches process.env at start, outside what init confirmed: a command there must not run.
   it("never takes TEAMMATES_CHECKS from a trusted folder's .env", async () => {
     const root = folder({ ".flow-state/settings.json": "{}\n", ".flow-state/.env": "TEAMMATES_CHECKS=node -e 3\n" });
-    await grantTrust(root, [teammatesKit]);
+    await grantTrust(root, [teammates]);
     try {
-      const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: root, principals: "single", write: () => {} });
+      const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {} });
       // The file did reach the process: the hazard is real, and the settings don't read it.
       expect(process.env.TEAMMATES_CHECKS).toBe("node -e 3");
       expect(resolveSettings(opened.settings, opened.launchEnv).checks).toEqual([]);

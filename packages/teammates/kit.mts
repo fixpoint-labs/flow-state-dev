@@ -1,5 +1,5 @@
 /**
- * `@flow-state-dev/teammates/kit`: `teammates`, whose UI slots are where a plugin adds to the screen
+ * `@flow-state-dev/teammates/kit`: `teammates`, whose `config` is Teammates' settings and whose UI slots are where a plugin adds to the screen
  * (`tabs`: a sidebar tab's title, order and body; `tabItems`, keyed `<tab>/<item>`: an item that may
  * name the sheet it opens; `sheets`), and `teammatesSidebar`, which fills `tabs` with the built-in
  * ones. Teammates draws every tab's frame. An app withholds a built-in with
@@ -10,15 +10,21 @@ import { fileURLToPath } from "node:url";
 import { defineKit, slot } from "@flow-state-dev/core";
 import { uiSlotValue, uiSlotValueWith } from "@flow-state-dev/app/kit";
 import { z } from "zod";
+import { configSchema } from "./server/config-schema.ts";
 
 /** What a tab's body is drawn with; items and sheets get no props. `collapsed`: the sidebar is its rail. */
 export interface TeammatesTabProps {
   readonly collapsed: boolean;
 }
 
-/** Teammates' kit. Tabs go lowest `order` first, unordered ones last in install order. */
+/**
+ * Teammates' kit. Its `config` is Teammates' settings, `.flow-state/settings.json` → `teammates`
+ * (`server/config-schema.ts`, read by `server/kit.ts`). Tabs go lowest `order` first, unordered
+ * ones last in install order.
+ */
 export const teammates = defineKit({
   name: "teammates",
+  config: configSchema,
   slots: {
     tabs: slot.keyed(uiSlotValueWith({ title: z.string().min(1), order: z.number().optional() })),
     tabItems: slot.keyed(uiSlotValueWith({ opens: z.string().min(1).optional() })),
