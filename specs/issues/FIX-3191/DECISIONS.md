@@ -1,0 +1,114 @@
+# FIX-3191 · Decisions
+
+[Spec](SPEC.md) · **Decisions**
+
+The issue asks three questions: which files, how many tries, and what the page says. Each is a
+card. The epic's rules decide the rest, cited where a call leans on one.
+
+## The tree
+
+```mermaid
+flowchart TD
+  I["FIX-3191"] --> D1["D1 · the settings files the start read"]
+  D1 -.->|"rejected · a copy of the keys in data"| X1["settings and .env"]
+  I --> D2["D2 · put back once · start once more"]
+  D2 -.->|"rejected · the app stays down"| X2["put back · then stop"]
+  I --> D3["D3 · the page names what was put back"]
+  D3 -.->|"rejected · the save looks lost"| X3["the message alone"]
+```
+
+<a name="d1"></a>
+## D1 · Only the settings files the start read are put back, never `.env`
+
+| | |
+|---|---|
+| **Instead of** | Settings and the `.env` key files together |
+| **Because** | A key's value does not stop a start: keys are read leniently, and a model call fails later, so an undo would never fire on one. Putting keys back means copying them into the data folder at every good start, a second place keys live, against ER-3's one place for keys. A start fails on settings: a value its kit's `config` rejects, a file that is not JSON, or a value the app's start hook rejects |
+| **Locks in** | `last-good.json` holds the text of each settings file the start read: the folder's `.flow-state/settings.json`, and on a one-person install the user's `~/.flow-state/settings.json`. A multi-principal host's start reads no principal's file (D8, ER-11), so only the folder file. A file is written back only where it differs from the last good text. The user file is shared by every folder: putting it back can undo another app's change made since this app's last good start. Accepted, because the failed text is kept (D3) |
+
+![D1, what a failed restart puts back: the settings files the start read, chosen, beside settings and the .env key files. Decides it: no copy of the keys is kept outside .env. A bad key does not stop a start, so neither option would undo it. Locks in: last-good.json holds settings text only](figures/d1-what-rolls-back.svg)
+
+It comes down to a copy of the keys: putting `.env` back keeps one in the data folder for no case that fires.
+
+**What would change my mind:** a key change that can stop a start, such as a key the start hook checks.
+
+<a name="d2"></a>
+## D2 · Put back once, start once more, then stop
+
+| | |
+|---|---|
+| **Instead of** | Put back, then stop (Teammates' interim on #6378); or keep walking back until a start works |
+| **Because** | The person saved on the page and pressed Restart: the app coming back by itself is what they expect. One retry is enough: the last good settings started before. If they fail now, the cause is not the settings (a removed dependency, a taken port), and more tries hide it. Walking back needs a history, which nobody asked for |
+| **Locks in** | Once by construction: a start puts back only when the files differ from the last good text, and after putting back they match, so the retry can only fail and stop. The retry is an ordinary exit 75 to the one restart parent (ER-5). The failure of the retry, if any, is recorded beside the first, and the command exits non-zero |
+
+![D2, how many times a failed restart is undone: put back once and start once more, chosen, beside put back and stop. Decides it: the app comes back by itself after a bad save. When the old settings fail too, both stop with the failure kept. Locks in: the second start never puts anything back](figures/d2-how-many-tries.svg)
+
+It comes down to the app after a bad save: up again by itself, or down until someone runs `start`.
+
+**What would change my mind:** a failed start that is costly to repeat, such as one that sends a message.
+
+<a name="d3"></a>
+## D3 · The page names what was put back, and keeps it until dismissed
+
+| | |
+|---|---|
+| **Instead of** | The failure message alone (today's `SettingsStatus` line) |
+| **Because** | A saved value that comes back changed, with no word why, reads as a save that never happened. The issue asks that "the failure and what was rolled back show on the settings page" |
+| **Locks in** | `last-failure.json` (FIX-3180's) gains an optional record of the undo: when the settings put back last worked, each file put back, the setting names that differ (or "the whole file" when the failed text was not JSON), and the failed text itself. The page shows the message, the names, that time, and the record's path; never the values, which can be commands. It stays until Dismiss (`clearFailure`), as today. Old records, without the field, still read |
+
+![D3, what the page says after a failed restart was undone: the failure and what was put back, chosen, beside the failure message alone. Decides it: the person is told by name that their save was undone, and where their version is kept. Price: the record grows by the names and a path](figures/d3-what-the-page-says.svg)
+
+It comes down to the person's save: told it was undone, or left to guess.
+
+**What would change my mind:** people finding the line noisy; then show it once and fold it.
+
+## Decided, not asked
+
+- **Only a restart the app asked for (exit 75) is undone**, as the issue's title and Teammates'
+  old supervisor say. A cold `start` follows the person's own edit at that terminal. `createAppCli`'s
+  `start` never watches files (the `app-host` mechanism row), so no file-change restart exists.
+- **A settings file that fails to load is a failed start** (the EM's note; the owner's comment
+  from #6378's Codex finding `discussion_r4895189933`). The undo wraps the whole start,
+  `openAppFolder` included, where `start` records the failure today (`cli.ts`'s `runtime`).
+- **A good start** is one whose runtime came up. A port that fails to bind after that is not undone.
+- **The child learns its start follows an exit 75** from the restart parent, which already hands
+  it its ports (`WatchChild`). How the bit reaches `start` is the implementer's.
+- **Writes back take the settings writer's lock and atomic write** (`settings.ts`), so an undo
+  can't interleave with another process's save of the user file.
+- **Trust (epic A1).** An undo never calls `grantTrust` and never writes an untrusted folder's
+  file; the failure is still shown. A `trustedOnly` value put back is read under the same
+  confirmation hash, so an undo can't make an unconfirmed command run.
+- **`last-good.json` sits beside `last-failure.json` in `data/<app>/`** (ER-1, ER-9), ignored by
+  git (ER-2), holding settings text, never keys (ER-3).
+- **Teammates' `recover.ts`** goes in whichever of this PR and #6378 (FIX-3169) lands second.
+  Both undoing at once must not ship.
+- **`mechanisms.yaml`'s `app-cli` row** gains the undo in its job.
+- **No POC, no checker.** Both premises were read in the code: a settings load fails inside the
+  `runtime` callback that records failures, and a plain child's non-75 exit ends the parent. No
+  counted facts.
+
+## Considered and dropped
+
+| Alternative | Why not |
+|---|---|
+| Undo in the restart parent, as Teammates' old supervisor did | The parent is shared with fsdev and Shift Manager and knows no folder |
+| Retry in the same process | A failed start can leave keys in `process.env`; exit 75 gives a clean process |
+| Undo on every failed start (#6378's interim) | Rewrites a cold start's hand edit |
+
+## Open
+
+None.
+
+## Analysis
+
+2026-12-12 · watermark `origin/main` 80c8c7c9 · run inline by the spec author, since this session
+had no sub-agent tool: not the fresh analyst the step asks for. **Right approach.** Reuse: the
+failure record, restart parent, settings writer and `SettingsStatus` are extended, nothing new
+beside them, and Teammates' copy goes. Keeping a last-known-good config to fall back to is a common
+shape, with secrets kept apart; no web research was run. Concern: the shared user file (D1),
+recorded with its price.
+
+## How it got here
+
+- **Draft** — framed as moving Teammates' undo into the app kit's `start`, around `openAppFolder`
+  too, on FIX-3180's failure record: settings files only, once, named on the page.
