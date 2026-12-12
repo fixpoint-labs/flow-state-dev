@@ -188,19 +188,17 @@ export async function* walkResourcePlaces(
  *
  * One function called twice rather than two copies: the two parents differ only
  * in the team id handed to the ref minter, and a second copy is how the levels
- * of a tree start disagreeing about what a symlink means. Exported for the
- * roster reader, which walks the same slots for `WORKER.md`, so the roster and
- * the resources doors cannot disagree about what a worker slot is.
+ * of a tree start disagreeing about what a symlink means.
  *
  * This level is the worker reader's rule: a `workers/` level holds folders, so a
  * *file* in it occupies no slot and is passed over in silence. Inside a worker's
  * slot the rule is the door's again.
  *
  * What it does NOT do is open `WORKER.md`. Whether a folder describes a worker is
- * the roster reader's question, answered and reported separately; the doors are
+ * the workforce kit's `workers` slot's question, answered separately; this walk is
  * answering a question about a file.
  */
-export async function* walkWorkers(
+async function* walkWorkers(
   parentDir: string,
   parentPath: string,
   teamId: string | undefined,
