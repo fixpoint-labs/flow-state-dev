@@ -14,7 +14,7 @@ import { networkAuthenticationError } from "@flow-state-dev/engine/host";
 import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 import { buildUiFills, serveUiFills } from "../src/host/index";
-import { itemRenderers, uiSlotValue } from "../src/kit/index";
+import { itemRenderers, uiSlotValue, uiSlotValueWith } from "../src/kit/index";
 import { UI_FILLS_PATH } from "../src/ui/contract";
 import { useSandbox } from "./helpers";
 
@@ -88,6 +88,48 @@ describe("buildUiFills", () => {
     box.plant(box.root, { "ui/own.tsx": `export default () => null;` });
     const fills = await buildUiFills([myApp()], join(box.root, "built"), { root: box.root, fill: { [myApp.slots.panels]: { own: { entry: "./ui/own.tsx" } } } });
     expect(fills.listed.map((fill) => fill.key)).toEqual(["own"]);
+  });
+
+  it("builds a UI slot whose value adds fields, and lists each fill with them", async () => {
+    box.plant(box.root, { "ui/usage.tsx": `export default () => null;` });
+    const tab = uiSlotValueWith({ title: z.string().min(1), order: z.number().optional(), opens: z.string().optional() });
+    const shell = defineKit({ name: "shell", slots: { tabs: slot.keyed(tab) }, install: () => ({ flows: [] }) });
+    const usage = defineKit({ name: "u", requires: [shell], contributes: () => ({ [shell.slots.tabs]: { usage: { entry: "./ui/usage.tsx", title: "Usage", order: 3, opens: "usage/spend" } } }), install: () => ({ flows: [] }) });
+    const fills = await buildUiFills([shell(), usage()], join(box.root, "built"), { root: box.root });
+    expect(fills.listed).toEqual([expect.objectContaining({ slot: "shell.tabs", key: "usage", title: "Usage", fields: { order: 3, opens: "usage/spend" }, url: expect.any(String) })]);
+  });
+
+  it("takes a field made by another copy of zod, as a kit in an install hands it", () => {
+    // Another copy's string schema: its kind and behaviour, but not an instance of this copy's classes.
+    const fromAnotherCopy = (schema: z.ZodTypeAny) => {
+      const copy = Object.assign(Object.create(Object.getPrototypeOf(Object.getPrototypeOf(schema)) as object), schema) as z.ZodTypeAny;
+      Object.defineProperty(copy, "_parse", { value: (schema as unknown as { _parse: (...args: unknown[]) => unknown })._parse.bind(schema) });
+      return copy;
+    };
+    const title = fromAnotherCopy(z.string().min(1));
+    const order = fromAnotherCopy(z.number().optional());
+    expect(title instanceof z.ZodString).toBe(false);
+    const tab = uiSlotValueWith({ title, order });
+    expect(tab.parse({ entry: "./t.tsx", title: "Usage", order: 2 })).toEqual({ entry: "./t.tsx", title: "Usage", order: 2 });
+    expect(tab.safeParse({ entry: "./t.tsx", title: 3 }).success).toBe(false);
+    expect(() => uiSlotValueWith({ extra: fromAnotherCopy(z.object({ a: z.string() })) as never })).toThrow(/extra/);
+  });
+
+  it("builds a UI slot whose value schema another copy of the app kit made, as a plugin's kit in an install does", async () => {
+    box.plant(box.root, { "ui/usage.tsx": `export default () => null;` });
+    // Another copy's uiSlotValue: an equal schema, not this module's object, carrying the global mark.
+    const theirs = z.object({ entry: z.string().min(1), title: z.string().optional() }).strict();
+    Object.defineProperty(theirs, Symbol.for("@flow-state-dev/app:ui-slot-value"), { value: true });
+    const shell = defineKit({ name: "shell", slots: { panels: slot.keyed(theirs) }, install: () => ({ flows: [] }) });
+    const usage = defineKit({ name: "u", requires: [shell], contributes: () => ({ [shell.slots.panels]: { usage: { entry: "./ui/usage.tsx" } } }), install: () => ({ flows: [] }) });
+    const fills = await buildUiFills([shell(), usage()], join(box.root, "built"), { root: box.root });
+    expect(fills.listed).toEqual([expect.objectContaining({ slot: "shell.panels", key: "usage", url: expect.any(String) })]);
+  });
+
+  it("refuses a value field that isn't a string, number or boolean: the view lists fields as they are", () => {
+    // @ts-expect-error -- an object field can't ride on the listing.
+    expect(() => uiSlotValueWith({ extra: z.object({ a: z.string() }) })).toThrow(/extra/);
+    expect(() => uiSlotValueWith({ entry: z.number() })).toThrow(/entry/);
   });
 
   it("lists the renderers slot's fills under item-renderers.renderers", async () => {

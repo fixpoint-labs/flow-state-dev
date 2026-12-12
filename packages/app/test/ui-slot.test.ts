@@ -33,7 +33,7 @@ vi.mock("@flow-state-dev/react", async (original) => {
   };
 });
 
-const { UiSlot, UiRenderers } = await import("../src/react/index");
+const { UiSlot, UiRenderers, UiFill, useUiSlot } = await import("../src/react/index");
 
 const fillAt = (slot: string, key: string, extra: Partial<ListedUiFill> = {}): ListedUiFill => ({ slot, key, url: `/f/${key}.js?v=1`, ...extra }) as ListedUiFill;
 
@@ -126,6 +126,39 @@ describe("UiSlot", () => {
     rerender(draw());
     expect([...pending.keys()]).toEqual(["/f/rebuilt.js?v=10"]);
     expect(screen.queryByText("build ten")).toBeNull();
+  });
+});
+
+describe("useUiSlot and UiFill: a page that lays its fills out itself", () => {
+  /** Each fill in a place of the page's own, by its listed fields, drawn through `UiFill`. */
+  function Laid() {
+    const { fills } = useUiSlot("my-app", "tabs");
+    return createElement(
+      "ul",
+      null,
+      [...fills]
+        .sort((a, b) => Number(a.fields?.order ?? 0) - Number(b.fields?.order ?? 0))
+        .map((fill) => createElement("li", { key: fill.key, "data-place": fill.key }, createElement(UiFill, { fill, where: "my-app.tabs", props: { who: "ada" } }))),
+    );
+  }
+
+  it("hands each fill its listed fields, and draws one fill where the page puts it", async () => {
+    listed = { "my-app.tabs": [fillAt("my-app.tabs", "late", { fields: { order: 2 } }), fillAt("my-app.tabs", "early", { fields: { order: 1 } })] };
+    render(createElement(Laid));
+    await resolveFill("/f/late.js?v=1", ({ who }: { who: string }) => createElement("p", null, `late for ${who}`));
+    await resolveFill("/f/early.js?v=1", () => createElement("p", null, "early"));
+    expect([...document.querySelectorAll("[data-place]")].map((place) => place.textContent)).toEqual(["early", "late for ada"]);
+  });
+
+  it("draws a fill that throws, in the page's own layout, as its error in its place", async () => {
+    listed = { "my-app.tabs": [fillAt("my-app.tabs", "broken", { title: "Bad tab" })] };
+    render(createElement(Laid));
+    await resolveFill("/f/broken.js?v=1", () => {
+      throw new Error("tab blew up");
+    });
+    const alert = screen.getByRole("alert");
+    expect(alert.closest("[data-place]")?.getAttribute("data-place")).toBe("broken");
+    expect(alert.textContent).toContain("Bad tab, in my-app.tabs, stopped.");
   });
 });
 
