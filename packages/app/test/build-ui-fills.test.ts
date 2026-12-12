@@ -5,7 +5,7 @@
  * restart with no page build. A fill that doesn't build is listed with its
  * error, never a host that doesn't start.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineKit, slot } from "@flow-state-dev/core";
@@ -48,6 +48,26 @@ describe("buildUiFills", () => {
       expect(file).toBeDefined();
       expect(readFileSync(file!, "utf8")).toContain(fill.key);
     }
+  });
+
+  it("builds every stylesheet a fill's module graph imports into its one stylesheet, a package's included", async () => {
+    box.plant(box.root, {
+      "ui/many.tsx": `import "./own.css";\nimport "./part";\nimport "fancy-lib";\nexport default function Many() { return "many"; }`,
+      "ui/own.css": `.own { color: rgb(1, 1, 1); }`,
+      "ui/part.ts": `import "./part.css";\nexport const part = 1;`,
+      "ui/part.css": `.part { color: rgb(2, 2, 2); }`,
+      "node_modules/fancy-lib/package.json": JSON.stringify({ name: "fancy-lib", main: "index.js" }),
+      "node_modules/fancy-lib/index.js": `import "./fancy.css";`,
+      "node_modules/fancy-lib/fancy.css": `.fancy { color: rgb(3, 3, 3); }`,
+    });
+    const fills = await buildUiFills([myApp(), pluginKit("p", { many: { entry: "./ui/many.tsx" } })], join(box.root, "built"), { root: box.root });
+    const [fill] = fills.listed;
+    if (fill === undefined || !("url" in fill)) throw new Error(JSON.stringify(fill));
+    // One entry and no code splitting: esbuild writes one module and one stylesheet beside it, never a sheet per import.
+    const emitted = readdirSync(join(box.root, "built", "0")).sort();
+    expect(emitted).toEqual(["many.css", "many.js"]);
+    const sheet = readFileSync(fills.file(fill.css!.slice(UI_FILLS_PATH.length).replace(/\?.*$/, ""))!, "utf8");
+    for (const rule of [".own", ".part", ".fancy"]) expect(sheet).toContain(rule);
   });
 
   it("reads a relative entry against the app's root, given as a module URL too", async () => {
