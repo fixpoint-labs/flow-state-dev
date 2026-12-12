@@ -107,7 +107,7 @@ Run over the set, not per member: see the spec-set PR body.
     (`references-convention.test.ts` BR-2 now pins this).
   - **`readSkillsDirectory` and `importSkillsDirectory` leave `@flow-state-dev/orchestration`**
     (ER-2 names the first). The package boundary denies orchestration the engine, so the listing
-    cannot be rebuilt there. What stays is the parse: `skillFromFiles` and `skillsFromFiles`. Their two
+    cannot be rebuilt there. What stays public is the parse, `skillsFromFiles`; the single-skill `skillFromFiles` moved to `/internal`, since no app uses it. Their two
     callers outside Workforce (kitchen-sink's chat agent and the evaluator-routing guide) now list
     their skills folder with `@flow-state-dev/engine/folder`'s `listFiles`.
   - **`readWorkforceFolder` is replaced by `readWorkforceRoster(folders)`** on `./loader`: the kit's
