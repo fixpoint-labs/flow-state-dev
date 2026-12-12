@@ -1,0 +1,68 @@
+<svg viewBox="0 0 940 330" role="img" aria-label="Today: the super app runs fsdev dev --app on packages/teammates, sets TEAMMATES_APP for the preview boot, and clones into TEAMMATES_WORKDIR, which Teammates no longer reads. After: the super app runs teammates start on one named folder, SUPER_APP_TEAMMATES_FOLDER or this checkout, whose committed .flow-state/settings.json makes it a Teammates folder; the clone fills that folder when it is empty; the two old variables are refused by name."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .gone   { fill:var(--surface); stroke:var(--gone); stroke-width:1.2; stroke-dasharray:5 4; }
+    .kit    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .arrow  { stroke:var(--ink-3); stroke-width:1.4; fill:none; }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-bb   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .t-m    { fill:var(--ink-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+    .t-x    { fill:var(--gone); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+    .t-k    { fill:var(--code); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="330"/>
+  <text class="t-lbl" x="16" y="24">TODAY</text>
+  <rect class="gone" x="16" y="36" width="440" height="128" rx="5"/>
+  <text class="t-bb" x="30" y="58">apps/super-app</text>
+  <text class="t-x" x="30" y="82">fsdev dev --app @flow-state-dev/teammates/app</text>
+  <text class="t-m" x="30" y="100">  cwd packages/teammates: the folder it opens</text>
+  <text class="t-x" x="30" y="122">clone into TEAMMATES_WORKDIR</text>
+  <text class="t-x" x="30" y="140">preview: TEAMMATES_APP={scratch}</text>
+  <text class="t-m" x="30" y="156">  both ignored by Teammates since #6378</text>
+  <rect class="lost" x="16" y="180" width="440" height="56" rx="5"/>
+  <text class="t-bb" x="30" y="202">packages/teammates</text>
+  <text class="t-m" x="30" y="222">no settings file · a stale .teammates/ stops it</text>
+  <path class="arrow" d="M236 164 L236 178"/>
+  <text class="t-lbl" x="484" y="24">AFTER</text>
+  <rect class="chosen" x="484" y="36" width="440" height="110" rx="5"/>
+  <text class="t-bb" x="498" y="58">apps/super-app</text>
+  <text class="t-k" x="498" y="82">teammates start &lt;folder&gt; --port 3130</text>
+  <text class="t-m" x="498" y="102">folder = SUPER_APP_TEAMMATES_FOLDER, else this checkout</text>
+  <text class="t-m" x="498" y="120">the clone fills it when empty</text>
+  <text class="t-x" x="498" y="138">TEAMMATES_WORKDIR, TEAMMATES_APP: refused by name</text>
+  <rect class="kit" x="484" y="162" width="440" height="96" rx="5"/>
+  <text class="t-bb" x="498" y="184">the folder · a repository</text>
+  <text class="t-k" x="498" y="206">.flow-state/settings.json   {}   committed</text>
+  <text class="t-k" x="498" y="224">.flow-state/.gitignore      .env</text>
+  <text class="t-m" x="498" y="242">.flow-state/data/teammates/   the store, ignored</text>
+  <path class="arrow" d="M704 146 L704 160"/>
+  <text class="t-s" x="484" y="286">Teammates and the app kit do not change: teammates start</text>
+  <text class="t-s" x="484" y="304">already opens a named folder and refuses one with no settings file.</text>
+</svg>
