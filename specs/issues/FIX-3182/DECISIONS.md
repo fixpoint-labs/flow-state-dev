@@ -22,6 +22,16 @@ flowchart TD
 The tree carries no decision cards: each edge is a rule the epic or the closure rule already set,
 or an engineering call below.
 
+<a name="keys-per-app"></a>
+## Decided by the owner: model keys are per app
+
+Jake, 2026-12-12, verbatim: "Not sure where per person/user came from. At most I'd imagine per
+org, but for now it can be per app". So leg d asserts that every model call on a multi-principal
+host, a generator's and an evaluator's, uses the app's key, and asserts no key per principal.
+Leg d keeps the data half (ER-9): principals and tenants land in separate directories and read
+none of each other's. Leg d depends on FIX-3204 as re-scoped to this rule. The epic's D8 and
+ER-11 still say per principal; their amendment is the coordinator's, at wrap.
+
 <a name="decided-not-asked"></a>
 ## Decided, not asked
 
@@ -32,7 +42,7 @@ or an engineering call below.
   |---|---|---|
   | FIX-3203 (#6400) | a · `a:fill` | The fill's stylesheet applies, read as computed style |
   | FIX-3205 (#6396) | a · `a:link` | A linked folder `settings.json` is refused |
-  | FIX-3204 (#6399) | d · `d:keys` | An evaluator with a string model runs, on its caller's key |
+  | FIX-3204 (#6399), re-scoped | d · `d:app-key` | An evaluator with a string model runs on a multi-principal host, with the app's key |
   | FIX-3198 (#6403, spec) | d · sign-in; item 3 | How leg d's host knows its caller; its own goal joins item 3 |
   | FIX-3209 (none yet) | the repository check | The spelling test fails on a violation outside `core` in CI; the run already runs it uncached |
 
@@ -57,7 +67,7 @@ or an engineering call below.
   version, re-run in item 3.
 - **Leg d uses two users named `alice` in two tenants.** A path keyed on the user id alone puts
   them in one folder, so the control bites on the tenant segment ER-9 and D8 keep.
-- **Leg d's keys are read at a local OpenAI-compatible endpoint**, set through the host's launch
+- **Leg d's key is read at a local OpenAI-compatible endpoint**, set through the host's launch
   environment (the operator's choice, unrestricted under D7). No model is called; the signal is
   the key each request carries.
 - **The repository check runs uncached** (`vitest run` in `core`, or `turbo --force`), so a
@@ -91,5 +101,7 @@ one commit and one host. Watermark: `main` at `bf9d4f17ba`.
 - **Review (#6409)** — Codex clean on `65a17de`. Gitar's one optional finding: the blockers are
   now named one by one, FIX-3189 and 3191 included.
 - **Direction approved by the EM under Jake's delegation (2026-12-12): no one-way door.**
+- **Owner decision (Jake, 2026-12-12)** — model keys are per app: leg d drops its per-principal
+  key check for `d:app-key`, and its key control for `no-evaluation-model`.
 
 **Open: none.**

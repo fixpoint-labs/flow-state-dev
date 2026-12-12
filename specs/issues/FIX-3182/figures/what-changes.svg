@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 412" role="img" aria-label="Before the closure, each child proves its piece alone on its own commit: the folder, keys and settings; run files out of git; UI slot fills; Teammates' tabs; plugin settings pages; the host and CLI. Five are still open: a fill's stylesheet, a linked folder settings file, an evaluator's key on a shared host, sign-in, and a spelling check CI replays from cache. The closure pins one main commit after every child merges, runs leg a on a new app, leg b on Teammates, leg c in a bare repository, leg d with three principals on one host, and the repository check, each with a control that must fail, re-runs every child's goal check, sweeps each seam and rule, and files every finding as a child of the epic that blocks it."
+<svg viewBox="0 0 940 412" role="img" aria-label="Before the closure, each child proves its piece alone on its own commit: the folder, keys and settings; run files out of git; UI slot fills; Teammates' tabs; plugin settings pages; the host and CLI. Five are still open: a fill's stylesheet, a linked folder settings file, an evaluator on a shared host, sign-in, and a spelling check CI replays from cache. The closure pins one main commit after every child merges, runs leg a on a new app, leg b on Teammates, leg c in a bare repository, leg d with three principals on one host, and the repository check, each with a control that must fail, re-runs every child's goal check, sweeps each seam and rule, and files every finding as a child of the epic that blocks it."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -61,7 +61,7 @@
     <rect class="gonebox" x="16" y="274" width="446" height="56" rx="5"/>
     <text class="t-tag c-gone" x="32" y="291">STILL OPEN</text>
     <text class="t-b" x="32" y="308">a fill's stylesheet · a linked settings file</text>
-    <text class="t-s" x="32" y="323">an evaluator's key · sign-in (spec) · a cached check</text>
+    <text class="t-s" x="32" y="323">an evaluator · sign-in (spec) · a cached check</text>
     <rect class="plain" x="16" y="340" width="446" height="56" rx="5"/>
     <text class="t-tag c-mute" x="32" y="357">BETWEEN THEM</text>
     <text class="t-b" x="32" y="374">nobody runs them together</text>
@@ -83,7 +83,7 @@
     <rect class="inbox" x="478" y="208" width="446" height="56" rx="5"/>
     <text class="t-tag c-code" x="494" y="225">LEGS C AND D</text>
     <text class="t-b" x="494" y="242">a coding run asks in a bare repository</text>
-    <text class="t-s" x="494" y="257">three principals, three folders, own keys</text>
+    <text class="t-s" x="494" y="257">three principals, three folders, one app key</text>
     <rect class="inbox" x="478" y="274" width="446" height="56" rx="5"/>
     <text class="t-tag c-code" x="494" y="291">CONTROLS AND THE SWEEP</text>
     <text class="t-b" x="494" y="308">a control per leg must fail</text>
