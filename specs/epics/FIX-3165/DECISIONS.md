@@ -329,7 +329,7 @@ harness choice is declared with `trustedOnly`, and a repository check finds no s
   The children's own records: FIX-3178 (`buildUiFills`' third argument, a CSS debt line), FIX-3179
   (`uiSlotValueWith`, `UiFill`, the fold's key), FIX-3181 (no plugin commands mounted; a debt line
   for evaluators on a multi-principal host). The debt lines are FIX-3203 and FIX-3204. FIX-3176's
-  owner ask (does fsdev read an untrusted `.env.local`?) is not answered; #6331 built option (a).
+  owner ask (does fsdev read an untrusted `.env.local`?) was answered (a) on 2026-12-12, as #6331 built it (FIX-3176 D3).
 
 <a name="decided-trust"></a><a name="a1"></a>
 ## Decided: folder trust (A1, owner 2026-12-10; (b) added 2026-12-10)
