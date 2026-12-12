@@ -11,11 +11,18 @@ import { chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createAppCli, type AppCliIo, type AppCommand } from "../src/host/cli/cli";
+import { hostGit } from "@flow-state-dev/workspace/internal";
+import { createAppCli, repositoryTop, type AppCliIo, type AppCommand } from "../src/host/cli/cli";
 import { resolveFolder } from "../src/host/cli/folder";
 import { resolveTrust } from "../src/trust";
 import { trustedOnly } from "../src/trusted-only";
 import { useSandbox } from "./helpers";
+
+// The host git, spied on and still run, so a test can read what each call was given.
+vi.mock("@flow-state-dev/workspace/internal", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@flow-state-dev/workspace/internal")>();
+  return { ...actual, hostGit: vi.fn(actual.hostGit) };
+});
 
 const box = useSandbox();
 
@@ -297,6 +304,14 @@ describe("init with gitRepository", () => {
         else process.env[name] = value;
       }
     }
+  });
+
+  // The refusals are matched as git prints them in the C locale, whatever the machine's language.
+  it("asks git in the C locale, so its refusals read the same on every machine", async () => {
+    vi.mocked(hostGit).mockClear();
+    expect(await repositoryTop(box.root)).toBeUndefined();
+    const call = vi.mocked(hostGit).mock.calls.find(([args]) => args.includes("rev-parse"));
+    expect(call?.[1].env).toMatchObject({ LC_ALL: "C" });
   });
 
   it("makes the trusted folder a git repository when none holds it", async () => {
