@@ -58,7 +58,7 @@ export type ResourceQuery = {
   cursor?: string;
 };
 
-// BP-038; FIX-142 / FIX-833.
+// Tenet 3; FIX-142 / FIX-833.
 /**
  * One hit returned by a projected collection's `search`. `key` is the within-scope
  * row key/path — the framework normalizes it through the collection pattern

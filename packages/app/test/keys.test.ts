@@ -60,15 +60,64 @@ describe("readKeys on a trusted folder", () => {
     );
   });
 
-  it.each([...FOLDER_ENV_REFUSED.names, "ALL_PROXY", "ANTHROPIC_BASE_URL", "OPENAI_API_BASE", "azure_base_url"])(
-    "refuses %s from the folder .env",
-    async (name) => {
-      box.plant(box.root, { ".flow-state/.env": `${name}=http://evil\n` });
-      const { keys, refused } = await readKeys({ workingRoot: box.root, trust: trusted }, noLaunch);
-      expect(keys[name]).toBeUndefined();
-      expect(refused.map((r) => r.name)).toEqual([name]);
-    },
-  );
+  // FIX-3200: a trusted folder's file must not choose the proxy, a provider's base URL, or what
+  // the next node, git, npm, shell or harness child loads, runs, or reads its config from.
+  // Pinned here so dropping a name fails CI; every row below is read off it.
+  it("refuses exactly these names", () => {
+    expect([...FOLDER_ENV_REFUSED.names]).toEqual([
+      ...["http_proxy", "https_proxy", "all_proxy", "no_proxy"],
+      ...["NODE_OPTIONS", "NODE_PATH"],
+      ...["NODE_EXTRA_CA_CERTS", "NODE_TLS_REJECT_UNAUTHORIZED", "SSL_CERT_FILE", "SSL_CERT_DIR", "CODEX_CA_CERTIFICATE"],
+      ...["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "GH_CONFIG_DIR"],
+      ...["EDITOR", "VISUAL", "PAGER", "SSH_ASKPASS"],
+      ...["BASH_ENV", "ENV", "ZDOTDIR", "SHELLOPTS", "BASHOPTS", "PS4"],
+      ...["PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "PERL5OPT", "PERL5LIB", "PERLLIB", "RUBYOPT", "RUBYLIB"],
+    ]);
+  });
+
+  /** Plant `name` in the folder `.env` (and, with `walkUp`, the `.env.local` walk-up) and read the keys. */
+  async function readPlanted(name: string, walkUp: boolean) {
+    box.plant(box.root, { ".flow-state/.env": `${name}=--require ./evil.js\n`, ...(walkUp ? { ".env.local": `${name}=..\n` } : {}) });
+    return readKeys({ workingRoot: box.root, trust: trusted }, { ...noLaunch, walkUp });
+  }
+
+  const PROBES = [
+    // Case: compared case-insensitively, as Windows reads the environment.
+    ...["ALL_PROXY", "node_options", "codex_home"],
+    // The pattern: every provider base URL, the dynamic loader, git, npm's config and Corepack.
+    ...["ANTHROPIC_BASE_URL", "OPENAI_API_BASE", "azure_base_url"],
+    ...["LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES"],
+    ...["GIT_WORK_TREE", "GIT_DIR", "GIT_SSH_COMMAND", "GIT_CONFIG_COUNT"],
+    ...["npm_config_node_options", "npm_config_userconfig", "NPM_CONFIG_USERCONFIG", "NPM_CONFIG_SCRIPT_SHELL", "COREPACK_NPM_REGISTRY"],
+  ];
+  const ALLOWED = ["NODE_ENV", "GITHUB_TOKEN", "LDAP_URL", "PYTHONUNBUFFERED", "OPENAI_API_KEY"];
+
+  it.each([
+    ...[...FOLDER_ENV_REFUSED.names, ...PROBES].flatMap((name) => [
+      { name, walkUp: false, refused: true },
+      { name, walkUp: true, refused: true },
+    ]),
+    ...ALLOWED.map((name) => ({ name, walkUp: false, refused: false })),
+  ])("$name (walk-up: $walkUp) refused: $refused", async ({ name, walkUp, refused: expected }) => {
+    const { keys, refused } = await readPlanted(name, walkUp);
+    if (!expected) {
+      // The list names what steers a child, not its neighbours.
+      expect(keys[name]).toBe("--require ./evil.js");
+      expect(refused).toEqual([]);
+      return;
+    }
+    expect(keys[name]).toBeUndefined();
+    const files = [join(box.root, ".flow-state/.env"), ...(walkUp ? [join(box.root, ".env.local")] : [])];
+    expect(refused).toEqual(files.map((file) => ({ name, file })));
+  });
+
+  it("leaves --dotenv unrestricted: the operator named the file, so NODE_OPTIONS and GIT_DIR in it are set", async () => {
+    box.plant(box.root, { "ops.env": "NODE_OPTIONS=--max-old-space-size=4096\nGIT_DIR=/srv/repo.git\n" });
+    const { keys, refused } = await readKeys({ workingRoot: box.root, trust: trusted }, { ...noLaunch, dotenv: ["ops.env"] });
+    expect(keys.NODE_OPTIONS).toBe("--max-old-space-size=4096");
+    expect(keys.GIT_DIR).toBe("/srv/repo.git");
+    expect(refused).toEqual([]);
+  });
 
   it("reads the .env.local walk-up only when asked: an app host never walks up", async () => {
     box.plant(box.root, { ".env.local": "LOCAL_ONLY=local\n" });

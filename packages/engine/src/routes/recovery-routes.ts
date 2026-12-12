@@ -513,7 +513,7 @@ export async function handleCheckInterruptedRequests(
       sessionId: info.entry.sessionId,
       flowKind: info.entry.flowKind,
       // An entry registered before the instance id existed names only its
-      // kind, which is a singleton's address (BP-030).
+      // kind, which is a singleton's address.
       flowId: info.entry.flowId ?? info.entry.flowKind,
       actionName: info.entry.actionName,
       interruptedAt: Date.now()
@@ -522,7 +522,7 @@ export async function handleCheckInterruptedRequests(
   return jsonResponse(200, { interrupted });
 }
 
-// BP-033; BP-030.
+// BP-033.
 /**
  * GET /users/:userId/interrupted-requests — the user's interrupted request
  * records.

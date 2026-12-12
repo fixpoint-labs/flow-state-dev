@@ -156,7 +156,8 @@ const OUTSIDE = [/^README\.md$/, /^package\.json$/, /^tsconfig\.json$/, /^vite\.
 function kindOf(rel: string, app: AppInventory): Kind {
   if ([...OUTSIDE, ...(app.outside ?? [])].some((r) => r.test(rel))) return "outside";
   if (/^workforce\/.*\.md$/.test(rel)) return app.instructions === "content" ? "outside" : "config";
-  if (rel === "fsdev.config.mts" || rel === "host.mts") return "config";
+  // An app's own kit (`kit.mts`), its slots and the fills it ships, is configuration as its host is.
+  if (rel === "fsdev.config.mts" || rel === "host.mts" || rel === "kit.mts") return "config";
   if (/^flows\/[^/]+\.mts$/.test(rel)) return "flow";
   if (/^src\/.*\.(tsx|ts|css)$/.test(rel)) return "ui";
   return "other";

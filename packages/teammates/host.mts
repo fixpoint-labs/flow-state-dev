@@ -1,7 +1,9 @@
 /** The lab's server, from package pieces: the README's "The host" says what each piece is for and what each option sets. */
 import type { GitHubAccount, Harness } from "@flow-state-dev/core/harness";
 import { existsSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import type { KitInstance } from "@flow-state-dev/core";
+import { buildUiFills, serveUiFills } from "@flow-state-dev/app/host";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import { ASK_MARKER_IGNORED, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
@@ -19,6 +21,7 @@ import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { packageRoot } from "./server/package-root.ts";
+import { teammates, teammatesSidebar } from "./kit.mts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
 export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
@@ -59,6 +62,12 @@ export interface TeammatesOptions {
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
   /** Routes served beside the flows, as transport adapters: an app folder's keys route. */
   adapters?: Parameters<typeof createFlowState>[0]["adapters"];
+  /** Kits installed beside the lab's own, such as a plugin's that fills the `teammates` kit's slots. */
+  kits?: readonly KitInstance[];
+  /** The sidebar's built-in tabs. Default `teammatesSidebar()`; `teammatesSidebar().without(teammates.slots.tabs, key)` withholds one. */
+  sidebar?: KitInstance;
+  /** Where the UI slots' fills are built at start, emptied first. Default `ui-fills` beside `runsRoot`. */
+  uiFillsDir?: string;
 }
 
 /** The working folder: an existing git checkout, as an absolute path, never a fallback. @throws When unset, missing or not a checkout. */
@@ -111,41 +120,48 @@ export async function openTeammates(options: TeammatesOptions) {
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
   const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, ...agents.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
   let installation: WorkerInstallation | undefined;
+  const kits = [
+    workforce({
+      directory: tree,
+      agent: {
+        settings: { icon: z.string().optional(), color: z.string().optional() },
+        showSettings: ["icon", "color", "model"],
+        retiredSettings: ["harness"],
+        model: options.model,
+        catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
+        uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.capability],
+        maxSteps: 100,
+      },
+      routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
+      hire: { models },
+      github: { provider: github, poll: true },
+    }),
+    harnesses({
+      workspace,
+      defaultHarness: harness,
+      review: true,
+      checks,
+      // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
+      ...(options.screenshots === undefined
+        ? {}
+        : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
+      ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
+      branchPrefix: "teammates/",
+      logReadiness: true,
+      exposeAccount: options.user === undefined,
+      onPullRequestRecorded: reviewers.follow(github),
+    }),
+    teammates(),
+    options.sidebar ?? teammatesSidebar(),
+    ...(options.kits ?? []),
+  ];
+  // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.
+  const fill = { [workforce.slots.flows]: { inventory: (on: WorkerInstallation) => ((installation = on), [inventoryWriterFlow]) }, [harnesses.slots.harnesses]: [...(scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")]), ...(options.moreHarnesses ?? [])] };
+  // Every UI slot's fills (the sidebar's tabs, items and sheets), built now and listed to the page by a view: a plugin's draws after a restart, with no page build.
+  const ui = serveUiFills(await buildUiFills(kits, options.uiFillsDir ?? join(dirname(options.runsRoot), "ui-fills"), { fill }));
   const state = createFlowState({
-    kits: [
-      workforce({
-        directory: tree,
-        agent: {
-          settings: { icon: z.string().optional(), color: z.string().optional() },
-          showSettings: ["icon", "color", "model"],
-          retiredSettings: ["harness"],
-          model: options.model,
-          catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
-          uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.capability],
-          maxSteps: 100,
-        },
-        routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
-        hire: { models },
-        github: { provider: github, poll: true },
-      }),
-      harnesses({
-        workspace,
-        defaultHarness: harness,
-        review: true,
-        checks,
-        // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
-        ...(options.screenshots === undefined
-          ? {}
-          : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
-        ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
-        branchPrefix: "teammates/",
-        logReadiness: true,
-        exposeAccount: options.user === undefined,
-        onPullRequestRecorded: reviewers.follow(github),
-      }),
-    ],
-    // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.
-    fill: { [workforce.slots.flows]: { inventory: (on: WorkerInstallation) => ((installation = on), [inventoryWriterFlow]) }, [harnesses.slots.harnesses]: [...(scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")]), ...(options.moreHarnesses ?? [])] },
+    kits: [...kits, ui.kit],
+    fill,
     flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates })), ...(options.flows ?? [])],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
@@ -155,7 +171,7 @@ export async function openTeammates(options: TeammatesOptions) {
     devtool: { userId: options.userId },
     models: { default: options.model, intents: { utility: [options.utilityModel ?? UTILITY_MODEL] } },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
-    ...(options.adapters === undefined ? {} : { adapters: options.adapters }),
+    adapters: [ui.adapter, ...(options.adapters ?? [])],
   });
   // Each worker's door, where the page reads it: a message that carries a *Code with* pick is sent only to a door listed as taking one.
   await openAppInventory(state, () => installation, { userId: INVENTORY_WRITER, orgId: LAB_ORG });

@@ -212,7 +212,6 @@ export interface HarnessRunHandle extends HarnessRunEnvelope {
   cost: HarnessRunCost | null;
 }
 
-// BP-030.
 /**
  * Runtime validator for {@link HarnessRunHandle}.
  *
@@ -713,7 +712,7 @@ export interface HarnessRunSpend {
   runId?: string;
   /** The harness, by the name a usage record is kept under (`claude-code`, `codex`, `cursor`). */
   harness: string;
-  // FIX-2288; BP-030.
+  // FIX-2288.
   /**
    * The model the run uses, as the harness knows it: the one its
    * vendor named, else the one the run was started with. `null` when neither

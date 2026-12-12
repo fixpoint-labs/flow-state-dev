@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { addPlugin, checkPlugin, grantTrust, packPlugin, pluginKits, readEnables, sharePlugin } from "../src/host/index";
+import { pluginFiles } from "../src/host/plugins/pack";
 import { useSandbox } from "./helpers";
 
 const box = useSandbox();
@@ -83,6 +84,22 @@ describe("pack", () => {
     const shared = await sharePlugin(plugin(), join(box.root, "out"));
     expect(shared.file).toMatch(/release-notes-1\.2\.0\.fsd-plugin\.tgz$/);
     expect(shared.remote).toBeUndefined();
+  });
+});
+
+describe("pluginFiles, the one listing pack archives and add shows, from an archive or a clone", () => {
+  it("refuses a path holding a C0, DEL, C1 or bidi control, naming it escaped", async () => {
+    for (const [name, escaped] of [
+      ["notes/a\u0007.md", "notes/a\\x07.md"],
+      ["notes/a\u007f.md", "notes/a\\x7f.md"],
+      ["notes/a\u009b.md", "notes/a\\x9b.md"],
+      ["notes/a\u2067.md", "notes/a\\u2067.md"],
+    ]) {
+      const dir = plugin({ [name!]: "x" });
+      await expect(pluginFiles(dir), escaped).rejects.toThrow(escaped!);
+      await expect(packPlugin(dir, join(box.root, "out")), escaped).rejects.toThrow(escaped!);
+      execFileSync("rm", ["-rf", dir]);
+    }
   });
 });
 

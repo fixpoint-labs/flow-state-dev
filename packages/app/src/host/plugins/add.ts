@@ -121,10 +121,21 @@ function sourceOf(source: string): { kind: "archive"; file: string } | { kind: "
     }
     return { kind: "archive", file: resolve(source) };
   }
-  const judged = checkRemoteShape(source);
-  if ("reason" in judged) throw new Error(judged.message);
-  if (judged.scheme === "file") throw new Error(`"${source}": a plugin is added from an https or ssh git remote, or an archive file, not a local repository.`);
-  return { kind: "git", url: judged.url, scheme: judged.scheme };
+  const remote = admittedRemote(source);
+  if ("refused" in remote) throw new Error(remote.refused);
+  return { kind: "git", ...remote };
+}
+
+/**
+ * Whether `add` admits `remote` as a git source: a shape `checkRemoteShape`
+ * passes, over `https` or `ssh`, never a local repository. `share` prints a
+ * remote as an `add` command only when this admits it.
+ */
+export function admittedRemote(remote: string): { url: string; scheme: "https" | "ssh" } | { refused: string } {
+  const judged = checkRemoteShape(remote);
+  if ("reason" in judged) return { refused: judged.message };
+  if (judged.scheme === "file") return { refused: `"${remote}": a plugin is added from an https or ssh git remote, or an archive file, not a local repository.` };
+  return { url: judged.url, scheme: judged.scheme };
 }
 
 /** Extract the archive at `file` into `tree`, once every entry is a regular file or folder inside it, within the limits. */

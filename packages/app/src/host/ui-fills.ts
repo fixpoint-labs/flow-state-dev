@@ -1,7 +1,8 @@
 /**
  * The host's half of UI slots. {@link buildUiFills} runs when the host
  * starts: it merges every kit's slots as `createFlowState({ kits })` will,
- * and builds each fill of every slot declared `slot.keyed(uiSlotValue)` with
+ * and builds each fill of every slot declared `slot.keyed(uiSlotValue)` (or a
+ * `uiSlotValueWith` value) with
  * `bundleEntry`. {@link serveUiFills} lists them through a view, one slot at
  * a time, and serves the built files, each address carrying its hash. A
  * plugin added later draws after a restart, with no page build.
@@ -19,7 +20,7 @@ import { planKits, resolveFlowCaller, rootPath } from "@flow-state-dev/engine/in
 import { z } from "zod";
 import { bundleEntry } from "../ui/bundle-entry";
 import { listedUiFill, UI_FILLS_FLOW, UI_FILLS_PATH, UI_FILLS_VIEW, type ListedUiFill } from "../ui/contract";
-import { uiSlotValue, type UiSlotValue } from "../ui/slot-value";
+import { isUiSlotValue, type UiSlotValue } from "../ui/slot-value";
 
 /** Every UI slot's fills, built: what the view lists, and the files behind their addresses. */
 export interface UiFills {
@@ -55,7 +56,7 @@ export async function buildUiFills(kits: readonly KitInstance[], outDir: string,
   const fills: { slot: string; key: string; value: UiSlotValue }[] = [];
   for (const kit of plan.order) {
     for (const [name, declaration] of Object.entries((kit.definition.slots ?? {}) as Record<string, SlotDeclaration>)) {
-      if (declaration.kind !== "keyed" || declaration.schema !== uiSlotValue) continue;
+      if (declaration.kind !== "keyed" || !isUiSlotValue(declaration.schema)) continue;
       const slot = `${kit.kitName}.${name}`;
       for (const [key, value] of Object.entries(plan.slots.get(slot) as Record<string, UiSlotValue>)) fills.push({ slot, key, value });
     }
@@ -65,7 +66,9 @@ export async function buildUiFills(kits: readonly KitInstance[], outDir: string,
   const files = new Map<string, string>();
   const listed = await Promise.all(
     fills.map(async ({ slot, key, value }, n): Promise<ListedUiFill> => {
-      const named = { slot, key, ...(value.title !== undefined ? { title: value.title } : {}) };
+      const { entry: _entry, title, ...rest } = value as UiSlotValue & Record<string, string | number | boolean | undefined>;
+      const fields = Object.fromEntries(Object.entries(rest).filter(([, field]) => field !== undefined)) as Record<string, string | number | boolean>;
+      const named = { slot, key, ...(title !== undefined ? { title } : {}), ...(Object.keys(fields).length > 0 ? { fields } : {}) };
       const built = await bundleEntry({ entry: entryPath(value.entry, root), platform: "browser", outDir: join(outDir, String(n)) });
       if (!built.ok) return { ...named, error: built.error };
       for (const file of built.files) files.set(`${n}/${basename(file)}`, file);

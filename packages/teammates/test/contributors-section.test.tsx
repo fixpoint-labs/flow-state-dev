@@ -68,7 +68,7 @@ describe("the sidebar Contributors section", () => {
     fireEvent.click(toggle());
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
     expect(shown(section())).toEqual([]);
-    expect(JSON.parse(window.localStorage.getItem("teammates.sidebarSections") ?? "{}")).toEqual({ delegates: false });
+    expect(JSON.parse(window.localStorage.getItem("teammates.sidebarSections") ?? "{}")).toEqual({ contributors: false });
 
     cleanup();
     renderApp();

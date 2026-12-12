@@ -17,7 +17,8 @@ import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
-import { SidebarSection } from "./SidebarSection";
+import { SidebarBodiesContext, type SidebarBodies } from "./sidebar-bodies";
+import { SidebarTabs } from "./SidebarTabs";
 import { drawsLine } from "./lines";
 import { TeammatesLogo } from "./TeammatesLogo";
 
@@ -45,6 +46,11 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * the tab's title and the notifications keep counting. With `overlay` it
  * opens over the conversation instead of taking its width. `settings` puts the
  * Settings screen's button in the foot (on the rail, as an icon).
+ *
+ * The team list and Contributors are tabs (`SidebarTabs`): fills of the
+ * `teammates` kit's slots, drawn by the path a plugin's tab is, which draw
+ * this list's rows (`SidebarBodies`). An item a tab lists opens its sheet
+ * through `onOpenSheet`.
  */
 export function WorkersList({
   workers,
@@ -65,6 +71,7 @@ export function WorkersList({
   onToggle,
   onClose,
   settings,
+  onOpenSheet,
 }: {
   /** The teammates: the workers you can talk to. */
   workers: RosterEntry[];
@@ -94,6 +101,8 @@ export function WorkersList({
   onClose?: () => void;
   /** The Settings screen's button in the foot: whether it is open, and how to open it. None without it. */
   settings?: { readonly open: boolean; readonly onOpen: () => void };
+  /** Open the sheet a tab's item names, by its key in the `sheets` slot. */
+  onOpenSheet: (sheet: string) => void;
 }) {
   const [seen, markSeen] = useSeen();
   const setHiring = onHiring;
@@ -134,6 +143,8 @@ export function WorkersList({
       ))}
     </ul>
   );
+  // What the built-in tabs' bodies draw: the same rows, from the sidebar's groups.
+  const bodies: SidebarBodies = { team, delegates, teamName, drawTeammates: list };
   return (
     // The cell keeps the grid's column whatever the sidebar does: an overlay lies over the conversation from here.
     <div className="relative min-h-0">
@@ -172,14 +183,18 @@ export function WorkersList({
           )}
         </div>
         <div className={cn("flex-1 overflow-y-auto pb-4", collapsed ? "px-1.5 pt-1" : "px-2 pt-1")}>
-          {/* The same two lists in both widths, so each entry keeps its place; the rail drops only the section's header. */}
-          {/* Every entry stays mounted, on the rail and in a folded section, so the tab's title and the notifications keep counting. */}
-          {list(teamName, team)}
-          {delegates.length === 0 ? null : (
-            <SidebarSection sectionId="delegates" title="Contributors" testId="sidebar-contributors" panelId="sidebar-contributors-list" bare={collapsed} folded={delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null}>
-              {list("Contributors", delegates)}
-            </SidebarSection>
-          )}
+          {/* Every tab, the team list and Contributors included, is a fill of the teammates kit's slots, in both widths; the rail drops only each tab's header. */}
+          {/* Every entry stays mounted, on the rail and in a folded tab, so the tab's title and the notifications keep counting. */}
+          <SidebarBodiesContext.Provider value={bodies}>
+            <SidebarTabs
+              collapsed={collapsed}
+              frames={{ contributors: { hidden: delegates.length === 0, folded: delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null } }}
+              onOpenSheet={(sheet) => {
+                onOpenSheet(sheet);
+                if (overlay) onClose?.();
+              }}
+            />
+          </SidebarBodiesContext.Provider>
         </div>
         <div className={cn("flex flex-col gap-3 border-t border-border py-3 text-xs text-text-2", collapsed ? "items-center px-2" : "px-4")}>
           <button

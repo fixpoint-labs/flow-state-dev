@@ -1,7 +1,8 @@
 /**
  * A UI slot in the page. {@link useUiSlot} reads one slot's fills through the
  * view, then starts every fill's import at once, so one slow fill holds none
- * of the others; {@link UiSlot} draws each inside its own error boundary,
+ * of the others; {@link UiSlot} draws each inside its own error boundary
+ * ({@link UiFill}, for a page that lays them out itself),
  * where a fill that throws, didn't build or didn't load shows its error and
  * the rest of the page carries on. {@link UiRenderers} turns the renderers
  * slot into the `RendererRegistry` `FlowProvider` takes.
@@ -21,7 +22,7 @@ import { importFill } from "./load-fill";
 const FILLS: ViewRef = viewRef(UI_FILLS_FLOW, UI_FILLS_VIEW);
 
 /** One fill as the page has it: still loading, drawn by `component`, or why it can't draw. */
-export type UiSlotFill = { readonly key: string; readonly title?: string } & (
+export type UiSlotFill = { readonly key: string; readonly title?: string; readonly fields?: Readonly<Record<string, string | number | boolean>> } & (
   | { readonly state: "loading" }
   | { readonly state: "ready"; readonly component: ComponentType<any> }
   | { readonly state: "error"; readonly error: string }
@@ -92,7 +93,7 @@ export function useUiSlot(kit: string, slot: string): { readonly settled: boolea
   const fills = useMemo<readonly UiSlotFill[]>(
     () =>
       (listed ?? []).map((fill) => {
-        const named = { key: fill.key, ...(fill.title !== undefined ? { title: fill.title } : {}) };
+        const named = { key: fill.key, ...(fill.title !== undefined ? { title: fill.title } : {}), ...(fill.fields !== undefined ? { fields: fill.fields } : {}) };
         if ("error" in fill) return { ...named, state: "error", error: fill.error };
         const result = loaded[addressFor(fill.url, userId)];
         if (result === undefined) return { ...named, state: "loading" };
@@ -122,13 +123,32 @@ export function UiSlot({ kit, slot, props, placeholder = null }: UiSlotProps): R
   return createElement(
     Fragment,
     null,
-    fills.map((fill) => {
-      const label = fill.title ?? fill.key;
-      if (fill.state === "loading") return createElement(Fragment, { key: fill.key }, placeholder);
-      if (fill.state === "error") return createElement(FillError, { key: fill.key, label, where, verb: "didn't load", message: fill.error });
-      return createElement(FillBoundary, { key: fill.key, label, where }, createElement(fill.component, props));
-    }),
+    fills.map((fill) => createElement(UiFill, { key: fill.key, fill, where, props, placeholder })),
   );
+}
+
+/** Props for {@link UiFill}. */
+export interface UiFillProps {
+  /** One fill, as {@link useUiSlot} has it. */
+  readonly fill: UiSlotFill;
+  /** Its slot, `<kit>.<slot>`, which its error names. */
+  readonly where: string;
+  /** What the fill is drawn with. */
+  readonly props?: Readonly<Record<string, unknown>>;
+  /** Drawn in its place until it loads. Default: nothing. */
+  readonly placeholder?: ReactNode;
+}
+
+/**
+ * One fill of {@link useUiSlot}, in its own error boundary, for a page that
+ * lays a slot's fills out itself: drawn with `props` once it loads, and its
+ * error in its place when it throws, didn't build or didn't load.
+ */
+export function UiFill({ fill, where, props, placeholder = null }: UiFillProps): ReactNode {
+  const label = fill.title ?? fill.key;
+  if (fill.state === "loading") return createElement(Fragment, null, placeholder);
+  if (fill.state === "error") return createElement(FillError, { label, where, verb: "didn't load", message: fill.error });
+  return createElement(FillBoundary, { label, where }, createElement(fill.component, props));
 }
 
 /** A fill's error, drawn in its place. */

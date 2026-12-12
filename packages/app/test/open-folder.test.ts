@@ -103,6 +103,23 @@ describe("openAppFolder", () => {
     }
   });
 
+  // FIX-3200: a trusted folder's .env still can't choose what the next node or git child loads.
+  it("never lets a trusted folder's .env set NODE_OPTIONS in process.env, and names the refusal", async () => {
+    // The launch environment must not hold NODE_OPTIONS, or launch precedence alone would keep the
+    // folder's out: unset it, then load the host fresh so its launch snapshot is taken without it.
+    vi.stubEnv("NODE_OPTIONS", undefined);
+    vi.resetModules();
+    const fresh = await import("../src/host/cli/folder");
+    const { grantTrust } = await import("../src/host/index");
+    box.plant(box.root, { ".flow-state/.env": "NODE_OPTIONS=--require ./evil.js\n" });
+    await grantTrust(box.root, [kit]);
+    const lines: string[] = [];
+    const opened = await fresh.openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: (line) => lines.push(line) });
+    expect(opened.trust.trusted).toBe(true);
+    expect(process.env.NODE_OPTIONS).toBeUndefined();
+    expect(lines).toContainEqual(expect.stringMatching(/^ignored NODE_OPTIONS in .*\.flow-state\/\.env/));
+  });
+
   it("refuses a folder holding the old .fsdev/ layout, by name", async () => {
     box.plant(box.root, { ".fsdev/data/x": "" });
     await expect(openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} })).rejects.toThrow(/\.fsdev/);

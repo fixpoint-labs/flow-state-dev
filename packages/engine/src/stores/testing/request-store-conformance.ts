@@ -1240,7 +1240,7 @@ export function createRequestStoreConformanceTests(
       });
 
       // A record written before incarnations were stamped answers to the one
-      // derived from its `createdAt` (BP-030).
+      // derived from its `createdAt`.
       it("fences a record with no stored incarnation on legacy_<createdAt>", async () => {
         await withStore(async (store) => {
           const requestId = "req_cond_incarnation_legacy";
