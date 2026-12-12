@@ -30,9 +30,7 @@ import { isLoopbackHost } from "@flow-state-dev/node";
 import { pluginCommands } from "./plugin-commands";
 import { AppHostError } from "../server/host-error";
 import { recordFailure, recordRetryFailure } from "../server/last-failure";
-import { readStartTexts, recordFiles, recordGoodStart, rollBackSettings, startSettingsFiles, type StartSettingsFile } from "../server/last-good";
-import { inside, realOfNearest } from "../../real-path";
-import { hostUserFolder } from "../../scopes";
+import { readStartTexts, recordGoodStart, rollBackSettings, startSettingsFiles, type StartSettingsFile } from "../server/last-good";
 import { requestRecoveryRestart } from "../server/restart-parent";
 import { runAppHost, type HostRuntime } from "../server/serve-host";
 
@@ -353,7 +351,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             throw error;
           }
           // Only a restart the app asked for is undone; a cold start follows the person's own edit (D1, D2).
-          const undo = afterRestart && recordsUsable(settingsFiles, workingRoot) ? await rollBackSettings(settingsFiles, await folderTrusted(workingRoot, options.kit)) : { rolledBack: [] };
+          const undo = afterRestart ? await rollBackSettings(settingsFiles, await folderTrusted(workingRoot, options.kit)) : { rolledBack: [] };
           recordFailure(dataRoot, message, undo.rolledBack);
           if (undo.error !== undefined) {
             // A put-back cut short: what went back is recorded, and another start on half-restored settings isn't tried.
@@ -366,7 +364,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
         }
         // A good start is one whose runtime came up: a port that fails to bind after this is not undone.
         // Best effort, per scope (`recordGoodStart`): a record that can't be written never fails this start.
-        if (recordsUsable(settingsFiles, workingRoot)) await recordGoodStart(settingsFiles, texts);
+        await recordGoodStart(settingsFiles, texts);
         return started;
       },
     });
@@ -544,36 +542,10 @@ async function commitSettings(workingRoot: string, app: string): Promise<void> {
  *
  * @throws AppHostError (exit 1) naming `path`.
  */
-function refuseUnreal(path: string, kind: "directory" | "file", then = "run init again"): void {
+function refuseUnreal(path: string, kind: "directory" | "file"): void {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (stat !== undefined && !(kind === "directory" ? stat.isDirectory() : stat.isFile())) {
-    throw new AppHostError(`${path} isn't a real ${kind}; replace it with one, then ${then}`, 1);
-  }
-}
-
-/**
- * Whether this start may keep and use the last-good records of `files`. Each
- * record folder, through any link, must stay with its owner: the folder's never
- * inside the user scope's storage, the user's never inside the working folder,
- * so no folder writer can alias one onto the other and have folder bytes put
- * back into user scope. Each record file must be a real file. When not, one
- * line names the path, and this start neither records nor puts back.
- */
-function recordsUsable(files: readonly StartSettingsFile[], workingRoot: string): boolean {
-  try {
-    const userStore = realOfNearest(hostUserFolder());
-    const working = realOfNearest(workingRoot);
-    for (const file of files) {
-      const real = realOfNearest(file.recordDir);
-      if (file.scope === "folder" ? inside(userStore, real) : inside(working, real)) {
-        throw new Error(`${file.recordDir} resolves to ${real}, which belongs to the ${file.scope === "folder" ? "user's" : "working folder's"} settings`);
-      }
-      for (const name of recordFiles(file.scope)) refuseUnreal(join(file.recordDir, name), "file", "start again");
-    }
-    return true;
-  } catch (error) {
-    process.stderr.write(`Not keeping or putting back the last good settings: ${errorText(error)}\n`);
-    return false;
+    throw new AppHostError(`${path} isn't a real ${kind}; replace it with one, then run init again`, 1);
   }
 }
 

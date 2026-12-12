@@ -65,8 +65,11 @@ const rolledBackFile = z.object({
   failedCopy: z.string(),
 });
 
+/** One settings file a failed restart put back. */
+export type RolledBackFile = z.infer<typeof rolledBackFile>;
+
 /** The last failed start: what failed and when; what a failed restart put back; and the start after that, when it failed too. */
-const lastFailure = z.object({
+export const lastFailure = z.object({
   message: z.string(),
   at: z.string(),
   rolledBack: z.array(rolledBackFile).optional(),

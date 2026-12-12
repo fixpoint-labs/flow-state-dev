@@ -10,35 +10,11 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-
-/** One settings file a failed restart put back. Names its settings, never their values. */
-export interface RolledBackFile {
-  /** Whose file: the user's or the folder's. */
-  readonly scope: "user" | "folder";
-  /** The settings file put back. */
-  readonly file: string;
-  /** The settings that differ between the text that failed and the one put back; `null`: the whole file (one side isn't a JSON object). */
-  readonly settings: string[] | null;
-  /** When the start that read the text put back came up, as an ISO timestamp. */
-  readonly lastGoodAt: string;
-  /** Where the text that failed is kept, beside the file's last-good record. */
-  readonly failedCopy: string;
-}
-
-/** One failed start. */
-export interface LastFailure {
-  readonly message: string;
-  /** When, as an ISO timestamp. */
-  readonly at: string;
-  /** The settings files put back after it; absent when nothing was. */
-  readonly rolledBack?: RolledBackFile[];
-  /** The start with the settings put back, when it failed too. */
-  readonly retry?: { readonly message: string; readonly at: string };
-}
+import { lastFailure, type LastFailureAnswer, type RolledBackFile } from "../../admin/contract";
 
 const FILE = "last-failure.json";
 
-function write(dataRoot: string, failure: LastFailure): void {
+function write(dataRoot: string, failure: LastFailureAnswer): void {
   mkdirSync(dataRoot, { recursive: true });
   writeFileSync(join(dataRoot, FILE), `${JSON.stringify(failure)}\n`);
 }
@@ -58,34 +34,13 @@ export function recordRetryFailure(dataRoot: string, message: string): void {
   write(dataRoot, { ...first, retry: { message, at: new Date().toISOString() } });
 }
 
-function isRolledBackFile(value: unknown): value is RolledBackFile {
-  const v = value as Partial<RolledBackFile> | null;
-  return (
-    typeof v === "object" &&
-    v !== null &&
-    (v.scope === "user" || v.scope === "folder") &&
-    typeof v.file === "string" &&
-    (v.settings === null || (Array.isArray(v.settings) && v.settings.every((s) => typeof s === "string"))) &&
-    typeof v.lastGoodAt === "string" &&
-    typeof v.failedCopy === "string"
-  );
-}
-
 /** The last failed start, or `null` when none is recorded or the record doesn't read. A record from before `rolledBack` reads without it. */
-export function readLastFailure(dataRoot: string): LastFailure | null {
+export function readLastFailure(dataRoot: string): LastFailureAnswer | null {
   const file = join(dataRoot, FILE);
   if (!existsSync(file)) return null;
   try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<LastFailure>;
-    if (typeof raw.message !== "string" || typeof raw.at !== "string") return null;
-    const rolledBack = Array.isArray(raw.rolledBack) ? raw.rolledBack.filter(isRolledBackFile) : [];
-    const retry = raw.retry;
-    return {
-      message: raw.message,
-      at: raw.at,
-      ...(rolledBack.length === 0 ? {} : { rolledBack }),
-      ...(typeof retry?.message === "string" && typeof retry.at === "string" ? { retry: { message: retry.message, at: retry.at } } : {}),
-    };
+    const parsed = lastFailure.safeParse(JSON.parse(readFileSync(file, "utf8")));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

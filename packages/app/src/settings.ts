@@ -86,12 +86,12 @@ export function readSettingsText(folder: string): string | null {
  * the file), or nothing when it returns `undefined`. Unchecked: for putting
  * back text a start read before, never for a new value ({@link KitSettings.write}).
  */
-export async function replaceSettingsText(folder: string, replace: (current: string | null) => string | null | undefined): Promise<void> {
+export async function replaceSettingsText(folder: string, replace: (current: string | null) => string | null | undefined | Promise<string | null | undefined>): Promise<void> {
   const file = join(folder, SETTINGS_FILE);
   await mkdir(folder, { recursive: true });
   const lease = await acquireLock(`${file}.lock`, SETTINGS_LOCK_BOUNDS, { owner: "kitSettings", what: file });
   try {
-    const next = replace(readSettingsText(folder));
+    const next = await replace(readSettingsText(folder));
     if (next === null) await rm(file, { force: true });
     else if (next !== undefined) await atomicWriteFile(file, next);
   } finally {

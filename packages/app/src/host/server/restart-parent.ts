@@ -72,14 +72,8 @@ const RECOVERY_NOTE_TIMEOUT_MS = 5_000;
 const RECOVERY_UNNOTED_EXIT_CODE = 1;
 
 /**
- * {@link requestRestart} from a child that has put settings back after a failed
- * start: the parent marks the next child as the recovery start, which never puts
- * anything back. The child tells the parent first and exits 75 once the parent
- * has noted it, so the mark is set before the exit can start the next child.
- * With no note in time it fails closed: it exits 1, and the parent stops rather
- * than start a child without the mark, which could put settings back again. The
- * settings are already back and the failure recorded. Outside a parent it just
- * exits 75. Never settles.
+ * Ask for the recovery start (D2): exit 75 once the parent has noted that the
+ * next child is the recovery start; exit 1 if it never does. Never settles.
  */
 export function requestRecoveryRestart(): Promise<never> {
   if (process.send === undefined) process.exit(RESTART_EXIT_CODE);

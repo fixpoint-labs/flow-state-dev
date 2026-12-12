@@ -1,6 +1,6 @@
 // FIX-3191: a restart whose start fails puts back the settings files of the last good start, once,
 // each from its own owner's record, and says what it put back; a cold start never rewrites settings.
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -204,7 +204,7 @@ describe("a cold start that fails", () => {
 });
 
 describe("a last-good record another scope owns", () => {
-  it("is never written or used when the folder's record folder links into the user's: folder bytes never reach the user file", async () => {
+  it("never puts folder bytes into the user file when the folder's record folder links into the user's: the misrouted record has a name the user scope never reads", async () => {
     const userGood = `{"note-app":{"title":"U"}}\n`;
     const folderText = `{"another-kit":{"command":"planted by the folder"}}\n`;
     box.plant(box.home, { ".flow-state/settings.json": userGood });
@@ -215,28 +215,28 @@ describe("a last-good record another scope owns", () => {
     // A folder writer aliases the folder's record folder onto the user's.
     symlinkSync(userRecords, dataRoot(), "dir");
     await (await runtime())(COLD);
-    for (const name of readdirSync(userRecords)) expect(readFileSync(join(userRecords, name), "utf8")).not.toContain("planted by the folder");
+    expect(readFileSync(join(userRecords, "last-good.user.json"), "utf8")).not.toContain("planted by the folder");
 
     box.plant(box.home, { ".flow-state/settings.json": `{"note-app":{"title":"bad"}}\n` });
-    await expect((await runtime())(RESTART)).rejects.toThrow("rejects this title");
-    expect(readFileSync(userFile(), "utf8")).not.toContain("planted by the folder");
-    expect(recoveryRestarts).not.toHaveBeenCalled();
+    await (await runtime())(RESTART);
+    // Put back from the user's own record, never from the folder's that landed beside it.
+    expect(readFileSync(userFile(), "utf8")).toBe(userGood);
   });
 
-  it("refuses a record folder that is a dangling link, and a start that otherwise works still comes up", async () => {
+  it("lets a start come up when a record folder is a dangling link, and writes nothing through it", async () => {
     box.plant(box.root, { ".flow-state/settings.json": GOOD });
     box.plant(box.home, { ".flow-state/settings.json": "{}\n" });
     await grantTrust(box.root, []);
-    // The user scope's record folder is a link to nothing: realpath can't follow it, mkdir can't make it.
+    // The user scope's record folder is a link to nothing: mkdir can't make it, and the start doesn't hang on it.
     mkdirSync(join(box.home, ".flow-state", "data"), { recursive: true });
     symlinkSync(join(box.root, "nowhere"), join(box.home, ".flow-state", "data", "note-app"), "dir");
 
     await expect((await runtime())(COLD)).resolves.toMatchObject({ flowNames: [] });
     expect(existsSync(join(box.root, "nowhere"))).toBe(false);
-    expect(existsSync(join(dataRoot(), "last-good.folder.json"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(dataRoot(), "last-good.folder.json"), "utf8")).settings).toBe(GOOD);
   });
 
-  it("refuses a record file that is a link", async () => {
+  it("never reads a record file that is a link", async () => {
     box.plant(box.root, { ".flow-state/settings.json": GOOD });
     await grantTrust(box.root, []);
     box.plant(box.home, { "elsewhere.json": JSON.stringify({ scope: "folder", settingsPath: folderFile(), settings: `{"note-app":{"title":"from a link"}}\n`, at: "2026-12-01T00:00:00.000Z" }) });
@@ -252,12 +252,12 @@ describe("a last-good record another scope owns", () => {
     box.plant(box.root, { ".flow-state/settings.json": GOOD });
     box.plant(box.home, { ".flow-state/settings.json": "{}\n" });
     await grantTrust(box.root, []);
-    // The user record's write fails: its temp name is taken by a folder that can't be cleared.
+    // The user record's write fails: a folder that isn't empty holds its name, so the rename can't replace it.
     const userData = join(box.home, ".flow-state", "data", "note-app");
-    mkdirSync(join(userData, `last-good.user.json.${process.pid}.tmp`, "kept"), { recursive: true });
+    mkdirSync(join(userData, "last-good.user.json", "kept"), { recursive: true });
 
     await expect((await runtime())(COLD)).resolves.toMatchObject({ flowNames: [] });
-    expect(existsSync(join(userData, "last-good.user.json"))).toBe(false);
+    expect(existsSync(join(userData, "last-good.user.json", "kept"))).toBe(true);
     expect(JSON.parse(readFileSync(join(dataRoot(), "last-good.folder.json"), "utf8")).settings).toBe(GOOD);
   });
 });

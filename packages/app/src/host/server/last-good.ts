@@ -1,39 +1,22 @@
 // FIX-3191 (epic FIX-3165).
 /**
- * The settings a start last came up with, and putting them back once after a
- * failed restart. Each good start records the text of every settings file it
- * read, each kept with its owner (D1): the folder's `.flow-state/settings.json`
- * in the folder's `data/<app>/last-good.folder.json`, and on a one-person
- * install the user's `~/.flow-state/settings.json` in
- * `~/.flow-state/data/<app>/last-good.user.json`, never in the working folder.
- * So a file goes back only from its own owner's record, and an undo never moves
- * folder bytes into user scope, where the `trustedOnly` filter doesn't apply.
- *
- * A path checked before a write can be swapped for a link before it, so a
- * misrouted write is made harmless rather than prevented: each scope's records
- * have their own names, so one redirected into the other scope's folder lands on
- * a name that scope never reads; each record names its scope and the settings
- * file it snapshots, and one that names another is never put back; and record
- * files are opened without following a link at the leaf.
- *
- * A put-back writes raw text under the settings writer's lock (`settings.ts`),
- * only where the file differs from its record, never an untrusted folder's
- * file, and never `.env`. The text it replaces is kept beside that record, and
- * the setting names that differ go into the failure record (`last-failure.ts`).
- *
- * This runs in the app kit's `start`, around the whole start, `openAppFolder`
- * included, so a settings file that fails to load counts. An app's own `start`
- * hook runs after the settings load, so it can't catch that case.
+ * Each good start's settings, kept per file with that file's owner, and putting
+ * them back once after a failed restart. A record has its scope's own name
+ * (`last-good.<scope>.json`), names the scope and settings file it snapshots,
+ * is read without following a link, and goes back only into that file; so a
+ * write misrouted into the other scope's folder is never read. Never `.env`,
+ * never an untrusted folder's file.
  */
-import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR, flowStateDataPath, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { realOrResolved } from "../../real-path";
 import { resolveScopes } from "../../scopes";
 import { readSettingsText, replaceSettingsText } from "../../settings";
 import type { SettingsScope } from "../../where";
-import type { RolledBackFile } from "./last-failure";
+import type { RolledBackFile } from "../../admin/contract";
 
 /** A settings file a start reads, and where its owner keeps its last-good record. */
 export interface StartSettingsFile {
@@ -61,31 +44,16 @@ const lastGoodFile = (scope: SettingsScope): string => `last-good.${scope}.json`
 /** The text that failed, kept beside the scope's last-good record it was replaced from. */
 const failedFile = (scope: SettingsScope): string => `failed-settings.${scope}.json`;
 
-/** The files a scope keeps in its record folder: what a start checks is a real file before it keeps or uses one. */
-export function recordFiles(scope: SettingsScope): readonly string[] {
-  return [lastGoodFile(scope), failedFile(scope)];
-}
-
 /** Without following a link at the leaf: `O_NOFOLLOW`, or where the platform has none, a check right before. */
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
-function openNoFollow(path: string, flags: number, mode?: number): number {
+function openNoFollow(path: string, flags: number): number {
   if (NOFOLLOW === 0 && lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true) throw new Error(`${path} is a link`);
-  return openSync(path, flags | NOFOLLOW, mode);
+  return openSync(path, flags | NOFOLLOW);
 }
 
-/** Write `text` to `path` atomically, following no link: a fresh temporary file, then a rename, which replaces a link rather than writing through it. */
-function writeNoFollow(path: string, text: string): void {
-  const temp = `${path}.${process.pid}.tmp`;
-  rmSync(temp, { force: true });
-  const fd = openNoFollow(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
-  try {
-    writeFileSync(fd, text);
-  } finally {
-    closeSync(fd);
-  }
-  renameSync(temp, path);
-}
+/** Records hold settings text: the owner's alone to read. A rename replaces a link at `path` rather than writing through it. */
+const writeRecord = (path: string, text: string): Promise<void> => atomicWriteFile(path, text, { mode: 0o600 });
 
 /** `path`'s text, following no link; `undefined` when there is none. */
 function readNoFollow(path: string): string | undefined {
@@ -143,7 +111,7 @@ export async function recordGoodStart(files: readonly StartSettingsFile[], texts
     try {
       mkdirSync(file.recordDir, { recursive: true });
       const record: LastGood = { scope: file.scope, settingsPath: settingsPathOf(file), settings: texts.get(file.folder) ?? null, at };
-      writeNoFollow(join(file.recordDir, lastGoodFile(file.scope)), `${JSON.stringify(record)}\n`);
+      await writeRecord(join(file.recordDir, lastGoodFile(file.scope)), `${JSON.stringify(record)}\n`);
     } catch (error) {
       process.stderr.write(`Couldn't record the ${file.scope} settings this start came up with: ${errorText(error)}\n`);
     }
@@ -207,11 +175,12 @@ async function rollBackEach(files: readonly StartSettingsFile[], folderTrusted: 
     if (good === undefined) continue;
     const failedCopy = join(file.recordDir, failedFile(file.scope));
     let failed: string | null | undefined;
-    await replaceSettingsText(file.folder, (current) => {
+    await replaceSettingsText(file.folder, async (current) => {
       if (current === good.settings) return undefined;
       failed = current;
-      // The text that failed is kept with its own owner before the file changes.
-      writeNoFollow(failedCopy, current ?? "");
+      // The failed copy is written before the settings file is replaced, so its text is never lost; if the
+      // replace then fails, the copy is left and the settings file is unchanged.
+      await writeRecord(failedCopy, current ?? "");
       return good.settings;
     });
     if (failed === undefined) continue;
