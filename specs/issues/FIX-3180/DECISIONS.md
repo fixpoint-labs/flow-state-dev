@@ -57,16 +57,23 @@ It comes down to a team plugin's setting: in the folder file, the whole team get
     (`ctx.user.identity.userId === operator`). A verified identity alone is not enough. A test
     shows a second principal refused, with nothing written.
   - (b) Key writes keep `guardSecretRoute` (cross-site and JSON checks, the principal from
-    `resolvePrincipal`; #6321), the key allowlist, values of at most 4096 characters that
+    `resolvePrincipal`; #6321), the key allowlist, values of at most 4096 bytes (UTF-8) that
     `parseEnv` reads back as written, and the file at 0600. A view shows only whether a key is set
     and where it comes from, never its value.
-  - (c) The restart (exit 75), the last failed start and the `changed` (restart needed) flag are
-    the flow's, and FIX-3181 owns them, since its parent owns restart.
+  - (c) The restart (exit 75) is the host's, FIX-3181's: the flow's restart action calls the
+    host's `restart`. The last failed start (`last-failure.json` in the app's data folder, which
+    `start` records, the view reads and an action clears) and the `changed` (restart needed) flag
+    are this issue's. On 2026-12-12, for FIX-3169's condition (c), FIX-3151 accepts FIX-3180 (#6358, `host/server/last-failure.ts`) as owner of `last-failure.json` and the `changed` flag, replacing FIX-3181, which keeps only the restart (exit 75).
   - (d) Saves are serialized per folder with `createKeyedAsyncGate`, as #6321 does, around
     FIX-3176's file lock.
 - **Validation is the engine's `@cfworker/json-schema` `Validator`**, wrapped as a zod schema
   (`z.unknown().superRefine(...)`) so the action writes through `kitSettings(...).write` with
   `key: "plugins.<name>"`. No zod is generated from JSON Schema.
+- **A save never grants trust: `init` is `grantTrust`'s only caller** (the product owner's
+  decision; #6358). A folder-scope save that sets a `trustedOnly` field writes it and answers
+  `needsInit: true`; the value applies only once `init`, or `init --trust`, confirms it there
+  (epic [A1 (b)](../../epics/FIX-3165/DECISIONS.md#decided-trust)). Nothing in the admin flow
+  calls `grantTrust` (`admin/flow.ts`, `saveAnswer` in `admin/contract.ts`).
 - **A field marked `"x-fsd-trustedOnly": true`** in `plugin.json` → `config` (FIX-3173's
   generator marks it, FIX-3166 confirmed) is drawn with a "runs on this machine" note.
 - **The page never imports the plugin's code** (ER-10).
@@ -92,3 +99,5 @@ Prior art: Backstage builds a plugin's config UI from its manifest schema withou
   saving to the plugin's install scope.
 - **Round 1** — reads and saves go through the app kit's admin flow, with FIX-3151's four
   conditions; untrusted plugins are listed with no fields; the suspension form is left unchanged.
+- **Amendment, 2026-12-12** — recorded what #6358 shipped: a save answers `needsInit` and never
+  grants trust; the key cap is 4096 bytes; the last failed start and `changed` are this issue's.
