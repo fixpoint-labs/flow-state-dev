@@ -16,8 +16,8 @@ const { teammatesReadiness } = await import("../../server/readiness.ts");
 describe("doctor's git row", () => {
   it("asks the app kit's repository check, which runs the host git", async () => {
     vi.mocked(repositoryTop).mockClear();
-    const rows = await teammatesReadiness().read();
-    expect(rows.find((row) => row.label === "git")?.ready).toBe(true);
+    const checks = await teammatesReadiness().read();
+    expect(checks.find((check) => check.label === "git")?.ready).toBe(true);
     expect(vi.mocked(repositoryTop)).toHaveBeenCalled();
   }, 60_000);
 
@@ -25,7 +25,7 @@ describe("doctor's git row", () => {
     const path = process.env.PATH;
     process.env.PATH = "";
     try {
-      const git = (await teammatesReadiness().read()).find((row) => row.label === "git");
+      const git = (await teammatesReadiness().read()).find((check) => check.label === "git");
       expect(git?.ready).toBe(false);
       expect(git?.reason).toMatch(/git is not installed.*xcode-select --install/);
     } finally {
