@@ -50,8 +50,10 @@ its own small epic-spec PR, opened now, not at wrap.
   FIX-3206 duplicates FIX-3205 and does not block this issue; closing it is the coordinator's.
 - **Leg d tests data isolation for the principals the host is given, not sign-in.** A
   test-only resolver in the goal's own server fixture hands the host tenant, org and user for
-  each caller. It is not a product sign-in mechanism: FIX-3198 decides the real shape, and this
-  plan chooses none. Two hard requirements hold. The fixture can name two orgs, so copying
+  each caller. The credential and the resolver are test-only fixtures in leg d's app, not a
+  product sign-in mechanism: FIX-3198 decides the real shape. The only thing leg d takes from
+  FIX-3198 is its gate rule: leg d runs on loopback, so it has no sign-in. If FIX-3198 changes that
+  rule, the check is stale and gets updated. This plan chooses no sign-in shape. Two hard requirements hold. The fixture can name two orgs, so copying
   `a-ui-slot-fill-draws`'s cookie, which stamps one org on every caller, is explicitly not
   allowed here: it cannot name the org-only pair. The identity never comes from the request body
   (BP-031).
