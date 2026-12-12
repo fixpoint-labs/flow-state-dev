@@ -43,3 +43,5 @@ the refusal of the retired variables, which is shown once by hand.
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-12 | `270f2d35` (FIX-3170 branch, before the change) | none | FAIL (red, as expected) | page and signed-out held; banner read nothing (the super app ran `fsdev dev --app` on `packages/teammates`, which prints no folder banner); store: nothing under the named folder |
+| 2026-12-12 | `8e790785` | none | PASS; `no-folder-arg` FAIL (expected) | The super app cloned the branch into the missing folder; banner `Folder: <folder>  (named)`; store holds `teammates.sqlite` and 11 more. Control: banner read `<checkout> (this folder has .flow-state/settings.json)`, store empty |
