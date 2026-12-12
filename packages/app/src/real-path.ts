@@ -4,7 +4,7 @@
  * discovered env files inside the folder a grant covers.
  */
 import { realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /** The real path of `path`, or `path` made absolute when it isn't on disk. */
 export function realOrResolved(path: string): string {
@@ -12,6 +12,21 @@ export function realOrResolved(path: string): string {
     return realpathSync(path);
   } catch {
     return resolve(path);
+  }
+}
+
+/**
+ * The real path of `path`, or, when it isn't on disk, its nearest existing
+ * ancestor's real path with the rest joined on: a link in a parent counts even
+ * before the folder under it is made.
+ */
+export function realOfNearest(path: string): string {
+  const absolute = resolve(path);
+  try {
+    return realpathSync(absolute);
+  } catch {
+    const parent = dirname(absolute);
+    return parent === absolute ? absolute : join(realOfNearest(parent), basename(absolute));
   }
 }
 

@@ -27,7 +27,9 @@ import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Princ
 import { pluginCommands } from "./plugin-commands";
 import { AppHostError } from "../server/host-error";
 import { recordFailure, recordRetryFailure } from "../server/last-failure";
-import { readStartTexts, recordGoodStart, rollBackSettings, startSettingsFiles } from "../server/last-good";
+import { readStartTexts, RECORD_FILES, recordGoodStart, rollBackSettings, startSettingsFiles, type StartSettingsFile } from "../server/last-good";
+import { inside, realOfNearest } from "../../real-path";
+import { hostUserFolder } from "../../scopes";
 import { requestRecoveryRestart } from "../server/restart-parent";
 import { runAppHost, type HostRuntime } from "../server/serve-host";
 
@@ -292,10 +294,13 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
         check();
         const dataRoot = flowStateDataPath(workingRoot, app);
         // The settings files this start reads, and their text before it reads them: a good start records that text.
-        const settingsFiles = startSettingsFiles(app, workingRoot, principals);
-        const texts = readStartTexts(settingsFiles);
+        // Read inside the guard: a settings file that can't be read is a failed start too.
+        let settingsFiles: StartSettingsFile[] = [];
         let started: HostRuntime;
+        let texts: Map<string, string | null>;
         try {
+          settingsFiles = startSettingsFiles(app, workingRoot, principals);
+          texts = readStartTexts(settingsFiles);
           const opened = await openAppFolder({ app, kit: options.kit, workingRoot, principals, dotenv: values.dotenv ?? [], oldLayout: options.oldLayout ?? [] });
           const flowState = await options.start(opened);
           let flowNames: string[];
@@ -315,14 +320,19 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             throw error;
           }
           // Only a restart the app asked for is undone; a cold start follows the person's own edit (D1, D2).
-          const rolledBack = afterRestart ? await rollBackSettings(settingsFiles, await folderTrusted(workingRoot, options.kit)) : [];
-          recordFailure(dataRoot, message, rolledBack);
-          if (rolledBack.length === 0) throw error;
-          process.stderr.write(`${message}\nPut back the settings of the last good start (${rolledBack.map((file) => file.file).join(", ")}); starting once more.\n`);
+          const undo = afterRestart && recordsUsable(settingsFiles, workingRoot) ? await rollBackSettings(settingsFiles, await folderTrusted(workingRoot, options.kit)) : { rolledBack: [] };
+          recordFailure(dataRoot, message, undo.rolledBack);
+          if (undo.error !== undefined) {
+            // A put-back cut short: what went back is recorded, and another start on half-restored settings isn't tried.
+            process.stderr.write(`Putting back the last good settings failed: ${errorText(undo.error)}\n`);
+            throw error;
+          }
+          if (undo.rolledBack.length === 0) throw error;
+          process.stderr.write(`${message}\nPut back the settings of the last good start (${undo.rolledBack.map((file) => file.file).join(", ")}); starting once more.\n`);
           return requestRecoveryRestart();
         }
         // A good start is one whose runtime came up: a port that fails to bind after this is not undone.
-        await recordGoodStart(settingsFiles, texts);
+        if (recordsUsable(settingsFiles, workingRoot)) await recordGoodStart(settingsFiles, texts);
         return started;
       },
     });
@@ -451,10 +461,36 @@ async function commitSettings(workingRoot: string, app: string): Promise<void> {
  *
  * @throws AppHostError (exit 1) naming `path`.
  */
-function refuseUnreal(path: string, kind: "directory" | "file"): void {
+function refuseUnreal(path: string, kind: "directory" | "file", then = "run init again"): void {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (stat !== undefined && !(kind === "directory" ? stat.isDirectory() : stat.isFile())) {
-    throw new AppHostError(`${path} isn't a real ${kind}; replace it with one, then run init again`, 1);
+    throw new AppHostError(`${path} isn't a real ${kind}; replace it with one, then ${then}`, 1);
+  }
+}
+
+/**
+ * Whether this start may keep and use the last-good records of `files`. Each
+ * record folder, through any link, must stay with its owner: the folder's never
+ * inside the user scope's storage, the user's never inside the working folder,
+ * so no folder writer can alias one onto the other and have folder bytes put
+ * back into user scope. Each record file must be a real file. When not, one
+ * line names the path, and this start neither records nor puts back.
+ */
+function recordsUsable(files: readonly StartSettingsFile[], workingRoot: string): boolean {
+  const userStore = realOfNearest(hostUserFolder());
+  const working = realOfNearest(workingRoot);
+  try {
+    for (const file of files) {
+      const real = realOfNearest(file.recordDir);
+      if (file.scope === "folder" ? inside(userStore, real) : inside(working, real)) {
+        throw new Error(`${file.recordDir} resolves to ${real}, which belongs to the ${file.scope === "folder" ? "user's" : "working folder's"} settings`);
+      }
+      for (const name of RECORD_FILES) refuseUnreal(join(file.recordDir, name), "file", "start again");
+    }
+    return true;
+  } catch (error) {
+    process.stderr.write(`Not keeping or putting back the last good settings: ${errorText(error)}\n`);
+    return false;
   }
 }
 

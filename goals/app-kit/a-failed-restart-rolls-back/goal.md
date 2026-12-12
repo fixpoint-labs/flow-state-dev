@@ -22,3 +22,5 @@
 | 2026-12-12 | fix/FIX-3191-failed-restart-rollback (pre-push) | n/a | PASS | a: pid → (failed start) → new pid on the same port, title "Title A", settings.json equals the good start's text; e: the page named `undo-app.title` and `failed-settings.json`; b: bad JSON undone; c: exit 1 after 2 child starts; d: cold start exited 1, file untouched |
 | 2026-12-12 | fix/FIX-3191-failed-restart-rollback (pre-push) | n/a | FAIL (expected) | `no-rollback`: a:answers (no new server after the failed restart; "Unexpected error: this title is rejected") |
 | 2026-12-12 | fix/FIX-3191-failed-restart-rollback (pre-push) | n/a | FAIL (expected) | `rollback-cold`: d:untouched (the cold start rewrote settings.json to the last good text) |
+| 2026-12-12 | fix/FIX-3191-failed-restart-rollback (review fixes, pre-push) | n/a | PASS | after the record-ownership, read-guard, partial put-back and fail-closed fixes: a, e, b, c, d as above |
+| 2026-12-12 | fix/FIX-3191-failed-restart-rollback (review fixes, pre-push) | n/a | FAIL (expected) | `no-rollback`: a:answers · `rollback-cold`: d:untouched (patches now target `const undo = afterRestart && `) |

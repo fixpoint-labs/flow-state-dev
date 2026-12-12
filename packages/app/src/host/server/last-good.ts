@@ -50,6 +50,9 @@ const LAST_GOOD_FILE = "last-good.json";
 /** The text that failed, kept beside the last-good record it was replaced from. */
 const FAILED_FILE = "failed-settings.json";
 
+/** The files kept in a record folder: what a start checks is a real file before it keeps or uses one. */
+export const RECORD_FILES: readonly string[] = [LAST_GOOD_FILE, FAILED_FILE];
+
 /**
  * The settings files a start of `app` in `workingRoot` reads: the user's then
  * the folder's on a one-person install, the folder's only on a multi-principal
@@ -102,13 +105,29 @@ function readLastGood(recordDir: string): LastGood | undefined {
   }
 }
 
+/** What {@link rollBackSettings} did: the files it put back, and the error that stopped it part way, if one did. */
+export interface RollBack {
+  readonly rolledBack: RolledBackFile[];
+  readonly error?: unknown;
+}
+
 /**
  * Put each of `files` back to its last good text, where it differs: the folder's
  * only when `folderTrusted`. Keeps the text it replaces beside the record.
- * Returns what it put back; empty when nothing was.
+ * Stops at the first error (a lock it can't take, a file it can't read or
+ * write), reporting it beside the files put back before it.
  */
-export async function rollBackSettings(files: readonly StartSettingsFile[], folderTrusted: boolean): Promise<RolledBackFile[]> {
+export async function rollBackSettings(files: readonly StartSettingsFile[], folderTrusted: boolean): Promise<RollBack> {
   const rolledBack: RolledBackFile[] = [];
+  try {
+    await rollBackEach(files, folderTrusted, rolledBack);
+  } catch (error) {
+    return { rolledBack, error };
+  }
+  return { rolledBack };
+}
+
+async function rollBackEach(files: readonly StartSettingsFile[], folderTrusted: boolean, rolledBack: RolledBackFile[]): Promise<void> {
   for (const file of files) {
     if (file.scope === "folder" && !folderTrusted) continue;
     const good = readLastGood(file.recordDir);
@@ -125,7 +144,6 @@ export async function rollBackSettings(files: readonly StartSettingsFile[], fold
     if (failed === undefined) continue;
     rolledBack.push({ scope: file.scope, file: join(file.folder, SETTINGS_FILE), settings: changedSettings(failed, good.settings), lastGoodAt: good.at, failedCopy });
   }
-  return rolledBack;
 }
 
 type Json = Record<string, unknown>;

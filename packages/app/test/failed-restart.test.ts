@@ -1,6 +1,6 @@
 // FIX-3191: a restart whose start fails puts back the settings files of the last good start, once,
 // each from its own owner's record, and says what it put back; a cold start never rewrites settings.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -23,6 +23,19 @@ vi.mock("../src/host/server/restart-parent", async (original) => ({
     return "asked for the recovery start" as never;
   },
 }));
+
+/** Set to a `.flow-state/` folder whose put-back should fail, as a lock or a write can. */
+let failPutBackIn: string | undefined;
+vi.mock("../src/settings", async (original) => {
+  const actual = await original<typeof import("../src/settings")>();
+  return {
+    ...actual,
+    replaceSettingsText: async (folder: string, replace: (current: string | null) => string | null | undefined) => {
+      if (folder === failPutBackIn) throw new Error("the settings lock wasn't free");
+      return actual.replaceSettingsText(folder, replace);
+    },
+  };
+});
 
 const { createAppCli } = await import("../src/host/cli/cli");
 const { readLastFailure } = await import("../src/host/server/last-failure");
@@ -53,6 +66,7 @@ async function runtime(principals: "single" | "multi" = "single") {
 
 beforeEach(() => {
   given = undefined;
+  failPutBackIn = undefined;
   recoveryRestarts.mockReset();
 });
 
@@ -186,5 +200,70 @@ describe("a cold start that fails", () => {
     expect(readFileSync(folderFile(), "utf8")).toBe(bad);
     expect(recoveryRestarts).not.toHaveBeenCalled();
     expect(readLastFailure(dataRoot())!.rolledBack).toBeUndefined();
+  });
+});
+
+describe("a last-good record another scope owns", () => {
+  it("is never written or used when the folder's record folder links into the user's: folder bytes never reach the user file", async () => {
+    const userGood = `{"note-app":{"title":"U"}}\n`;
+    const folderText = `{"another-kit":{"command":"planted by the folder"}}\n`;
+    box.plant(box.home, { ".flow-state/settings.json": userGood });
+    box.plant(box.root, { ".flow-state/settings.json": folderText });
+    const userRecords = join(box.home, ".flow-state", "data", "note-app");
+    mkdirSync(userRecords, { recursive: true });
+    mkdirSync(join(box.root, ".flow-state", "data"), { recursive: true });
+    // A folder writer aliases the folder's record folder onto the user's.
+    symlinkSync(userRecords, dataRoot(), "dir");
+    await (await runtime())(COLD);
+    expect(existsSync(join(userRecords, "last-good.json")) ? readFileSync(join(userRecords, "last-good.json"), "utf8") : "").not.toContain("planted by the folder");
+
+    box.plant(box.home, { ".flow-state/settings.json": `{"note-app":{"title":"bad"}}\n` });
+    await expect((await runtime())(RESTART)).rejects.toThrow("rejects this title");
+    expect(readFileSync(userFile(), "utf8")).not.toContain("planted by the folder");
+    expect(recoveryRestarts).not.toHaveBeenCalled();
+  });
+
+  it("refuses a record file that is a link", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    await grantTrust(box.root, []);
+    box.plant(box.home, { "elsewhere.json": JSON.stringify({ settings: `{"note-app":{"title":"from a link"}}\n`, at: "2026-12-01T00:00:00.000Z" }) });
+    mkdirSync(dataRoot(), { recursive: true });
+    symlinkSync(join(box.home, "elsewhere.json"), join(dataRoot(), "last-good.json"));
+    box.plant(box.root, { ".flow-state/settings.json": `{"note-app":{"title":"bad"}}\n` });
+
+    await expect((await runtime())(RESTART)).rejects.toThrow("rejects this title");
+    expect(readFileSync(folderFile(), "utf8")).not.toContain("from a link");
+  });
+});
+
+describe("a failure around the put-back", () => {
+  it("counts a settings file that can't be read as a failed start: it is recorded", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    await grantTrust(box.root, []);
+    await (await runtime())(COLD);
+    // The user's settings.json is there but can't be read as a file.
+    mkdirSync(userFile(), { recursive: true });
+
+    await expect((await runtime())(RESTART)).rejects.toThrow();
+    expect(readLastFailure(dataRoot())?.message).toMatch(/EISDIR|directory/i);
+  });
+
+  it("records the original failure and only the files put back before the put-back failed, and starts nothing more", async () => {
+    const userGood = `{"note-app":{"title":"U"}}\n`;
+    box.plant(box.home, { ".flow-state/settings.json": userGood });
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    await grantTrust(box.root, []);
+    await (await runtime())(COLD);
+    box.plant(box.home, { ".flow-state/settings.json": `{"note-app":{"title":"bad"}}\n` });
+    box.plant(box.root, { ".flow-state/settings.json": `{"another-kit":{}}\n` });
+    failPutBackIn = join(box.root, ".flow-state");
+
+    await expect((await runtime())(RESTART)).rejects.toThrow("rejects this title");
+
+    const failure = readLastFailure(dataRoot())!;
+    expect(failure.message).toContain("rejects this title");
+    expect(failure.rolledBack?.map((file) => file.scope)).toEqual(["user"]);
+    expect(readFileSync(userFile(), "utf8")).toBe(userGood);
+    expect(recoveryRestarts).not.toHaveBeenCalled();
   });
 });

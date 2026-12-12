@@ -81,14 +81,14 @@ function starts(file: string): string[] {
 await goal("app-kit › a failed restart rolls back", { model: "n/a", issue: "FIX-3191" })
   // The rollback skipped: a failed restart is recorded and the app stays down, as before this issue.
   .control("no-rollback", {
-    patches: [{ module: CLI, from: "afterRestart \\? await rollBackSettings\\(", to: "false ? await rollBackSettings(" }],
+    patches: [{ module: CLI, from: "const undo = afterRestart && ", to: "const undo = false && " }],
     mustFail: ["a:answers"],
     // The later legs restart the server leg a left up; with none up they only add noise.
     legs: ["a"],
   })
   // Every failed start rolls back, a cold one included: a person's own edit at the terminal is undone.
   .control("rollback-cold", {
-    patches: [{ module: CLI, from: "afterRestart \\? await rollBackSettings\\(", to: "true ? await rollBackSettings(" }],
+    patches: [{ module: CLI, from: "const undo = afterRestart && ", to: "const undo = true && " }],
     mustFail: ["d:untouched"],
     // The cold start puts settings back and starts once more, so it may serve until the leg's timeout ends it.
     alsoRed: ["d:exit"],
