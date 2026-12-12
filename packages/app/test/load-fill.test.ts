@@ -42,4 +42,27 @@ describe("loadFillStylesheet", () => {
     links()[0]!.dispatchEvent(new Event("error"));
     await expect(loading).rejects.toThrow("/api/flows/app-ui-fills/0/gone.css?v=1");
   });
+  it("links each address once: asked again after another slot's sheet (A, B, A), it reuses A's link and keeps the order", async () => {
+    const links = linked();
+    const a = "/api/flows/app-ui-fills/0/a.css?v=1";
+    const b = "/api/flows/app-ui-fills/1/b.css?v=1";
+    const first = loadFillStylesheet(a);
+    void loadFillStylesheet(b);
+    const again = loadFillStylesheet(a);
+    // A second link for A would come after B's and win the cascade over it.
+    expect(links().map((link) => link.href)).toEqual([fillHref(a, document.baseURI), fillHref(b, document.baseURI)]);
+    links()[0]!.dispatchEvent(new Event("load"));
+    await expect(first).resolves.toBeUndefined();
+    await expect(again).resolves.toBeUndefined();
+  });
+
+  it("links an address again after it failed, so a later request can load it", async () => {
+    const links = linked();
+    const gone = "/api/flows/app-ui-fills/0/flaky.css?v=1";
+    const failed = loadFillStylesheet(gone);
+    links()[0]!.dispatchEvent(new Event("error"));
+    await expect(failed).rejects.toThrow(gone);
+    void loadFillStylesheet(gone);
+    expect(links()).toHaveLength(2);
+  });
 });
