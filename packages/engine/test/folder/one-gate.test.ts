@@ -14,10 +14,10 @@ import { fillFromFiles, passedPlugins, type FileSlot, type FolderSources } from 
 
 vi.mock("../../src/folder/tree", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../src/folder/tree")>();
-  return { ...real, treeHash: vi.fn(real.treeHash) };
+  return { ...real, readTree: vi.fn(real.readTree) };
 });
 
-const hashed = vi.mocked(tree.treeHash);
+const hashed = vi.mocked(tree.readTree);
 const dirs: string[] = [];
 afterEach(() => {
   hashed.mockClear();
@@ -53,14 +53,47 @@ describe("the plugin gate, once per start", () => {
     expect(hashed).toHaveBeenCalledTimes(2);
   });
 
-  it("takes the verdict the code was imported by: a tree changed in between is not judged twice, to a different answer", async () => {
+  it("fills a plugin's gated bytes, never an edit made after its hash: the content filled is the content hashed", async () => {
     const sources = await twoPlugins();
     await passedPlugins(sources);
     writeFileSync(join(sources.scopes[0]!.path, "plugins/beta/notes/beta.md"), "changed after the gate");
     const walked = await fillFromFiles(notes, sources);
-    // beta's code was imported on this gate's verdict, so its files fill with it: no plugin runs half-enabled.
     expect(walked.report.notEnabled).toEqual([]);
-    expect(walked.fills.get("notes.entries")!.map((fill) => fill.origin.plugin)).toEqual(["alpha", "beta"]);
+    expect(walked.fills.get("notes.entries")!.map((fill) => fill.value)).toEqual([{ "notes/alpha.md": "alpha" }, { "notes/beta.md": "beta" }]);
+  });
+
+  it("with no verdict kept, gates itself the same way: a file edited while the walk runs still fills its hashed bytes", async () => {
+    const sources = await twoPlugins();
+    const beta = join(sources.scopes[0]!.path, "plugins/beta/notes/beta.md");
+    const editing: FileSlot[] = [
+      {
+        key: "notes.entries",
+        files: {
+          pattern: "notes/*.md",
+          read: (file) => {
+            // alpha is read before beta: edit beta between the gate's hash and the walk's read of it.
+            if (file.plugin === "alpha") writeFileSync(beta, "edited mid-walk");
+            return { [file.path]: file.text };
+          },
+        } as SlotFiles<unknown>,
+      },
+    ];
+    const walked = await fillFromFiles(editing, sources);
+    expect(walked.fills.get("notes.entries")!.map((fill) => fill.value)).toEqual([{ "notes/alpha.md": "alpha" }, { "notes/beta.md": "beta" }]);
+    expect(hashed).toHaveBeenCalledTimes(2);
+  });
+
+  it("hands a neighbour from the gated bytes too", async () => {
+    const sources = await twoPlugins();
+    const alpha = join(sources.scopes[0]!.path, "plugins/alpha");
+    writeFileSync(join(alpha, "notes/alpha.txt"), "beside");
+    const enables = { alpha: { hash: await tree.treeHash(alpha) } };
+    const withNeighbour: FolderSources = { ...sources, enables: () => enables };
+    await passedPlugins(withNeighbour);
+    writeFileSync(join(alpha, "notes/alpha.txt"), "edited after the gate");
+    const slot: FileSlot[] = [{ key: "notes.entries", files: { pattern: "notes/*.md", read: async (file) => ({ [file.path]: await file.neighbour("alpha.txt") }) } as SlotFiles<unknown> }];
+    const walked = await fillFromFiles(slot, withNeighbour);
+    expect(walked.fills.get("notes.entries")!.map((fill) => fill.value)).toEqual([{ "notes/alpha.md": "beside" }]);
   });
 
   it("checks again on the next walk over the same sources: a restart sees a changed tree", async () => {

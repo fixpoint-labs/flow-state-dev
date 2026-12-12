@@ -48,3 +48,5 @@
 | 2026-12-12 | main @ c0aa26a | n/a | FAIL (expected) | `ignore-enable`: d:tamper. `no-trust-check`: g:untrusted. `host-config`: h:host-config. `no-remote-shape` (retargeted at `admittedRemote`, which #6377 made the one rule for a git source): c:hostile, a git process started |
 | 2026-12-12 | fix/fix-3190 (pre-push) | n/a | PASS | every leg, a through h, with the gate run once per start (`passedPlugins`' verdict taken by the walk), `add` listing once and hashing from that listing, and `pack` listing once |
 | 2026-12-12 | fix/fix-3190 (pre-push) | n/a | FAIL (expected) | `ignore-enable`: d:tamper. `no-remote-shape`: c:hostile, a git process started. `no-trust-check`: g:untrusted. `host-config`: h:host-config |
+| 2026-12-12 | fix/fix-3190 (review round 1, pre-push) | n/a | PASS | every leg, a through h, with the gate keeping each plugin's hashed bytes and the walk filling from them, and `add`'s size cap checked per file before it is read |
+| 2026-12-12 | fix/fix-3190 (review round 1, pre-push) | n/a | FAIL (expected) | `ignore-enable`: d:tamper. `no-remote-shape`: c:hostile, a git process started. `no-trust-check`: g:untrusted. `host-config`: h:host-config |

@@ -8,9 +8,11 @@
  * - a scope's own folder is read when it is the user scope, or when the host's
  *   `trusted` answers yes for it. With no `trusted`, no folder scope is read.
  * - a plugin, `plugins/<name>/` in a read scope, is read only when its
- *   {@link treeHash} equals the hash the host's `enables` recorded for that
- *   name in that scope, and the host's `plugin` accepts its manifest. With no
- *   `enables` or no `plugin`, no plugin is read.
+ *   tree hash (`readTree`) equals the hash the host's `enables` recorded for
+ *   that name in that scope, and the host's `plugin` accepts its manifest. With
+ *   no `enables` or no `plugin`, no plugin is read. The gate reads each of its
+ *   files once and keeps the bytes it hashed, and the walk fills the plugin
+ *   from those bytes, so what fills is exactly what was hashed.
  *
  * A root that fails the gate is listed in the report and never opened. Every
  * root that passes is opened through `openRoot` and listed once; each
@@ -36,11 +38,12 @@ import {
   ENV_FILE,
   PLUGIN_KIT_DIR,
   PLUGIN_MANIFEST,
+  PLUGIN_MAX_BYTES,
   PLUGINS_DIR,
   SETTINGS_FILE,
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
-import { listFiles, treeHash } from "./tree";
+import { listFiles, readTree, type ReadTree } from "./tree";
 import { classify, ignoredEntry, openRoot, openStructuralDirectory, refusedIgnoredName, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
@@ -135,6 +138,8 @@ interface OpenRoot {
   readonly plugin?: string;
   readonly skip: ReadonlySet<string>;
   readonly required: readonly string[];
+  /** A plugin's files as the gate read and hashed them: the walk fills from these bytes, never from disk again. */
+  readonly contents?: ReadonlyMap<string, Buffer>;
 }
 
 /**
@@ -154,16 +159,26 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
   for (const root of roots) {
     const where = root.plugin === undefined ? `${root.scope.scope} scope folder` : `plugin "${root.plugin}"`;
     let files: readonly string[];
-    try {
-      await openRoot(root.path, where);
-      const listed = await listFiles(root.path, root.skip);
-      for (const report of listed.refused) problems.push(`${where}: ${report.error.message} (${root.path})`);
-      files = listed.files;
-    } catch (err) {
-      problems.push(`${(err as Error).message}`);
-      continue;
+    /** A file's text: for a plugin, the bytes its gate hashed; for a scope's own folder, read from disk, confined. */
+    let textOf: (rel: string) => Promise<string>;
+    if (root.contents !== undefined) {
+      const contents = root.contents;
+      // The walk's listing of the same tree: past the layout and the OS droppings, as `listFiles` lists for slots.
+      files = [...contents.keys()].filter((file) => !root.skip.has(file.split("/")[0]!.toLowerCase()) && ignoredEntry(path.posix.basename(file), { kind: "file" }) !== "skip");
+      textOf = async (rel) => contents.get(rel)!.toString("utf8");
+    } else {
+      try {
+        await openRoot(root.path, where);
+        const listed = await listFiles(root.path, root.skip);
+        for (const report of listed.refused) problems.push(`${where}: ${report.error.message} (${root.path})`);
+        files = listed.files;
+      } catch (err) {
+        problems.push(`${(err as Error).message}`);
+        continue;
+      }
+      const realRoot = await fs.realpath(root.path);
+      textOf = async (rel) => fs.readFile(await confined(root.path, realRoot, rel), "utf8");
     }
-    const realRoot = await fs.realpath(root.path);
     /** A neighbour must be one of these: the listing already left out the layout and ignored names. */
     const listing = new Set(files);
     const read = new Set<string>();
@@ -177,16 +192,15 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
         read.add(file);
         const label = labelOf(root, file);
         try {
-          const absolute = await confined(root.path, realRoot, file);
           const origin = { path: file, scope: root.scope.scope, ...(root.plugin !== undefined ? { plugin: root.plugin } : {}) };
           const handed: SlotFile = {
             ...origin,
-            text: await fs.readFile(absolute, "utf8"),
+            text: await textOf(file),
             neighbour: async (asked) => {
               try {
                 const rel = neighbourPath(file, asked);
                 if (!listing.has(rel)) throw new Error(`"${rel}" is not a file this root lists for slots — refused.`);
-                const text = await fs.readFile(await confined(root.path, realRoot, rel), "utf8");
+                const text = await textOf(rel);
                 read.add(rel);
                 return text;
               } catch (err) {
@@ -323,14 +337,18 @@ async function pluginRoots(
       refuse("this host does not check plugin manifests");
       continue;
     }
-    // Hashed only once it could pass: a plugin that can't is never read.
-    let hash: string;
+    // Hashed only once it could pass: a plugin that can't is never read. Its bytes are kept, so what fills is what was hashed.
+    // No larger tree was ever enabled (`add` refuses one), so reading stops at the cap.
+    const tooLarge = new Error("over the cap");
+    let tree: ReadTree;
     try {
-      hash = await treeHash(pluginPath);
+      tree = await readTree(pluginPath, { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => tooLarge });
     } catch (err) {
-      problems.push(`plugin "${name}": ${(err as Error).message}`);
+      if (err === tooLarge) refuse(`its files total more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB, more than any plugin add enables`);
+      else problems.push(`plugin "${name}": ${(err as Error).message}`);
       continue;
     }
+    const hash = tree.hash;
     if (enabled.hash !== hash) {
       refuse("its files changed since it was added; add it again to see the change and enable it");
       continue;
@@ -340,7 +358,7 @@ async function pluginRoots(
       refuse(answer.reason ?? "the host refused its manifest");
       continue;
     }
-    roots.push({ path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [] });
+    roots.push({ path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [], contents: tree.contents });
   }
   return roots;
 }
