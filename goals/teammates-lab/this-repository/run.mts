@@ -65,7 +65,8 @@ await runGoal(async (failures, tell) => {
   if (!fsdevUntrusted.includes("skipped <root>/.env.local")) failures.push(`f:untrusted-skips: before trust, fsdev doesn't skip the root's .env.local: ${fsdevUntrusted.slice(0, 400)}`);
 
   // ---- a · a fresh clone opens with no step first, then init changes nothing ---------------------
-  const named = await serveTeammatesFolder({ workdir: root, env: ENV, port: await freePort(), log: join(dir, "a.log") });
+  // Run from the scratch parent, not the clone: the folder is opened because it is named.
+  const named = await serveTeammatesFolder({ workdir: root, cwd: dir, env: ENV, port: await freePort(), log: join(dir, "a.log") });
   try {
     if (named.exited !== undefined) failures.push(`a:opens: teammates start <clone> exited ${named.exited}: ${named.log().slice(-600)}`);
     else {

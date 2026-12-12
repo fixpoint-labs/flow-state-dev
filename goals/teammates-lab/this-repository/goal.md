@@ -8,7 +8,7 @@
 
 **Signal:** the real `teammates` command (`packages/teammates/bin/teammates.mjs`) and the clone's own `dev` script; no model is called, and coding workers are on the scripted harness (`GOAL_HARNESS=stub`).
 
-- *a* (a fresh clone): `teammates start <clone>` opens it with no step first: the banner reads `Folder: <clone>  (named)` and the store is at `<clone>/.flow-state/data/teammates/teammates.sqlite`. Then `teammates init <clone> --trust` exits 0 and `git status --porcelain` is empty. The root holds no old-layout path: the app kit's `oldLayoutProblem` with Teammates' own list finds none (FIX-3199's R3).
+- *a* (a fresh clone): `teammates start <clone>`, run from the scratch parent (not inside the clone), opens it with no step first: the banner reads `Folder: <clone>  (named)` and the store is at `<clone>/.flow-state/data/teammates/teammates.sqlite`. Then `teammates init <clone> --trust` exits 0 and `git status --porcelain` is empty. The root holds no old-layout path: the app kit's `oldLayoutProblem` with Teammates' own list finds none (FIX-3199's R3).
 - *b* (the root, no folder named): `teammates start` run in the clone's root reads `Folder: <clone>  (this folder has .flow-state/settings.json)`; the app context (`lab-context` → `context`) lists the committed `setup` and `checks`.
 - *c* (the dev script): `pnpm run dev` in the clone's `packages/teammates` (the clone's own script, with the checkout's installed packages linked in) keeps its data under the root's `.flow-state/data/teammates/` and makes no `packages/teammates/.flow-state/`.
 - *f* (fsdev at the root): before the root is trusted, `fsdev run` in it says the same with the committed folder as without it, and skips the root's `.env.local`; after `teammates init --trust`, it reads it. The super app half of the spec's leg *f* is FIX-3199's goal check, which opens a clone's root through the super app.
@@ -17,7 +17,7 @@
 
 **Model:** n/a.
 
-**Run:** `pnpm tsx goals/teammates-lab/this-repository/run.mts`, on a committed HEAD, with the pages built (`pnpm --filter @flow-state-dev/teammates exec vite build`). Rerun with it the two goals this folder touches (the spec's leg *d*): `goals/teammates-lab/runs-from-its-folder/` and `goals/app-kit/a-plugin-tab-in-teammates/` (needs a Chromium). The spec's leg *e*, the one-shot `specs/issues/FIX-3170/poc/old-ways/sweep.sh`, is run once and its result kept in the verdict log.
+**Run:** `pnpm tsx goals/teammates-lab/this-repository/run.mts`, on a committed HEAD, with the pages built (`pnpm --filter @flow-state-dev/teammates exec vite build`). Rerun with it, required for FIX-3170's sign-off, the two goals this folder touches (the spec's leg *d*): `goals/teammates-lab/runs-from-its-folder/` and `goals/app-kit/a-plugin-tab-in-teammates/` (needs a Chromium). The spec's leg *e*, the one-shot `specs/issues/FIX-3170/poc/old-ways/sweep.sh`, is run once and its result kept in the verdict log.
 
 **Controls:**
 
