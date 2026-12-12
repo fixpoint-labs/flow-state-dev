@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 436" role="img" aria-label="D1: which wins when a trusted folder has a worker with a built-in&#x27;s name. Chosen: the folder&#x27;s, the built-in team is the lowest scope. Instead of: built-in workers can&#x27;t be replaced. Decides it: one order rule for every key, the walk&#x27;s. Price: a trusted repository can change what coder does. Locks in the scope order. Flips if a built-in must hold for safety, not just by default"
+<svg viewBox="0 0 940 436" role="img" aria-label="D1: what happens when a user or folder worker claims a built-in&#x27;s name or privilege. Chosen: reserved, refused at start, naming the file. Instead of: the later folder wins. Decides it: whether a trusted repository inherits chief-of-staff&#x27;s delegation and reviewers&#x27; tool by name. Price: a repository can&#x27;t rewrite a built-in&#x27;s brief in place. Locks in the built-in names and the two privileges. Flips if a folder worker needs a privilege, through an explicit grant"
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -36,61 +36,61 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
-    <text class="t-q" x="32" y="52">A trusted folder has a worker named like a built-in one. Which runs?</text>
+    <text class="t-q" x="32" y="52">A user or folder worker claims a built-in&#x27;s name, or delegates, or the reviewers&#x27; tool</text>
   </g>
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">The folder&#x27;s: built-in team lowest</text>
+    <text class="t-h c-code" x="228" y="112">Reserved: refused at start, named</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">Built-in workers can&#x27;t be replaced</text>
+    <text class="t-h c-lost" x="592" y="112">The later folder wins the name</text>
   </g>
   <g id="row-0">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">ORDER RULES</text>
-    <text class="t-lbl" x="32" y="169">IN TEAMMATES</text>
+    <text class="t-lbl" x="32" y="156">A TRUSTED REPO&#x27;S</text>
+    <text class="t-lbl" x="32" y="169">CHIEF-OF-STAFF</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">One, the walk&#x27;s</text>
-    <text class="t-s" x="248" y="179">the later scope wins every key</text>
+    <text class="t-b" x="248" y="161">Refused, naming the file</text>
+    <text class="t-s" x="248" y="179">the privileges stay the package&#x27;s</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Two</text>
-    <text class="t-s" x="612" y="179">the walk&#x27;s, and a built-in exception</text>
+    <text class="t-b" x="612" y="161">Inherits delegates: all</text>
+    <text class="t-s" x="612" y="179">and the reviewers&#x27; tool, by its file name</text>
   </g>
   <g id="row-1">
-    <text class="t-lbl" x="32" y="222">A REPO THAT</text>
-    <text class="t-lbl" x="32" y="235">NEEDS ITS CODER</text>
-    <text class="mark plus" x="228" y="228">+</text>
-    <text class="t-b" x="248" y="227">Writes its own coder brief</text>
-    <text class="t-s" x="248" y="245">no fork of the package</text>
-    <text class="mark minus" x="592" y="228">−</text>
-    <text class="t-b" x="612" y="227">Picks another name</text>
-    <text class="t-s" x="612" y="245">and the starter&#x27;s coder still answers</text>
+    <text class="t-lbl" x="32" y="222">A REPO THAT WANTS</text>
+    <text class="t-lbl" x="32" y="235">ITS OWN BRIEF</text>
+    <text class="mark minus" x="228" y="228">−</text>
+    <text class="t-b" x="248" y="227">Adds a worker under a new name</text>
+    <text class="t-s" x="248" y="245">the built-in coder stays</text>
+    <text class="mark plus" x="592" y="228">+</text>
+    <text class="t-b" x="612" y="227">Rewrites coder in place</text>
+    <text class="t-s" x="612" y="245">one order rule, the walk&#x27;s</text>
     <line class="row" x1="16" y1="266" x2="924" y2="266"/>
   </g>
   <g id="row-2">
-    <text class="t-lbl" x="32" y="288">WHAT A TRUSTED</text>
-    <text class="t-lbl" x="32" y="301">REPO CAN CHANGE</text>
-    <text class="mark minus" x="228" y="294">−</text>
-    <text class="t-b" x="248" y="293">What coder does here</text>
-    <text class="t-s" x="248" y="311">for everyone who trusts it</text>
-    <text class="mark plus" x="592" y="294">+</text>
-    <text class="t-b" x="612" y="293">Only new workers</text>
-    <text class="t-s" x="612" y="311">the built-ins hold</text>
+    <text class="t-lbl" x="32" y="288">WHAT THE PERSON</text>
+    <text class="t-lbl" x="32" y="301">SEES</text>
+    <text class="mark plus" x="228" y="294">+</text>
+    <text class="t-b" x="248" y="293">Why, at start</text>
+    <text class="t-s" x="248" y="311">the file and the built-in or privilege</text>
+    <text class="mark tie" x="592" y="294">=</text>
+    <text class="t-b" x="612" y="293">Nothing</text>
+    <text class="t-s" x="612" y="311">the built-in is gone, quietly</text>
     <line class="row" x1="16" y1="332" x2="924" y2="332"/>
   </g>
   <g id="locks">
     <rect class="foot" x="16" y="356" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="377">LOCKS IN</text>
-    <text class="t-b" x="32" y="397">Package team, then ~/.flow-state, then the folder</text>
-    <text class="t-s" x="32" y="415">a built-in id is a name a folder may claim</text>
+    <text class="t-b" x="32" y="397">The built-in names and two privileges</text>
+    <text class="t-s" x="32" y="415">delegates and the reviewers&#x27; tool, from the built-in team</text>
   </g>
   <g id="flips">
     <rect class="foot" x="478" y="356" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="377">FLIPS IF</text>
-    <text class="t-b" x="494" y="397">A built-in must hold for safety</text>
-    <text class="t-s" x="494" y="415">not just as the default</text>
+    <text class="t-b" x="494" y="397">A folder worker needs a privilege</text>
+    <text class="t-s" x="494" y="415">then an explicit grant, never a name</text>
   </g>
 </svg>
