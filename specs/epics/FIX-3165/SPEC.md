@@ -26,7 +26,7 @@ keys, data, UI fills and plugin settings pages all come from that folder, nothin
 | **The real need** | The next app doesn't rebuild the host; plugins get one way to add a screen or setting |
 | **Smaller, and rejected** | "Teammates moves to `.flow-state/`": FIX-3169 alone meets it, and the next app still copies |
 | **Bigger, and not this epic's** | Slots filled from files, plugin folders, sharing (FIX-3166); config shared across apps, which waits for a second app |
-| **Not done if** | Leg a's app imports `@flow-state-dev/teammates` · anything writes `.fsdev/` · Teammates keeps its own init, doctor, supervise, open, settings or `.env` code · two principals' data, settings or keys share a directory · a folder `.env` or a `.env.local` outranks the user's key or sets a proxy or base URL · a command-valued setting applies from an untrusted folder, or from a trusted one whose `trustedOnly` values changed since the grant · settings are declared any way but a kit's `config` · a closure finding is open |
+| **Not done if** | Leg a's app imports `@flow-state-dev/teammates` · anything writes `.fsdev/` · Teammates keeps its own init, doctor, supervise, open, settings or `.env` code · two principals' data, settings or keys share a directory · a folder `.env` or a `.env.local` outranks the user's key or sets any name in `FOLDER_ENV_REFUSED` (`packages/app/src/keys.ts`) · a command-valued setting applies from an untrusted folder, or from a trusted one whose `trustedOnly` values changed since the grant · settings are declared any way but a kit's `config` · a closure finding is open |
 
 ```mermaid
 flowchart LR
