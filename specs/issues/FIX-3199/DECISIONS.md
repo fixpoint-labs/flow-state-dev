@@ -15,8 +15,9 @@ flowchart TD
   I["FIX-3199"] --> D1["D1 · this repository is the folder · its .flow-state from FIX-3170"]
   D1 -.->|"rejected · the team works on an empty repository"| X1["a folder of its own, made by teammates init"]
   D1 -.->|"rejected · untracked files in every checkout"| X2["teammates init on the checkout at each start"]
-  I --> D2["D2 · the two old variables are refused by name"]
-  D2 -.->|"rejected · an operator's volume skipped in silence"| X3["no trace of them in apps/super-app"]
+  I --> D2["D2 · rename Railway on deploy day · one refusal line for anyone else"]
+  D2 -.->|"rejected · a deployment we do not know of opens the wrong folder silently"| X3["the rename alone, no trace of them"]
+  D2 -.->|"rejected · a shim the no-shims rule cuts"| X4["a refusal helper with its own test"]
 ```
 
 <a name="d1"></a>
@@ -44,25 +45,29 @@ It comes down to what the team works on: a folder of its own is an empty reposit
 no stored data depends on the path. The committed folder itself is FIX-3170's call.
 
 <a name="d2"></a>
-## D2 · The two old variables are refused by name, so they appear once, in that refusal
+## D2 · Railway is renamed on deploy day, and one line in `run.mjs` refuses the old names for anyone else
 
 | | |
 |---|---|
-| **Instead of** | The done-when as written: `TEAMMATES_WORKDIR` and `TEAMMATES_APP` appear nowhere in `apps/super-app` |
-| **Because** | BP-034: a dead config key is refused by name. These two are the super app's own operator settings on Railway; with no trace of them, an operator's `TEAMMATES_WORKDIR=/fsdev/…` is skipped and Teammates opens this deployed tree, which has no `.git`, with no message. The done-when's intent is that the super app stops reading and setting them; a refusal does neither |
-| **Locks in** | At start, either name set: Teammates is not started, one stderr line names the variable and `SUPER_APP_TEAMMATES_FOLDER`, the other apps start. The line carries `// retired-name-refusal` |
+| **Instead of** | The rename alone, with the done-when as written (neither name in `apps/super-app`); or a refusal with a helper and a test of its own |
+| **Because** | Our Railway service is the one known deployment that sets them, so the rename on deploy day covers it (architect read, #6397). BP-034 says a dead config key is refused by name; the Teammates 1.0 no-shims rule says no back-compat gate. One line satisfies both: it reads no old value and maps nothing, it only names the key and stops Teammates. Without it, a deployment we don't know of opens this deployed tree, which has no `.git`, with no message (EM call) |
+| **Locks in** | One line in `run.mjs`: either name set, Teammates is not started, stderr names the variable and `SUPER_APP_TEAMMATES_FOLDER`, the other apps start. It carries `// retired-name-refusal`. No new helper, no test that only pins the old names. The implementation PR's description and the README's Railway table carry the rename, done in the deploy that merges it |
 
-![D2, what the super app does with a retired variable still set. Chosen: refuse it by name and leave Teammates stopped. Instead of: no trace of it. It comes down to an operator who still sets it: told, against a deploy that opens the wrong folder silently. The price: the two names appear once in apps/super-app. Locks in: Teammates does not start while either is set. Flips if no deployment ever set them](figures/d2-old-variables.svg)
+![D2, how the two retired variables go. Chosen: rename Railway on deploy day, plus one refusal line in run.mjs. Instead of: the rename alone, with no trace of them. It comes down to a deployment we do not know of: told by name, against opening the wrong folder silently. The price: the two names appear once in apps/super-app. Locks in: one line, no helper, no test. Flips if no deployment but ours ever set them](figures/d2-old-variables.svg)
 
-It comes down to the operator who still sets one: without the refusal, the wrong folder opens silently.
+It comes down to a deployment we don't know of: without the line, it opens the wrong folder silently.
 
-**What would change my mind:** no deployment has either variable set.
+**What would change my mind:** certainty that no deployment but ours ever set either variable.
 
-**Why it is reversible:** a few lines in `run.mjs`; removing the refusal later changes no data.
+**Why it is reversible:** one line in `run.mjs`; removing it later changes no data.
 
 ## Decided, not asked
 
 EM calls (two-way doors), each with why it is reversible:
+
+- **Deploy step:** rename `TEAMMATES_WORKDIR` to `SUPER_APP_TEAMMATES_FOLDER` and delete
+  `TEAMMATES_APP` on the Railway service in the same deploy that merges the implementation PR;
+  the PR description says so. An operator step, redone in a minute.
 
 - **The variable is `SUPER_APP_TEAMMATES_FOLDER`**, beside `SUPER_APP_TEAMMATES_REPO` and
   `_BRANCH`. Unset: this checkout. A private app's operator setting; renaming it is one commit.
@@ -117,3 +122,5 @@ None yet.
 - **Amendment (EM ownership call)** — the committed `.flow-state/` is FIX-3170's, contents and
   creation; D1 keeps only which folder the super app opens, and states R1–R3 as requirements on
   FIX-3170, which now blocks this issue.
+- **Architect read (EM call)** — D2 keeps the refusal at one line, with no helper and no test;
+  Railway is renamed on deploy day; the user-docs line for `/release-docs` added to SPEC.
