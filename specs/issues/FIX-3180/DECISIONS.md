@@ -63,8 +63,7 @@ It comes down to a team plugin's setting: in the folder file, the whole team get
   - (c) The restart (exit 75) is the host's, FIX-3181's: the flow's restart action calls the
     host's `restart`. The last failed start (`last-failure.json` in the app's data folder, which
     `start` records, the view reads and an action clears) and the `changed` (restart needed) flag
-    are this issue's, moved here from FIX-3181 as agreed with FIX-3151 for FIX-3169
-    (`host/server/last-failure.ts`).
+    are this issue's. On 2026-12-12, for FIX-3169's condition (c), FIX-3151 accepts FIX-3180 (#6358, `host/server/last-failure.ts`) as owner of `last-failure.json` and the `changed` flag, replacing FIX-3181, which keeps only the restart (exit 75).
   - (d) Saves are serialized per folder with `createKeyedAsyncGate`, as #6321 does, around
     FIX-3176's file lock.
 - **Validation is the engine's `@cfworker/json-schema` `Validator`**, wrapped as a zod schema

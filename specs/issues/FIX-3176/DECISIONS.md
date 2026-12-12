@@ -113,7 +113,7 @@ The epic's reopened A1 is **[decided (b)](../../epics/FIX-3165/DECISIONS.md#deci
   `settings.json`, read, replace the one key, `atomicWriteFile`. The read merge is `deepMerge`,
   user then folder, then the kit's schema validates. `write` replaces the key's value in one scope;
   it does not deep-merge a partial value into it (the contract).
-- **The proxy names live once**, a constant in `core/src/helpers/harness-env.ts` that
+- **The proxy names live once**, `PROXY_ENV_NAMES` from `@flow-state-dev/core/harness`, which
   `HARNESS_BASE_PASS` and `FOLDER_ENV_REFUSED.names` both spread.
 - **The names module, `@flow-state-dev/core/flow-state-dir`**, holds `FLOW_STATE_DIR`,
   `SETTINGS_FILE`, `ENV_FILE`, `DATA_DIR`, `TRUST_FILE` and `flowStateDataPath(root, app)`, the pure

@@ -68,8 +68,7 @@ It comes down to a `git pull` on a running install: it must not restart coding r
   `process.env`. A request with no principal throws (ER-11). `readKeys` takes its process
   environment from `launchEnv`, so the folder values in `process.env` never outrank a user file.
 - **The admin flow is mounted here** (FIX-3180 owns it), and this issue owns its restart (exit 75).
-  The last failed start (`last-failure.json`, which `start` records) and the `changed` flag moved
-  to FIX-3180, as agreed with FIX-3151 for FIX-3169 (FIX-3151's condition (c)).
+  On 2026-12-12, for FIX-3169's condition (c), FIX-3151 accepts FIX-3180 (#6358, `host/server/last-failure.ts`) as owner of `last-failure.json` and the `changed` flag, replacing FIX-3181, which keeps only the restart (exit 75).
 - **`init` writes the folder's `.gitignore` of `.env`** (ER-2, review N4), and is the only writer
   of a new `.flow-state/settings.json`. A `dataDir` call before `init` creates `data/` only.
 - **This issue mounts no plugin command.** FIX-3173 owns `add`, `pack` and `share`, the one
