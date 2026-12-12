@@ -39,7 +39,7 @@ The check reads the real port and real HTTP answers, not the command's message.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/app-kit/the-host-signs-callers-in/` · no model · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | a: no hash, `start --host 0.0.0.0` exits 2 and the port refuses a connect. b: hash set, a page redirects to `/sign-in`, the API and a WebSocket get 401; signed in, a flow call runs as the operator, and after exit 75 the cookie still works. c: `fsdev serve --host 0.0.0.0` exits 3 on the default resolver, listens on a bearer secret. d: no `loopbackOnly` under `packages/`; `fsdev serve` calls `runAppHost(` and imports nothing from `@flow-state-dev/node` |
+| **Signal** | a: no hash, `start --host 0.0.0.0` exits 2 and the port refuses a connect. b: hash set, a page redirects to `/sign-in`, the API and a WebSocket get 401; signed in, a flow call runs as the operator, and after exit 75 the cookie still works. c: `fsdev serve --host 0.0.0.0` on the default resolver exits 3 and binds nothing; with a bearer-secret resolver it binds, and a flow call answers 401 without the token and 200 with it. d: no `loopbackOnly` under `packages/`; `fsdev serve` calls `runAppHost(` and imports nothing from `@flow-state-dev/node` |
 | **Input** | A temp app on `createAppCli` whose resolver returns a fixed user; a temp fsdev config |
 | **Anti-game** | The app imports nothing from `@flow-state-dev/teammates`; the sign-in is exercised over HTTP from outside the process |
 | **Control that must fail** | `GOAL_CONTROL=resolver-rule-only` (a kit app's `start` takes `serve()`'s rule, so a custom resolver passes) must FAIL leg a |
