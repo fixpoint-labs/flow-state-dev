@@ -28,7 +28,7 @@ An EM call, on Gitar's security finding on #6410.
 | | |
 |---|---|
 | **Instead of** | The later folder wins a built-in's name, as the walk wins any other key: the first draft's call |
-| **Because** | The host gives two privileges by worker: who may hand work on (`delegates`) and who holds the reviewers' tool, which changes who is trusted as a GitHub reviewer. Today one built-in holds both: `teammates.chief-of-staff` (`delegates: all`, `capabilities.githubReviewers`); `coder`, `researcher` and `writer` hold neither. With the later folder winning, a trusted repository that ships `chief-of-staff/WORKER.md` inherits both by name (Gitar). Privileges stay where the package put them. A refusal by name (BP-034) says why; a silent skip would hide it |
+| **Because** | FIX-3172's rule for a worker id in two scopes is that the later scope replaces the earlier (user first, folder last), with the winner's skills and packages from its own root (`packages/workforce/test/workforce-files.test.ts`, #6411); one id twice in one scope is refused, naming both files (FIX-3171's keyed-slot rule). With the built-in team as the lowest scope, that rule alone lets a user or folder worker replace a built-in. The host gives two privileges by worker: who may hand work on (`delegates`) and who holds the reviewers' tool, which changes who is trusted as a GitHub reviewer. Today one built-in holds both: `teammates.chief-of-staff` (`delegates: all`, `capabilities.githubReviewers`); `coder`, `researcher` and `writer` hold neither. With the later folder winning, a trusted repository that ships `chief-of-staff/WORKER.md` inherits both by name (Gitar). Privileges stay where the package put them. A refusal by name (BP-034) says why; a silent skip would hide it |
 | **Locks in** | At start, a user- or folder-scope file that gives a key the built-in team gives (a worker, or the team's `TEAM.md`) fails the install, naming the file and the built-in. So does a user or folder worker that declares `delegates` or `capabilities.githubReviewers`, naming the file and the privilege. Both privileges are read from the built-in team alone. A repository that wants its own coding brief adds a worker under a new name |
 
 ![D1: what happens when a user or folder worker claims a built-in's name or privilege. Chosen: reserved, refused at start, naming the file. Instead of: the later folder wins. Decides it: whether a trusted repository inherits chief-of-staff's delegation and reviewers' tool by name. Price: a repository can't rewrite a built-in's brief in place. Locks in the built-in names and the two privileges. Flips if a folder worker needs a privilege, through an explicit grant](figures/d1-reserved-names.svg)
@@ -63,12 +63,13 @@ same release. Then FIX-3211 comes first, and Teammates calls it.
   imported from a tree whose hash is not the enabled one. Each kit gets its value from
   `kitSettings(kit, { key: "plugins.<name>" })`, the key its settings page writes (FIX-3165 ER-10).
   They go in through `openTeammates`' `kits`, so their UI fills are built as FIX-3179's are.
-- **The reservation's convergence point is one check at start, over the installed Workforce
-  fills**, before any flow starts. Every writer of a worker passes through it: the user scope,
-  the folder scope, and an enabled plugin's worker files. The walk records each fill's origin
-  scope (`FileFill.origin`), so the check needs no second walk. If FIX-3172's roster drops a
-  losing fill before Teammates can see it, the check needs a seam in that assembly: raised with
-  FIX-3172's owner, not built around.
+- **The reservation's convergence point is one check in Teammates' start hook, before the
+  scopes are handed to Workforce**, so nothing is loaded first. It reads the built-in team and
+  the user and folder scopes each through FIX-3172's `readWorkforceRoster` (the shared walk,
+  under the same trust and enable gate), compares worker ids and team keys, and checks the
+  user and folder workers' `delegates` and `capabilities`. Every writer of a worker passes
+  through it: the user scope, the folder scope, and an enabled plugin's worker files. No second
+  walk. Who may delegate, and who holds the reviewers' tool, are read from the built-in roster.
 - **Chief of Staff can hand a folder's worker work**: its `delegates: all` reaches every worker
   on the roster. Only the right to delegate, and the reviewers' tool, are reserved.
 - **The built-in team's scope is FIX-3172's.** However FIX-3172 hands the package's `workforce/`
