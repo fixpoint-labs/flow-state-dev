@@ -81,7 +81,7 @@ Run over the set, not per member: see the spec-set PR body.
     its spec asks. The cloned-repo journey checks `init`'s first commit under `gitRepository`.
     The "public-address check" this spec patched does not exist for git remotes (ER-7), so
     nothing is patched. `add` takes a file or a git remote, never an archive URL: the owner
-    decided it on 2026-12-12 ("A is fine"), so the *Shares* journey adds the packed file.
+    decided it on 2026-12-12 ("A is fine", [recorded on #6394](https://github.com/fixpoint-labs/flow-state-dev/pull/6394#issuecomment-7662099979)), so the *Shares* journey adds the packed file.
   - **FIX-3172's call** (the EM, 2026-12-12, in its build): an app's own `workforce/` folder
     stays where it is, and the shared walk reads only the top-level folders a slot reaches. The
     fixture keeps its workers there, and an unreached top-level folder of the app's own is not a
