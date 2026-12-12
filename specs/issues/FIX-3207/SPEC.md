@@ -54,20 +54,20 @@ The check reads the roster and the answer from the running app, and the report f
 
 ## What changes
 
-![Today Teammates hands Workforce one folder, its package's team, and installs no plugin kit. After, its start hook hands over three scopes in order, the package's team, the person's .flow-state and the folder's .flow-state behind its trust answer, with the enables and the plugin check, and installs each enabled plugin's kit with its saved settings](figures/what-changes.svg)
+![Today Teammates hands Workforce one folder, its package's team, and installs no plugin kit. After, its start hook fills the package's team in code and hands over two scopes in order, the person's .flow-state and the folder's .flow-state behind its trust answer, with the enables and the plugin check, and installs each enabled plugin's kit with its saved settings](figures/what-changes.svg)
 
 The walk and its gate are FIX-3171's; the slots are FIX-3172's. Teammates only answers the walk's
 questions from records the app kit already keeps.
 
-**Teammates' start hook (`server/app.ts`), on top of FIX-3172's change.** Illustrative: `builtInTeam`
-is however FIX-3172 hands the package's team over.
+**Teammates' start hook (`server/app.ts`), on top of FIX-3172's change.** Illustrative. The
+built-in team is not a scope: it is a code fill of `workforce.slots.workers` and `teams`.
 
 ```diff
 + const where = { workingRoot: opened.workingRoot, trust: opened.trust };
 + const [user, folder] = resolveScopes(where);   // one principal: ~/.flow-state/, then the folder's
 + const folders = {
-+   scopes: [builtInTeam, user, folder],
-+   trusted: (path) => path === builtInTeam.path || (path === folder.path && opened.trust.trusted),
++   scopes: [user, folder],
++   trusted: (path) => path === folder.path && opened.trust.trusted,
 +   enables: readEnables,
 +   plugin: checkPlugin,
 + };
@@ -101,7 +101,7 @@ or `~/.flow-state/`), and that a plugin added with `teammates add` loads at the 
 |---|---|
 | `createFlowState({ folders })` and its walk (`engine/src/folder/fill.ts`, FIX-3171) | **Builds on.** Teammates is its first production caller; today only goal fixtures pass `folders` |
 | `resolveScopes`, `readEnables`, `checkPlugin`, `pluginKits`, `kitSettings` (`@flow-state-dev/app/host`) | **Builds on**, as `goals/plugins/pack-and-add/fixture/fsdev.config.mts` wires them. The trust answer is `opened.trust`, the record `start` already read |
-| FIX-3172's Workforce slots and its `host.mts` line | **Depends on, unmerged.** The implementation stacks on [#6411](https://github.com/fixpoint-labs/flow-state-dev/pull/6411). Builds on the slot names and `folders.scopes` only, not the walk's internal helpers |
+| FIX-3172's Workforce slots and its `host.mts` line | **Depends on, unmerged.** The built-in team becomes a code fill of those slots, not a scope ([cross-spec note](https://github.com/fixpoint-labs/flow-state-dev/pull/6411#issuecomment-7662243941)). The implementation stacks on [#6411](https://github.com/fixpoint-labs/flow-state-dev/pull/6411). Builds on the slot names and `folders.scopes` only, not the walk's internal helpers |
 | `openTeammates({ kits })` (FIX-3179) | **Kept.** Plugin kits go in beside the lab's, so their UI fills are built as today |
 | `host.mts` reading who may delegate, and who holds the reviewers' tool, from the package tree alone | **Kept as a rule**: both come from the built-in team only, wherever FIX-3172 moves the read. A user or folder worker that declares either is refused by name ([D1](DECISIONS.md#d1)) |
 | [FIX-3170 D1](../FIX-3170/DECISIONS.md#d1) | **Unblocked.** Its flip condition is this issue landing |
