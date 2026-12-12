@@ -29,3 +29,5 @@
 | 2026-12-12 | 77592e8ad1 | n/a | PASS | a–f pass. d: runs-from-its-folder PASS, a-plugin-tab-in-teammates PASS (Chromium from a local pool). Sweep: 36 files, none this issue's |
 | 2026-12-12 | 77592e8ad1 | n/a | FAIL (expected) | `GOAL_CONTROL=no-folder` (with `GOAL_SKIP_D=1`): *a:opens* (not a Teammates folder yet), *b:commands* (setup null, checks []) |
 | 2026-12-12 | 78e1611 | n/a | sweep (leg *e*) | `sweep.sh`: exit 0, 36 files, every one classified, none `fix-3170` (5 FIX-3199, 23 release-docs, 8 the refusal) |
+| 2026-12-12 | 946b25d26f | n/a | PASS | a, b, c, f pass on the shared host helpers |
+| 2026-12-12 | 946b25d26f | n/a | FAIL (expected) | `GOAL_CONTROL=no-folder`: *a:opens*, *a:clean*, *b:commands* |
