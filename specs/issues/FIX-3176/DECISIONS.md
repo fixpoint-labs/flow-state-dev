@@ -78,6 +78,9 @@ or moves keys to `~/.flow-state/.env`. With (b) wrongly, a cloned repository cho
 
 It comes down to a cloned repository's `.env.local`: read, it chooses fsdev's key and proxy.
 
+**Status, 2026-12-12:** not answered. #6331 built (a), the recommendation; choosing (b) changes
+one function, `walkUpReadable` in `packages/app/src/keys.ts`.
+
 The epic's reopened A1 is **[decided (b)](../../epics/FIX-3165/DECISIONS.md#decided-trust)**
 (the owner, 2026-12-10): D1's entry gains `trustedOnlyHash` and `resolveTrust` checks it.
 

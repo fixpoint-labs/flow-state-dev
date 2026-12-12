@@ -128,7 +128,7 @@ It comes down to whether the run can get them committed: settlement refuses the 
 |---|---|
 | **Instead of** | The folder `.env` above `~/.flow-state/.env` (round 1), so a repository could replace the person's key |
 | **Because** | `applyEnvFile` (`fsdev/src/load-env.ts`) writes `process.env` and never overwrites a set name, so the first file read wins. A cloned `.env` read first sets `OPENAI_API_KEY`, which `createModelResolver` hands to the provider as its only option (`factory({ apiKey })`), and `https_proxy`, which `HARNESS_BASE_PASS` (`core/src/helpers/harness-env.ts`) passes to every child, git remotes included. fsdev's `loadEnvFiles` (called from `resolve-runtime.ts`) also walks `.env.local` up from the working directory, a second source a repository controls |
-| **Locks in** | `readKeys`, highest first: the process environment, fsdev's `--dotenv` files, the user `.env`, then the discovered files: the folder `.env`, then (under fsdev only) the `.env.local` walk-up. A discovered file is any env file found by searching rather than named by the operator. None is read until the folder is trusted ([A1](#decided-trust)), each fills only names still unset, and none sets a `FOLDER_ENV_REFUSED` name ([contract](#the-contract-fix-3169-and-fix-3166-build-against)); a refused name is skipped and reported with its file. The process environment and `--dotenv` are the operator's explicit choices and stay unrestricted. FIX-3176's |
+| **Locks in** | `readKeys`, highest first: the process environment, fsdev's `--dotenv` files, the user `.env`, then the discovered files: the folder `.env`, then (under fsdev only) the `.env.local` walk-up. A discovered file is any env file found by searching rather than named by the operator. None is read until the folder is trusted ([A1](#decided-trust)), each fills only names still unset, and none sets a `FOLDER_ENV_REFUSED` name ([contract](#the-contract-fix-3169-and-fix-3166-build-against)); a refused name is skipped and reported with its file. The process environment and `--dotenv` are the operator's explicit choices and stay unrestricted. FIX-3176's `readKeys` is the one loader that applies this (ER-3) |
 
 **What would change my mind:** teams routinely needing a per-repository key that differs from their own; then a trusted folder may outrank the user file for names off the deny-list.
 
@@ -179,7 +179,7 @@ It comes down to a second principal: with one directory, it reads and replaces t
 | Teammates on `.flow-state/` | This epic and FIX-3169 (FIX-3151) | **Acknowledged by FIX-3151, 2026-12-10.** Whichever of FIX-3169 and FIX-3179 merges first declares the `teammates` kit ([D5](#d5)), and the second rebases onto it. FIX-3169 owns its `config`; FIX-3179 owns its slots and the `teammatesSidebar` kit that fills them with the built-in tabs. FIX-3169 reads `TEAMMATES_ALLOW_HTTP` and `TEAMMATES_SECURE_COOKIE` from `launchEnv` (FIX-3176 D2) and deletes #6322's snapshot. It later deletes `teammates-admin` and moves Settings onto the app kit's admin flow. FIX-3169 swaps onto the kit's APIs and CLI, deletes its copy, and refuses its old layout by name. FIX-3176 and FIX-3181 block it; it blocks the closure |
 | Goals and labs | FIX-3177 and FIX-3170 (FIX-3151) | Both edit them: FIX-3177 their `.fsdev` spellings, FIX-3170 this repository's `.flow-state/` and the goals move. The second to merge rebases; FIX-3177 moves no goal |
 | Settings screen, restart | FIX-3180, 3181 and FIX-3154 | FIX-3154's screen mounts FIX-3180's page; its restart exits 75 to the kit's parent |
-| The app kit's admin flow | FIX-3180, FIX-3181, FIX-3154 and FIX-3169 (FIX-3151) | **Accepted by FIX-3151, 2026-12-10.** FIX-3151 D7's operator-only `teammates-admin` flow, extended into the app kit's. FIX-3180 owns its view of each enabled plugin's `plugin.json` → `config`, its settings and key actions, the last failed start and the `changed` flag; FIX-3181 mounts it and owns the restart (exit 75). **On 2026-12-12, for FIX-3169's condition (c), FIX-3151 accepts FIX-3180 (#6358, `host/server/last-failure.ts`) as owner of `last-failure.json` and the `changed` flag, replacing FIX-3181, which keeps only the restart (exit 75).** A save never grants trust: a folder-scope save that sets a `trustedOnly` field answers `needsInit`. Every view and action is refused unless the principal is the folder's operator. FIX-3154 reuses it, and FIX-3169 later deletes `teammates-admin` |
+| The app kit's admin flow | FIX-3180, FIX-3181, FIX-3154 and FIX-3169 (FIX-3151) | **Accepted by FIX-3151, 2026-12-10.** FIX-3151 D7's operator-only `teammates-admin` flow, extended into the app kit's. FIX-3180 owns its view of each enabled plugin's `plugin.json` → `config`, its settings and key actions, the last failed start and the `changed` flag; FIX-3181 mounts it and owns the restart (exit 75). Re-owned 2026-12-12 ([Decided in review](#decided-in-review)). A save never grants trust: a folder-scope save that sets a `trustedOnly` field answers `needsInit`. Every view and action is refused unless the principal is the folder's operator. FIX-3154 reuses it, and FIX-3169 later deletes `teammates-admin` |
 | One allow file | FIX-3176 and FIX-3166 (FIX-3171, FIX-3173) | **Confirmed by both, 2026-12-10.** `~/.flow-state/trust.json`, keyed by real path: `{ trusted?, grantedAt?, trustedOnlyHash?: { <settings key>: hash }, plugins: { <name>: { hash, enabledAt } } }` (`trustedOnlyHash` added by [A1 (b)](#decided-trust), #6339; a hash per kit's settings key, as #6331 shipped). FIX-3176 exports `resolveTrust`, `grantTrust`, `enablePlugin` (FIX-3173's `add` calls it) and `readEnables` (FIX-3171's walk). One lock; temp file then rename. FIX-3166 moves to `resolveScopes({ workingRoot, principal? })` |
 | Plugin commands | FIX-3181 and FIX-3166 (FIX-3173) | **Confirmed by both, 2026-12-10**, with FIX-3181's command registration mounting `add`, `pack` and `share`; *superseded by the 2026-12-11 amendment* ([below](#decided-in-review-recorded-so-no-child-reopens-them)). FIX-3181 hosts `createAppCli`; FIX-3173 owns its one mount, `createAppCli({ commands })`, through which `add`, `pack` and `share` are mounted, and `createAppCli({ gitRepository })`. FIX-3173 owns what they do. FIX-3173's host-side code is exported from `./host` (folder `src/host/plugins/`); there is no new subpath, so D2's `./kit`, `./host`, `./react` stand |
 | Glossary | ER-7 and FIX-3166 | FIX-3166 owns *Kit* and *Plugin*; this set adds *App kit*, *UI slot*, *working root*, the scopes |
@@ -310,7 +310,8 @@ harness choice is declared with `trustedOnly`, and a repository check finds no s
   6287220909). D6 gained a settlement refusal; leg d checks each model call's key. The admin flow
   and the one allow file are seams, acknowledged by FIX-3151 and FIX-3166.
 - **A1 reopened and answered (b), the owner, 2026-12-10; joint amendment #6339 with FIX-3166.**
-  The trust record gains `trustedOnlyHash`; `resolveTrust` reports `trustedOnlyChanged`;
+  The trust record gains `trustedOnlyHash`; `resolveTrust` reports `trustedOnlyChanged`
+  (superseded 2026-12-12: per-key `confirmed`);
   `grantTrust` records the hash it showed. Recorded in [A1](#decided-trust) with its accepted
   risk; FIX-3176 D1 and its goal check, FIX-3181's `init` and FIX-3166's A1 and ER-3 follow.
 - **Amendment, 2026-12-11 (FIX-3173's second PR, #6359):** FIX-3181 merged with no way to mount
@@ -318,15 +319,17 @@ harness choice is declared with `trustedOnly`, and a repository check finds no s
   mount, `createAppCli({ commands })`, used by `add`, `pack` and `share` and by apps such as
   Teammates (`serve`, `hash-password`), and `createAppCli({ gitRepository })`, from FIX-3151.
   The plugin-commands seam says so; its 2026-12-10 confirmation is kept, marked superseded.
-- **Amendment, 2026-12-12: what the children shipped, recorded.** No direction changes.
+- **Amendment, 2026-12-12: what the children shipped, recorded.** No direction changes, except
+  that the closure's refused-name check now covers every `FOLDER_ENV_REFUSED` name (EM call).
   `trustedOnlyHash` is a map by settings key and `resolveTrust` reports `confirmed` per key, not
   one `trustedOnlyChanged` (FIX-3176, #6331). `init` is `grantTrust`'s only caller; an admin save
   that sets a `trustedOnly` field answers `needsInit` (the product owner; FIX-3180, #6358).
-  FIX-3180 owns the last failed start and `changed`; FIX-3181 keeps the restart. `FOLDER_ENV_REFUSED`
+  On 2026-12-12, for FIX-3169's condition (c), FIX-3151 accepts FIX-3180 (#6358, `host/server/last-failure.ts`) as owner of `last-failure.json` and the `changed` flag, replacing FIX-3181, which keeps only the restart (exit 75). `FOLDER_ENV_REFUSED`
   covers every name that steers what a child loads, runs or reads config from (FIX-3200, #6383).
   The children's own records: FIX-3178 (`buildUiFills`' third argument, a CSS debt line), FIX-3179
   (`uiSlotValueWith`, `UiFill`, the fold's key), FIX-3181 (no plugin commands mounted; a debt line
-  for evaluators on a multi-principal host).
+  for evaluators on a multi-principal host). The debt lines are FIX-3203 and FIX-3204. FIX-3176's
+  owner ask (does fsdev read an untrusted `.env.local`?) is not answered; #6331 built option (a).
 
 <a name="decided-trust"></a><a name="a1"></a>
 ## Decided: folder trust (A1, owner 2026-12-10; (b) added 2026-12-10)
