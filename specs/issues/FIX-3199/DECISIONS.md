@@ -85,13 +85,18 @@ EM calls (two-way doors), each with why it is reversible:
 - **The preview boot inits `{scratch}`, then starts on it** (`teammates init {scratch}` without
   `--trust`, then `teammates start {scratch}`), never on a checkout a running server uses. How
   it chains two commands is the implementer's.
-- **Server steps:** `tsx` runs `packages/teammates/cli/bin.ts`, composed with
-  `recordingServer`. The outcome that must hold: under `pnpm dev`, Teammates' "Server code
-  changed · Restart" tracks the supervised server process, the child that loads Teammates, with
+- **Server steps (EM call):** `tsx` runs `packages/teammates/cli/bin.ts`, composed with
+  `recordingServer`. The outcome that must hold: under `pnpm dev`, `staleBuildInputs` for
+  Teammates (its "Server code changed · Restart") tracks the supervised server process, the child that loads Teammates, with
   no app-kit change. `execArgv` alone does not give it: the restart parent runs the preload first
   and `record-server-inputs.mjs:35` deletes `SUPER_APP_SERVER_INPUTS` before the child is
   spawned. How (the parent records nothing, the child keeps the variable) is the implementer's;
   verify restart detection in `pnpm dev`. The page build steps are unchanged.
+- **Implementer note:** refuse the retired variables before `ensureTeammatesWorkdir`, so a stale
+  `TEAMMATES_WORKDIR` doesn't pay for a clone.
+- **No lasting test of D2's line (EM call):** the refusal by name is a one-time migration aid;
+  a test whose only job is to pin dead names is the debt D2 avoids. Shown once in the
+  implementation PR.
 - **An old volume checkout** without the settings file is refused by `teammates start` and named
   in the log; the README says to pull or delete it. No migration (BP-034).
 
