@@ -11,6 +11,7 @@ agreements on the Linear issue are inputs here. One call is this issue's.
 flowchart TD
   I["FIX-3169"] --> D1["D1 · init makes the folder a git repository if it isn't one"]
   D1 -.->|"rejected · a second working folder nobody can find"| X1["a hidden workspace under data/teammates"]
+  D1 --> D1H["in the repository that holds $HOME: refused (amended)"]
 ```
 
 <a name="d1"></a>
@@ -20,13 +21,45 @@ flowchart TD
 |---|---|
 | **Instead of** | Today's fallback, moved: a workspace Teammates keeps under `.flow-state/data/teammates/workspace` |
 | **Because** | Coding runs cut worktrees from a repository, and harness-manager refuses anything else (`packages/harness-manager/src/guards.ts:55-60`). The issue says Teammates works in the folder it was started in; a hidden workspace leaves `~/Teammates` holding only settings. `init` is where the person confirms, and FIX-3181 makes it the only writer of a new `settings.json`, so the prompt names the folder and says it becomes a repository |
-| **Locks in** | `~/Teammates` and a server's `/data/app` are repositories whose first commit holds `.flow-state/settings.json` and its `.gitignore` (FIX-3165 ER-2). `init` runs `git init` only when no repository holds the folder; inside one, the team works in that repository |
+| **Locks in** | `~/Teammates` and a server's `/data/app` are repositories whose first commit holds `.flow-state/settings.json` and its `.gitignore` (FIX-3165 ER-2). `init` runs `git init` only when no repository holds the folder; inside one, the team works in that repository (a monorepo package works in the monorepo), **except** when it is the repository that holds `$HOME` (its top is `$HOME` or above it, or it has the same common git dir as `$HOME`): then the app kit's `init` and `start` refuse, before any write,, name that repository, and say to run `git init` in the folder itself, writing neither `.flow-state/` nor `.gitignore` (amended, [below](#d1-home)) |
 
 ![D1, where the team works when the folder isn't a repository: init makes the folder one, chosen, beside a hidden workspace under data. Decides it: where the team's work is. Price: a folder you init gains a .git](figures/d1-working-folder.svg)
 
 It comes down to where the work is: a hidden workspace keeps it where nobody looks.
 
 **What would change my mind:** people running `init` in folders they don't want under git.
+
+<a name="d1-home"></a>
+### Amended: the repository that holds `$HOME` is refused
+
+A home directory that is itself a git repository (dotfiles kept under git) holds every folder
+below it. Without this rule, `teammates init ~/Teammates` there would find that repository, and
+the team would quietly commit its work into the person's dotfiles.
+
+| Option | Decided |
+|---|---|
+| (a) Always work in the enclosing repository | Rejected: the dotfiles case above |
+| (b) Refuse any folder that isn't its own repository's top | Rejected: a package in a monorepo is the case D1 keeps |
+| **(c) Refuse only when the enclosing repository's top is `$HOME` or above it** | **Chosen by the product owner** |
+
+The repository is refused when its top is `$HOME` or above it, or by identity: when it has the
+same common git dir as `$HOME` (`repositoryIdentity`). Identity catches a `.git` file pointing at
+the home repository and a linked worktree of it, whose tops are their own folders but whose commits
+land in the dotfiles. A separate repository below `$HOME` (a monorepo) is allowed, and so is a
+submodule of the home repository: its git dir is its own, under `.git/modules/`, and a commit in
+it changes none of the home repository's tracked files.
+
+The check runs in the app kit's `init` and `start` before anything is written: the refusal names
+the repository and says `git init <folder>`, and neither command writes `.flow-state/`,
+`.gitignore` or `.flow-state/data/`. It is the kit's default on the `gitRepository: true` path
+(FIX-3165 owns it; no per-app option), one helper beside `repositoryTop`, and it compares real
+paths, so a symlinked home doesn't get past it. Teammates' start hook calls the same helper for
+hosts that open the folder without `start`.
+`init`'s own `git init` (FIX-3173) is unchanged: it still runs only when no repository holds the
+folder.
+
+**What would change my mind:** someone who deliberately keeps team work in a home-directory
+repository; `git init` in the folder is then the one-line way out.
 
 <a name="out-of-scope"></a>
 ## Out of scope, pending the product owner
