@@ -8,9 +8,9 @@
  * `.env` file: a trusted folder's `.env` reaches `process.env` outside the trust fingerprint, so
  * `TEAMMATES_CHECKS` there would run a command nobody confirmed.
  *
- * A goal sets a scripted coder through `TeammatesAppOverrides.scriptedHarnessStepMs`. `GOAL_HARNESS=stub`
- * (steps `GOAL_HARNESS_STEP_MS` apart, default 2000) is read only for the one goal that runs the real
- * `teammates` command, which can take no override.
+ * A goal's own config sets a scripted coder through `TeammatesAppOverrides.scriptedHarnessStepMs`. A goal
+ * that runs the real `teammates` command can take no override, so `GOAL_HARNESS=stub` (steps
+ * `GOAL_HARNESS_STEP_MS` apart, default 2000) is read for it; that read goes once every goal reaches the override.
  */
 import { join } from "node:path";
 import { repositoryTop, type OpenedFolder } from "@flow-state-dev/app/host";
@@ -84,8 +84,8 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   const settings = resolveSettings(opened.settings, env);
   const workdir = await workingRepository(opened.workingRoot);
   const admin = opened.admin({ operator: settings.user, keys: APP_KEYS });
-  // A goal's scripted coder comes in as the override. `GOAL_HARNESS=stub` stays only for the goal that
-  // must run the real `teammates` command (`goals/teammates-lab/runs-from-its-folder`), which takes no override.
+  // A goal's config sets the scripted coder as the override. A goal that runs the real `teammates`
+  // command can take none, so `GOAL_HARNESS=stub` is read too; it goes once every goal reaches the override.
   const stepMs = overrides.scriptedHarnessStepMs ?? (env.GOAL_HARNESS === "stub" ? Number(env.GOAL_HARNESS_STEP_MS ?? 2_000) : undefined);
   return openTeammates({
     flows: [admin.flow],

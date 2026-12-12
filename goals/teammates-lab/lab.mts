@@ -15,15 +15,12 @@ import { intentFreeEnv, refuseIfAnswering, repoPath, sleep, stopProcessGroup } f
 /** The package whose `teammates` command, config and pages the lab serves. */
 export const TEAMMATES_PACKAGE = repoPath("packages", "teammates");
 /** The `teammates` command, as an install runs it. */
-const TEAMMATES_BIN = join(TEAMMATES_PACKAGE, "bin", "teammates.mjs");
+export const TEAMMATES_BIN = join(TEAMMATES_PACKAGE, "bin", "teammates.mjs");
 const FSDEV = repoPath("packages", "fsdev", "bin", "fsdev.ts");
 const TSX = repoPath("node_modules", ".bin", "tsx");
 export { sleep };
 export type Fsd = ReturnType<typeof createClient>;
 export type Item = { type: string; role?: string; requestId?: string; blockName?: string; content?: { text?: string }[] };
-
-/** A goal's config for Teammates with every coding worker on the scripted coder (the start hook's override). */
-export const SCRIPTED_CONFIG = join(TEAMMATES_PACKAGE, "..", "..", "goals", "teammates-lab", "scripted", "scripted.config.mts");
 
 /** The store `teammates start` keeps for the folder `workdir`. */
 export const teammatesStore = (workdir: string) => join(workdir, ".flow-state", "data", "teammates", "teammates.sqlite");
@@ -80,8 +77,7 @@ export async function serveTeammatesFolder(o: { workdir: string; env: Record<str
  * exists), its home under `dir`, so a fresh `dir` is a fresh store and trust. `env`'s `TEAMMATES_*`
  * pin settings as the launch environment does. `pages` is a built pages folder to serve in place
  * of the package's own; `port` the port (default: a random one; pass the last one to serve again
- * where an open page still looks); `config` a goal's own config over the same start hook. `env`'s
- * `GOAL_HARNESS=stub` puts every coding worker on the scripted coder ({@link SCRIPTED_CONFIG}).
+ * where an open page still looks); `config` a goal's own config over the same start hook.
  */
 export async function startTeammates(
   dir: string,
@@ -92,11 +88,7 @@ export async function startTeammates(
   port = 46_000 + randomInt(0, 9_000),
   config?: string,
 ): Promise<{ child: ChildProcess; origin: string }> {
-  // A goal that asks for the scripted coder gets it as the start hook's override, through a config of the goals' own.
-  const scripted = env.GOAL_HARNESS === "stub" && config === undefined;
-  const { GOAL_HARNESS: _asked, ...rest } = env;
-  const served = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER: user, ...(scripted ? rest : env) });
-  if (scripted) config = SCRIPTED_CONFIG;
+  const served = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER: user, ...env });
   const { child, origin } = await serveTeammatesFolder({ workdir, env: served, port, ...(pages === undefined ? {} : { pages }), ...(config === undefined ? {} : { config }), log: join(dir, "server.log") });
   return { child, origin };
 }

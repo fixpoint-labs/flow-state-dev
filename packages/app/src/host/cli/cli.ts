@@ -196,7 +196,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     if (!ignored.split("\n").includes(ENV_FILE)) writeFileSync(ignore, `${ignored}${ignored === "" || ignored.endsWith("\n") ? "" : "\n"}${ENV_FILE}\n`);
     io.write(`${app} folder: ${workingRoot}`);
     let makeRepository = false;
-    if (options.gitRepository === true && !(await inRepository(workingRoot))) {
+    if (options.gitRepository === true && (await repositoryTop(workingRoot)) === undefined) {
       // `git init` would adopt a `.git` git doesn't read as a repository (no HEAD, a link
       // elsewhere), keeping a planted config or hooks, or writing through the link.
       if (pathTaken(dotGitOf(workingRoot))) throw notRepository(workingRoot);
@@ -382,8 +382,9 @@ function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], c
  * `undefined` when none does. Only git's own answer, exit 128 with "not a git
  * repository", means none.
  *
- * @throws AppHostError (exit 1) when git can't answer (a timeout, no git, a
- *   `.git` it can't read), with git's own message; for a repository another
+ * @throws AppHostError (exit 1) when git can't answer (a timeout, a `.git` it
+ *   can't read), with git's own message; when git isn't installed, saying how
+ *   to install it; for a repository another
  *   user owns, which git refuses, naming the owner and how to run as them or
  *   take the folder over.
  */
@@ -395,6 +396,7 @@ export async function repositoryTop(folder: string): Promise<string | undefined>
     return resolve(stdout.trim());
   } catch (error) {
     const { code, stderr } = error as { code?: unknown; stderr?: unknown };
+    if (code === "ENOENT") throw new AppHostError("git is not installed, and an app's folder lives in a git repository. Install git (on a Mac: xcode-select --install; on Linux: your package manager's git) and run this again.", 1);
     if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return undefined;
     // Git refuses a repository another user owns (a host bind mount, say); nothing here turns that check off.
     if (typeof stderr === "string" && /dubious ownership/i.test(stderr)) {
@@ -407,11 +409,6 @@ export async function repositoryTop(folder: string): Promise<string | undefined>
     }
     throw new AppHostError(`git can't tell whether a repository holds ${folder}: ${errorText(error)}`, 1);
   }
-}
-
-/** Whether a git repository holds `folder` ({@link repositoryTop}). */
-async function inRepository(folder: string): Promise<boolean> {
-  return (await repositoryTop(folder)) !== undefined;
 }
 
 /** The folder's `.git` path. */

@@ -3,8 +3,9 @@
  * which every coding task needs, each coding agent's sign-in, and whether routines can follow pull
  * requests on GitHub. Each is a readiness row (`harnessReadiness`), checked when `doctor` asks.
  */
-import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { harnessReadiness } from "@flow-state-dev/harness-manager";
+import { hostGit } from "@flow-state-dev/workspace/internal";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
 
@@ -20,7 +21,8 @@ export function teammatesReadiness() {
       label: "git",
       check: async () => {
         try {
-          execFileSync("git", ["--version"], { stdio: "pipe" });
+          // The workspace's host git: an allowlisted environment, so no LD_* or GIT_* from a folder's .env reaches it.
+          await hostGit(["--version"], { cwd: tmpdir(), timeoutMs: 10_000 });
           return { ready: true };
         } catch {
           return { ready: false, reason: "git is not installed, and every coding task runs in a git worktree", remedy: "Install git (on a Mac: xcode-select --install)" };

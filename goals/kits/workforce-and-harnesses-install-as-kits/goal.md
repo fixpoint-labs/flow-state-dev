@@ -2,7 +2,7 @@
 
 **Issue:** FIX-2627
 **Outcome:** An app installs workforce and the coding harnesses with one config object each, and gets every worker, the roster view, one coding worker flow and the readiness view, with no host wiring; no host or goal calls `hireWorkforce`, `createWorkerInstallation` or `readDeclaredRoster`, and every file in `workforce/` is used or refused.
-**Input:** Teammates' and claude-code-style's own `workforce/` trees and hosts (`packages/teammates/host.mts`, `labs/claude-code-style/host.mts`), each served by `fsdev serve` with harness-manager's scripted harness under each harness id (Teammates over its folder through `goals/teammates-lab/scripted/scripted.config.mts`, the start hook's scripted-coder override; `CLAUDE_CODE_STYLE_HARNESS=stub`) and no model key. Teammates' default harness is set to `cursor`, so a task that runs on Codex was routed by its worker's own `harness: codex` line.
+**Input:** Teammates' and claude-code-style's own `workforce/` trees and hosts (`packages/teammates/host.mts`, `labs/claude-code-style/host.mts`), each served with harness-manager's scripted harness under each harness id (Teammates by `teammates start` over its folder, `GOAL_HARNESS=stub`; claude-code-style by `fsdev serve`, `CLAUDE_CODE_STYLE_HARNESS=stub`) and no model key. Teammates' default harness is set to `cursor`, so a task that runs on Codex was routed by its worker's own `harness: codex` line.
 **Signal:**
 - `a:flows`: Teammates serves `agent`, `coder`, `harnesses` and `workforce-roster`, and no `teammates-coder` or `harness-readiness`.
 - `a:roster`: the roster view, read by a user who has opened no session, lists `teammates.chief-of-staff` (Lead), and the read makes no session.

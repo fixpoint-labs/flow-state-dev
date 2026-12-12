@@ -314,6 +314,19 @@ describe("init with gitRepository", () => {
     expect(call?.[1].env).toMatchObject({ LC_ALL: "C" });
   });
 
+  // With no git on the machine, every app's init and start say so and how to get it.
+  it("says git isn't installed, and how to install it, when there is no git", async () => {
+    const path = process.env.PATH;
+    process.env.PATH = "";
+    try {
+      const out = io();
+      expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+      expect(out.lines.join("\n")).toMatch(/git is not installed.*xcode-select --install/);
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+
   it("makes the trusted folder a git repository when none holds it", async () => {
     const out = io();
     expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(0);
