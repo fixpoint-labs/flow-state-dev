@@ -48,9 +48,10 @@ its own small epic-spec PR, opened now, not at wrap.
   | FIX-3209 (none yet) | the repository check | The spelling test fails on a violation outside `core` in CI; the run already runs it uncached |
 
   FIX-3206 duplicates FIX-3205 and does not block this issue; closing it is the coordinator's.
-- **Leg d tests data isolation for the principals the host is given, not sign-in.** A
-  test-only resolver in the goal's own server fixture hands the host tenant, org and user for
-  each caller. The credential and the resolver are test-only fixtures in leg d's app, not a
+- **Leg d tests data isolation for the principals the host is given, not sign-in.** The test
+  app's own resolver names each caller from a fixture credential, never the request body.
+  Isolation and key selection run in the real host and kit code (`principalFolder`, the scopes,
+  the data directories, the model resolver); apps supply resolvers, and FIX-3198 adds none. The credential and the resolver are test-only fixtures in leg d's app, not a
   product sign-in mechanism: FIX-3198 decides the real shape. The only thing leg d takes from
   FIX-3198 is its gate rule: leg d runs on loopback, so it has no sign-in. If FIX-3198 changes that
   rule, the check is stale and gets updated. This plan chooses no sign-in shape. Two hard requirements hold. The fixture can name two orgs, so copying
@@ -97,7 +98,8 @@ one commit and one host. Watermark: `main` at `bf9d4f17ba`.
 - **Direction approved by the EM under Jake's delegation (2026-12-12): no one-way door.**
 - **Owner decision (Jake, 2026-12-12)** — model keys are per app: leg d drops its per-principal
   key check for `d:app-key`, whose control is `principal-key-file`: a different key in alice's
-  user-scope `.env`, which the app's key must still win over. Leg d then points at
+  user-scope `.env`, which the app's key must still win over. The control patches the kit's host
+  path, not fixture code. Leg d then points at
   FIX-3212, and the D8 and ER-11 amendment moves to its own epic-spec PR (Architect's coherence check).
 - **Cursor's security review (2026-12-12)** — no two callers differed by org alone: leg d gains a
   fourth caller and the `no-org-segment` control; its test-only resolver names two orgs.
