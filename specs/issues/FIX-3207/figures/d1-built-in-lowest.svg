@@ -1,0 +1,96 @@
+<svg viewBox="0 0 940 436" role="img" aria-label="D1: which wins when a trusted folder has a worker with a built-in&#x27;s name. Chosen: the folder&#x27;s, the built-in team is the lowest scope. Instead of: built-in workers can&#x27;t be replaced. Decides it: one order rule for every key, the walk&#x27;s. Price: a trusted repository can change what coder does. Locks in the scope order. Flips if a built-in must hold for safety, not just by default"
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .rec    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; stroke-dasharray:6 4; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="436"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
+    <text class="t-q" x="32" y="52">A trusted folder has a worker named like a built-in one. Which runs?</text>
+  </g>
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">The folder&#x27;s: built-in team lowest</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">Built-in workers can&#x27;t be replaced</text>
+  </g>
+  <g id="row-0">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">ORDER RULES</text>
+    <text class="t-lbl" x="32" y="169">IN TEAMMATES</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">One, the walk&#x27;s</text>
+    <text class="t-s" x="248" y="179">the later scope wins every key</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">Two</text>
+    <text class="t-s" x="612" y="179">the walk&#x27;s, and a built-in exception</text>
+  </g>
+  <g id="row-1">
+    <text class="t-lbl" x="32" y="222">A REPO THAT</text>
+    <text class="t-lbl" x="32" y="235">NEEDS ITS CODER</text>
+    <text class="mark plus" x="228" y="228">+</text>
+    <text class="t-b" x="248" y="227">Writes its own coder brief</text>
+    <text class="t-s" x="248" y="245">no fork of the package</text>
+    <text class="mark minus" x="592" y="228">−</text>
+    <text class="t-b" x="612" y="227">Picks another name</text>
+    <text class="t-s" x="612" y="245">and the starter&#x27;s coder still answers</text>
+    <line class="row" x1="16" y1="266" x2="924" y2="266"/>
+  </g>
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="288">WHAT A TRUSTED</text>
+    <text class="t-lbl" x="32" y="301">REPO CAN CHANGE</text>
+    <text class="mark minus" x="228" y="294">−</text>
+    <text class="t-b" x="248" y="293">What coder does here</text>
+    <text class="t-s" x="248" y="311">for everyone who trusts it</text>
+    <text class="mark plus" x="592" y="294">+</text>
+    <text class="t-b" x="612" y="293">Only new workers</text>
+    <text class="t-s" x="612" y="311">the built-ins hold</text>
+    <line class="row" x1="16" y1="332" x2="924" y2="332"/>
+  </g>
+  <g id="locks">
+    <rect class="foot" x="16" y="356" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="377">LOCKS IN</text>
+    <text class="t-b" x="32" y="397">Package team, then ~/.flow-state, then the folder</text>
+    <text class="t-s" x="32" y="415">a built-in id is a name a folder may claim</text>
+  </g>
+  <g id="flips">
+    <rect class="foot" x="478" y="356" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="377">FLIPS IF</text>
+    <text class="t-b" x="494" y="397">A built-in must hold for safety</text>
+    <text class="t-s" x="494" y="415">not just as the default</text>
+  </g>
+</svg>

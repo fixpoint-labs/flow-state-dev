@@ -1,0 +1,91 @@
+<svg viewBox="0 0 940 400" role="img" aria-label="What changes. Today: Teammates hands Workforce one folder, the package&#x27;s own team, and a plugin that teammates add enabled is never installed. After: Teammates&#x27; start hook hands the walk three scopes in order, the package&#x27;s team, the person&#x27;s ~/.flow-state and the folder&#x27;s .flow-state when it is trusted, with the plugin enables and the plugin check. The walk fills Workforce&#x27;s slots, so every worker joins one roster, and each enabled plugin&#x27;s kit is installed with the settings saved on its page."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .rec    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; stroke-dasharray:6 4; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+      .box  { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .new  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .dead { fill:var(--surface); stroke:var(--gone); stroke-width:1.2; stroke-dasharray:5 4; }
+    .arr  { stroke:var(--ink-3); stroke-width:1.4; fill:none; }
+    .arrn { stroke:var(--code); stroke-width:1.6; fill:none; }
+    .ah   { fill:var(--ink-3); } .ahn { fill:var(--code); }
+    .c-gone { fill:var(--gone); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="400"/>
+  <text class="t-lbl" x="16" y="26">TODAY</text>
+  <rect class="box" x="16" y="38" width="250" height="44" rx="5"/>
+  <text class="t-b" x="28" y="58">packages/teammates/workforce/</text>
+  <text class="t-s" x="28" y="75">the built-in team</text>
+  <rect class="dead" x="16" y="94" width="250" height="44" rx="5"/>
+  <text class="t-b" x="28" y="114">~/.flow-state/ · &lt;repo&gt;/.flow-state/</text>
+  <text class="t-s" x="28" y="131">workers and enabled plugins: unread</text>
+  <path class="arr" d="M266,60 L330,60"/>
+  <path class="ah" d="M330.0,60.0 L322.0,64.0 L322.0,56.0 z"/>
+  <rect class="box" x="330" y="38" width="200" height="44" rx="5"/>
+  <text class="t-b" x="342" y="58">Workforce kit</text>
+  <text class="t-s" x="342" y="75">one folder</text>
+  <path class="arr" d="M530,60 L594,60"/>
+  <path class="ah" d="M594.0,60.0 L586.0,64.0 L586.0,56.0 z"/>
+  <rect class="box" x="594" y="38" width="330" height="44" rx="5"/>
+  <text class="t-b" x="606" y="58">Roster: the four built-in workers</text>
+  <text class="t-s" x="606" y="75">teammates add enabled a plugin: never installed</text>
+  <line class="row" x1="16" y1="160" x2="924" y2="160"/>
+  <text class="t-lbl" x="16" y="186">AFTER · TEAMMATES’ START HOOK</text>
+  <rect class="box" x="16" y="198" width="250" height="40" rx="5"/>
+  <text class="t-b" x="28" y="218">1 · the built-in team</text>
+  <rect class="new" x="16" y="246" width="250" height="40" rx="5"/>
+  <text class="t-b" x="28" y="266">2 · ~/.flow-state/ (user)</text>
+  <rect class="new" x="16" y="294" width="250" height="40" rx="5"/>
+  <text class="t-b" x="28" y="314">3 · &lt;repo&gt;/.flow-state/ if trusted</text>
+  <text class="t-s" x="16" y="354">later wins a name · trust from the record start read</text>
+  <path class="arrn" d="M266,218 L330,246"/>
+  <path class="ahn" d="M330.0,246.0 L321.1,246.5 L324.3,239.1 z"/>
+  <path class="arrn" d="M266,266 L330,266"/>
+  <path class="ahn" d="M330.0,266.0 L322.0,270.0 L322.0,262.0 z"/>
+  <path class="arrn" d="M266,314 L330,286"/>
+  <path class="ahn" d="M330.0,286.0 L324.3,292.9 L321.1,285.5 z"/>
+  <rect class="box" x="330" y="226" width="200" height="80" rx="5"/>
+  <text class="t-b" x="342" y="246">The walk (FIX-3171)</text>
+  <text class="t-s" x="342" y="263">trust · enables · plugin check</text>
+  <text class="t-s" x="342" y="280">fills Workforce’s slots</text>
+  <text class="t-s" x="342" y="297">(FIX-3172)</text>
+  <path class="arrn" d="M530,246 L594,226"/>
+  <path class="ahn" d="M594.0,226.0 L587.6,232.2 L585.2,224.6 z"/>
+  <path class="arrn" d="M530,286 L594,300"/>
+  <path class="ahn" d="M594.0,300.0 L585.3,302.2 L587.0,294.4 z"/>
+  <rect class="new" x="594" y="198" width="330" height="56" rx="5"/>
+  <text class="t-b" x="606" y="218">One roster: built-in, user and folder</text>
+  <text class="t-s" x="606" y="235">Chief of Staff can hand any of them work</text>
+  <rect class="new" x="594" y="274" width="330" height="56" rx="5"/>
+  <text class="t-b" x="606" y="294">Each enabled plugin’s kit installed</text>
+  <text class="t-s" x="606" y="311">its settings from plugins.&lt;name&gt; · its tabs drawn</text>
+  <text class="t-s" x="594" y="354">an untrusted folder: nothing read, named in the install report</text>
+</svg>
