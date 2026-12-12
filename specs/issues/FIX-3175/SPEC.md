@@ -114,7 +114,7 @@ Left is what passes before the closure: each child alone. Right is what only thi
 | The children's goal checks | **Re-run** on one commit |
 | `goals/lib/module-patch` | **Reused** for the controls |
 | `goals/kits/install-in-any-order/` | **Left alone.** Its `directory` call is moved by FIX-3172 |
-| FIX-3165's `resolveScopes` and `createAppCli` (FIX-3176, FIX-3181) | **Consumed** from `main`. The FIX-3165 epic owns `createAppCli`, built in its child FIX-3181; every app's has FIX-3173's `add`, `pack` and `share` built in ([#6377](https://github.com/fixpoint-labs/flow-state-dev/pull/6377) at `1d1e6e3`), and FIX-3173 owns what they do ([Decided, not asked](DECISIONS.md#decided-not-asked)) |
+| FIX-3165's `resolveScopes` and `createAppCli` (FIX-3176, FIX-3181) | **Consumed** from `main`. The FIX-3165 epic owns `createAppCli`, built in its child FIX-3181; every app has FIX-3173's `add`, `pack` and `share` built in ([#6377](https://github.com/fixpoint-labs/flow-state-dev/pull/6377) at `1d1e6e3`), and FIX-3173 owns what they do ([Decided, not asked](DECISIONS.md#decided-not-asked)) |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
@@ -138,6 +138,6 @@ fixture host nobody keeps current.
 
 No numbered decisions: the plan follows the closure rule and the epic's goal.
 
-**Open: none.**
+**Open:** whether `add` takes an archive URL; see [DECISIONS](DECISIONS.md). It does not block the build.
 
 Improvement · `goals/` · medium · closure of [FIX-3166](../../epics/FIX-3166/SPEC.md)
