@@ -122,6 +122,15 @@ describe("workforce as a kit", () => {
     expect(refused).not.toContain("search.ts");
   });
 
+  it("checks no code against a generated module the app didn't hand over: its code is registered by hand", async () => {
+    const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD, "flows/workers/helper.mts": "export {};" });
+    const state = track(
+      createFlowState({ kits: [workforce()], folders: folders(directory), fill: { [workforce.slots.workerFlows]: { helper: workerFlow(helperFlow) } }, stores }),
+    );
+    await state.ready();
+    expect([...state.meta.flowKeys].sort()).toEqual(["agent", "helper", "workforce-roster"]);
+  });
+
   it("refuses to start when a worker file doesn't load, naming it", async () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": "---\nname: [unclosed\n---\nYou are Lead." });
     const state = track(createFlowState({ kits: [workforce()], folders: folders(directory), stores }));

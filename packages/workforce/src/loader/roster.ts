@@ -12,7 +12,7 @@
  */
 
 import type { InitialSkill, SkillFile } from "@flow-state-dev/core/types";
-import { skillFromFiles } from "@flow-state-dev/orchestration";
+import { skillFromFiles } from "@flow-state-dev/orchestration/internal";
 import { duplicateSkillNameMessage, type ResourceDoc, type TeamManifest, type WorkerManifest } from "../manifest";
 import { parseDeclaredWorkerId } from "../worker-references";
 import type { DocumentEntry } from "./read-document";

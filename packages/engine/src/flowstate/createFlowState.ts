@@ -1016,9 +1016,9 @@ class InternalFlowState<TSettings extends object>
    * stores or diverge on which `StoreRegistry` they use.
    */
   async #buildRuntime(): Promise<FlowStateRuntime> {
-    // Kits first: a folder with an unused file refuses the app before any
-    // store opens, and every entry point that reaches the runtime gets the
-    // same refusal. Registered here, so `meta.flowKeys` lists a kit's flows
+    // Kits first: a file a slot's reader refuses fails the app before any
+    // store opens (a file no slot reads is only a report line), and every
+    // entry point that reaches the runtime gets the same refusal. Registered here, so `meta.flowKeys` lists a kit's flows
     // only after start-up.
     const kits = await installKits(this.#kitPlan, this.#options.folders);
     for (const flow of kits.flows) {

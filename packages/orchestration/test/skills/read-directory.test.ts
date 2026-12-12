@@ -42,7 +42,7 @@ describe("skillFromFiles", () => {
       { path: "review/notes.md", content: "notes" },
       { path: "broken/notes.md", content: "no manifest" },
     ]);
-    expect(skills.map((skill) => [skill.name, skill.files.map((file) => file.path)])).toEqual([["review", ["notes.md"]]]);
+    expect(skills.map((skill) => [skill.name, (skill.files ?? []).map((file) => file.path)])).toEqual([["review", ["notes.md"]]]);
     expect(errors.map((entry) => [entry.name, entry.error.message])).toEqual([["broken", 'Missing SKILL.md in "broken/"']]);
   });
 });

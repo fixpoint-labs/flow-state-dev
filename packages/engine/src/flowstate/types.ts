@@ -165,8 +165,11 @@ export interface CreateFlowStateOptions<
    *
    * An order nobody can satisfy, a slot filled twice under one key, a fill by
    * a kit that doesn't require the slot's owner and an entry its slot's schema
-   * refuses throw here. Each kit's folder is read at start-up, and any file in
-   * it no reader used rejects `ready()` and every request, naming each file.
+   * refuses throw here. At start-up the slots that name `files` are filled
+   * from `folders`: a file no slot reads is a line in the install report and
+   * the app still starts, while a reader that rejects a file, a link, or a
+   * `required` slot nothing fills rejects `ready()` and every request, naming
+   * each.
    */
   kits?: readonly KitInstance[];
 
