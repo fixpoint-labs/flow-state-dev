@@ -120,7 +120,16 @@ Run over the set, not per member: see the spec-set PR body.
     from two levels, and one ref in both `resources/` and `references/`.
   - **The `code` slot's check** compares each code file with the generated module the app hands the
     kit (`generated`) and names any missing with "run `fsdev gen`". A team's `blocks/` file is
-    checked against that team's workers in the module.
+    checked against that team's workers in the module, and a worker flow filled into `workerFlows`
+    counts as registered. An app that hands no `generated` registers its code by hand (DevTeam
+    does), so there is nothing to check against and nothing is checked.
+- **Amendment 2 (2026-12-12), EM call** — two scopes of one kind (two `folder` scopes, say) are
+  refused at start, naming both paths. A reader is handed a file's scope kind and plugin, not its
+  folder, so files from two same-kind scopes would be one root to Workforce's matching. One would
+  shadow the other, or leak its skills and packages into the other's workers. The refusal is in
+  the shared walk (`engine/folder/fill.ts`) and changes no FIX-3171 type. Teammates passes one
+  folder scope, so the refusal does not fire there. A host with a second set of files ships them
+  as a plugin, or fills the slots from code.
 - **Open, for the owner: `createFlowState({ root })` is now read by nothing in the engine.** It
   existed so a kit's default folder resolved against the app. BP-034 says a dead config key is
   refused by name, but App kit hosts and goals (FIX-3165's surface) still pass it, so its removal is

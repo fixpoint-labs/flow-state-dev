@@ -41,7 +41,7 @@ const probe = (installation: any) =>
 
 export default createFlowState({
   kits: [workforce()],
-  folders: { scopes: [{ path: user, scope: "user" }, { path: app, scope: "folder" }], trusted: (root) => root === app },
+  folders: { scopes: [{ path: user, scope: "user" }, { path: app, scope: "folder" }], trusted: (root: string) => root === app },
   fill: { [workforce.slots.flows]: { probe: (installation: any) => [probe(installation)] } },
   // Where a kit read its folder before it named its files: the app's own folder.
   root: app,

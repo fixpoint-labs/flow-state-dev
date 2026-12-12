@@ -240,7 +240,12 @@ function installWorkforce(
   },
 ): FlowInstance[] {
   const generated = config.generated ?? {};
-  const ungenerated = ungeneratedCode(slots.code, generated);
+  // Checked against the generated module only when the app hands one over; an app that registers its
+  // code by hand has none to check against. A worker flow filled into the slot is registered too.
+  const ungenerated =
+    config.generated === undefined
+      ? []
+      : ungeneratedCode(slots.code, { ...generated, workerFlows: { ...generated.workerFlows, ...slots.workerFlows } });
   if (ungenerated.length > 0) throw new Error(`workforce: ${ungenerated.join("\n  ")}`);
   const folder = assembleRoster(slots);
   // A worker flow is the generated module's or the slot's, never both; one
