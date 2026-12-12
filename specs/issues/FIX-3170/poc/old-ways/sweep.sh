@@ -6,11 +6,16 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 PATTERN='TEAMMATES_(APP|WORKDIR|STORE|RUNS|TREE|PORT)\b|labs/teammates([/"'"'"'`[:space:]]|$)|teammates\.json|\.teammates/'
+# --control plants an old name in a fresh scratch folder outside the repository (never the tree),
+# finds it with the same pattern, and adds it to the hits as if it sat at goals/zz-sweep-control.mts.
 planted=""
 if [ "${1:-}" = "--control" ]; then
-  planted="goals/zz-sweep-control.mts"
-  echo 'process.env.TEAMMATES_WORKDIR' > "$planted"
-  trap 'rm -f "$planted"' EXIT
+  scratch=$(mktemp -d)
+  trap 'rm -rf "$scratch"' EXIT
+  mkdir -p "$scratch/goals"
+  echo 'process.env.TEAMMATES_WORKDIR' > "$scratch/goals/zz-sweep-control.mts"
+  planted=$(grep -rlE "$PATTERN" "$scratch" | sed "s|^$scratch/||")
+  [ -n "$planted" ] || { echo "control: the pattern missed the planted name"; exit 2; }
 fi
 classify() {
   case "$1" in
@@ -29,5 +34,5 @@ while IFS= read -r f; do
   c=$(classify "$f"); echo "$c	$f"
   [ "$c" = "UNCLASSIFIED" ] && bad=1
 done <<< "$hits"
-echo "---"; echo "$hits" | grep -c . | sed 's/^/files: /'
+echo "---"; printf '%s\n' "$hits" | sed '/^$/d' | wc -l | sed 's/^ */files: /'
 exit $bad
