@@ -10,13 +10,15 @@
  * `gitRepository`, `init` also makes a folder it trusts a git repository, when
  * none holds it, and commits its settings.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
 import { ENV_FILE, FLOW_STATE_DIR, flowStateDataPath, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { repositoryIdentity } from "@flow-state-dev/workspace";
 import { hostAuthorEnv, hostGit } from "@flow-state-dev/workspace/internal";
 import { readKeys } from "../../keys";
 import { SettingsError, kitSettings } from "../../settings";
@@ -24,6 +26,7 @@ import { resolveTrust, type TrustedKit } from "../../trust";
 import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
 import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
+import { isLoopbackHost } from "@flow-state-dev/node";
 import { pluginCommands } from "./plugin-commands";
 import { AppHostError } from "../server/host-error";
 import { recordFailure, recordRetryFailure } from "../server/last-failure";
@@ -58,6 +61,12 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   readonly kits?: readonly TrustedKit[];
   /** The port `start` listens on when `--port` names none. Default: a free one. */
   readonly defaultPort?: number;
+  /**
+   * The app's pages as `fsdev dev --app` names them: a package or subpath whose
+   * `getAssetPath()` returns them, resolved from the app's own package. Default:
+   * the package whose command this process runs.
+   */
+  readonly pages?: string;
   /** The folder `start` and `init` open when none is named and this one isn't an app's (D1). `~` is the home folder. */
   readonly defaultFolder: string;
   /**
@@ -113,6 +122,19 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * the folder's trust stays. Default `false`.
    */
   readonly gitRepository?: boolean;
+  /**
+   * Extra `<meta name content>` on every page `start` serves (`runAppHost`'s
+   * `pageMeta`), read in the process that serves, so a value can come from its
+   * launch environment. Never a secret: every page carries it.
+   */
+  readonly pageMeta?: () => Readonly<Record<string, string>>;
+  /**
+   * `start` binds loopback only: a `--host` that isn't loopback is refused
+   * (exit 2) before anything listens, with this line after the refusal (the
+   * app's own command for a network, say). For an app whose `start` serves
+   * with no sign-in of its own. Absent: any host, under `runAppHost`'s guard.
+   */
+  readonly loopbackOnly?: { readonly hint: string };
 }
 
 /**
@@ -196,7 +218,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
 `;
 
   const folderOf = (positionals: readonly string[], io: AppCliIo) =>
-    resolveFolder({ folder: positionals[0], cwd: io.cwd, defaultFolder: options.defaultFolder });
+    resolveFolder({ folder: positionals[0], cwd: io.cwd, defaultFolder: options.defaultFolder, oldLayout: options.oldLayout });
 
   async function init(argv: readonly string[], io: AppCliIo): Promise<number> {
     const { values, positionals } = args(argv, { trust: { type: "boolean" } });
@@ -204,6 +226,8 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     // Before anything is made: a folder still on the old layout isn't made an app's.
     const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
     if (oldLayout !== undefined) throw new AppHostError(oldLayout);
+    // Before anything is made: a repository at or above `$HOME` (dotfiles) gets no app folder.
+    const top = options.gitRepository === true ? await workingRepositoryTop(workingRoot) : undefined;
     const folder = join(workingRoot, FLOW_STATE_DIR);
     // Nothing is written through a link (`mkdirSync` and `writeFileSync` follow one), nor committed as one.
     refuseUnreal(folder, "directory");
@@ -217,7 +241,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     if (!ignored.split("\n").includes(ENV_FILE)) writeFileSync(ignore, `${ignored}${ignored === "" || ignored.endsWith("\n") ? "" : "\n"}${ENV_FILE}\n`);
     io.write(`${app} folder: ${workingRoot}`);
     let makeRepository = false;
-    if (options.gitRepository === true && !(await inRepository(workingRoot))) {
+    if (options.gitRepository === true && top === undefined) {
       // `git init` would adopt a `.git` git doesn't read as a repository (no HEAD, a link
       // elsewhere), keeping a planted config or hooks, or writing through the link.
       if (pathTaken(dotGitOf(workingRoot))) throw notRepository(workingRoot);
@@ -272,10 +296,18 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       "no-open": { type: "boolean" },
       dotenv: { type: "string", multiple: true },
     });
+    if (options.loopbackOnly !== undefined && values.host !== undefined && !isLoopbackHost(values.host)) {
+      throw new UsageError(`${app} start serves with no sign-in, so it binds loopback only, not ${values.host}. ${options.loopbackOnly.hint}`);
+    }
     const port = values.port === undefined ? (options.defaultPort ?? 0) : Number(values.port);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port ?? options.defaultPort}`);
     const { workingRoot, choice } = folderOf(positionals, io);
+    // Before the host runs or anything is written, as in `init`: the home repository gets no app data.
+    if (options.gitRepository === true) await workingRepositoryTop(workingRoot);
     const check = () => {
+      // Before the settings file: a folder still on the old layout is refused by name, not sent to init.
+      const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
+      if (oldLayout !== undefined) throw new AppHostError(oldLayout);
       if (!existsSync(join(workingRoot, FLOW_STATE_DIR, SETTINGS_FILE))) {
         throw new AppHostError(`${workingRoot} is not an ${app} folder yet. Run: ${app} init${choice === "named" ? ` ${workingRoot}` : ""}`);
       }
@@ -285,10 +317,11 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       host: values.host,
       port,
       cwd: pkg?.root ?? io.cwd,
-      app: pkg?.name,
+      app: options.pages ?? pkg?.name,
       supervise: true,
       open: values["no-open"] !== true,
       banner: [folderLine(workingRoot, choice)],
+      ...(options.pageMeta === undefined ? {} : { pageMeta: options.pageMeta() }),
       check,
       runtime: async ({ afterRestart, recovering }) => {
         check();
@@ -430,22 +463,71 @@ function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], c
 }
 
 /**
- * Whether a git repository holds `folder`, its own or a parent's. Only git's
- * own answer, exit 128 with "not a git repository", means none.
+ * The top of the git repository that holds `folder`, its own or a parent's;
+ * `undefined` when none does. Only git's own answer, exit 128 with "not a git
+ * repository", means none.
  *
- * @throws AppHostError when git can't answer (a timeout, no git, a `.git` it can't read).
+ * @throws AppHostError (exit 1) when git can't answer (a timeout, a `.git` it
+ *   can't read), with git's own message; when git isn't installed, saying how
+ *   to install it; for a repository another
+ *   user owns, which git refuses, naming the repository top git names, its owner, and how to run as them or
+ *   take the folder over.
  */
-async function inRepository(folder: string): Promise<boolean> {
+export async function repositoryTop(folder: string): Promise<string | undefined> {
   try {
     // The match below is on git's English message: `LC_ALL=C` overrides the host's `LANG`/`LC_*`
     // that `hostGit` passes, and under C gettext ignores `LANGUAGE` (which isn't passed anyway).
-    await hostGit(["rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: LOCAL_GIT_TIMEOUT_MS, env: { LC_ALL: "C" } });
-    return true;
+    const { stdout } = await hostGit(["rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: LOCAL_GIT_TIMEOUT_MS, env: { LC_ALL: "C" } });
+    return resolve(stdout.trim());
   } catch (error) {
     const { code, stderr } = error as { code?: unknown; stderr?: unknown };
-    if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return false;
+    if (code === "ENOENT") throw new AppHostError("git is not installed, and an app's folder lives in a git repository. Install git (on a Mac: xcode-select --install; on Linux: your package manager's git) and run this again.", 1);
+    if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return undefined;
+    // Git refuses a repository another user owns (a host bind mount, say); nothing here turns that check off.
+    if (typeof stderr === "string" && /dubious ownership/i.test(stderr)) {
+      // Git refuses over who owns the repository's top, which it names; `folder` may be below it.
+      // The quotes end the line: git doesn't escape an apostrophe inside the path.
+      const owned = /dubious ownership in repository at '(.*)'\s*$/m.exec(stderr)?.[1] ?? folder;
+      const { uid, gid } = statSync(owned);
+      throw new AppHostError(
+        `${owned} belongs to uid ${uid}, and git refuses a repository another user owns. ` +
+          `Run as that user (in Docker: docker run --user ${uid}:${gid} …), or take the folder over: chown -R $(id -u):$(id -g) ${owned}`,
+        1,
+      );
+    }
     throw new AppHostError(`git can't tell whether a repository holds ${folder}: ${errorText(error)}`, 1);
   }
+}
+
+/**
+ * `repositoryTop` for a folder an app works in, refusing the repository that holds `$HOME`. A home
+ * directory under git (dotfiles) holds every folder below it, and the app would otherwise write and
+ * commit into it. Refused when the repository's top is `$HOME` or above it, or when it is the home
+ * repository by identity (the same common git dir, `repositoryIdentity`): a `.git` file pointing at
+ * it, or a linked worktree of it, has a top of its own but commits into the home repository. A
+ * separate repository below `$HOME`, a submodule's included (its git dir is its own), is allowed.
+ * Paths are compared real, so a symlinked home (macOS `/var` → `/private/var`) is still seen.
+ * `init` and `start` (with `gitRepository`) run it before writing anything, on a folder that may not
+ * exist yet; an app's `start` hook may run it again when it opens its working repository.
+ *
+ * @throws AppHostError (exit 1) naming the repository and `git init <folder>`, when it is the
+ *   home repository; what `repositoryTop` throws.
+ */
+export async function workingRepositoryTop(folder: string): Promise<string | undefined> {
+  // Ask from the folder's nearest existing ancestor, since git can't run in a folder that isn't there.
+  let existing = folder;
+  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  const top = await repositoryTop(existing);
+  if (top === undefined) return undefined;
+  const home = realpathSync(homedir());
+  const toHome = relative(realpathSync(top), home);
+  const holdsHome = !toHome.startsWith("..") && !isAbsolute(toHome);
+  const identity = repositoryIdentity(existing);
+  if (holdsHome || (identity !== undefined && identity === repositoryIdentity(home))) {
+    const where = holdsHome ? `inside the git repository at ${top}, which holds your home directory` : `in the git repository your home directory is in (${identity})`;
+    throw new AppHostError(`${folder} is ${where}, so nothing is written there. Give the folder its own repository: git init ${folder}`, 1);
+  }
+  return top;
 }
 
 /** `gitRepository`'s first commit in `workingRoot`, quiet, under {@link hostAuthorEnv}. */

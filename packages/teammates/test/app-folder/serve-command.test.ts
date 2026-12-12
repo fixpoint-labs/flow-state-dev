@@ -1,46 +1,58 @@
 /**
  * `teammates serve`, as a server install runs it: it refuses to start without a password hash from
  * where it was started, and with one the page and the API are reached only through the sign-in, the
- * page knowing it sits behind one. The password itself never reaches the server.
+ * page knowing it sits behind one. The password itself never reaches the server, and the opt-ins are
+ * read from where it was started, never a key file: the folder's `.env` or the person's own.
  */
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hashPassword, isPasswordHash } from "@flow-state-dev/node/sign-in";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { initAppFolder } from "../../server/init.ts";
 
-const BIN = fileURLToPath(new URL("../../cli/bin.ts", import.meta.url));
-const ENV: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, NO_COLOR: "1" };
+const BIN = fileURLToPath(new URL("../../bin/teammates.mjs", import.meta.url));
+/** A home of the tests' own: the person's key file and trust record are under it. */
+const HOME = mkdtempSync(join(tmpdir(), "teammates-serve-home-"));
+const ENV: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: HOME, NO_COLOR: "1" };
 const PASSWORD = "a long enough password";
 const HASH = hashPassword(PASSWORD);
-/** Where an operator starts it: the hash in the environment, nothing in the app folder. */
+/** Where an operator starts it: the hash in the environment, nothing in the folder. */
 const STARTED: NodeJS.ProcessEnv = { ...ENV, TEAMMATES_PASSWORD_HASH: HASH };
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  rmSync(join(HOME, ".flow-state", ".env"), { force: true });
 });
 
+/** A repository `teammates init --trust` made a Teammates folder. */
 async function appFolder(): Promise<string> {
   const root = mkdtempSync(join(tmpdir(), "teammates-serve-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  const appDir = join(root, "app");
-  await initAppFolder(appDir);
-  return appDir;
+  execFileSync("git", ["init", "-q", root]);
+  const made = run(["init", root, "--trust"], ENV);
+  expect(made.status, made.stdout + made.stderr).toBe(0);
+  return root;
+}
+
+/** Put `line` in the person's own key file, `~/.flow-state/.env`. */
+function inKeyFile(line: string): void {
+  mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+  writeFileSync(join(HOME, ".flow-state", ".env"), `${line}\n`);
 }
 
 vi.setConfig({ testTimeout: 120_000 });
 
 /** `teammates <args>`, run to its end. */
 const run = (args: readonly string[], env: NodeJS.ProcessEnv, input?: string) =>
-  spawnSync(process.execPath, ["--import", "tsx", BIN, ...args], { env, encoding: "utf8", timeout: 30_000, ...(input === undefined ? {} : { input }) });
+  spawnSync(process.execPath, [BIN, ...args], { env, encoding: "utf8", timeout: 30_000, ...(input === undefined ? {} : { input }) });
 
 /** `teammates serve appDir --port 0 ...args`, once it says it is serving, and the address it names. */
 async function served(appDir: string, args: readonly string[], env: NodeJS.ProcessEnv = STARTED) {
   let log = "";
-  const child = spawn(process.execPath, ["--import", "tsx", BIN, "serve", appDir, "--port", "0", ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [BIN, "serve", appDir, "--port", "0", ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.on("data", (chunk: Buffer) => (log += chunk.toString()));
   child.stderr.on("data", (chunk: Buffer) => (log += chunk.toString()));
   const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
@@ -94,14 +106,68 @@ describe("teammates serve", () => {
     const appDir = await appFolder();
     const none = run(["serve", appDir, "--port", "0"], ENV);
     expect(none.status).toBe(2);
-    expect(none.stderr).toContain("TEAMMATES_PASSWORD_HASH isn't set");
-    expect(none.stderr).toContain("teammates hash-password");
-    // Anything that writes the app folder could put its own hash there: it is never read from .env.local.
-    writeFileSync(join(appDir, ".env.local"), `TEAMMATES_PASSWORD_HASH=${HASH}\n`);
-    expect(run(["serve", appDir, "--port", "0"], ENV).stderr).toContain("TEAMMATES_PASSWORD_HASH isn't set");
+    expect(none.stdout).toContain("TEAMMATES_PASSWORD_HASH isn't set");
+    expect(none.stdout).toContain("teammates hash-password");
+    // Anything that writes the folder could put its own hash there: it is never read from a key file.
+    writeFileSync(join(appDir, ".flow-state", ".env"), `TEAMMATES_PASSWORD_HASH=${HASH}\n`);
+    expect(run(["serve", appDir, "--port", "0"], ENV).stdout).toContain("TEAMMATES_PASSWORD_HASH isn't set");
+    inKeyFile(`TEAMMATES_PASSWORD_HASH=${HASH}`);
+    expect(run(["serve", appDir, "--port", "0"], ENV).stdout).toContain("TEAMMATES_PASSWORD_HASH isn't set");
     const garbled = run(["serve", appDir, "--port", "0"], { ...ENV, TEAMMATES_PASSWORD_HASH: PASSWORD });
     expect(garbled.status).toBe(2);
-    expect(garbled.stderr).toContain("isn't a hash from `teammates hash-password`");
+    expect(garbled.stdout).toContain("isn't a hash from `teammates hash-password`");
+  });
+
+  // The sign-in page shows the team's own name, as the Settings screen does: the folder's setting, or TEAMMATES_NAME over it.
+  it("names the team on the sign-in page from the folder's settings, and TEAMMATES_NAME over them", async () => {
+    const appDir = await appFolder();
+    writeFileSync(join(appDir, ".flow-state", "settings.json"), `${JSON.stringify({ teammates: { name: "Night shift" } })}\n`);
+    const fromFolder = await served(appDir, ["--host", "127.0.0.1"]);
+    expect(await (await fetch(new URL("sign-in", fromFolder.url))).text()).toContain("Night shift");
+    fromFolder.child.kill("SIGTERM");
+    await fromFolder.exited;
+    const pinned = await served(appDir, ["--host", "127.0.0.1"], { ...STARTED, TEAMMATES_NAME: "Day shift" });
+    expect(await (await fetch(new URL("sign-in", pinned.url))).text()).toContain("Day shift");
+  });
+
+  // The serving line is a promise the server is up: a folder start refuses never gets it.
+  it("doesn't say it is serving when the folder behind it doesn't start", async () => {
+    const root = mkdtempSync(join(tmpdir(), "teammates-serve-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    writeFileSync(join(root, "teammates.json"), "{}");
+    const refused = spawnSync(process.execPath, [BIN, "serve", root, "--port", "0", "--host", "127.0.0.1"], { env: STARTED, encoding: "utf8", timeout: 60_000 });
+    expect(refused.status).not.toBe(0);
+    expect(refused.stdout + refused.stderr).toContain(join(root, "teammates.json"));
+    expect(refused.stdout).not.toContain("serving at");
+  });
+
+  // With no folder named, serve opens the folder start would (here, ~/Teammates), and names its session cookie after that one.
+  it("with no folder named from an unrelated folder, serves ~/Teammates and keys its cookie to it", async () => {
+    const teammatesHome = join(HOME, "Teammates");
+    execFileSync("git", ["init", "-q", teammatesHome]);
+    expect(run(["init", teammatesHome, "--trust"], ENV).status).toBe(0);
+    cleanups.push(() => rmSync(teammatesHome, { recursive: true, force: true }));
+    const elsewhere = mkdtempSync(join(tmpdir(), "teammates-elsewhere-"));
+    cleanups.push(() => rmSync(elsewhere, { recursive: true, force: true }));
+    let log = "";
+    const child = spawn(process.execPath, [BIN, "serve", "--port", "0", "--host", "127.0.0.1"], { cwd: elsewhere, env: STARTED, stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.on("data", (chunk: Buffer) => (log += chunk.toString()));
+    child.stderr.on("data", (chunk: Buffer) => (log += chunk.toString()));
+    const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
+    cleanups.push(async () => {
+      if (child.exitCode === null) child.kill("SIGTERM");
+      await exited;
+    });
+    for (const until = Date.now() + 90_000; !/serving at (http:\S+), behind a sign-in/.test(log); ) {
+      if (child.exitCode !== null || Date.now() > until) throw new Error(`teammates serve didn't come up:\n${log}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(log).toContain(`Folder: ${teammatesHome}`);
+    expect(existsSync(join(elsewhere, ".flow-state"))).toBe(false);
+    const url = /serving at (http:\S+),/.exec(log)![1]!;
+    const signedIn = await fetch(new URL("sign-in", url), { method: "POST", body: new URLSearchParams({ password: PASSWORD, next: "/" }), redirect: "manual" });
+    const cookieName = signedIn.headers.get("set-cookie")!.split("=")[0];
+    expect(cookieName).toBe(`teammates_session_${createHash("sha256").update(teammatesHome).digest("hex").slice(0, 12)}`);
   });
 
   // scrypt would throw on N=16383 at the first sign-in: refuse it at start-up instead.
@@ -111,7 +177,7 @@ describe("teammates serve", () => {
     const refused = run(["serve", appDir, "--port", "0", "--host", "127.0.0.1"], { ...ENV, TEAMMATES_PASSWORD_HASH: oddN });
     expect(refused.status).toBe(2);
     expect(refused.stdout).not.toContain("serving at");
-    expect(refused.stderr).toContain("isn't a hash from `teammates hash-password`");
+    expect(refused.stdout).toContain("isn't a hash from `teammates hash-password`");
   });
 
   // Off loopback the password and the session cookie cross a network: only over HTTPS, unless the operator says otherwise.
@@ -119,9 +185,9 @@ describe("teammates serve", () => {
     const appDir = await appFolder();
     const refused = run(["serve", appDir, "--port", "0"], STARTED);
     expect(refused.status).toBe(2);
-    expect(refused.stderr).toContain("Refusing to serve on 0.0.0.0 over plain HTTP");
-    expect(refused.stderr).toContain("TEAMMATES_SECURE_COOKIE=1");
-    expect(refused.stderr).toContain("TEAMMATES_ALLOW_HTTP=1");
+    expect(refused.stdout).toContain("Refusing to serve on 0.0.0.0 over plain HTTP");
+    expect(refused.stdout).toContain("TEAMMATES_SECURE_COOKIE=1");
+    expect(refused.stdout).toContain("TEAMMATES_ALLOW_HTTP=1");
   });
 
   it("serves plain HTTP off loopback once the operator allows it, or says HTTPS is in front", async () => {
@@ -135,20 +201,22 @@ describe("teammates serve", () => {
     expect((await fetch(new URL("api/flows", behindHttps.url))).status).toBe(401);
   });
 
-  // Whatever can write the app folder (a coding agent, the Settings screen) must not be able to opt the server into cleartext.
-  it.each(["TEAMMATES_ALLOW_HTTP", "TEAMMATES_SECURE_COOKIE"])("doesn't take %s from .env.local: only from where it was started", async (variable) => {
+  // Whatever can write the folder or a key file (a coding agent, the Settings screen) must not be able to opt the server into cleartext.
+  it.each(["TEAMMATES_ALLOW_HTTP", "TEAMMATES_SECURE_COOKIE"])("doesn't take %s from a key file: only from where it was started", async (variable) => {
     const appDir = await appFolder();
-    writeFileSync(join(appDir, ".env.local"), `${variable}=1\n`);
+    writeFileSync(join(appDir, ".flow-state", ".env"), `${variable}=1\n`);
+    inKeyFile(`${variable}=1`);
     const refused = run(["serve", appDir, "--port", "0"], STARTED);
     expect(refused.status).toBe(2);
     expect(refused.stdout).not.toContain("serving at");
-    expect(refused.stderr).toContain("Refusing to serve on 0.0.0.0 over plain HTTP");
+    expect(refused.stdout).toContain("Refusing to serve on 0.0.0.0 over plain HTTP");
   });
 
-  // Trusting X-Forwarded-For moves who failed onto a header a client writes: the operator's call too, never the app folder's.
-  it("doesn't take TEAMMATES_TRUST_PROXY from .env.local: failures still count against the socket's address", async () => {
+  // Trusting X-Forwarded-For moves who failed onto a header a client writes: the operator's call too, never a key file's.
+  it("doesn't take TEAMMATES_TRUST_PROXY from a key file: failures still count against the socket's address", async () => {
     const appDir = await appFolder();
-    writeFileSync(join(appDir, ".env.local"), "TEAMMATES_TRUST_PROXY=1\n");
+    writeFileSync(join(appDir, ".flow-state", ".env"), "TEAMMATES_TRUST_PROXY=1\n");
+    inKeyFile("TEAMMATES_TRUST_PROXY=1");
     const { url } = await served(appDir, ["--host", "127.0.0.1"]);
     const attempt = (password: string, from: string) =>
       fetch(new URL("sign-in", url), { method: "POST", body: new URLSearchParams({ password, next: "/" }), headers: { "x-forwarded-for": from }, redirect: "manual" });
@@ -171,7 +239,12 @@ describe("teammates serve", () => {
     const signedIn = await fetch(new URL("sign-in", url), { method: "POST", body: new URLSearchParams({ password: PASSWORD, next: "/" }), redirect: "manual" });
     expect(signedIn.status).toBe(303);
     const cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;
-    const app = await fetch(url, { headers: { accept: "text/html", cookie } });
+    // The gateway answers first; the server behind it comes up after.
+    let app = await fetch(url, { headers: { accept: "text/html", cookie } });
+    for (const until = Date.now() + 90_000; app.status === 503 && Date.now() < until; ) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      app = await fetch(url, { headers: { accept: "text/html", cookie } });
+    }
     expect(app.status).toBe(200);
     expect(await app.text()).toContain('name="teammates-sign-in"');
     expect((await fetch(new URL("api/flows", url), { headers: { cookie } })).status).toBe(200);
@@ -180,17 +253,21 @@ describe("teammates serve", () => {
     expect(await exited).toBe(0);
   });
 
-  // The inner server is what a coding run is started from: it doesn't inherit the hash, and the app folder holds no password.
-  it.runIf(existsSync("/proc/self/environ"))("keeps the password and its hash out of the inner server's environment and the app folder", async () => {
+  // The inner server is what a coding run is started from: it doesn't inherit the hash, and the folder holds no password.
+  it.runIf(existsSync("/proc/self/environ"))("keeps the password and its hash out of the inner server's environment and the folder", async () => {
     const appDir = await appFolder();
     const { child } = await served(appDir, ["--host", "127.0.0.1"]);
-    const inner = childEnvironments(child.pid!);
+    let inner: string[] = [];
+    for (const until = Date.now() + 30_000; inner.length === 0 && Date.now() < until; ) {
+      inner = childEnvironments(child.pid!);
+      if (inner.length === 0) await new Promise((resolve) => setTimeout(resolve, 200));
+    }
     expect(inner.length).toBeGreaterThan(0);
     for (const environ of inner) {
       expect(environ).not.toContain("TEAMMATES_PASSWORD");
       expect(environ).not.toContain(HASH);
     }
-    const envFile = join(appDir, ".env.local");
+    const envFile = join(appDir, ".flow-state", ".env");
     if (existsSync(envFile)) expect(readFileSync(envFile, "utf8")).not.toContain("TEAMMATES_PASSWORD");
   });
 });

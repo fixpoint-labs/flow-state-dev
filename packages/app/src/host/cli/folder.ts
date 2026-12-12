@@ -44,13 +44,15 @@ function expandHome(path: string): string {
 
 /**
  * The folder a command opens (D1): the one named; else the current directory
- * when it holds `.flow-state/settings.json`; else the app's own default
- * folder. The test is the settings file, not `.flow-state/`: fsdev and every
- * app create `.flow-state/data/` wherever they run.
+ * when it holds `.flow-state/settings.json`, or the old layout (core's
+ * `OLD_LAYOUT` or a path of `oldLayout`), so the command refuses it by name
+ * instead of opening the default past it; else the app's own default folder.
+ * The test is the settings file, not `.flow-state/`: fsdev and every app
+ * create `.flow-state/data/` wherever they run.
  */
-export function resolveFolder(o: { folder?: string; cwd: string; defaultFolder: string }): { workingRoot: string; choice: FolderChoice } {
+export function resolveFolder(o: { folder?: string; cwd: string; defaultFolder: string; oldLayout?: readonly string[] }): { workingRoot: string; choice: FolderChoice } {
   if (o.folder !== undefined) return { workingRoot: resolve(o.cwd, expandHome(o.folder)), choice: "named" };
-  if (existsSync(join(o.cwd, FLOW_STATE_DIR, SETTINGS_FILE))) return { workingRoot: resolve(o.cwd), choice: "here" };
+  if (existsSync(join(o.cwd, FLOW_STATE_DIR, SETTINGS_FILE)) || oldLayoutProblem(o.cwd, o.oldLayout) !== undefined) return { workingRoot: resolve(o.cwd), choice: "here" };
   return { workingRoot: resolve(o.cwd, expandHome(o.defaultFolder)), choice: "default" };
 }
 

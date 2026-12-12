@@ -27,9 +27,9 @@ const driver: AppDriver = {
   app: "teammates",
   plant: (d, p) => skillFiles(join(tree(p.root), "teams", "teammates", "workers", "chief-of-staff"), d.skill, p.switches),
   start: async (d, p, scratch) => {
-    const store = storeFile(scratch);
-    // The working folder: the coder ask's repository.
+    // The working folder: the coder ask's repository, and Teammates' folder.
     const workdir = coderRepository(join(scratch, "workdir"), d, p.model);
+    const store = storeFile(workdir);
     const served = await serveFsdev(teammatesServe(d, p, scratch, workdir));
     const fsd = clientFor(served.origin, USER);
     const lead = (line: string, budgetMs?: number) => askWorker(fsd, { user: USER, worker: LEAD, line, ...(budgetMs === undefined ? {} : { budgetMs }) });

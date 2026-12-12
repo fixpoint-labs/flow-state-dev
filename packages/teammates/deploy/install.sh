@@ -4,17 +4,18 @@
 #   curl -fsSL <this file's URL> | sudo bash
 #   sudo bash install.sh [--port 8080] [--from <dir of .tgz files>]
 #
-# It installs @flow-state-dev/teammates with npm in /opt/teammates, makes a `teammates` system user and an app folder
-# at /var/lib/teammates/app, gives the sign-in a password (printed once; only its hash is kept, in
-# root's /etc/teammates/serve.env), and runs `teammates serve` as the `teammates` service. Run it
-# again to upgrade: the app folder, its keys and the password are kept.
+# It installs @flow-state-dev/teammates with npm in /opt/teammates, makes a `teammates` system user and its
+# folder at /var/lib/teammates/app (a git repository the team works in, trusted with `teammates init --trust`),
+# gives the sign-in a password (printed once; only its hash is kept, in root's /etc/teammates/serve.env),
+# and runs `teammates serve` as the `teammates` service. Run it again to upgrade: the folder, the keys and
+# the password are kept. A folder from before Teammates' .flow-state/ layout is refused by name.
 #
 # The service starts once /etc/teammates/serve.env (root's, outside the app folder) says how the
 # password reaches it: TEAMMATES_SECURE_COOKIE=1 (HTTPS in front) or TEAMMATES_ALLOW_HTTP=1 (plain
 # HTTP, on a network you trust). Until then it is installed but not started, and the output says so.
 #
-# Needs: root, Node 24 or later, npm and git. Set model keys after, on the Settings screen, or in
-# /var/lib/teammates/app/.env.local.
+# Needs: root, Node 24 or later, npm and git. Set model keys after, on the Settings screen, or in the
+# service user's own key file, /var/lib/teammates/.flow-state/.env.
 set -euo pipefail
 
 PORT=8080
@@ -70,16 +71,19 @@ mkdir -p "$HOME_DIR"
 chown "$SERVICE_USER:" "$HOME_DIR"
 as_service() { runuser -u "$SERVICE_USER" -- "$@"; }
 
-if [ ! -f "$APP_DIR/teammates.json" ]; then
-  as_service "$BIN" init "$APP_DIR" --yes >/dev/null
-  say "  Made the app folder $APP_DIR"
+# Made once, here, where it is confirmed. `init` makes the folder a git repository when none holds
+# it, and a .git already there is left as it is. A folder on the old layout stops this with init's
+# refusal, naming what to move, and nothing written.
+if [ ! -f "$APP_DIR/.flow-state/settings.json" ]; then
+  as_service "$BIN" init "$APP_DIR" --trust >/dev/null || fail "teammates init refused $APP_DIR (its reason is above)."
+  say "  Made the folder $APP_DIR"
 fi
 
 if [ ! -f "$SERVE_ENV" ]; then
   mkdir -p "$(dirname "$SERVE_ENV")"
   (umask 077 && cat > "$SERVE_ENV" <<'ENV'
-# The teammates service's start-up environment. Teammates reads these only from here, never from the
-# app folder's .env.local. After a change: systemctl restart teammates (it signs everyone out).
+# The teammates service's start-up environment. Teammates reads these only from here, never from a
+# key file (the folder's .env or ~/.flow-state/.env). After a change: systemctl restart teammates (it signs everyone out).
 #
 # The sign-in password's hash; the server never holds the password. A new one, from a password of at
 # least 10 characters: teammates hash-password, then replace the TEAMMATES_PASSWORD_HASH line below.
@@ -136,7 +140,7 @@ UNIT
 
 # `teammates serve` listens on every interface, so it refuses plain HTTP until its environment says
 # HTTPS is in front (TEAMMATES_SECURE_COOKIE=1) or plain HTTP is allowed (TEAMMATES_ALLOW_HTTP=1).
-# It reads neither, nor TEAMMATES_TRUST_PROXY, from .env.local.
+# It reads neither, nor TEAMMATES_TRUST_PROXY, from a key file.
 CHOSEN="$(grep -E '^TEAMMATES_(SECURE_COOKIE|ALLOW_HTTP)=1$' "$SERVE_ENV" | tr '\n' ' ' || true)"
 CHOOSE="  It won't take the password over plain HTTP until you choose. Uncomment one line in $SERVE_ENV:
     TEAMMATES_SECURE_COOKIE=1   HTTPS is in front of it (Caddy, nginx)
@@ -171,6 +175,6 @@ if [ -n "$PASSWORD" ]; then
   say "  teammates hash-password, replace that file's TEAMMATES_PASSWORD_HASH line, and restart the service."
 fi
 say "  Each restart of the service signs everyone out."
-say "  Add a model key on the Settings screen, or in $APP_DIR/.env.local."
+say "  Add a model key on the Settings screen, or in $HOME_DIR/.flow-state/.env."
 say "  Reached over the internet? Put HTTPS in front (Caddy, nginx) and set TEAMMATES_SECURE_COOKIE=1 in $SERVE_ENV, with"
 say "  TEAMMATES_TRUST_PROXY=1 when that proxy runs on this machine, so one person's wrong passwords don't lock out everyone."
