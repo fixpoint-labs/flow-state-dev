@@ -59,9 +59,9 @@ EM calls (two-way doors, Jake's standing guidance), each with what being wrong c
 
 - **The sign-in runs in the process that serves, on the app's one port, not as a proxy.** As
   Jupyter Server does. No ungated loopback port is left for a local process to call as the
-  operator; the sign-in check runs in-process, and the principal comes from the app's resolver
-  behind it (BP-031). *If wrong:* the
-  gateway moves into the host after all.
+  operator. The sign-in check runs in-process and verifies that the caller is the operator; the
+  app's resolver behind it names the principal, and must answer from a constant or from that
+  verified operator (BP-031). *If wrong:* the gateway moves into the host after all.
 - **A restart signs no one out; the port is closed while it happens.** The restart parent makes
   the cookie key once and hands it to each child over its IPC channel, never the environment or a
   file (FIX-3151 D8). It does not hold the port: new machinery for a second or two. `serve()`'s
@@ -92,8 +92,9 @@ EM calls (two-way doors, Jake's standing guidance), each with what being wrong c
 - **With the gate on, `serve()`'s default-resolver guard still runs.** It reads the resolver the
   app passed; the host wraps nothing. A kit app on the default resolver is refused off loopback
   even behind the gate, since a signed-in caller could otherwise name any user in the body
-  (BP-031); a kit app on a constant resolver passes. *If wrong:* a one-line fix for an author who
-  meets the refusal.
+  (BP-031); a kit app on a constant resolver passes. The guard refuses only that one body-reading
+  resolver: a custom resolver that reads the body or a header passes it, and nothing else checks
+  it; the app owns that obligation. *If wrong:* a one-line fix for an author who meets the refusal.
 - **Host sign-in and Teammates' gateway live together as briefly as possible**: FIX-3188 lands
   right after the implementation PR.
 - **The variables are not added to `FOLDER_ENV_REFUSED`**: read only from `launchEnv`, a folder

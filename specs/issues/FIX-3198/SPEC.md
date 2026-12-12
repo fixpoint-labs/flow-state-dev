@@ -103,8 +103,11 @@ flowchart LR
   P --> PR["the app's own resolver · the operator the gate verified"]
 ```
 
-Every request passes the sign-in first; behind it, the app's resolver names the operator. A
-principal never comes from the body, the query or a header (BP-031).
+Every request passes the sign-in first. The host verifies that the caller is the operator; it does
+not choose the principal. The app's resolver names the principal, so it must answer from a constant
+or from the verified operator, never from the body, the query or a header (BP-031). The
+default-resolver guard refuses the one resolver that would take the body, and nothing else checks
+the rest.
 
 ## What stays as it is
 
