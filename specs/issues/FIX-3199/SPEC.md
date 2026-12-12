@@ -50,7 +50,7 @@ One folder, named, in place of a working directory and two variables Teammates s
 - { cmd: TSX, args: [FSDEV, "dev", "--app", "@flow-state-dev/teammates/app", "--port", "3130", "--no-open"], cwd: "packages/teammates" }
 + { cmd: TSX, args: [TEAMMATES_BIN, "start", folder, "--port", "3130", "--host", "127.0.0.1", "--no-open"] }
 - preview: { …, env: { TEAMMATES_APP: "{scratch}" } }
-+ preview: { command: [/* teammates init {scratch}, then */ TSX, TEAMMATES_BIN, "start", "{scratch}", "--port", "{port}", "--no-open"], … }
++ preview: { command: [/* git init {scratch}, teammates init {scratch}, then */ TSX, TEAMMATES_BIN, "start", "{scratch}", "--port", "{port}", "--no-open"], … }
 ```
 
 ```diff

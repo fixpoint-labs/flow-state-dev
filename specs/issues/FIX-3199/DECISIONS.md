@@ -82,9 +82,12 @@ EM calls (two-way doors), each with why it is reversible:
 - **No `HOME` override for Teammates.** On Railway, a key typed on Settings lives in the
   container's `~/.flow-state/` and does not survive a redeploy; Railway variables stay the keys.
   The README says so. A later issue can point `HOME` at the volume, as Docker does (FIX-3169).
-- **The preview boot inits `{scratch}`, then starts on it** (`teammates init {scratch}` without
-  `--trust`, then `teammates start {scratch}`), never on a checkout a running server uses. How
-  it chains two commands is the implementer's.
+- **The preview boot makes `{scratch}` a git repository, inits it, then starts on it (EM call)**
+  (`git init {scratch}`, `teammates init {scratch}` without `--trust`, then `teammates start
+  {scratch}`, chained in one `sh -c`), never on a checkout a running server uses. `git init`
+  comes first because `start` refuses a folder outside a git repository, and `init` without
+  `--trust` makes none. The folder stays untrusted. A boot command in a private app; one commit
+  to change.
 - **Server steps (EM call):** `tsx` runs `packages/teammates/cli/bin.ts`, composed with
   `recordingServer`. The outcome that must hold: under `pnpm dev`, `staleBuildInputs` for
   Teammates (its "Server code changed · Restart") tracks the supervised server process, the child that loads Teammates, with
@@ -138,3 +141,5 @@ recorded in the debt's *Leaves*.
   FIX-3170, which now blocks this issue.
 - **Architect read (EM call)** — D2 keeps the refusal at one line, with no helper and no test;
   Railway is renamed on deploy day; the user-docs line for `/release-docs` added to SPEC.
+- **Implementation (EM call)** — the preview boot runs `git init` on its scratch folder before
+  `teammates init`, since `start` refuses a folder outside a git repository; still untrusted.
