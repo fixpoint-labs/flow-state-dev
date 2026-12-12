@@ -1,0 +1,60 @@
+<svg viewBox="0 0 940 360" role="img" aria-label="What changes. Today: this repository has no .flow-state at its root. The dev script opens packages/teammates as its folder, with its own settings and store there; the package's teammates script, run through pnpm's filter, opens ~/Teammates; one goal names the removed TEAMMATES_STORE and TEAMMATES_WORKDIR. After: the root holds a committed .flow-state with settings.json (the team's name, setup and checks under teammates) and a .gitignore of .env, and its data under .flow-state/data/teammates is ignored. pnpm teammates and the dev script both open the root. Goals keep scratch folders on the same layout."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .n-box { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .gone  { fill:var(--surface); stroke:var(--gone); stroke-width:1.2; stroke-dasharray:5 4; }
+    .done  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .kit   { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .arrow { stroke:var(--ink-3); stroke-width:1.4; fill:none; }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .t-s   { fill:var(--ink-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+    .t-x   { fill:var(--gone); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+    .t-c   { fill:var(--code); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+    .t-k   { fill:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="360"/>
+  <g id="today">
+    <text class="t-lbl" x="16" y="24">TODAY</text>
+    <rect class="n-box" x="16" y="36" width="430" height="64" rx="5"/>
+    <text class="t-b" x="30" y="58">flow-state-dev/ · the repository root</text>
+    <text class="t-x" x="30" y="82">no .flow-state/ · start here opens ~/Teammates</text>
+    <rect class="gone" x="16" y="114" width="430" height="64" rx="5"/>
+    <text class="t-b" x="30" y="136">pnpm --filter … dev</text>
+    <text class="t-x" x="30" y="160">opens packages/teammates/.flow-state/ · a second store</text>
+    <rect class="gone" x="16" y="192" width="430" height="64" rx="5"/>
+    <text class="t-b" x="30" y="214">pnpm --filter … teammates start</text>
+    <text class="t-x" x="30" y="238">runs in packages/teammates · opens ~/Teammates</text>
+    <rect class="gone" x="16" y="270" width="430" height="64" rx="5"/>
+    <text class="t-b" x="30" y="292">goals/app-kit/a-plugin-tab-in-teammates</text>
+    <text class="t-x" x="30" y="316">TEAMMATES_STORE · TEAMMATES_WORKDIR</text>
+  </g>
+  <g id="after">
+    <text class="t-lbl" x="494" y="24">AFTER</text>
+    <rect class="done" x="494" y="36" width="430" height="142" rx="5"/>
+    <text class="t-b" x="508" y="58">flow-state-dev/.flow-state/ · committed</text>
+    <text class="t-c" x="508" y="82">settings.json → teammates</text>
+    <text class="t-s" x="524" y="100">name · setup: pnpm install · checks</text>
+    <text class="t-c" x="508" y="122">.gitignore → .env</text>
+    <text class="t-s" x="508" y="144">data/teammates/ · store and runs, ignored</text>
+    <text class="t-s" x="508" y="164">setup and checks apply once trusted</text>
+    <rect class="kit" x="494" y="192" width="430" height="64" rx="5"/>
+    <text class="t-b" x="508" y="214">pnpm teammates start · pnpm --filter … dev</text>
+    <text class="t-k" x="508" y="238">both open the root, from any subfolder</text>
+    <rect class="n-box" x="494" y="270" width="430" height="64" rx="5"/>
+    <text class="t-b" x="508" y="292">goals</text>
+    <text class="t-s" x="508" y="316">scratch folders on the same layout · never this checkout</text>
+    <path class="arrow" d="M446 224 L492 224"/>
+    <path class="arrow" d="M446 146 L470 146 L470 224"/>
+    <path class="arrow" d="M446 68 L492 68"/>
+    <path class="arrow" d="M446 302 L492 302"/>
+  </g>
+</svg>
