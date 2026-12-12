@@ -65,25 +65,30 @@ export function requestRestart(): never {
   process.exit(RESTART_EXIT_CODE);
 }
 
-/** How long a child that asks for the recovery start waits for its parent to note it before it exits 75 anyway. */
+/** How long a child that asks for the recovery start waits for its parent to note it before it stops. */
 const RECOVERY_NOTE_TIMEOUT_MS = 5_000;
+
+/** The exit of a child whose parent never noted the recovery mark: a failed start's, so the parent stops. */
+const RECOVERY_UNNOTED_EXIT_CODE = 1;
 
 /**
  * {@link requestRestart} from a child that has put settings back after a failed
  * start: the parent marks the next child as the recovery start, which never puts
  * anything back. The child tells the parent first and exits 75 once the parent
  * has noted it, so the mark is set before the exit can start the next child.
- * Outside a parent it just exits 75. Never settles.
+ * With no note in time it fails closed: it exits 1, and the parent stops rather
+ * than start a child without the mark, which could put settings back again. The
+ * settings are already back and the failure recorded. Outside a parent it just
+ * exits 75. Never settles.
  */
 export function requestRecoveryRestart(): Promise<never> {
   if (process.send === undefined) process.exit(RESTART_EXIT_CODE);
-  const exit = () => process.exit(RESTART_EXIT_CODE);
   process.on("message", (message) => {
-    if (typeof message === "object" && message !== null && "fsdevDevRecoveryNoted" in message) exit();
+    if (typeof message === "object" && message !== null && "fsdevDevRecoveryNoted" in message) process.exit(RESTART_EXIT_CODE);
   });
   process.send({ fsdevDevRecovering: true });
   return new Promise<never>(() => {
-    setTimeout(exit, RECOVERY_NOTE_TIMEOUT_MS);
+    setTimeout(() => process.exit(RECOVERY_UNNOTED_EXIT_CODE), RECOVERY_NOTE_TIMEOUT_MS);
   });
 }
 
