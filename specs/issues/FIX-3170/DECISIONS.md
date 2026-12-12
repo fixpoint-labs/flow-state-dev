@@ -78,6 +78,19 @@ then takes a folder argument rather than a second default.
   `{}` with no `trustedOnly` values; that lock defers to [D1](#d1) here. The difference changes
   nothing for FIX-3199: an untrusted clone leaves `setup` and `checks` unread, so it opens and
   runs as with `{}`, and the super app never grants trust.
+  FIX-3199's three requirements (#6397 at `e0220c94`), each met:
+  - **R1, committed at the root: met.** Both files are tracked at the root of `main`, so a
+    volume clone has them with no step at start.
+  - **R2, opens untrusted: met.** `start` needs only `.flow-state/settings.json` to exist
+    (`resolveFolder`, and `start`'s own check); nothing it needs is `trustedOnly`. `name` is
+    read untrusted; `setup` and `checks` are `trustedOnly`, so they stay unread under the super
+    app, which never runs `init --trust`.
+  - **R3, no old-layout path at the root: met.** `git ls-files` at `32093a4` holds no
+    `teammates.json`, `.teammates/`, `kits/*/kit.json` or `.fsdev/`, and neither does the main
+    checkout. Nothing is deleted. A developer's own untracked `.fsdev/` at the root would be
+    refused by name by `start` (FIX-3165 ER-4); the guide says to delete it.
+  - **R1's cost**, a Settings save during `pnpm dev` changing a tracked file: [Open 2](#open)
+    below, with the recommendation.
 - **FIX-3188** (`serve`) touches neither the root folder nor the goals here.
 - A goal that opens a copy of this repository as its folder, such as the realtime closure's
   `j2-teammates` (`cwd: (repo) => repo`), now reads the committed `name`; `setup` and `checks`
