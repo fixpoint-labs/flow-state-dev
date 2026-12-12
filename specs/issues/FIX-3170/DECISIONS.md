@@ -57,7 +57,7 @@ EM calls, each a two-way door:
   shared effect is trust: `teammates init --trust` at the root records the root, and fsdev's
   key loader trusts by the same git root (`packages/fsdev/src/load-keys.ts`, `trustRoot`), so
   it then reads the root's `.env.local` and `.flow-state/.env` too. Kept, because trust is one
-  record per folder by FIX-3165's design; the guide's *Run it* says so. Would change: a lab
+  record per folder by FIX-3165's design; the guide's *Run it* says so, and the goal check's leg `f` checks it. Would change: a lab
   that must not read a trusted root's `.env`.
 - **A Settings save during `pnpm dev` may change the tracked `settings.json`** (decided by the
   EM, 2026-12-12). Untrusted, a folder write is refused (`packages/app/src/settings.ts`);
@@ -81,7 +81,7 @@ EM calls, each a two-way door:
 - **`a-plugin-tab-in-teammates`** moves onto the lab's `teammatesFolder`
   (`goals/teammates-lab/lab.mts:33`), and its `TEAMMATES_STORE` and `TEAMMATES_WORKDIR` reads
   are deleted, so the sweep's `fix-3170` rows clear.
-- **FIX-3158's other files** were moved by FIX-3169; this issue runs them (leg `d`).
+- **FIX-3158's other files** were moved by FIX-3169; this issue doesn't edit or re-run them. Leg `d` is capped to `runs-from-its-folder` and the one goal edited here.
 
 ## Dependencies
 

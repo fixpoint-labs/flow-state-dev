@@ -41,14 +41,14 @@ flowchart LR
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/teammates-lab/this-repository/` · scripted model and harness · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | `a` before any `init`, `teammates start <clone>` opens it: `Folder: <clone>  (named)`, store under it. Then `init --trust` at the clone's root exits 0 and `git status --porcelain` is empty. The root holds no old-layout path (FIX-3199's R3). `b` `start` there, no folder named: `Folder:` names the root with *this folder has .flow-state/settings.json*; the store is `<root>/.flow-state/data/teammates/teammates.sqlite`; the app context lists the committed `setup` and `checks`. `c` the `dev` script's `Folder:` line names the repository root. `d` each goal on [FIX-3158](https://linear.app/fixpoint-labs/issue/FIX-3158)'s list that runs on a scripted model passes; the rest are listed with their run or why not. `e` [`poc/old-ways/sweep.sh`](poc/old-ways/sweep.sh) exits 0 with no `fix-3170` row left, run in the implementation PR; the script is deleted once FIX-3170 ships |
+| **Signal** | `a` before any `init`, `teammates start <clone>` opens it: `Folder: <clone>  (named)`, store under it. Then `init --trust` at the clone's root exits 0 and `git status --porcelain` is empty. The root holds no old-layout path (FIX-3199's R3). `b` `start` there, no folder named: `Folder:` names the root with *this folder has .flow-state/settings.json*; the store is `<root>/.flow-state/data/teammates/teammates.sqlite`; the app context lists the committed `setup` and `checks`. `c` the `dev` script's `Folder:` line names the repository root. `d` capped to a named set, not a FIX-3158 replay: `goals/teammates-lab/runs-from-its-folder/` on its scripted harness, and `a-plugin-tab-in-teammates`, the one goal this issue edits, both pass. `e` [`poc/old-ways/sweep.sh`](poc/old-ways/sweep.sh) exits 0 with no `fix-3170` row left, run in the implementation PR; the script is deleted once FIX-3170 ships. `f` from the repository root, `pnpm fsdev` and the super app start the same before and after the files land; once the root is trusted, fsdev reads its `.env.local` and `.flow-state/.env`, as the guide says |
 | **Input** | A clone of this repository at the commit under test, so the developer's own checkout and store are never touched |
 | **Anti-game** | Read the banner, the files on disk and `git status`, never a resolver's return |
 | **Control that must fail** | `GOAL_CONTROL=no-folder` deletes the clone's `.flow-state/settings.json`: `b` must FAIL, `start` opening `$HOME/Teammates`. Today's `main` fails `a` and `b` |
 
 ## What changes
 
-![Today: this repository has no .flow-state at its root; the dev script opens packages/teammates as its folder, the package's teammates script opens ~/Teammates, and one goal names removed variables. After: the root holds a committed .flow-state with settings.json (the team's name, setup and checks) and a .gitignore of .env; pnpm teammates and the dev script both open the root, whose data is ignored under .flow-state/data/teammates; goals keep scratch folders](figures/what-changes.svg)
+![What changes: one root folder for every manual start](figures/what-changes.svg)
 
 One folder, the repository's, for every way a person starts Teammates here; goals stay on their
 own scratch folders.
