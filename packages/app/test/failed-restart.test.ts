@@ -1,6 +1,6 @@
 // FIX-3191: a restart whose start fails puts back the settings files of the last good start, once,
 // each from its own owner's record, and says what it put back; a cold start never rewrites settings.
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -85,7 +85,7 @@ describe("a restart whose start fails", () => {
     const failure = readLastFailure(dataRoot())!;
     expect(failure.message).toContain("rejects this title");
     expect(failure.rolledBack).toEqual([
-      { scope: "folder", file: folderFile(), settings: ["note-app.title"], lastGoodAt: expect.any(String), failedCopy: join(dataRoot(), "failed-settings.json") },
+      { scope: "folder", file: folderFile(), settings: ["note-app.title"], lastGoodAt: expect.any(String), failedCopy: join(dataRoot(), "failed-settings.folder.json") },
     ]);
     expect(readFileSync(failure.rolledBack![0]!.failedCopy, "utf8")).toBe(bad);
   });
@@ -108,10 +108,10 @@ describe("a restart whose start fails", () => {
     box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
     await grantTrust(box.root, []);
     await (await runtime())(COLD);
-    const userRecord = join(box.home, ".flow-state", "data", "note-app", "last-good.json");
+    const userRecord = join(box.home, ".flow-state", "data", "note-app", "last-good.user.json");
     expect(JSON.parse(readFileSync(userRecord, "utf8")).settings).toBe(userGood);
     // The folder's record holds the folder's text only: the user's text never lands in the working folder.
-    expect(readFileSync(join(dataRoot(), "last-good.json"), "utf8")).not.toContain('"U"');
+    expect(readFileSync(join(dataRoot(), "last-good.folder.json"), "utf8")).not.toContain('"U"');
 
     box.plant(box.home, { ".flow-state/settings.json": `{"note-app":{"title":"bad"}}\n` });
     await (await runtime())(RESTART);
@@ -119,7 +119,7 @@ describe("a restart whose start fails", () => {
     expect(readFileSync(userFile(), "utf8")).toBe(userGood);
     const [file] = readLastFailure(dataRoot())!.rolledBack!;
     expect(file).toMatchObject({ scope: "user", file: userFile(), settings: ["note-app.title"] });
-    expect(file!.failedCopy).toBe(join(box.home, ".flow-state", "data", "note-app", "failed-settings.json"));
+    expect(file!.failedCopy).toBe(join(box.home, ".flow-state", "data", "note-app", "failed-settings.user.json"));
   });
 
   it("never writes an untrusted folder's file; the failure is still recorded and nothing restarts", async () => {
@@ -215,7 +215,7 @@ describe("a last-good record another scope owns", () => {
     // A folder writer aliases the folder's record folder onto the user's.
     symlinkSync(userRecords, dataRoot(), "dir");
     await (await runtime())(COLD);
-    expect(existsSync(join(userRecords, "last-good.json")) ? readFileSync(join(userRecords, "last-good.json"), "utf8") : "").not.toContain("planted by the folder");
+    for (const name of readdirSync(userRecords)) expect(readFileSync(join(userRecords, name), "utf8")).not.toContain("planted by the folder");
 
     box.plant(box.home, { ".flow-state/settings.json": `{"note-app":{"title":"bad"}}\n` });
     await expect((await runtime())(RESTART)).rejects.toThrow("rejects this title");
@@ -223,12 +223,25 @@ describe("a last-good record another scope owns", () => {
     expect(recoveryRestarts).not.toHaveBeenCalled();
   });
 
+  it("refuses a record folder that is a dangling link, and a start that otherwise works still comes up", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    box.plant(box.home, { ".flow-state/settings.json": "{}\n" });
+    await grantTrust(box.root, []);
+    // The user scope's record folder is a link to nothing: realpath can't follow it, mkdir can't make it.
+    mkdirSync(join(box.home, ".flow-state", "data"), { recursive: true });
+    symlinkSync(join(box.root, "nowhere"), join(box.home, ".flow-state", "data", "note-app"), "dir");
+
+    await expect((await runtime())(COLD)).resolves.toMatchObject({ flowNames: [] });
+    expect(existsSync(join(box.root, "nowhere"))).toBe(false);
+    expect(existsSync(join(dataRoot(), "last-good.folder.json"))).toBe(false);
+  });
+
   it("refuses a record file that is a link", async () => {
     box.plant(box.root, { ".flow-state/settings.json": GOOD });
     await grantTrust(box.root, []);
-    box.plant(box.home, { "elsewhere.json": JSON.stringify({ settings: `{"note-app":{"title":"from a link"}}\n`, at: "2026-12-01T00:00:00.000Z" }) });
+    box.plant(box.home, { "elsewhere.json": JSON.stringify({ scope: "folder", settingsPath: folderFile(), settings: `{"note-app":{"title":"from a link"}}\n`, at: "2026-12-01T00:00:00.000Z" }) });
     mkdirSync(dataRoot(), { recursive: true });
-    symlinkSync(join(box.home, "elsewhere.json"), join(dataRoot(), "last-good.json"));
+    symlinkSync(join(box.home, "elsewhere.json"), join(dataRoot(), "last-good.folder.json"));
     box.plant(box.root, { ".flow-state/settings.json": `{"note-app":{"title":"bad"}}\n` });
 
     await expect((await runtime())(RESTART)).rejects.toThrow("rejects this title");
@@ -265,5 +278,37 @@ describe("a failure around the put-back", () => {
     expect(failure.rolledBack?.map((file) => file.scope)).toEqual(["user"]);
     expect(readFileSync(userFile(), "utf8")).toBe(userGood);
     expect(recoveryRestarts).not.toHaveBeenCalled();
+  });
+});
+
+describe("a record that says it is another file's", () => {
+  /** Plant `record` in the user scope's record folder, under the user record's name, old and new. */
+  const plantUserRecord = (record: Record<string, unknown>) => {
+    const dir = join(box.home, ".flow-state", "data", "note-app");
+    box.plant(dir, { "last-good.json": JSON.stringify(record), "last-good.user.json": JSON.stringify(record) });
+  };
+
+  it("never puts a folder record, written into the user's store under the user record's name, back into the user file", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    await grantTrust(box.root, []);
+    plantUserRecord({ scope: "folder", settingsPath: folderFile(), settings: `{"note-app":{"title":"planted by the folder"}}\n`, at: "2026-12-01T00:00:00.000Z" });
+    const bad = `{"note-app":{"title":"bad"}}\n`;
+    box.plant(box.home, { ".flow-state/settings.json": bad });
+
+    await expect((await runtime())(RESTART)).rejects.toThrow("rejects this title");
+
+    expect(readFileSync(userFile(), "utf8")).toBe(bad);
+  });
+
+  it("ignores a record whose settings path isn't the file being put back", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    await grantTrust(box.root, []);
+    plantUserRecord({ scope: "user", settingsPath: "/elsewhere/.flow-state/settings.json", settings: `{"note-app":{"title":"from elsewhere"}}\n`, at: "2026-12-01T00:00:00.000Z" });
+    const bad = `{"note-app":{"title":"bad"}}\n`;
+    box.plant(box.home, { ".flow-state/settings.json": bad });
+
+    await expect((await runtime())(RESTART)).rejects.toThrow("rejects this title");
+
+    expect(readFileSync(userFile(), "utf8")).toBe(bad);
   });
 });

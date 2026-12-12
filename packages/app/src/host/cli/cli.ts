@@ -27,7 +27,7 @@ import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Princ
 import { pluginCommands } from "./plugin-commands";
 import { AppHostError } from "../server/host-error";
 import { recordFailure, recordRetryFailure } from "../server/last-failure";
-import { readStartTexts, RECORD_FILES, recordGoodStart, rollBackSettings, startSettingsFiles, type StartSettingsFile } from "../server/last-good";
+import { readStartTexts, recordFiles, recordGoodStart, rollBackSettings, startSettingsFiles, type StartSettingsFile } from "../server/last-good";
 import { inside, realOfNearest } from "../../real-path";
 import { hostUserFolder } from "../../scopes";
 import { requestRecoveryRestart } from "../server/restart-parent";
@@ -332,7 +332,10 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
           return requestRecoveryRestart();
         }
         // A good start is one whose runtime came up: a port that fails to bind after this is not undone.
-        if (recordsUsable(settingsFiles, workingRoot)) await recordGoodStart(settingsFiles, texts);
+        // Best effort: a record that can't be written costs the next undo, never this start.
+        if (recordsUsable(settingsFiles, workingRoot)) {
+          await recordGoodStart(settingsFiles, texts).catch((error: unknown) => process.stderr.write(`Couldn't record the settings this start came up with: ${errorText(error)}\n`));
+        }
         return started;
       },
     });
@@ -477,15 +480,15 @@ function refuseUnreal(path: string, kind: "directory" | "file", then = "run init
  * line names the path, and this start neither records nor puts back.
  */
 function recordsUsable(files: readonly StartSettingsFile[], workingRoot: string): boolean {
-  const userStore = realOfNearest(hostUserFolder());
-  const working = realOfNearest(workingRoot);
   try {
+    const userStore = realOfNearest(hostUserFolder());
+    const working = realOfNearest(workingRoot);
     for (const file of files) {
       const real = realOfNearest(file.recordDir);
       if (file.scope === "folder" ? inside(userStore, real) : inside(working, real)) {
         throw new Error(`${file.recordDir} resolves to ${real}, which belongs to the ${file.scope === "folder" ? "user's" : "working folder's"} settings`);
       }
-      for (const name of RECORD_FILES) refuseUnreal(join(file.recordDir, name), "file", "start again");
+      for (const name of recordFiles(file.scope)) refuseUnreal(join(file.recordDir, name), "file", "start again");
     }
     return true;
   } catch (error) {

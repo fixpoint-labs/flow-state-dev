@@ -153,7 +153,7 @@ await goal("app-kit › a failed restart rolls back", { model: "n/a", issue: "FI
     await page.locator("[data-rolled-back]").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
     const drawn = await page.locator("main").innerText();
     await page.close();
-    if (check("named", /Put back undo-app\.title in .*settings\.json/.test(drawn) && drawn.includes("failed-settings.json"), `the page doesn't name the setting put back; it shows: ${JSON.stringify(drawn)}`)) {
+    if (check("named", /Put back undo-app\.title in .*settings\.json/.test(drawn) && drawn.includes("failed-settings.folder.json"), `the page doesn't name the setting put back; it shows: ${JSON.stringify(drawn)}`)) {
       evidence(`the page drew ${JSON.stringify(drawn)}`);
     }
     check("no-value", !drawn.includes("bad B"), `the page shows the value that failed: ${JSON.stringify(drawn)}`);
