@@ -247,6 +247,19 @@ describe("a last-good record another scope owns", () => {
     await expect((await runtime())(RESTART)).rejects.toThrow("rejects this title");
     expect(readFileSync(folderFile(), "utf8")).not.toContain("from a link");
   });
+
+  it("records the folder's last good start even when the user's record can't be written", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    box.plant(box.home, { ".flow-state/settings.json": "{}\n" });
+    await grantTrust(box.root, []);
+    // The user record's write fails: its temp name is taken by a folder that can't be cleared.
+    const userData = join(box.home, ".flow-state", "data", "note-app");
+    mkdirSync(join(userData, `last-good.user.json.${process.pid}.tmp`, "kept"), { recursive: true });
+
+    await expect((await runtime())(COLD)).resolves.toMatchObject({ flowNames: [] });
+    expect(existsSync(join(userData, "last-good.user.json"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(dataRoot(), "last-good.folder.json"), "utf8")).settings).toBe(GOOD);
+  });
 });
 
 describe("a failure around the put-back", () => {

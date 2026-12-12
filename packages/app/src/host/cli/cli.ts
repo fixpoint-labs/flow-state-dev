@@ -332,10 +332,8 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
           return requestRecoveryRestart();
         }
         // A good start is one whose runtime came up: a port that fails to bind after this is not undone.
-        // Best effort: a record that can't be written costs the next undo, never this start.
-        if (recordsUsable(settingsFiles, workingRoot)) {
-          await recordGoodStart(settingsFiles, texts).catch((error: unknown) => process.stderr.write(`Couldn't record the settings this start came up with: ${errorText(error)}\n`));
-        }
+        // Best effort, per scope (`recordGoodStart`): a record that can't be written never fails this start.
+        if (recordsUsable(settingsFiles, workingRoot)) await recordGoodStart(settingsFiles, texts);
         return started;
       },
     });

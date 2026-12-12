@@ -28,7 +28,7 @@
 import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR, flowStateDataPath, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
-import { isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
+import { errorText, isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
 import { realOrResolved } from "../../real-path";
 import { resolveScopes } from "../../scopes";
 import { readSettingsText, replaceSettingsText } from "../../settings";
@@ -139,9 +139,14 @@ export async function recordGoodStart(files: readonly StartSettingsFile[], texts
   const at = new Date().toISOString();
   for (const file of files) {
     if (!texts.has(file.folder)) continue;
-    mkdirSync(file.recordDir, { recursive: true });
-    const record: LastGood = { scope: file.scope, settingsPath: settingsPathOf(file), settings: texts.get(file.folder) ?? null, at };
-    writeNoFollow(join(file.recordDir, lastGoodFile(file.scope)), `${JSON.stringify(record)}\n`);
+    // Best effort, per scope: a record that can't be written costs that scope's next undo, never another's or this start.
+    try {
+      mkdirSync(file.recordDir, { recursive: true });
+      const record: LastGood = { scope: file.scope, settingsPath: settingsPathOf(file), settings: texts.get(file.folder) ?? null, at };
+      writeNoFollow(join(file.recordDir, lastGoodFile(file.scope)), `${JSON.stringify(record)}\n`);
+    } catch (error) {
+      process.stderr.write(`Couldn't record the ${file.scope} settings this start came up with: ${errorText(error)}\n`);
+    }
   }
 }
 
