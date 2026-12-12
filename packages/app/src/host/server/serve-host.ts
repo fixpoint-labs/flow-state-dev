@@ -47,6 +47,14 @@ export interface HostRuntime {
   releaseRuntime(): Promise<void>;
 }
 
+/** What the process that serves knows about its own start, from the restart parent. */
+export interface RuntimeStart {
+  /** The restart parent started this process after an earlier one asked for a restart (exit 75). */
+  readonly afterRestart: boolean;
+  /** This is the one start after a failed start put settings back: it puts nothing back itself. */
+  readonly recovering: boolean;
+}
+
 /** What {@link runAppHost} serves, and how. */
 export interface AppHostOptions {
   /** The host to bind. Default `127.0.0.1`. */
@@ -78,8 +86,8 @@ export interface AppHostOptions {
   readonly watchDir?: () => string | undefined;
   /** Banner lines above the flows (the folder an app opened, say). */
   readonly banner?: readonly string[];
-  /** Resolve the runtime. Called once, in the process that serves. */
-  readonly runtime: () => Promise<HostRuntime>;
+  /** Resolve the runtime. Called once, in the process that serves, with whether its start follows a restart. */
+  readonly runtime: (start: RuntimeStart) => Promise<HostRuntime>;
 }
 
 /** The running host: a server, or the restart parent over one. */
@@ -159,7 +167,7 @@ export async function runAppHost(options: AppHostOptions): Promise<AppHost> {
     reload = createReloadSignal();
   }
 
-  const runtime = await options.runtime();
+  const runtime = await options.runtime({ afterRestart: child?.restarted === true, recovering: child?.recovering === true });
   const server = await startListeners({
     ...runtime,
     allowUnauthenticated: options.allowUnauthenticated,

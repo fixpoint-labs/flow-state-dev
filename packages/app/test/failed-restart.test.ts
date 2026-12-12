@@ -1,0 +1,190 @@
+// FIX-3191: a restart whose start fails puts back the settings files of the last good start, once,
+// each from its own owner's record, and says what it put back; a cold start never rewrites settings.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import type { AppHostOptions, RuntimeStart } from "../src/host/server/serve-host";
+import { useSandbox } from "./helpers";
+
+let given: AppHostOptions | undefined;
+vi.mock("../src/host/server/serve-host", () => ({
+  runAppHost: async (options: AppHostOptions) => {
+    given = options;
+    return { url: "", devtoolUrl: undefined, exited: Promise.resolve(0), close: async () => {} };
+  },
+}));
+const recoveryRestarts = vi.fn();
+vi.mock("../src/host/server/restart-parent", async (original) => ({
+  ...(await original<typeof import("../src/host/server/restart-parent")>()),
+  // The real one waits for the parent to stop the process; here it settles so the test can read the files.
+  requestRecoveryRestart: async () => {
+    recoveryRestarts();
+    return "asked for the recovery start" as never;
+  },
+}));
+
+const { createAppCli } = await import("../src/host/cli/cli");
+const { readLastFailure } = await import("../src/host/server/last-failure");
+const { grantTrust } = await import("../src/trust");
+
+const box = useSandbox();
+const kit = { kitName: "note-app", configSchema: z.object({ title: z.string().default("Notes") }).strict() };
+const COLD: RuntimeStart = { afterRestart: false, recovering: false };
+const RESTART: RuntimeStart = { afterRestart: true, recovering: false };
+const RECOVERING: RuntimeStart = { afterRestart: true, recovering: true };
+
+/** The fixture's start hook: rejects the title "bad", as an app's own check would. */
+const start = (opened: { settings: { title: string } }) => {
+  if (opened.settings.title === "bad") throw new Error("the start hook rejects this title");
+  return { getRuntime: async () => ({ registry: { list: () => [] } }), dispose: async () => {} } as never;
+};
+
+const folderFile = () => join(box.root, ".flow-state", "settings.json");
+const userFile = () => join(box.home, ".flow-state", "settings.json");
+const dataRoot = () => join(box.root, ".flow-state", "data", "note-app");
+const GOOD = `{"note-app":{"title":"A"}}\n`;
+
+/** One `start` in the box: hands back the runtime the host would call, for that start. */
+async function runtime(principals: "single" | "multi" = "single") {
+  await createAppCli({ app: "note-app", kit, defaultFolder: box.root, principals, start }).run(["start", box.root], { cwd: box.root, write: () => {} });
+  return given!.runtime;
+}
+
+beforeEach(() => {
+  given = undefined;
+  recoveryRestarts.mockReset();
+});
+
+describe("a restart whose start fails", () => {
+  it("puts the folder's settings back to the last good start's, keeps the text that failed, names the setting, and asks for one more start", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    await grantTrust(box.root, []);
+    await (await runtime())(COLD);
+    const bad = `{"note-app":{"title":"bad"}}\n`;
+    box.plant(box.root, { ".flow-state/settings.json": bad });
+
+    await expect((await runtime())(RESTART)).resolves.toBe("asked for the recovery start");
+
+    expect(readFileSync(folderFile(), "utf8")).toBe(GOOD);
+    expect(recoveryRestarts).toHaveBeenCalledTimes(1);
+    const failure = readLastFailure(dataRoot())!;
+    expect(failure.message).toContain("rejects this title");
+    expect(failure.rolledBack).toEqual([
+      { scope: "folder", file: folderFile(), settings: ["note-app.title"], lastGoodAt: expect.any(String), failedCopy: join(dataRoot(), "failed-settings.json") },
+    ]);
+    expect(readFileSync(failure.rolledBack![0]!.failedCopy, "utf8")).toBe(bad);
+  });
+
+  it("counts a settings file that fails to load: bad JSON is put back, named as the whole file", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    await grantTrust(box.root, []);
+    await (await runtime())(COLD);
+    box.plant(box.root, { ".flow-state/settings.json": "{ not json" });
+
+    await (await runtime())(RESTART);
+
+    expect(readFileSync(folderFile(), "utf8")).toBe(GOOD);
+    expect(readLastFailure(dataRoot())!.rolledBack![0]!.settings).toBeNull();
+  });
+
+  it("on a one-person install, puts the user's file back from the record under ~/.flow-state, never one in the working folder", async () => {
+    const userGood = `{"note-app":{"title":"U"}}\n`;
+    box.plant(box.home, { ".flow-state/settings.json": userGood });
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    await grantTrust(box.root, []);
+    await (await runtime())(COLD);
+    const userRecord = join(box.home, ".flow-state", "data", "note-app", "last-good.json");
+    expect(JSON.parse(readFileSync(userRecord, "utf8")).settings).toBe(userGood);
+    // The folder's record holds the folder's text only: the user's text never lands in the working folder.
+    expect(readFileSync(join(dataRoot(), "last-good.json"), "utf8")).not.toContain('"U"');
+
+    box.plant(box.home, { ".flow-state/settings.json": `{"note-app":{"title":"bad"}}\n` });
+    await (await runtime())(RESTART);
+
+    expect(readFileSync(userFile(), "utf8")).toBe(userGood);
+    const [file] = readLastFailure(dataRoot())!.rolledBack!;
+    expect(file).toMatchObject({ scope: "user", file: userFile(), settings: ["note-app.title"] });
+    expect(file!.failedCopy).toBe(join(box.home, ".flow-state", "data", "note-app", "failed-settings.json"));
+  });
+
+  it("never writes an untrusted folder's file; the failure is still recorded and nothing restarts", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    await (await runtime())(COLD);
+    const bad = `{"note-app":{"title":"bad"}}\n`;
+    box.plant(box.root, { ".flow-state/settings.json": bad });
+
+    await expect((await runtime())(RESTART)).rejects.toThrow("rejects this title");
+
+    expect(readFileSync(folderFile(), "utf8")).toBe(bad);
+    expect(recoveryRestarts).not.toHaveBeenCalled();
+    expect(readLastFailure(dataRoot())).toMatchObject({ message: expect.stringContaining("rejects this title") });
+    expect(readLastFailure(dataRoot())!.rolledBack).toBeUndefined();
+  });
+
+  it("on a multi-principal host keeps and puts back the folder's record only", async () => {
+    box.plant(box.home, { ".flow-state/settings.json": `{"note-app":{"title":"U"}}\n` });
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    await grantTrust(box.root, []);
+    await (await runtime("multi"))(COLD);
+    expect(existsSync(join(box.home, ".flow-state", "data"))).toBe(false);
+    box.plant(box.root, { ".flow-state/settings.json": `{"note-app":{"title":"bad"}}\n` });
+
+    await (await runtime("multi"))(RESTART);
+
+    expect(readFileSync(folderFile(), "utf8")).toBe(GOOD);
+    expect(readLastFailure(dataRoot())!.rolledBack!.map((file) => file.scope)).toEqual(["folder"]);
+  });
+
+  it("with nothing that differs from the last good start, puts nothing back and doesn't start again", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    await grantTrust(box.root, []);
+    await (await runtime())(COLD);
+
+    // The settings are the good ones: the cause is something else, and another start would hide it (D2).
+    const gone = () => {
+      throw new Error("a dependency is gone");
+    };
+    await createAppCli({ app: "note-app", kit, defaultFolder: box.root, start: gone }).run(["start", box.root], { cwd: box.root, write: () => {} });
+    await expect(given!.runtime(RESTART)).rejects.toThrow("a dependency is gone");
+    expect(readFileSync(folderFile(), "utf8")).toBe(GOOD);
+    expect(recoveryRestarts).not.toHaveBeenCalled();
+  });
+});
+
+describe("the start after the settings were put back", () => {
+  it("puts nothing back when it fails too, and records its failure beside the first", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    await grantTrust(box.root, []);
+    await (await runtime())(COLD);
+    box.plant(box.root, { ".flow-state/settings.json": `{"note-app":{"title":"bad"}}\n` });
+    await (await runtime())(RESTART);
+    // Another save lands before the recovery start, which fails on it: it is not undone a second time.
+    const again = `{"note-app":{"title":"bad"},"other":1}\n`;
+    box.plant(box.root, { ".flow-state/settings.json": again });
+
+    await expect((await runtime())(RECOVERING)).rejects.toThrow("rejects this title");
+
+    expect(readFileSync(folderFile(), "utf8")).toBe(again);
+    expect(recoveryRestarts).toHaveBeenCalledTimes(1);
+    const failure = readLastFailure(dataRoot())!;
+    expect(failure.rolledBack).toHaveLength(1);
+    expect(failure.retry?.message).toContain("rejects this title");
+  });
+});
+
+describe("a cold start that fails", () => {
+  it("rewrites no settings file and asks for no restart, even with a last good start recorded", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": GOOD });
+    await grantTrust(box.root, []);
+    await (await runtime())(COLD);
+    const bad = `{ "note-app": { "title": "bad" } }`;
+    box.plant(box.root, { ".flow-state/settings.json": bad });
+
+    await expect((await runtime())(COLD)).rejects.toThrow("rejects this title");
+
+    expect(readFileSync(folderFile(), "utf8")).toBe(bad);
+    expect(recoveryRestarts).not.toHaveBeenCalled();
+    expect(readLastFailure(dataRoot())!.rolledBack).toBeUndefined();
+  });
+});

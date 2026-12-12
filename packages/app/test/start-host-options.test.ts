@@ -53,7 +53,7 @@ describe("a start that fails", () => {
       throw new Error("the start hook threw on purpose");
     };
     await createAppCli({ app: "note-app", kit, defaultFolder: box.root, start }).run(["start", box.root], io());
-    await expect(given!.runtime()).rejects.toThrow("on purpose");
+    await expect(given!.runtime({ afterRestart: false, recovering: false })).rejects.toThrow("on purpose");
     const failure = readLastFailure(join(box.root, ".flow-state", "data", "note-app"));
     expect(failure?.message).toContain("the start hook threw on purpose");
     expect(Number.isNaN(Date.parse(failure!.at))).toBe(false);

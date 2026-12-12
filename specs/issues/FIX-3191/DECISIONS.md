@@ -102,6 +102,21 @@ It comes down to the person's save: told it was undone, or left to guess.
 
 None.
 
+## Implementation notes
+
+Calls the implementer made inside the approved decisions; none moves a gate.
+
+- **The retry is a short state machine.** A start runs as normal → (fails after an exit 75, something put back) the recovery ask → the recovering start → stop. The child marks its start from the restart parent's `WatchChild` (`restarted`, `recovering`), handed to `start`'s runtime as `{ afterRestart, recovering }`.
+- **The recovery ask is noted before the exit 75.** The child that put settings back tells the parent (`fsdevDevRecovering`), and exits 75 once the parent answers that it noted it (or after five seconds with no answer). Exiting at once could let the parent see the exit before the message and start the next child without the mark, which would allow a second undo. The retry stays one more exit 75 (ER-5).
+- **Nothing differs, no retry.** A restart that fails with every file already equal to its record puts nothing back and stops, as a cold start does: the cause is not the settings (D2).
+- **The bytes a start read** are read just before `openAppFolder`, and recorded once the runtime comes up; nothing is plumbed out of the settings read.
+- **The last-good record is rewritten on every good start**, not only when its text changes (a simplify-review suggestion, not taken): the page's "started at" is then when those settings last started, as D3 says.
+- **A write-back is raw text under the settings writer's lock** (`replaceSettingsText` in `settings.ts`), which reads the file under the lock and keeps exactly the text it replaces as the failed copy.
+- **D3 records the setting names**, as dotted paths (`undo-app.title`), and "the whole file" when either text isn't a JSON object. The names were not noisy on the failure path, so the fuller record stays.
+- **A working root that is the home folder** has one settings file for both scopes; it is the user's, kept and put back once.
+- **Why not in the app's `start` hook:** that hook runs after the settings load, so it can't catch a settings file that fails to load.
+- **Teammates' `recover.ts`** stays on main here: #6378 (FIX-3169), which moves Teammates onto `createAppCli`, was not on main when this PR opened, and Teammates on main still starts through its own supervisor, not this `start`. #6378 deletes it when it takes main.
+
 ## Analysis
 
 2026-12-12 · watermark `origin/main` 80c8c7c9 · run inline by the spec author, since this session

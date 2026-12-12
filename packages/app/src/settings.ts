@@ -9,7 +9,7 @@
  * it keeps the user file's value or the schema's default (A1).
  */
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { z } from "zod";
 import { SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
@@ -72,6 +72,31 @@ export function readSettingsFile(folder: string): Json {
   }
   if (!isObject(raw)) throw new SettingsError([{ file, message: "it is not a JSON object" }]);
   return raw;
+}
+
+/** `settings.json`'s text in `folder`, as on disk; `null` when there is none. */
+export function readSettingsText(folder: string): string | null {
+  const file = join(folder, SETTINGS_FILE);
+  return existsSync(file) ? readFileSync(file, "utf8") : null;
+}
+
+/**
+ * Under the settings writer's lock, read `settings.json`'s text in `folder` and
+ * hand it to `replace`; write back what it returns atomically (`null` removes
+ * the file), or nothing when it returns `undefined`. Unchecked: for putting
+ * back text a start read before, never for a new value ({@link KitSettings.write}).
+ */
+export async function replaceSettingsText(folder: string, replace: (current: string | null) => string | null | undefined): Promise<void> {
+  const file = join(folder, SETTINGS_FILE);
+  await mkdir(folder, { recursive: true });
+  const lease = await acquireLock(`${file}.lock`, SETTINGS_LOCK_BOUNDS, { owner: "kitSettings", what: file });
+  try {
+    const next = replace(readSettingsText(folder));
+    if (next === null) await rm(file, { force: true });
+    else if (next !== undefined) await atomicWriteFile(file, next);
+  } finally {
+    releaseLock(lease);
+  }
 }
 
 /** The value at a dotted path's parts in `root`; `undefined` when any part is missing. */
