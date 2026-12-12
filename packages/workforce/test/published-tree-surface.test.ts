@@ -480,18 +480,18 @@ const NOT_AN_EXTENSION: ReadonlyArray<{ token: string; why: string }> = [
 const PACKAGES_PAGE = "apps/docs/docs/reference/workforce-folder.md";
 
 /** The rows that declare a worker: every other row's file hangs off one of them. */
-const isWorkerRow = (row: PublishedShape): boolean => row.shape.endsWith("/WORKER.md");
+const isWorkerShape = (entry: PublishedShape): boolean => entry.shape.endsWith("/WORKER.md");
 
 /**
- * Write one row's instance into a fresh tree, beside every worker row's.
+ * Write one shape's instance into a fresh tree, beside every worker shape's.
  *
  * One row at a time, because the app refuses to start on any problem: the
  * fixture's deliberate collisions (one basename in `resources/` and
  * `references/` at one level) would otherwise stand for every other row.
  */
-async function writeOneShape(root: string, row: PublishedShape): Promise<void> {
-  for (const worker of PUBLISHED_SHAPES.filter(isWorkerRow)) await worker.write(root);
-  await row.write(root);
+async function writeOneShape(root: string, entry: PublishedShape): Promise<void> {
+  for (const worker of PUBLISHED_SHAPES.filter(isWorkerShape)) await worker.write(root);
+  await entry.write(root);
   // A file in a worker's own folder reaches that worker only beside its WORKER.md.
   for (const file of await filesIn(root)) {
     const folder = /^((?:org|teams\/[^/]+)\/workers\/[^/]+)\//.exec(file)?.[1];
@@ -1165,7 +1165,7 @@ describe("the published workforce-tree surface", () => {
       for (const extension of extensionsDeclaredIn(contents)) declaredExtensions.add(extension);
     }
 
-    const tabled = new Set(PUBLISHED_SHAPES.map((row) => row.shape));
+    const tabled = new Set(PUBLISHED_SHAPES.map((entry) => entry.shape));
 
     // Every shape the pages spell must have a row.
     expect(
@@ -1202,13 +1202,13 @@ describe("the published workforce-tree surface", () => {
   it("is either consumed or reported — never passed over in silence", async () => {
     const silent: string[] = [];
     let codeWalkThrew = false;
-    for (const row of PUBLISHED_SHAPES) {
+    for (const entry of PUBLISHED_SHAPES) {
       const tree = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "published-tree-shape-")), "workforce");
       try {
-        await writeOneShape(tree, row);
+        await writeOneShape(tree, entry);
         const out = await readEverything(tree);
         codeWalkThrew ||= out.codeWalkThrew;
-        if (!row.accountedFor(out)) silent.push(row.shape);
+        if (!entry.accountedFor(out)) silent.push(entry.shape);
       } finally {
         await fs.rm(path.dirname(tree), { recursive: true, force: true });
       }
@@ -1239,9 +1239,9 @@ describe("the published workforce-tree surface", () => {
       ).toBe(true);
     }
 
-    // Every worker row and every `resources/` document row: the refs a worker's documents get.
-    for (const row of PUBLISHED_SHAPES.filter((row) => isWorkerRow(row) || /\/resources\/<name>\.md$/.test(row.shape))) {
-      await row.write(root);
+    // Every worker shape and every `resources/` document shape: the refs a worker's documents get.
+    for (const entry of PUBLISHED_SHAPES.filter((entry) => isWorkerShape(entry) || /\/resources\/<name>\.md$/.test(entry.shape))) {
+      await entry.write(root);
     }
     const out = await readEverything(root);
 

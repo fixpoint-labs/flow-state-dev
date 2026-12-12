@@ -70,11 +70,11 @@ export async function openClaudeCodeStyle(options: ClaudeCodeStyleOptions): Prom
   // Set, every harness a worker names is harness-manager's scripted coder under its own id.
   const stub = (id: string, label: string): Harness => ({ id, label, agent: scriptedHarness({ stepEveryMs: scripted! }).slot, readiness: async () => ({ ready: true }), pass: [] });
 
-  // The lab's own folder, where `workforce/` sits, read off this file's own path (a bundler
+  // The app's own folder, where `workforce/` sits, read off this file's own path (a bundler
   // rewrites `new URL(…, import.meta.url)` as a page asset), and trusted in this code.
-  const labFolder = dirname(fileURLToPath(import.meta.url));
+  const appFolder = dirname(fileURLToPath(import.meta.url));
   const flowState = createFlowState({
-    folders: { scopes: [{ path: labFolder, scope: "folder" }], trusted: (root) => root === labFolder },
+    folders: { scopes: [{ path: appFolder, scope: "folder" }], trusted: (root) => root === appFolder },
     kits: [
       workforce({
         agent: { model, ...(options.answerAgain === false ? {} : { answerAgain: true as const }), hooks: { answerCompleted: [titler()] }, uses: [projectSourceCapability({ workspace })] },
