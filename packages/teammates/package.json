@@ -27,6 +27,10 @@
     "./app": {
       "types": "./dist/cli/index.d.ts",
       "default": "./cli/index.ts"
+    },
+    "./kit": {
+      "types": "./dist/kit.d.mts",
+      "default": "./kit.mts"
     }
   },
   "bin": {
@@ -50,7 +54,11 @@
         "types": "./dist/cli/index.d.ts",
         "default": "./dist/cli/index.js"
       },
-      "./package.json": "./package.json"
+      "./package.json": "./package.json",
+      "./kit": {
+        "types": "./dist/kit.d.mts",
+        "default": "./dist/kit.mjs"
+      }
     }
   },
   "engines": {

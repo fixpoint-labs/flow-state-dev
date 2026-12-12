@@ -64,6 +64,8 @@ packages/*/src/**/*.js.map
 packages/*/src/**/*.d.ts
 packages/*/src/**/*.d.ts.map
 !packages/tools/src/bash/adapters/vendor.d.ts
+# A hand-written ambient declaration the Teammates package build reads (the built-in sidebar fills' host library).
+!packages/teammates/src/sidebar-fills/host-library.d.ts
 
 # Page-loop pass 4 type-check scratch folders
 apps/kitchen-sink/.docs-tc-*/

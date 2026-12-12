@@ -29,6 +29,9 @@
     "packages/fsdev/bin/*.ts",
     // The preload the app host's restart parent passes to a `--watch` child with `--import`.
     "packages/app/src/host/server/watch-preload.ts",
+    // Teammates' built-in sidebar tab fills: the teammatesSidebar kit names each by path as a
+    // fill's entry, and the host builds it with bundleEntry at start; nothing imports them.
+    "packages/teammates/src/sidebar-fills/*.ts",
     // Each fixtures* directory is a project the CLI tests load by cwd.
     "packages/fsdev/test/fixtures*/**/*.{ts,mjs}",
     // Fake Codex programs the codex specs spawn by path.
