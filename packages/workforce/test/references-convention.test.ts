@@ -41,9 +41,8 @@ import { defineFlow, defineResource, handler, type DeclaredResources } from "@fl
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createExecutionContext } from "@flow-state-dev/engine";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
-import { readReferencesDirectory, readResourcesDirectory } from "../src/loader/readers";
+import { readTree } from "./read-tree";
 import { discoverResourceModules } from "../src/codegen/discover-resource-modules";
-import { readDeclaredRoster } from "../src/loader/read-declared-roster";
 import { referencesFromDocs } from "../src/references-from-docs";
 import { resourcesFromDocs } from "../src/resources-from-docs";
 import {
@@ -91,9 +90,12 @@ const roots: string[] = [];
 
 /** A workforce tree on disk, read by the real loader. */
 async function tree(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "fix1467-"));
-  roots.push(root);
+  const app = await fs.mkdtemp(path.join(os.tmpdir(), "fix1467-"));
+  roots.push(app);
+  const root = path.join(app, "workforce");
   await writeInto(root, {
+    "teams/engineering/workers/ada/WORKER.md": "---\ndescription: Ada.\n---\nAda.",
+    "teams/engineering/workers/bob/WORKER.md": "---\ndescription: Bob.\n---\nBob.",
     "org/references/handbook.md": doc("The org handbook", "ORG HANDBOOK v1"),
     "teams/engineering/references/handbook.md": doc("Engineering handbook", "ENGINEERING HANDBOOK v1"),
     "teams/sales/references/handbook.md": doc("Sales handbook", "SALES HANDBOOK v1"),
@@ -180,8 +182,8 @@ const handleFor = (ctx: { resources: { get(k: string): unknown } }, key: string)
  * from somewhere else.
  */
 async function workerOn(root: string, workerRecord: WorkerManifest = worker(ENG_WORKER)) {
-  const documents = resourcesFromDocs((await readResourcesDirectory(root)).documents);
-  const references = referencesFromDocs((await readReferencesDirectory(root)).documents);
+  const documents = resourcesFromDocs((await readTree(root)).documents);
+  const references = referencesFromDocs((await readTree(root)).references);
   const hired = mintWorkers([workerRecord], {
     workerFlows: { [FLOW]: flowWith({ ...documents, ...references }) as never },
     documents,
@@ -196,45 +198,33 @@ async function workerOn(root: string, workerRecord: WorkerManifest = worker(ENG_
 
 describe("V1 · the references/ slot loads at every level (BR-1, BR-18)", () => {
   it("walks org, team and worker references/, minting into the resources namespace", async () => {
-    const read = await readReferencesDirectory(await tree());
-    expect(read.errors).toEqual([]);
-    expect(read.documents.map((d) => d.ref).sort()).toEqual(
+    const read = await readTree(await tree());
+    expect(read.references.map((d) => d.ref).sort()).toEqual(
       [ADA_NOTES, BOB_NOTES, ENG_HANDBOOK, ORG_HANDBOOK, SALES_HANDBOOK].sort(),
     );
   });
 
-  it("carries each record's file path — the thing the install half installs", async () => {
+  it("carries each record's file text, as the walk read it — the thing the install half installs", async () => {
     const root = await tree();
-    const read = await readReferencesDirectory(root);
-    const org = read.documents.find((d) => d.ref === ORG_HANDBOOK)!;
-    expect(org.filePath).toBe(path.join(root, "org/references/handbook.md"));
+    const org = (await readTree(root)).references.find((d) => d.ref === ORG_HANDBOOK)!;
+    expect(org.text).toBe(await fs.readFile(path.join(root, "org/references/handbook.md"), "utf8"));
   });
 
-  it("reads only its own slot: resources/ documents are not references", async () => {
-    const root = await tree();
-    const references = await readReferencesDirectory(root);
-    const documents = await readResourcesDirectory(root);
-    expect(references.documents.map((d) => d.ref)).not.toContain(ENG_SCRATCH);
-    expect(documents.documents.map((d) => d.ref)).toEqual([ENG_SCRATCH]);
+  it("reads only its own folder: resources/ documents are not references", async () => {
+    const { references, documents } = await readTree(await tree());
+    expect(references.map((d) => d.ref)).not.toContain(ENG_SCRATCH);
+    expect(documents.map((d) => d.ref)).toEqual([ENG_SCRATCH]);
   });
 
-  it("BR-18 — a directory in the slot is reported, naming references/ and not resources/", async () => {
+  it("BR-18 — a folder in references/ and a non-.md file are report lines, under their folders", async () => {
     const root = await tree();
-    await fs.mkdir(path.join(root, "org/references/handbook-folder"), { recursive: true });
-    const read = await readReferencesDirectory(root);
-    const reported = read.errors.find((e) => e.path === "org/references/handbook-folder");
-    expect(reported?.kind).toBe("folder-where-file-belongs");
-    // The message has to name the slot the author actually wrote in.
-    expect(reported?.error.message).toContain("references/");
-    expect(reported?.error.message).not.toContain("resources/");
-  });
-
-  it("BR-18 — a non-.md file is passed over in silence", async () => {
-    const root = await tree();
-    await fs.writeFile(path.join(root, "org/references/notes.txt"), "loose", "utf8");
-    const read = await readReferencesDirectory(root);
-    expect(read.errors).toEqual([]);
-    expect(read.documents.map((d) => d.ref)).not.toContain("notes");
+    await writeInto(root, { "org/references/handbook-folder/REFERENCE.md": doc("x", "x"), "org/references/notes.txt": "loose" });
+    const { references, report } = await readTree(root);
+    expect(references.map((d) => d.ref)).not.toContain("notes");
+    expect(report.skipped).toEqual([
+      { folder: path.join(root, "org/references/handbook-folder"), files: ["REFERENCE.md"] },
+      { folder: path.join(root, "org/references"), files: ["notes.txt"] },
+    ]);
   });
 });
 
@@ -270,7 +260,7 @@ describe("V2 · a reference is read from its file and sealed (D1)", () => {
     expect(body).not.toContain("---");
   });
 
-  it("BR-2 — an edit in git reaches the next execution context", async () => {
+  it("BR-2 — an edit in git reaches the app's next start, which reads the file again", async () => {
     const root = await tree();
     const { worker: ada } = await workerOn(root);
     const { ctx, stores } = await ctxFor(ada);
@@ -282,8 +272,13 @@ describe("V2 · a reference is read from its file and sealed (D1)", () => {
       "utf8",
     );
 
+    // The running app serves the text the walk read at its start...
     const again = await ctxFor(ada, stores);
-    expect(await handleFor(again.ctx, ORG_HANDBOOK)!.readContent()).toBe("ORG HANDBOOK v2");
+    expect(await handleFor(again.ctx, ORG_HANDBOOK)!.readContent()).toBe("ORG HANDBOOK v1");
+    // ...and the next start reads the file again, through the walk.
+    const { worker: restarted } = await workerOn(root);
+    const fresh = await ctxFor(restarted, stores);
+    expect(await handleFor(fresh.ctx, ORG_HANDBOOK)!.readContent()).toBe("ORG HANDBOOK v2");
   });
 
   it("BR-3 — and NOT mid-request: a read already in flight does not see the edit", async () => {
@@ -313,10 +308,9 @@ describe("V2 · a reference is read from its file and sealed (D1)", () => {
         `---\ndescription: The org handbook\nwritable: ${value}\n---\nORG HANDBOOK v1`,
         "utf8",
       );
-      const read = await readReferencesDirectory(root);
-      const refused = read.errors.find((e) => e.path === "org/references/handbook.md");
-      expect(refused?.kind).toBe("refused-declaration");
-      expect(refused?.error.message).toContain("writable");
+      const refused = await readTree(root).then(() => "loaded", (err: Error) => err.message);
+      expect(refused).toContain('"workforce/org/references/handbook.md"');
+      expect(refused).toContain("writable");
     }
   });
 
@@ -328,10 +322,9 @@ describe("V2 · a reference is read from its file and sealed (D1)", () => {
         `---\ndescription: The org handbook\n${key}\n---\nORG HANDBOOK v1`,
         "utf8",
       );
-      const read = await readReferencesDirectory(root);
-      expect(read.errors.find((e) => e.path === "org/references/handbook.md")?.kind).toBe(
-        "refused-declaration",
-      );
+      const refused = await readTree(root).then(() => "loaded", (err: Error) => err.message);
+      expect(refused).toContain('"workforce/org/references/handbook.md"');
+      expect(refused).toContain(key.split(":")[0]!);
     }
   });
 
@@ -342,8 +335,7 @@ describe("V2 · a reference is read from its file and sealed (D1)", () => {
       "---\ndescription: Engineering scratchpad\nwritable: false\n---\nseed",
       "utf8",
     );
-    const read = await readResourcesDirectory(root);
-    expect(read.errors).toEqual([]);
+    const read = await readTree(root);
     expect(read.documents[0]!.declared["writable"]).toBe(false);
   });
 });
@@ -363,15 +355,16 @@ describe("V2b · BR-19 — a row written BEFORE the move shadows the file", () =
    * exactly why this builds one with a past.
    */
   async function treeWithHistory() {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "fix1467-hist-"));
-    roots.push(root);
+    const app = await fs.mkdtemp(path.join(os.tmpdir(), "fix1467-hist-"));
+    roots.push(app);
+    const root = path.join(app, "workforce");
     const stores = createInMemoryStores();
 
     // Era 1 — mutable, under resources/.
     await writeInto(root, {
       "org/resources/handbook.md": doc("The org handbook", "ORG HANDBOOK v1"),
     });
-    const documents = resourcesFromDocs((await readResourcesDirectory(root)).documents);
+    const documents = resourcesFromDocs((await readTree(root)).documents);
     const before = mintWorkers([worker(ENG_WORKER)], {
       workerFlows: { [FLOW]: flowWith(documents) as never },
       documents,
@@ -622,14 +615,15 @@ describe("V4 · BR-14 — the mutable path is untouched", () => {
   });
 
   it("an app with no references/ folder reaches every document, including a sibling team's", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "fix1467-noref-"));
-    roots.push(root);
+    const app = await fs.mkdtemp(path.join(os.tmpdir(), "fix1467-noref-"));
+    roots.push(app);
+    const root = path.join(app, "workforce");
     await writeInto(root, {
       "teams/engineering/resources/scratch.md": doc("Scratch", "seed"),
       "teams/sales/resources/pipeline.md": doc("Sales pipeline", "pipeline seed"),
       "org/resources/coc.md": doc("Code of conduct", "coc seed"),
     });
-    const documents = resourcesFromDocs((await readResourcesDirectory(root)).documents);
+    const documents = resourcesFromDocs((await readTree(root)).documents);
     const hired = mintWorkers([worker(ENG_WORKER)], {
       workerFlows: { [FLOW]: flowWith(documents) as never },
       documents,
@@ -655,16 +649,15 @@ describe("V4 · BR-14 — the mutable path is untouched", () => {
 // ---------------------------------------------------------------------------
 
 describe("BR-15 · a ref claimed by both slots is refused at both doors", () => {
-  it("the loader reports it, naming both paths", async () => {
+  it("the app refuses to start, naming both paths", async () => {
     const root = await tree();
     await writeInto(root, {
       "org/resources/handbook.md": doc("The org handbook", "a second handbook"),
     });
-    const roster = await readDeclaredRoster(root);
-    const collision = roster.problems.find((p) => p.error.message.includes("both claim the ref"));
-    expect(collision).toBeDefined();
-    expect(collision!.error.message).toContain("org/references/handbook.md");
-    expect(collision!.error.message).toContain("org/resources/handbook.md");
+    const refused = await readTree(root).then(() => "loaded", (err: Error) => err.message);
+    expect(refused).toContain("both claim the ref");
+    expect(refused).toContain("org/references/handbook.md");
+    expect(refused).toContain("org/resources/handbook.md");
   });
 
   it("the codegen door refuses a resources/ MODULE colliding with a references/ document", async () => {
@@ -737,8 +730,8 @@ describe("the wall places a reference by its minted ref, not by its accessor key
    */
   async function withAlias(workerId: string) {
     const root = await tree();
-    const documents = resourcesFromDocs((await readResourcesDirectory(root)).documents);
-    const references = referencesFromDocs((await readReferencesDirectory(root)).documents);
+    const documents = resourcesFromDocs((await readTree(root)).documents);
+    const references = referencesFromDocs((await readTree(root)).references);
     const aliased: DeclaredResources = {
       ...references,
       // A single-segment alias of a TEAM document — the widening shape.
@@ -815,10 +808,9 @@ describe("a reference cannot isolate itself", () => {
       "---\ndescription: The org handbook\nflowIsolation: true\n---\nORG HANDBOOK v1",
       "utf8",
     );
-    const read = await readReferencesDirectory(root);
-    const refused = read.errors.find((e) => e.path === "org/references/handbook.md");
-    expect(refused?.kind).toBe("refused-declaration");
-    expect(refused?.error.message).toContain("flowIsolation");
+    const refused = await readTree(root).then(() => "loaded", (err: Error) => err.message);
+    expect(refused).toContain('"workforce/org/references/handbook.md"');
+    expect(refused).toContain("flowIsolation");
   });
 
   it("a resources/ document may still declare it — the shared list did not widen", async () => {
@@ -828,8 +820,7 @@ describe("a reference cannot isolate itself", () => {
       "---\ndescription: Scratch\nflowIsolation: true\n---\nseed",
       "utf8",
     );
-    const read = await readResourcesDirectory(root);
-    expect(read.errors).toEqual([]);
+    const read = await readTree(root);
     expect(read.documents[0]!.declared["flowIsolation"]).toBe(true);
   });
 });
@@ -923,8 +914,8 @@ describe("the wall cannot be turned off by omission", () => {
    */
   async function hireWithoutCatalog(workerRecord = worker(ENG_WORKER)) {
     const root = await tree();
-    const documents = resourcesFromDocs((await readResourcesDirectory(root)).documents);
-    const references = referencesFromDocs((await readReferencesDirectory(root)).documents);
+    const documents = resourcesFromDocs((await readTree(root)).documents);
+    const references = referencesFromDocs((await readTree(root)).references);
     return mintWorkers([workerRecord], {
       workerFlows: { [FLOW]: flowWith({ ...documents, ...references }) as never },
       documents,
@@ -942,8 +933,8 @@ describe("the wall cannot be turned off by omission", () => {
 
   it("a PARTIAL catalog is refused too — the hole is the same size", async () => {
     const root = await tree();
-    const documents = resourcesFromDocs((await readResourcesDirectory(root)).documents);
-    const all = referencesFromDocs((await readReferencesDirectory(root)).documents);
+    const documents = resourcesFromDocs((await readTree(root)).documents);
+    const all = referencesFromDocs((await readTree(root)).references);
     // Everything except the sales handbook, which would then be walled by
     // nothing and reachable by every worker.
     const partial = Object.fromEntries(
@@ -959,12 +950,13 @@ describe("the wall cannot be turned off by omission", () => {
   });
 
   it("an app with no references at all is untouched — no catalog, no refusal", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "fix1467-none-"));
-    roots.push(root);
+    const app = await fs.mkdtemp(path.join(os.tmpdir(), "fix1467-none-"));
+    roots.push(app);
+    const root = path.join(app, "workforce");
     await writeInto(root, {
       "teams/engineering/resources/scratch.md": doc("Scratch", "seed"),
     });
-    const documents = resourcesFromDocs((await readResourcesDirectory(root)).documents);
+    const documents = resourcesFromDocs((await readTree(root)).documents);
     const hired = mintWorkers([worker(ENG_WORKER)], {
       workerFlows: { [FLOW]: flowWith(documents) as never },
       documents,
@@ -978,6 +970,7 @@ describe("an org worker's own references/ reach that worker alone", () => {
   it("an org WORKER's references/ sits beside the org level, not above a team worker", async () => {
     const root = await tree();
     await writeInto(root, {
+      "org/workers/build/WORKER.md": "---\ndescription: Build.\n---\nBuild.",
       "org/workers/build/references/runbook.md": doc("Build runbook", "BUILD RUNBOOK v1"),
     });
     const { worker: ada } = await workerOn(root);
@@ -988,6 +981,7 @@ describe("an org worker's own references/ reach that worker alone", () => {
   it("the org worker at that folder reads it, with the org's, and no team's", async () => {
     const root = await tree();
     await writeInto(root, {
+      "org/workers/build/WORKER.md": "---\ndescription: Build.\n---\nBuild.",
       "org/workers/build/references/runbook.md": doc("Build runbook", "BUILD RUNBOOK v1"),
     });
     const { worker: build } = await workerOn(root, worker("build"));
@@ -1002,6 +996,7 @@ describe("an org worker's own references/ reach that worker alone", () => {
   it("another org worker does not read it", async () => {
     const root = await tree();
     await writeInto(root, {
+      "org/workers/build/WORKER.md": "---\ndescription: Build.\n---\nBuild.",
       "org/workers/build/references/runbook.md": doc("Build runbook", "BUILD RUNBOOK v1"),
     });
     const { worker: deploy } = await workerOn(root, worker("deploy"));

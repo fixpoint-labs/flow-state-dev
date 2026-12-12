@@ -68,7 +68,8 @@ import {
   runGoal,
   silentLogger,
   untilIdle,
-  type ModulePatch
+  type ModulePatch,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
 
@@ -233,7 +234,7 @@ await runGoal(async (failures) => {
     } as never);
   };
   const state = createFlowState({
-    kits: [workforce({ directory: TREE })],
+    kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
         [filerKind]: workerFlow(filerFlow, { roles: ["manager"] }),

@@ -66,7 +66,8 @@ import {
   silentLogger,
   untilIdle,
   type ModulePatch,
-  workforceTree
+  workforceTree,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
@@ -354,7 +355,7 @@ function buildHost(filename: string) {
   };
 
   const state = createFlowState({
-    kits: [workforce({ directory: TREE })],
+    kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
         desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),

@@ -4,15 +4,15 @@
  * Two halves, split by when they can run:
  *
  * - {@link planKits}, at construction and synchronous: order the kits by
- *   `requires` (any listed order), resolve each kit's folder, and merge every
+ *   `requires` (any listed order), and merge every
  *   slot from what the kits that require its owner contribute, then from the
  *   app's own `fill`. Contributions run dependents first, so a kit's
  *   `contributes` reads its own slots already filled. Everything wrong here throws one
  *   `FlowStateConfigError` naming each problem, as a duplicate flow id does.
  * - {@link installKits}, at start-up: fill every slot that names `files` from
  *   the host's folders through the shared walk (`../folder/fill`), merge those
- *   fills in again, check every `required` slot, read every kit's folder
- *   through the claim pass, and refuse the app if anything failed (every
+ *   fills in again, check every `required` slot, and refuse the app if
+ *   anything failed (every
  *   problem named, all at once). Then run each install in order, find each
  *   hook fill none of its kit's flows runs, print the install report, and
  *   refuse the app for every such fill given in code or required by its
@@ -38,7 +38,6 @@ import { parseHookSlotKey, REQUEST_FINISHED, REQUEST_STARTED } from "@flow-state
 import { resolveSharedUserCellKey } from "../stores/scope-keys";
 import type { StoreRegistry } from "../stores/types";
 import { FlowStateConfigError } from "../errors/flow-error";
-import { openKitFolder } from "../folder/claim";
 import { deadHookLine, fillFromFiles, formatInstallReport, type FileFill, type FileSlot, type FolderSources, type InstallReport } from "../folder/fill";
 
 /** What construction settled about the kits, for start-up to install. */
@@ -47,8 +46,6 @@ export interface KitPlan {
   readonly order: readonly KitInstance[];
   /** Each declared slot's merged entries, by slot key. */
   readonly slots: ReadonlyMap<string, unknown>;
-  /** Each folder-owning kit's folder, by kit name, spelled as given (absolute or against the working directory). */
-  readonly folders: ReadonlyMap<string, string>;
   /** The app's own `fill`, kept to merge again once files have filled the slots. */
   readonly appFill: Readonly<Record<string, unknown>> | undefined;
 }
@@ -308,44 +305,11 @@ function settleSlots(
  * Settle what can be settled before start-up. Throws `FlowStateConfigError`
  * naming every problem with the list or its slots.
  */
-export function planKits(
-  kits: readonly KitInstance[],
-  appFill: Readonly<Record<string, unknown>> | undefined,
-  root: string | URL | undefined,
-): KitPlan {
+export function planKits(kits: readonly KitInstance[], appFill: Readonly<Record<string, unknown>> | undefined): KitPlan {
   const order = orderKits(kits);
   const { slots, problems } = settleSlots(order, appFill, new Map());
-
-  const base = rootPath(root);
-  const folders = new Map<string, string>();
-  const folderOwner = new Map<string, string>();
-  for (const kit of order) {
-    const directory = kit.definition.directory;
-    if (directory === undefined) continue;
-    // The kit's default reads against the app's root; a path the app typed
-    // into config reads as any path a user gives does, against the working
-    // directory.
-    // `spelled` keeps the path as written for the root check, which refuses a
-    // `..` stepping back through an earlier segment (a linked one would send
-    // the kernel elsewhere); `absolute` is normalized only to compare folders.
-    const spelled =
-      kit.directory !== undefined
-        ? kit.directory
-        : path.isAbsolute(directory.path)
-          ? directory.path
-          : `${base}${path.sep}${directory.path}`;
-    const absolute = path.resolve(spelled);
-    const other = folderOwner.get(absolute);
-    if (other !== undefined) {
-      problems.push(`kits "${other}" and "${kit.kitName}" both read the folder "${absolute}"; each kit owns its own.`);
-      continue;
-    }
-    folderOwner.set(absolute, kit.kitName);
-    folders.set(kit.kitName, spelled);
-  }
-
   if (problems.length > 0) refuse(problems);
-  return { order, slots, folders, appFill };
+  return { order, slots, appFill };
 }
 
 /** The report when there is nothing to say: no folders were handed over, or every file filled a slot. */
@@ -423,7 +387,7 @@ function fileContributions(
 
 /**
  * Fill every slot that names `files` from `folders`, check every `required`
- * slot, read every kit's folder, then install every kit, in order. Rejects
+ * slot, then install every kit, in order. Rejects
  * with one `FlowStateConfigError` naming every problem, across every kit,
  * before any install runs. Once every install has run, rejects again,
  * naming each hook fill no flow of its kit runs that was given in code or
@@ -469,41 +433,22 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
     }
   }
 
-  const read = new Map<string, unknown>();
-  const problems: string[] = [];
-  for (const kit of plan.order) {
-    const folder = plan.folders.get(kit.kitName);
-    if (folder === undefined) continue;
-    const what = `folder of kit "${kit.kitName}"`;
-    try {
-      const opened = await openKitFolder(folder, what);
-      read.set(kit.kitName, await kit.definition.directory!.read(opened.folder, { config: kit.config }));
-      for (const refused of await opened.unclaimed()) {
-        problems.push(`kit "${kit.kitName}": ${refused.error.message} (${folder})`);
-      }
-    } catch (err) {
-      problems.push(`kit "${kit.kitName}": ${(err as Error).message}`);
-    }
-  }
-
   const flows: FlowInstance<any, any>[] = [];
   const started: InstalledKits["started"][number][] = [];
   /** The required hook fills no flow of their kit joined, refused together after the last install (D1). */
   const unrun: string[] = [];
   try {
-    if (problems.length > 0 || fillProblems.length > 0) {
+    if (fillProblems.length > 0) {
       throw new FlowStateConfigError(
-        (fillProblems.length > 0
-          ? `createFlowState: the app can't start; the kits' slots can't be filled:\n`
-          : `createFlowState: the app can't start; a kit's folder was refused:\n`) +
-          [...fillProblems, ...problems].map((problem) => `  - ${problem}`).join("\n"),
+        `createFlowState: the app can't start; the kits' slots can't be filled:\n` +
+          fillProblems.map((problem) => `  - ${problem}`).join("\n"),
       );
     }
     for (const kit of plan.order) {
       const own = Object.fromEntries(
         Object.keys(kit.definition.slots ?? {}).map((name) => [name, slots.get(`${kit.kitName}.${name}`)]),
       );
-      const installed = await kit.definition.install({ config: kit.config, folder: read.get(kit.kitName), slots: own as never });
+      const installed = await kit.definition.install({ config: kit.config, slots: own as never });
       flows.push(...installed.flows);
       if (installed.onStarted !== undefined) started.push({ kitName: kit.kitName, onStarted: installed.onStarted });
       // A hook fill runs only where one of this kit's flows joined it, as each flow's resolver says.

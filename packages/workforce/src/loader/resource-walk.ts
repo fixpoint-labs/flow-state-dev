@@ -1,15 +1,12 @@
 /**
- * Where a `resources/` folder may sit — the one walk both resources doors ride,
- * and the list of places beside it.
+ * Where a `resources/` folder may sit — the walk `fsdev gen`'s module door
+ * rides, and the list of places beside it.
  *
- * Two doors read the same folders: the Markdown reader
- * (`./read-resources-directory`, for `resources/` and `references/`) and the
- * TypeScript module walk (`../codegen/discover-resource-modules`). They are
- * separate readers on purpose — one reader holding two conventions is the
- * mega-loader the shared walk primitives exist to prevent — but they must not
- * disagree about **where they look**. Each used to carry its own copy of the
- * descent through `org/`, its workers, the teams and theirs; this module is the
- * one copy, and both doors iterate what it yields.
+ * Two doors read the same folders: the workforce kit's `resources` and
+ * `references` slots, on the engine's shared walk (`./slots`), and the
+ * TypeScript module walk (`../codegen/discover-resource-modules`). The kit's
+ * slots name the same four places by pattern (`./tree-path`'s `LEVELS`); this
+ * walk is `fsdev gen`'s own, and its tests check the places against the list.
  *
  * **It yields places, not slot folders.** A place is a folder that may hold the
  * convention's slots, with what a door needs to read one there: its path, its
@@ -20,10 +17,8 @@
  *
  * **Refusals are yielded as facts, not reported in a wording.** A structural
  * refusal (`org/`, a `workers/` level, a team) already carries the shared
- * wording, and both doors file it as it comes. A refused worker folder is the
- * one place the doors name a thing differently — the Markdown door by the
- * folder's name, the module walk by its full path — so that event hands over
- * a builder that takes the name to put in the shared wording.
+ * wording, filed as it comes. A refused worker folder hands over a builder that
+ * takes the name to put in the shared wording.
  *
  * **The list and the walk are two representations in one file.** The walk
  * finds folders by walking; the list is what `fsdev gen` prints and what the
@@ -33,14 +28,14 @@
  * its pattern, and the tests check the yields against the list both ways. A new
  * place is a visit here and an entry on the list, in this one file.
  *
- * Not exported from `./index`: it is the doors' shared internals, not a
- * convention API. Node-only (`node:fs`, via the structural primitives).
+ * Not exported from `./index`: it is `fsdev gen`'s internals, not a convention
+ * API. Node-only (`node:fs`, via the structural primitives).
  */
 
 import path from "node:path";
-import { RESOURCES_SLOT, WORKERS_LEVEL, mintResourceRef } from "./resource-convention";
+import { RESOURCES_FOLDER, WORKERS_LEVEL, mintResourceRef } from "./resource-convention";
 import {
-  IGNORED_ENTRIES,
+  ignoredName,
   classify,
   openRoot,
   openStructuralDirectory,
@@ -49,10 +44,10 @@ import {
 } from "@flow-state-dev/engine/folder";
 import { walkTeams } from "./structural-directory";
 
-const ORG_PLACE = `org/${RESOURCES_SLOT}`;
-const ORG_WORKER_PLACE = `org/${WORKERS_LEVEL}/*/${RESOURCES_SLOT}`;
-const TEAM_PLACE = `teams/*/${RESOURCES_SLOT}`;
-const TEAM_WORKER_PLACE = `teams/*/${WORKERS_LEVEL}/*/${RESOURCES_SLOT}`;
+const ORG_PLACE = `org/${RESOURCES_FOLDER}`;
+const ORG_WORKER_PLACE = `org/${WORKERS_LEVEL}/*/${RESOURCES_FOLDER}`;
+const TEAM_PLACE = `teams/*/${RESOURCES_FOLDER}`;
+const TEAM_WORKER_PLACE = `teams/*/${WORKERS_LEVEL}/*/${RESOURCES_FOLDER}`;
 
 /**
  * The four places a `resources/` slot can be, as `fsdev gen` reports them and
@@ -220,13 +215,17 @@ export async function* walkWorkers(
   if (workers.entries === undefined) return;
 
   for (const workerName of options.workerOrder(workers.entries)) {
-    if (IGNORED_ENTRIES.has(workerName)) continue;
+    const dropping = await ignoredName(path.join(parentDir, WORKERS_LEVEL), workerName);
+    if (dropping === "skip") continue;
+    if (dropping !== undefined) {
+      yield { type: "refused", path: `${workersPath}/${workerName}`, error: dropping };
+      continue;
+    }
 
     // No name is special at this level — including `resources`. A folder here
     // is judged by the slot it occupies, not by what it looks like, which is
-    // the rule the other readers already apply: `readWorkforceDirectory` hires
-    // `teams/<t>/workers/resources/` off its `WORKER.md`, and `readWorkerSkills`
-    // reads that worker's own `skills/`. Skipping the name here would leave
+    // the rule the kit's slots already apply: `teams/<t>/workers/resources/WORKER.md`
+    // is a worker, and that worker's own `skills/` are its skills. Skipping the name here would leave
     // exactly one worker in the tree whose files are read by nothing and reported
     // by nothing — the silent drop this convention exists to remove,
     // reintroduced one level down.

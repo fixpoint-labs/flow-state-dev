@@ -20,7 +20,7 @@
 
 import path from "node:path";
 import {
-  IGNORED_ENTRIES,
+  ignoredName,
   classify,
   openRoot,
   openStructuralDirectory,
@@ -28,7 +28,7 @@ import {
   unreadable,
 } from "@flow-state-dev/engine/folder";
 import {
-  PACKAGES_SLOT,
+  PACKAGES_FOLDER,
   WORKERS_LEVEL,
   validateSegment,
   walkTeams,
@@ -37,10 +37,10 @@ import { BLOCKS_SLOT, readBlocksSlot } from "./discover-worker-blocks";
 
 /** Where a package's blocks may sit, as the command reports it. */
 export const PACKAGE_BLOCK_SLOT_PATTERNS: readonly string[] = Object.freeze([
-  `org/${PACKAGES_SLOT}/*/${BLOCKS_SLOT}`,
-  `org/${WORKERS_LEVEL}/*/${PACKAGES_SLOT}/*/${BLOCKS_SLOT}`,
-  `teams/*/${PACKAGES_SLOT}/*/${BLOCKS_SLOT}`,
-  `teams/*/${WORKERS_LEVEL}/*/${PACKAGES_SLOT}/*/${BLOCKS_SLOT}`,
+  `org/${PACKAGES_FOLDER}/*/${BLOCKS_SLOT}`,
+  `org/${WORKERS_LEVEL}/*/${PACKAGES_FOLDER}/*/${BLOCKS_SLOT}`,
+  `teams/*/${PACKAGES_FOLDER}/*/${BLOCKS_SLOT}`,
+  `teams/*/${WORKERS_LEVEL}/*/${PACKAGES_FOLDER}/*/${BLOCKS_SLOT}`,
 ]);
 
 /** One block a package carries. */
@@ -106,7 +106,11 @@ async function readWorkerPackagesSlots(
   const workers = await openStructuralDirectory(path.join(parentDir, WORKERS_LEVEL), workersPath);
   if (workers.entries === undefined) return;
   for (const workerName of [...workers.entries].sort()) {
-    if (IGNORED_ENTRIES.has(workerName)) continue;
+    const workerDropping = await ignoredName(path.join(parentDir, WORKERS_LEVEL), workerName);
+    if (workerDropping !== undefined) {
+      if (workerDropping !== "skip") problems.push(workerDropping.message);
+      continue;
+    }
     const workerDir = path.join(parentDir, WORKERS_LEVEL, workerName);
     if ((await classify(workerDir)).kind !== "directory") continue;
     // A badly named worker folder is the worker reader's to report, and the
@@ -128,14 +132,18 @@ async function readPackagesSlot(
   packageBlocks: DiscoveredPackageBlock[],
   problems: string[],
 ): Promise<void> {
-  const slotDir = path.join(parentDir, PACKAGES_SLOT);
-  const slotPath = `${parentPath}/${PACKAGES_SLOT}`;
+  const slotDir = path.join(parentDir, PACKAGES_FOLDER);
+  const slotPath = `${parentPath}/${PACKAGES_FOLDER}`;
   const slot = await openStructuralDirectory(slotDir, slotPath);
   if (slot.refusal !== undefined) problems.push(slot.refusal.error.message);
   if (slot.entries === undefined) return;
 
   for (const name of [...slot.entries].sort()) {
-    if (IGNORED_ENTRIES.has(name)) continue;
+    const dropping = await ignoredName(slotDir, name);
+    if (dropping !== undefined) {
+      if (dropping !== "skip") problems.push(dropping.message);
+      continue;
+    }
     const packageDir = path.join(slotDir, name);
     const address = `${slotPath}/${name}`;
     const entry = await classify(packageDir);

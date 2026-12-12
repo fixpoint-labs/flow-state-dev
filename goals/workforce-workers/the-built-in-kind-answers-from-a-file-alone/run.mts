@@ -196,14 +196,14 @@ function installationNamesNoFlows(source: string): string[] {
   if (withArgs.length > 0) {
     failures.push(`the harness hands the workforce kit more than its folder (${withArgs.join(" | ")}) — anything beyond the folder can carry a worker flow`);
   }
-  // Inside the wrapper: the kit's config is the folder alone — `generated` can carry worker flows.
+  // Inside the wrapper: the kit takes no config — `generated` can carry worker flows; its folder is a scope.
   const kits = callArguments(source, "workforce");
   if (kits.length === 0) {
     failures.push("the harness never calls the workforce kit — the check is not reading the install");
   }
-  const configured = kits.filter((args) => args !== "{ directory }");
+  const configured = kits.filter((args) => args.trim() !== "");
   if (configured.length > 0) {
-    failures.push(`the workforce kit is configured beyond its folder (${configured.join(" | ")}) — its config can carry a worker flow`);
+    failures.push(`the workforce kit is configured (${configured.join(" | ")}) — its config can carry a worker flow`);
   }
   // And the only slot filled is `flows`, which reads the installation back: `workerFlows` replaces a kind.
   const slots = [...source.matchAll(/\bslots\.(\w+)/g)].map((m) => m[1]!).filter((name) => name !== "flows");
@@ -220,10 +220,10 @@ function installationNamesNoFlows(source: string): string[] {
  */
 function scanMissesReplacementAgents(source: string): string[] {
   const fill = "fill: { [workforce.slots.flows]";
-  const kit = "workforce({ directory })";
+  const kit = "workforce()";
   const routes: Array<[string, string]> = [
     ["a workerFlows fill inside the wrapper", source.replace(fill, "fill: { [workforce.slots.workerFlows]: { agent: replacement }, [workforce.slots.flows]")],
-    ["a generated workerFlows config on the kit", source.replace(kit, "workforce({ directory, generated: { workerFlows: { agent: replacement } } })")],
+    ["a generated workerFlows config on the kit", source.replace(kit, "workforce({ generated: { workerFlows: { agent: replacement } } })")],
   ];
   const failures: string[] = [];
   for (const [route, mutated] of routes) {
@@ -298,7 +298,7 @@ await runGoal((failures) => {
       // nothing. Every verdict below is reached here, over every attempt.
       GOAL_TOKENS: JSON.stringify(Object.fromEntries(fixture.workers.map((w) => [w.id, w.token]))),
       GOAL_WORKFORCE_DIR: fixturePath(import.meta.url, "workforce"),
-      GOAL_MIXED_DIR: fixturePath(import.meta.url, "mixed-roster"),
+      GOAL_MIXED_DIR: fixturePath(import.meta.url, "mixed-roster/workforce"),
       GOAL_MIXED_VALID_ID: fixture.mixedRoster.validId,
     },
   });

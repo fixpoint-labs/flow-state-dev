@@ -419,10 +419,10 @@ class InternalFlowState<TSettings extends object>
     for (const flow of options.flows ?? []) {
       this.#registry.register(flow);
     }
-    // Kits: ordered, their slots merged and their folders resolved now, so a
-    // list nobody can install throws here. Their folders are read and their
+    // Kits: ordered and their slots merged now, so a
+    // list nobody can install throws here. Their files are read and their
     // flows registered at start-up (`#buildRuntime`).
-    this.#kitPlan = planKits(options.kits ?? [], options.fill, options.root);
+    this.#kitPlan = planKits(options.kits ?? [], options.fill);
 
     this.#allAdapters = collectAdapters(this.#stores);
 

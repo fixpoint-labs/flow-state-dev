@@ -35,7 +35,7 @@ import { createKitchenSinkTestModelResolver } from "@/lib/test-model-resolver";
 import chatAgentFlow from "@/flows/chat-agent/flow";
 import richTextComponentFlow from "@/flows/rich-text-component/flow";
 import weeklyDigestFlow from "@/flows/weekly-digest/flow";
-import { kitchenSinkWorkforce } from "@/lib/workforce-kit";
+import { kitchenSinkFolders, kitchenSinkWorkforce } from "@/lib/workforce-kit";
 import { availableHarnessFlows } from "@/lib/harness-gate";
 import { claudeCodeSessionFlow } from "@/lib/claude-code-mode";
 import { codexSessionFlow } from "@/lib/codex-mode";
@@ -143,6 +143,7 @@ const harnessFlows = await availableHarnessFlows<FlowInstance<any, any>>({
 // A kit's flow at an id one of this app's flows holds is refused at start.
 const flowstate = createFlowState({
   kits: [kitchenSinkWorkforce()],
+  folders: kitchenSinkFolders(),
   flows: [chatAgentFlow, richTextComponentFlow, weeklyDigestFlow, ...Object.values(harnessFlows)],
   models: {
     default: DEFAULT_KITCHEN_SINK_MODEL,

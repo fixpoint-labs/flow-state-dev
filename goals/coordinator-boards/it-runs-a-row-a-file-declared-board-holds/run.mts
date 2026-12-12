@@ -47,7 +47,7 @@ import {
   type WorkerInstallation
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { goalTmpDir, actingAs, hearsMessages, readTree, runGoal, silentLogger, untilIdle, workforceTree } from "../../lib/index.mts";
+import { goalTmpDir, actingAs, hearsMessages, readTree, runGoal, silentLogger, untilIdle, workforceTree, workforceFolders } from "../../lib/index.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -143,7 +143,7 @@ await runGoal(async (failures) => {
     } as never);
 
   const state = createFlowState({
-    kits: [workforce({ directory })],
+    kits: [workforce()], folders: workforceFolders(directory),
     fill: {
       [workforce.slots.workerFlows]: {
         [filerKind]: workerFlow(filerFlow, { roles: ["manager"] }),

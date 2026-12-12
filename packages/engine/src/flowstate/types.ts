@@ -179,10 +179,9 @@ export interface CreateFlowStateOptions<
   fill?: Readonly<Record<string, unknown>>;
 
   /**
-   * The app's folder, which a kit's default folder is read against: a path,
-   * or a URL such as `import.meta.url` (its directory). Defaults to the
-   * working directory. A `directory` given in a kit's config reads against
-   * the working directory instead.
+   * The app's folder: a path, or a URL such as `import.meta.url` (its
+   * directory). Defaults to the working directory. No kit reads files by it:
+   * the folders kits read are named once, in `folders`.
    */
   root?: string | URL;
 

@@ -1,5 +1,11 @@
 # Facts for Workforce (R-25, reference)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line. Sources are limited to what a fact sheet may cite: existing user docs, the exported surface and its doc comments, tests, `goals/`, and code read to confirm what a call returns. No spec, issue, changeset, `docs/internal`, `CLAUDE.md`, PR or commit text was read. Every surface named here is built, so no fact is a spec's name marked for reconciling.
 
 Tags. **[code]** read from the exported surface or its doc comment, no test pins it. **[test]** a test pins it. **[doc]** the existing user docs state it and the code agrees. **[derived]** worked out from two cited limits, not stated anywhere. **[absence]** true because the code has no such thing; say it only as "does not". Where an existing doc and the code disagree, the code wins and the fact is in "Contradictions found" at the end.

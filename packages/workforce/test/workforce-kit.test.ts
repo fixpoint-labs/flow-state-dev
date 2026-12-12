@@ -30,15 +30,20 @@ afterEach(async () => {
 
 const stores = { default: { primary: inMemoryStores() } };
 
-/** A workforce folder holding `files`, by path relative to it. */
+/** An app folder whose `workforce/` holds `files`, by path relative to that folder. */
 function tree(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "fsd-workforce-kit-"));
   dirs.push(dir);
   for (const [file, body] of Object.entries(files)) {
-    mkdirSync(join(dir, file, ".."), { recursive: true });
-    writeFileSync(join(dir, file), body);
+    mkdirSync(join(dir, "workforce", file, ".."), { recursive: true });
+    writeFileSync(join(dir, "workforce", file), body);
   }
   return dir;
+}
+
+/** The app's own folder as its one scope, trusted in its own code. */
+function folders(app: string) {
+  return { scopes: [{ path: app, scope: "folder" as const }], trusted: (root: string) => root === app };
 }
 
 const LEAD = "---\nname: Lead\ndescription: Answers the user.\n---\nYou are Lead.";
@@ -74,50 +79,52 @@ function track(state: FlowState): FlowState {
 describe("workforce as a kit", () => {
   it("serves the agent and roster flows for the workers its folder declares", async () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD });
-    const state = track(createFlowState({ kits: [workforce({ directory })], stores }));
+    const state = track(createFlowState({ kits: [workforce()], folders: folders(directory), stores }));
     await state.ready();
     expect([...state.meta.flowKeys].sort()).toEqual(["agent", "workforce-roster"]);
   });
 
-  it("refuses to start beside a file workforce doesn't read, naming each", async () => {
+  it("starts beside a file workforce doesn't read, and lists each under its folder in the install report", async () => {
     const directory = tree({
       "teams/core/workers/lead/WORKER.md": LEAD,
       "notes.txt": "a note",
-      // A worker flow is read, so the folder beside it is walked and the helper named on its own.
-      "flows/workers/coder.mts": "export {};",
+      "teams/core/notes.md": "a note",
       // `fsdev gen` default-imports every module from an ES module, which a
-      // CommonJS module's default export does not survive, so `.cts` is refused.
+      // CommonJS module's default export does not survive, so no slot reads `.cts`.
       "flows/workers/digest.cts": "export {};",
-      // A document is read, so its folder is walked and the `.cts` module named on its own.
       "teams/core/resources/handbook.md": "---\ndescription: How we work.\n---\nBe brief.",
       "teams/core/resources/ledger.cts": "module.exports = {};",
       "flows/helper.mts": "export {};",
-      "teams/core/notes.md": "a note",
       "flows/workers/nested/deep.ts": "export {};",
     });
-    const state = track(createFlowState({ kits: [workforce({ directory })], stores }));
+    const state = track(createFlowState({ kits: [workforce()], folders: folders(directory), stores }));
+    const { installReport } = await state.getRuntime();
+    const skipped = Object.fromEntries(installReport.skipped.map(({ folder, files }) => [folder.slice(directory.length + 1), files]));
+    expect(skipped).toEqual({
+      workforce: ["notes.txt"],
+      "workforce/flows": ["helper.mts"],
+      "workforce/flows/workers": ["digest.cts"],
+      "workforce/flows/workers/nested": ["deep.ts"],
+      "workforce/teams/core": ["notes.md"],
+      "workforce/teams/core/resources": ["ledger.cts"],
+    });
+    expect([...state.meta.flowKeys].sort()).toEqual(["agent", "workforce-roster"]);
+  });
+
+  it("refuses to start on code fsdev gen registers that the generated module doesn't hold, naming it", async () => {
+    const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD, "flows/workers/coder.mts": "export {};", "blocks/search.ts": "export {};" });
+    const state = track(createFlowState({ kits: [workforce({ generated: { blocks: { search: {} as never } } })], folders: folders(directory), stores }));
     const refused = await state.ready().then(
       () => "started",
       (error: Error) => error.message,
     );
-    for (const stray of [
-      "notes.txt",
-      "flows/helper.mts",
-      "flows/workers/digest.cts",
-      "teams/core/resources/ledger.cts",
-      "teams/core/notes.md",
-      "flows/workers/nested",
-    ]) {
-      expect(refused).toContain(`"${stray}"`);
-    }
-    expect(refused).not.toContain("WORKER.md");
-    expect(refused).not.toContain("coder.mts");
-    expect(refused).not.toContain("handbook.md");
+    expect(refused).toContain('"workforce/flows/workers/coder.mts" is code the generated module given to the kit (`generated`) does not hold: run `fsdev gen`');
+    expect(refused).not.toContain("search.ts");
   });
 
   it("refuses to start when a worker file doesn't load, naming it", async () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": "---\nname: [unclosed\n---\nYou are Lead." });
-    const state = track(createFlowState({ kits: [workforce({ directory })], stores }));
+    const state = track(createFlowState({ kits: [workforce()], folders: folders(directory), stores }));
     const refused = await state.ready().then(
       () => "started",
       (error: Error) => error.message,
@@ -145,7 +152,7 @@ describe("workforce as a kit", () => {
       }),
       install: () => ({ flows: [] }),
     });
-    const state = track(createFlowState({ kits: [helping(), workforce({ directory })], stores }));
+    const state = track(createFlowState({ kits: [helping(), workforce()], folders: folders(directory), stores }));
     await state.ready();
     expect([...state.meta.flowKeys].sort()).toEqual(["agent", "helper", "workforce-roster"]);
     const { registry } = await state.getRuntime();
@@ -158,7 +165,7 @@ describe("workforce as a kit", () => {
     let seen: WorkerInstallation | undefined;
     const state = track(
       createFlowState({
-        kits: [workforce({ directory })],
+        kits: [workforce()], folders: folders(directory),
         fill: {
           [workforce.slots.flows]: {
             // A flow that isn't a worker flow, built on the installation: its resources are the installation's.
@@ -181,7 +188,7 @@ describe("workforce as a kit", () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD, "flows/workers/agent.ts": "export {};" });
     // The generated module's `agent`: a flow of the app's own under the built-in's name.
     const generated = { workerFlows: { agent: workerFlow((installation) => helperFlow(installation, "agent")) } };
-    const state = track(createFlowState({ kits: [workforce({ directory, generated })], stores }));
+    const state = track(createFlowState({ kits: [workforce({ generated })], folders: folders(directory), stores }));
     await state.ready();
     const { registry } = await state.getRuntime();
     const agent = registry.get("agent") as unknown as { actions: Record<string, { block: { name: string } }> };
@@ -201,7 +208,7 @@ describe("workforce as a kit", () => {
       resources: { probeCount: defineResource({ scope: "user", stateSchema: z.object({ n: z.number().default(0) }) }) },
     });
     const generated = { resourceModules: { "teams/core/notes": notes, "teams/core/probe": probe } };
-    const state = track(createFlowState({ kits: [workforce({ directory, generated } as never)], stores }));
+    const state = track(createFlowState({ kits: [workforce({ generated } as never)], folders: folders(directory), stores }));
     await state.ready();
     const { registry } = await state.getRuntime();
     const agent = registry.get("agent") as unknown as { resources?: Record<string, unknown> };
@@ -211,8 +218,8 @@ describe("workforce as a kit", () => {
   it("refuses a generated module with a map it doesn't know, at construction", () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD });
     // `workerFlow` for `workerFlows`: a misspelled map would otherwise be dropped in silence.
-    expect(() => workforce({ directory, generated: { workerFlow: {} } as never })).toThrow(/generated/);
-    expect(() => workforce({ directory, generated: { blocks: "nope" } as never })).toThrow(/generated/);
+    expect(() => workforce({ generated: { workerFlow: {} } as never })).toThrow(/generated/);
+    expect(() => workforce({ generated: { blocks: "nope" } as never })).toThrow(/generated/);
   });
   it("declares the app's session fields on the agent and coordinator sessions: written on the server, read by the client, never seeded", async () => {
     const directory = tree({
@@ -221,7 +228,7 @@ describe("workforce as a kit", () => {
     });
     const state = track(
       createFlowState({
-        kits: [workforce({ directory, coordinator: { routeModel: "openai/gpt-6-luna" } })],
+        kits: [workforce({ coordinator: { routeModel: "openai/gpt-6-luna" } })], folders: folders(directory),
         fill: { [workforce.slots.sessionFields]: { repositoryId: { schema: z.string().min(1).optional(), written: "open" } } },
         stores,
         resolvePrincipal: (context: any) => {
@@ -259,7 +266,7 @@ describe("workforce as a kit", () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD });
     const state = track(
       createFlowState({
-        kits: [workforce({ directory })],
+        kits: [workforce()], folders: folders(directory),
         fill: { [workforce.slots.sessionFields]: { workProjectId: { schema: z.string().optional(), written: "open" } } },
         stores,
       }),
@@ -268,9 +275,9 @@ describe("workforce as a kit", () => {
   });
   it("takes session fields only through its `sessionFields` slot: the config key it replaced is refused, and so is an entry that says no `written`", async () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD });
-    expect(() => workforce({ directory, sessionFields: { region: z.string() } } as never)).toThrow(/sessionFields/);
+    expect(() => workforce({ sessionFields: { region: z.string() } } as never)).toThrow(/sessionFields/);
     expect(() =>
-      createFlowState({ kits: [workforce({ directory })], fill: { [workforce.slots.sessionFields]: { region: { schema: z.string() } as never } }, stores }),
+      createFlowState({ kits: [workforce()], folders: folders(directory), fill: { [workforce.slots.sessionFields]: { region: { schema: z.string() } as never } }, stores }),
     ).toThrow(/slot "workforce\.sessionFields".*"region"/);
   });
   it("serves the internal service flow its internalEvents config declares, and hands its publish to a worker flow built on the installation", async () => {
@@ -288,7 +295,7 @@ describe("workforce as a kit", () => {
     const topics = { "deploy.finished": { kinds: ["succeeded"], description: "A deploy finished." } };
     const state = track(
       createFlowState({
-        kits: [workforce({ directory, internalEvents: { topics } })],
+        kits: [workforce({ internalEvents: { topics } })], folders: folders(directory),
         fill: { [workforce.slots.workerFlows]: { announcer } },
         stores,
         resolvePrincipal: (context: any) => {

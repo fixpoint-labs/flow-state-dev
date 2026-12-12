@@ -30,9 +30,7 @@ import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { mockGenerator, testFlow } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { mintWorkers } from "../src/hire";
-import { readTeamsDirectory } from "../src/loader/read-teams-directory";
-import { readWorkforce } from "../src/loader/read-workforce";
-import { readWorkforceDirectory } from "../src/loader/read-workforce-directory";
+import { readTree } from "./read-tree";
 import {
   TEAM_INSTRUCTIONS_KEY,
   TEAM_MD,
@@ -48,11 +46,15 @@ const USER_ID = "one-human";
 let root: string;
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), "team-seam-"));
+  root = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "team-seam-")), "workforce");
+  await fs.mkdir(root);
 });
 afterEach(async () => {
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(path.dirname(root), { recursive: true, force: true });
 });
+
+/** The app's refusal as it would start over `root`, or "loaded". */
+const refusal = () => readTree(root).then(() => "loaded", (err: Error) => err.message);
 
 async function writeWorker(
   team: string,
@@ -106,12 +108,9 @@ describe("three doors, one constant", () => {
       `---\ndescription: Engineering.\n${TEAM_INSTRUCTIONS_KEY}: We answer within the hour.\n---\n`,
     );
 
-    const { teams, errors } = await readTeamsDirectory(root);
-
-    expect(teams).toEqual([]);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]!.kind).toBe("refused-declaration");
-    expect(errors[0]!.error.message).toContain(TEAM_INSTRUCTIONS_KEY);
+    const refused = await refusal();
+    expect(refused).toContain(`${TEAM_MD} in "engineering/"`);
+    expect(refused).toContain(TEAM_INSTRUCTIONS_KEY);
   });
 
   it("refuses the imposed key in a WORKER.md", async () => {
@@ -121,11 +120,9 @@ describe("three doors, one constant", () => {
       `description: The lead.\n${TEAM_INSTRUCTIONS_KEY}: We answer within the hour.`,
     );
 
-    const { workers, errors } = await readWorkforceDirectory(root);
-
-    expect(workers).toEqual([]);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]!.error.message).toContain(TEAM_INSTRUCTIONS_KEY);
+    const refused = await refusal();
+    expect(refused).toContain('WORKER.md in "lead/"');
+    expect(refused).toContain(TEAM_INSTRUCTIONS_KEY);
   });
 
   it("refuses the imposed key on a hand-built record, at the hire", () => {
@@ -210,8 +207,7 @@ describe("three doors, one constant", () => {
 
     await writeWorker("engineering", "lead", "description: The lead.");
     await writeTeamMd("engineering", `---\ndescription: Eng.\n${impostor}: ours\n---\n\nStay.\n`);
-    const { teams, errors } = await readTeamsDirectory(root);
-    expect(errors).toEqual([]);
+    const { teams } = await readTree(root);
     expect(teams[0]!.declared[impostor]).toBe("ours");
   });
 });
@@ -383,8 +379,7 @@ describe("end to end, from files", () => {
     await writeTeamMd("pentest", "---\ndescription: Red team.\n---\n\nStay in scope.\n");
     await writeTeamMd("billing", "---\ndescription: Money.\n---\n\nNever refund blind.\n");
 
-    const { workers, teamErrors } = await readWorkforce(root);
-    expect(teamErrors).toEqual([]);
+    const { workers } = await readTree(root);
 
     const minted = mintWorkers(workers);
     const config = (id: string) =>

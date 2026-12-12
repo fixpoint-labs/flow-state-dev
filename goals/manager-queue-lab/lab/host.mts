@@ -54,11 +54,11 @@ import {
   type WorkerManifest,
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import type { WorkforceFolder } from "@flow-state-dev/workforce/loader";
+import type { WorkforceRoster } from "@flow-state-dev/workforce/loader";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { actingAs, readTree, untilIdle, workforceTree } from "../../lib/index.mts";
+import { actingAs, readTree, untilIdle, workforceTree, workforceFolders } from "../../lib/index.mts";
 import { BUILDER_KIND, defineBuilderWorkerFlow, workLineSchema, type WorkLine } from "./workforce/flows/workers/builder.mts";
 
 /** The authored tree — the one path this code names. Everything else is walked. */
@@ -136,7 +136,7 @@ export interface OpenLabOptions {
 
 /** Everything a check needs to drive and observe one lab. */
 export interface Lab {
-  roster: WorkforceFolder;
+  roster: WorkforceRoster;
   /** The workers as hired, by id, with the flow each runs on. */
   hired: Record<string, string>;
   /** The manager's id, read off the tree rather than named. */
@@ -321,7 +321,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   // The kit's start refuses the WHOLE roster when any worker would be refused
   // on its turn, naming the worker. Nothing is registered partially.
   const state = createFlowState({
-    kits: [workforce({ directory })],
+    kits: [workforce()], folders: workforceFolders(directory),
     fill: { [workforce.slots.workerFlows]: { [COORDINATOR_FLOW]: coordinator, [BUILDER_KIND]: builder } },
     stores: { default: { primary: options.stores } },
     modelResolver: resolver,

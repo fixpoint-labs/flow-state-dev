@@ -13,7 +13,8 @@ import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite"
 import { fetch, search } from "@flow-state-dev/tools";
 import { githubTrustedReviewers, operatorGitHub, projectSourceTools, type OperatorGitHubTokenRead, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { readWorkforceFolder } from "@flow-state-dev/workforce/loader";
+import { readWorkforceRoster } from "@flow-state-dev/workforce/loader";
+import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, type WorkspaceSetup } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { inventoryWriterFlow, openAppInventory } from "./flows/inventory.mts";
@@ -99,8 +100,10 @@ export function screenshotCommand(command: string | undefined, paths: string | u
 export async function openTeammates(options: TeammatesOptions) {
   const workdir = workingFolder(options.workdir);
   const tree = options.tree ?? join(packageRoot(import.meta.url), "workforce");
+  // The app's own folder, where the tree sits, trusted in this code: every kit reads it as a scope.
+  const folders: FolderSources = { scopes: [{ path: dirname(tree), scope: "folder" }], trusted: (root) => root === dirname(tree) };
   // Who each worker hands work to, and who picks the reviewers' tool: a read of the tree the kit installs, claiming nothing.
-  const declared = (await readWorkforceFolder({ path: tree, claim: () => undefined })).workers.map((w) => [w.id, w.declared.delegates, w.declared.capabilities] as const);
+  const declared = (await readWorkforceRoster(folders)).workers.map((w) => [w.id, w.declared.delegates, w.declared.capabilities] as const);
   const delegates = Object.fromEntries(declared.filter(([, d]) => d === "all" || Array.isArray(d)).map(([id, d]) => [id, d])) as Record<string, "all" | string[]>;
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   const agents = codingAgents(options.agentGitHub);
@@ -125,7 +128,6 @@ export async function openTeammates(options: TeammatesOptions) {
   let installation: WorkerInstallation | undefined;
   const kits = [
     workforce({
-      directory: tree,
       agent: {
         settings: { icon: z.string().optional(), color: z.string().optional() },
         showSettings: ["icon", "color", "model"],
@@ -164,6 +166,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const ui = serveUiFills(await buildUiFills(kits, options.uiFillsDir ?? join(dirname(options.runsRoot), "ui-fills"), { fill }));
   const state = createFlowState({
     kits: [...kits, ui.kit],
+    folders,
     fill,
     flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates, pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },

@@ -1,11 +1,10 @@
 /**
- * The team walk every workforce-tree reader shares.
+ * The team walk `fsdev gen`'s code walks share.
  *
- * Workers come from `org/workers/` and `teams/<id>/workers/`, a worker's
- * skills from three `skills/` folders, and three readers held their own copy
- * of the walk down to a team folder, which had already drifted twice. That
- * walk is here, once. What a reader does *inside* a team is deliberately not:
- * that is where the conventions are supposed to differ.
+ * The workforce kit reads its conventions through the engine's shared walk
+ * (`./slots`); `fsdev gen` walks an app's own folder to find the code it
+ * registers, and its walks share this one copy of the descent to a team
+ * folder. What a walk does *inside* a team is its own.
  *
  * The primitives below it (`classify`, `openStructuralDirectory`, the refusal
  * wordings, `IGNORED_ENTRIES`) are the engine's (`@flow-state-dev/engine/folder`),
@@ -16,7 +15,7 @@
 
 import path from "node:path";
 import {
-  IGNORED_ENTRIES,
+  ignoredName,
   classify,
   openStructuralDirectory,
   refusedSymlink,
@@ -77,7 +76,12 @@ export async function* walkTeams(
   if (teams.entries === undefined) return;
 
   for (const id of teams.entries) {
-    if (IGNORED_ENTRIES.has(id)) continue;
+    const dropping = await ignoredName(path.join(root, "teams"), id);
+    if (dropping === "skip") continue;
+    if (dropping !== undefined) {
+      await report(`teams/${id}`, dropping);
+      continue;
+    }
 
     const dir = path.join(root, "teams", id);
     const teamPath = `teams/${id}`;

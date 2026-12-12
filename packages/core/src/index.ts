@@ -116,7 +116,6 @@ export type {
   KeyedSlot,
   KitDefinition,
   KitFactory,
-  KitFolder,
   KitInstallation,
   KitInstallInput,
   KitInstance,

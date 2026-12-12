@@ -12,6 +12,12 @@
  *   name in that scope, and the host's `plugin` accepts its manifest. With no
  *   `enables` or no `plugin`, no plugin is read.
  *
+ * A scope whose folder is not a `.flow-state/` is an app's own folder (its
+ * source tree, which holds `workforce/` beside everything else): it has no
+ * plugins, and only the top-level folders a slot's pattern reaches are read,
+ * so the rest of the app is never walked. A `.flow-state/` and every plugin
+ * in it are read whole, so a file no slot reads there is always reported.
+ *
  * A root that fails the gate is listed in the report and never opened. Every
  * root that passes is opened through `openRoot` and listed once; each
  * real file is matched against every slot's `files` pattern and handed, one at
@@ -34,6 +40,7 @@ import type { SlotFile, SlotFiles } from "@flow-state-dev/core";
 import {
   DATA_DIR,
   ENV_FILE,
+  FLOW_STATE_DIR,
   PLUGIN_KIT_DIR,
   PLUGIN_MANIFEST,
   PLUGINS_DIR,
@@ -134,7 +141,26 @@ interface OpenRoot {
   readonly scopeIndex: number;
   readonly plugin?: string;
   readonly skip: ReadonlySet<string>;
+  /** Set for an app's own folder: the only top-level names read; `undefined` reads the whole root. */
+  readonly only?: ReadonlySet<string>;
   readonly required: readonly string[];
+}
+
+/** Whether a scope's folder is a `.flow-state/`, the host's layout, rather than an app's own folder. */
+const isFlowStateDir = (scope: FolderScope): boolean => path.basename(scope.path) === FLOW_STATE_DIR;
+
+/**
+ * The top-level names the slots' patterns reach, or `undefined` when a pattern
+ * starts with a glob and so may reach any of them.
+ */
+function reachedTops(slots: readonly FileSlot[]): ReadonlySet<string> | undefined {
+  const tops = new Set<string>();
+  for (const { files } of slots) {
+    const top = files.pattern.split("/")[0]!;
+    if (/[*?[\]{}()!+@]/.test(top)) return undefined;
+    tops.add(top);
+  }
+  return tops;
 }
 
 /**
@@ -150,6 +176,7 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
   const skipped = new Map<string, string[]>();
   const fills = new Map<string, FileFill[]>(slots.map((entry) => [entry.key, []]));
   const matchers = slots.map((entry) => ({ entry, matches: picomatch(entry.files.pattern) }));
+  const reached = reachedTops(slots);
 
   const roots: OpenRoot[] = [];
   for (const [scopeIndex, scope] of sources.scopes.entries()) {
@@ -157,6 +184,10 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
     if (gate === "absent") continue; // A scope with no folder fills nothing.
     if (gate === "not-trusted") {
       notTrusted.push(scope.path);
+      continue;
+    }
+    if (!isFlowStateDir(scope)) {
+      roots.push({ path: scope.path, scope, scopeIndex, skip: new Set(), ...(reached !== undefined ? { only: reached } : {}), required: [] });
       continue;
     }
     roots.push({ path: scope.path, scope, scopeIndex, skip: SCOPE_LAYOUT, required: [] });
@@ -168,7 +199,7 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
     let files: readonly string[];
     try {
       await openRoot(root.path, where);
-      const listed = await listFiles(root.path, root.skip);
+      const listed = await listFiles(root.path, root.skip, root.only === undefined ? {} : { only: root.only });
       for (const report of listed.refused) problems.push(`${where}: ${report.error.message} (${root.path})`);
       files = listed.files;
     } catch (err) {
@@ -244,7 +275,7 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
 export async function passedPlugins(sources: FolderSources): Promise<PluginRoot[]> {
   const passed: PluginRoot[] = [];
   for (const [scopeIndex, scope] of sources.scopes.entries()) {
-    if ((await scopeGate(scope, sources)) !== "read") continue;
+    if (!isFlowStateDir(scope) || (await scopeGate(scope, sources)) !== "read") continue;
     for (const root of await pluginRoots(scope, scopeIndex, sources, [], [], new Map())) {
       passed.push({ name: root.plugin!, path: root.path, scope: scope.scope });
     }

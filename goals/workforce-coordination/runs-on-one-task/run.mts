@@ -327,7 +327,7 @@ async function walk(failures: string[], tell: Tell, report: string[]): Promise<v
     await attempts("a", async (attempt) => {
       const cast = pickCast();
       const store = join(SCRATCH, `a-${attempt}-${RUN_STAMP}.sqlite`);
-      const tree = writeCast(join(SCRATCH, `tree-a-${attempt}-${RUN_STAMP}`), cast);
+      const tree = writeCast(join(SCRATCH, `tree-a-${attempt}-${RUN_STAMP}`, "workforce"), cast);
       report.push(`a attempt ${attempt}: ${cast.topic}, word "${cast.word}", fact "${cast.fact}", steer "${cast.steerWord}", store ${store}`);
       const { served } = await serve(`a-${attempt}`, store, tree);
       try {
@@ -345,7 +345,7 @@ async function walk(failures: string[], tell: Tell, report: string[]): Promise<v
     await attempts("b", async (attempt) => {
       const cast = pickCast();
       const store = join(SCRATCH, `b-${attempt}-${RUN_STAMP}.sqlite`);
-      const tree = writeCast(join(SCRATCH, `tree-b-${attempt}-${RUN_STAMP}`), cast);
+      const tree = writeCast(join(SCRATCH, `tree-b-${attempt}-${RUN_STAMP}`, "workforce"), cast);
       const f: string[] = [];
       const first = await serve(`b-${attempt}-killed`, store, tree, [KILL_AFTER_ENDING], { GOAL_KILL: "after-ending" });
       const k = await walkUntilKilled({ origin: first.served.origin, store, shipped, cast, exited: first.served.exited, say });
@@ -400,7 +400,7 @@ async function walk(failures: string[], tell: Tell, report: string[]): Promise<v
     await attempts("c", async (attempt) => {
       const cast = pickCast();
       const store = join(SCRATCH, `c-${attempt}-${RUN_STAMP}.sqlite`);
-      const tree = writeCast(join(SCRATCH, `tree-c-${attempt}-${RUN_STAMP}`), cast, "fails");
+      const tree = writeCast(join(SCRATCH, `tree-c-${attempt}-${RUN_STAMP}`, "workforce"), cast, "fails");
       const patches = control?.leg === "c" ? control.patches : [];
       const { served, mark } = await serve(`c-${attempt}`, store, tree, patches);
       const f: string[] = [];

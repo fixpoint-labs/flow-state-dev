@@ -10,7 +10,7 @@ import type { KitInstance } from "@flow-state-dev/core";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
-import { kitchenSinkWorkforce } from "../lib/workforce-kit";
+import { kitchenSinkFolders, kitchenSinkWorkforce } from "../lib/workforce-kit";
 
 /** What the kit served, once started. */
 export interface ServedWorkforce {
@@ -21,11 +21,12 @@ export interface ServedWorkforce {
   state: FlowState;
 }
 
-/** Start `kit` (kitchen-sink's own by default) and read what it serves. Rejects as `ready()` does. */
-export async function serveWorkforce(kit: KitInstance = kitchenSinkWorkforce()): Promise<ServedWorkforce> {
+/** Start `kit` over `tree` (kitchen-sink's own by default) and read what it serves. Rejects as `ready()` does. */
+export async function serveWorkforce(kit: KitInstance = kitchenSinkWorkforce(), tree?: string): Promise<ServedWorkforce> {
   let installation: WorkerInstallation | undefined;
   const state = createFlowState({
     kits: [kit],
+    folders: kitchenSinkFolders(tree),
     // Builds no flow: the entry only keeps the installation the kit hands it.
     fill: { [workforce.slots.flows]: { read: (hired: WorkerInstallation) => ((installation = hired), []) } },
     stores: { test: { primary: inMemoryStores() } },
