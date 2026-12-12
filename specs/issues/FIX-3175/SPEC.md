@@ -68,9 +68,9 @@ The QA plan, in the order [`orchestration.md`](../../../docs/contributing/orches
   `settings.json` is read, each field marked with the TypeScript helper `trustedOnly` (the JSON Schema key `"x-fsd-trustedOnly": true`) is ignored ([FIX-3176 D:101](https://github.com/fixpoint-labs/flow-state-dev/blob/296060a/specs/issues/FIX-3176/DECISIONS.md#L101), merged in #6328 at `296060a`), and the report lists the
   folder. Trust it through `init`'s confirmation; the next start loads it. With `gitRepository: true`,
   `init`'s first commit holds only `.flow-state/settings.json` and `.gitignore` ([#6379](https://github.com/fixpoint-labs/flow-state-dev/pull/6379) at `c0aa26a`).
-- **Shares:** type `pack`, then `add` from an archive URL; then change one byte and see "not
-  enabled". `add` on `main` refuses an archive URL (ER-7 says it takes one): a finding unless the
-  owner accepts file-only `add` first.
+- **Shares:** type `pack`, then `add` the archive file it wrote; then change one byte and see
+  "not enabled". `add` takes a file or a git remote, never an archive URL (the owner's call,
+  2026-12-12; ER-7 as amended).
 - **Maintains the foundation:** the lead measure, below.
 
 **3 · Each child's own goal check**, re-run on the same commit: FIX-3171's
@@ -138,6 +138,6 @@ fixture host nobody keeps current.
 
 No numbered decisions: the plan follows the closure rule and the epic's goal.
 
-**Open:** whether `add` takes an archive URL; see [DECISIONS](DECISIONS.md). It does not block the build.
+**Open: none.**
 
 Improvement · `goals/` · medium · closure of [FIX-3166](../../epics/FIX-3166/SPEC.md)

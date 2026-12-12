@@ -80,8 +80,8 @@ Run over the set, not per member: see the spec-set PR body.
     Its goal calls the exported functions; the closure repeats its legs through the commands, as
     its spec asks. The cloned-repo journey checks `init`'s first commit under `gitRepository`.
     The "public-address check" this spec patched does not exist for git remotes (ER-7), so
-    nothing is patched. `add` on `main` refuses an archive URL; the *Shares* journey still types
-    one, and its refusal is a finding unless the owner accepts file-only `add`.
+    nothing is patched. `add` takes a file or a git remote, never an archive URL: the owner
+    decided it on 2026-12-12 ("A is fine"), so the *Shares* journey adds the packed file.
   - **FIX-3172's call** (the EM, 2026-12-12, in its build): an app's own `workforce/` folder
     stays where it is, and the shared walk reads only the top-level folders a slot reaches. The
     fixture keeps its workers there, and an unreached top-level folder of the app's own is not a
@@ -91,8 +91,6 @@ Run over the set, not per member: see the spec-set PR body.
     `$HOME`, never above it.
   - **Direction approved by the EM under Jake's delegation (2026-12-12): no one-way door.** Each
     line above changes what the closure asserts, not a public API, stored shape, sign-in or security
-    trade-off. Whether `add` takes an archive URL is left to the owner and is not decided here.
+    trade-off. The one owner call it touched, file-or-git `add`, the owner made (2026-12-12).
 
-**Open:** whether `add` takes an archive URL (ER-7 says it does; `main` refuses one). The owner
-decides; until then the *Shares* journey's refusal is a finding, not a pass. It does not block the
-build.
+**Open: none.**
