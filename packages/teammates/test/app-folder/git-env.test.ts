@@ -1,10 +1,10 @@
 /**
- * The git Teammates runs reads only the folder it opened: `GIT_DIR` and the other names that point
- * git at another repository, or load code into it, are dropped from its environment, so a folder
- * no repository holds is refused even when the environment Teammates was started with names one.
+ * The start hook's git reads only the folder it opened (the workspace's host git, whose environment
+ * is an allowlist): a `GIT_DIR` in the environment Teammates was started with points it nowhere else,
+ * so a folder no repository holds is refused. (A folder another user owns: the app kit's
+ * `repositoryTop`, tested with its CLI.)
  */
 import { execFileSync } from "node:child_process";
-import { chownSync } from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,24 +36,6 @@ describe("the git Teammates runs", () => {
     process.env.GIT_DIR = join(elsewhere, ".git");
     const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: folder, principals: "single", write: () => {} });
     await expect(teammatesApp(opened, { modelResolver: scriptedModels({}) as never })).rejects.toThrow(/is not in a git repository/);
-  }, 60_000);
-});
-
-// A folder another uid owns (a host bind mount): git refuses it, and the start says why and what to do,
-// never that it isn't a repository. Needs root to give the folder away.
-describe("a folder another user owns", () => {
-  it.runIf(process.getuid?.() === 0)("is refused naming its owner, and how to run as them or take it over", async () => {
-    const folder = temp("owned");
-    execFileSync("git", ["init", "-q", folder]);
-    mkdirSync(join(folder, ".flow-state"));
-    writeFileSync(join(folder, ".flow-state", "settings.json"), "{}\n");
-    const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: folder, principals: "single", write: () => {} });
-    chownSync(folder, 12345, 12345);
-    chownSync(join(folder, ".git"), 12345, 12345);
-    const started = teammatesApp(opened, { modelResolver: scriptedModels({}) as never });
-    await expect(started).rejects.toThrow(new RegExp(`${folder}.*uid 12345`));
-    await expect(started).rejects.toThrow(/--user 12345:12345/);
-    await expect(started).rejects.toThrow(/chown/);
   }, 60_000);
 });
 

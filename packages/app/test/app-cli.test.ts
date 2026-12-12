@@ -7,7 +7,7 @@
  * fails only on a real problem.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -270,6 +270,34 @@ describe("init with gitRepository", () => {
     });
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
   const isRepository = (dir: string) => existsSync(join(dir, ".git"));
+
+  // A folder another user owns (a host bind mount): git refuses it, and init says whose it is and what to do,
+  // in whatever language the machine speaks. Needs root to give the folder away.
+  it.runIf(process.getuid?.() === 0).each([
+    ["English", {}],
+    ["a German machine", { LANG: "de_DE.UTF-8", LC_ALL: "de_DE.UTF-8", LANGUAGE: "de" }],
+  ] as const)("refuses a repository another user owns, naming the owner and how to run as them, on %s", async (_name, locale) => {
+    const owned = join(box.root, "owned");
+    mkdirSync(owned);
+    execFileSync("git", ["init", "-q", owned]);
+    chownSync(owned, 12345, 12345);
+    chownSync(join(owned, ".git"), 12345, 12345);
+    const before = { LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, LANGUAGE: process.env.LANGUAGE };
+    Object.assign(process.env, locale);
+    try {
+      const out = io();
+      expect(await repoCli(true).run(["init", owned, "--trust"], out)).toBe(1);
+      const said = out.lines.join("\n");
+      expect(said).toContain(`${owned} belongs to uid 12345`);
+      expect(said).toContain("docker run --user 12345:12345");
+      expect(said).toContain("chown");
+    } finally {
+      for (const [name, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
 
   it("makes the trusted folder a git repository when none holds it", async () => {
     const out = io();

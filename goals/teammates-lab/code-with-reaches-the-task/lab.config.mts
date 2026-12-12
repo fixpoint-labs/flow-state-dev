@@ -19,9 +19,8 @@ import { handler, sequencer } from "@flow-state-dev/core";
 import { harnessRunInputSchema, type Harness, type HarnessFeeds } from "@flow-state-dev/core/harness";
 import { scriptedHarness } from "@flow-state-dev/harness-manager";
 import { filingConversationBoard } from "@flow-state-dev/workforce";
-import { openAppFolder } from "@flow-state-dev/app/host";
 import { teammatesApp } from "../../../packages/teammates/server/app.ts";
-import { OLD_LAYOUT, teammatesKit } from "../../../packages/teammates/server/kit.ts";
+import { openTeammatesFolder } from "../../../packages/teammates/server/kit.ts";
 import { signedInUser } from "../lab.mts";
 
 const need = (key: string) => {
@@ -67,6 +66,6 @@ const planner: Harness = {
 };
 
 /** The folder this process runs in, opened as `teammates start` opens one. */
-const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: process.cwd(), principals: "single", oldLayout: OLD_LAYOUT });
+const opened = await openTeammatesFolder();
 
 export default await teammatesApp(opened, { user: signedInUser, tree: need("GOAL_WORKERS_TREE"), scriptedHarnessStepMs: STEP_MS, moreHarnesses: [planner] });

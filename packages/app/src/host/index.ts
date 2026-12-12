@@ -25,7 +25,7 @@ export { runAppHost, DEFAULT_HOST, type AppHostOptions, type HostRuntime } from 
 export { requestRestart, reportWatchFiles } from "./server/restart-parent";
 export { resolvePackageExport } from "./server/package-export";
 // The app CLI (mechanism row app-cli): init, start, doctor, and trust's one confirmation.
-export { createAppCli, type AppCliIo, type AppCommand, type AppCommandArgs } from "./cli/cli";
+export { createAppCli, repositoryTop, type AppCliIo, type AppCommand, type AppCommandArgs } from "./cli/cli";
 // The folder a command opens, and opening it, for a host that serves an app without the CLI
 // (`fsdev dev --app` over the app's config) or a command beside `start` that fronts it.
 export { openAppFolder, resolveFolder, type OpenedFolder } from "./cli/folder";

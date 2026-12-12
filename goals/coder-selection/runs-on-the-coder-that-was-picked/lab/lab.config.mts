@@ -6,12 +6,11 @@
  * (`signedInUser`, an in-process override), so a second principal can post. `fsdev dev --config`
  * serves it.
  */
-import { openAppFolder } from "@flow-state-dev/app/host";
 import { teammatesApp } from "../../../../packages/teammates/server/app.ts";
-import { OLD_LAYOUT, teammatesKit } from "../../../../packages/teammates/server/kit.ts";
+import { openTeammatesFolder } from "../../../../packages/teammates/server/kit.ts";
 import { signedInUser } from "../../../teammates-lab/lab.mts";
 
 /** The folder this process runs in, opened as `teammates start` opens one. */
-const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: process.cwd(), principals: "single", oldLayout: OLD_LAYOUT });
+const opened = await openTeammatesFolder();
 
 export default await teammatesApp(opened, { user: signedInUser, scriptedHarnessStepMs: 200 });

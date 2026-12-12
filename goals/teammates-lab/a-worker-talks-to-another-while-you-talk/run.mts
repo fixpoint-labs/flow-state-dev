@@ -374,8 +374,6 @@ await runGoal(async (failures, tell_) => {
   const mark = join(dir, "patched.txt");
   const patches = control?.patches ?? [];
   if (patches.length > 0) console.error(`GOAL_CONTROL=${CONTROL} patches:\n${describePatches(patches, REPO_ROOT)}`);
-  // A control that edits lead's file needs a workers' tree the lab is served with in place of its
-  // own: `teammates start` takes none yet (a seam pending a decision), so those controls can't run.
   // A control that edits lead's file does it in a copy of the workers' tree, never the repository's,
   // and serves it through the goal's own config (`lab.config.mts`), over the same start hook.
   let tree: string | undefined;

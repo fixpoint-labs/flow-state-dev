@@ -8,8 +8,8 @@
  * help as the built-ins are. With `gitRepository`, `init` also makes a folder
  * it trusts a git repository, when none holds it.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
@@ -378,22 +378,40 @@ function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], c
 }
 
 /**
- * Whether a git repository holds `folder`, its own or a parent's. Only git's
- * own answer, exit 128 with "not a git repository", means none.
+ * The top of the git repository that holds `folder`, its own or a parent's;
+ * `undefined` when none does. Only git's own answer, exit 128 with "not a git
+ * repository", means none.
  *
- * @throws AppHostError when git can't answer (a timeout, no git, a `.git` it can't read).
+ * @throws AppHostError (exit 1) when git can't answer (a timeout, no git, a
+ *   `.git` it can't read), with git's own message; for a repository another
+ *   user owns, which git refuses, naming the owner and how to run as them or
+ *   take the folder over.
  */
-async function inRepository(folder: string): Promise<boolean> {
+export async function repositoryTop(folder: string): Promise<string | undefined> {
   try {
     // The match below is on git's English message: `LC_ALL=C` overrides the host's `LANG`/`LC_*`
     // that `hostGit` passes, and under C gettext ignores `LANGUAGE` (which isn't passed anyway).
-    await hostGit(["rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: LOCAL_GIT_TIMEOUT_MS, env: { LC_ALL: "C" } });
-    return true;
+    const { stdout } = await hostGit(["rev-parse", "--show-toplevel"], { cwd: folder, timeoutMs: LOCAL_GIT_TIMEOUT_MS, env: { LC_ALL: "C" } });
+    return resolve(stdout.trim());
   } catch (error) {
     const { code, stderr } = error as { code?: unknown; stderr?: unknown };
-    if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return false;
+    if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return undefined;
+    // Git refuses a repository another user owns (a host bind mount, say); nothing here turns that check off.
+    if (typeof stderr === "string" && /dubious ownership/i.test(stderr)) {
+      const { uid, gid } = statSync(folder);
+      throw new AppHostError(
+        `${folder} belongs to uid ${uid}, and git refuses a repository another user owns. ` +
+          `Run as that user (in Docker: docker run --user ${uid}:${gid} …), or take the folder over: chown -R $(id -u):$(id -g) ${folder}`,
+        1,
+      );
+    }
     throw new AppHostError(`git can't tell whether a repository holds ${folder}: ${errorText(error)}`, 1);
   }
+}
+
+/** Whether a git repository holds `folder` ({@link repositoryTop}). */
+async function inRepository(folder: string): Promise<boolean> {
+  return (await repositoryTop(folder)) !== undefined;
 }
 
 /** The folder's `.git` path. */

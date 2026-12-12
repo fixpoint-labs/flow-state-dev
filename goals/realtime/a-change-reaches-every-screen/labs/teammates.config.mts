@@ -6,13 +6,12 @@
  * The run serves it twice with `fsdev dev --config`, and swaps the host's store line to Postgres
  * as each process loads it (`run.mts`).
  */
-import { openAppFolder } from "@flow-state-dev/app/host";
 import { teammatesApp } from "../../../../packages/teammates/server/app.ts";
-import { OLD_LAYOUT, teammatesKit } from "../../../../packages/teammates/server/kit.ts";
+import { openTeammatesFolder } from "../../../../packages/teammates/server/kit.ts";
 import { labModels } from "./scripts.mts";
 
 /** The folder this process runs in, opened as `teammates start` opens one. */
-const opened = await openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot: process.cwd(), principals: "single", oldLayout: OLD_LAYOUT });
+const opened = await openTeammatesFolder();
 
 export default await teammatesApp(opened, {
   modelResolver: labModels(/You are (Chief of Staff|chief-of-staff)[,.]/i, "teammates.coder"),

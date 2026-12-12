@@ -7,7 +7,7 @@
  *
  * Model-free: each lab is served by `fsdev serve` over its own config, the
  * real install, with harness-manager's scripted harness under each harness id
- * (`GOAL_HARNESS=stub`), and no model key.
+ * (Teammates: the start hook's scripted-coder override, `goals/teammates-lab/scripted.config.mts`), and no model key.
  *
  * - a: Teammates on kits. Its flows; a task filed from Lead's conversation,
  *   whose *Code with* pick is Codex, runs on the codex entry and
@@ -39,7 +39,7 @@ import {
   stopProcessGroup,
   type ModulePatch,
 } from "../../lib/index.mts";
-import { TEAMMATES_BIN, teammatesFolder } from "../../teammates-lab/lab.mts";
+import { SCRIPTED_CONFIG, teammatesFolder } from "../../teammates-lab/lab.mts";
 
 const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
 const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
@@ -97,17 +97,15 @@ interface Served {
 }
 
 /**
- * `fsdev serve` over the config in `cwd`, or with `folder`, `teammates start` over that folder;
+ * `fsdev serve` over the config in `cwd`, or with `config`, over that config in `cwd`;
  * resolves once it answers, or once it has exited.
  */
-async function serve(name: string, cwd: string, env: Record<string, string>, folder?: string): Promise<Served> {
+async function serve(name: string, cwd: string, env: Record<string, string>, config?: string): Promise<Served> {
   const port = 47_000 + randomInt(0, 9_000);
   const origin = `http://127.0.0.1:${port}`;
   let log = "";
-  const [command, args] =
-    folder === undefined
-      ? [TSX, [FSDEV, "serve", "--port", String(port), "--host", "127.0.0.1"]]
-      : [process.execPath, [TEAMMATES_BIN, "start", folder, "--port", String(port), "--no-open"]];
+  const args = [FSDEV, "serve", ...(config === undefined ? [] : ["--config", config]), "--port", String(port), "--host", "127.0.0.1"];
+  const command = TSX;
   const child = spawn(command, args, { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"], env });
   const keep = (chunk: Buffer) => {
     log += chunk.toString();
@@ -174,9 +172,9 @@ await runGoal(async (failures, tell) => {
     TEAMMATES_USER: USER,
     // Not codex: a task that runs on codex was routed by the conversation's pick.
     TEAMMATES_HARNESS: "cursor",
-    GOAL_HARNESS: "stub",
+    // Every coding worker on the scripted coder: the start hook's override, through the goals' own config.
     GOAL_HARNESS_STEP_MS: "200",
-  })), teammatesFolderAt);
+  })), SCRIPTED_CONFIG);
   try {
     if (teammates.exited !== undefined) {
       failures.push(`a:start: Teammates did not start (exit ${teammates.exited}): ${teammates.log().split("\n").filter((line) => /refus|can't|names no flow|problem/i.test(line)).slice(0, 4).join(" | ")}`);

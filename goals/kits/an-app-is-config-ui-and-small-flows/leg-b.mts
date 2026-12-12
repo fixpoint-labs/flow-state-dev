@@ -19,7 +19,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
 import { goalTmpDir, intentFreeEnv, REPO_ROOT, sleep, stopProcessGroup, type Tell } from "../../lib/index.mts";
-import { TEAMMATES_BIN, teammatesFolder, teammatesStore } from "../../teammates-lab/lab.mts";
+import { SCRIPTED_CONFIG, teammatesFolder, teammatesStore } from "../../teammates-lab/lab.mts";
 import { hostWiring } from "../../../labs/test-support/inventory.mts";
 import { grepRepo } from "./inventory.mts";
 import { recordedWrites } from "./leg-w.mts";
@@ -40,15 +40,16 @@ const APPS = ["packages/teammates", "labs/claude-code-style"];
 
 type Served = { child: ChildProcess; origin: string; log: () => string; exited?: number };
 
-/** `teammates start` over a scratch repository as its folder; resolves once it answers, or once it has exited. */
+/** Teammates over a scratch repository as its folder, its coders scripted; resolves once it answers, or once it has exited. */
 async function serveTeammates(dir: string, env: Record<string, string>): Promise<Served> {
   const port = 47_000 + randomInt(0, 9_000);
   const origin = `http://127.0.0.1:${port}`;
   let log = "";
   mkdirSync(dir, { recursive: true });
   const workdir = join(dir, "workdir");
-  const folderEnv = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER, GOAL_HARNESS: "stub", ...env });
-  const child = spawn(process.execPath, [TEAMMATES_BIN, "start", workdir, "--port", String(port), "--no-open"], { detached: true, stdio: ["ignore", "pipe", "pipe"], env: folderEnv });
+  const folderEnv = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER, ...env });
+  // Every coding worker on the scripted coder: the start hook's override, through the goals' own config over the folder.
+  const child = spawn(TSX, [FSDEV, "dev", "--app", join(TEAMMATES, "cli", "index.ts"), "--config", SCRIPTED_CONFIG, "--port", String(port), "--no-open"], { cwd: workdir, detached: true, stdio: ["ignore", "pipe", "pipe"], env: folderEnv });
   const keep = (chunk: Buffer) => {
     log += chunk.toString();
     writeFileSync(join(dir, "server.log"), log);

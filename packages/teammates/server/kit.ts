@@ -8,6 +8,7 @@
  * `TEAMMATES_*` variables from the launch environment (`launchEnv`, never a found `.env` file) are
  * read over the settings, so a container or a service unit can pin a value without editing the folder.
  */
+import { openAppFolder } from "@flow-state-dev/app/host";
 import { defineKit } from "@flow-state-dev/core";
 import { trustedOnly } from "@flow-state-dev/app/kit";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
@@ -62,6 +63,15 @@ export const teammatesKit = defineKit({
   config: configSchema,
   install: () => ({ flows: [] }),
 });
+
+/**
+ * Open `workingRoot` for Teammates as `teammates start` opens it: the app kit's `openAppFolder`,
+ * with Teammates' kit and its old layout refused by name. What `fsdev.config.mts` and a goal's own
+ * config hand `teammatesApp`.
+ */
+export function openTeammatesFolder(workingRoot: string = process.cwd()) {
+  return openAppFolder({ app: "teammates", kit: teammatesKit, workingRoot, principals: "single", oldLayout: OLD_LAYOUT });
+}
 
 /** The variable each setting is pinned by. */
 const SETTING_VARIABLES = {
