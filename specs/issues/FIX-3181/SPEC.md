@@ -111,7 +111,7 @@ Three copies of the host layer become one, and fsdev, Teammates and Shift Manage
 | The debt | |
 |---|---|
 | **Removes** | fsdev's host as fsdev's; Shift Manager's wrapper; through FIX-3169, Teammates' four copies and `supervise.ts` |
-| **Adds** | A multi-principal host's per-call resolver (`host/cli/principal-models.ts`) has no `resolveEvaluationModel`, so an evaluator given a model string refuses there; the engine never substitutes the default resolver. No issue filed yet |
+| **Adds** | A multi-principal host's per-call resolver (`host/cli/principal-models.ts`) has no `resolveEvaluationModel`, so an evaluator given a model string refuses there; the engine never substitutes the default resolver. Paid by [FIX-3204](https://linear.app/fixpoint-labs/issue/FIX-3204) |
 | **Leaves** | The DevTool's own server (the epic's *stays*) |
 
 **Net: down.** Two restart parents and three host entry points become one each.
