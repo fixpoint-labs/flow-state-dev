@@ -15,7 +15,7 @@ import { intentFreeEnv, refuseIfAnswering, repoPath, sleep, stopProcessGroup } f
 /** The package whose `teammates` command, config and pages the lab serves. */
 export const TEAMMATES_PACKAGE = repoPath("packages", "teammates");
 /** The `teammates` command, as an install runs it. */
-export const TEAMMATES_BIN = join(TEAMMATES_PACKAGE, "bin", "teammates.mjs");
+const TEAMMATES_BIN = join(TEAMMATES_PACKAGE, "bin", "teammates.mjs");
 const FSDEV = repoPath("packages", "fsdev", "bin", "fsdev.ts");
 const TSX = repoPath("node_modules", ".bin", "tsx");
 export { sleep };
@@ -42,13 +42,22 @@ export function teammatesFolder(workdir: string, home: string, env: Record<strin
   return served;
 }
 
+/** Teammates served over a folder: its process, its address, its log so far, and its exit code if it exited before answering. */
+export interface ServedTeammates {
+  child: ChildProcess;
+  origin: string;
+  log: () => string;
+  exited?: number;
+}
+
 /**
  * Serve the folder `workdir` on `port` and wait until it answers: `teammates start`, or, when the
  * goal serves pages of its own (`pages`, a patched copy) or a config of its own (`config`, which
  * opens the folder as Teammates' own does and adds in-process overrides to `teammatesApp`),
- * `fsdev dev` over that config in the folder.
+ * `fsdev dev` over that config in the folder. Resolves once it answers, or with `exited` once it
+ * has exited (a folder it refuses, say).
  */
-export async function serveTeammatesFolder(o: { workdir: string; env: Record<string, string>; port: number; pages?: string; config?: string; log: string }): Promise<{ child: ChildProcess; origin: string; log: () => string }> {
+export async function serveTeammatesFolder(o: { workdir: string; env: Record<string, string>; port: number; pages?: string; config?: string; log: string }): Promise<ServedTeammates> {
   const origin = `http://127.0.0.1:${o.port}`;
   await refuseIfAnswering(origin);
   const own = o.pages === undefined && o.config === undefined;
@@ -65,7 +74,7 @@ export async function serveTeammatesFolder(o: { workdir: string; env: Record<str
   child.stdout!.on("data", keep);
   child.stderr!.on("data", keep);
   for (const until = Date.now() + 120_000; Date.now() < until; await sleep(500)) {
-    if (child.exitCode !== null) throw new Error(`setup: Teammates exited (${child.exitCode}); log tail:\n${log.slice(-2000)}`);
+    if (child.exitCode !== null) return { child, origin, log: () => log, exited: child.exitCode };
     if (await fetch(`${origin}/api/flows`, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false)) return { child, origin, log: () => log };
   }
   stopProcessGroup(child);
@@ -89,8 +98,9 @@ export async function startTeammates(
   config?: string,
 ): Promise<{ child: ChildProcess; origin: string }> {
   const served = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER: user, ...env });
-  const { child, origin } = await serveTeammatesFolder({ workdir, env: served, port, ...(pages === undefined ? {} : { pages }), ...(config === undefined ? {} : { config }), log: join(dir, "server.log") });
-  return { child, origin };
+  const lab = await serveTeammatesFolder({ workdir, env: served, port, ...(pages === undefined ? {} : { pages }), ...(config === undefined ? {} : { config }), log: join(dir, "server.log") });
+  if (lab.exited !== undefined) throw new Error(`setup: Teammates exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
+  return { child: lab.child, origin: lab.origin };
 }
 
 /**

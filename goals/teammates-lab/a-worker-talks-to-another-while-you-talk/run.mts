@@ -196,7 +196,9 @@ function diskOf(checkout: string) {
 /** Start the lab's server over `checkout` as its folder, refusing a port something already answers on. */
 async function startLab(checkout: string, env: Record<string, string>, log: string): Promise<{ child: ChildProcess; origin: string }> {
   const config = env.GOAL_WORKERS_TREE === undefined ? {} : { config: fileURLToPath(new URL("./lab.config.mts", import.meta.url)) };
-  const { child, origin } = await serveTeammatesFolder({ workdir: checkout, env, port: fixture.port, log, ...config });
+  const lab = await serveTeammatesFolder({ workdir: checkout, env, port: fixture.port, log, ...config });
+  if (lab.exited !== undefined) throw new Error(`the lab exited (${lab.exited}) before it answered; log: ${log}`);
+  const { child, origin } = lab;
   return { child, origin };
 }
 

@@ -118,6 +118,18 @@ describe("teammates serve", () => {
     expect(garbled.stderr).toContain("isn't a hash from `teammates hash-password`");
   });
 
+  // The sign-in page shows the team's own name, as the Settings screen does: the folder's setting, or TEAMMATES_NAME over it.
+  it("names the team on the sign-in page from the folder's settings, and TEAMMATES_NAME over them", async () => {
+    const appDir = await appFolder();
+    writeFileSync(join(appDir, ".flow-state", "settings.json"), `${JSON.stringify({ teammates: { name: "Night shift" } })}\n`);
+    const fromFolder = await served(appDir, ["--host", "127.0.0.1"]);
+    expect(await (await fetch(new URL("sign-in", fromFolder.url))).text()).toContain("Night shift");
+    fromFolder.child.kill("SIGTERM");
+    await fromFolder.exited;
+    const pinned = await served(appDir, ["--host", "127.0.0.1"], { ...STARTED, TEAMMATES_NAME: "Day shift" });
+    expect(await (await fetch(new URL("sign-in", pinned.url))).text()).toContain("Day shift");
+  });
+
   // The serving line is a promise the server is up: a folder start refuses never gets it.
   it("doesn't say it is serving when the folder behind it doesn't start", async () => {
     const root = mkdtempSync(join(tmpdir(), "teammates-serve-"));

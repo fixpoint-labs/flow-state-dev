@@ -39,7 +39,7 @@ import {
   stopProcessGroup,
   type ModulePatch,
 } from "../../lib/index.mts";
-import { TEAMMATES_BIN, teammatesFolder } from "../../teammates-lab/lab.mts";
+import { serveTeammatesFolder, teammatesFolder } from "../../teammates-lab/lab.mts";
 
 const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
 const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
@@ -96,19 +96,12 @@ interface Served {
   exited?: number;
 }
 
-/**
- * `fsdev serve` over the config in `cwd`, or with `folder`, `teammates start` over that folder;
- * resolves once it answers, or once it has exited.
- */
-async function serve(name: string, cwd: string, env: Record<string, string>, folder?: string): Promise<Served> {
+/** `fsdev serve` over the config in `cwd`; resolves once it answers, or once it has exited. */
+async function serve(name: string, cwd: string, env: Record<string, string>): Promise<Served> {
   const port = 47_000 + randomInt(0, 9_000);
   const origin = `http://127.0.0.1:${port}`;
   let log = "";
-  const [command, args] =
-    folder === undefined
-      ? [TSX, [FSDEV, "serve", "--port", String(port), "--host", "127.0.0.1"]]
-      : [process.execPath, [TEAMMATES_BIN, "start", folder, "--port", String(port), "--no-open"]];
-  const child = spawn(command, args, { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"], env });
+  const child = spawn(TSX, [FSDEV, "serve", "--port", String(port), "--host", "127.0.0.1"], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"], env });
   const keep = (chunk: Buffer) => {
     log += chunk.toString();
     writeFileSync(join(TMP, `${name}.log`), log);
@@ -170,13 +163,14 @@ await runGoal(async (failures, tell) => {
   const coderFile = readFileSync(join(TEAMMATES, "workforce/teams/teammates/workers/coder/WORKER.md"), "utf8");
   if (/^harness:/m.test(coderFile) || !/^flow: coder$/m.test(coderFile)) throw new Error("setup: Teammates' coder worker no longer names `flow: coder` with no `harness:`");
   const teammatesFolderAt = workingFolder(teammatesDir);
-  const teammates = await serve("teammates", teammatesFolderAt, teammatesFolder(teammatesFolderAt, join(teammatesDir, "home"), labEnv({
+  // `teammates start` over its folder, as the shared Teammates lab starts it.
+  const teammates = await serveTeammatesFolder({ workdir: teammatesFolderAt, port: 47_000 + randomInt(0, 9_000), log: join(TMP, "teammates.log"), env: teammatesFolder(teammatesFolderAt, join(teammatesDir, "home"), labEnv({
     TEAMMATES_USER: USER,
     // Not codex: a task that runs on codex was routed by the conversation's pick.
     TEAMMATES_HARNESS: "cursor",
     GOAL_HARNESS: "stub",
     GOAL_HARNESS_STEP_MS: "200",
-  })), teammatesFolderAt);
+  })) });
   try {
     if (teammates.exited !== undefined) {
       failures.push(`a:start: Teammates did not start (exit ${teammates.exited}): ${teammates.log().split("\n").filter((line) => /refus|can't|names no flow|problem/i.test(line)).slice(0, 4).join(" | ")}`);

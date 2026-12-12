@@ -18,14 +18,14 @@ import type { AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs, styleText, type ParseArgsOptionsConfig } from "node:util";
-import { createAppCli, launchEnv, resolveFolder } from "@flow-state-dev/app/host";
+import { createAppCli, kitSettings, launchEnv, resolveFolder, resolveTrust } from "@flow-state-dev/app/host";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { isLoopbackHost } from "@flow-state-dev/node";
 import { plainHttpRefusal } from "@flow-state-dev/node/sign-in";
 import { freePort } from "@flow-state-dev/workspace";
 import { teammatesApp } from "../server/app.ts";
 import { createGateway } from "../server/gateway.ts";
-import { DEFAULT_PORT, OLD_LAYOUT, teammatesKit } from "../server/kit.ts";
+import { DEFAULT_PORT, OLD_LAYOUT, resolveSettings, teammatesKit } from "../server/kit.ts";
 import { packageRoot } from "../server/package-root.ts";
 import { teammatesReadiness } from "../server/readiness.ts";
 import { HASH_VARIABLE, makePasswordHash, readPasswordHash } from "../server/sign-in.ts";
@@ -149,7 +149,7 @@ async function serve(argv: readonly string[]): Promise<number> {
     passwordHash: () => credential.hash,
     target: () => inner,
     appDir: workingRoot,
-    name: startedWith.TEAMMATES_NAME?.trim() || "Teammates",
+    name: await teamName(workingRoot, startedWith),
     secureCookie: startedWith.TEAMMATES_SECURE_COOKIE === "1",
     trustProxy: startedWith.TEAMMATES_TRUST_PROXY === "1",
   });
@@ -182,6 +182,20 @@ async function serve(argv: readonly string[]): Promise<number> {
   gateway.closeAllConnections();
   await new Promise((resolveClose) => gateway.close(resolveClose));
   return code;
+}
+
+/**
+ * The team's name, as `start` resolves it for `workingRoot`: the kit's settings (the person's, then the
+ * folder's), with `TEAMMATES_NAME` from the launch environment over them. Settings that don't read
+ * fall back to "Teammates" here: `start` refuses them, and says why, right after.
+ */
+async function teamName(workingRoot: string, startedWith: Readonly<Record<string, string>>): Promise<string> {
+  try {
+    const settings = await kitSettings(teammatesKit).read({ workingRoot, trust: await resolveTrust(workingRoot, [teammatesKit]) });
+    return resolveSettings(settings, startedWith).name;
+  } catch {
+    return "Teammates";
+  }
 }
 
 /**
