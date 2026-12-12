@@ -31,10 +31,10 @@ flowchart TD
 **What FIX-3199 requires of FIX-3170's `.flow-state/`** (requirements, not its definition):
 
 - **R1 · Committed at the repository root,** so a clone of `main` on a volume carries `.flow-state/settings.json` with no step at start.
-- **R2 · Opens untrusted.** `teammates start <root>` starts on it with no trust granted: anything it sets `trustedOnly` (`checks`, `setup`) simply doesn't run under the super app, and nothing it needs to start is `trustedOnly`.
+- **R2 · Opens untrusted.** `teammates start <root>` starts on it with no trust granted: the `setup` and `checks` [FIX-3170's D1](../FIX-3170/DECISIONS.md#d1) commits are `trustedOnly`, so they go unread under the super app, and nothing it needs to start is `trustedOnly`.
 - **R3 · No old-layout path at the root** (`teammates.json`, `.teammates/`, `kits/*/kit.json`, `.fsdev/`), which `teammates start` refuses.
 
-![D1, which folder the super app opens Teammates on. Chosen: this repository, by a committed settings file. Instead of: a folder of its own made by teammates init. It comes down to what the team works on: this repository against an empty one. The price: a setting saved in pnpm dev dirties a tracked file. Locks in: the repository root is a Teammates folder. Flips if the super app's team should not work on this repository](figures/d1-the-folder.svg)
+![D1, which folder the super app opens Teammates on. Chosen: this repository, on the .flow-state folder FIX-3170 commits. Instead of: a folder of its own made by teammates init. It comes down to what the team works on: this repository against an empty one. The price: a setting saved in pnpm dev dirties a tracked file. Locks in: the super app opens this checkout, named; FIX-3170 owns its contents. Flips if the super app's team should not work on this repository](figures/d1-the-folder.svg)
 
 It comes down to what the team works on: a folder of its own is an empty repository.
 
