@@ -111,7 +111,7 @@ fill); extend the item-renderers reference page with the renderers slot. Written
 | The debt | |
 |---|---|
 | **Removes** | `defineScreens` and the Teammates-only screen runtime, before they ever merge |
-| **Adds** | The global module table host libraries ride on (`globalThis`, one key): permanent by design, the price of no page rebuild ([D1](DECISIONS.md#d1)) |
+| **Adds** | The global module table host libraries ride on (`globalThis`, one key): permanent by design, the price of no page rebuild ([D1](DECISIONS.md#d1)). `UiSlot` loads a fill's module only: a stylesheet the fill imports is built and served, but the page never loads it. No issue filed yet |
 | **Leaves** | The devtool's own `SchemaForm`; Tailwind compiled per fill, as #6285 does |
 
 **Net: down.** One bundler and one screen API for every app, where #6285 adds a Teammates-only pair.
