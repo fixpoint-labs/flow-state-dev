@@ -23,7 +23,7 @@ host, with no sign-in of its own; its constant-resolver gap is FIX-3043's existi
 | **The real need** | "One sign-in behaviour, in one place, instead of two that drift," and "the app host's sign-in must close this for every app" (the issue) |
 | **Smaller, and rejected** | "Every kit app gets `loopbackOnly`." Closes the hole by keeping every app off the network, and the next app that wants a network copies Teammates' gateway |
 | **Bigger, and not this issue's** | Teammates on the host, its gateway deleted (FIX-3188); `fsdev serve`'s credential handover (FIX-3076); telling a constant resolver from a real check everywhere else (FIX-3043); several users per server (FIX-3151 D8) |
-| **Not done if** | A kit app binds a network with no hash, whatever its resolver · a kit app on the default resolver starts off loopback, even with sign-in on · a page, the API or a WebSocket answers without the cookie · a restart signs a person out · a folder `.env` sets the hash · `fsdev serve` calls `serve()` itself · `loopbackOnly` is accepted |
+| **Not done if** | A kit app binds a network with no hash, whatever its resolver · a kit app on the default resolver starts off loopback, even with sign-in on (a constant resolver passes) · a page, the API or a WebSocket answers without the cookie · a restart signs a person out · a folder `.env` sets the hash · `fsdev serve` calls `serve()` itself · `loopbackOnly` is accepted |
 
 ```mermaid
 flowchart LR
@@ -40,7 +40,7 @@ The check reads the real port and real HTTP answers, not the command's message.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/app-kit/the-host-signs-callers-in/` · no model · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | a: no hash, `start --host 0.0.0.0` exits 2 and the port refuses a connect. b: hash set, a page redirects to `/sign-in`, the API and a WebSocket get 401; signed in, a flow call runs as the operator, and after exit 75 the cookie still works. c: `fsdev serve --host 0.0.0.0` on the default resolver exits 3 and binds nothing; with a bearer-secret resolver it binds, and a flow call answers 401 without the token and 200 with it. d: no `loopbackOnly` under `packages/`; `fsdev serve` calls `runAppHost(` and imports nothing from `@flow-state-dev/node` |
+| **Signal** | a: no hash, `start --host 0.0.0.0` exits 2 and the port refuses a connect. b: hash set, a page redirects to `/sign-in`, the API and a WebSocket get 401; signed in, a flow call runs as the operator, and after exit 75 the cookie still works. c: the guard reads the resolver the app passed. A kit app on the default resolver, hash set, exits 2 off loopback and binds nothing; on a constant resolver it binds. `fsdev serve --host 0.0.0.0` on the default resolver exits 3 and binds nothing; with a bearer-secret resolver it binds, and a flow call answers 401 without the token and 200 with it. d: no `loopbackOnly` under `packages/`; `fsdev serve` calls `runAppHost(` and imports nothing from `@flow-state-dev/node` |
 | **Input** | A temp app on `createAppCli` whose resolver returns a fixed user; a temp fsdev config |
 | **Anti-game** | The app imports nothing from `@flow-state-dev/teammates`; the sign-in is exercised over HTTP from outside the process |
 | **Control that must fail** | `GOAL_CONTROL=resolver-rule-only` (a kit app's `start` takes `serve()`'s rule, so a custom resolver passes) must FAIL leg a |
@@ -56,7 +56,7 @@ flowchart LR
     FS["fsdev serve"] --> SV["serve() directly"]
   end
   subgraph after["After"]
-    AS["every kit app · start · sign-in or loopback"] --> H2["runAppHost · sign-in on the one port · the caller resolved"]
+    AS["every kit app · start · sign-in or loopback"] --> H2["runAppHost · sign-in on the one port · the gate verifies the operator"]
     FS2["fsdev serve · no sign-in"] --> H2
   end
 ```
@@ -72,13 +72,13 @@ Two hosts become one, and the sign-in moves from one app's gateway into it.
 -  loopbackOnly: { hint: "To serve others, run: my-app serve" },
    start: (opened) => createFlowState({
      ...,
-     resolvePrincipal: () => ({ userId: settings.user }),   // unchanged, behind the gate (D3 open)
+     resolvePrincipal: () => ({ userId: settings.user }),   // unchanged: answers for the operator the gate verified
    }),
  });
 
  # the operator, on a server
 -my-app start --host 0.0.0.0          # bound with no sign-in, or refused by loopbackOnly
-+my-app hash-password < password > hash   # the app mounts the kit's hashPasswordCommand
++my-app hash-password < password > hash   # a kit built-in
 +MY_APP_PASSWORD_HASH="$(cat hash)" MY_APP_SECURE_COOKIE=1 my-app start --host 0.0.0.0
 ```
 
@@ -97,7 +97,7 @@ flowchart LR
   H -->|"no"| C{"session cookie valid"}
   C -->|"no"| X["a page goes to sign-in · anything else 401"]
   C -->|"yes"| P["pages · flow API · WebSocket"]
-  P --> PR["the caller resolved from the verified cookie · the operator"]
+  P --> PR["the app's own resolver · the operator the gate verified"]
 ```
 
 Every request passes the sign-in first; the principal comes from the cookie the host signed,
@@ -118,7 +118,7 @@ never from the body, the query or a header (BP-031).
 | Mechanism rows `app-host` (`runAppHost`), `sign-in` (`createSignIn`), `authentication` (`createBearerSecretPrincipalResolver`) | **Composed**. Searched `createSignIn`, `createServer(`, `serve(`, `resolvePrincipal` across `packages/` and `apps/`: two sign-ins today (the super app's proxy, Teammates' `gateway.ts`); the host's is a third until FIX-3188 |
 | `fsdev serve` (`fsdev/src/commands/serve.ts`) calls `@flow-state-dev/node`'s `serve()` | **Replaced** by a `runAppHost` call; flags, rule and exit codes kept |
 | `createAppCli({ loopbackOnly })` (#6378, FIX-3169) | **Removed, no alias** (BP-034); its job becomes every kit app's rule ([D1](DECISIONS.md#d1)) |
-| Teammates' `hash-password` and `MIN_PASSWORD_LENGTH` (`teammates/cli/bin.ts`, `server/sign-in.ts`) | **Extracted** to an exported `AppCommand` an app mounts through `commands`; Teammates swaps to it in FIX-3188 |
+| Teammates' `hash-password` and `MIN_PASSWORD_LENGTH` (`teammates/cli/bin.ts`, `server/sign-in.ts`) | **Moved** into `createAppCli` as a built-in; Teammates' registration and copy are deleted in the implementation PR |
 | [FIX-3151 D8](../../epics/FIX-3151/DECISIONS.md#d8-hash) and [its amendment](../../epics/FIX-3151/DECISIONS.md#d8-amend) | **Amended in part**: the sign-in is on the app's port, not a proxy in front (the owner, FIX-3188's re-scope). Credential rules **kept** |
 | [FIX-3165](../../epics/FIX-3165/DECISIONS.md#who-owns-what) ER-5 (one host), ER-3 (`launchEnv`), [D8](../../epics/FIX-3165/DECISIONS.md#d8)/ER-11 (verified identity) | **Kept**; ER-5 completed |
 | FIX-3043's open question (a resolver marker, or a probe) | **Left open** ([D1](DECISIONS.md#d1)) |
@@ -127,13 +127,12 @@ never from the body, the query or a header (BP-031).
 |---|---|---|
 | Sign-in in `runAppHost` (`signIn`) and `createAppCli` (`<APP>_PASSWORD_HASH`) | `createSignIn`; Teammates' `gateway.ts` | Reuses it; the cookie name moves from the gateway |
 | `createSignIn.handle` composed on `serve()`'s pre-route path | `serve()`'s fetch wrapper and `upgrade` handler, where `createNetworkAuthGuard` runs today | Composed on the existing path; whether it is a public `ServeOptions` field is the implementer's |
-| A principal resolver over the host's cookie, shape open ([D3](DECISIONS.md#open-principal)) | `createBearerSecretPrincipalResolver`; `OpenedFolder`'s `admin()` | Extends `authentication`: only the host can verify its cookie |
 | The cookie key handed to each restart child | The restart parent's IPC channel | Extends `app-host` |
-| `hashPasswordCommand` | Teammates' command; the kit's `commands` mount | Moved; mounted, not a reserved name |
+| `hash-password` built in | Teammates' command; the kit's `commands` mount | Moved; built in, so no app forgets it |
 
 | The debt | |
 |---|---|
-| **Removes** | `fsdev serve`'s own host; `loopbackOnly`. Through FIX-3188, `gateway.ts` and Teammates' `hash-password` copy |
+| **Removes** | `fsdev serve`'s own host; `loopbackOnly`; Teammates' `hash-password` copy. Through FIX-3188, `gateway.ts` |
 | **Adds** | A third sign-in until FIX-3188; the implementation lands so that it and Teammates' `gateway.ts` are live together as briefly as possible, with FIX-3188 right after. Two network rules, a kit app's and everyone else's, so a constant resolver still passes under `fsdev serve`. Paid by [FIX-3188](https://linear.app/fixpoint-labs/issue/FIX-3188) and [FIX-3043](https://linear.app/fixpoint-labs/issue/FIX-3043) |
 | **Leaves** | The super app's proxy; no answer on the port during a restart's second or two |
 
@@ -152,8 +151,6 @@ lands, and `fsdev serve` with a constant resolver stays on the network.
 1. **[D1](DECISIONS.md#d1) · Off loopback, a kit app needs the host's sign-in; `fsdev serve` keeps today's rule until FIX-3043.** If wrong: a kit app whose flows check a bearer secret needs a sign-in it doesn't use.
 2. **[D2](DECISIONS.md#d2) · Every kit app turns sign-in on with `<APP>_PASSWORD_HASH` in its launch environment.** If wrong: four variable names per app, in operators' unit files, costly to rename.
 
-3. **Open · [D3](DECISIONS.md#open-principal) · How an app gets the caller from the host's cookie.** Recommended: a resolver factory beside `createBearerSecretPrincipalResolver`, wired by the host; apps keep their own resolver.
-
-D1 is the one to weigh.
+**Open: none.** D1 is the one to weigh.
 
 Feature · `app` + `node` + `fsdev` + `teammates` (two lines) · medium · epic FIX-3165 · blocks FIX-3188

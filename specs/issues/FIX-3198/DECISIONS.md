@@ -3,8 +3,8 @@
 [Spec](SPEC.md) · **Decisions**
 
 The owner decided sign-in belongs to the app host, with `fsdev serve` thin over it (the issue;
-FIX-3165 ER-5). Three calls go to the owner: a security trade-off, four variable names operators
-put in unit files, and how an app gets the caller (open, D3). The rest are engineering calls.
+FIX-3165 ER-5). Two calls go to the owner: a security trade-off, and four variable names operators
+put in unit files. The rest are engineering calls.
 
 ## The tree
 
@@ -17,7 +17,7 @@ flowchart TD
   I --> E1["EM · sign-in in the serving process, on the one port"]
   E1 -.->|"rejected · a second, ungated loopback port"| X3["the gateway, moved into the host"]
   I --> E2["EM · fsdev serve is runAppHost, no sign-in"]
-  I --> D3["open · D3 · a resolver factory, recommended, or opened.principal"]
+  I --> E3["EM · no new resolver · a constant one answers for the operator the gate verified"]
 ```
 
 <a name="d1"></a>
@@ -44,7 +44,7 @@ bearer secret say; then that app needs a way past the sign-in, and FIX-3043's an
 |---|---|
 | **Instead of** | An option on `createAppCli` where each app names its own variables |
 | **Because** | One rule for every app: an operator of two kit apps sets the same four names, prefixed by the app. Teammates' are today's (`TEAMMATES_PASSWORD_HASH`, `_SECURE_COOKIE`, `_ALLOW_HTTP`, `_TRUST_PROXY`), so its unit files and Docker entrypoint keep working after FIX-3188. Read only from `launchEnv` (FIX-3165 ER-3, FIX-3151 D8): nothing that writes the folder sets them |
-| **Locks in** | `<APP>` is the app name upper-cased, `-` as `_`. A valid hash turns sign-in on, on any host; one that doesn't read refuses the start (exit 2). Off loopback, plain HTTP is refused unless `_SECURE_COOKIE=1` or `_ALLOW_HTTP=1`. Public: `runAppHost({ signIn })` and `hashPasswordCommand`; the caller's resolver is [D3](#open-principal). One cookie per app folder, named as the gateway names it |
+| **Locks in** | `<APP>` is the app name upper-cased, `-` as `_`. A valid hash turns sign-in on, on any host; one that doesn't read refuses the start (exit 2). Off loopback, plain HTTP is refused unless `_SECURE_COOKIE=1` or `_ALLOW_HTTP=1`. Public: `runAppHost({ signIn })` and `<app> hash-password`. One cookie per app folder, named as the gateway names it |
 
 ![D2: four variables named after the app, chosen, beside an option per app. Decides it: the second app an operator serves. Price: renaming an app renames its variables](figures/d2-sign-in-variables.svg)
 
@@ -52,34 +52,6 @@ It comes down to the second app an operator serves: the same four names, and Tea
 
 **What would change my mind:** an app whose operators already set a password under another name;
 then an option naming the variable is worth its cost.
-
-<a name="open-principal"></a>
-## Open · D3 · How does an app get the caller from the host's cookie?
-
-**Owner ask** (a public, author-facing API), raised by Cursor's simplify review on #6403.
-
-![Open fork D3: a resolver factory wired by the host, recommended, or opened.principal in every app. Decides it: what an app author learns and writes. Price: apps switch later, when several users sign in](figures/open-principal.svg)
-
-It comes down to what an author learns and writes: nothing, or a method and a line in every app.
-
-- **Plain terms.** With sign-in on, every request that reaches an app carries a cookie the host
-  signed. Something has to turn that cookie into "who is calling". Either each app writes it into
-  its `start` hook (`resolvePrincipal: opened.principal({ userId })`, a new method on the folder
-  the host opens), or `createSignIn` gains a resolver factory beside
-  `createBearerSecretPrincipalResolver`, the host wires it when the hash is set, and apps keep the
-  constant resolver they have (`() => ({ userId: settings.user })`), which the gate already makes
-  safe for one operator.
-- **Trade-off.** The wrapper makes every author leave a constant or default resolver on purpose.
-  Its cost is a new `OpenedFolder` method every app learns, and a line in every app. The factory
-  adds no app-facing vocabulary and changes no app; its cost is that apps stay on their own
-  resolver, so when several users sign in to one server every app must switch. Either way the
-  default-resolver guard still runs behind the gate (Decided, not asked).
-- **My recommendation: the factory.** With one operator, the gate already decides who gets in, and
-  the resolver can only answer the operator; a method every app must call buys nothing until
-  several users sign in, which is a separate epic.
-- **What would change my mind:** several users per server landing within the epic; then the
-  explicit wrapper pays for itself now.
-- **If wrong:** every app on the kit adds one line later, when per-user sign-in arrives.
 
 ## Decided, not asked
 
@@ -104,15 +76,23 @@ EM calls (two-way doors, Jake's standing guidance), each with what being wrong c
 - **`loopbackOnly` goes with no alias** (BP-034; the EM's comment on this issue), Teammates' use
   with it; the refusal names `<APP>_PASSWORD_HASH`. *If wrong:* Teammates' refusal loses its
   pointer to `serve` until FIX-3188.
-- **The hash command is an exported `AppCommand` (`hashPasswordCommand`) an app mounts through
-  `commands`**, not a kit command: a kit command's name is reserved (`createAppCli` throws when an
-  app mounts it, `BUILT_IN_COMMANDS`), which would force a Teammates change here. Stdin, at least 10
-  characters, as Teammates' is. *If wrong:* an app that forgets the mount has no hash command.
-- **With the gate on, `serve()`'s default-resolver guard still runs**, under either D3 option.
-  Under the factory, the host's resolver replaces the default before the guard reads it, so a
-  correctly wired app passes; a kit app still on the default resolver is refused even behind the
-  gate, since a signed-in caller could otherwise name any user in the body (BP-031). *If wrong:* a
-  one-line fix for an author who meets the refusal.
+- **No new resolver in this issue** (the FSD Architect's cut on #6403). The gate is this issue's
+  control: an app's constant resolver behind it answers for the operator the gate verified, which
+  is the one identity a password can verify. No `opened.principal`, no resolver factory, and no
+  header form of `createSignIn`'s check. Whichever epic brings several users per server adds a
+  cookie-to-principal resolver; adding an export later is additive. ER-9, ER-11 and closure leg d
+  are untouched: a multi-principal host still takes its principals from its own verified
+  resolver. *If wrong:* that epic adds one export.
+- **`hash-password` is a kit built-in**, in `BUILT_IN_COMMANDS` beside `init`, `start` and
+  `doctor` (the Architect's cut): every kit app that reads `<APP>_PASSWORD_HASH` can make one.
+  Stdin, at least 10 characters. Teammates' registration and its `MIN_PASSWORD_LENGTH` copy are
+  deleted in the implementation PR; `install.sh` and `docker-entrypoint.sh` keep calling
+  `teammates hash-password`. *If wrong:* one more name an app can't mount.
+- **With the gate on, `serve()`'s default-resolver guard still runs.** It reads the resolver the
+  app passed; the host wraps nothing. A kit app on the default resolver is refused off loopback
+  even behind the gate, since a signed-in caller could otherwise name any user in the body
+  (BP-031); a kit app on a constant resolver passes. *If wrong:* a one-line fix for an author who
+  meets the refusal.
 - **Host sign-in and Teammates' gateway live together as briefly as possible**: FIX-3188 lands
   right after the implementation PR.
 - **The variables are not added to `FOLDER_ENV_REFUSED`**: read only from `launchEnv`, a folder
@@ -120,8 +100,6 @@ EM calls (two-way doors, Jake's standing guidance), each with what being wrong c
 
 ## Implementer notes
 
-- `createSignIn`'s `signedIn` takes an `IncomingMessage`; a resolver gets a Fetch `Request`, so
-  D3's resolver needs a header-based check on the same sign-in.
 - `runAppHost`'s banner assumes an app or the DevTool; `fsdev serve` serves neither.
 
 ## Considered and dropped
@@ -142,10 +120,9 @@ draft, with `reuse-review`).
   over IPC became *Adds* rows; the port held mid-restart was dropped.
 - **Recorded:** Jupyter Server signs in in-process; LangGraph and Mastra take a registered handler
   as the claim, and none marks a resolver. FIX-3043, FIX-3188 and FIX-3076 are told.
-- **Notes:** the operator named twice (moot under D3's factory).
-- **Cursor's simplify review (#6403):** the resolver's shape became D3 (owner ask); the gate composes
-  on `serve()`'s existing path; the hash command is mounted, not reserved; the overlap with the
-  gateway is kept short.
+- **Review on #6403:** the gate composes on `serve()`'s existing path, and the overlap with the
+  gateway is kept short (Cursor). A resolver shape was raised as an owner ask, then cut with
+  `hashPasswordCommand`: no new resolver, and `hash-password` built in (the FSD Architect).
 
 ## How it got here
 
@@ -155,3 +132,6 @@ draft, with `reuse-review`).
 - **Analysis fold** — the marker dropped, because it answered FIX-3043's question early and broke
   `fsdev serve` users whose resolvers check a session: a kit app is held to the host's sign-in, and
   `fsdev serve` keeps today's rule.
+- **Review round 1** — no new resolver: the gate's operator is the app's constant resolver, and a
+  resolver shape raised as an owner ask was cut as speculative surface. `hash-password` built in.
+  Both are the FSD Architect's cuts on #6403.
