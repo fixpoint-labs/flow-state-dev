@@ -15,7 +15,7 @@ import { intentFreeEnv, refuseIfAnswering, repoPath, sleep, stopProcessGroup } f
 /** The package whose `teammates` command, config and pages the lab serves. */
 export const TEAMMATES_PACKAGE = repoPath("packages", "teammates");
 /** The `teammates` command, as an install runs it. */
-export const TEAMMATES_BIN = join(TEAMMATES_PACKAGE, "bin", "teammates.mjs");
+const TEAMMATES_BIN = join(TEAMMATES_PACKAGE, "bin", "teammates.mjs");
 const FSDEV = repoPath("packages", "fsdev", "bin", "fsdev.ts");
 const TSX = repoPath("node_modules", ".bin", "tsx");
 export { sleep };
@@ -23,7 +23,7 @@ export type Fsd = ReturnType<typeof createClient>;
 export type Item = { type: string; role?: string; requestId?: string; blockName?: string; content?: { text?: string }[] };
 
 /** A goal's config for Teammates with every coding worker on the scripted coder (the start hook's override). */
-export const SCRIPTED_CONFIG = join(TEAMMATES_PACKAGE, "..", "..", "goals", "teammates-lab", "scripted.config.mts");
+export const SCRIPTED_CONFIG = join(TEAMMATES_PACKAGE, "..", "..", "goals", "teammates-lab", "scripted", "scripted.config.mts");
 
 /** The store `teammates start` keeps for the folder `workdir`. */
 export const teammatesStore = (workdir: string) => join(workdir, ".flow-state", "data", "teammates", "teammates.sqlite");
