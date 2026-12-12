@@ -95,7 +95,7 @@ describe("start in the repository that holds $HOME", () => {
     const lines: string[] = [];
     const code = await createAppCli({ app: "note-app", kit, defaultFolder: folder, gitRepository: true, start: vi.fn() }).run(["start", folder], { cwd: box.root, write: (line) => lines.push(line) });
     // Were the host handed the runtime, it would run it: run it as the host would, so any write it makes shows.
-    await given?.runtime().catch(() => {});
+    await given?.runtime({ afterRestart: false, recovering: false }).catch(() => {});
     expect(files()).toEqual(before);
     expect(given).toBeUndefined();
     expect(code).toBe(1);
