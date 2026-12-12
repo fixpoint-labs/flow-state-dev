@@ -182,6 +182,32 @@ describe("serveUiFills", () => {
     }
   });
 
+  it("lists the stylesheet a fill imports beside its module, and serves it at its own address", async () => {
+    box.plant(box.root, {
+      "ui/styled.tsx": `import "./styled.css";\nexport default function Styled() { return "styled-fill"; }`,
+      "ui/styled.css": `.styled-fill { color: rgb(1, 2, 3); }`,
+      "ui/plain.tsx": `export default function Plain() { return "plain-fill"; }`,
+    });
+    const built = await buildUiFills([myApp(), pluginKit("p", { styled: { entry: "./ui/styled.tsx" }, plain: { entry: "./ui/plain.tsx" } })], join(box.root, "built"), { root: box.root });
+    const served = serveUiFills(built);
+    const flowState = createFlowState({ kits: [served.kit], adapters: [served.adapter] });
+    const fetch = createInProcessFetch(flowState);
+    try {
+      const [styled, plain] = (await listFills(fetch, "my-app.panels", { userId: "u1" })) as { key: string; url: string; css?: string }[];
+      // A fill that imports no stylesheet lists none, so the page links nothing for it.
+      expect(plain).not.toHaveProperty("css");
+      // The stylesheet's address carries the build's hash, as the module's does: a rebuilt fill is never read from a cache.
+      expect(styled!.css).toMatch(new RegExp(`^${UI_FILLS_PATH}\\d+/[^/?]+\\.css\\?v=[0-9a-f]+$`));
+      expect(styled!.css!.slice(styled!.css!.indexOf("?"))).toBe(styled!.url.slice(styled!.url.indexOf("?")));
+      const sheet = await fetch(`http://local${styled!.css}&userId=u1`);
+      expect(sheet.status).toBe(200);
+      expect(sheet.headers.get("content-type")).toMatch(/^text\/css/);
+      expect(await sheet.text()).toMatch(/\.styled-fill\s*\{\s*color:\s*rgb\(1,\s*2,\s*3\)/);
+    } finally {
+      await flowState.dispose();
+    }
+  });
+
   it("refuses a caller the view would refuse, with the answer an unused address gets", async () => {
     const served = serveUiFills(await buildUsage());
     const flowState = createFlowState({ kits: [served.kit], adapters: [served.adapter] });
