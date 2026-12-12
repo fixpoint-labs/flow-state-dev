@@ -48,32 +48,13 @@ its own small epic-spec PR, opened now, not at wrap.
   | FIX-3209 (none yet) | the repository check | The spelling test fails on a violation outside `core` in CI; the run already runs it uncached |
 
   FIX-3206 duplicates FIX-3205 and does not block this issue; closing it is the coordinator's.
-- **Leg d's sign-in is FIX-3198's, not this plan's.** FIX-3198 is a spec still in review, and as
-  drafted it gives a kit app one operator off loopback. Leg d runs on loopback, where an app's own
-  resolver still names each caller from a signed credential (below). If the
-  approved FIX-3198 changes what a kit app's resolver may do on loopback, leg d takes the
-  approved way and the report says so: a stale check, updated, not a finding. This plan chooses
-  no sign-in shape.
-- **A control per leg, in place of "today's `main`".** The epic named today's `main` as the
-  control that must fail. Most children have merged, and leg b's two commands already print
-  nothing on `main` (checked on `bf9d4f17ba`), so that control can't fail. Each leg's control
-  degrades the one behaviour its signal proves.
-- **The epic's control is stale, and this spec replaces it.** FIX-3165's "today's `main`: every
-  leg fails" no longer holds; the control per leg above replaces it. The epic's own text is
-  amended at wrap.
-- **Leg b's control is a real commit.** On `c0aa26a3cf`, the parent of FIX-3169's merge
-  (`34a9a647c2`), the first command prints six files and the second matches in five (checked).
-- **Leg c runs on Teammates.** It is the one app on the kit that runs coding work, and its goal's
-  scripted harness already reaches harness-manager. `run-files-stay-out-of-git` stays the small
-  version, re-run in item 3.
-- **Leg d has four callers, so each segment has its own pair.** The two `alice`s in one org and
-  two tenants test the tenant segment (`user-id-only-paths` must fail on them). A third `alice`,
-  in the first one's tenant and another org, tests the org segment (`no-org-segment`, paths keyed
-  on tenant and user only, must fail on that pair). Cursor's security review, 2026-12-12.
-- **Leg d's resolver reads tenant, org and user from a signed fixture credential.** Copying
-  `a-ui-slot-fill-draws`'s cookie, which names only the user and stamps one org on every caller,
-  is explicitly not allowed here: it cannot name the org-only pair. If the approved FIX-3198 shape
-  cannot name two orgs on loopback, that is a finding, not a stale check.
+- **Leg d tests data isolation for the principals the host is given, not sign-in.** A
+  test-only resolver in the goal's own server fixture hands the host tenant, org and user for
+  each caller. It is not a product sign-in mechanism: FIX-3198 decides the real shape, and this
+  plan chooses none. Two hard requirements hold. The fixture can name two orgs, so copying
+  `a-ui-slot-fill-draws`'s cookie, which stamps one org on every caller, is explicitly not
+  allowed here: it cannot name the org-only pair. The identity never comes from the request body
+  (BP-031).
 - **Leg d's key is read at a local OpenAI-compatible endpoint**, set through the host's launch
   environment (the operator's choice, unrestricted under D7). No model is called; the signal is
   the key each request carries.
@@ -117,6 +98,6 @@ one commit and one host. Watermark: `main` at `bf9d4f17ba`.
   user-scope `.env`, which the app's key must still win over. Leg d then points at
   FIX-3212, and the D8 and ER-11 amendment moves to its own epic-spec PR (Architect's coherence check).
 - **Cursor's security review (2026-12-12)** — no two callers differed by org alone: leg d gains a
-  fourth caller and the `no-org-segment` control, read from a signed credential.
+  fourth caller and the `no-org-segment` control; its test-only resolver names two orgs.
 
 **Open: none.**
