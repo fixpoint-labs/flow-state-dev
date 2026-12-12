@@ -23,7 +23,7 @@ host, with no sign-in of its own; its constant-resolver gap is FIX-3043's existi
 | **The real need** | "One sign-in behaviour, in one place, instead of two that drift," and "the app host's sign-in must close this for every app" (the issue) |
 | **Smaller, and rejected** | "Every kit app gets `loopbackOnly`." Closes the hole by keeping every app off the network, and the next app that wants a network copies Teammates' gateway |
 | **Bigger, and not this issue's** | Teammates on the host, its gateway deleted (FIX-3188); `fsdev serve`'s credential handover (FIX-3076); telling a constant resolver from a real check everywhere else (FIX-3043); several users per server (FIX-3151 D8) |
-| **Not done if** | A kit app binds a network with no hash, whatever its resolver · a page, the API or a WebSocket answers without the cookie · a restart signs a person out · a folder `.env` sets the hash · `fsdev serve` calls `serve()` itself · `loopbackOnly` is accepted |
+| **Not done if** | A kit app binds a network with no hash, whatever its resolver · a kit app on the default resolver starts off loopback, even with sign-in on · a page, the API or a WebSocket answers without the cookie · a restart signs a person out · a folder `.env` sets the hash · `fsdev serve` calls `serve()` itself · `loopbackOnly` is accepted |
 
 ```mermaid
 flowchart LR

@@ -69,12 +69,11 @@ It comes down to what an author learns and writes: nothing, or a method and a li
   `createBearerSecretPrincipalResolver`, the host wires it when the hash is set, and apps keep the
   constant resolver they have (`() => ({ userId: settings.user })`), which the gate already makes
   safe for one operator.
-- **Trade-off.** The wrapper makes every author leave a constant or default resolver on purpose,
-  and it lets the host refuse an app still on the default resolver behind the gate (the guard
-  stays a locked call). Its cost is a new `OpenedFolder` method every app learns, and a line in
-  every app. The factory adds no app-facing vocabulary and changes no app; its cost is that apps
-  stay on their own resolver, so when several users sign in to one server every app must switch,
-  and the default-resolver guard behind the gate becomes implementer policy, not a locked call.
+- **Trade-off.** The wrapper makes every author leave a constant or default resolver on purpose.
+  Its cost is a new `OpenedFolder` method every app learns, and a line in every app. The factory
+  adds no app-facing vocabulary and changes no app; its cost is that apps stay on their own
+  resolver, so when several users sign in to one server every app must switch. Either way the
+  default-resolver guard still runs behind the gate (Decided, not asked).
 - **My recommendation: the factory.** With one operator, the gate already decides who gets in, and
   the resolver can only answer the operator; a method every app must call buys nothing until
   several users sign in, which is a separate epic.
@@ -109,6 +108,11 @@ EM calls (two-way doors, Jake's standing guidance), each with what being wrong c
   `commands`**, not a kit command: a kit command's name is reserved (`createAppCli` throws when an
   app mounts it, `BUILT_IN_COMMANDS`), which would force a Teammates change here. Stdin, at least 10
   characters, as Teammates' is. *If wrong:* an app that forgets the mount has no hash command.
+- **With the gate on, `serve()`'s default-resolver guard still runs**, under either D3 option.
+  Under the factory, the host's resolver replaces the default before the guard reads it, so a
+  correctly wired app passes; a kit app still on the default resolver is refused even behind the
+  gate, since a signed-in caller could otherwise name any user in the body (BP-031). *If wrong:* a
+  one-line fix for an author who meets the refusal.
 - **Host sign-in and Teammates' gateway live together as briefly as possible**: FIX-3188 lands
   right after the implementation PR.
 - **The variables are not added to `FOLDER_ENV_REFUSED`**: read only from `launchEnv`, a folder
@@ -118,8 +122,6 @@ EM calls (two-way doors, Jake's standing guidance), each with what being wrong c
 
 - `createSignIn`'s `signedIn` takes an `IncomingMessage`; a resolver gets a Fetch `Request`, so
   D3's resolver needs a header-based check on the same sign-in.
-- With the gate on, whether `serve()`'s default-resolver guard still runs is policy: locked only
-  if D3 lands on the wrapper.
 - `runAppHost`'s banner assumes an app or the DevTool; `fsdev serve` serves neither.
 
 ## Considered and dropped
