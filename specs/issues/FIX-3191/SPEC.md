@@ -52,9 +52,9 @@ flowchart LR
     T2["Teammates' start hook · puts back on any failed build · no retry"]
   end
   subgraph after["After"]
-    A1["a good start · records last-good.json in data/app/"]
+    A1["a good start · records each settings file with its owner"]
     A2["a failed start after exit 75 · puts back · records it"]
-    A3["exit 75 · one more start"]
+    A3["exit 75 · one more start · marked recovering"]
     A4["the page · what was put back"]
   end
   T1 --> A2
@@ -84,7 +84,7 @@ restart does: what is put back, once, and what the page says. Written at release
 - `.env` key files: never put back ([D1](DECISIONS.md#d1)).
 - A cold `start`: a failure is recorded and the command exits, as today.
 - The one restart parent and exit 75 (ER-5): the retry is one more exit 75.
-- Trust: an undo never grants it, and never writes an untrusted folder's file (A1).
+- Trust: an undo never grants it, never writes an untrusted folder's file, and never moves folder bytes into user scope (A1).
 
 ## What's already here, and the debt
 
@@ -99,13 +99,14 @@ restart does: what is put back, once, and what the page says. Written at release
 
 | Adds | Existing piece considered | Why it doesn't fit, or how composed |
 |---|---|---|
-| `last-good.json` in `data/<app>/` | Teammates' file of the same name | Moved, not a second one |
+| `last-good.json`: the folder file's in `data/<app>/`, the user file's under `~/.flow-state/` | Teammates' file of the same name | Moved, not a second one; split by owner so folder bytes never reach user scope ([D1](DECISIONS.md#d1)) |
+| A recovery marker in the restart parent | Teammates' supervisor's `recovering` | The same bound, moved into the one parent ([D2](DECISIONS.md#d2)) |
 | "Follows a restart" for the child | A marker the restart action writes | Any exit 75 counts, not only the page's; the parent already hands the child its ports |
 
 | The debt | |
 |---|---|
 | **Removes** | Teammates' `recover.ts` and its `last-good.json` (both versions) |
-| **Adds** | None beyond the record's field and the one bit |
+| **Adds** | None beyond the record's field, the one bit and the marker |
 | **Leaves** | On a one-person install the user file is put back to this app's last good start, which can undo a change another app made to it in between ([D1](DECISIONS.md#d1) *Locks in*); accepted, and the failed text is kept |
 
 **Net: down.** Two undos, one per app, become one in the kit.

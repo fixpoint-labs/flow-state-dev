@@ -24,9 +24,9 @@ flowchart TD
 |---|---|
 | **Instead of** | Settings and the `.env` key files together |
 | **Because** | A key's value does not stop a start: keys are read leniently, and a model call fails later, so an undo would never fire on one. Putting keys back means copying them into the data folder at every good start, a second place keys live, against ER-3's one place for keys. A start fails on settings: a value its kit's `config` rejects, a file that is not JSON, or a value the app's start hook rejects |
-| **Locks in** | `last-good.json` holds the text of each settings file the start read: the folder's `.flow-state/settings.json`, and on a one-person install the user's `~/.flow-state/settings.json`. A multi-principal host's start reads no principal's file (D8, ER-11), so only the folder file. A file is written back only where it differs from the last good text. The user file is shared by every folder: putting it back can undo another app's change made since this app's last good start. Accepted, because the failed text is kept (D3) |
+| **Locks in** | Each settings file the start read has its own last-good record, kept with the owner of that file. The folder's `.flow-state/settings.json`: in the folder's `data/<app>/last-good.json` (ER-1, ER-2, ER-9). On a one-person install, the user's `~/.flow-state/settings.json`: in the user scope's own `data/<app>/last-good.json` under `~/.flow-state/`, its path from `resolveScopes` (ER-1), never in the working folder. **An undo never moves folder-controlled bytes into user scope**: the user file is written back only from the user-owned record, and the folder file only from the folder's. This matters because user-scope values skip the `trustedOnly` filter (`settings.ts:117–118` filters an unconfirmed kit's values for folder scope only), so a user record a folder writer could edit would bypass A1's confirmation. A multi-principal host's start reads no principal's file (D8, ER-11), so it keeps and restores the folder record only. A file is written back only where it differs from its record. The user file is shared by every folder: putting it back can undo another app's change made since this app's last good start. Accepted, because the failed text is kept (D3) |
 
-![D1, what a failed restart puts back: the settings files the start read, chosen, beside settings and the .env key files. Decides it: no copy of the keys is kept outside .env. A bad key does not stop a start, so neither option would undo it. Locks in: last-good.json holds settings text only](figures/d1-what-rolls-back.svg)
+![D1, what a failed restart puts back: the settings files the start read, chosen, beside settings and the .env key files. Decides it: no copy of the keys is kept outside .env. A bad key does not stop a start, so neither option would undo it. Locks in: each record is kept with its file's owner, the user file's under ~/.flow-state](figures/d1-what-rolls-back.svg)
 
 It comes down to a copy of the keys: putting `.env` back keeps one in the data folder for no case that fires.
 
@@ -39,9 +39,9 @@ It comes down to a copy of the keys: putting `.env` back keeps one in the data f
 |---|---|
 | **Instead of** | Put back, then stop (Teammates' interim on #6378); or keep walking back until a start works |
 | **Because** | The person saved on the page and pressed Restart: the app coming back by itself is what they expect. One retry is enough: the last good settings started before. If they fail now, the cause is not the settings (a removed dependency, a taken port), and more tries hide it. Walking back needs a history, which nobody asked for |
-| **Locks in** | Once by construction: a start puts back only when the files differ from the last good text, and after putting back they match, so the retry can only fail and stop. The retry is an ordinary exit 75 to the one restart parent (ER-5). The failure of the retry, if any, is recorded beside the first, and the command exits non-zero |
+| **Locks in** | An explicit recovery marker bounds it, not file equality: another app can save the shared user file between the undo and the retry's failure, so the files can differ again. As Teammates' supervisor does with `recovering` (`packages/teammates/server/supervise.ts:81–87`), the marker lives in the one restart parent's memory. The child that put settings back tells the parent so as it asks for the retry (exit 75, ER-5); the parent hands the marker to that next child only, and clears it when that child is ready or exits. A child started with it never puts anything back: if it fails, the failure is recorded beside the first and the command exits non-zero. Two starts at most, whatever is saved in between. Kept in memory, the marker can't go stale across commands, and no file writer can set or clear it |
 
-![D2, how many times a failed restart is undone: put back once and start once more, chosen, beside put back and stop. Decides it: the app comes back by itself after a bad save. When the old settings fail too, both stop with the failure kept. Locks in: the second start never puts anything back](figures/d2-how-many-tries.svg)
+![D2, how many times a failed restart is undone: put back once and start once more, chosen, beside put back and stop. Decides it: the app comes back by itself after a bad save. When the old settings fail too, both stop with the failure kept. Locks in: the second start never puts anything back, bounded by a marker in the restart parent](figures/d2-how-many-tries.svg)
 
 It comes down to the app after a bad save: up again by itself, or down until someone runs `start`.
 
@@ -54,7 +54,7 @@ It comes down to the app after a bad save: up again by itself, or down until som
 |---|---|
 | **Instead of** | The failure message alone (today's `SettingsStatus` line) |
 | **Because** | A saved value that comes back changed, with no word why, reads as a save that never happened. The issue asks that "the failure and what was rolled back show on the settings page" |
-| **Locks in** | `last-failure.json` (FIX-3180's) gains an optional record of the undo: when the settings put back last worked, each file put back, the setting names that differ (or "the whole file" when the failed text was not JSON), and the failed text itself. The page shows the message, the names, that time, and the record's path; never the values, which can be commands. It stays until Dismiss (`clearFailure`), as today. Old records, without the field, still read |
+| **Locks in** | `last-failure.json` (FIX-3180's) gains an optional record of the undo: when the settings put back last worked, each file put back, the setting names that differ (or "the whole file" when the failed text was not JSON), and the failed text itself, kept beside that file's own last-good record (D1), so a user file's text never lands in the working folder. The page shows the message, the names, that time, and the record's path; never the values, which can be commands. It stays until Dismiss (`clearFailure`), as today. Old records, without the field, still read |
 
 ![D3, what the page says after a failed restart was undone: the failure and what was put back, chosen, beside the failure message alone. Decides it: the person is told by name that their save was undone, and where their version is kept. Price: the record grows by the names and a path](figures/d3-what-the-page-says.svg)
 
@@ -76,10 +76,12 @@ It comes down to the person's save: told it was undone, or left to guess.
 - **Writes back take the settings writer's lock and atomic write** (`settings.ts`), so an undo
   can't interleave with another process's save of the user file.
 - **Trust (epic A1).** An undo never calls `grantTrust` and never writes an untrusted folder's
-  file; the failure is still shown. A `trustedOnly` value put back is read under the same
-  confirmation hash, so an undo can't make an unconfirmed command run.
-- **`last-good.json` sits beside `last-failure.json` in `data/<app>/`** (ER-1, ER-9), ignored by
-  git (ER-2), holding settings text, never keys (ER-3).
+  file; the failure is still shown. The folder record holds bytes the folder's writers already
+  control, and it goes back only into the folder file, where an unconfirmed kit's `trustedOnly`
+  values are still filtered by the confirmation hash. The user record lives where A1 keeps the
+  trust record itself, the host OS user's `~/.flow-state/`, out of every folder's reach (D1).
+- **The records hold settings text, never keys** (ER-3). The folder's sits beside
+  `last-failure.json` in `data/<app>/`, which git ignores (ER-2); the user's is under the user scope.
 - **Teammates' `recover.ts`** goes in whichever of this PR and #6378 (FIX-3169) lands second.
   Both undoing at once must not ship.
 - **`mechanisms.yaml`'s `app-cli` row** gains the undo in its job.
@@ -92,6 +94,7 @@ It comes down to the person's save: told it was undone, or left to guess.
 | Alternative | Why not |
 |---|---|
 | Undo in the restart parent, as Teammates' old supervisor did | The parent is shared with fsdev and Shift Manager and knows no folder |
+| File equality as the retry bound (the draft) | Another app's save of the user file between the undo and the retry makes them differ again, and a second undo follows (Codex P2 on #6389) |
 | Retry in the same process | A failed start can leave keys in `process.env`; exit 75 gives a clean process |
 | Undo on every failed start (#6378's interim) | Rewrites a cold start's hand edit |
 
@@ -112,3 +115,6 @@ recorded with its price.
 
 - **Draft** — framed as moving Teammates' undo into the app kit's `start`, around `openAppFolder`
   too, on FIX-3180's failure record: settings files only, once, named on the page.
+- **Round 1 (Codex on bb76a4a8, EM calls)** — the user file's last-good record moved out of the
+  working folder into user-owned storage, so an undo never moves folder bytes into user scope; the
+  retry is bounded by a recovery marker in the restart parent, not by file equality.

@@ -71,8 +71,8 @@
   <g id="locks">
     <rect class="foot" x="16" y="274" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="295">LOCKS IN</text>
-    <text class="t-b" x="32" y="315">last-good.json holds settings text only</text>
-    <text class="t-s" x="32" y="333">folder file, and the user file on a one-person install</text>
+    <text class="t-b" x="32" y="315">Each record is kept with its file&#x27;s owner</text>
+    <text class="t-s" x="32" y="333">the user file&#x27;s under ~/.flow-state, never the folder</text>
   </g>
   <g id="flips">
     <rect class="foot" x="478" y="274" width="446" height="74" rx="5"/>

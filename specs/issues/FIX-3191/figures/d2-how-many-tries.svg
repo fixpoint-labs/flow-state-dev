@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 364" role="img" aria-label="D2, how many times a failed restart is undone. Chosen: put back once, start once more, then stop. Instead of: stop after putting back, as Teammates does today on its branch. Decides it: whether the app comes back by itself after a bad save. Chosen: it does; instead: the person runs start again. Second row: settings that also fail now. Both stop with the failure kept. Price: one more start, a few seconds. Locks in: the second start never undoes anything. Flips if a second failed start is costly."
+<svg viewBox="0 0 940 364" role="img" aria-label="D2, how many times a failed restart is undone. Chosen: put back once, start once more, then stop. Instead of: stop after putting back, as Teammates does today on its branch. Decides it: whether the app comes back by itself after a bad save. Chosen: it does; instead: the person runs start again. Second row: settings that also fail now. Both stop with the failure kept. Price: one more start, a few seconds. Locks in: the second start never puts anything back, bounded by a marker in the restart parent. Flips if a second failed start is costly."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -73,7 +73,7 @@
     <rect class="foot" x="16" y="274" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="295">LOCKS IN</text>
     <text class="t-b" x="32" y="315">The second start never puts anything back</text>
-    <text class="t-s" x="32" y="333">once is by construction: the files now match</text>
+    <text class="t-s" x="32" y="333">a marker in the restart parent, not file equality</text>
   </g>
   <g id="flips">
     <rect class="foot" x="478" y="274" width="446" height="74" rx="5"/>
