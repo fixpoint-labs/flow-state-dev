@@ -427,7 +427,8 @@ export async function repositoryTop(folder: string): Promise<string | undefined>
     // Git refuses a repository another user owns (a host bind mount, say); nothing here turns that check off.
     if (typeof stderr === "string" && /dubious ownership/i.test(stderr)) {
       // Git refuses over who owns the repository's top, which it names; `folder` may be below it.
-      const owned = /dubious ownership in repository at '([^']+)'/.exec(stderr)?.[1] ?? folder;
+      // The quotes end the line: git doesn't escape an apostrophe inside the path.
+      const owned = /dubious ownership in repository at '(.*)'\s*$/m.exec(stderr)?.[1] ?? folder;
       const { uid, gid } = statSync(owned);
       throw new AppHostError(
         `${owned} belongs to uid ${uid}, and git refuses a repository another user owns. ` +

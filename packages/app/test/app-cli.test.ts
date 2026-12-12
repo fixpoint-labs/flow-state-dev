@@ -362,6 +362,21 @@ describe("init with gitRepository", () => {
     expect(said).not.toContain("23456");
   });
 
+  // Git quotes the path it names with single quotes and doesn't escape one inside it.
+  it.runIf(process.getuid?.() === 0)("names a repository top whose path holds an apostrophe", async () => {
+    const top = join(box.root, "jo's repo");
+    const sub = join(top, "app");
+    mkdirSync(sub, { recursive: true });
+    execFileSync("git", ["init", "-q", top]);
+    chownSync(top, 12345, 12345);
+    chownSync(join(top, ".git"), 12345, 12345);
+    const out = io();
+    expect(await repoCli(true).run(["init", sub, "--trust"], out)).toBe(1);
+    const said = out.lines.join("\n");
+    expect(said).toContain(`${top} belongs to uid 12345`);
+    expect(said).toContain(`chown -R $(id -u):$(id -g) ${top}`);
+  });
+
   // The refusals are matched as git prints them in the C locale, whatever the machine's language.
   it("asks git in the C locale, so its refusals read the same on every machine", async () => {
     vi.mocked(hostGit).mockClear();
