@@ -124,7 +124,7 @@ after the upgrade.
 **Right approach, with changes.** Reuse: D2 reuses #6322's snapshot rather than a core field; D1
 shares one allow file with FIX-3166; the proxy names reuse `HARNESS_BASE_PASS`. Prior art: direnv
 keys `allow` by path and content hash, which is evidence for the epic's reopened A1 (b). Concerns:
-the `fsdev` upgrade break, now the open ask.
+the `fsdev` upgrade break, answered as D3 (2026-12-12).
 
 ## How it got here
 
