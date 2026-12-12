@@ -7,7 +7,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { grantTrust, openAppFolder } from "@flow-state-dev/app/host";
@@ -143,6 +143,12 @@ describe("the Settings screen", () => {
     const limit = screen.getByLabelText("Run time limit (minutes)") as HTMLInputElement;
     expect(limit.disabled).toBe(true);
     expect(limit.value).toBe("45");
+  });
+
+  it("names the settings file and key file the server sends, not paths it builds itself", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    await screen.findByText(join(realpathSync(root), ".flow-state", "settings.json"), undefined, LOAD);
+    await screen.findByText(KEY_FILE, undefined, LOAD);
   });
 
   it("saves a key to the person's own key file, not the folder, and shows it as set, never its value", async () => {
