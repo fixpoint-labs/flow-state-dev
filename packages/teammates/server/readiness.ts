@@ -5,7 +5,8 @@
  */
 import { tmpdir } from "node:os";
 import { harnessReadiness } from "@flow-state-dev/harness-manager";
-import { hostGit } from "@flow-state-dev/workspace/internal";
+import { repositoryTop } from "@flow-state-dev/app/host";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
 
@@ -20,12 +21,14 @@ export function teammatesReadiness() {
     git: {
       label: "git",
       check: async () => {
+        // The app kit's repository check, asked about a folder no repository holds: it runs the host git
+        // (an allowlisted environment, so no LD_* or GIT_* from a folder's .env reaches it), and owns the
+        // missing-git message every app's init and start give.
         try {
-          // The workspace's host git: an allowlisted environment, so no LD_* or GIT_* from a folder's .env reaches it.
-          await hostGit(["--version"], { cwd: tmpdir(), timeoutMs: 10_000 });
+          await repositoryTop(tmpdir());
           return { ready: true };
-        } catch {
-          return { ready: false, reason: "git is not installed, and every coding task runs in a git worktree", remedy: "Install git (on a Mac: xcode-select --install)" };
+        } catch (error) {
+          return { ready: false, reason: errorText(error) };
         }
       },
     },

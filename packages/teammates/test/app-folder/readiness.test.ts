@@ -1,22 +1,35 @@
 /**
- * `doctor`'s git row asks the workspace's host git, whose environment is an allowlist: an
- * `LD_PRELOAD` or `GIT_DIR` a trusted folder's `.env` put in `process.env` never reaches it.
+ * `doctor`'s git row asks the app kit's repository check, which runs the host git (an allowlisted
+ * environment: no `LD_PRELOAD` or `GIT_DIR` a trusted folder's `.env` put in `process.env` reaches
+ * it) and owns the message every app gives when git is missing.
  */
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@flow-state-dev/workspace/internal", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@flow-state-dev/workspace/internal")>();
-  return { ...actual, hostGit: vi.fn(actual.hostGit) };
+vi.mock("@flow-state-dev/app/host", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@flow-state-dev/app/host")>();
+  return { ...actual, repositoryTop: vi.fn(actual.repositoryTop) };
 });
 
-const { hostGit } = await import("@flow-state-dev/workspace/internal");
+const { repositoryTop } = await import("@flow-state-dev/app/host");
 const { teammatesReadiness } = await import("../../server/readiness.ts");
 
 describe("doctor's git row", () => {
-  it("runs git through the host git, so the process's LD_* and GIT_* stay out of it", async () => {
-    vi.mocked(hostGit).mockClear();
+  it("asks the app kit's repository check, which runs the host git", async () => {
+    vi.mocked(repositoryTop).mockClear();
     const rows = await teammatesReadiness().read();
     expect(rows.find((row) => row.label === "git")?.ready).toBe(true);
-    expect(vi.mocked(hostGit).mock.calls.map(([args]) => args)).toContainEqual(["--version"]);
+    expect(vi.mocked(repositoryTop)).toHaveBeenCalled();
+  }, 60_000);
+
+  it("says git isn't installed, and how to install it, with no git on the machine", async () => {
+    const path = process.env.PATH;
+    process.env.PATH = "";
+    try {
+      const git = (await teammatesReadiness().read()).find((row) => row.label === "git");
+      expect(git?.ready).toBe(false);
+      expect(git?.reason).toMatch(/git is not installed.*xcode-select --install/);
+    } finally {
+      process.env.PATH = path;
+    }
   }, 60_000);
 });
