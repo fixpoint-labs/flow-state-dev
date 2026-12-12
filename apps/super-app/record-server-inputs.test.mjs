@@ -20,12 +20,12 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 /** Runs `main` under tsx with the preload, and returns the record it wrote. */
-function run(main) {
+function run(main, env = {}) {
   const inputs = join(dir, "inputs");
   writeFileSync(join(dir, "main.mts"), main);
   execFileSync(join(REPO, "node_modules/.bin/tsx"), ["--import", join(REPO, "apps/super-app/record-server-inputs.mjs"), "main.mts"], {
     cwd: dir,
-    env: { ...process.env, SUPER_APP_SERVER_INPUTS: inputs },
+    env: { ...process.env, SUPER_APP_SERVER_INPUTS: inputs, ...env },
     stdio: "ignore",
   });
   const rel = (name) => join(dir, name).slice(REPO.length).replace(/^\//, "");
@@ -54,5 +54,23 @@ describe("record-server-inputs", () => {
     const { inputs, rel } = run('await import("./flow.mts");\nawait new Promise((r) => setTimeout(r, 500));');
     assert.equal(inputs[rel("flow.mts")], hash("export const v = 1;"));
     assert.equal(inputs[rel("page.tsx")], undefined);
+  });
+
+  it("under a restart parent, records what the child that serves loaded, not the parent", () => {
+    // `teammates start` re-runs itself as a child, as the app kit's restart parent does: the child serves, so a
+    // change to a module only it loads must mark the app changed.
+    writeFileSync(join(dir, "parent-only.mts"), "export const p = 1;");
+    writeFileSync(join(dir, "flow.mts"), "export const v = 1;");
+    writeFileSync(join(dir, "child.mts"), 'await import("./flow.mts");\nawait new Promise((r) => setTimeout(r, 500));');
+    const { inputs, rel } = run(
+      [
+        'import { spawnSync } from "node:child_process";',
+        'await import("./parent-only.mts");',
+        'spawnSync(process.execPath, [...process.execArgv, "child.mts"], { env: { ...process.env, FSDEV_DEV_WATCH_CHILD: "{}" }, stdio: "ignore" });',
+      ].join("\n"),
+      { SUPER_APP_SERVER_INPUTS_CHILD: "1" },
+    );
+    assert.equal(inputs[rel("flow.mts")], hash("export const v = 1;"));
+    assert.equal(inputs[rel("parent-only.mts")], undefined);
   });
 });

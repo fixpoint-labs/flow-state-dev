@@ -21,6 +21,9 @@
  * - `SUPER_APP_ALLOW_HTTP=1`: serve plain HTTP off loopback anyway, on a
  *   network you trust.
  * - `SUPER_APP_ONLY=kitchen-sink,teammates`: start only these apps.
+ * - `SUPER_APP_TEAMMATES_FOLDER`: the folder Teammates opens (`teammates start
+ *   <folder>`), cloned from this repository when missing or empty
+ *   (`teammates-folder.mjs`). Unset: this checkout.
  *
  * The DevTool page at `/devtool/` is built into `dist/` (`pnpm build:devtool`):
  * `dev` builds it and rebuilds it (and the labs' pages) as the source changes,
@@ -45,7 +48,7 @@ import { createProxy } from "./proxy.mjs";
 import { rebuildOnChange } from "./rebuild.mjs";
 import { reclaimPort } from "./reclaim.mjs";
 import { resolveSettings } from "./settings.mjs";
-import { ensureTeammatesWorkdir } from "./workdir.mjs";
+import { ensureTeammatesFolder } from "./teammates-folder.mjs";
 import { installWorkspace } from "./workspace.mjs";
 
 const mode = process.argv[2];
@@ -186,16 +189,20 @@ await ready;
 const start = (id) => {
   if (!lifecycle.stopping && !blocked.has(id)) void lifecycle.start(id);
 };
-// The workdir clone can take a while. Start every other app first.
+// The folder's clone can take a while. Start every other app first.
 for (const app of apps) if (app.id !== "teammates") start(app.id);
 if (apps.some((a) => a.id === "teammates")) {
-  // The operator names the path (`TEAMMATES_WORKDIR`); we only clone or refresh there.
-  const workdir = await ensureTeammatesWorkdir({
-    log: (line) => process.stdout.write(`[super-app] ${line}\n`),
-    warn: (line) => process.stderr.write(`[super-app] ${line}\n`),
-  });
-  if (workdir.status === "error") {
-    process.stderr.write(`[super-app] Teammates will fail to start: ${workdir.reason}\n`);
+  // Before the clone, so a stale setting doesn't pay for one.
+  const retired = ["TEAMMATES_WORKDIR", "TEAMMATES_APP"].find((name) => process.env[name] !== undefined); // retired-name-refusal
+  // The operator names the path (`SUPER_APP_TEAMMATES_FOLDER`); we only clone there.
+  const folder = retired !== undefined
+    ? { status: "error", reason: `${retired} is no longer read; name Teammates' folder in SUPER_APP_TEAMMATES_FOLDER` }
+    : await ensureTeammatesFolder({
+        log: (line) => process.stdout.write(`[super-app] ${line}\n`),
+        warn: (line) => process.stderr.write(`[super-app] ${line}\n`),
+      });
+  if (folder.status === "error") {
+    process.stderr.write(`[super-app] Teammates will fail to start: ${folder.reason}\n`);
   } else {
     start("teammates");
   }
