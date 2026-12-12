@@ -144,24 +144,12 @@ interface OpenRoot {
  * `problems`, so the caller names all of it at once.
  */
 export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderSources): Promise<FilledFromFiles> {
-  const problems: string[] = [];
-  const notTrusted: string[] = [];
-  const notEnabled: InstallReport["notEnabled"][number][] = [];
-  const skipped = new Map<string, string[]>();
+  // The verdict `passedPlugins` gave for these sources, taken once: the files read come from the check the code was imported by.
+  const verdict = gated.get(sources) ?? (await gate(sources));
+  gated.delete(sources);
+  const { roots, problems, notTrusted, notEnabled, skipped } = verdict;
   const fills = new Map<string, FileFill[]>(slots.map((entry) => [entry.key, []]));
   const matchers = slots.map((entry) => ({ entry, matches: picomatch(entry.files.pattern) }));
-
-  const roots: OpenRoot[] = [];
-  for (const [scopeIndex, scope] of sources.scopes.entries()) {
-    const gate = await scopeGate(scope, sources);
-    if (gate === "absent") continue; // A scope with no folder fills nothing.
-    if (gate === "not-trusted") {
-      notTrusted.push(scope.path);
-      continue;
-    }
-    roots.push({ path: scope.path, scope, scopeIndex, skip: SCOPE_LAYOUT, required: [] });
-    roots.push(...(await pluginRoots(scope, scopeIndex, sources, problems, notEnabled, skipped)));
-  }
 
   for (const root of roots) {
     const where = root.plugin === undefined ? `${root.scope.scope} scope folder` : `plugin "${root.plugin}"`;
@@ -240,16 +228,45 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
  * plugin's code from (its bundled `kit/`). The same gate the walk runs, so
  * code loads only from a tree that also fills slots. What it refuses, the
  * walk reports.
+ *
+ * Asked before the start that walks the same `sources` object, its verdict is
+ * the one that walk takes, so each plugin is hashed once per start and the
+ * files read come from the check the code was imported by. Every call checks
+ * again, and a walk takes a verdict once, so a restart checks again too.
  */
 export async function passedPlugins(sources: FolderSources): Promise<PluginRoot[]> {
-  const passed: PluginRoot[] = [];
+  const verdict = await gate(sources);
+  // Kept for the next walk over these sources, the start this host is booting, which takes it instead of hashing again.
+  gated.set(sources, verdict);
+  return verdict.roots.flatMap((root) => (root.plugin === undefined ? [] : [{ name: root.plugin, path: root.path, scope: root.scope.scope }]));
+}
+
+/** What the gate decided for a set of sources: the roots it passed, and what it refused and why. */
+interface GateVerdict {
+  readonly roots: OpenRoot[];
+  readonly problems: string[];
+  readonly notTrusted: string[];
+  readonly notEnabled: InstallReport["notEnabled"][number][];
+  readonly skipped: Map<string, string[]>;
+}
+
+/** The verdict `passedPlugins` last gave for a sources object, until one walk over it takes it. */
+const gated = new WeakMap<FolderSources, GateVerdict>();
+
+/** Run the gate over every scope: each scope's own folder, then each plugin in a read scope, hashed once. */
+async function gate(sources: FolderSources): Promise<GateVerdict> {
+  const verdict: GateVerdict = { roots: [], problems: [], notTrusted: [], notEnabled: [], skipped: new Map() };
   for (const [scopeIndex, scope] of sources.scopes.entries()) {
-    if ((await scopeGate(scope, sources)) !== "read") continue;
-    for (const root of await pluginRoots(scope, scopeIndex, sources, [], [], new Map())) {
-      passed.push({ name: root.plugin!, path: root.path, scope: scope.scope });
+    const read = await scopeGate(scope, sources);
+    if (read === "absent") continue; // A scope with no folder fills nothing.
+    if (read === "not-trusted") {
+      verdict.notTrusted.push(scope.path);
+      continue;
     }
+    verdict.roots.push({ path: scope.path, scope, scopeIndex, skip: SCOPE_LAYOUT, required: [] });
+    verdict.roots.push(...(await pluginRoots(scope, scopeIndex, sources, verdict.problems, verdict.notEnabled, verdict.skipped)));
   }
-  return passed;
+  return verdict;
 }
 
 /** Whether a scope's own folder is read: absent, not trusted (a folder scope the host doesn't trust), or read. */

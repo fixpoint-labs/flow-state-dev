@@ -78,10 +78,22 @@ export async function treeHash(root: string): Promise<string> {
   if (refused.length > 0) {
     throw new Error(`${refused.map((report) => report.error.message).join("; ")} (${root})`);
   }
+  return (await hashFiles(root, files)).hash;
+}
+
+/**
+ * The {@link treeHash} of `files` under `root`, as {@link listFiles} listed
+ * them, and their total size: each file read once. For a caller that has the
+ * listing already (`add`), so the hash it records is of exactly the files it
+ * shows and installs.
+ */
+export async function hashFiles(root: string, files: readonly string[]): Promise<{ hash: string; bytes: number }> {
   const tree = createHash("sha256");
+  let total = 0;
   for (const file of files) {
     const bytes = await fs.readFile(path.join(root, ...file.split("/")));
+    total += bytes.length;
     tree.update(`${file}\0${createHash("sha256").update(bytes).digest("hex")}\n`);
   }
-  return tree.digest("hex");
+  return { hash: tree.digest("hex"), bytes: total };
 }

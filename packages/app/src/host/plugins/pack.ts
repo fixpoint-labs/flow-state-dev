@@ -75,11 +75,13 @@ export function escapeControls(text: string): string {
  */
 export async function packPlugin(dir: string, outDir: string): Promise<{ file: string; name: string; version: string }> {
   let manifest = readPluginManifest(dir, { range: false });
-  if ((await pluginFiles(dir)).includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
+  // Listed once, before the rebuild: it rewrites `plugin.json` and writes only the bundle, which joins the list if it is new.
+  let files = await pluginFiles(dir);
+  if (files.includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
     await buildKit(dir);
     manifest = readPluginManifest(dir, { range: false });
+    if (!files.includes(PLUGIN_BUNDLE)) files = [...files, PLUGIN_BUNDLE].sort();
   }
-  const files = await pluginFiles(dir);
   const file = join(outDir, `${manifest.name}-${manifest.version}${PLUGIN_ARCHIVE_EXTENSION}`);
   await mkdir(outDir, { recursive: true });
   await create({ gzip: true, file, cwd: dir, portable: true, noMtime: true }, [...files]);

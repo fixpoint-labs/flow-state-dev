@@ -22,12 +22,12 @@
  * `add` never builds or runs the plugin's code: it shows and enables bytes.
  */
 import { constants } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { extract, list } from "tar";
 import { PLUGIN_KIT_DIR, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
-import { treeHash } from "@flow-state-dev/engine/folder";
+import { hashFiles } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, readCredentialHelpers, remoteCallConfig } from "@flow-state-dev/workspace/internal";
 import { resolveScopes } from "../../scopes";
@@ -87,9 +87,10 @@ export async function addPlugin(source: string, options: AddPluginOptions): Prom
     else await clone(from.url, from.scheme, work, tree);
     // What pack never ships is dropped here, so the files shown, counted, hashed and installed are one set.
     for (const name of NOT_PACKED) await rm(join(tree, name), { recursive: true, force: true });
+    // One listing, and each listed file read once for both its size and the hash, so the hash is of exactly the files installed.
     const files = await pluginFiles(tree);
-    const bytes = (await Promise.all(files.map(async (file) => (await stat(join(tree, file))).size))).reduce((sum, size) => sum + size, 0);
     if (files.length > MAX_PLUGIN_FILES) throw new Error(`${source} holds ${files.length} files; a plugin holds at most ${MAX_PLUGIN_FILES}.`);
+    const { hash, bytes } = await hashFiles(tree, files);
     if (bytes > MAX_PLUGIN_BYTES) throw new Error(`${source} holds more than ${MAX_PLUGIN_BYTES / 1024 / 1024} MB; a plugin holds at most that.`);
     const manifest = readPluginManifest(tree);
     if (files.some((file) => file.startsWith(`${PLUGIN_KIT_DIR}/`)) && !files.includes(PLUGIN_BUNDLE)) {
@@ -97,7 +98,7 @@ export async function addPlugin(source: string, options: AddPluginOptions): Prom
     }
     const path = join(scopePath, PLUGINS_DIR, manifest.name);
     const enabled = (await readEnables(scopePath))[manifest.name];
-    const shown: PluginShown = { name: manifest.name, version: manifest.version, files, hash: await treeHash(tree), path, ...(enabled ? { replaces: enabled.hash } : {}) };
+    const shown: PluginShown = { name: manifest.name, version: manifest.version, files, hash, path, ...(enabled ? { replaces: enabled.hash } : {}) };
     if (!(await options.allow(shown))) return { added: false };
     await rm(path, { recursive: true, force: true });
     // Exactly the files listed: what is installed is what was shown and hashed, whatever the listing skipped.
