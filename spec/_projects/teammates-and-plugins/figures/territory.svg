@@ -1,0 +1,103 @@
+<svg viewBox="0 0 940 400" role="img" xmlns="http://www.w3.org/2000/svg"
+     aria-label="The territory of the Teammates and plugins project. Inside the project are four epics. FIX-3165, the app kit, in flight: the UI slot kind and its build, the .flow-state folder with its scopes and settings, .fsdev moved inside it, plugin settings pages, and the app CLI that absorbs fsdev dev --app. FIX-3166, plugins, in flight: slots filled from files, required fills, Workforce's loaders moved onto them, plugin folders and sharing, and optional agents and claude plugins. FIX-3151, Teammates 1.0, in flight: the teammates command, Settings and restart, the server install, the move to .flow-state, this repository's own install, and the closure. FIX-3167, Plugin Builder, optional: writes a plugin into a staged copy, a diff you approve, restart with rollback, sandboxing designed, waiting on the app kit and plugins. To the right, outside the project: a second app's own slots, config shared across apps, plugins as npm packages except for native code, work after 1.0, and harness simplification and task links. Below a fence sits the substrate the project extends and does not own: defineKit with its slots, hooks and kit fills, the Workforce kit and its readers, and today's .fsdev writers in the engine, fsdev, harness-manager and the bash tools.">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .n-own   { fill:var(--code-soft); stroke:var(--code); stroke-width:1.2; }
+    .n-fly   { fill:var(--surface); stroke:var(--accent); stroke-width:2.2; }
+    .n-next  { fill:var(--surface); stroke:var(--ink-3); stroke-width:1.2; }
+    .n-sub   { fill:var(--surface-2); stroke:var(--rule); stroke-width:1.2; }
+    .n-out   { fill:none; stroke:var(--rule); stroke-width:1.2; stroke-dasharray:4 3; }
+    .t-lbl   { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+               font-size:9.5px; letter-spacing:.1em; }
+    .t-card  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+               font-size:9.5px; letter-spacing:.04em; }
+    .t-fly   { fill:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+               font-size:9.5px; letter-spacing:.04em; font-weight:600; }
+    .t-b     { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .t-s     { fill:var(--ink-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; }
+    .t-out   { fill:var(--ink-3); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .fence   { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:6 4; fill:none; }
+    .t-fence { fill:var(--gone); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:11px; }
+  </style>
+
+  <g id="owned">
+    <rect class="n-own" x="16" y="16" width="664" height="240" rx="6"/>
+    <text class="t-lbl" x="32" y="36">THIS PROJECT · HOW AN APP AND A FOLDER EXTEND TEAMMATES</text>
+    <g id="app-kit">
+      <rect class="n-fly" x="32" y="50" width="152" height="190" rx="5"/>
+      <text class="t-fly" x="44" y="70">FIX-3165 · IN FLIGHT</text>
+      <text class="t-b"  x="44" y="92">the app kit</text>
+      <text class="t-s"  x="44" y="116">UI slot kind, its build</text>
+      <text class="t-s"  x="44" y="134">.flow-state/ and scopes</text>
+      <text class="t-s"  x="44" y="152">settings, plugin pages</text>
+      <text class="t-s"  x="44" y="170">.fsdev/ moved inside</text>
+      <text class="t-s"  x="44" y="188">the app CLI</text>
+      <text class="t-s"  x="44" y="206">absorbs fsdev dev --app</text>
+    </g>
+    <g id="plugins">
+      <rect class="n-fly" x="192" y="50" width="152" height="190" rx="5"/>
+      <text class="t-fly" x="204" y="70">FIX-3166 · IN FLIGHT</text>
+      <text class="t-b"  x="204" y="92">plugins</text>
+      <text class="t-s"  x="204" y="116">slots filled from files</text>
+      <text class="t-s"  x="204" y="134">required fills</text>
+      <text class="t-s"  x="204" y="152">Workforce's loaders</text>
+      <text class="t-s"  x="204" y="170">plugin folders, sharing</text>
+      <text class="t-s"  x="204" y="188">agents, claude plugins</text>
+    </g>
+    <g id="teammates">
+      <rect class="n-fly" x="352" y="50" width="152" height="190" rx="5"/>
+      <text class="t-fly" x="364" y="70">FIX-3151 · IN FLIGHT</text>
+      <text class="t-b"  x="364" y="92">Teammates 1.0</text>
+      <text class="t-s"  x="364" y="116">the teammates command</text>
+      <text class="t-s"  x="364" y="134">Settings and restart</text>
+      <text class="t-s"  x="364" y="152">server install, sign-in</text>
+      <text class="t-s"  x="364" y="170">runs on .flow-state/</text>
+      <text class="t-s"  x="364" y="188">this repo's own install</text>
+      <text class="t-s"  x="364" y="206">closure, FIX-3162</text>
+    </g>
+    <g id="builder">
+      <rect class="n-next" x="512" y="50" width="152" height="190" rx="5"/>
+      <text class="t-card" x="524" y="70">FIX-3167 · OPTIONAL</text>
+      <text class="t-b"  x="524" y="92">Plugin Builder</text>
+      <text class="t-s"  x="524" y="116">writes a plugin, staged</text>
+      <text class="t-s"  x="524" y="134">you approve the diff</text>
+      <text class="t-s"  x="524" y="152">restart, rollback</text>
+      <text class="t-s"  x="524" y="170">sandboxing designed</text>
+      <text class="t-s"  x="524" y="188">waits on 3165, 3166</text>
+    </g>
+  </g>
+
+  <g id="not-here">
+    <rect class="n-out" x="692" y="16" width="232" height="240" rx="6"/>
+    <text class="t-lbl" x="708" y="36">NOT HERE</text>
+    <text class="t-out" x="708" y="62">a second app's own slots</text>
+    <text class="t-s"   x="708" y="78">Shift Manager is on hold</text>
+    <text class="t-out" x="708" y="104">config shared across apps</text>
+    <text class="t-s"   x="708" y="120">waits for a second app</text>
+    <text class="t-out" x="708" y="146">a plugin as an npm package</text>
+    <text class="t-s"   x="708" y="162">only for native code</text>
+    <text class="t-out" x="708" y="188">after 1.0</text>
+    <text class="t-s"   x="708" y="204">FIX-3168, FIX-3156 Mac app</text>
+    <text class="t-out" x="708" y="230">harness simplification</text>
+    <text class="t-s"   x="708" y="246">task links · their own work</text>
+  </g>
+
+  <g id="fence">
+    <path class="fence" d="M16 278 H924"/>
+    <text class="t-fence" x="16" y="272">Is it how an app or a folder extends Teammates?  Yes → above.  The slot and kit machinery it extends → below.</text>
+  </g>
+
+  <g id="substrate">
+    <rect class="n-sub" x="16" y="292" width="908" height="92" rx="6"/>
+    <text class="t-lbl" x="32" y="312">SUBSTRATE · EXTENDED BY THIS PROJECT, OWNED ELSEWHERE</text>
+    <text class="t-b"  x="32" y="336">defineKit: slot.keyed, slot.list, slot.hooks, kit fills (hooks epic FIX-3130) · the Workforce kit</text>
+    <text class="t-b"  x="32" y="358">today's .fsdev/ writers: engine blobs, fsdev's store, harness-manager, bash workspaces</text>
+    <text class="t-s"  x="32" y="376">the project adds a files option and moves where they write · it does not re-own them</text>
+  </g>
+</svg>
