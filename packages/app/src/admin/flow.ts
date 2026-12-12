@@ -44,6 +44,7 @@ import {
   APP_ADMIN_RESTART,
   APP_ADMIN_SAVE,
   APP_ADMIN_SETTINGS_VIEW,
+  keysAnswer,
   listedKey,
   saveAnswer,
   settingsAnswer,
@@ -206,11 +207,13 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
             changed: state.changed(),
             canRestart: options.restart !== undefined,
             lastFailure: options.dataRoot === undefined ? null : readLastFailure(options.dataRoot),
+            folderSettingsFile: join(scopeFolderOf(from, "folder")!, SETTINGS_FILE),
           };
         },
       ),
-      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value.", z.object({ keys: z.array(listedKey) }), async (from) => ({
+      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value; and the reader's own key file.", keysAnswer, async (from) => ({
         keys: await keyStates(from, state.keys, options.dotenv ?? []),
+        userKeyFile: userKeyFile(from) ?? null,
       })),
     },
   })({ id: APP_ADMIN_FLOW });
@@ -220,8 +223,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
 async function keyStates(from: ReadFrom, names: readonly string[], dotenv: readonly string[]): Promise<z.infer<typeof listedKey>[]> {
   const launch = launchEnv();
   const { files } = await readKeys(from, { dotenv });
-  const user = scopeFolderOf(from, "user");
-  const userFile = user === undefined ? undefined : join(user, ENV_FILE);
+  const userFile = userKeyFile(from);
   // `files` is highest first: the `dotenv` files, the user file, then the folder's.
   const read = files.map((file) => ({ file, vars: parseEnv(readFileSync(file, "utf8")) as Record<string, string> }));
   return names.map((name) => {
@@ -231,6 +233,12 @@ async function keyStates(from: ReadFrom, names: readonly string[], dotenv: reado
     const where = holder.file === userFile ? ("user" as const) : read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const);
     return { name, from: where };
   });
+}
+
+/** The reader's own `.env` in the user scope; `undefined` when the read has no user scope. */
+function userKeyFile(from: ReadFrom): string | undefined {
+  const user = scopeFolderOf(from, "user");
+  return user === undefined ? undefined : join(user, ENV_FILE);
 }
 
 /** What the flow and the keys route share. */
