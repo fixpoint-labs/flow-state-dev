@@ -1,5 +1,28 @@
 # @flow-state-dev/devtool
 
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies [1e37284]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [9576300]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [d1cebb2]
+- Updated dependencies [ecb0df1]
+- Updated dependencies [ae65366]
+- Updated dependencies
+- Updated dependencies [08e5a3f]
+- Updated dependencies [b63162a]
+- Updated dependencies [e3bfe8e]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/contracts@0.6.1
+  - @flow-state-dev/react@0.7.1
+  - @flow-state-dev/client@0.7.1
+
 ## 0.5.0
 
 ### Minor Changes

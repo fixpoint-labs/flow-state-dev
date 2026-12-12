@@ -1,5 +1,84 @@
 # @flow-state-dev/workforce
 
+## 2.1.0
+
+### Minor Changes
+
+- 858493a: A hook is placed as a block (FIX-3196). Place a point with the verbs any block uses, `.tap(h.block)`, `.sideChain(h.block)` or `.step(h.block)`, or with `h.handler({ execute(input, ctx, { fills, hook }) })` for a placement that decides; `hook(fill, value)` runs one of the placement's fills as a traced child of the hook block. Fills still come from the placing block's `hooks` config, then its `uses` capabilities, then kits, in that order; `.at(name)` now names the hook block (`h.block.as({ name })`, or `name` on `.handler()`).
+
+  - **`outputSchema` on `defineHook`.** A hook whose fills answer: every fill's output is checked against it, and `h.block` returns its one fill's answer, or `outputSchema.parse({})` when nothing fills it. Two fills on that default block, or none with a schema that can't parse `{}`, are refused as the flow is built.
+  - **A failed fill** writes one `warn` to the request's logger and its own trace node shows failed. With several fills the rest still run and the hook block succeeds; with one, the hook block fails, and `.rescue()` on the step recovers it.
+  - **Removed, each refused by name:** a sequencer's `.hook()` and its `alongside` and `rescue` options, a handler's `declares`, `ctx.hook()`, and the `HookDeclarationOptions`, `HookRescue` and `HookDeclarationInput` types. Move `.hook(h)` to `.tap(h.block)`, `.hook(h, { alongside: true })` to `.sideChain(h.block)`, and a handler that called `ctx.hook(h, value)` to `h.handler()`.
+  - **New types** on `@flow-state-dev/core` (and `/hooks`): `HookDefinition` (now with `outputSchema`, `block` and `handler`), `HookInput`, `HookPoint` (a hook's identity and schemas, as a kit's `HookSlotFill` carries it), `HookBlock`, `HookPlacement` (the `{ fills, hook }` an `execute` gets), `HookAnswer`, `HookHandlerConfig` and `HookHandlerBuilder`.
+  - Workforce's `answerStarted` fills follow the default rule: with several fills, one that throws is logged and no longer fails the turn. A request suspended before this change runs its hook fills again on resume.
+
+  Docs: packages/core/README.md gains the hook types above. The hooks page (FIX-3133's, written at release) describes placing a hook as a block, `h.handler()`, `outputSchema` and the failure rule; the Capabilities reference's `hooks` preset field says "places" for "declares".
+
+- 9576300: A kit fills hooks: a `hooks` slot puts blocks on named points in every flow the kit installs (FIX-3135).
+
+  - **`slot.hooks({ point: hook, ... })`** declares a kit slot of hook fills. The kit's factory gives one slot key per point (`workforce.slots.hooks.taskSettled`), and `.at("<block>")` before the point narrows a fill to the one declaring block with that name (`workforce.slots.hooks.at("task-settled").taskSettled`). An app fills it with `fill: { [workforce.slots.hooks.taskSettled]: [notify] }`; another kit through `contributes`. Each point's fills run in install order, the app's last, after the declaring block's own fills. A fill of a point the slot doesn't take, or of the slot whole, is refused at construction, naming it. `.at(name)` that matches no declaring block in a flow, or more than one (block names can repeat), is refused as the flow is built, naming the blocks; `.at()` on `requestStarted` or `requestFinished` is refused, since the request raises them, not a block. `HooksSlot`, `HookSlotFill` and `HookSlotKeys` are exported.
+  - **`orchestration.taskSettled`**: a filer is hearing a task's ending, and its notice is being settled. An app fills it through a kit's hooks slot by its key (`workforce.slots.hooks.taskSettled`); the hook object is framework-internal. `taskSettledEntry` raises it after the notice is taken and before the flow's block, with `{ notice, task, board }`, in a step named `task-settled`. Its fills wait, and one that throws fails the step, so the notice stays owed and is sent again. An ending no conversation hears raises nothing: it reaches the board's `onUndeliverable`.
+  - **The workforce kit's `hooks` slot** takes `requestStarted`, `requestFinished` and `taskSettled`, on every worker flow, built-in or the app's own (any flow that spreads `installation.session()`). Workforce's own fills run first on each point: a user's message on a worker's `respond` door is marked a user's turn, the app's declared routines are seeded when a worker request ends, and a task that failed for good is reported to the Error Reporter and its subscriptions end as its conversation settles the notice. A custom worker flow no longer marks its door: its `respond` door is marked for it, and a door tapped with the old mark step should drop the tap. An answer point is not in this slot: add a capability to `workforce.slots.uses` instead.
+  - **The devteam EM** takes the tasks that finished while it answered in the same request as a user's line, as the built-in agent flow does.
+
+  Docs: packages/workforce/README.md (the kit's `hooks` slot: its three points, what Workforce's own fills do on each, `.at()`, and that a custom worker flow's door is marked for it) and the kits reference page in apps/docs (the `hooks` slot, `slot.hooks`, `.at()` before the point and its refusals), beside the hooks story FIX-3133's changeset carries; the orchestration page that documents `taskSettledEntry` gains `orchestration.taskSettled`, the `{ notice, task, board }` a fill takes, and that it is filled through a kit's hooks slot.
+
+- 1e37284: The agent flow's answer options are hooks, and memory needs no second half (FIX-3134).
+
+  - **Breaking: `afterAnswer` and `beforeAnswer` are removed**, and refused by name. Use `hooks: { answerCompleted: [block] }` and `hooks: { answerStarted: [block] }` on the agent options (`defineAgentWorkerFlow`, `workforce({ agent })`, `coordinator.agent`). They run where the old options ran: `answerStarted` before the answer, waited for, with the turn's input; `answerCompleted` after it, alongside, with the answer text, never failing a conversation turn, and failing a task attempt unless the task's result goes to the conversation. An app's own history summary goes on `hooks: { answerStarted: [earlier.fold] }`.
+  - **Memory is listed once.** `uses: [mem.capability.with({ ... })]` reads and records each answer; drop `afterAnswer: mem.captureFromItems`. `.with({ capture: false })` keeps memory read-only.
+  - **A worker file naming a preset that carries hooks** (memory's `capture`) is refused at the mint: the app turns it on or off where it lists the capability.
+
+  Docs: _Workforce_ (the memory section: list memory once, no `afterAnswer`, "stays empty" no longer applies) and the Workforce reference's agent options (`hooks` in place of `afterAnswer` and `beforeAnswer`).
+
+- e3bfe8e: A chain of worker messages is checked for loops instead of stopping at 6 (FIX-3159).
+
+  - **The loop check.** Each time a chain of worker messages with no user in between fills a window of 6, the next `sendMessage` call (plain or `wait: true`) first asks a cheap model whether those 6 messages make progress: new information, a decision, a question or a result. Progress, and the workers go on. No progress, and the chain pauses: that send and every later one in the chain is refused `paused: …` until the user writes. A check that fails or answers nothing usable lets the send go. Each verdict and its one-line reason is kept on the chain's record and logged as `[workforce] loop check`. A `publish` never runs the check, but a chain it paused refuses it too.
+  - **`messages.check: { model }`** on `hireWorkforce` and the workforce kit: the model the check runs on. Omitted, `intent/utility`.
+  - **`messages.budget` defaults to 60**, up from 6. It stays the hard backstop: a chain stops there whatever the check says.
+  - **A paused send's line** (`workforce:sent`) carries `paused: "no_progress" | "limit"` beside `refused`, and the refusal the model reads tells it the user sees a notice and not to repeat it.
+  - **`conversationLines`** (react) reads a tool call as the line it wrote also when a block the tool runs inside it wrote that line, keyed by the call: a tool that is a sequencer.
+
+  Docs: the worker messaging reference ("budget" and "When a message is refused") gains the loop check, `messages.check`, the new budget default and the `paused` code; the workforce README's `messages` options gain `check`.
+
+### Patch Changes
+
+- e5237cf: The worker flows, the roster flow and the error reporter attach their lifecycle work as hooks (FIX-3133): a worker flow loads its worker in `request.hooks.requestStarted`, the error reporter releases its claim from the report entry's `hooks.actionErrored`, and the harness manager's review step discards its screenshots from `blockCompleted` / `blockErrored` fills. Behaviour is unchanged, except that a failed claim release or screenshot discard is now reported on the request's logger. The message for a turn that loaded no worker names `request.hooks.requestStarted`.
+
+  Docs: none beyond the hooks pages in the core changeset.
+
+- 6488ec2: A zod schema made by another copy of zod is accepted wherever a schema is checked (FIX-3157, part of FIX-3152). An npm install can give each package its own copy of zod: `@anthropic-ai/claude-agent-sdk` asks for zod 4 as a peer, npm puts it at the top of `node_modules`, and each `@flow-state-dev` package then gets a nested zod 3. A schema from one copy is not an instance of another copy's classes, so an app installing `@flow-state-dev/claude-code` beside `@flow-state-dev/workforce` refused its own session fields at start. Workforce's session fields, the harnesses kit's `worker.settings`, a resource's or collection's `edges`, and the goal-seek loop's `stateSchema` now recognise a schema by its shape.
+
+  - `@flow-state-dev/core/helpers` exports `isZodSchema(value)`, which says whether a value is a zod schema from any copy. `isZodObject` now narrows its argument to a zod object.
+
+- Updated dependencies [1e37284]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [ffe148d]
+- Updated dependencies [858493a]
+- Updated dependencies [9576300]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [d1cebb2]
+- Updated dependencies [57c5dfa]
+- Updated dependencies [ae65366]
+- Updated dependencies [ae65366]
+- Updated dependencies [fde45a5]
+- Updated dependencies
+- Updated dependencies [0f58984]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [b63162a]
+- Updated dependencies [e3bfe8e]
+- Updated dependencies [187964b]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/engine@0.8.0
+  - @flow-state-dev/orchestration@0.9.0
+  - @flow-state-dev/tools@0.5.0
+  - @flow-state-dev/workspace@0.7.0
+  - @flow-state-dev/react@0.7.1
+  - @flow-state-dev/client@0.7.1
+  - @flow-state-dev/scheduled@0.5.1
+
 ## 2.0.0
 
 ### Minor Changes
