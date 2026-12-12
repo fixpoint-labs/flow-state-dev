@@ -1,0 +1,88 @@
+# FIX-3182 · Decisions
+
+[Spec](SPEC.md) · **Decisions**
+
+No numbered decisions. The plan's shape is the closure rule's, and its goal is the epic's. What
+follows are the calls that hold the plan's direction.
+
+## The tree
+
+```mermaid
+flowchart TD
+  I["FIX-3182 · closure"] --> P["the closure rule · one main commit · four parts"]
+  I --> G["one new goal · legs a, c, d and the repository check"]
+  G -.->|"rejected · each passes alone"| X1["the children's goals only"]
+  I --> B["leg b · Teammates' own goal plus two git commands"]
+  I --> K["a control per leg"]
+  K -.->|"rejected · already green for leg b"| X2["today's main as the one control"]
+  I --> S["leg d's sign-in · FIX-3198's approved shape"]
+  S -.->|"rejected · guesses an unapproved spec"| X3["a sign-in shape chosen here"]
+```
+
+The tree carries no decision cards: each edge is a rule the epic or the closure rule already set,
+or an engineering call below.
+
+<a name="decided-not-asked"></a>
+## Decided, not asked
+
+- **Which leg waits on which open child.** The run pins its commit only after all of them merge;
+  until then the legs below have nothing to grade:
+
+  | Open child (PR) | Leg and signal | What it adds to the run |
+  |---|---|---|
+  | FIX-3203 (#6400) | a · `a:fill` | The fill's stylesheet applies, read as computed style |
+  | FIX-3205 (#6396) | a · `a:link` | A linked folder `settings.json` is refused |
+  | FIX-3204 (#6399) | d · `d:keys` | An evaluator with a string model runs, on its caller's key |
+  | FIX-3198 (#6403, spec) | d · sign-in; item 3 | How leg d's host knows its caller; its own goal joins item 3 |
+  | FIX-3209 (none yet) | the repository check | The spelling test fails on a violation outside `core` in CI; the run already runs it uncached |
+
+  FIX-3206 duplicates FIX-3205 and does not block this issue; closing it is the coordinator's.
+- **Leg d's sign-in is FIX-3198's, not this plan's.** FIX-3198 is a spec still in review, and as
+  drafted it gives a kit app one operator off loopback. Leg d runs on loopback, where an app's own
+  resolver still names each caller from a cookie, as `a-ui-slot-fill-draws` does today. If the
+  approved FIX-3198 changes what a kit app's resolver may do on loopback, leg d takes the
+  approved way and the report says so: a stale check, updated, not a finding. This plan chooses
+  no sign-in shape.
+- **A control per leg, in place of "today's `main`".** The epic named today's `main` as the
+  control that must fail. Most children have merged, and leg b's two commands already print
+  nothing on `main` (checked on `bf9d4f17ba`), so that control can't fail. Each leg's control
+  degrades the one behaviour its signal proves. The epic's text is the coordinator's to amend.
+- **Leg b's control is a real commit.** On `c0aa26a3cf`, the parent of FIX-3169's merge
+  (`34a9a647c2`), the first command prints six files and the second matches in five (checked).
+- **Leg c runs on Teammates.** It is the one app on the kit that runs coding work, and its goal's
+  scripted harness already reaches harness-manager. `run-files-stay-out-of-git` stays the small
+  version, re-run in item 3.
+- **Leg d uses two users named `alice` in two tenants.** A path keyed on the user id alone puts
+  them in one folder, so the control bites on the tenant segment ER-9 and D8 keep.
+- **Leg d's keys are read at a local OpenAI-compatible endpoint**, set through the host's launch
+  environment (the operator's choice, unrestricted under D7). No model is called; the signal is
+  the key each request carries.
+- **The repository check runs uncached** (`vitest run` in `core`, or `turbo --force`), so a
+  cached pass can't stand in for it (FIX-3209).
+- **Every finding becomes a child of FIX-3165 that blocks this issue**, filed through
+  `issue-manager`; none is deferred to another epic.
+- **Blocks relations.** FIX-3198, 3203, 3204, 3205 and 3209 now block this issue (written
+  2026-12-12 with this spec), beside FIX-3169 and 3176 to 3181.
+
+## Considered and dropped
+
+| Alternative | Why not |
+|---|---|
+| Re-run only the children's goals | Each passes alone on its own fixture; nothing runs the stylesheet, the linked file, the evaluator key and the folder on one app |
+| Leg c on a fixture app | Teammates is the real app that runs coding work, and its harness is already scripted |
+| Wait for FIX-3198 before writing leg d | Blocked-by gates the run, not the plan; leg d names the dependency instead |
+
+## Analysis
+
+2026-12-12, on the drafted spec, by the author: this worker could not dispatch a fresh analyst,
+so the review round is the first outside read. Verdict: right approach. Reuse: the one Adds item composes the
+`note-app` fixture and the Teammates goal's scripted harness, and is new only in running them on
+one commit and one host. Watermark: `main` at `bf9d4f17ba`.
+
+## How it got here
+
+- **Draft** — the epic's QA plan, written while FIX-3198, 3203, 3204, 3205 and 3209 are open: one
+  new goal for legs a, c and d, Teammates' own goal for leg b, a control per leg because today's
+  `main` already passes leg b, and leg d's sign-in left to FIX-3198.
+
+**Open: none.**
