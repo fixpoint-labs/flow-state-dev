@@ -7,7 +7,7 @@
  * fails only on a real problem.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -375,6 +375,59 @@ describe("init with gitRepository", () => {
     const said = out.lines.join("\n");
     expect(said).toContain(`${top} belongs to uid 12345`);
     expect(said).toContain(`chown -R $(id -u):$(id -g) ${top}`);
+  });
+
+  // The home repository reached another way than by being inside it: refused by its identity, the
+  // common git dir every worktree of it shares. A separate repository, a submodule's included, is not it.
+  describe("the repository that holds $HOME, by identity", () => {
+    const commit = (dir: string) => git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "start");
+    const refused = async (folder: string) => {
+      const out = io();
+      expect(await repoCli(true).run(["init", folder, "--trust"], out)).toBe(1);
+      expect(out.lines.join("\n")).toContain(`git init ${folder}`);
+      expect(existsSync(join(folder, ".flow-state"))).toBe(false);
+    };
+
+    it("refuses a folder whose .git file points at the home repository", async () => {
+      execFileSync("git", ["init", "-q", box.home]);
+      const folder = join(box.home, "Teammates");
+      mkdirSync(folder);
+      writeFileSync(join(folder, ".git"), "gitdir: ../.git\n");
+      await refused(folder);
+    });
+
+    it("refuses a linked worktree of the home repository, wherever it is", async () => {
+      execFileSync("git", ["init", "-q", box.home]);
+      commit(box.home);
+      const worktree = join(box.root, "wt");
+      git(box.home, "worktree", "add", "-q", worktree);
+      await refused(worktree);
+    });
+
+    it("refuses a plain subfolder of the home repository", async () => {
+      execFileSync("git", ["init", "-q", box.home]);
+      await refused(join(box.home, "notes"));
+    });
+
+    it("accepts a separate repository under $HOME", async () => {
+      execFileSync("git", ["init", "-q", box.home]);
+      const mono = join(box.home, "mono");
+      mkdirSync(mono);
+      execFileSync("git", ["init", "-q", mono]);
+      expect(await repoCli(true).run(["init", join(mono, "packages", "app"), "--trust"], io())).toBe(0);
+    });
+
+    it("accepts a submodule of the home repository: its own repository, under .git/modules", async () => {
+      const other = join(box.root, "other");
+      mkdirSync(other);
+      execFileSync("git", ["init", "-q", other]);
+      commit(other);
+      execFileSync("git", ["init", "-q", box.home]);
+      git(box.home, "-c", "protocol.file.allow=always", "submodule", "add", "-q", other, "sub");
+      const sub = join(box.home, "sub");
+      expect(readFileSync(join(sub, ".git"), "utf8")).toContain(".git/modules/sub");
+      expect(await repoCli(true).run(["init", sub, "--trust"], io())).toBe(0);
+    });
   });
 
   // The refusals are matched as git prints them in the C locale, whatever the machine's language.

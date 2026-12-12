@@ -52,7 +52,8 @@ export interface TeammatesAppOverrides {
  *   AppHostError naming the repository when its top is `$HOME` or above it.
  */
 async function workingRepository(workingRoot: string): Promise<string> {
-  // The app kit's check, shared with `init`: the workspace's host git (an allowlisted environment, hooks and fsmonitor
+  // The app kit's check, shared with `init` and `start` (which run it before writing anything); here
+  // too for a host that opens the folder without them (`fsdev dev`, a goal's config). The workspace's host git (an allowlisted environment, hooks and fsmonitor
   // off), git's own message for any failure but "not a git repository".
   const top = await workingRepositoryTop(workingRoot);
   if (top === undefined) throw new Error(`teammates: ${workingRoot} is not in a git repository, and the team works in one. Run: teammates init ${workingRoot}`);

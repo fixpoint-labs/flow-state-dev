@@ -1,7 +1,9 @@
 // FIX-3180 (agreed with FIX-3151 for FIX-3169): what `start` hands the host. An app names its own
 // port, which `--port` still overrides; and a start whose runtime fails leaves a record the next
 // start's Settings screen shows.
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { join, relative } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AppHostOptions } from "../src/host/server/serve-host";
@@ -78,5 +80,25 @@ describe("start's pages and host", () => {
     expect(lines.join("\n")).toContain("Run: note-app share");
     expect(await cli.run(["start", box.root, "--host", "127.0.0.1"], io())).toBe(0);
     expect(given?.host).toBe("127.0.0.1");
+  });
+});
+
+// A home directory under git (dotfiles): `start` refuses before the host runs or anything is
+// written, as `init` does, so no `.flow-state/data/`, `.gitignore` or `last-failure.json` appears.
+describe("start in the repository that holds $HOME", () => {
+  it("refuses with gitRepository, and writes nothing in the folder", async () => {
+    execFileSync("git", ["init", "-q", box.home]);
+    const folder = join(box.home, "NoteApp");
+    box.plant(folder, { ".flow-state/settings.json": "{}" });
+    const files = () => readdirSync(folder, { recursive: true, encoding: "utf8" }).map((file) => relative(folder, join(folder, file))).sort();
+    const before = files();
+    const lines: string[] = [];
+    const code = await createAppCli({ app: "note-app", kit, defaultFolder: folder, gitRepository: true, start: vi.fn() }).run(["start", folder], { cwd: box.root, write: (line) => lines.push(line) });
+    // Were the host handed the runtime, it would run it: run it as the host would, so any write it makes shows.
+    await given?.runtime().catch(() => {});
+    expect(files()).toEqual(before);
+    expect(given).toBeUndefined();
+    expect(code).toBe(1);
+    expect(lines.join("\n")).toContain(`git init ${folder}`);
   });
 });
