@@ -29,8 +29,10 @@ import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Princ
 import { isLoopbackHost } from "@flow-state-dev/node";
 import { pluginCommands } from "./plugin-commands";
 import { AppHostError } from "../server/host-error";
-import { recordFailure } from "../server/last-failure";
-import { runAppHost } from "../server/serve-host";
+import { recordFailure, recordRetryFailure } from "../server/last-failure";
+import { readStartTexts, recordGoodStart, rollBackSettings, startSettingsFiles, type StartSettingsFile } from "../server/last-good";
+import { requestRecoveryRestart } from "../server/restart-parent";
+import { runAppHost, type HostRuntime } from "../server/serve-host";
 
 /** One coding harness's readiness, as `harnessReadiness(...).read()` (`@flow-state-dev/harness-manager`) returns it. */
 export interface ReadinessReport {
@@ -319,9 +321,17 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       banner: [folderLine(workingRoot, choice)],
       ...(options.pageMeta === undefined ? {} : { pageMeta: options.pageMeta() }),
       check,
-      runtime: async () => {
+      runtime: async ({ afterRestart, recovering }) => {
         check();
+        const dataRoot = flowStateDataPath(workingRoot, app);
+        // The settings files this start reads, and their text before it reads them: a good start records that text.
+        // Read inside the guard: a settings file that can't be read is a failed start too.
+        let settingsFiles: StartSettingsFile[] = [];
+        let started: HostRuntime;
+        let texts: Map<string, string | null>;
         try {
+          settingsFiles = startSettingsFiles(app, workingRoot, principals);
+          texts = readStartTexts(settingsFiles);
           const opened = await openAppFolder({ app, kit: options.kit, workingRoot, principals, dotenv: values.dotenv ?? [], oldLayout: options.oldLayout ?? [] });
           const flowState = await options.start(opened);
           let flowNames: string[];
@@ -331,12 +341,31 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             await flowState.dispose().catch(() => {});
             throw new AppHostError(`${app} failed to start: ${errorText(error)}`);
           }
-          return { serveApp: flowState, flowNames, dataLine: opened.dataRoot, releaseRuntime: () => flowState.dispose() };
+          started = { serveApp: flowState, flowNames, dataLine: opened.dataRoot, releaseRuntime: () => flowState.dispose() };
         } catch (error) {
           // The next start's Settings screen shows what failed, and when (the admin flow's lastFailure).
-          recordFailure(flowStateDataPath(workingRoot, app), errorText(error));
-          throw error;
+          const message = errorText(error);
+          if (recovering) {
+            // The start with the settings put back failed too: recorded beside the first; nothing goes back again (D2).
+            recordRetryFailure(dataRoot, message);
+            throw error;
+          }
+          // Only a restart the app asked for is undone; a cold start follows the person's own edit (D1, D2).
+          const undo = afterRestart ? await rollBackSettings(settingsFiles, await folderTrusted(workingRoot, options.kit)) : { rolledBack: [] };
+          recordFailure(dataRoot, message, undo.rolledBack);
+          if (undo.error !== undefined) {
+            // A put-back cut short: what went back is recorded, and another start on half-restored settings isn't tried.
+            process.stderr.write(`Putting back the last good settings failed: ${errorText(undo.error)}\n`);
+            throw error;
+          }
+          if (undo.rolledBack.length === 0) throw error;
+          process.stderr.write(`${message}\nPut back the settings of the last good start (${undo.rolledBack.map((file) => file.file).join(", ")}); starting once more.\n`);
+          return requestRecoveryRestart();
         }
+        // A good start is one whose runtime came up: a port that fails to bind after this is not undone.
+        // Best effort, per scope (`recordGoodStart`): a record that can't be written never fails this start.
+        await recordGoodStart(settingsFiles, texts);
+        return started;
       },
     });
     return host.exited;
@@ -538,6 +567,15 @@ function pathTaken(path: string): boolean {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
+  }
+}
+
+/** Whether the folder is trusted now; a trust record that doesn't read is no trust. */
+async function folderTrusted(workingRoot: string, kit: TrustedKit): Promise<boolean> {
+  try {
+    return (await resolveTrust(workingRoot, [kit])).trusted;
+  } catch {
+    return false;
   }
 }
 

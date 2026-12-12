@@ -33,6 +33,13 @@ export interface WatchChild {
   readonly devtoolPort?: number;
   /** Set for a child that runs without `node --watch`, restarted only on exit 75. Absent: a `--watch` child. */
   readonly restartOnly?: boolean;
+  /** Set for every child after the parent's first: its start follows a restart. */
+  readonly restarted?: boolean;
+  /**
+   * Set for the one child started after a child put settings back and asked for the retry
+   * ({@link requestRecoveryRestart}). The parent hands it to that next child only.
+   */
+  readonly recovering?: boolean;
 }
 
 /**
@@ -56,6 +63,27 @@ export function takeWatchChild(): WatchChild | undefined {
 export function requestRestart(): never {
   process.send?.({ fsdevDevRestart: true });
   process.exit(RESTART_EXIT_CODE);
+}
+
+/** How long a child that asks for the recovery start waits for its parent to note it before it stops. */
+const RECOVERY_NOTE_TIMEOUT_MS = 5_000;
+
+/** The exit of a child whose parent never noted the recovery mark: a failed start's, so the parent stops. */
+const RECOVERY_UNNOTED_EXIT_CODE = 1;
+
+/**
+ * Ask for the recovery start (D2): exit 75 once the parent has noted that the
+ * next child is the recovery start; exit 1 if it never does. Never settles.
+ */
+export function requestRecoveryRestart(): Promise<never> {
+  if (process.send === undefined) process.exit(RESTART_EXIT_CODE);
+  process.on("message", (message) => {
+    if (typeof message === "object" && message !== null && "fsdevDevRecoveryNoted" in message) process.exit(RESTART_EXIT_CODE);
+  });
+  process.send({ fsdevDevRecovering: true });
+  return new Promise<never>(() => {
+    setTimeout(() => process.exit(RECOVERY_UNNOTED_EXIT_CODE), RECOVERY_NOTE_TIMEOUT_MS);
+  });
 }
 
 /** Options for {@link superviseHost}. */
@@ -94,15 +122,22 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
   const port = await reservePort(options.host, options.port);
   const devtoolPort = options.devtool ? await reservePort(options.host, 0) : undefined;
   const child: WatchChild = { port, ...(devtoolPort === undefined ? {} : { devtoolPort }), ...(options.watch ? {} : { restartOnly: true }) };
+  // Every child after the first follows a restart; the recovery mark goes to the next child only (FIX-3191 D2).
+  let spawned = 0;
+  let recoverNext = false;
   const preload = new URL(`./watch-preload${extname(fileURLToPath(import.meta.url))}`, import.meta.url);
   const watchArgs = options.watch ? ["--watch", "--watch-preserve-output", "--import", preload.href] : [];
 
-  const start = (): ChildProcess =>
-    spawn(
+  const start = (): ChildProcess => {
+    const handed: WatchChild = { ...child, ...(spawned > 0 ? { restarted: true } : {}), ...(recoverNext ? { recovering: true } : {}) };
+    spawned += 1;
+    recoverNext = false;
+    return spawn(
       process.execPath,
       [...process.execArgv, ...watchArgs, process.argv[1]!, ...process.argv.slice(2)],
-      { stdio: ["inherit", "inherit", "inherit", "ipc"], env: { ...process.env, [CHILD_ENV]: JSON.stringify(child) } },
+      { stdio: ["inherit", "inherit", "inherit", "ipc"], env: { ...process.env, [CHILD_ENV]: JSON.stringify(handed) } },
     );
+  };
   const host = options.host.includes(":") ? `[${options.host}]` : options.host;
   const url = `http://${host}:${port}/`;
   let ready = false;
@@ -128,12 +163,19 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
   };
   const run = () => {
     watcher = start();
+    const current = watcher;
     exitedOnce = new Promise<void>((resolve) => watcher.once("exit", () => resolve()));
     watcher.on("message", (message) => {
       if (typeof message !== "object" || message === null) return;
       if (!ready && "fsdevDevReady" in message) {
         ready = true;
         options.onFirstReady(url);
+      }
+      // A child that put settings back: the next child is the recovery start (D2). Noted before it exits 75.
+      if ("fsdevDevRecovering" in message) {
+        recoverNext = true;
+        // A child gone already can't be answered; its exit decides what follows.
+        current.send({ fsdevDevRecoveryNoted: true }, () => {});
       }
       // A file appeared that `node --watch` can't know of, or the child asked
       // for a restart: start it over, on the same ports.

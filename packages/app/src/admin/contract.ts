@@ -54,6 +54,31 @@ const listedPlugin = z.object({
 /** One plugin as the plugins view lists it. */
 export type ListedPlugin = Readonly<z.infer<typeof listedPlugin>>;
 
+/** One settings file a failed restart put back: its setting names that differ (`null`: the whole file), never their values. */
+const rolledBackFile = z.object({
+  scope: z.enum(["user", "folder"]),
+  file: z.string(),
+  settings: z.array(z.string()).nullable(),
+  /** When the start that read the text put back came up. */
+  lastGoodAt: z.string(),
+  /** Where the text that failed is kept. */
+  failedCopy: z.string(),
+});
+
+/** One settings file a failed restart put back. */
+export type RolledBackFile = z.infer<typeof rolledBackFile>;
+
+/** The last failed start: what failed and when; what a failed restart put back; and the start after that, when it failed too. */
+export const lastFailure = z.object({
+  message: z.string(),
+  at: z.string(),
+  rolledBack: z.array(rolledBackFile).optional(),
+  retry: z.object({ message: z.string(), at: z.string() }).optional(),
+});
+
+/** The last failed start, as the settings view answers it. */
+export type LastFailureAnswer = z.infer<typeof lastFailure>;
+
 /** The settings view's answer. */
 export const settingsAnswer = z.object({
   /** The app's own kit settings: its key, and each scope's own saved value; `null` when the host named no kit. */
@@ -62,8 +87,8 @@ export const settingsAnswer = z.object({
   /** Whether a settings or key file changed since this server started: a restart applies it. */
   changed: z.boolean(),
   canRestart: z.boolean(),
-  /** The last start that failed, until cleared. */
-  lastFailure: z.object({ message: z.string(), at: z.string() }).nullable(),
+  /** The last start that failed, until cleared: with the settings files a failed restart put back, never their values. */
+  lastFailure: lastFailure.nullable(),
 });
 
 /** What a save answers: `needsInit` when it set a field that runs on this machine in the folder, which applies only once `init` confirms it there. */

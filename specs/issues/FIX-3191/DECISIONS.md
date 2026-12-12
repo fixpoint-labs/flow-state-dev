@@ -102,6 +102,32 @@ It comes down to the person's save: told it was undone, or left to guess.
 
 None.
 
+## Implementation notes
+
+Calls the implementer made inside the approved decisions; none moves a gate.
+
+- **The retry is a short state machine.** A start runs as normal → (fails after an exit 75, something put back) the recovery ask → the recovering start → stop. The child marks its start from the restart parent's `WatchChild` (`restarted`, `recovering`), handed to `start`'s runtime as `{ afterRestart, recovering }`.
+- **The recovery ask is noted before the exit 75.** The child that put settings back tells the parent (`fsdevDevRecovering`), and exits 75 once the parent answers that it noted it. Exiting at once could let the parent see the exit before the message and start the next child without the mark, which would allow a second undo. The retry stays one more exit 75 (ER-5).
+- **No note, no retry (the EM's call on #6391).** If the parent hasn't noted the mark within five seconds, the child exits 1, a failed start's code, and the command stops: an exit 75 then would start a child without the mark, which could put settings back a second time and break D2's two starts. Stopping is safe, since the settings are already back and the failure recorded; the person restarts by hand.
+- **A misrouted record write is harmless** (Codex P1 on #6391, including a link swapped in after any check; the EM's call, then the architect pass). No path is checked before a write, since a check can't close that window; three things make a write that lands in the other scope's folder harmless instead:
+  - **Names per scope.** The records are `last-good.folder.json` and `last-good.user.json`, and the failed texts `failed-settings.folder.json` and `failed-settings.user.json`, so a redirected write lands on a name the other scope never reads. This supersedes the single `last-good.json` name in D1's card; where each record lives, and whose it is, are unchanged. Before 1.0 the old name isn't read (BP-034): a start with no record for its scope just doesn't roll back.
+  - **Each record says whose it is.** A record stores `scope` and `settingsPath`, the absolute path of the settings file it snapshots. A put-back skips a record whose scope or path isn't the file's, with one line naming it.
+  - **No link is followed.** A record is read with `O_NOFOLLOW` (a link check right before the open where a platform has none), so a record file that is a link is never read. Records are written through `atomicWriteFile` with mode `0o600`: a randomly named temporary file, then a rename, which replaces a link at the record's name rather than writing through it.
+  - **A settings file that is a link gets no undo** (Cursor's security review on #6391; the EM's call). The start's snapshot leaves out a scope whose `settings.json` is a link, with one line, so its target's bytes (the user's, say, with its commands) are never copied into that scope's records. A put-back skips it too: no failed copy, and the link stays a link. No path containment check: the no-link rule covers every cross-scope case.
+  - **Recording is best effort, per scope.** A record that can't be written (a record folder that is a dangling link, say) logs one line and costs that scope's next undo, never another scope's or the start.
+- **A record folder that is a link to nothing is refused too, and recording is best effort** (Gitar on #6391; the EM's call). A link that doesn't resolve can't be checked for ownership, so that start neither records nor puts back. Writing the good start's record never fails a start that came up: a write error logs one line and costs only the next undo.
+- **A settings file that can't be read is a failed start too** (Gitar on #6391): the start's reads happen inside the guard, so the failure is recorded and goes through the same put-back.
+- **A put-back that fails part way** (a lock it can't take, a file it can't read or write) stops there: one line names its error, the original failure is recorded with only the files put back before it, and the original error ends the start with no retry, since the settings are half restored (Gitar on #6391).
+- **Nothing differs, no retry.** A restart that fails with every file already equal to its record puts nothing back and stops, as a cold start does: the cause is not the settings (D2).
+- **The bytes a start read** are read just before `openAppFolder`, and recorded once the runtime comes up; nothing is plumbed out of the settings read.
+- **The last-good record is rewritten on every good start**, not only when its text changes (a simplify-review suggestion, not taken): the page's "started at" is then when those settings last started, as D3 says.
+- **A write-back is raw text under the settings writer's lock** (`replaceSettingsText` in `settings.ts`), which reads the file under the lock and keeps exactly the text it replaces as the failed copy.
+- **D3 records the setting names**, as dotted paths (`undo-app.title`), and "the whole file" when either text isn't a JSON object. The names were not noisy on the failure path, so the fuller record stays.
+- **A working root that is the home folder** has one settings file for both scopes; it is the user's, kept and put back once.
+- **Why not in the app's `start` hook:** that hook runs after the settings load, so it can't catch a settings file that fails to load.
+- **Teammates' `recover.ts` is deleted here.** #6378 merged with it, so this PR removes it and the start hook's own undo: the app kit's `start` is the one undo.
+- **The recovery ask stays an IPC note, then exit 75** (the architect pass suggested a code of its own, say 76). Not taken: ER-5 and this spec pin the restart, and the retry with it, to exit 75 (SPEC "What stays as it is": "the retry is one more exit 75"; D2 *Locks in*: "exit 75, ER-5").
+
 ## Analysis
 
 2026-12-12 · watermark `origin/main` 80c8c7c9 · run inline by the spec author, since this session

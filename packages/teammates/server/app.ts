@@ -17,12 +17,10 @@ import { workingRepositoryTop, type OpenedFolder } from "@flow-state-dev/app/hos
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { errorText } from "@flow-state-dev/core/helpers";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL, type TeammatesOptions } from "../host.mts";
 import { resolveSettings, type TeammatesConfig } from "./kit.ts";
-import { recordGoodStart, recoverFromFailedStart } from "./recover.ts";
 
 /** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents' and GitHub's. */
 const APP_KEYS: readonly string[] = ["CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
@@ -61,26 +59,14 @@ async function workingRepository(workingRoot: string): Promise<string> {
 }
 
 /**
- * Build the server for `opened`. A start that fails after a change puts the settings back to the
- * last good start's (`recover.ts`) before the failure goes on to the app kit, which records it.
+ * Build the server for `opened`. A restart that fails is undone by the app kit's `start`, which puts
+ * back the last good start's settings and records the failure.
  *
  * @throws What building it throws: a `TEAMMATES_*` variable that doesn't read, a folder no repository
  *   holds, a workers' tree that doesn't load.
  */
 export async function teammatesApp(opened: OpenedFolder<TeammatesConfig>, overrides: TeammatesAppOverrides = {}) {
-  try {
-    const state = await build(opened, overrides);
-    // Built: these settings start. A failure to record that is logged, never a failed start.
-    await recordGoodStart(opened.workingRoot, opened.dataRoot).catch((error: unknown) => {
-      process.stderr.write(`teammates: couldn't record this start as the last good one: ${errorText(error)}\n`);
-    });
-    return state;
-  } catch (error) {
-    if (await recoverFromFailedStart(opened.workingRoot, opened.dataRoot).catch(() => false)) {
-      process.stderr.write("teammates: the settings didn't start, so they were put back as they last worked. Start again to use them.\n");
-    }
-    throw error;
-  }
+  return build(opened, overrides);
 }
 
 async function build(opened: OpenedFolder<TeammatesConfig>, overrides: TeammatesAppOverrides) {

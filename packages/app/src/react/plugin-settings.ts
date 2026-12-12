@@ -21,6 +21,7 @@ import {
   APP_ADMIN_FLOW,
   APP_ADMIN_SAVE,
   APP_ADMIN_SETTINGS_VIEW,
+  type LastFailureAnswer,
   type ListedPlugin,
   type saveAnswer,
   type settingsAnswer,
@@ -36,8 +37,8 @@ export interface AppSettings {
   readonly app: z.infer<typeof settingsAnswer>["app"] | undefined;
   /** Whether a settings or key file changed since the server started: a restart applies it. */
   readonly changed: boolean;
-  /** The last start that failed, until cleared. */
-  readonly lastFailure: { readonly message: string; readonly at: string } | null;
+  /** The last start that failed, until cleared, with what a failed restart put back. */
+  readonly lastFailure: LastFailureAnswer | null;
   /** Why the last read failed (the caller isn't the operator, say). */
   readonly failure: string | undefined;
   /** Read again now. */
@@ -75,7 +76,9 @@ export interface SettingsStatusProps {
 /**
  * The line a Settings screen shows once, above its pages: that a change waits
  * for a restart (with *Restart now*, given `onRestart`), and the last start
- * that failed, with Dismiss.
+ * that failed, with Dismiss. When a failed restart put settings back, it names
+ * each setting put back (never its value), when those settings last started,
+ * and where the version that failed is kept.
  */
 export function SettingsStatus({ changed, lastFailure, onCleared, onRestart }: SettingsStatusProps): ReactNode {
   const { execute } = useAction({ flowKind: APP_ADMIN_FLOW, action: APP_ADMIN_CLEAR_FAILURE, result: true });
@@ -114,6 +117,16 @@ export function SettingsStatus({ changed, lastFailure, onCleared, onRestart }: S
           "div",
           { role: "alert", "data-last-failure": "" },
           createElement("p", null, `The last start failed at ${lastFailure.at}: ${lastFailure.message}`),
+          ...(lastFailure.rolledBack ?? []).map((file) =>
+            createElement(
+              "p",
+              { key: file.file, "data-rolled-back": file.scope },
+              `Put back ${file.settings === null ? "the whole file" : file.settings.join(", ")} in ${file.file} to the settings that started at ${file.lastGoodAt}. The version that failed is kept in ${file.failedCopy}.`,
+            ),
+          ),
+          lastFailure.retry === undefined
+            ? null
+            : createElement("p", { "data-retry-failed": "" }, `Starting again with them failed too, at ${lastFailure.retry.at}: ${lastFailure.retry.message}`),
           createElement("button", { type: "button", onClick: () => void dismiss() }, "Dismiss"),
         ),
   );
