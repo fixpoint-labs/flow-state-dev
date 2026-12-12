@@ -36,9 +36,9 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   "ignore-enable": [{ module: FILL, from: "if \\(enabled\\.hash !== hash\\) \\{", to: "if (false) {" }],
   // `add` hands any source to git, unjudged.
   "no-remote-shape": [
-    { module: ADD, from: 'if \\("reason" in judged\\) throw new Error\\(judged\\.message\\);', to: "if (false) throw 0;" },
-    { module: ADD, from: 'if \\(judged\\.scheme === "file"\\) throw', to: "if (false) throw" },
-    { module: ADD, from: 'return \\{ kind: "git", url: judged\\.url, scheme: judged\\.scheme \\};', to: 'return { kind: "git", url: source, scheme: "https" };' },
+    { module: ADD, from: 'if \\("reason" in judged\\) return \\{ refused: judged\\.message \\};', to: "" },
+    { module: ADD, from: 'if \\(judged\\.scheme === "file"\\) return', to: "if (false) return" },
+    { module: ADD, from: 'return \\{ url: judged\\.url, scheme: judged\\.scheme \\};', to: 'return { url: remote, scheme: "https" };' },
     { module: ADD, from: "if \\(hasScheme \\|\\| source\\.startsWith\\(\"-\"\\)\\) \\{", to: "if (false) {" },
   ],
   // `add`'s clone reads the host user's global git config.
