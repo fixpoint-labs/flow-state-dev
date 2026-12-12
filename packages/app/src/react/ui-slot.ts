@@ -37,9 +37,7 @@ function load(url: string, css: string | undefined): Promise<Loaded> {
   if (loading === undefined) {
     hostLibraryTable();
     loading = Promise.all([importFill(url), css === undefined ? undefined : loadFillStylesheet(css)]).then(
-      ([module]) => module,
-    ).then(
-      (module) => (typeof module.default === "function" || isComponentObject(module.default) ? { component: module.default as ComponentType<any> } : { error: "The fill's module doesn't default-export a component." }),
+      ([module]) => (typeof module.default === "function" || isComponentObject(module.default) ? { component: module.default as ComponentType<any> } : { error: "The fill's module doesn't default-export a component." }),
       (error: unknown) => ({ error: errorText(error) }),
     );
     modules.set(url, loading);
