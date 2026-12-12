@@ -93,4 +93,6 @@ Run over the set, not per member: see the spec-set PR body.
     line above changes what the closure asserts, not a public API, stored shape, sign-in or security
     trade-off. Whether `add` takes an archive URL is left to the owner and is not decided here.
 
-**Open: none.**
+**Open:** whether `add` takes an archive URL (ER-7 says it does; `main` refuses one). The owner
+decides; until then the *Shares* journey's refusal is a finding, not a pass. It does not block the
+build.
