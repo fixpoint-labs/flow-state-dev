@@ -31,8 +31,11 @@ flowchart LR
   N -->|"exit 2 · port closed"| P["PASS"]
   A --> S["start --host 0.0.0.0 · hash set"]
   S -->|"401 until signed in · operator after · exit 75 keeps the cookie"| P
+  E["a kit test app · default resolver"] --> G["start --host 0.0.0.0 · hash set"]
+  G -->|"exit 2 · the flow named · port closed"| P
   F["fsdev serve · default resolver"] -->|"exit 3 as today · through runAppHost"| P
   C["control · a custom resolver lets a kit app out"] -.->|"must FAIL"| N
+  K["control · the gate skips the guard"] -.->|"must FAIL"| G
 ```
 
 The check reads the real port and real HTTP answers, not the command's message.
@@ -40,10 +43,10 @@ The check reads the real port and real HTTP answers, not the command's message.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/app-kit/the-host-signs-callers-in/` · no model · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | a: no hash, `start --host 0.0.0.0` exits 2 and the port refuses a connect. b: hash set, a page redirects to `/sign-in`, the API and a WebSocket get 401; signed in, a flow call runs as the operator, and after exit 75 the cookie still works. c: the guard reads the resolver the app passed. A kit app on the default resolver, hash set, exits 2 off loopback and binds nothing; on a constant resolver it binds. `fsdev serve --host 0.0.0.0` on the default resolver exits 3 and binds nothing; with a bearer-secret resolver it binds, and a flow call answers 401 without the token and 200 with it. d: no `loopbackOnly` under `packages/`; `fsdev serve` calls `runAppHost(` and imports nothing from `@flow-state-dev/node` |
-| **Input** | A temp app on `createAppCli` whose resolver returns a fixed user; a temp fsdev config |
+| **Signal** | a: no hash, `start --host 0.0.0.0` exits 2 and the port refuses a connect. b: hash set, a page redirects to `/sign-in`, the API and a WebSocket get 401; signed in, a flow call runs as the operator, and after exit 75 the cookie still works. c: the guard reads the resolver the app passed. A kit app on the default resolver, hash set, `start --host 0.0.0.0` exits 2, its refusal names the flow as having no authentication configured, and the port refuses a connect; on a constant resolver it binds. `fsdev serve --host 0.0.0.0` on the default resolver exits 3 and binds nothing; with a bearer-secret resolver it binds, and a flow call answers 401 without the token and 200 with it. d: no `loopbackOnly` under `packages/`; `fsdev serve` calls `runAppHost(` and imports nothing from `@flow-state-dev/node` |
+| **Input** | Two temp apps on `createAppCli`, one whose resolver returns a fixed user and one left on the default resolver; a temp fsdev config |
 | **Anti-game** | The app imports nothing from `@flow-state-dev/teammates`; the sign-in is exercised over HTTP from outside the process |
-| **Control that must fail** | `GOAL_CONTROL=resolver-rule-only` (a kit app's `start` takes `serve()`'s rule, so a custom resolver passes) must FAIL leg a |
+| **Control that must fail** | `GOAL_CONTROL=resolver-rule-only` (a kit app's `start` takes `serve()`'s rule, so a custom resolver passes) must FAIL leg a. `GOAL_CONTROL=gate-skips-guard` (the host skips `serve()`'s guard while sign-in is on) must FAIL leg c's default-resolver app |
 
 ## What changes
 
