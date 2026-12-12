@@ -3,7 +3,8 @@
 [Spec](SPEC.md) · **Decisions**
 
 The owner's decisions of 2026-12-10 (kit and plugin as two nouns, UI slots as a kit, config per
-app, data in `.flow-state/data/<app>/`) are inputs, not cards.
+app, data in `.flow-state/data/<app>/`) and of 2026-12-12 ([model keys per app](#keys-per-app))
+are inputs, not cards.
 
 ## The tree
 
@@ -23,11 +24,13 @@ flowchart TD
   D6 -.->|"rejected"| X6["data/.gitignore as the guard"]
   E --> D7["D7 · keys · the user file outranks the folder · discovered env files only fill"]
   D7 -.->|"rejected"| X7["the folder .env above the user file"]
-  E --> D8["D8 · user scope per principal on a shared host"]
+  E --> D8["D8 · user-scope settings per principal on a shared host"]
   D8 -.->|"rejected"| X8["one ~/.flow-state for the process"]
   E --> A1["Decided · A1 · a folder is trusted once, by path"]
   A1 --> Q1["Decided · A1 b · a changed trustedOnly hash holds those fields until re-confirmed"]
   Q1 -.->|"rejected"| QX["keep A1 as merged · re-prompt on any change"]
+  E --> K1["Decided · model keys are per app"]
+  K1 -.->|"rejected"| KX["keys per principal"]
 ```
 
 <a name="d1"></a>
@@ -139,19 +142,22 @@ It comes down to whether the run can get them committed: settlement refuses the 
 It comes down to a cloned env file, in `.flow-state/` or a `.env.local`: unrestricted, its key and proxy win.
 
 <a name="d8"></a>
-## D8 · On a host that serves more than one principal, the user scope is per principal
+## D8 · On a host that serves more than one principal, user-scope settings are per principal
+
+*Amended 2026-12-12: settings only. Model keys are per app, [the owner's decision](#keys-per-app).*
 
 | | |
 |---|---|
-| **Instead of** | One `~/.flow-state/` for the process, as round 1's `resolveScopes`, `readKeys` and `writeKey` read it |
-| **Because** | None of those took a principal, so on a server the second user reads the first's keys and settings, and a `writeKey` replaces the key the first's model calls use. `writeKey`'s mode 0600 separates OS users, not principals in one process |
-| **Locks in** | A single-user install keeps `~/.flow-state/`. A host declared multi-principal resolves the user scope to `~/.flow-state/principals/<tenant>/<org>/<user>/`, each segment from `scopeFolder`'s encoder (`workspace/src/segments.ts`, absence tagged). `scopeFolder`'s own user scope keys on the user alone, so FIX-3176 adds the tenant- and org-keyed path beside it rather than calling it. `resolveScopes`, `kitSettings` and both key functions take the principal; a multi-principal host that omits it throws, never falls back. The principal comes from the verified identity (BP-031). An anonymous request gets no user scope. The per-principal directory holds settings and keys only: folder trust stays in the host OS user's `~/.flow-state/` ([A1](#decided-trust)). Leg d reads keys and settings, after a `writeKey` too |
+| **Instead of** | One `~/.flow-state/` for the process, as round 1's `resolveScopes` and `kitSettings` read it |
+| **Because** | Neither took a principal, so on a server the second user reads the first's settings, and a user-scope `write` replaces them |
+| **Locks in** | A single-user install keeps `~/.flow-state/`. A host declared multi-principal resolves the user scope to `~/.flow-state/principals/<tenant>/<org>/<user>/`, each segment from `scopeFolder`'s encoder (`workspace/src/segments.ts`, absence tagged). `scopeFolder`'s own user scope keys on the user alone, so FIX-3176 adds the tenant- and org-keyed path beside it rather than calling it. `resolveScopes` and `kitSettings` take the principal; a multi-principal host that omits it throws, never falls back. The principal comes from the verified identity (BP-031). An anonymous request gets no user scope. The per-principal directory holds settings only. On a multi-principal host the user scope is not read for keys: keys are the app's ([keys per app](#keys-per-app)), and `writeKey` to the user scope refuses there. Folder trust stays in the host OS user's `~/.flow-state/` ([A1](#decided-trust)). Leg d reads settings and data |
+| **Open with the owner** | Whether per-principal settings stay at all. They stay until he decides; if they go, this card and ER-11 go with them ([keys per app](#keys-per-app)) |
 
 **What would change my mind:** no host ever serving more than one principal from one process; then the principal is dead weight on every call.
 
-![D8, where user-scope settings and keys live on a server. Chosen: a directory per principal, encoded as scopeFolder encodes, on a host that serves more than one principal; a single-user install keeps ~/.flow-state. Instead of: one ~/.flow-state for the whole process. Decides it: whether a second principal reads the first's keys. With one directory it does, and its writeKey replaces them. Price: every read and write takes the principal, and a multi-principal host that omits it throws. Tie: a single-user install keeps ~/.flow-state either way. Locks in: leg d reads keys and settings. Flips if no host ever serves more than one principal](figures/d8-user-scope.svg)
+![D8, where user-scope settings live on a server; model keys are per app, not here. Chosen: a directory per principal, encoded as scopeFolder encodes, on a host that serves more than one principal; a single-user install keeps ~/.flow-state. Instead of: one ~/.flow-state for the whole process. Decides it: whether a second principal reads the first's settings. With one directory it does, and its write replaces them. Price: every read and write takes the principal, and a multi-principal host that omits it throws. Tie: a single-user install keeps ~/.flow-state either way. Locks in: leg d reads settings and data; keys are the app's. Flips if no host ever serves more than one principal](figures/d8-user-scope.svg)
 
-It comes down to a second principal: with one directory, it reads and replaces the first's keys.
+It comes down to a second principal: with one directory, it reads and replaces the first's settings.
 
 ## Who owns what
 
@@ -169,7 +175,7 @@ It comes down to a second principal: with one directory, it reads and replaces t
 | ER-8 | Settings are declared one way, a kit's `config`, through `kitSettings` ([D5](#d5)) | FIX-3176 · 3180, 3181 use | Closure legs a, b |
 | ER-9 | `data/<app>/` is a root only: per-principal paths under it come from `scopeFolder` (`workspace/src/segments.ts`) or `checkoutPathFor` (`harness-manager/src/workspace.ts`), tenant, org and user kept | FIX-3177 | Closure leg d |
 | ER-10 | A plugin's page reads only `plugin.json` → `config`, never its code; fields from `analyzeResumeSchema`; values under `plugins.<name>` | FIX-3180 | The closure |
-| ER-11 | On a multi-principal host the user scope is per principal, from the verified identity; no call falls back to `~/.flow-state/` ([D8](#d8)) | FIX-3176 · 3180, 3181 use | Closure leg d |
+| ER-11 | On a multi-principal host user-scope settings are per principal, from the verified identity; no settings call falls back to `~/.flow-state/`. Keys are the app's, never a principal's ([D8](#d8), [keys per app](#keys-per-app)) | FIX-3176 · 3180, 3181 use | Closure leg d |
 
 ## Coordination seams
 
@@ -239,7 +245,7 @@ interface KitSettings<C extends z.ZodTypeAny> {
 }
 
 /** Keys, from the one `.env` loader. Highest first: the process environment, fsdev's `--dotenv`
- *  paths, the user `.env`, the folder's `.flow-state/.env`, then (under fsdev only) the `.env.local`
+ *  paths, the user `.env` (never on a multi-principal host: keys are per app), the folder's `.flow-state/.env`, then (under fsdev only) the `.env.local`
  *  walk-up. A set variable is never overwritten. A discovered file (the folder `.env`, the walk-up)
  *  is read only when `trust` is trusted, fills only names still unset, and never sets a
  *  `FOLDER_ENV_REFUSED` name (D7). `--dotenv` paths and the process environment are unrestricted.
@@ -247,7 +253,8 @@ interface KitSettings<C extends z.ZodTypeAny> {
  *  assigns `process.env`. `refused` names each skipped name with its file (FIX-3176). */
 function readKeys(from: ReadFrom, options?: { dotenv?: readonly string[]; walkUp?: boolean }):
   Promise<{ keys: Readonly<Record<string, string>>; refused: readonly { name: string; file: string }[] }>;
-/** Set or remove (`null`) one key in that scope's `.env`, mode 0600. Untrusted `"folder"`: throws, as `write`. */
+/** Set or remove (`null`) one key in that scope's `.env`, mode 0600. Untrusted `"folder"`: throws, as `write`.
+ *  `"user"` on a multi-principal host: throws, as keys are per app. */
 function writeKey(from: ReadFrom, scope: SettingsScope, name: string, value: string | null): Promise<void>;
 
 /** Never set from a discovered env file, compared case-insensitively: any name that steers what a
@@ -330,6 +337,11 @@ harness choice is declared with `trustedOnly`, and a repository check finds no s
   (`uiSlotValueWith`, `UiFill`, the fold's key), FIX-3181 (no plugin commands mounted; a debt line
   for evaluators on a multi-principal host). The debt lines are FIX-3203 and FIX-3204. FIX-3176's
   owner ask (does fsdev read an untrusted `.env.local`?) was answered (a) on 2026-12-12, as #6331 built it (FIX-3176 D3).
+- **Amendment, 2026-12-12: model keys are per app** ([the owner's decision](#keys-per-app)). D8,
+  ER-11 and the contract's key functions narrow to settings; the per-principal key code that
+  FIX-3181 shipped is removed by FIX-3212, into which FIX-3204 folds. The epic-wide control
+  "today's `main`: every leg fails" is replaced by FIX-3182's per-leg controls, because leg b's
+  checks already pass on `main`.
 
 <a name="decided-trust"></a><a name="a1"></a>
 ## Decided: folder trust (A1, owner 2026-12-10; (b) added 2026-12-10)
@@ -375,3 +387,20 @@ The owner's answer, recorded in [#6319's A1](https://github.com/fixpoint-labs/fl
     directly in the repo's `.flow-state/`).
   - **(ii) [FIX-3174](https://linear.app/fixpoint-labs/issue/FIX-3174)** owns only the opt-in
     `.agents/` and `.claude/` kits, if they ship.
+
+<a name="keys-per-app"></a>
+## Decided: model keys are per app (owner, 2026-12-12)
+
+The product owner's decision, not an engineering call; an input here, not a card. Verbatim:
+"Not sure where per person/user came from. At most I'd imagine per org, but for now it can be per app".
+
+- **Model API keys are per app.** No key is read from or written to a principal's directory. On
+  a multi-principal host the user scope is not read for keys, and every principal's model calls,
+  generators and evaluators alike, use the app's key. It replaces the keys half of [D8](#d8),
+  which round 2 had folded as an engineering call.
+- **Removal:** [FIX-3212](https://linear.app/fixpoint-labs/issue/FIX-3212) removes the
+  per-principal key path FIX-3181 shipped. [FIX-3204](https://linear.app/fixpoint-labs/issue/FIX-3204)
+  (evaluators refused on a multi-principal host) folds into it: the gap exists only in that path.
+- **Open with the owner:** whether per-principal *settings* stay (D8, ER-11). They stay until he
+  decides otherwise.
+- **Later, not built now:** per-org keys. Nothing in this set builds them.
