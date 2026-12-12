@@ -63,21 +63,26 @@ same release. Then FIX-3211 comes first, and Teammates calls it.
   imported from a tree whose hash is not the enabled one. Each kit gets its value from
   `kitSettings(kit, { key: "plugins.<name>" })`, the key its settings page writes (FIX-3165 ER-10).
   They go in through `openTeammates`' `kits`, so their UI fills are built as FIX-3179's are.
-- **The reservation's convergence point is one check in Teammates' start hook, over one read
-  of the person's and the folder's scopes, before Workforce installs anything.** It reads the
-  same `folders` the hook hands Workforce, less the built-in team, once: every winner there is
-  non-built-in by construction, so no origin is needed. The reserved set is the built-in team's
-  worker ids and team keys, from the built-in-only read #6411's `host.mts` already makes (the
-  same read gives the two privileges). A reserved worker or team key is refused, and so is a
-  worker that declares `delegates` or `capabilities.githubReviewers`. Every writer of a worker
-  passes through it: the user scope, the folder scope, and an enabled plugin's worker files.
-  One read, no per-scope reads, no second copy of the gate's answers.
-- **One correctness ask on FIX-3172 (#6411): roots told apart per scope.** A root is keyed by
-  its scope's kind and plugin (`rootKey`, `workforce/src/loader/tree-path.ts`). Teammates hands
-  Workforce two folder-kind scopes, its package's team and the repository's `.flow-state/`, so
-  both get one key: a folder's org-level skills and packages would reach the built-in workers,
-  against FIX-3172's rule that a worker's skills come from its own root. Asked of #6411; not
-  built around.
+- **The reservation's convergence point is one check in Teammates' start hook, before Workforce
+  installs anything, over two reads.** The first is the built-in-only read #6411's `host.mts`
+  already makes: its worker ids and team keys are the reserved set, and it gives the two
+  privileges. The second is one merged read of the full `folders` (built-in team, then user,
+  then folder): the only walk of the user and folder scopes before Workforce's own at install.
+  No per-scope reads, no second copy of the gate's answers.
+- **What it refuses.** A reserved worker or team key whose winning origin in the merged roster's
+  `origins` is not the built-in team's origin (`<built-in origin marker: pending from #6411>`);
+  and any worker whose origin is not the built-in team's that declares `delegates` or
+  `capabilities.githubReviewers`. Each refusal names the file and the built-in or the privilege.
+- **No claimant is shadowed.** Scopes load built-in first, then user, then folder, and the later
+  scope wins a key. So a user or folder worker that claims a reserved key always beats the
+  built-in, its winning origin is non-built-in, and it is refused. When the user and the folder
+  both claim it, the folder's wins and is refused; once that file goes, the user's wins at the
+  next start and is refused too. Two claims in one scope are FIX-3171's refusal, naming both
+  files. A non-built-in worker cannot lose a reserved key to the built-in.
+- **Fail closed.** If the merged roster has no `origins` entry for a worker or team, Teammates
+  refuses to start and names the missing field. There is no per-scope fallback.
+- **Every writer of a worker passes through it**: the user scope, the folder scope, and an
+  enabled plugin's worker files.
 - **Chief of Staff can hand a folder's worker work**: its `delegates: all` reaches every worker
   on the roster. Only the right to delegate, and the reviewers' tool, are reserved.
 - **The built-in team's scope is FIX-3172's.** However FIX-3172 hands the package's `workforce/`
@@ -104,10 +109,13 @@ same release. Then FIX-3211 comes first, and Teammates calls it.
 ## Dependencies
 
 - **FIX-3172, unmerged**: spec merged; implementation in draft [#6411](https://github.com/fixpoint-labs/flow-state-dev/pull/6411) (`fix/fix-3172`). This
-  spec relies on two things from it, which its owner says are stable: the Workforce slot
-  names and `folders.scopes` on `createFlowState`. The implementation PR is **stacked on
-  #6411**, with `fix/fix-3172` merged up into it as it moves. It also needs #6411 to tell
-  two folder-kind roots apart (Decided, not asked).
+  spec relies on what its owner calls stable, the Workforce slot names and `folders.scopes` on
+  `createFlowState`, and on one addition: the side field
+  `WorkforceRoster.origins = { workers: Record<id, { scope, plugin? }>, teams: Record<id, { scope, plugin? }> }`
+  on what `readWorkforceRoster` and `assembleRoster` return. **Accepted by #6411's owner; lands
+  in its next push.** The built-in team's origin marker, which never equals an opened folder's,
+  is pending from #6411. Until both land, the check fails closed (above). The implementation PR
+  is **stacked on #6411**, with `fix/fix-3172` merged up into it as it moves.
 - **FIX-3171, FIX-3173, FIX-3176, FIX-3179, FIX-3180:** merged. The walk, `add`, trust and
   enables, the plugin tabs, the plugin settings page.
 - **Blocks FIX-3162** (the closure's "a worker added there shows up after a restart") and
@@ -142,6 +150,6 @@ scoped; nothing in user space reaches Teammates' kits, since its host is the pac
   reserved, because Gitar showed that a later folder winning a name hands it
   `chief-of-staff`'s delegation and reviewers' tool. Goal leg `e` and the `no-reserve` control
   added.
-- **Review round 2 (EM call, the architect's shape)** — the reservation check reads the
-  person's and the folder's scopes once, in place of one read per scope. Found on the way: two
-  folder-kind roots share one key in FIX-3172's roster, asked of #6411.
+- **Review round 2 (EM call, the architect's shape)** — the reservation check is one merged
+  read keyed by `origins`, a side field #6411 adds, in place of one read per scope. It fails
+  closed if the field is missing.
