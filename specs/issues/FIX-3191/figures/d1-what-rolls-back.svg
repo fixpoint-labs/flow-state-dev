@@ -1,0 +1,83 @@
+<svg viewBox="0 0 940 364" role="img" aria-label="D1, what a failed restart puts back. Chosen: the settings files the start read. Instead of: the settings and the .env key files together. Decides it: whether a copy of the person&#x27;s keys is kept outside .env. Settings only keeps none; with keys, every good start copies them into the data folder. Second row: a bad key. It does not stop a start, so neither option would undo it. Price: a key change is never put back. Locks in: last-good holds settings text only. Flips if a key change can stop a start."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="364"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
+    <text class="t-q" x="32" y="52">Which files does a failed restart put back?</text>
+  </g>
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">The settings files the start read</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">Settings and the .env key files</text>
+  </g>
+  <g id="row-0">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">A COPY OF</text>
+    <text class="t-lbl" x="32" y="169">THE KEYS</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">None kept</text>
+    <text class="t-s" x="248" y="179">keys stay only in .env files</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">A copy in data/ each good start</text>
+    <text class="t-s" x="612" y="179">a second place keys live</text>
+  </g>
+  <g id="row-1">
+    <text class="t-lbl" x="32" y="222">A BAD KEY</text>
+    <text class="mark tie" x="228" y="228">=</text>
+    <text class="t-b" x="248" y="227">Not put back</text>
+    <text class="t-s" x="248" y="245">it does not stop a start</text>
+    <text class="mark tie" x="592" y="228">=</text>
+    <text class="t-b" x="612" y="227">Not put back either</text>
+    <text class="t-s" x="612" y="245">it does not stop a start</text>
+    <line class="row" x1="16" y1="256" x2="924" y2="256"/>
+  </g>
+  <g id="locks">
+    <rect class="foot" x="16" y="274" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="295">LOCKS IN</text>
+    <text class="t-b" x="32" y="315">Each record is kept with its file&#x27;s owner</text>
+    <text class="t-s" x="32" y="333">the user file&#x27;s under ~/.flow-state, never the folder</text>
+  </g>
+  <g id="flips">
+    <rect class="foot" x="478" y="274" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="295">FLIPS IF</text>
+    <text class="t-b" x="494" y="315">A key change can stop a start</text>
+    <text class="t-s" x="494" y="333">then keys need their own undo</text>
+  </g>
+</svg>
