@@ -28,12 +28,12 @@ The tree carries no decision cards: each edge is a rule the epic or the closure 
 - **FIX-3153 blocks this issue until it is closed as superseded**, when FIX-3173's spec merges
   ([decided](../../epics/FIX-3166/DECISIONS.md#decided-fix-3153)).
 - **The CLI path runs FIX-3173's commands.** The FIX-3165 epic owns `createAppCli`, built in its
-  child FIX-3181, which mounts FIX-3173's `add`, `pack` and `share`; FIX-3173 owns what they do
-  ([the plugin-commands seam](../../epics/FIX-3166/DECISIONS.md#coordination-seams)).
-  Legs a and b type them as the fixture host's `createAppCli` mounts them.
-- **A local https git server, admitted by patching only the public-address check.** The shape
-  checks (`https` or `ssh`, the remote after `--`, no helper, no leading `-`) run unpatched, so the
-  security sweep and leg a test the same code.
+  child FIX-3181; every app's has FIX-3173's `add`, `pack` and `share` built in, and FIX-3173 owns
+  what they do ([the plugin-commands seam](../../epics/FIX-3166/DECISIONS.md#coordination-seams)).
+  Legs a, b and d and the *Shares* journey type them on the fixture host.
+- **A local https git server, reached through its CA, with nothing in `add` patched.** A git
+  remote has no public-address check (ER-7). The shape checks (`https` or `ssh`, the remote after
+  `--`, no helper, no leading `-`) run unpatched, so the security sweep and leg a test the same code.
 - **The control is the commit before FIX-3171 merged**, not today's `main` at writing time, so it
   still means "no plugin is read" when the run happens.
 - **Every finding becomes a child of FIX-3166 that blocks this issue**, filed through
@@ -68,5 +68,29 @@ Run over the set, not per member: see the spec-set PR body.
 - **Epic amendment 3 (2026-12-10)** — leg d: a plugin's misspelled or dead `hooks/` file is a
   report line, and a dead hook fill from code refuses startup. FIX-3185 is a blocker (the epic's
   set table) and joins item 3; the figure lists it ([the epic's call](../../epics/FIX-3166/DECISIONS.md#decided-hooks-reader)).
+- **Amendment 2 (2026-12-12, this PR), to build on current `main`.** Each line changes what the
+  run asserts or how it gets there; the goal, the four parts and the debt are unchanged.
+  - **Leg d's required case** (Gitar on #6344, [deferred to here](https://github.com/fixpoint-labs/flow-state-dev/pull/6344#discussion_r4881113350)).
+    `d:required`: a plugin `hooks/` file its `plugin.json` marks `required`, for a point no
+    installed flow declares, stops startup naming the file, point and slot, as ER-5 decides and
+    `installKits` does on `main` (#6349 at `92ae0a9`, #6352 at `745aaad`). Its control removes
+    `required` and must start.
+  - **FIX-3173 is built** (#6353, #6359, #6377, #6379, #6390; its goal passes at `9c737af`).
+    `add`, `pack` and `share` are built into every app's `createAppCli`, so nothing is mounted.
+    Its goal calls the exported functions; the closure repeats its legs through the commands, as
+    its spec asks. The cloned-repo journey checks `init`'s first commit under `gitRepository`.
+    The "public-address check" this spec patched does not exist for git remotes (ER-7), so
+    nothing is patched. `add` takes a file or a git remote, never an archive URL: the owner
+    decided it on 2026-12-12 ("A is fine"), so the *Shares* journey adds the packed file.
+  - **FIX-3172's call** (the EM, 2026-12-12, in its build): an app's own `workforce/` folder
+    stays where it is, and the shared walk reads only the top-level folders a slot reaches. The
+    fixture keeps its workers there, and an unreached top-level folder of the app's own is not a
+    missing report line. A plugin root keeps D3, so `a:report` is unchanged.
+  - **FIX-3169's home rule** (#6378 at `34a9a64`): no app writes `.flow-state/` into a
+    repository whose top is `$HOME` or above. Every fixture repository sits beside the run's
+    `$HOME`, never above it.
+  - **Direction approved by the EM under Jake's delegation (2026-12-12): no one-way door.** Each
+    line above changes what the closure asserts, not a public API, stored shape, sign-in or security
+    trade-off. The one owner call it touched, file-or-git `add`, the owner made (2026-12-12).
 
 **Open: none.**
