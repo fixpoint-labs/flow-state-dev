@@ -47,8 +47,10 @@ It comes down to adding a plugin: an installed app can restart, but it can't reb
   `RendererRegistry`. An app's own `renderers` prop merges over it, so the app keeps the last word.
   Until a renderer fill has loaded, `resolveRenderer`'s built-in fallback draws the item, and the
   fill takes over when its import resolves.
-- **The host calls one build function**: `./host` exports `buildUiFills(kits, outDir)`, which runs
-  `bundleEntry` for every UI slot fill and returns the rows the view lists. FIX-3181 moves the host
+- **The host calls one build function**: `./host` exports `buildUiFills(kits, outDir, { root?, fill? })`,
+  which runs `bundleEntry` for every UI slot fill and returns the rows the view lists. The third
+  argument is what `createFlowState` is given: `root`, which a relative `entry` reads against, and
+  the app's own `fill`. FIX-3181 moves the host
   out of fsdev and merges first; this issue adds the `buildUiFills` call to the moved host's start
   order (FIX-3181 names the step).
 - **Fills register in code** (`contributes`) until FIX-3166's `files` lands; then a plugin's

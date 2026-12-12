@@ -103,7 +103,7 @@ fill); extend the item-renderers reference page with the renderers slot. Written
 
 | Adds | Existing piece considered | Why it doesn't fit, or how composed |
 |---|---|---|
-| `uiSlotValue` (a zod schema: `entry`, optional `title`) | `slot.keyed` | Composed: a value schema for an ordinary slot |
+| `uiSlotValue` (a zod schema: `entry`, optional `title`) | `slot.keyed` | Composed: a value schema for an ordinary slot. A slot whose fills carry extra scalar fields uses `uiSlotValueWith(shape)`, added by FIX-3179 |
 | `bundleEntry`, `HOST_LIBRARIES`; `buildUiFills` for the host | `buildKitScreens`, `KIT_RUNTIME_MODULES` | Extended and moved (epic contract) |
 | `UiSlot` (`./react`) | #6285's `kit-ui/screens.tsx` | Extended out of Teammates |
 | The renderers slot, on an `itemRenderers` kit | `RendererRegistry` | Its value is the registry |
@@ -111,8 +111,8 @@ fill); extend the item-renderers reference page with the renderers slot. Written
 | The debt | |
 |---|---|
 | **Removes** | `defineScreens` and the Teammates-only screen runtime, before they ever merge |
-| **Adds** | The global module table host libraries ride on (`globalThis`, one key): permanent by design, the price of no page rebuild ([D1](DECISIONS.md#d1)) |
-| **Leaves** | The devtool's own `SchemaForm`; Tailwind compiled per fill, as #6285 does |
+| **Adds** | The global module table host libraries ride on (`globalThis`, one key): permanent by design, the price of no page rebuild ([D1](DECISIONS.md#d1)). `UiSlot` loads a fill's module only: a stylesheet the fill imports is built and served, but the page never loads it. Paid by [FIX-3203](https://linear.app/fixpoint-labs/issue/FIX-3203) |
+| **Leaves** | The devtool's own `SchemaForm`. Nothing compiles Tailwind per fill, as #6285 did: `bundleEntry` is esbuild alone, and a fill's own styles are the gap under **Adds** |
 
 **Net: down.** One bundler and one screen API for every app, where #6285 adds a Teammates-only pair.
 
