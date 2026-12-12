@@ -25,3 +25,4 @@
 | 2026-12-12 | fix/FIX-3191-failed-restart-rollback (review fixes, pre-push) | n/a | PASS | after the record-ownership, read-guard, partial put-back and fail-closed fixes: a, e, b, c, d as above |
 | 2026-12-12 | fix/FIX-3191-failed-restart-rollback (review fixes, pre-push) | n/a | FAIL (expected) | `no-rollback`: a:answers · `rollback-cold`: d:untouched (patches now target `const undo = afterRestart && `) |
 | 2026-12-12 | fix/FIX-3191-failed-restart-rollback (records per scope, pre-push) | n/a | PASS | a, e (page names `failed-settings.folder.json`), b, c, d as above; controls `no-rollback` (a:answers) and `rollback-cold` (d:untouched) held |
+| 2026-12-12 | fix/FIX-3191-failed-restart-rollback (architect pass, pre-push) | n/a | PASS | a, e, b, c, d as above, Teammates' own undo gone; controls `no-rollback` (a:answers) and `rollback-cold` (d:untouched) held, patches now on `const undo = afterRestart ? ` |
