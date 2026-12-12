@@ -70,6 +70,10 @@ to a leg. The plugin author's tab in Teammates is FIX-3179's goal, re-run in ite
 (FIX-3180), `a-new-app-starts-from-the-kit` (FIX-3181, FIX-3189), `a-failed-restart-rolls-back`
 (FIX-3191), and FIX-3198's `the-host-signs-callers-in` once its spec merges. FIX-3203, 3204, 3205
 and 3209 are bugs: their regression tests run in the package suites on the same commit.
+Not graded twice, because item 1 walks them: `a-new-app-starts-from-the-kit` legs c and e (leg
+a), `a-plugin-settings-page` `a:folder-file` and `a:read` (`a:page`), `folder-keys-and-settings`
+`c:refused` (`a:refused`), `run-files-stay-out-of-git` legs a and d (leg c, the repository
+check), and `runs-from-its-folder`, which is leg b.
 
 **4 · The gap sweep**
 

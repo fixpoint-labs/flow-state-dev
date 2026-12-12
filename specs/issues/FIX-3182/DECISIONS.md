@@ -71,7 +71,10 @@ ER-11 still say per principal; their amendment is the coordinator's, at wrap.
   environment (the operator's choice, unrestricted under D7). No model is called; the signal is
   the key each request carries.
 - **The repository check runs uncached** (`vitest run` in `core`, or `turbo --force`), so a
-  cached pass can't stand in for it (FIX-3209).
+  cached pass can't stand in for it (FIX-3209). It runs once per run, and both the repository check and
+  `run-files-stay-out-of-git` leg d read that one result.
+- **Item 3 may be one runner.** The child re-runs can be spawned from one script, the way
+  `goals/attachments/closure/run.mts` runs its parts; item 1 stays one composed goal.
 - **Every finding becomes a child of FIX-3165 that blocks this issue**, filed through
   `issue-manager`; none is deferred to another epic.
 - **Blocks relations.** FIX-3169, 3176, 3177, 3178, 3179, 3180, 3181, 3189, 3191, 3198, 3203,
@@ -82,7 +85,7 @@ ER-11 still say per principal; their amendment is the coordinator's, at wrap.
 
 | Alternative | Why not |
 |---|---|
-| Re-run only the children's goals | Each passes alone on its own fixture; nothing runs the stylesheet, the linked file, the evaluator key and the folder on one app |
+| Re-run only the children's goals | Each passes alone on its own fixture; nothing runs the stylesheet, the linked file, the app's key on a shared host and the folder on one app |
 | Leg c on a fixture app | Teammates is the real app that runs coding work, and its harness is already scripted |
 | Wait for FIX-3198 before writing leg d | Blocked-by gates the run, not the plan; leg d names the dependency instead |
 
