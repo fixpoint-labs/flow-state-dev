@@ -13,7 +13,7 @@
  * `GOAL_HARNESS_STEP_MS` apart, default 2000) is read for it; that read goes once every goal reaches the override.
  */
 import { join } from "node:path";
-import { repositoryTop, type OpenedFolder } from "@flow-state-dev/app/host";
+import { workingRepositoryTop, type OpenedFolder } from "@flow-state-dev/app/host";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
@@ -44,14 +44,17 @@ export interface TeammatesAppOverrides {
 }
 
 /**
- * The repository the team works in: the one holding `workingRoot`, at its top.
+ * The repository the team works in: the one holding `workingRoot`, at its top. A folder inside a
+ * larger repository (a monorepo package) works in it, unless that repository's top is `$HOME` or
+ * above it (the app kit's `workingRepositoryTop`).
  *
- * @throws Error naming the folder when no git repository holds it, or git isn't installed.
+ * @throws Error naming the folder when no git repository holds it, or git isn't installed;
+ *   AppHostError naming the repository when its top is `$HOME` or above it.
  */
 async function workingRepository(workingRoot: string): Promise<string> {
-  // The app kit's check: the workspace's host git (an allowlisted environment, hooks and fsmonitor
+  // The app kit's check, shared with `init`: the workspace's host git (an allowlisted environment, hooks and fsmonitor
   // off), git's own message for any failure but "not a git repository".
-  const top = await repositoryTop(workingRoot);
+  const top = await workingRepositoryTop(workingRoot);
   if (top === undefined) throw new Error(`teammates: ${workingRoot} is not in a git repository, and the team works in one. Run: teammates init ${workingRoot}`);
   return top;
 }

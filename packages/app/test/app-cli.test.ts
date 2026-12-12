@@ -8,7 +8,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { hostGit } from "@flow-state-dev/workspace/internal";
@@ -305,6 +305,42 @@ describe("init with gitRepository", () => {
         else process.env[name] = value;
       }
     }
+  });
+
+  // A home directory under git (dotfiles) holds every folder below it: init writes nothing into it.
+  it("refuses a folder in a repository whose top is $HOME, before writing anything, naming the repository", async () => {
+    execFileSync("git", ["init", "-q", box.home]);
+    // Not made yet, as `init ~/NoteApp` finds it the first time.
+    const folder = join(box.home, "NoteApp");
+    const out = io();
+    expect(await repoCli(true).run(["init", folder, "--trust"], out)).toBe(1);
+    const said = out.lines.join("\n");
+    expect(said).toContain(`inside the git repository at ${box.home}`);
+    expect(said).toContain(`git init ${folder}`);
+    expect(existsSync(join(folder, ".flow-state"))).toBe(false);
+    expect(existsSync(join(folder, ".gitignore"))).toBe(false);
+    expect((await resolveTrust(folder, [kit])).trusted).toBe(false);
+  });
+
+  it("refuses a repository whose top is above $HOME, through a symlinked $HOME", async () => {
+    const above = dirname(box.home);
+    execFileSync("git", ["init", "-q", above]);
+    const link = join(box.root, "home-link");
+    symlinkSync(box.home, link);
+    vi.stubEnv("HOME", link);
+    const out = io();
+    expect(await repoCli(true).run(["init", box.root, "--trust"], out)).toBe(1);
+    expect(out.lines.join("\n")).toContain(`inside the git repository at ${above}`);
+    expect(existsSync(join(box.root, ".flow-state"))).toBe(false);
+  });
+
+  it("still makes an app folder in a package of a repository below $HOME", async () => {
+    execFileSync("git", ["init", "-q", box.root]);
+    const pkg = join(box.root, "packages", "app");
+    mkdirSync(pkg, { recursive: true });
+    expect(await repoCli(true).run(["init", pkg, "--trust"], io())).toBe(0);
+    expect(existsSync(join(pkg, ".flow-state", "settings.json"))).toBe(true);
+    expect(isRepository(pkg)).toBe(false);
   });
 
   // The refusals are matched as git prints them in the C locale, whatever the machine's language.

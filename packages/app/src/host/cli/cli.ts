@@ -10,7 +10,8 @@
  * it trusts a git repository, when none holds it.
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { z } from "zod";
 import type { FlowState } from "../server/flow-state";
@@ -206,6 +207,8 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     // Before anything is made: a folder still on the old layout isn't made an app's.
     const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
     if (oldLayout !== undefined) throw new AppHostError(oldLayout);
+    // Before anything is made: a repository at or above `$HOME` (dotfiles) gets no app folder.
+    if (options.gitRepository === true) await workingRepositoryTop(workingRoot);
     const folder = join(workingRoot, FLOW_STATE_DIR);
     mkdirSync(folder, { recursive: true });
     if (!existsSync(join(folder, SETTINGS_FILE))) writeFileSync(join(folder, SETTINGS_FILE), "{}\n");
@@ -432,6 +435,30 @@ export async function repositoryTop(folder: string): Promise<string | undefined>
     }
     throw new AppHostError(`git can't tell whether a repository holds ${folder}: ${errorText(error)}`, 1);
   }
+}
+
+/**
+ * `repositoryTop` for a folder an app works in: a repository whose top is `$HOME` or above it
+ * is refused. A home directory under git (dotfiles) holds every folder below it, and the app
+ * would otherwise write and commit into it. Paths are compared real, so a symlinked home
+ * (macOS `/var` → `/private/var`) is still seen. `init` (with `gitRepository`) runs it before
+ * writing anything, on a folder that may not exist yet; an app's `start` hook runs it when it opens its working repository.
+ *
+ * @throws AppHostError (exit 1) naming the repository's top and `git init <folder>`, when that
+ *   top is `$HOME` or above it; what `repositoryTop` throws.
+ */
+export async function workingRepositoryTop(folder: string): Promise<string | undefined> {
+  // `init` runs this before it makes the folder: ask from its nearest existing ancestor, since git
+  // can't run in a folder that isn't there.
+  let existing = folder;
+  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  const top = await repositoryTop(existing);
+  if (top === undefined) return undefined;
+  const toHome = relative(realpathSync(top), realpathSync(homedir()));
+  if (!toHome.startsWith("..") && !isAbsolute(toHome)) {
+    throw new AppHostError(`${folder} is inside the git repository at ${top}, which holds your home directory, so nothing is written there. Give the folder its own repository: git init ${folder}`, 1);
+  }
+  return top;
 }
 
 /** The folder's `.git` path. */
