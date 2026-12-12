@@ -166,6 +166,8 @@ function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
  * the folder's), with `TEAMMATES_NAME` from `launchEnv` over them, as of when `serve` started.
  * Settings that don't read leave the variable, or the default: `start` refuses them, and says why,
  * right after.
+ *
+ * @throws VariableError when a `TEAMMATES_*` variable in `launchEnv` isn't valid, as `start` refuses it.
  */
 export async function teamName(workingRoot: string, launchEnv: Readonly<Record<string, string | undefined>>): Promise<string> {
   try {
