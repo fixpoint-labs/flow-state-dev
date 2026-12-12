@@ -85,9 +85,13 @@ EM calls (two-way doors), each with why it is reversible:
 - **The preview boot inits `{scratch}`, then starts on it** (`teammates init {scratch}` without
   `--trust`, then `teammates start {scratch}`), never on a checkout a running server uses. How
   it chains two commands is the implementer's.
-- **Server steps:** `tsx` runs `packages/teammates/cli/bin.ts`, so `recordingServer`'s
-  `--import` reaches the restart parent's child through `process.execArgv`
-  (`restart-parent.ts:135-137`). The page build steps are unchanged.
+- **Server steps:** `tsx` runs `packages/teammates/cli/bin.ts`, composed with
+  `recordingServer`. The outcome that must hold: under `pnpm dev`, Teammates' "Server code
+  changed · Restart" tracks the supervised server process, the child that loads Teammates, with
+  no app-kit change. `execArgv` alone does not give it: the restart parent runs the preload first
+  and `record-server-inputs.mjs:35` deletes `SUPER_APP_SERVER_INPUTS` before the child is
+  spawned. How (the parent records nothing, the child keeps the variable) is the implementer's;
+  verify restart detection in `pnpm dev`. The page build steps are unchanged.
 - **An old volume checkout** without the settings file is refused by `teammates start` and named
   in the log; the README says to pull or delete it. No migration (BP-034).
 
@@ -113,7 +117,12 @@ recorded in the debt's *Leaves*.
 
 ## Notes from review
 
-None yet.
+- **Cursor, `41ff8cce` (DECISIONS server steps; SPEC Builds on row):** "`process.execArgv`
+  forwards `--import` to the supervised child, but `record-server-inputs.mjs` deletes
+  `SUPER_APP_SERVER_INPUTS` in whichever process runs the preload first. With `teammates start`,
+  that's often the restart parent, not the process that actually loads Teammates' server, so
+  `lifecycle.mjs` / "Server code changed · Restart" can miss real edits." Factual correction,
+  fixed inline: both lines now state the outcome, not the mechanism.
 
 ## How it got here
 
