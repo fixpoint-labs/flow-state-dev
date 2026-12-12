@@ -8,7 +8,7 @@
  * `TEAMMATES_*` variables from the launch environment (`launchEnv`, never a found `.env` file) are
  * read over the settings, so a container or a service unit can pin a value without editing the folder.
  */
-import { openAppFolder } from "@flow-state-dev/app/host";
+import { kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
 import { defineKit } from "@flow-state-dev/core";
 import { trustedOnly } from "@flow-state-dev/app/kit";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
@@ -160,3 +160,19 @@ function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
       return value;
   }
 }
+
+/**
+ * The team's name for `workingRoot`, as `start` resolves it: the kit's settings (the person's, then
+ * the folder's), with `TEAMMATES_NAME` from `launchEnv` over them, as of when `serve` started.
+ * Settings that don't read leave the variable, or the default: `start` refuses them, and says why,
+ * right after.
+ */
+export async function teamName(workingRoot: string, launchEnv: Readonly<Record<string, string | undefined>>): Promise<string> {
+  try {
+    const settings = await kitSettings(teammatesKit).read({ workingRoot, trust: await resolveTrust(workingRoot, [teammatesKit]) });
+    return resolveSettings(settings, launchEnv).name;
+  } catch {
+    return resolveSettings({}, launchEnv).name;
+  }
+}
+

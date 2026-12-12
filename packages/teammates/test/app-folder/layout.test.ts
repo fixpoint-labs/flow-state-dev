@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { grantTrust, kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
-import { OLD_LAYOUT, resolveSettings, teammatesKit } from "../../server/kit.ts";
+import { OLD_LAYOUT, resolveSettings, teamName, teammatesKit } from "../../server/kit.ts";
 
 const BIN = fileURLToPath(new URL("../../bin/teammates.mjs", import.meta.url));
 const HOME = mkdtempSync(join(tmpdir(), "teammates-layout-home-"));
@@ -73,6 +73,13 @@ describe("the teammates kit's settings", () => {
       { setting: "checks", variable: "TEAMMATES_CHECKS" },
     ]);
     expect(() => resolveSettings({}, { TEAMMATES_HARNESS: "vim" })).toThrow(/TEAMMATES_HARNESS/);
+  });
+
+  // The sign-in page's name: a name pinned where serve was started still shows when the settings don't read.
+  it("names the team from TEAMMATES_NAME when the folder's settings don't read", async () => {
+    const root = folder({ ".flow-state/settings.json": "{ not json\n" });
+    expect(await teamName(root, { TEAMMATES_NAME: "Day shift" })).toBe("Day shift");
+    expect(await teamName(root, {})).toBe("Teammates");
   });
 
   // A trusted folder's .env reaches process.env at start, outside what init confirmed: a command there must not run.
