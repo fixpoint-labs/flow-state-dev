@@ -105,8 +105,8 @@ export const listedKey = z.object({
 /** The keys view's answer. */
 export const keysAnswer = z.object({
   keys: z.array(listedKey),
-  /** The reader's own key file, where a key saved to the user scope goes; `null` when the read has no user scope. */
-  userKeyFile: z.string().nullable(),
+  /** The key file a key saved here goes to, as a path a page shows as given; `null` when the read has none. */
+  keyFile: z.string().nullable(),
 });
 
 /** What a save answers. */

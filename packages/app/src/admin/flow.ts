@@ -211,9 +211,9 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
           };
         },
       ),
-      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value; and the reader's own key file.", keysAnswer, async (from) => ({
+      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
         keys: await keyStates(from, state.keys, options.dotenv ?? []),
-        userKeyFile: userKeyFile(from) ?? null,
+        keyFile: keyFileOf(from) ?? null,
       })),
     },
   })({ id: APP_ADMIN_FLOW });
@@ -223,7 +223,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
 async function keyStates(from: ReadFrom, names: readonly string[], dotenv: readonly string[]): Promise<z.infer<typeof listedKey>[]> {
   const launch = launchEnv();
   const { files } = await readKeys(from, { dotenv });
-  const userFile = userKeyFile(from);
+  const userFile = keyFileOf(from);
   // `files` is highest first: the `dotenv` files, the user file, then the folder's.
   const read = files.map((file) => ({ file, vars: parseEnv(readFileSync(file, "utf8")) as Record<string, string> }));
   return names.map((name) => {
@@ -235,8 +235,8 @@ async function keyStates(from: ReadFrom, names: readonly string[], dotenv: reado
   });
 }
 
-/** The reader's own `.env` in the user scope; `undefined` when the read has no user scope. */
-function userKeyFile(from: ReadFrom): string | undefined {
+/** The `.env` a key saved with the default scope goes to; `undefined` when the read has none. */
+function keyFileOf(from: ReadFrom): string | undefined {
   const user = scopeFolderOf(from, "user");
   return user === undefined ? undefined : join(user, ENV_FILE);
 }

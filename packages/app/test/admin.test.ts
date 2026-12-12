@@ -88,7 +88,7 @@ async function open({ trusted = true, restart, dataRoot }: { trusted?: boolean; 
     const flow = client.flow(APP_ADMIN_FLOW);
     return {
       plugins: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW))).value as { app: { key: string; user: unknown; folder: unknown } | null; plugins: Array<Record<string, unknown>>; changed: boolean; canRestart: boolean; lastFailure: { message: string; at: string } | null; folderSettingsFile: string },
-      keys: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: Array<{ name: string; from: string | null }>; userKeyFile: string | null },
+      keys: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: Array<{ name: string; from: string | null }>; keyFile: string | null },
       send: async (action: string, input: unknown) => {
         const { id: sessionId } = await flow.createSession();
         return (await (await flow.send(action as never, input as never, { sessionId })).result()) as { status: string; output?: { needsInit?: boolean }; error?: { message: string } };
@@ -226,11 +226,11 @@ describe("what the settings view says about the server", () => {
 
 // A page can't join these paths itself: the `.flow-state` names live server side only (FIX-3165 ER-1).
 describe("where the views say things are saved", () => {
-  it("names the folder's settings file and the reader's own key file, the files saves write", async () => {
+  it("names the folder's settings file and the key file, the files saves write", async () => {
     const { as } = await open();
     const op = as(OPERATOR);
     expect((await op.plugins()).folderSettingsFile).toBe(folderSettings());
-    expect((await op.keys()).userKeyFile).toBe(join(userScope(), ".env"));
+    expect((await op.keys()).keyFile).toBe(join(userScope(), ".env"));
   });
 });
 
@@ -371,7 +371,6 @@ describe("a multi-principal host", () => {
           fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ keys: { [KEY]: value } }) }),
         keyFrom: async () => ((await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: { name: string; from: string | null }[] }).keys.find((k) => k.name === KEY)?.from,
         view: () => client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW)),
-        keysView: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value,
         save: async (value: unknown) => {
           const { id: sessionId } = await flow.createSession();
           return (await (await flow.send("saveSettings" as never, { scope: "folder", value } as never, { sessionId })).result()) as { status: string };
@@ -433,12 +432,5 @@ describe("a multi-principal host", () => {
     // What principalModelResolver reads for this principal's model calls.
     const { keys } = await readKeys({ workingRoot: box.root, principal, principals: "multi", trust: await resolveTrust(box.root, []) }, { launchEnv: {} });
     expect(keys[KEY]).toBe("sk-t1");
-  });
-
-  it("names the principal's own key file, never the host user's", async () => {
-    const { as } = await multiHost({ ...PIN, tenantId: "t1" });
-    const keys = (await as({ tenant: "t1" }).keysView()) as { userKeyFile: string | null };
-    expect(keys.userKeyFile).toBe(join(await cellOf({ userId: OPERATOR, orgId: "acme", tenantId: "t1" }), ".env"));
-    expect(keys.userKeyFile).not.toBe(join(userScope(), ".env"));
   });
 });

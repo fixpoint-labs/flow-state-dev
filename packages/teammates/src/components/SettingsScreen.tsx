@@ -198,7 +198,7 @@ function KeysGroup({ onSaved }: { onSaved: () => void }) {
   const read = useView(adminKeysView, {} as never, { client, pollIntervalMs });
   const answer = read.value as KeysAnswer | undefined;
   const keys = answer?.keys;
-  const file = answer?.userKeyFile;
+  const file = answer?.keyFile;
   return (
     <ScreenSection
       title="Keys"
