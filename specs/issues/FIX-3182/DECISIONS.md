@@ -46,7 +46,10 @@ or an engineering call below.
 - **A control per leg, in place of "today's `main`".** The epic named today's `main` as the
   control that must fail. Most children have merged, and leg b's two commands already print
   nothing on `main` (checked on `bf9d4f17ba`), so that control can't fail. Each leg's control
-  degrades the one behaviour its signal proves. The epic's text is the coordinator's to amend.
+  degrades the one behaviour its signal proves.
+- **The epic's control is stale, and this spec replaces it.** FIX-3165's "today's `main`: every
+  leg fails" no longer holds; the control per leg above replaces it. The epic's own text is
+  amended at wrap.
 - **Leg b's control is a real commit.** On `c0aa26a3cf`, the parent of FIX-3169's merge
   (`34a9a647c2`), the first command prints six files and the second matches in five (checked).
 - **Leg c runs on Teammates.** It is the one app on the kit that runs coding work, and its goal's
@@ -61,8 +64,9 @@ or an engineering call below.
   cached pass can't stand in for it (FIX-3209).
 - **Every finding becomes a child of FIX-3165 that blocks this issue**, filed through
   `issue-manager`; none is deferred to another epic.
-- **Blocks relations.** FIX-3198, 3203, 3204, 3205 and 3209 now block this issue (written
-  2026-12-12 with this spec), beside FIX-3169 and 3176 to 3181.
+- **Blocks relations.** FIX-3169, 3176, 3177, 3178, 3179, 3180, 3181, 3189, 3191, 3198, 3203,
+  3204, 3205 and 3209 block this issue (written 2026-12-12 with this spec). FIX-3189 and 3191
+  were merged before it, and the run re-runs their goals in item 3.
 
 ## Considered and dropped
 
@@ -84,5 +88,8 @@ one commit and one host. Watermark: `main` at `bf9d4f17ba`.
 - **Draft** — the epic's QA plan, written while FIX-3198, 3203, 3204, 3205 and 3209 are open: one
   new goal for legs a, c and d, Teammates' own goal for leg b, a control per leg because today's
   `main` already passes leg b, and leg d's sign-in left to FIX-3198.
+- **Review (#6409)** — Codex clean on `65a17de`. Gitar's one optional finding: the blockers are
+  now named one by one, FIX-3189 and 3191 included.
+- **Direction approved by the EM under Jake's delegation (2026-12-12): no one-way door.**
 
 **Open: none.**
