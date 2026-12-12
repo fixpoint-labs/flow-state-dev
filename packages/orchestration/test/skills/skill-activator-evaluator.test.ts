@@ -596,7 +596,10 @@ describe("configuration", () => {
     });
     expect(result.error).toBeUndefined();
     expect(resolveEvaluationModel).toHaveBeenCalledTimes(1);
-    expect(resolveEvaluationModel).toHaveBeenCalledWith("typesafe-ai/jev", "skill-evaluator");
+    // With the run's verified identity, so a resolver that serves several principals reads this one's keys.
+    expect(resolveEvaluationModel).toHaveBeenCalledWith("typesafe-ai/jev", "skill-evaluator", {
+      principal: { userId: "user_1", orgId: DEFAULT_ORG_ID },
+    });
     expect(activeSkills?.map((s) => s.name)).toEqual(["research"]);
   });
 
