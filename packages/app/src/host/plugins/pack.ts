@@ -32,15 +32,37 @@ export const PLUGIN_ARCHIVE_EXTENSION = ".fsd-plugin.tgz";
 export const NOT_PACKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
 
 /**
+ * A character a terminal acts on rather than shows: C0 controls, DEL, C1
+ * controls, and the bidi overrides and isolates. A path holding one could
+ * redraw the listing `add` asks about, hiding the files the operator allows.
+ */
+// eslint-disable-next-line no-control-regex
+const TERMINAL_CONTROL = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
+
+/**
  * Every file of the plugin at `dir`, OS droppings included: the set `treeHash`
  * hashes, which `pack` archives and `add` shows and installs.
- * @throws Error naming each link or unreadable entry.
+ * @throws Error naming each link or unreadable entry, and each path holding a
+ *   terminal control character (escaped).
  */
 export async function pluginFiles(dir: string): Promise<readonly string[]> {
   await openRoot(dir, "plugin folder");
   const { files, refused } = await listFiles(dir, NOT_PACKED, { droppings: true });
   if (refused.length > 0) throw new Error(`${refused.map((entry) => entry.error.message).join("; ")} (${dir})`);
+  // Refused here, the one listing both an archive and a clone pass through, so no such name is ever shown or enabled.
+  const controlled = files.filter((file) => TERMINAL_CONTROL.test(file));
+  if (controlled.length > 0) {
+    throw new Error(`${controlled.map((file) => `"${escapeControls(file)}"`).join(", ")}: a plugin's paths hold no control or bidi characters (${dir})`);
+  }
   return files;
+}
+
+/** `text` with each terminal control character written as `\xHH`, or `\uHHHH` above 0xFF: safe to print. */
+export function escapeControls(text: string): string {
+  return text.replace(new RegExp(TERMINAL_CONTROL.source, "gu"), (char) => {
+    const code = char.codePointAt(0)!;
+    return code <= 0xff ? `\\x${code.toString(16).padStart(2, "0")}` : `\\u${code.toString(16).toUpperCase().padStart(4, "0")}`;
+  });
 }
 
 /**

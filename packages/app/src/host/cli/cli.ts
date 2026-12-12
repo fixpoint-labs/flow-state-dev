@@ -4,8 +4,9 @@
  * (the one named, else this one when it holds `.flow-state/settings.json`, else
  * the app's default) and serves the app's `start` hook through the one host;
  * `doctor` only reads. Settings are the kit's `config`, so it takes no others.
- * An app adds its own commands through `commands`, parsed and listed in the
- * help as the built-ins are. With `gitRepository`, `init` also makes a folder
+ * Every app also has the plugin commands `add`, `pack` and `share`, mounted as
+ * `AppCommand`s (`plugin-commands.ts`). An app adds its own commands through
+ * `commands`, parsed and listed in the help as the built-ins are. With `gitRepository`, `init` also makes a folder
  * it trusts a git repository, when none holds it.
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -22,6 +23,7 @@ import { resolveTrust, type TrustedKit } from "../../trust";
 import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
 import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
+import { pluginCommands } from "./plugin-commands";
 import { AppHostError } from "../server/host-error";
 import { recordFailure } from "../server/last-failure";
 import { runAppHost } from "../server/serve-host";
@@ -73,7 +75,8 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   /**
    * The app's own commands, by the name typed after the app's. Each is parsed
    * and listed in the help as `init`, `start` and `doctor` are. A name that is
-   * a built-in's (`init`, `start`, `doctor`, `help`) throws when the CLI is made.
+   * a built-in's (`init`, `start`, `doctor`, `add`, `pack`, `share`, `help`)
+   * throws when the CLI is made.
    */
   readonly commands?: Readonly<Record<string, AppCommand>>;
   /**
@@ -145,19 +148,21 @@ class UsageError extends Error {}
 const LOCAL_GIT_TIMEOUT_MS = 30_000;
 
 /** The commands every app has; an app's own may not take these names. */
-const BUILT_IN_COMMANDS = ["init", "start", "doctor", "help"] as const;
+const BUILT_IN_COMMANDS = ["init", "start", "doctor", "add", "pack", "share", "help"] as const;
 
 /**
- * An app's `init`, `start` and `doctor`, and its own `commands`.
+ * An app's `init`, `start`, `doctor`, `add`, `pack` and `share`, and its own `commands`.
  *
  * @throws Error when one of `commands` takes a built-in command's name.
  */
 export function createAppCli<C extends z.ZodTypeAny>(options: AppCliOptions<C>): AppCli {
   const { app } = options;
-  const commands = options.commands ?? {};
+  const own = options.commands ?? {};
   for (const name of BUILT_IN_COMMANDS) {
-    if (Object.hasOwn(commands, name)) throw new Error(`${app}: the command "${name}" is a built-in one; give the app's own another name`);
+    if (Object.hasOwn(own, name)) throw new Error(`${app}: the command "${name}" is a built-in one; give the app's own another name`);
   }
+  // The plugin commands are mounted as an app's own are: one dispatch, one help list.
+  const commands: Readonly<Record<string, AppCommand>> = { ...pluginCommands({ app, defaultFolder: options.defaultFolder }), ...own };
   const principals = options.principals ?? "single";
   const kits: readonly TrustedKit[] = [options.kit, ...(options.kits ?? [])];
   const help = `${app}
