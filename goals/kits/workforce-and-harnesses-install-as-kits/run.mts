@@ -7,7 +7,7 @@
  *
  * Model-free: each lab is served by `fsdev serve` over its own config, the
  * real install, with harness-manager's scripted harness under each harness id
- * (Teammates: the start hook's scripted-coder override, `goals/teammates-lab/scripted.config.mts`), and no model key.
+ * (Teammates: the start hook's scripted-coder override, `goals/teammates-lab/scripted/scripted.config.mts`), and no model key.
  *
  * - a: Teammates on kits. Its flows; a task filed from Lead's conversation,
  *   whose *Code with* pick is Codex, runs on the codex entry and
