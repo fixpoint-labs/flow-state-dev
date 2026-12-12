@@ -103,8 +103,8 @@ flowchart LR
   P --> PR["the app's own resolver · the operator the gate verified"]
 ```
 
-Every request passes the sign-in first; the principal comes from the cookie the host signed,
-never from the body, the query or a header (BP-031).
+Every request passes the sign-in first; behind it, the app's resolver names the operator. A
+principal never comes from the body, the query or a header (BP-031).
 
 ## What stays as it is
 

@@ -59,7 +59,8 @@ EM calls (two-way doors, Jake's standing guidance), each with what being wrong c
 
 - **The sign-in runs in the process that serves, on the app's one port, not as a proxy.** As
   Jupyter Server does. No ungated loopback port is left for a local process to call as the
-  operator, and the principal is read from the cookie in-process (BP-031). *If wrong:* the
+  operator; the sign-in check runs in-process, and the principal comes from the app's resolver
+  behind it (BP-031). *If wrong:* the
   gateway moves into the host after all.
 - **A restart signs no one out; the port is closed while it happens.** The restart parent makes
   the cookie key once and hands it to each child over its IPC channel, never the environment or a
