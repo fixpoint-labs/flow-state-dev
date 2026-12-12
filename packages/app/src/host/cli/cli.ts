@@ -208,7 +208,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
     if (oldLayout !== undefined) throw new AppHostError(oldLayout);
     // Before anything is made: a repository at or above `$HOME` (dotfiles) gets no app folder.
-    if (options.gitRepository === true) await workingRepositoryTop(workingRoot);
+    const top = options.gitRepository === true ? await workingRepositoryTop(workingRoot) : undefined;
     const folder = join(workingRoot, FLOW_STATE_DIR);
     mkdirSync(folder, { recursive: true });
     if (!existsSync(join(folder, SETTINGS_FILE))) writeFileSync(join(folder, SETTINGS_FILE), "{}\n");
@@ -218,7 +218,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     if (!ignored.split("\n").includes(ENV_FILE)) writeFileSync(ignore, `${ignored}${ignored === "" || ignored.endsWith("\n") ? "" : "\n"}${ENV_FILE}\n`);
     io.write(`${app} folder: ${workingRoot}`);
     let makeRepository = false;
-    if (options.gitRepository === true && (await repositoryTop(workingRoot)) === undefined) {
+    if (options.gitRepository === true && top === undefined) {
       // `git init` would adopt a `.git` git doesn't read as a repository (no HEAD, a link
       // elsewhere), keeping a planted config or hooks, or writing through the link.
       if (pathTaken(dotGitOf(workingRoot))) throw notRepository(workingRoot);
@@ -411,7 +411,7 @@ function args<const T extends ParseArgsOptionsConfig>(argv: readonly string[], c
  * @throws AppHostError (exit 1) when git can't answer (a timeout, a `.git` it
  *   can't read), with git's own message; when git isn't installed, saying how
  *   to install it; for a repository another
- *   user owns, which git refuses, naming the owner and how to run as them or
+ *   user owns, which git refuses, naming the repository top git names, its owner, and how to run as them or
  *   take the folder over.
  */
 export async function repositoryTop(folder: string): Promise<string | undefined> {
@@ -426,10 +426,12 @@ export async function repositoryTop(folder: string): Promise<string | undefined>
     if (code === 128 && typeof stderr === "string" && /not a git repository/i.test(stderr)) return undefined;
     // Git refuses a repository another user owns (a host bind mount, say); nothing here turns that check off.
     if (typeof stderr === "string" && /dubious ownership/i.test(stderr)) {
-      const { uid, gid } = statSync(folder);
+      // Git refuses over who owns the repository's top, which it names; `folder` may be below it.
+      const owned = /dubious ownership in repository at '([^']+)'/.exec(stderr)?.[1] ?? folder;
+      const { uid, gid } = statSync(owned);
       throw new AppHostError(
-        `${folder} belongs to uid ${uid}, and git refuses a repository another user owns. ` +
-          `Run as that user (in Docker: docker run --user ${uid}:${gid} …), or take the folder over: chown -R $(id -u):$(id -g) ${folder}`,
+        `${owned} belongs to uid ${uid}, and git refuses a repository another user owns. ` +
+          `Run as that user (in Docker: docker run --user ${uid}:${gid} …), or take the folder over: chown -R $(id -u):$(id -g) ${owned}`,
         1,
       );
     }

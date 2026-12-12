@@ -343,6 +343,25 @@ describe("init with gitRepository", () => {
     expect(isRepository(pkg)).toBe(false);
   });
 
+  // Git refuses over who owns the repository's top, not the folder asked about: the advice names that
+  // top and its owner, here a subfolder someone else owns.
+  it.runIf(process.getuid?.() === 0)("names the repository top's owner and path, not a subfolder's", async () => {
+    const top = join(box.root, "owned");
+    const sub = join(top, "packages", "app");
+    mkdirSync(sub, { recursive: true });
+    execFileSync("git", ["init", "-q", top]);
+    chownSync(top, 12345, 12345);
+    chownSync(join(top, ".git"), 12345, 12345);
+    chownSync(sub, 23456, 23456);
+    const out = io();
+    expect(await repoCli(true).run(["init", sub, "--trust"], out)).toBe(1);
+    const said = out.lines.join("\n");
+    expect(said).toContain(`${top} belongs to uid 12345`);
+    expect(said).toContain("docker run --user 12345:12345");
+    expect(said).toContain(`chown -R $(id -u):$(id -g) ${top}`);
+    expect(said).not.toContain("23456");
+  });
+
   // The refusals are matched as git prints them in the C locale, whatever the machine's language.
   it("asks git in the C locale, so its refusals read the same on every machine", async () => {
     vi.mocked(hostGit).mockClear();
