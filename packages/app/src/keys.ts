@@ -225,6 +225,7 @@ export async function readKeys(from: ReadFrom, options: ReadKeysOptions = {}): P
 /**
  * The install's key file: `<workingRoot>/.flow-state/.env`, the folder scope's. `undefined` when the
  * working root is the home folder, whose `.flow-state/` is the personal layer and holds no keys.
+ * Compared by real path, so a working root that links to `$HOME` (or a `$HOME` that is a link) is still the home folder.
  */
 export function installKeyFile(from: Pick<ReadFrom, "workingRoot">): string | undefined {
   const install = join(from.workingRoot, FLOW_STATE_DIR);
