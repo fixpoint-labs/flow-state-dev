@@ -5,7 +5,7 @@
  * restart with no page build. A fill that doesn't build is listed with its
  * error, never a host that doesn't start.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineKit, slot } from "@flow-state-dev/core";
@@ -48,6 +48,26 @@ describe("buildUiFills", () => {
       expect(file).toBeDefined();
       expect(readFileSync(file!, "utf8")).toContain(fill.key);
     }
+  });
+
+  it("builds every stylesheet a fill's module graph imports into its one stylesheet, a package's included", async () => {
+    box.plant(box.root, {
+      "ui/many.tsx": `import "./own.css";\nimport "./part";\nimport "fancy-lib";\nexport default function Many() { return "many"; }`,
+      "ui/own.css": `.own { color: rgb(1, 1, 1); }`,
+      "ui/part.ts": `import "./part.css";\nexport const part = 1;`,
+      "ui/part.css": `.part { color: rgb(2, 2, 2); }`,
+      "node_modules/fancy-lib/package.json": JSON.stringify({ name: "fancy-lib", main: "index.js" }),
+      "node_modules/fancy-lib/index.js": `import "./fancy.css";`,
+      "node_modules/fancy-lib/fancy.css": `.fancy { color: rgb(3, 3, 3); }`,
+    });
+    const fills = await buildUiFills([myApp(), pluginKit("p", { many: { entry: "./ui/many.tsx" } })], join(box.root, "built"), { root: box.root });
+    const [fill] = fills.listed;
+    if (fill === undefined || !("url" in fill)) throw new Error(JSON.stringify(fill));
+    // One entry and no code splitting: esbuild writes one module and one stylesheet beside it, never a sheet per import.
+    const emitted = readdirSync(join(box.root, "built", "0")).sort();
+    expect(emitted).toEqual(["many.css", "many.js"]);
+    const sheet = readFileSync(fills.file(fill.css!.slice(UI_FILLS_PATH.length).replace(/\?.*$/, ""))!, "utf8");
+    for (const rule of [".own", ".part", ".fancy"]) expect(sheet).toContain(rule);
   });
 
   it("reads a relative entry against the app's root, given as a module URL too", async () => {
@@ -177,6 +197,32 @@ describe("serveUiFills", () => {
       expect(text).not.toMatch(/\/\/ [^\n]*usage\.tsx/);
       expect(text).not.toContain(box.root);
       expect((await fetch(`http://local${UI_FILLS_PATH}9/nope.js?userId=u1`)).status).toBe(404);
+    } finally {
+      await flowState.dispose();
+    }
+  });
+
+  it("lists the stylesheet a fill imports beside its module, and serves it at its own address", async () => {
+    box.plant(box.root, {
+      "ui/styled.tsx": `import "./styled.css";\nexport default function Styled() { return "styled-fill"; }`,
+      "ui/styled.css": `.styled-fill { color: rgb(1, 2, 3); }`,
+      "ui/plain.tsx": `export default function Plain() { return "plain-fill"; }`,
+    });
+    const built = await buildUiFills([myApp(), pluginKit("p", { styled: { entry: "./ui/styled.tsx" }, plain: { entry: "./ui/plain.tsx" } })], join(box.root, "built"), { root: box.root });
+    const served = serveUiFills(built);
+    const flowState = createFlowState({ kits: [served.kit], adapters: [served.adapter] });
+    const fetch = createInProcessFetch(flowState);
+    try {
+      const [styled, plain] = (await listFills(fetch, "my-app.panels", { userId: "u1" })) as { key: string; url: string; css?: string }[];
+      // A fill that imports no stylesheet lists none, so the page links nothing for it.
+      expect(plain).not.toHaveProperty("css");
+      // The stylesheet's address carries the build's hash, as the module's does: a rebuilt fill is never read from a cache.
+      expect(styled!.css).toMatch(new RegExp(`^${UI_FILLS_PATH}\\d+/[^/?]+\\.css\\?v=[0-9a-f]+$`));
+      expect(styled!.css!.slice(styled!.css!.indexOf("?"))).toBe(styled!.url.slice(styled!.url.indexOf("?")));
+      const sheet = await fetch(`http://local${styled!.css}&userId=u1`);
+      expect(sheet.status).toBe(200);
+      expect(sheet.headers.get("content-type")).toMatch(/^text\/css/);
+      expect(await sheet.text()).toMatch(/\.styled-fill\s*\{\s*color:\s*rgb\(1,\s*2,\s*3\)/);
     } finally {
       await flowState.dispose();
     }

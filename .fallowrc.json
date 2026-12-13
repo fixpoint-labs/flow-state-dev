@@ -29,6 +29,10 @@
     "packages/fsdev/bin/*.ts",
     // The preload the app host's restart parent passes to a `--watch` child with `--import`.
     "packages/app/src/host/server/watch-preload.ts",
+    // The resolve hooks importKit registers with node (`module.register`) by path; node calls their exports.
+    "packages/app/src/host/plugins/host-library-hooks.ts",
+    // The host process the plugin tests run under plain node by path.
+    "packages/app/test/fixtures/*.mts",
     // Teammates' built-in sidebar tab fills: the teammatesSidebar kit names each by path as a
     // fill's entry, and the host builds it with bundleEntry at start; nothing imports them.
     "packages/teammates/src/sidebar-fills/*.ts",

@@ -188,7 +188,7 @@ working folder, the model and the default agent the lab was started with. If the
 line says so too, since a coding task's checkout of it would be refused. An empty conversation offers a few lines to start with, built from who that
 worker hands work to; a click puts one in the box and sends nothing.
 
-There is one working folder, a checkout you name when you start the lab (see [Run it](#run-it)),
+There is one working folder, the repository that holds the folder Teammates opens (see [Run it](#run-it)),
 and every job that needs files works in it. Nothing on the page picks a folder, and no worker can
 name another one.
 
@@ -220,21 +220,45 @@ beside the store.
 
 ## Run it
 
-The lab runs on a real model and a durable SQLite store, served by `fsdev dev`:
+This repository is a Teammates folder: its root holds a committed `.flow-state/`, with the team's
+`name`, the `setup` a coding run's checkout runs first (`pnpm install`) and the `checks` it must
+pass. Run it from the repository root:
+
+```bash
+pnpm teammates start        # opens this repository; the banner says "this folder has .flow-state/settings.json"
+pnpm teammates init         # once: trusts the folder, so the committed setup and checks run
+```
+
+`start` needs no `init` first: untrusted, the folder's `setup`, `checks`, `harness` and `user`
+are left unread, and the rest works. `init` changes no file here: the committed files are the
+ones it writes. Inside a package folder, `pnpm teammates` is not a script; run it from the root.
+`start` needs the pages built (`pnpm --filter @flow-state-dev/teammates build`, or `vite build`
+in the package) and says so when they aren't.
+
+Trust is one record per folder. Trusting the root for Teammates also trusts it for fsdev's keys:
+`pnpm fsdev` then reads the root's `.env.local` and `.flow-state/.env` too.
+
+To work on the pages, run the lab with the DevTool beside them:
 
 ```bash
 pnpm --filter @flow-state-dev/teammates dev
 ```
 
-The command builds the pages and serves them with the lab's server (`fsdev.config.mts`), with the
-DevTool beside them. The server opens the folder it runs in, `packages/teammates`, as `teammates
-start` opens one (the app kit's `openAppFolder`): its settings are `.flow-state/settings.json` →
-`teammates` (the user file `~/.flow-state/settings.json`, then the folder's over it), and its store
-and coding runs go in `.flow-state/data/teammates/`. The team works in the repository holding the
-folder: this one. A folder nobody trusted (`teammates init --trust`) has its `setup`, `checks`,
-`harness` and `user` left unread. Keys come from your own key file, `~/.flow-state/.env`, which the
-Settings screen writes. These variables, read only from where the server was started (never from a
-key file), are read over the settings:
+It builds the pages and serves them with the lab's server (`fsdev.config.mts`), run from the
+repository root, so it opens the same folder, settings and store as `start` (the app kit's
+`openAppFolder`). Settings are `.flow-state/settings.json` → `teammates` (the user file
+`~/.flow-state/settings.json`, then the folder's over it), and the store and coding runs go in
+`.flow-state/data/teammates/`, which git ignores. A store an earlier `dev` made under
+`packages/teammates/.flow-state/` is no longer read; delete it. A leftover `.fsdev/` at the root is
+refused by name; delete it too.
+
+Keep your own coding agent, model and user in `~/.flow-state/settings.json`: the folder's value
+wins over yours, so the repository commits none of them. In a trusted checkout, a setting saved on
+the *Settings* screen rewrites the committed `.flow-state/settings.json`: commit it in a pull
+request or revert it. A coding run starts from the commit, never the changed file, and can't
+change `.flow-state/` itself. Untrusted, *Settings* can't write the folder's file. Keys come from
+your own key file, `~/.flow-state/.env`, which the Settings screen writes. These variables, read
+only from where the server was started (never from a key file), are read over the settings:
 
 | Variable | What it sets | Default |
 |---|---|---|

@@ -67,7 +67,8 @@ describe("the preview's app boots", () => {
     for (const app of booted) {
       assert.ok(app.preview.command.includes("{port}"), `${app.id}: the boot doesn't take {port}`);
       assert.ok(!app.preview.command.includes(String(app.port)), `${app.id}: the boot names the running app's port`);
-      assert.ok(Object.values(app.preview.env ?? {}).some((value) => value.startsWith("{scratch}")), `${app.id}: the boot names no store in {scratch}`);
+      const words = [...app.preview.command, ...Object.values(app.preview.env ?? {})];
+      assert.ok(words.some((value) => value.startsWith("{scratch}")), `${app.id}: the boot names no store in {scratch}`);
     }
   });
 });
