@@ -314,7 +314,7 @@ describe("serveUiFills", () => {
     };
     const pinnedHost = async (pin: { orgId: string; userId?: string }) => {
       const served = serveUiFills(await buildUsage());
-      const { flows } = await served.kit.definition.install({ config: undefined, folder: undefined, slots: {} });
+      const { flows } = await served.kit.definition.install({ config: undefined, slots: {} });
       const flowState = createFlowState({ adapters: [served.adapter], resolvePrincipal: cookieResolver });
       flowState.register(flows[0]!, { pin });
       return flowState;

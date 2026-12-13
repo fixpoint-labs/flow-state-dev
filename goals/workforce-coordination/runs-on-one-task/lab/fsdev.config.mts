@@ -19,6 +19,7 @@
  *
  * Nothing here writes a row, a session or a notice.
  */
+import { dirname } from "node:path";
 import { appendFileSync } from "node:fs";
 import { createModelResolver } from "@flow-state-dev/core";
 import * as engine from "@flow-state-dev/engine";
@@ -71,7 +72,7 @@ const modelResolver = Object.assign(
 );
 
 /** The workforce kit over the tree: its built-in `agent` and coordinator, and nothing else. A file it can't load refuses start. */
-const kit = workforce({ directory: TREE, agent: {}, coordinator: { routeModel: "goal/real" } });
+const kit = workforce({ agent: {}, coordinator: { routeModel: "goal/real" } });
 
 const bearers = Object.values(PEOPLE).map((person) =>
   engine.createBearerSecretPrincipalResolver({ secret: person.bearer, principal: { userId: person.userId, orgId: ORG } }),
@@ -92,6 +93,7 @@ const resolvePrincipal = async (context: unknown) => {
 
 export default engine.createFlowState({
   kits: [kit],
+  folders: { scopes: [{ path: dirname(TREE), scope: "folder" }], trusted: (root: string) => root === dirname(TREE) },
   stores: { default: { primary: sqliteStores({ filename: STORE }) } },
   // Durable execution keeps wakes, so a notice owed when the server dies is paid when it is back (leg b).
   durable: true,

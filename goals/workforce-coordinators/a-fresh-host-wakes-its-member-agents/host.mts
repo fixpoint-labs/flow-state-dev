@@ -35,6 +35,7 @@ import {
   type WorkerRole,
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
+import { workforceFolders } from "../../lib/index.mts";
 
 /**
  * `{ message: string }`, built off the contract's own `instructions` string so
@@ -125,7 +126,7 @@ export async function startFreshHost(tree: string, seams: HostSeams = {}, sqlite
   };
 
   const state = createFlowState({
-    kits: [workforce({ directory: tree })],
+    kits: [workforce()], folders: workforceFolders(tree),
     fill: { [workforce.slots.workerFlows]: workerFlows },
     stores: { default: { primary: sqliteFile === undefined ? inMemoryStores() : sqliteStores({ filename: sqliteFile }) } },
     // Who every request is, and the org its sessions bind to. Ignores the

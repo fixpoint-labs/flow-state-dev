@@ -16,7 +16,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -26,7 +26,7 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import type { Harness } from "@flow-state-dev/core/harness";
 import type { CompletionRunContext, PromptRunContext } from "../src/manager";
 import { scriptedHarness } from "../src/scripted-harness";
-import { seedRepo } from "./fixtures";
+import { seedRepo, workforceFolders } from "./fixtures";
 import { harnesses } from "../src/kit";
 import { resolveCoderModes } from "../src/kit/coder-modes";
 import { isCheckedCodingTask } from "../src/kit";
@@ -46,8 +46,8 @@ const worker = (name: string, extra: string) => `---\nname: ${name}\ndescription
  * role-specific coder whose own harness is not the default; two workers carry a lock.
  */
 function team(): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-coding-task-input-")), "workforce");
+  dirs.push(dirname(dir));
   const files: Record<string, string> = {
     "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n  - core.explainer\n  - core.planner\n  - core.locked-to-codex\n  - core.reasoner\n  - core.drafter\n  - core.sketcher\n"),
     "teams/core/workers/solo/WORKER.md": worker("Solo", "delegates:\n  - core.coder\n"),
@@ -83,7 +83,7 @@ type Filed = { ok: true; taskId: string } | { ok: false; error: string };
 
 async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace, filer = "core.lead", codex: Partial<Harness> = {}, cursor: Partial<Harness> = {}) {
   const state = createFlowState({
-    kits: [harnesses({ workspace: runsIn, defaultHarness: "codex", ...shiftManager, defaultMode }), workforce({ directory: team() })],
+    kits: [harnesses({ workspace: runsIn, defaultHarness: "codex", ...shiftManager, defaultMode }), workforce()], folders: workforceFolders(team()),
     fill: { [harnesses.slots.harnesses]: [harness("codex", codex), harness("cursor", cursor)] },
     stores: { default: { primary: inMemoryStores() } },
   });

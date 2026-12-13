@@ -42,7 +42,8 @@ import {
   modulePatchEnv,
   runGoal,
   silentLogger,
-  type ModulePatch
+  type ModulePatch,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
@@ -172,7 +173,7 @@ function startHost(db: string) {
     resolveId: (id: string) => (id === "goal/real" ? MODEL : id)
   });
   return createFlowState({
-    kits: [workforce({ directory: TREE, agent: {} })],
+    kits: [workforce({ agent: {} })], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
         desk: workerFlow(deskFlow, { roles: ["manager"] }),

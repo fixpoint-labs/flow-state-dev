@@ -364,7 +364,7 @@ async function act(on: Host, tab: Tab, write: (workforce: WorkforceClient) => Pr
  * installs its own: its generated module, and `agent` and `coordinator` on its tool catalog.
  */
 async function twoCoordinatorTree(): Promise<FlowInstance[]> {
-  const root = join(SCRATCH, `two-coordinators-${RUN_STAMP}`);
+  const root = join(SCRATCH, `two-coordinators-${RUN_STAMP}`, "workforce");
   rmSync(root, { recursive: true, force: true });
   cpSync(join(workforceRoot, "teams"), join(root, "teams"), { recursive: true });
   mkdirSync(join(root, "teams/support/workers/desk"), { recursive: true });

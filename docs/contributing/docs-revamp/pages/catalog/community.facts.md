@@ -1,5 +1,11 @@
 # Facts for From the community (K-18, catalog)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line. Sources are limited to what a fact sheet may cite: existing user docs, the exported surface and its doc comments, tests, `goals/`, one example. No spec is cited, and neither is `docs/objectives.md` or `docs/architecture/`, which are not on that list. Paths are from the repo root.
 
 Legend: **[page]** the page states it. **[ref]** belongs on a Reference page or on B-04; this page links, does not state it. **[gap]** nothing citable exists; the page must not assert it. **[reconcile]** a name that depends on a surface not yet settled; mark for cutover.

@@ -128,7 +128,8 @@ import {
   type WorkstreamBlocks,
   PROJECTS_FLOW,
 } from "@flow-state-dev/workforce";
-import { readWorkforceFolder, type WorkforceFolder } from "@flow-state-dev/workforce/loader";
+import { readWorkforceRoster, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
+import { workforceFolders } from "./workforce-folders.mts";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { CODER_FLOW, codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { defineFlow } from "@flow-state-dev/core";
@@ -159,6 +160,8 @@ import {
 
 /** The authored tree — the one path this code names. Everything else is walked. */
 export const LAB_TREE = fileURLToPath(new URL("./workforce", import.meta.url));
+export { workforceFolders };
+
 
 /** What each coding run's branch starts with, so a branch says Shift Manager cut it (the harness kit's `branchPrefix`). */
 export const CODER_BRANCH_PREFIX = "shift-manager/";
@@ -283,8 +286,8 @@ const labPrincipalResolver = (scheduler: PrincipalResolver): PrincipalResolver =
  * records; the workforce kit reads the tree again when it installs, and is the
  * one that claims its files.
  */
-export async function readDevTeamTree(root: string = LAB_TREE): Promise<WorkforceFolder> {
-  return readWorkforceFolder({ path: root, claim: () => undefined });
+export async function readDevTeamTree(root: string = LAB_TREE): Promise<WorkforceRoster> {
+  return readWorkforceRoster(workforceFolders(root));
 }
 
 /**
@@ -292,7 +295,7 @@ export async function readDevTeamTree(root: string = LAB_TREE): Promise<Workforc
  * flow, as a profile or goal passes it to {@link openLab}'s `coderWorkerId`.
  * Throws when the tree declares no EM, or the EM names no such delegate.
  */
-export function labCoderWorkerId(roster: WorkforceFolder): string {
+export function labCoderWorkerId(roster: WorkforceRoster): string {
   const flowOf = (id: string) => roster.workers.find((w) => w.id === id)?.declared.flow;
   const em = roster.workers.find((w) => w.declared.flow === EM_FLOW);
   if (em === undefined) throw new Error("the DevTeam tree declares no EM");
@@ -642,7 +645,7 @@ export type WorkerSkill = InitialSkill;
 /** Everything a check needs to drive and observe one lab. */
 export interface Lab {
   /** The tree as declared. */
-  roster: WorkforceFolder;
+  roster: WorkforceRoster;
   /**
    * Each declared worker, by id, with the one registered copy of the flow it
    * runs on. Workers on one flow share its copy; the session names the worker.
@@ -1225,9 +1228,9 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     );
 
   const state = createFlowState({
+    folders: workforceFolders(edited.folder),
     kits: [
       workforce({
-        directory: edited.folder,
         // Clock routines and GitHub's polls tick from two indexes (`serve()` ticks both).
         routines: { index: scheduleIndexAt(clockDb), providers: [github], poll: { index: scheduleIndexAt(pollDb) } },
         github: { provider: github, poll: true },

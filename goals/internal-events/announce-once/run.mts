@@ -20,7 +20,7 @@ import {
 import { internalEventsOf, workforce } from "@flow-state-dev/workforce/kit";
 import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceTree } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
 import { sleep } from "../../lib/time.mts";
 
@@ -172,7 +172,7 @@ const modelResolver = Object.assign((modelId: string, blockName?: string) => {
 const stores = inMemoryStores();
 // The kit serves the internal service flow (`internal-service`) and adds its provider to routines.
 const state = createFlowState({
-  kits: [workforce({ directory: TREE, internalEvents: { topics }, messages: { budget: F.budget } })],
+  kits: [workforce({ internalEvents: { topics }, messages: { budget: F.budget } })], folders: workforceFolders(TREE),
   fill: { [workforce.slots.workerFlows]: { follower: followerFlow } },
   stores: { default: { primary: stores } },
   modelResolver,

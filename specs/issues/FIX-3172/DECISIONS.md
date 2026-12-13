@@ -87,4 +87,70 @@ Run over the set, not per member: see the spec-set PR body.
   `directory`, so none relies on a default folder that typecheck would miss. With FIX-3171's
   gate failing closed, each moved caller names its `trusted` answer in code.
 
+- **Amendment 1 (2026-12-12), EM call** — an app's own `workforce/` folder stays where it is
+  today; it does not move into `.flow-state/`. A host names the app's own folder (the one that holds
+  `workforce/`) as a folder scope. The shared walk reads such a scope only at the top-level folders a
+  slot's pattern reaches, so the rest of an app folder (`src/`, `node_modules/`) is never walked or
+  reported. A `.flow-state/` scope and every plugin root keep the whole-root walk, so a plugin file no
+  slot reads (a `ui/` fill in an app with no UI) is still a report line, as FIX-3166 D3 requires. The
+  two are told apart by the scope's folder name: a scope that is a `.flow-state/` is the host's
+  layout; any other is an app's own folder, which has no `plugins/`. Why: no stored or user layout
+  changes, and the call is a two-way door. Tested both ways in
+  `engine/test/flowstate/slots-from-files.test.ts` ("an app's own folder", and "plugins … are walked
+  whole"); the plugin test fails when plugin roots are limited too.
+- **Decided while building (2026-12-12)**, each recorded so the review can weigh it:
+  - **A reference is served from the text the walk read**, not re-read from its path:
+    `ResourceDoc.filePath` becomes `text`, and `referencesFromDocs` installs it as `content`. A slot
+    reader is handed one file and no folder path (FIX-3171 D1), and a path read again later would sit
+    outside the walk's link and confinement checks. The cost: an edit to a reference file reaches the
+    app on its next start, as an edit to `WORKER.md` or a skill already does, not on the next request
+    (`references-convention.test.ts` BR-2 now pins this).
+  - **`readSkillsDirectory` and `importSkillsDirectory` leave `@flow-state-dev/orchestration`**
+    (ER-2 names the first). The package boundary denies orchestration the engine, so the listing
+    cannot be rebuilt there. What stays public is the parse, `skillsFromFiles`; the single-skill `skillFromFiles` moved to `/internal`, since no app uses it. Their two
+    callers outside Workforce (kitchen-sink's chat agent and the evaluator-routing guide) now list
+    their skills folder with `@flow-state-dev/engine/folder`'s `listFiles`.
+  - **`readWorkforceFolder` is replaced by `readWorkforceRoster(folders)`** on `./loader`: the kit's
+    own file slots and roster assembly, with nothing hired. Teammates, Shift Manager's Labs and the
+    goals read their workers' declarations through it before they start.
+  - **Matching rules in the roster assembly.** A worker's skills and packages come from the root
+    its `WORKER.md` was found in (D1, matched by path). Teams, documents and references are keyed
+    namespaces, where the later scope wins. A file inside a worker's own folder with no `WORKER.md`
+    beside it is still refused, naming the folder. Two cross-file refusals stay too: one skill name
+    from two levels, and one ref in both `resources/` and `references/`.
+  - **The `code` slot's check** compares each code file with the generated module the app hands the
+    kit (`generated`) and names any missing with "run `fsdev gen`". A team's `blocks/` file is
+    checked against that team's workers in the module, and a worker flow filled into `workerFlows`
+    counts as registered. An app that hands no `generated` registers its code by hand (DevTeam
+    does), so there is nothing to check against and nothing is checked.
+- **Amendment 2 (2026-12-12), EM call** — two scopes of one kind (two `folder` scopes, say) are
+  refused at start, naming both paths. A reader is handed a file's scope kind and plugin, not its
+  folder, so files from two same-kind scopes would be one root to Workforce's matching. One would
+  shadow the other, or leak its skills and packages into the other's workers. The refusal is in
+  the shared walk (`engine/folder/fill.ts`) and changes no FIX-3171 type. Teammates passes one
+  folder scope, so the refusal does not fire there. A host with a second set of files ships them
+  as a plugin, or fills the slots from code.
+- **`createFlowState({ root })`: refused by name; EM call (FIX-3165 EM), no reader returns.** It
+  existed so a kit's default folder resolved against the app, and no kit owns a folder now. It leaves
+  the options type, and a config that still passes it fails at construction, naming `folders`
+  (BP-034). The App kit fixtures' `root: import.meta.url` lines are deleted; `buildUiFills` keeps
+  its own `root` for a fill's entry.
+
+- **Amendment 3 (2026-12-13), EM call** — Workforce may import the engine only through its
+  subpaths, so `readWorkforceRoster` no longer starts a throwaway runtime. The slot fill is exposed on
+  `@flow-state-dev/engine/folder` as `fillSlotsFromFiles(slots, folders)`: the shared walk, then each
+  keyed slot by scope and each list in walk order, returning the values and the install report. Its
+  keyed merge (`keyedByScope`) is the one `createFlowState`'s install uses, so there is one path. The
+  boundary rule is not widened.
+
+- **Amendment 4 (2026-12-13), EM call** — team instructions come only from the worker's own root.
+  The `teams` slot is keyed by root and team id (each `TEAM.md` record carries its `root`), and a
+  worker gets `teamInstructions` and `teamName` only from its own root's record. Keyed by id alone, a
+  `TEAM.md` in the user's folder or an enabled plugin reached an app worker whose root had none,
+  and the app's reached a worker from another root (Cursor's security finding on #6411). The roster's
+  `teams` holds one record per `TEAM.md`, so a team declared in two roots appears twice. The
+  duplicate-in-one-scope refusal is unchanged. In the same change, `fillSlotsFromFiles` checks each
+  entry against its slot's schema with the same `checkEntry` the install uses. Refusals go into
+  `problems`, so a host reading files ahead of a start refuses what the start would.
+
 **Open: none.**

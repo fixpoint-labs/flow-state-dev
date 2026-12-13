@@ -20,7 +20,7 @@ import { z } from "zod";
 import { DEFAULT_ORG_ID, defineFlow, defineHook, defineKit, handler, sequencer, slot, type HookSlotFill, type SlotFile } from "@flow-state-dev/core";
 import { SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
 import { createFlowState, inMemoryStores, runAction, type FlowState } from "../../src";
-import { treeHash, type FolderSources } from "../../src/folder";
+import { fillSlotsFromFiles, treeHash, type FolderSources } from "../../src/folder";
 import { createInMemoryStores } from "../../src/host";
 
 const states: FlowState[] = [];
@@ -33,10 +33,12 @@ afterEach(async () => {
 
 const stores = { dev: { primary: inMemoryStores() } };
 
-/** A temp folder holding `files` (slash paths). */
-function folderWith(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-files-"));
-  dirs.push(dir);
+/** A temp folder holding `files` (slash paths); with `named`, a folder of that name inside one. */
+function folderWith(files: Record<string, string>, named?: string): string {
+  const temp = mkdtempSync(join(tmpdir(), "fsd-files-"));
+  dirs.push(temp);
+  const dir = named === undefined ? temp : join(temp, named);
+  mkdirSync(dir, { recursive: true });
   for (const [file, body] of Object.entries(files)) {
     mkdirSync(join(dir, file, ".."), { recursive: true });
     writeFileSync(join(dir, file), body);
@@ -72,8 +74,8 @@ async function start(kits: ReturnType<typeof notesKit>["kit"][] | any[], folders
 
 /** Two scopes: a user folder and a repo folder, each a `.flow-state/`. */
 function scopes(user: Record<string, string>, repo: Record<string, string>) {
-  const userPath = folderWith(user);
-  const repoPath = folderWith(repo);
+  const userPath = folderWith(user, ".flow-state");
+  const repoPath = folderWith(repo, ".flow-state");
   return {
     userPath,
     repoPath,
@@ -133,6 +135,53 @@ describe("slots filled from files", () => {
     expect(runtime.installReport.notEnabled).toEqual([]);
   });
 
+  it("refuses two scopes of one kind, naming both: a reader could not tell their files apart", async () => {
+    const { kit } = notesKit();
+    const first = folderWith({ "notes/a.md": "a" });
+    const second = folderWith({ "notes/b.md": "b" });
+    const folders: FolderSources = {
+      scopes: [
+        { path: first, scope: "folder" },
+        { path: second, scope: "folder" },
+      ],
+      trusted: () => true,
+    };
+    await expect(start([kit], folders)).rejects.toThrow(
+      new RegExp(`two folder scopes, .*${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}.* and .*${second.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    );
+  });
+
+  describe("an app's own folder", () => {
+    /** The app's source tree as a folder scope: not a `.flow-state/`, so read only where a slot reaches. */
+    function appFolder(files: Record<string, string>): FolderSources {
+      const app = folderWith(files);
+      return { scopes: [{ path: app, scope: "folder" }], trusted: (scopePath) => scopePath === app };
+    }
+
+    it("is read only at the top-level folders a slot's pattern reaches, so the rest of the app is never walked", async () => {
+      const { kit, seen } = notesKit();
+      const folders = appFolder({
+        "notes/a.md": "a",
+        "notes/stray.txt": "reported: under a folder a slot reaches",
+        "src/server.ts": "export {};",
+        "node_modules/x/index.js": "",
+        "README.md": "the app's",
+        "plugins/p/notes/x.md": "an app's own folder has no plugins",
+      });
+      const runtime = await start([kit], folders);
+      expect(seen.notes).toEqual({ a: "folder: a" });
+      expect(runtime.installReport.skipped).toEqual([{ folder: join(folders.scopes[0]!.path, "notes"), files: ["stray.txt"] }]);
+      expect(runtime.installReport.notEnabled).toEqual([]);
+    });
+
+    it("is read whole when a slot's pattern starts with a glob, which may reach any top-level folder", async () => {
+      const { kit, seen } = notesKit({ files: "**/*.md", read: async (file) => ({ [file.path]: file.text }) });
+      const runtime = await start([kit], appFolder({ "deep/n.md": "n", "other/x.txt": "x" }));
+      expect(seen.notes).toEqual({ "deep/n.md": "n" });
+      expect(runtime.installReport.skipped.map((entry) => entry.files)).toEqual([["x.txt"]]);
+    });
+  });
+
   describe("plugins", () => {
     const plugin = { "plugins/p/notes/from-p.md": "p", "plugins/p/plugin.json": "{}", "plugins/p/kit/bundle.mjs": "" };
 
@@ -155,6 +204,15 @@ describe("slots filled from files", () => {
       const changed = await start([kit], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: true }) }));
       expect(seen.notes).toEqual({});
       expect(changed.installReport.notEnabled).toMatchObject([{ name: "p", reason: expect.stringMatching(/changed since it was added/) }]);
+    });
+
+    it("are walked whole: a plugin's file no slot reads is reported, in a folder no slot's pattern reaches", async () => {
+      const { kit, seen } = notesKit();
+      const { repoPath, folders } = scopes({}, { ...plugin, "plugins/p/ui/panel.tsx": "export {};" });
+      const hash = await treeHash(join(repoPath, "plugins", "p"));
+      const runtime = await start([kit], folders({ enables: () => ({ p: { hash } }), plugin: () => ({ fills: true }) }));
+      expect(seen.notes).toEqual({ "from-p": "folder: p" });
+      expect(runtime.installReport.skipped).toEqual([{ folder: join(repoPath, "plugins", "p", "ui"), files: ["panel.tsx"] }]);
     });
 
     it("are reported as not enabled, unread, when never added, even holding a symlink", async () => {
@@ -301,6 +359,22 @@ describe("slots filled from files", () => {
     const { folders } = scopes({}, { "a/x.md": "", "b/y.txt": "" });
     await start([kit], folders());
     expect(reads.sort()).toEqual(["md:a/x.md", "txt:b/y.txt"]);
+  });
+});
+
+describe("fillSlotsFromFiles", () => {
+  // A host reads its files before anything starts: an entry the install would
+  // refuse must not reach it as if it were a valid one.
+  it("refuses an entry its slot's schema rejects, as an install would, and keeps the rest parsed", async () => {
+    const { folders } = scopes({}, { "notes/a.md": "fine", "notes/b.md": "" });
+    const notes = slot.keyed(z.string().min(1, "a note needs text"), { files: "notes/*.md", read: (file) => ({ [file.path.slice("notes/".length, -".md".length)]: file.text }) });
+    const counts = slot.list(z.number(), { files: "notes/*.md", read: (file) => (file.text === "" ? "not a number" : file.text.length) });
+    const { values, problems } = await fillSlotsFromFiles({ notes, counts }, folders());
+    expect(values).toEqual({ notes: { a: "fine" }, counts: [4] });
+    expect(problems).toEqual([
+      expect.stringMatching(/^slot "notes": .*b\.md.* gave the entry "b" its schema refuses: a note needs text\.$/),
+      expect.stringMatching(/^slot "counts": .*b\.md.* gave an entry its schema refuses: /),
+    ]);
   });
 });
 

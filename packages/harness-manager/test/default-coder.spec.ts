@@ -7,7 +7,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { createMockModelResolver, mockGenerator } from "@flow-state-dev/testing";
@@ -16,6 +16,7 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import type { Harness } from "@flow-state-dev/core/harness";
 import { scriptedHarness } from "../src/scripted-harness";
 import { harnesses } from "../src/kit";
+import { workforceFolders } from "./fixtures";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -27,8 +28,8 @@ afterEach(async () => {
 const worker = (name: string, extra: string) => `---\nname: ${name}\ndescription: ${name}.\n${extra}---\nYou are ${name}.`;
 
 function team(): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-default-coder-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-default-coder-")), "workforce");
+  dirs.push(dirname(dir));
   const files: Record<string, string> = {
     "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates: all\n"),
     "teams/core/workers/codex/WORKER.md": worker("codex", "flow: coder\nharness: codex\n"),
@@ -48,7 +49,7 @@ const workspace = localWorkspaceHost({ root: join(tmpdir(), "fsd-default-coder-r
 async function leadContext(defaultHarness?: string, fields?: Record<string, unknown>): Promise<string> {
   const answer = mockGenerator({ name: "agent-answer", script: [{ text: "Hello." }] });
   const state = createFlowState({
-    kits: [harnesses({ workspace, ...(defaultHarness === undefined ? {} : { defaultHarness }) }), workforce({ directory: team() })],
+    kits: [harnesses({ workspace, ...(defaultHarness === undefined ? {} : { defaultHarness }) }), workforce()], folders: workforceFolders(team()),
     fill: { [harnesses.slots.harnesses]: [harness("codex", "Codex"), harness("cursor", "Cursor")] },
     stores: { default: { primary: inMemoryStores() } },
     modelResolver: createMockModelResolver({ generators: { "agent-answer": answer, "agent-answer-with-activate-tool": answer } }),

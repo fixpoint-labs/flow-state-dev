@@ -15,7 +15,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -31,6 +31,7 @@ import { harnesses } from "../src/kit";
 import { resolveCoderModes } from "../src/kit/coder-modes";
 import { codingTaskInput } from "../src/kit/coding-task-input";
 import { instructedPick } from "../src/kit/code-with";
+import { workforceFolders } from "./fixtures";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -43,8 +44,8 @@ const worker = (name: string, extra: string) => `---\nname: ${name}\ndescription
 
 /** Lead files coding work on one coder that names no harness, so nothing but the server picks it. */
 function team(): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-code-with-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-code-with-")), "workforce");
+  dirs.push(dirname(dir));
   const files: Record<string, string> = {
     "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n"),
     "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\n"),
@@ -74,7 +75,7 @@ type Filed = { ok: true; taskId: string } | { ok: false; error: string };
 
 async function boot() {
   const state = createFlowState({
-    kits: [harnesses({ workspace, defaultHarness: "codex" }), workforce({ directory: team() })],
+    kits: [harnesses({ workspace, defaultHarness: "codex" }), workforce()], folders: workforceFolders(team()),
     fill: {
       [harnesses.slots.harnesses]: [
         harness("codex", { defaultModel: "gpt-6-luna", models: listing("gpt-6-luna", "gpt-6") }),
@@ -333,8 +334,8 @@ describe("a coding task filed below a coding run", () => {
     ["the run's own board", false],
     ["the board the run's task was filed on, as a coding run's flow files", true],
   ])("runs on the run's settings, plan included, over the conversation's pick, from a delegate and from its step, filed through %s", { timeout: 30_000 }, async (_through, raw) => {
-    const dir = mkdtempSync(join(tmpdir(), "fsd-code-with-below-"));
-    dirs.push(dir);
+    const dir = join(mkdtempSync(join(tmpdir(), "fsd-code-with-below-")), "workforce");
+    dirs.push(dirname(dir));
     const files: Record<string, string> = {
       "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.runner\n  - core.helper\n"),
       "teams/core/workers/runner/WORKER.md": worker("Runner", "flow: taker\ndelegates:\n  - core.helper\n"),
@@ -346,7 +347,7 @@ describe("a coding task filed below a coding run", () => {
       writeFileSync(join(dir, file), body);
     }
     const state = createFlowState({
-      kits: [harnesses({ workspace, defaultHarness: "codex" }), workforce({ directory: dir })],
+      kits: [harnesses({ workspace, defaultHarness: "codex" }), workforce()], folders: workforceFolders(dir),
       fill: {
         [harnesses.slots.harnesses]: [harness("codex", { defaultModel: "gpt-6-luna", models: listing("gpt-6-luna", "gpt-6") }), harness("cursor", { models: listing("composer-2", "grok-5") })],
         [workforce.slots.workerFlows]: { taker: workerFlow(takerFlow(raw), { roles: ["contributor", "manager"] }) },

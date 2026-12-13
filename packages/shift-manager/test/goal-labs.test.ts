@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadFsdevConfig } from "@flow-state-dev/fsdev";
-import { readWorkforceFolder, type WorkforceFolder } from "@flow-state-dev/workforce/loader";
+import { readWorkforceRoster, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
 import type { Client, SessionSummary } from "@flow-state-dev/client";
 import { createInboxClient, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { inboxViewRef, workerInventoryResource, type InboxBoardTask, type InboxSuspensionDetail } from "@flow-state-dev/workforce/browser";
@@ -26,10 +26,11 @@ import { followRequest, readSessionItems, readRunFlow } from "./helpers/session-
 import { taskItems } from "../src/lib/task-items";
 import { declaredBrowserReadable } from "./helpers/documents";
 import { eventually, serveLab, type ServedLab } from "./helpers/serve-lab";
+import { workforceFolders } from "../teams/devteam/workforce-folders.mts";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 
-type Opened = { lab: ServedLab; roster: WorkforceFolder; workers: Worker[]; client: Client };
+type Opened = { lab: ServedLab; roster: WorkforceRoster; workers: Worker[]; client: Client };
 
 /** The user's sessions, dispatch runs included, as the directory lists them (`useSessionList`). */
 const sessionsOf = (client: Client): Promise<SessionSummary[]> => client.sessions.list({ userId: client.userId, include: "dispatch-runs" });
@@ -63,11 +64,11 @@ async function open(configPath: string, treePath: string): Promise<Opened> {
   });
   // The worker inventory, read whole by org scope, as the directory reads it.
   const workers = (await client.resource(workerInventoryResource).listAll()).flatMap((row) => toWorker(row.value) ?? []);
-  return { lab, roster: await readWorkforceFolder({ path: `${repo}/${treePath}`, claim: () => undefined }), workers, client };
+  return { lab, roster: await readWorkforceRoster(workforceFolders(`${repo}/${treePath}`)), workers, client };
 }
 
 /** TEAMS, as the tree declares it: each team's worker ids, an org worker (no team in its id) under General. */
-function declaredTeams(roster: WorkforceFolder): Record<string, string[]> {
+function declaredTeams(roster: WorkforceRoster): Record<string, string[]> {
   const teams: Record<string, string[]> = {};
   for (const worker of roster.workers) {
     (teams[worker.id.includes(".") ? worker.id.split(".")[0]! : GENERAL_TEAM] ??= []).push(worker.id);

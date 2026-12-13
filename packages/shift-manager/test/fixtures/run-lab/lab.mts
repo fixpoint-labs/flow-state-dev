@@ -82,12 +82,13 @@ import {
   workerMessagesResources,
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { readWorkforceFolder } from "@flow-state-dev/workforce/loader";
+import { readWorkforceRoster } from "@flow-state-dev/workforce/loader";
 import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { hearingDoor, untaskedHearingDoor } from "./hearing-door.mts";
+import { workforceFolders } from "../../../teams/devteam/workforce-folders.mts";
 
 /** The tree this Lab reads. */
 const RUN_LAB_TREE = join(dirname(fileURLToPath(import.meta.url)), "workforce");
@@ -261,7 +262,7 @@ const scriptedRun = handler({
 
 /** Read the tree, refusing it whole if anything did not load. The workforce kit reads it again, and claims its files. */
 async function readTree() {
-  return readWorkforceFolder({ path: RUN_LAB_TREE, claim: () => undefined });
+  return readWorkforceRoster(workforceFolders(RUN_LAB_TREE));
 }
 
 /**
@@ -351,7 +352,8 @@ export async function openRunLab(options: { asking?: boolean; holdAsk?: boolean;
     internal: { actions: { ...inventoryWriterActions() } },
   } as never) as unknown as FlowInstance;
   const flowState = createFlowState({
-    kits: [workforce({ directory: RUN_LAB_TREE, coordinator: { routeModel: ROUTE_MODEL } })],
+    kits: [workforce({ coordinator: { routeModel: ROUTE_MODEL } })],
+    folders: workforceFolders(RUN_LAB_TREE),
     fill: {
       [workforce.slots.workerFlows]: {
         [leadFlow]: workerFlow((on) => builtOn(on)[leadFlow], { roles: ["manager"] }),

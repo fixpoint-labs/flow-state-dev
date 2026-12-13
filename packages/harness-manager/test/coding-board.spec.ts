@@ -13,7 +13,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { observedPullRequestsCollection, planKeySegment } from "@flow-state-dev/core/harness";
@@ -24,6 +24,7 @@ import type { Harness } from "@flow-state-dev/core/harness";
 import { scriptedHarness } from "../src/scripted-harness";
 import { harnesses } from "../src/kit";
 import { HarnessRunChangesRefused } from "../src/run-changes";
+import { workforceFolders } from "./fixtures";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -35,8 +36,8 @@ afterEach(async () => {
 const worker = (name: string, extra: string) => `---\nname: ${name}\ndescription: ${name}.\n${extra}---\nYou are ${name}.`;
 
 function team(): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-coding-board-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-coding-board-")), "workforce");
+  dirs.push(dirname(dir));
   const files = {
     "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.codex\n"),
     "teams/core/workers/codex/WORKER.md": worker("Codex", "flow: coder\nharness: codex\n"),
@@ -53,7 +54,7 @@ const workspace = localWorkspaceHost({ root: join(tmpdir(), "fsd-coding-board-ru
 
 async function boot() {
   const state = createFlowState({
-    kits: [harnesses({ workspace }), workforce({ directory: team() })],
+    kits: [harnesses({ workspace }), workforce()], folders: workforceFolders(team()),
     fill: { [harnesses.slots.harnesses]: [harness] },
     stores: { default: { primary: inMemoryStores() } },
   });

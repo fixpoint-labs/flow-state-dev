@@ -45,7 +45,9 @@ async function hire(internal: (installation: any) => Record<string, unknown>): P
     internal: { actions: internal(installation) },
   });
   const state = engine.createFlowState({
-    kits: [workforceKit({ directory })],
+    kits: [workforceKit()],
+    // The scratch folder, which holds workforce/, as the app's own folder, trusted here.
+    folders: { scopes: [{ path: scratch, scope: "folder" }], trusted: (root: string) => root === scratch },
     fill: { [workforceKit.slots.workerFlows]: { deaf: workforce.workerFlow(deaf) } },
     stores: { goal: { primary: engine.inMemoryStores() } },
   });
