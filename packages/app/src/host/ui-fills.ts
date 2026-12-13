@@ -32,7 +32,7 @@ export interface UiFills {
 
 /** What {@link buildUiFills} reads besides the kits: what `createFlowState` is given. */
 export interface BuildUiFillsOptions {
-  /** The app's root, as `createFlowState({ root })` takes it: a relative `entry` reads against it. Default: the working directory. */
+  /** The app's root, a path or a URL such as `import.meta.url`: a relative `entry` reads against it. Default: the working directory. */
   readonly root?: string | URL;
   /** The app's own fills, as `createFlowState({ fill })` takes them. */
   readonly fill?: Readonly<Record<string, unknown>>;

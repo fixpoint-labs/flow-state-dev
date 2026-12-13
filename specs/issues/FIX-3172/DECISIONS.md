@@ -130,9 +130,10 @@ Run over the set, not per member: see the spec-set PR body.
   the shared walk (`engine/folder/fill.ts`) and changes no FIX-3171 type. Teammates passes one
   folder scope, so the refusal does not fire there. A host with a second set of files ships them
   as a plugin, or fills the slots from code.
-- **Open, for the owner: `createFlowState({ root })` is now read by nothing in the engine.** It
-  existed so a kit's default folder resolved against the app. BP-034 says a dead config key is
-  refused by name, but App kit hosts and goals (FIX-3165's surface) still pass it, so its removal is
-  left out of this PR.
+- **`createFlowState({ root })`: refused by name; EM call (FIX-3165 EM), no reader returns.** It
+  existed so a kit's default folder resolved against the app, and no kit owns a folder now. It leaves
+  the options type, and a config that still passes it fails at construction, naming `folders`
+  (BP-034). The App kit fixtures' `root: import.meta.url` lines are deleted; `buildUiFills` keeps
+  its own `root` for a fill's entry.
 
-**Open: one,** `createFlowState({ root })` (above), for the owner; it does not block this PR.
+**Open: none.**
