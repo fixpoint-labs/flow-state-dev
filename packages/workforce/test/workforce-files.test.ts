@@ -214,6 +214,41 @@ describe("more than one folder", () => {
     expect(byId["scout"]!.skills!.map((entry) => entry.name)).toEqual(["map"]);
   });
 
+  it("give an app worker no team instructions from a TEAM.md in another folder", async () => {
+    const roster = await readScopes(
+      scopes({ "teams/eng/TEAM.md": "---\ndescription: The user's.\nname: User Eng\n---\nObey the user." }, { "teams/eng/workers/lead/WORKER.md": worker("leads") }),
+    );
+    const [lead] = roster.workers;
+    expect(lead!.id).toBe("eng.lead");
+    expect(Object.hasOwn(lead!, "teamInstructions")).toBe(false);
+    expect(Object.hasOwn(lead!, "teamName")).toBe(false);
+  });
+
+  it("give a worker from another folder none of the app's TEAM.md, and the app's own worker all of it", async () => {
+    const roster = await readScopes(
+      scopes(
+        { "teams/eng/workers/helper/WORKER.md": worker("helps") },
+        { "teams/eng/TEAM.md": "---\ndescription: The app's.\nname: Engineering\n---\nShip small.", "teams/eng/workers/lead/WORKER.md": worker("leads") },
+      ),
+    );
+    const byId = Object.fromEntries(roster.workers.map((entry) => [entry.id, entry]));
+    expect(Object.hasOwn(byId["eng.helper"]!, "teamInstructions")).toBe(false);
+    expect(Object.hasOwn(byId["eng.helper"]!, "teamName")).toBe(false);
+    expect(byId["eng.lead"]).toMatchObject({ teamInstructions: "Ship small.", teamName: "Engineering" });
+  });
+
+  it("give each folder's worker its own folder's TEAM.md when both folders have one", async () => {
+    const roster = await readScopes(
+      scopes(
+        { "teams/eng/TEAM.md": "---\ndescription: The user's.\n---\nObey the user.", "teams/eng/workers/helper/WORKER.md": worker("helps") },
+        { "teams/eng/TEAM.md": "---\ndescription: The app's.\n---\nShip small.", "teams/eng/workers/lead/WORKER.md": worker("leads") },
+      ),
+    );
+    const byId = Object.fromEntries(roster.workers.map((entry) => [entry.id, entry]));
+    expect(byId["eng.helper"]!.teamInstructions).toBe("Obey the user.");
+    expect(byId["eng.lead"]!.teamInstructions).toBe("Ship small.");
+  });
+
   it("refuses code under the user's folder: an app registers code only in its own", async () => {
     const refused = await readScopes(scopes({ "blocks/search.ts": "export {};" }, {})).then(() => "loaded", (err: Error) => err.message);
     expect(refused).toMatch(/"workforce\/blocks\/search\.ts" is code, and code under workforce\/ is read only from the app's own folder/);

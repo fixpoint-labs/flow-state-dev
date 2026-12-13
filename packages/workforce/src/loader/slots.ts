@@ -11,11 +11,10 @@
 
 import { slot, type SlotFile } from "@flow-state-dev/core";
 import { z } from "zod";
-import type { TeamManifest } from "../manifest";
 import { readReference, readResource, type DocumentEntry } from "./read-document";
 import { readPackageFile, type PackageEntry } from "./read-package";
 import { readSkillFile, type SkillFileEntry } from "./read-skill";
-import { readTeam } from "./read-team";
+import { readTeam, type TeamEntry } from "./read-team";
 import { readWorker, type WorkerEntry } from "./read-worker";
 import { LEVELS, WORKFORCE_FOLDER } from "./tree-path";
 
@@ -51,8 +50,8 @@ const under = (pattern: string): string => `${WORKFORCE_FOLDER}/${pattern}`;
 export const workforceFileSlots = {
   /** Each `WORKER.md`, by worker id. */
   workers: slot.keyed(record<WorkerEntry>(), { files: under("{org,teams/*}/workers/*/WORKER.md"), read: readWorker }),
-  /** Each `TEAM.md`, by team. */
-  teams: slot.keyed(record<TeamManifest>(), { files: under("teams/*/TEAM.md"), read: readTeam }),
+  /** Each `TEAM.md`, by its root and team: a worker is told only its own root's. */
+  teams: slot.keyed(record<TeamEntry>(), { files: under("teams/*/TEAM.md"), read: readTeam }),
   /** Every file of every skill folder, at every level. */
   skills: slot.list(record<SkillFileEntry>(), { files: under(`${LEVELS}/skills/*/**`), read: readSkillFile }),
   /** Each `PACKAGE.md`, at every level. */

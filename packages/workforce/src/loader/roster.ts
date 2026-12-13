@@ -17,6 +17,7 @@ import { duplicateSkillNameMessage, type ResourceDoc, type TeamManifest, type Wo
 import { parseDeclaredWorkerId } from "../worker-references";
 import type { DocumentEntry } from "./read-document";
 import type { PackageEntry } from "./read-package";
+import { teamKey, type TeamEntry } from "./read-team";
 import type { SkillFileEntry } from "./read-skill";
 import type { WorkerEntry } from "./read-worker";
 import { REFERENCES_FOLDER, RESOURCES_FOLDER, WORKERS_LEVEL, siblingFolderPath } from "./resource-convention";
@@ -24,7 +25,7 @@ import { REFERENCES_FOLDER, RESOURCES_FOLDER, WORKERS_LEVEL, siblingFolderPath }
 /** What the workforce kit's convention slots hold once merged. */
 export interface WorkforceFills {
   readonly workers: Readonly<Record<string, WorkerEntry>>;
-  readonly teams: Readonly<Record<string, TeamManifest>>;
+  readonly teams: Readonly<Record<string, TeamEntry>>;
   readonly skills: readonly SkillFileEntry[];
   readonly packages: readonly PackageEntry[];
   readonly resources: Readonly<Record<string, DocumentEntry>>;
@@ -35,7 +36,7 @@ export interface WorkforceFills {
 export interface WorkforceRoster {
   /** One record per worker, in path order, carrying its skills, packages and team. */
   readonly workers: readonly WorkerManifest[];
-  /** One record per team that declared a `TEAM.md`. */
+  /** One record per `TEAM.md`: a team declared in two roots has two. */
   readonly teams: readonly TeamManifest[];
   /** One record per document under a `resources/` folder. */
   readonly documents: readonly ResourceDoc[];
@@ -89,7 +90,8 @@ export function assembleRoster(fills: WorkforceFills): WorkforceRoster {
       if (found.length === 1) skills.push(structuredClone(found[0]!.skill));
       else problems.push(`skill ${found[0]!.at}: ${duplicateSkillNameMessage(skillName, name, found.map((entry) => entry.at))}`);
     }
-    const teamRecord = team === undefined ? undefined : fills.teams[team];
+    // The worker's own root's TEAM.md, never another root's: a team id is not unique across roots.
+    const teamRecord = team === undefined ? undefined : fills.teams[teamKey(root, team)];
     // The org's library, the worker's team's, then its own folder's.
     const reach = fills.packages
       .filter((candidate) => candidate.root === root)
@@ -139,7 +141,7 @@ export function assembleRoster(fills: WorkforceFills): WorkforceRoster {
   const record = ({ root: _root, at: _at, ...doc }: DocumentEntry): ResourceDoc => doc;
   return {
     workers,
-    teams: Object.values(fills.teams),
+    teams: Object.values(fills.teams).map(({ root: _root, ...team }) => team),
     documents: Object.values(fills.resources).map(record),
     references: Object.values(fills.references).map(record),
   };

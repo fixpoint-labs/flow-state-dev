@@ -38,7 +38,7 @@ import { parseHookSlotKey, REQUEST_FINISHED, REQUEST_STARTED } from "@flow-state
 import { resolveSharedUserCellKey } from "../stores/scope-keys";
 import type { StoreRegistry } from "../stores/types";
 import { FlowStateConfigError } from "../errors/flow-error";
-import { deadHookLine, fillFromFiles, formatInstallReport, keyedByScope, type FileFill, type FileSlot, type FolderSources, type InstallReport } from "../folder/fill";
+import { checkEntry, deadHookLine, fillFromFiles, NOT_PARSED, formatInstallReport, keyedByScope, type FileFill, type FileSlot, type FolderSources, type InstallReport } from "../folder/fill";
 
 /** What construction settled about the kits, for start-up to install. */
 export interface KitPlan {
@@ -55,9 +55,6 @@ type FileContributions = Map<string, ({ readonly from: string; readonly value: u
 
 /** A hook fill from a file that never runs. */
 type DeadHookFill = InstallReport["deadHookFills"][number];
-
-/** What `check` returns for an entry its slot's schema refused. */
-const NOT_PARSED = Symbol("not parsed");
 
 /** The app's root as a directory path, spelled as given: a path, or a URL such as `import.meta.url`. */
 export function rootPath(root: string | URL | undefined): string {
@@ -199,12 +196,7 @@ function settleSlots(
     const { slot } = declared.get(key)!;
     const given = [...(pending.get(key) ?? [])].sort((a, b) => a.rank - b.rank);
     /** The entry as the slot's schema parsed it (defaults, coercions), or `NOT_PARSED`. */
-    const check = (entry: unknown, from: string, label: string): unknown => {
-      const parsed = slot.schema.safeParse(entry);
-      if (parsed.success) return parsed.data;
-      problems.push(`slot "${key}": ${from} gave ${label} its schema refuses: ${parsed.error.issues.map((issue) => issue.message).join("; ")}.`);
-      return NOT_PARSED;
-    };
+    const check = (entry: unknown, from: string, label: string): unknown => checkEntry(slot.schema, entry, { key, from, label }, problems);
     if (slot.kind === "hooks") {
       const fills: HookSlotFill[] = [];
       for (const { from, value, point, at, origin, required } of given) {

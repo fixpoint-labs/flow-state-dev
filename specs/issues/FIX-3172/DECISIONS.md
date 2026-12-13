@@ -143,4 +143,14 @@ Run over the set, not per member: see the spec-set PR body.
   keyed merge (`keyedByScope`) is the one `createFlowState`'s install uses, so there is one path. The
   boundary rule is not widened.
 
+- **Amendment 4 (2026-12-13), EM call** — team instructions come only from the worker's own root.
+  The `teams` slot is keyed by root and team id (each `TEAM.md` record carries its `root`), and a
+  worker gets `teamInstructions` and `teamName` only from its own root's record. Keyed by id alone, a
+  `TEAM.md` in the user's folder or an enabled plugin reached an app worker whose root had none,
+  and the app's reached a worker from another root (Cursor's security finding on #6411). The roster's
+  `teams` holds one record per `TEAM.md`, so a team declared in two roots appears twice. The
+  duplicate-in-one-scope refusal is unchanged. In the same change, `fillSlotsFromFiles` checks each
+  entry against its slot's schema with the same `checkEntry` the install uses. Refusals go into
+  `problems`, so a host reading files ahead of a start refuses what the start would.
+
 **Open: none.**
