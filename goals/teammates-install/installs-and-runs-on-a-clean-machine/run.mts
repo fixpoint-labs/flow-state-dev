@@ -1,0 +1,358 @@
+/**
+ * Goal check: Teammates, packed from this checkout the way npm would publish it, installs and runs on
+ * a machine that has never seen this repository: by npm, its Settings screen, as a server (the
+ * Docker image, and install.sh under systemd), on your own team's folder, and on this repository's
+ * own root. See goal.md for the contract.
+ *
+ * Run: pnpm tsx goals/teammates-install/installs-and-runs-on-a-clean-machine/run.mts
+ *      GOAL_TARBALLS=<dir of .tgz> reuses a pack (`node packages/teammates/scripts/pack-install.mjs <dir>` → <dir>/tarballs).
+ */
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createClient, viewRef } from "@flow-state-dev/client";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { freePort, REPO_ROOT, repoPath, sleep } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
+import { baseImage, buildImage, docker, dockerAnswers, Machine, removeRunArtifacts, RUN_LABEL, type Ran } from "./machine.mts";
+import { startStubModel, stubAnswer } from "./stub-model.mts";
+
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+/** Who the page acts as on a fresh install: the kit's default operator. */
+const USER = "you";
+/** The person's home on the clean machine, and the team folder `init` makes there. */
+const HOME = "/home/node";
+const TEAM = `${HOME}/my-team`;
+/** The starter team, as the roster names it. */
+const STARTER = ["teammates.chief-of-staff", "teammates.coder", "teammates.researcher", "teammates.writer"];
+const LEAD = "teammates.chief-of-staff";
+/** The worker the "your own team" leg adds, where FIX-3207's spec puts a folder's own workers. */
+const ADDED = "teammates.proofreader";
+const ADDED_DIR = `${TEAM}/.flow-state/workforce/teams/teammates/workers/proofreader`;
+/** The model Teammates answers on with none set, and the one the Settings leg changes it to. */
+const DEFAULT_MODEL = "gpt-6-luna";
+const CHANGED_MODEL = "stub-settings-b";
+const KEY_A = "sk-goal-person-a";
+const KEY_B = "sk-goal-settings-b";
+const CHECK_SERVER = repoPath("packages", "teammates", "scripts", "check-server.mjs");
+
+/** The packed release: `GOAL_TARBALLS`, or packed now (built first) under `scratch`. */
+function tarballs(scratch: string, say: (line: string) => void): string {
+  const given = process.env.GOAL_TARBALLS;
+  if (given) return given;
+  const dest = join(scratch, "pack");
+  say("packing @flow-state-dev/teammates and the packages it needs (pnpm pack, after a build)");
+  execFileSync(process.execPath, [repoPath("packages", "teammates", "scripts", "pack-install.mjs"), dest], { cwd: REPO_ROOT, stdio: "inherit" });
+  return join(dest, "tarballs");
+}
+
+/** Wait until `probe` answers truthy or `ms` runs out. */
+async function waitFor<T>(probe: () => Promise<T | undefined>, ms: number): Promise<T | undefined> {
+  for (const until = Date.now() + ms; Date.now() < until; await sleep(1_000)) {
+    const value = await probe().catch(() => undefined);
+    if (value) return value;
+  }
+  return undefined;
+}
+
+const answers = (origin: string) => waitFor(() => fetch(`${origin}/api/flows`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.ok || undefined), 2_000);
+
+/** Run one admin action as the page does and read its stored output; throws with the failure. */
+async function action(origin: string, name: string, input: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  const sessionId = `goal-${Math.random().toString(36).slice(2)}`;
+  const sent = await fetch(`${origin}/api/flows/app-admin/${sessionId}/actions/${name}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ input, userId: USER, sessionId }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const body = (await sent.json()) as { request?: { id?: string } };
+  if (!sent.ok) throw new Error(`${name}: ${sent.status} ${JSON.stringify(body)}`);
+  for (let i = 0; i < 100; i++) {
+    const status = (await (await fetch(`${origin}/api/flows/app-admin/requests/${body.request?.id}/status?include_result_output=true&userId=${USER}`)).json()) as {
+      result?: { output?: unknown };
+      status?: string;
+    };
+    if (status.result?.output !== undefined) return status.result.output as Record<string, unknown>;
+    if (status.status === "failed") throw new Error(`${name}: ${JSON.stringify(status).slice(0, 600)}`);
+    await sleep(100);
+  }
+  throw new Error(`${name}: no output`);
+}
+
+type SettingsView = { app: { folder: unknown; user: unknown } | null; changed: boolean; lastFailure: { message: string; rolledBack?: { file: string; settings: string[] | null }[] } | null };
+/** The Settings screen's settings view. */
+const settingsView = async (origin: string) => (((await createClient({ userId: USER, baseUrl: origin }).view(viewRef("app-admin", "settings"), {})) as { value?: SettingsView }).value);
+
+/** The roster's worker ids. */
+const roster = async (origin: string) => (await createWorkforceClient(createClient({ userId: USER, baseUrl: origin })).roster()).map((entry) => (entry as { id: string }).id);
+
+/** Say `line` to the lead and wait for its turn to end: the assistant text the conversation then holds after it. */
+async function ask(origin: string, line: string): Promise<string> {
+  const fsd = createClient({ userId: USER, baseUrl: origin });
+  const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: LEAD });
+  const before = await itemCount(fsd, session.id);
+  const sent = await fsd.flow(session.flowId ?? session.flowKind).send("respond", { message: line }, { sessionId: session.id });
+  await sent.wait();
+  return (await assistantText(fsd, session.id)).slice(before.text);
+}
+
+type Fsd = ReturnType<typeof createClient>;
+async function assistantText(fsd: Fsd, sessionId: string): Promise<string> {
+  const page = (await fsd.sessions.state(sessionId, { includeItems: true, limit: 500 })) as { items?: { type: string; role?: string; content?: { text?: string }[] }[] };
+  return (page.items ?? [])
+    .filter((item) => item.type === "message" && item.role === "assistant")
+    .map((item) => (item.content ?? []).map((part) => part.text ?? "").join(""))
+    .join("\n");
+}
+const itemCount = async (fsd: Fsd, sessionId: string) => ({ text: (await assistantText(fsd, sessionId)).length });
+
+/** Everything the lead's conversation has said so far. */
+async function leadSaid(origin: string): Promise<string> {
+  const fsd = createClient({ userId: USER, baseUrl: origin });
+  const session = await createWorkforceClient(fsd).findWorkerSession({ worker: LEAD });
+  return session === undefined ? "" : assistantText(fsd, session.id);
+}
+
+/** `node scripts/check-server.mjs`: signed out nothing passes, the password signs in, the page and the API answer. */
+function checkServer(url: string, password: string): Ran {
+  const ran = spawnSync(process.execPath, [CHECK_SERVER, url, password], { encoding: "utf8", timeout: 240_000 });
+  return { status: ran.status, out: `${ran.stdout}${ran.stderr}` };
+}
+
+const tail = (text: string, n = 600) => text.trim().slice(-n).replace(/\s+/g, " ");
+
+await goal("teammates-install › it installs and runs on a clean machine", { model: "n/a (scripted model)", issue: "FIX-3162" })
+  .setup(async ({ scratch, defer, say }) => {
+    if (!dockerAnswers()) throw new Error("blocked: no Docker daemon answers; every leg runs on a clean container");
+    const dir = tarballs(scratch, say);
+    const packed = readdirSync(dir).filter((f) => f.endsWith(".tgz")).sort();
+    if (!packed.some((f) => f.startsWith("flow-state-dev-teammates-"))) throw new Error(`setup: no Teammates tarball in ${dir}`);
+    defer(removeRunArtifacts);
+    const stub = await startStubModel();
+    defer(stub.close);
+    // `npx @flow-state-dev/teammates`, with this checkout's packages in place of npm's: each tarball a `--package`.
+    const npx = `npx --yes ${packed.map((f) => `-p /tarballs/${f}`).join(" ")} teammates`;
+    say("starting the clean machine (node:24-bookworm, the tarballs only)");
+    const machine = Machine.start({ image: baseImage("node:24-bookworm", scratch), tarballs: dir });
+    // The model endpoint, as a launch variable: the scripted model stands in for OpenAI's.
+    const launch = { OPENAI_BASE_URL: stub.base, NO_COLOR: "1" };
+    /** The served Teammates the legs share. */
+    const server = { origin: "", stop: async () => {}, log: () => "" };
+    /** `teammates start` in `cwd`, on a free port: resolves once it answers, or with its log once it exits. */
+    const start = async (cwd: string): Promise<{ origin?: string; log: () => string }> => {
+      const port = await freePort();
+      const origin = `http://127.0.0.1:${port}`;
+      const run = machine.spawn(`exec ${npx} start --port ${port} --no-open`, { cwd, env: launch });
+      const up = await waitFor(async () => (run.exited() !== null ? "exited" : (await answers(origin)) ? "up" : undefined), 240_000);
+      const stop = async () => {
+        machine.run("pkill -TERM -f 'teammates start' || true", { user: "root" });
+        for (let i = 0; i < 60 && run.exited() === null; i++) await sleep(500);
+      };
+      if (up !== "up") {
+        await stop();
+        return { log: run.log };
+      }
+      Object.assign(server, { origin, stop, log: run.log });
+      return { origin, log: run.log };
+    };
+    defer(() => server.stop());
+    return { dir, packed, stub, npx, machine, launch, server, start };
+  })
+
+  .leg("a", "npm: `npx @flow-state-dev/teammates init my-team`, then `teammates start` in it, opens a working Teammates with the starter team", async ({ machine, npx, stub, start, check, includes, over, evidence, say }) => {
+    say("npx … teammates init my-team --trust (npm installs the tarballs and the registry's dependencies)");
+    const init = machine.run(`${npx} init my-team --trust`, { timeout: 900_000 });
+    if (!check("init", init.status === 0, `init exited ${init.status}: ${tail(init.out)}`)) return;
+    const made = machine.run(`test -f ${TEAM}/.flow-state/settings.json && test -d ${TEAM}/.git && git -C ${TEAM} log --oneline -1`);
+    check("folder", made.status === 0, `init left no .flow-state/settings.json or no repository in ${TEAM}: ${tail(made.out)}`);
+    // The command npx runs is the built one: a tarball that shipped `cli/bin.ts` would run source through tsx.
+    const shipped = machine.run(`p=$(dirname $(dirname $(readlink -f $(find ${HOME}/.npm/_npx -path '*/.bin/teammates' | head -1)))); test -f "$p/dist/cli/bin.js" && test ! -e "$p/cli/bin.ts" && echo "$p"`);
+    check("built", shipped.status === 0, `the installed package has no dist/cli/bin.js, or ships cli/bin.ts: ${tail(shipped.out)}`);
+    // The person's own key, where Teammates keeps keys: their home's .flow-state/.env.
+    machine.run(`mkdir -p ${HOME}/.flow-state && printf 'OPENAI_API_KEY=${KEY_A}\\n' > ${HOME}/.flow-state/.env && chmod 600 ${HOME}/.flow-state/.env`);
+    const served = await start(TEAM);
+    if (!check("start", served.origin !== undefined, `teammates start in ${TEAM} never answered: ${tail(served.log(), 1500)}`)) return;
+    const origin = served.origin!;
+    includes("banner", served.log(), `Folder: ${TEAM}`, "start's banner");
+    const page = await fetch(`${origin}/`);
+    const html = await page.text();
+    const script = /<script[^>]*\ssrc="([^"]+\.js)"/.exec(html)?.[1];
+    const asset = script === undefined ? undefined : await fetch(new URL(script, origin));
+    check("page", page.ok && asset?.ok === true, `/ answered ${page.status}, its script ${script ?? "(none)"} ${asset?.status ?? "-"}`);
+    const ids = over("roster", await roster(origin));
+    for (const id of STARTER) check("starter-team", ids.includes(id), `the roster has no ${id}: ${ids.join(", ")}`);
+    const before = stub.calls.length;
+    const reply = await ask(origin, "Hello. Who is on the team?");
+    const calls = over("model calls", stub.calls.slice(before));
+    check("answers", reply.includes(stubAnswer(DEFAULT_MODEL)), `the lead's reply isn't the scripted model's: ${JSON.stringify(reply.slice(0, 300))}`);
+    check("key", calls.every((c) => c.key === KEY_A && c.model === DEFAULT_MODEL), `the turn's model calls: ${JSON.stringify(calls)}`);
+    evidence(`npx init + start on node 24 with ${shipped.out.trim()}, ${ids.length} on the roster, the lead answered on ${DEFAULT_MODEL} with the person's key (${calls.length} call(s))`);
+  })
+
+  .leg("b", "Settings: a model and a key changed on the Settings screen hold after its restart; a bad change falls back to the last good settings and says what failed", async ({ server, stub, machine, check, equal, includes, over, evidence, say }) => {
+    const origin = server.origin;
+    if (!check("served", origin !== "", "leg a left no server")) return;
+    // The screen refuses a value its schema doesn't take, and says which.
+    const refused = await action(origin, "saveSettings", { scope: "folder", value: { runTimeoutMs: -5 } }).then(() => "", (e) => String(e));
+    check("refused", /runTimeoutMs/.test(refused), `the screen saved a negative runTimeoutMs, or its refusal didn't name it: ${refused.slice(0, 300)}`);
+    await action(origin, "saveSettings", { scope: "folder", value: { model: `openai/${CHANGED_MODEL}` } });
+    const keyPut = await fetch(`${origin}/api/flows/app-admin-keys`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ scope: "user", keys: { OPENAI_API_KEY: KEY_B } }) });
+    check("key-saved", keyPut.ok, `the keys route answered ${keyPut.status}: ${tail(await keyPut.text())}`);
+    const waiting = await settingsView(origin);
+    check("waits", waiting?.changed === true, `after the saves the screen didn't say a restart applies them: ${JSON.stringify(waiting)}`);
+    say("restart from the screen");
+    await action(origin, "restart");
+    const after = await waitFor(async () => {
+      const view = await settingsView(origin);
+      return view?.changed === false ? view : undefined;
+    }, 180_000);
+    if (!check("restarted", after !== undefined, `no server with the saved settings answered after the restart: ${tail(server.log(), 1500)}`)) return;
+    const before = stub.calls.length;
+    const reply = await ask(origin, "Say hello again.");
+    const calls = over("model calls after the change", stub.calls.slice(before));
+    check("model-holds", reply.includes(stubAnswer(CHANGED_MODEL)) && calls.every((c) => c.model === CHANGED_MODEL), `after the restart the turn ran on ${JSON.stringify(calls.map((c) => c.model))}`);
+    check("key-holds", calls.every((c) => c.key === KEY_B), `after the restart the turn sent ${JSON.stringify(calls.map((c) => c.key))}`);
+    const files = machine.run(`cat ${TEAM}/.flow-state/settings.json; echo; grep -c '^OPENAI_API_KEY=${KEY_B}$' ${HOME}/.flow-state/.env`);
+    includes("files", files.out, `openai/${CHANGED_MODEL}`, "the folder's settings.json");
+
+    // A change that won't start: written by hand, as a person edits the file, then the screen's restart.
+    const good = machine.run(`cat ${TEAM}/.flow-state/settings.json`).out;
+    machine.run(`node -e 'const f=process.argv[1],s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.teammates.runTimeoutMs=-5;require("fs").writeFileSync(f,JSON.stringify(s,null,2)+"\\n")' ${TEAM}/.flow-state/settings.json`);
+    say("a bad settings file, then the screen's restart");
+    await action(origin, "restart");
+    const fellBack = await waitFor(async () => {
+      const view = await settingsView(origin);
+      return view?.lastFailure ? view : undefined;
+    }, 180_000);
+    if (!check("fell-back", fellBack !== undefined, `no server answered with a recorded failure after the bad restart: ${tail(server.log(), 1500)}`)) return;
+    equal("put-back", machine.run(`cat ${TEAM}/.flow-state/settings.json`).out, good, "settings.json after the failed restart");
+    check("says-what", /runTimeoutMs/.test(fellBack!.lastFailure!.message), `the screen's failure doesn't name the setting: ${fellBack!.lastFailure!.message}`);
+    check("names-file", (fellBack!.lastFailure!.rolledBack ?? []).some((r) => r.file.endsWith("settings.json")), `the screen doesn't say which file was put back: ${JSON.stringify(fellBack!.lastFailure)}`);
+    const still = stub.calls.length;
+    const again = await ask(origin, "One more time.");
+    check("still-answers", again.includes(stubAnswer(CHANGED_MODEL)) && stub.calls.slice(still).every((c) => c.model === CHANGED_MODEL), `after the fall-back the turn ran on ${JSON.stringify(stub.calls.slice(still).map((c) => c.model))}`);
+    evidence(`model ${CHANGED_MODEL} and key held after the screen's restart; a bad file fell back ("${fellBack!.lastFailure!.message.slice(0, 120)}")`);
+  })
+
+  .leg("d", "your own team: the folder's .flow-state/ holds the settings and data, and a worker added there shows up after a restart", async ({ server, machine, start, check, includes, evidence, say }) => {
+    if (!check("served", server.origin !== "", "leg a left no server")) return;
+    const said = await leadSaid(server.origin);
+    const inFolder = machine.run(`test -f ${TEAM}/.flow-state/data/teammates/teammates.sqlite`);
+    check("data-in-folder", inFolder.status === 0, `no store at ${TEAM}/.flow-state/data/teammates/teammates.sqlite`);
+    const elsewhere = machine.run(`find ${HOME} -name '*.sqlite' -not -path '${TEAM}/*' -not -path '${HOME}/.npm/*'`).out.trim();
+    check("no-data-elsewhere", elsewhere === "", `a store outside the folder: ${tail(elsewhere)}`);
+    // A worker of the folder's own, then a restart.
+    machine.run(`mkdir -p ${ADDED_DIR}`);
+    const copied = docker(["cp", join(HERE, "fixtures", "proofreader", "WORKER.md"), `${machine.name}:${ADDED_DIR}/WORKER.md`]);
+    machine.run(`chown -R node: ${TEAM}/.flow-state/workforce`, { user: "root" });
+    if (!check("worker-file", copied.status === 0, `docker cp: ${tail(copied.out)}`)) return;
+    say("stop, then start again");
+    await server.stop();
+    const again = await start(TEAM);
+    if (!check("restart", again.origin !== undefined, `teammates start didn't answer again: ${tail(again.log(), 1500)}`)) return;
+    // The conversation is in the folder's store, so it is still there.
+    check("kept", said !== "" && (await leadSaid(again.origin!)).startsWith(said), "the lead's conversation didn't survive the restart");
+    const ids = await roster(again.origin!);
+    check("worker-shows", ids.includes(ADDED), `after the restart the roster has no ${ADDED} (blocked by FIX-3207): ${ids.join(", ")}`);
+    evidence(`the store is under ${TEAM}/.flow-state/data/teammates and the conversation survived the restart; roster after adding proofreader: ${ids.length} workers`);
+  })
+
+  .leg("c", "server: off loopback `serve` refuses no password and plain HTTP unless allowed; the Docker image and install.sh + systemd each serve it behind the sign-in", async ({ machine, npx, dir, scratch, server: team, check, includes, evidence, say }) => {
+    // One server on the folder at a time: `serve` opens the same store.
+    await team.stop();
+    // `start` binds loopback only.
+    const wide = machine.run(`${npx} start ${TEAM} --host 0.0.0.0 --port ${await freePort()} --no-open`, { timeout: 120_000 });
+    check("start-loopback", wide.status !== 0 && /teammates serve/.test(wide.out), `start --host 0.0.0.0 exited ${wide.status}: ${tail(wide.out)}`);
+    const port = await freePort();
+    const serveCmd = `${npx} serve ${TEAM} --host 0.0.0.0 --port ${port}`;
+    const noPassword = machine.run(serveCmd, { timeout: 120_000 });
+    check("no-password", noPassword.status === 2 && /TEAMMATES_PASSWORD_HASH/.test(noPassword.out), `serve with no password exited ${noPassword.status}: ${tail(noPassword.out)}`);
+    const password = "goal-password-0123";
+    const hashed = machine.run(`${npx} hash-password`, { input: `${password}\n` });
+    const hash = /scrypt:\S+/.exec(hashed.out)?.[0] ?? "";
+    if (!check("hash", hashed.status === 0 && hash !== "", `hash-password: ${tail(hashed.out)}`)) return;
+    const plain = machine.run(serveCmd, { env: { TEAMMATES_PASSWORD_HASH: hash }, timeout: 120_000 });
+    check("no-plain-http", plain.status === 2 && /TEAMMATES_ALLOW_HTTP/.test(plain.out) && /TEAMMATES_SECURE_COOKIE/.test(plain.out), `serve with a password over plain HTTP exited ${plain.status}: ${tail(plain.out)}`);
+    const serving = machine.spawn(`exec ${serveCmd}`, { env: { TEAMMATES_PASSWORD_HASH: hash, TEAMMATES_ALLOW_HTTP: "1" } });
+    const served = checkServer(`http://127.0.0.1:${port}/`, password);
+    check("serve", served.status === 0, `serve with TEAMMATES_ALLOW_HTTP=1: ${tail(served.out)} · ${tail(serving.log())}`);
+    machine.run("pkill -TERM -f 'teammates serve' || true", { user: "root" });
+
+    // The Docker image, from the packed package's own deploy/ and the tarballs.
+    const context = join(scratch, "image");
+    mkdirSync(context, { recursive: true });
+    execFileSync("tar", ["-xzf", join(dir, readdirSync(dir).find((f) => f.startsWith("flow-state-dev-teammates-"))!), "-C", context]);
+    const deploy = join(context, "package", "deploy");
+    cpSync(dir, join(deploy, "tarballs"), { recursive: true });
+    say("docker build the image (deploy/Dockerfile from the tarball)");
+    const tag = `${RUN_LABEL}-image`;
+    const built = buildImage(deploy, tag, ["node:24-bookworm-slim"], scratch);
+    if (check("image-builds", built.status === 0, `docker build: ${tail(built.out, 1500)}`)) {
+      const refuses = docker(["run", "--name", `${RUN_LABEL}-refuses`, "--label", RUN_LABEL, "--network", "host", "-e", `PORT=${await freePort()}`, tag], 300_000);
+      check("image-refuses-plain", refuses.status !== 0 && /TEAMMATES_ALLOW_HTTP/.test(refuses.out), `the image with neither HTTPS nor plain HTTP chosen exited ${refuses.status}: ${tail(refuses.out)}`);
+      const imagePort = await freePort();
+      const run = docker(["run", "-d", "--name", `${RUN_LABEL}-serves`, "--label", RUN_LABEL, "-p", `${imagePort}:8080`, "-e", "TEAMMATES_ALLOW_HTTP=1", tag]);
+      let logs = "";
+      for (let i = 0; i < 120 && !/made a sign-in password/.test(logs); i++, await sleep(1_000)) logs = docker(["logs", `${RUN_LABEL}-serves`]).out;
+      const imagePassword = /made a sign-in password[^\n]*\n\s*(\S+)/.exec(logs)?.[1];
+      if (check("image-password", run.status === 0 && imagePassword !== undefined, `the image printed no password: ${tail(logs || run.out)}`)) {
+        const fromImage = checkServer(`http://127.0.0.1:${imagePort}/`, imagePassword!);
+        check("image-serves", fromImage.status === 0, `${tail(fromImage.out)} · ${tail(docker(["logs", `${RUN_LABEL}-serves`]).out)}`);
+      }
+    }
+
+    // install.sh under systemd, on a plain Linux server with Node 24.
+    say("install.sh on a systemd machine");
+    const sysImage = `${RUN_LABEL}-systemd`;
+    const sysBuilt = buildImage(join(HERE, "fixtures"), sysImage, ["node:24-bookworm"], scratch, join(HERE, "fixtures", "systemd.Dockerfile"));
+    if (!check("systemd-machine", sysBuilt.status === 0, `the systemd machine's image: ${tail(sysBuilt.out, 1500)}`)) return;
+    const server = Machine.start({ image: sysImage, tarballs: dir, args: ["--privileged"], command: [] });
+    await waitFor(async () => (server.run("systemctl is-system-running", { user: "root" }).out.match(/running|degraded/) ? true : undefined), 60_000);
+    const installSh = join(deploy, "install.sh");
+    docker(["cp", installSh, `${server.name}:/root/install.sh`]);
+    const sysPort = await freePort();
+    const installed = server.run(`bash /root/install.sh --port ${sysPort} --from /tarballs`, { user: "root", timeout: 1_200_000 });
+    if (!check("install-sh", installed.status === 0, `install.sh exited ${installed.status}: ${tail(installed.out, 1500)}`)) return;
+    includes("install-waits", installed.out, "installed but not started", "install.sh's output with no HTTPS or plain-HTTP choice");
+    const waiting = server.run("systemctl is-active teammates; stat -c '%U %a' /etc/teammates/serve.env", { user: "root" });
+    check("not-started", /^inactive|^activating/m.test(waiting.out) && /root 600/.test(waiting.out), `before a choice: ${tail(waiting.out)}`);
+    const lint = server.run("systemd-analyze verify /etc/systemd/system/teammates.service", { user: "root" });
+    check("unit-lint", lint.status === 0, `systemd-analyze verify: ${tail(lint.out)}`);
+    server.run("echo TEAMMATES_ALLOW_HTTP=1 >> /etc/teammates/serve.env && systemctl restart teammates", { user: "root" });
+    const sysPassword = /^ {2}Sign-in password: (\S+)/m.exec(installed.out)?.[1];
+    if (!check("install-password", sysPassword !== undefined, `install.sh printed no password: ${tail(installed.out)}`)) return;
+    const fromService = checkServer(`http://127.0.0.1:${sysPort}/`, sysPassword!);
+    check("service-serves", fromService.status === 0, `${tail(fromService.out)} · ${tail(server.run("journalctl -u teammates --no-pager | tail -40", { user: "root" }).out)}`);
+    check("no-password-kept", server.run(`grep -rq '${sysPassword}' /etc/teammates /var/lib/teammates/app`, { user: "root" }).status === 1, "the password is written down in plain text");
+    evidence(`serve refused no password and plain HTTP off loopback, then served; the image and the systemd service each signed in and served`);
+  })
+
+  .leg("e", "this repository: `teammates start` at its root runs Teammates on it from its own .flow-state/", async ({ dir, scratch, npx, launch, check, includes, evidence }) => {
+    // The repository's origin, as a server the machine reaches: a bare copy of the commit under test.
+    const bare = join(scratch, "origin.git");
+    const head = execFileSync("git", ["-C", REPO_ROOT, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    execFileSync("git", ["clone", "-q", "--bare", "--depth", "1", `file://${REPO_ROOT}`, bare]);
+    execFileSync("chown", ["-R", "1000:1000", bare]);
+    const repo = `${HOME}/flow-state-dev`;
+    const machine = Machine.start({ image: baseImage("node:24-bookworm", scratch), tarballs: dir, mounts: [`${bare}:/srv/flow-state-dev.git:ro`] });
+    const cloned = machine.run(`git clone -q /srv/flow-state-dev.git ${repo} && git -C ${repo} rev-parse HEAD`, { timeout: 600_000 });
+    if (!check("clone", cloned.status === 0 && cloned.out.includes(head), `git clone of the commit under test: ${tail(cloned.out)}`)) return;
+    if (!check("committed", machine.run(`test -f ${repo}/.flow-state/settings.json`).status === 0, `the clone at ${head} has no .flow-state/settings.json`)) return;
+    const port = await freePort();
+    const origin = `http://127.0.0.1:${port}`;
+    const run = machine.spawn(`exec ${npx} start --port ${port} --no-open`, { cwd: repo, env: launch });
+    const up = await waitFor(async () => (run.exited() !== null ? "exited" : (await answers(origin)) ? "up" : undefined), 900_000);
+    if (!check("start", up === "up", `teammates start at the root never answered: ${tail(run.log(), 1500)}`)) return;
+    includes("banner", run.log(), `Folder: ${repo}`, "start's banner");
+    includes("why", run.log(), ".flow-state/settings.json", "start's banner");
+    const store = machine.run(`test -f ${repo}/.flow-state/data/teammates/teammates.sqlite && git -C ${repo} status --porcelain`);
+    check("store", store.status === 0, `no store at ${repo}/.flow-state/data/teammates/: ${tail(store.out)}`);
+    check("clean-tree", store.status === 0 && store.out.trim() === "", `the run left the tree dirty: ${tail(store.out)}`);
+    const view = await settingsView(origin);
+    check("its-settings", (view?.app?.folder as { name?: string } | undefined)?.name === "flow-state-dev", `the Settings screen's folder settings aren't the repository's: ${JSON.stringify(view?.app)}`);
+    machine.remove();
+    evidence(`start at a clone of ${head.slice(0, 10)} opened its root, store under its .flow-state/data, tree clean`);
+  })
+  .run();
