@@ -13,7 +13,7 @@
  * `GOAL_HARNESS_STEP_MS` apart, default 2000) is read for it; that read goes once every goal reaches the override.
  */
 import { join } from "node:path";
-import { checkPlugin, kitSettings, pluginKits, readEnables, resolveScopes, workingRepositoryTop, type OpenedFolder } from "@flow-state-dev/app/host";
+import { checkPlugin, kitSettings, pluginKits, pluginSettingsKey, readEnables, resolveScopes, workingRepositoryTop, type OpenedFolder } from "@flow-state-dev/app/host";
 import type { KitInstance } from "@flow-state-dev/core";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
@@ -88,7 +88,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   const plugins: KitInstance[] = [];
   for (const { name, kit } of await pluginKits(folders)) {
     // A plugin kit with no `config` takes none.
-    const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: `plugins.${name}` }).read(where);
+    const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(where);
     plugins.push((config === undefined ? kit() : kit(config as Record<string, unknown>)) as KitInstance);
   }
   return openTeammates({

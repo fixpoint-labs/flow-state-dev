@@ -11,7 +11,7 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@flow-state-dev/client";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
@@ -174,7 +174,8 @@ await runGoal(async (failures) => {
   ];
   for (const [name, plant, pattern] of refusals) {
     const files = plant();
-    const named = files.at(-1)!;
+    // The last file planted is in the folder scope; the refusal names it under that scope.
+    const named = `"${relative(folderScope, files.at(-1)!)}" in the folder scope (${folderScope})`;
     const run = await started(a);
     if (!("exited" in run)) {
       const ids = await roster(run.origin).catch(() => []);

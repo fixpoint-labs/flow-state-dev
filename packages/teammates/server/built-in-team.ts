@@ -1,17 +1,7 @@
 /**
- * Teammates' built-in team, and what a folder may not claim of it.
- *
- * The built-in team (the package's `workforce/`, or a goal's `tree`) is filled into the workforce
- * kit's convention slots in code, not handed over as a scope: two folder scopes would share
- * one root key, so each would reach the other's skills, and the walk refuses that. Its entries are
- * re-rooted under {@link BUILT_IN_ROOT} so its skills and packages reach only its own workers.
- *
- * The user's and the folder's `.flow-state/` scopes are read once before the start, and a worker
- * or `TEAM.md` there that takes a built-in key, or a worker that declares `delegates` or
- * `capabilities.githubReviewers`, stops it, naming the file. Those are the privileges the host gives
- * by worker; they stay where the package put them.
- *
- * Node-only, by way of the engine's walk.
+ * Teammates' built-in team, filled into Workforce's slots in code (not a scope: two folder scopes
+ * would share a root key), and the claims a user or folder scope may not make on it: a built-in
+ * worker or team key, `delegates`, or the reviewers' tool. Node-only.
  */
 import { join } from "node:path";
 import { defineKit } from "@flow-state-dev/core";
@@ -23,9 +13,6 @@ import { assembleRoster, workforceFileSlots, type WorkforceFills, type Workforce
 
 /** The root key the built-in team's entries carry: never a scope's (`user:…`, `folder:…`). */
 const BUILT_IN_ROOT = "teammates:built-in";
-
-/** The privileges the host reads by worker: who may hand work on, and who holds the reviewers' tool. */
-const RESERVED_PRIVILEGES = ["delegates", "capabilities.githubReviewers"] as const;
 
 /** `sources`' workforce files as the kit's slots hold them, read once with nothing installed. @throws The walk's refusal, every problem named. */
 async function readWorkforceFills(sources: FolderSources): Promise<WorkforceFills> {
@@ -85,14 +72,7 @@ export async function openBuiltInTeam(tree: string, folders: FolderSources): Pro
   return team;
 }
 
-/**
- * Every claim in `sources` on what only the built-in team has, each naming its file; empty when
- * there is none. One read of `sources`, which hold no built-in entry, so every key in it is a
- * claimant's.
- *
- * @param builtIn The built-in team's roster: its worker ids and team keys are reserved.
- * @param sources The user's and the folder's scopes, with the host's answers about them.
- */
+/** Each claim in `sources` (no built-in entry, so every key is a claimant's) on `builtIn`'s keys or the two privileges, naming its file. */
 async function reservedClaims(builtIn: WorkforceRoster, sources: FolderSources): Promise<string[]> {
   if (sources.scopes.length === 0) return [];
   // This read installs only Workforce's slots, so a plugin's required files are checked by the app's own install, not here.
@@ -100,23 +80,13 @@ async function reservedClaims(builtIn: WorkforceRoster, sources: FolderSources):
   const read = await readWorkforceFills(plugin === undefined ? sources : { ...sources, plugin: async (root) => ({ ...(await plugin(root)), required: [] }) });
   const workers = new Set(builtIn.workers.map((worker) => worker.id));
   const teams = new Set(builtIn.teams.map((team) => team.id));
-  // A root key is `<scope>:<plugin>`; the scope's folder is the one `sources` names for it.
-  const scopeFolder = (root: string) => {
-    const [scope, plugin] = root.split(":") as [string, string];
-    const path = sources.scopes.find((entry) => entry.scope === scope)?.path ?? scope;
-    return plugin === "" ? path : join(path, PLUGINS_DIR, plugin);
-  };
   const problems: string[] = [];
   for (const worker of Object.values(read.workers)) {
-    const [team, name] = worker.id.includes(".") ? (worker.id.split(".") as [string, string]) : [undefined, worker.id];
-    const file = join(scopeFolder(worker.root), "workforce", ...(team === undefined ? ["org"] : ["teams", team]), "workers", name, "WORKER.md");
-    if (workers.has(worker.id)) problems.push(`${file}: "${worker.id}" is a built-in worker's name, and built-in names are reserved. Give this worker a name of its own.`);
-    for (const privilege of RESERVED_PRIVILEGES) {
-      const [head, key] = privilege.split(".") as [string, string | undefined];
-      const declared = (worker.declared as Record<string, unknown>)[head];
-      const claims = key === undefined ? declared !== undefined : typeof declared === "object" && declared !== null && Object.hasOwn(declared, key);
-      if (claims) problems.push(`${file}: declares \`${privilege}\`, which only the built-in team may hold. Remove it.`);
-    }
+    // The file as the walk names it: its path under its root, and the scope that root is in.
+    const at = worker.file === undefined ? worker.id : `"${worker.file.plugin === undefined ? "" : `${PLUGINS_DIR}/${worker.file.plugin}/`}${worker.file.path}" in the ${worker.file.scope} scope (${sources.scopes.find((scope) => scope.scope === worker.file!.scope)?.path})`;
+    if (workers.has(worker.id)) problems.push(`${at}: "${worker.id}" is a built-in worker's name, and built-in names are reserved. Give this worker a name of its own.`);
+    if (worker.declared.delegates !== undefined) problems.push(`${at}: declares \`delegates\`, which only the built-in team may hold. Remove it.`);
+    if (Object.hasOwn(worker.declared.capabilities ?? {}, "githubReviewers")) problems.push(`${at}: declares \`capabilities.githubReviewers\`, which only the built-in team may hold. Remove it.`);
   }
   for (const key of Object.keys(read.teams)) {
     if (teams.has(key)) problems.push(`workforce/teams/${key}/TEAM.md in ${sources.scopes.map((scope) => scope.path).join(" or ")}: "${key}" is the built-in team, and built-in names are reserved. Add workers under teams/${key}/workers/ without a TEAM.md.`);

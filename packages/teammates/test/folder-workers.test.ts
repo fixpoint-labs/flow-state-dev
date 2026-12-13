@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClient } from "@flow-state-dev/client";
@@ -56,6 +56,9 @@ const sources = (s: ReturnType<typeof scratch>, trusted: boolean): FolderSources
   trusted: (path) => trusted && path === s.folder,
 });
 
+/** A file as a refusal names it: its path under its scope, then the scope and its folder. */
+const named = (scope: string, kind: "user" | "folder", file: string) => `"${relative(scope, file)}" in the ${kind} scope (${scope})`;
+
 async function open(s: ReturnType<typeof scratch>, folders?: FolderSources, kits?: Parameters<typeof openTeammates>[0]["kits"]) {
   const flowState = await openTeammates({
     store: join(s.root, "teammates.sqlite"),
@@ -101,14 +104,14 @@ describe("what only the built-in team has", () => {
   it("refuses a folder worker named like the lead, naming the file and the built-in", async () => {
     const s = scratch();
     const file = s.worker(s.folder, `teams/teammates/workers/${LEAD}`, "delegates: all\n");
-    await expect(open(s, sources(s, true))).rejects.toThrow(`${file}: "teammates.${LEAD}" is a built-in worker's name`);
+    await expect(open(s, sources(s, true))).rejects.toThrow(`${named(s.folder, "folder", file)}: "teammates.${LEAD}" is a built-in worker's name`);
   });
 
   it("refuses the folder's claim when the user's own claims the same name too", async () => {
     const s = scratch();
     s.worker(s.user, "teams/teammates/workers/coder");
     const folderFile = s.worker(s.folder, "teams/teammates/workers/coder");
-    await expect(open(s, sources(s, true))).rejects.toThrow(folderFile);
+    await expect(open(s, sources(s, true))).rejects.toThrow(`${named(s.folder, "folder", folderFile)}: "teammates.coder"`);
   });
 
   it("refuses a worker under a new name that declares the reviewers' tool or delegates", async () => {
@@ -116,8 +119,8 @@ describe("what only the built-in team has", () => {
     const auditor = s.worker(s.folder, "org/workers/auditor", "capabilities:\n  githubReviewers: [tool]\n");
     const router = s.worker(s.user, "org/workers/router", "delegates: all\n");
     const refused = open(s, sources(s, true));
-    await expect(refused).rejects.toThrow(`${auditor}: declares \`capabilities.githubReviewers\``);
-    await expect(refused).rejects.toThrow(`${router}: declares \`delegates\``);
+    await expect(refused).rejects.toThrow(`${named(s.folder, "folder", auditor)}: declares \`capabilities.githubReviewers\``);
+    await expect(refused).rejects.toThrow(`${named(s.user, "user", router)}: declares \`delegates\``);
   });
 
   it("ignores a claim in a folder nobody trusted, which is never read", async () => {
