@@ -6,7 +6,8 @@
  *
  * 1. the launch environment ({@link launchEnv}), the operator's;
  * 2. the `dotenv` files the operator named (fsdev's `--dotenv`);
- * 3. the user scope's `.env` (`~/.flow-state/.env`, or the principal's);
+ * 3. the user scope's `.env` (`~/.flow-state/.env`), never on a host that
+ *    serves more than one principal: model keys are the app's, not a person's;
  * 4. the files found by searching, read only once the folder is trusted: the
  *    folder's `.flow-state/.env`, then, with `walkUp`, every `.env.local`
  *    from the working root up to the granted root (`trust.root`, from
@@ -164,18 +165,8 @@ export interface ReadKeysOptions {
  *
  * @throws Error naming the file when a `dotenv` file is missing, or a user or
  *   `dotenv` file can't be read. A discovered file that can't be read is skipped.
- * @throws Error from `resolveScopes` on a multi-principal host with no principal.
  */
 export async function readKeys(from: ReadFrom, options: ReadKeysOptions = {}): Promise<ReadKeysResult> {
-  return readKeysNow(from, options);
-}
-
-/**
- * {@link readKeys}, synchronously: for a model resolver, which resolves a
- * call's model synchronously and reads the principal's keys at the call.
- * Host-internal (`principal-models.ts`); never exported from `./host`.
- */
-export function readKeysNow(from: ReadFrom, options: ReadKeysOptions = {}): ReadKeysResult {
   const keys: Record<string, string> = { ...definedOnly(options.launchEnv ?? launchEnv()) };
   const refused: { name: string; file: string }[] = [];
   const files: string[] = [];
@@ -197,7 +188,8 @@ export function readKeysNow(from: ReadFrom, options: ReadKeysOptions = {}): Read
     fill(file, parseEnv(readFileSync(file, "utf8")) as Record<string, string>, false);
   }
 
-  const user = scopeFolderOf(from, "user");
+  // Keys are per app: a multi-principal host reads no user scope for them, a principal's or the process's.
+  const user = from.principals === "multi" ? undefined : scopeFolderOf(from, "user");
   if (user !== undefined) {
     const file = join(user, ENV_FILE);
     if (existsSync(file)) fill(file, parseEnv(readFileSync(file, "utf8")) as Record<string, string>, false);
@@ -257,10 +249,14 @@ const KEY_LOCK_BOUNDS: LockBounds = { waitMs: 10_000, pollMs: 25, staleAfterMs: 
  * @throws Error naming the folder for a `"folder"` write to an untrusted folder.
  * @throws Error naming the key when it isn't a variable name, or its value
  *   wouldn't read back as written; nothing is written.
+ * @throws Error for a `"user"` write on a host that serves more than one principal: keys are per app.
  * @throws Error when the read has no user scope and `scope` is `"user"`.
  */
 export async function writeKey(from: ReadFrom, scope: SettingsScope, name: string, value: string | null): Promise<void> {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`"${name}" is not a variable name.`);
+  if (scope === "user" && from.principals === "multi") {
+    throw new Error(`${name} can't be saved to a person's own key file on a host that serves more than one principal: model keys are the app's. Save it to the folder scope.`);
+  }
   const folder = scopeFolderOf(from, scope);
   if (folder === undefined) throw new Error(`This read has no user scope to write ${name} to.`);
   if (scope === "folder" && !from.trust.trusted) {

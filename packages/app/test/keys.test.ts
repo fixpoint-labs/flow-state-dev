@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FOLDER_ENV_REFUSED, grantTrust, readKeys, resolveTrust, writeKey } from "../src/host/index";
+import { FOLDER_ENV_REFUSED, grantTrust, readKeys, resolveScopes, resolveTrust, writeKey } from "../src/host/index";
 import { useSandbox } from "./helpers";
 
 const box = useSandbox();
@@ -229,36 +229,26 @@ describe("the operator's own sources", () => {
   });
 });
 
-describe("keys per principal", () => {
+describe("keys per app on a multi-principal host", () => {
   const alice = { tenantId: "t1", orgId: "o1", userId: "alice" };
-  const bob = { tenantId: "t1", orgId: "o1", userId: "bob" };
 
-  it("keeps one principal's key from another's read, after a writeKey too", async () => {
-    await writeKey({ workingRoot: box.root, principal: alice, trust: untrusted }, "user", "OPENAI_API_KEY", "sk-alice");
-    const forBob = await readKeys({ workingRoot: box.root, principal: bob, principals: "multi", trust: untrusted }, noLaunch);
-    const forAlice = await readKeys({ workingRoot: box.root, principal: alice, principals: "multi", trust: untrusted }, noLaunch);
-    expect(forBob.keys.OPENAI_API_KEY).toBeUndefined();
-    expect(forAlice.keys.OPENAI_API_KEY).toBe("sk-alice");
-    expect(existsSync(join(box.home, ".flow-state/.env"))).toBe(false);
-  });
-
-  it("splits by tenant and org, not by user id alone", async () => {
-    await writeKey({ workingRoot: box.root, principal: alice, trust: untrusted }, "user", "K", "t1");
-    const otherTenant = await readKeys({ workingRoot: box.root, principal: { ...alice, tenantId: "t2" }, trust: untrusted }, noLaunch);
-    const noOrg = await readKeys({ workingRoot: box.root, principal: { tenantId: "t1", userId: "alice" }, trust: untrusted }, noLaunch);
-    expect(otherTenant.keys.K).toBeUndefined();
-    expect(noOrg.keys.K).toBeUndefined();
-  });
-
-  it("throws on a multi-principal read with no principal, rather than read the host user's keys", async () => {
+  it("reads the app's keys and no user scope, a principal's or the host user's", async () => {
     box.plant(box.home, { ".flow-state/.env": "OPENAI_API_KEY=sk-host\n" });
-    await expect(readKeys({ workingRoot: box.root, principals: "multi", trust: trusted }, noLaunch)).rejects.toThrow(/no principal/);
+    const aliceFolder = resolveScopes({ workingRoot: box.root, principal: alice, principals: "multi" })[0]!.path;
+    box.plant(aliceFolder, { ".env": "OPENAI_API_KEY=sk-alice\n" });
+    box.plant(box.root, { ".flow-state/.env": "OPENAI_API_KEY=sk-app\n" });
+    for (const principal of [alice, null, undefined]) {
+      const { keys } = await readKeys({ workingRoot: box.root, principal, principals: "multi", trust: trusted }, noLaunch);
+      expect(keys.OPENAI_API_KEY).toBe("sk-app");
+    }
   });
 
-  it("reads no user scope for principal: null", async () => {
-    box.plant(box.home, { ".flow-state/.env": "OPENAI_API_KEY=sk-host\n" });
-    const { keys } = await readKeys({ workingRoot: box.root, principal: null, principals: "multi", trust: trusted }, noLaunch);
-    expect(keys.OPENAI_API_KEY).toBeUndefined();
+  it("refuses a user-scope writeKey, writing nothing; the folder scope takes the app's key", async () => {
+    const from = { workingRoot: box.root, principal: alice, principals: "multi" as const, trust: trusted };
+    await expect(writeKey(from, "user", "OPENAI_API_KEY", "sk-alice")).rejects.toThrow(/model keys are the app's/);
+    expect(existsSync(join(box.home, ".flow-state"))).toBe(false);
+    await writeKey(from, "folder", "OPENAI_API_KEY", "sk-app");
+    expect(readFileSync(join(box.root, ".flow-state/.env"), "utf8")).toBe("OPENAI_API_KEY=sk-app\n");
   });
 });
 
