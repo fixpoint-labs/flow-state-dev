@@ -94,13 +94,14 @@ Then the old name stays, and the desktop opens packs from the menu and from drop
   closes it too.
 - **FIX-3236 blocks this issue.** `start` logs harness readiness, and that check can outlive the
   host; the Quit leg (signal **e**) fails until it is fixed. Linear carries the relation.
-- **FIX-3227 owns the install screen and the install; this issue owns delivering an opened or
-  dropped pack to it.** FIX-3227 lands first; its desktop half ("opening a pack installs it") is
+- **FIX-3227 owns the Plugins screen, its upload route and the install; this issue owns
+  delivering an opened or dropped pack's bytes to it, as an upload.** No file path crosses to the
+  page or the server ([#6472](https://github.com/fixpoint-labs/flow-state-dev/pull/6472)). FIX-3227 lands first; its desktop half ("opening a pack installs it") is
   met here. The window has no install question of its own, so ER-4 (code shown before install)
   has one place.
 - **Trust is asked through `confirmTrust`**, the window putting its question and passing back the
   answer. Nothing else grants trust.
-- **The page gets one receive-only bridge** (an opened pack's path). The window loads only the
+- **The page gets one receive-only bridge** (an opened pack's bytes, which the page sends to FIX-3227's upload route). The window loads only the
   host's loopback origin; any other link opens in the browser.
 - **The menu's *Restart* is the app's own restart (exit 75)**, so FIX-3191's rollback applies.
   *Plugins* and *Install plugin…* go to FIX-3227's screen; *Open team folder* and *Logs* open the
@@ -110,7 +111,12 @@ Then the old name stays, and the desktop opens packs from the menu and from drop
 - **The window's own browser data** lives where Electron's `app.getPath('userData')` puts it,
   already per OS; it is not a table row.
 - **An opened pack arrives one way per OS** (`open-file` on macOS, `argv` and `second-instance`
-  elsewhere) and is handled once, in the one handler that hands it to the page.
+  elsewhere) and is handled once, in the one handler that reads the file and hands its bytes to
+  the page.
+- **The window leaves the page whenever its server can stop answering**: on `start`'s restart
+  report, on `start`'s exit, and when the channel closes. It shows a local status screen and
+  loads the page again only on the next port report, so a process that takes the free port during
+  a restart never receives what the page sends (Cursor, [#6466](https://github.com/fixpoint-labs/flow-state-dev/pull/6466#discussion_r4906547508)).
 
 ## Considered and dropped
 
@@ -155,6 +161,9 @@ independent read. The reviewer should weigh it as the author's.
 - **Review** — the stop path reaches the serving child by a channel too, with SIGTERM as the
   fallback, because the restart parent's SIGTERM is a forced kill on Windows (Codex). The
   reported port is the child's bound port, not the parent's pre-pick.
+- **Review** — the window leaves the page while its server can be down (a restart, an exit, a
+  closed channel), and a control runs a stand-in that serves the picked port first (Cursor). The
+  desktop hands FIX-3227 a pack's bytes, not its path, to match FIX-3227's spec.
 
 ## Notes from review
 

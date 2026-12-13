@@ -50,7 +50,7 @@ processes after Quit, never the app's own report.
 | **Signal** | **a** the page answers from the server the app started, and that process's executable is the bundled Node; with another process already listening on a loopback port, or taking the port the restart parent picked before the child binds it, the window never loads that process's page, and the reported port is the one the serving child's listen returned. **b** after first run, the folder holds `.flow-state/settings.json` and is trusted. **c** a turn gets the scripted answer. **d** a pack delivered as the OS delivers an opened file shows the install question; nothing is on disk before yes; after yes the plugin is in the folder and listed. **e** after Quit, the server process the app started and its children have exited and the port refuses connections, within 10 seconds |
 | **Input** | A fresh home folder and the example plugin, packed. A folder the person picks instead of the default, or a second plugin, must pass too |
 | **Anti-game** | Don't assert on the app's log lines, on a mocked server process, or on the checkout run. Run with no `node` on `PATH`, so a system Node can't stand in |
-| **Control that must fail** | `GOAL_CONTROL=system-node` (start the server on the first `node` on `PATH`) must FAIL **a**. `GOAL_CONTROL=leave-host` (Quit closes the window only) must FAIL **e**. Both on both runners, shown in the PR before the PASS |
+| **Control that must fail** | `GOAL_CONTROL=system-node` (start the server on the first `node` on `PATH`) must FAIL **a**. `GOAL_CONTROL=trust-healthz` (the window loads on a `/healthz` 200 instead of the reported port), with a stand-in process that binds the port the restart parent picked and serves `/healthz` and a page before the child listens, must FAIL **a**: the window shows the stand-in's page. `GOAL_CONTROL=leave-host` (Quit closes the window only) must FAIL **e**. Both on both runners, shown in the PR before the PASS |
 
 ## What changes
 
@@ -104,7 +104,7 @@ flowchart LR
   W -->|"loads only the reported port"| H
   W -->|"Quit closes the channel"| N
   O["OS: open file · drop"] --> W
-  W -->|"the pack's path"| I["the install screen · FIX-3227"]
+  W -->|"the pack's bytes · upload"| I["the Plugins screen · FIX-3227"]
 ```
 
 The window starts the one command every route runs, on port 0, and loads only the port `start`
@@ -112,7 +112,11 @@ reports back over the channel it started it with. The port reported is the one t
 child actually bound, sent after its listen succeeds, never the number the restart parent picked
 for `0` and released: that pick-and-release is the same gap one level down. The window picks no
 port and probes none, so a process that holds or takes a port can't be loaded in its place. If
-`start` exits before it reports, the window shows the error. Quit closes the same channel. The
+`start` exits before it reports, the window shows the error. The window leaves the page, for a
+local status screen, whenever the server it loaded can stop answering: when `start` reports a
+restart, when `start` exits, or when the channel closes. It goes back only on the next port report.
+So nothing the page sends, a key typed into Settings included, can reach a process that takes the
+port while it is free. Quit closes the same channel. The
 restart parent then asks its serving child to close over the channel it already has with it, and
 the child drains and exits; a repeated SIGTERM is only the fallback after a timeout. Channels work
 on every OS; a signal on Windows is a forced kill that skips the drain.
@@ -136,7 +140,7 @@ on every OS; a signal on Windows is a forced kill that skips the drain.
 | `confirmTrust` (trust's one confirmation) | **Builds on.** The window asks its question; nothing else grants trust |
 | The Settings screen's keys and coding-agent fields, and the harness readiness pill | **Builds on.** They are the rest of first run, in place of a desktop wizard |
 | `packPlugin` / `addPlugin` and `PLUGIN_ARCHIVE_EXTENSION` (FIX-3173) | **Amends** the extension only ([D3](DECISIONS.md#d3)). Same archive, same checks |
-| The plugin install screen (FIX-3227, not built) | **Builds on.** The desktop hands it an opened pack; it has no install screen of its own |
+| The Plugins screen and its upload route (FIX-3227, spec draft [#6472](https://github.com/fixpoint-labs/flow-state-dev/pull/6472)) | **Builds on.** The desktop hands it an opened pack's bytes, as an upload, the same as a file picked in the browser; it has no install screen of its own and sends no file path |
 | The restart parent's port reservation for `--port 0` (`app-host`) | **Builds on.** `start` picks the port; the window is told it, never guesses it |
 | Epic FIX-3151 [D9](../../epics/FIX-3151/DECISIONS.md#d9) | **Superseded in part.** Kept: Electron, bundled Node, the DMG, signing. Replaced: the folder in `Application Support` and the first-run asks (D2), "Mac app" (D1), the `.teammates-kit` type (already retired by FIX-3173; D3 says what a pack is) |
 | [#6288](https://github.com/fixpoint-labs/flow-state-dev/pull/6288) (closed) | **Reused in part**: the DMG build, the Node download and checksum, the CI job, the window and menu. Not reused: `login-path.ts`, `first-run.ts`, the setup pages, the `desktop` subpaths into Teammates' sources, and its separate copy of the coding agents' binaries (about 400 MB each): the app never bundles agent binaries; it ships the published package as npm installs it, and an agent that isn't ready says so on the harness pill |
