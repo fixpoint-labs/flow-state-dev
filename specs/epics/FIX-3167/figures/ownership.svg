@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 276" role="img" aria-label="Who owns what: five rules by three issues. FIX-3161 owns ER-1, no plugin module evaluated before Apply; ER-2, one way in; ER-3, a failed start puts plugins back; ER-4, only the operator, by Apply; and ER-8, one view to approve with one Apply. FIX-3227 uses all five. The closure, FIX-3243, checks ER-1, ER-3 and ER-4. ER-5 to ER-7 moved to the child specs. Every rule has exactly one owner."
+<svg viewBox="0 0 940 276" role="img" aria-label="Who owns what: five rules by three issues. FIX-3227 owns ER-1, no plugin module evaluated before Apply; ER-2, one way in; ER-3, a failed start puts enables back; ER-4, only the operator, by Apply; and ER-8, one view to approve with one Apply. FIX-3161 uses all five. The closure, FIX-3243, checks ER-1, ER-3 and ER-4. ER-5 to ER-7 moved to the child specs. Every rule has exactly one owner."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -44,10 +44,10 @@
 
   <rect class="bg" x="0" y="0" width="940" height="276"/>
   <g id="header">
-    <text class="t-h c-lost" x="470" y="40" text-anchor="middle">FIX-3161</text>
-    <text class="t-s" x="470" y="58" text-anchor="middle">Plugin Builder</text>
-    <text class="t-h c-lost" x="640" y="40" text-anchor="middle">FIX-3227</text>
-    <text class="t-s" x="640" y="58" text-anchor="middle">install, export</text>
+    <text class="t-h c-lost" x="470" y="40" text-anchor="middle">FIX-3227</text>
+    <text class="t-s" x="470" y="58" text-anchor="middle">install, export</text>
+    <text class="t-h c-lost" x="640" y="40" text-anchor="middle">FIX-3161</text>
+    <text class="t-s" x="640" y="58" text-anchor="middle">Plugin Builder</text>
     <text class="t-h c-lost" x="810" y="40" text-anchor="middle">FIX-3243</text>
     <text class="t-s" x="810" y="58" text-anchor="middle">closure</text>
   </g>
@@ -71,7 +71,7 @@
   </g>
   <g id="er-3">
     <text class="t-tag c-mute" x="16" y="169">ER-3</text>
-    <text class="t-b" x="62" y="169">a failed start puts plugins back</text>
+    <text class="t-b" x="62" y="169">a failed start puts enables back</text>
     <rect class="own" x="410" y="152" width="120" height="26" rx="4"/>
     <text class="t-tag c-code" x="470" y="169" text-anchor="middle">OWNS</text>
     <rect class="use" x="580" y="152" width="120" height="26" rx="4"/>

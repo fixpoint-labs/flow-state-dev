@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D1, is in-app install part of this epic, beside Plugin Builder, now? Chosen: two children and a closure. Instead of: Plugin Builder alone. It comes down to a plugin that travels: a screen the desktop app has, where the alternative hands plugins on only through a terminal. The price: FIX-3227 waits for FIX-3161. The closure proves a plugin installs elsewhere. Locks in one apply path both children use. Flips if the desktop app slips and no one asks for in-app install."
+<svg viewBox="0 0 940 418" role="img" aria-label="D1, is in-app install part of this epic, beside Plugin Builder, now? Chosen: two children and a closure. Instead of: Plugin Builder alone. It comes down to a plugin that travels: a screen the desktop app has, where the alternative hands plugins on only through a terminal. The price: FIX-3161 waits for FIX-3227, which goes first by the owner&#x27;s call. The closure proves a plugin installs elsewhere. Locks in one apply path both children use. Flips if no one asks for Plugin Builder once import and export are in the app."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -72,8 +72,8 @@
   <g id="row-2">
     <text class="t-lbl" x="32" y="220">SEQUENCE</text>
     <text class="mark minus" x="228" y="226">−</text>
-    <text class="t-b" x="248" y="225">FIX-3227 waits for FIX-3161</text>
-    <text class="t-s" x="248" y="243">it needs the apply path and its rollback</text>
+    <text class="t-b" x="248" y="225">FIX-3161 waits for FIX-3227</text>
+    <text class="t-s" x="248" y="243">which builds install and the put-back</text>
     <text class="mark plus" x="592" y="226">+</text>
     <text class="t-b" x="612" y="225">One child, sooner</text>
     <text class="t-s" x="612" y="243">and the commands do the rest</text>
@@ -98,7 +98,7 @@
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
-    <text class="t-b" x="494" y="369">The desktop app slips past this epic</text>
-    <text class="t-s" x="494" y="387">and no one else asks for in-app install</text>
+    <text class="t-b" x="494" y="369">No one asks for Plugin Builder</text>
+    <text class="t-s" x="494" y="387">once import and export are in the app</text>
   </g>
 </svg>

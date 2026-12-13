@@ -56,7 +56,7 @@ Leg b is the half the smaller goal skips. The control proves only the operator's
 
 ## What's in the box
 
-![What's in the box: Plugin Builder staging a plugin, the diff with one Apply, the apply action over add, a supervised restart that puts plugins back, and the Plugins screen; composed in from FIX-3166 and FIX-3165; not built: containment, a registry, package installs, editing others' plugins](figures/end-state.svg)
+![What's in the box: Plugin Builder staging a plugin, the diff with one Apply, the install action (preview, then install by hash), a supervised restart that puts plugins back, and the Plugins screen; composed in from FIX-3166 and FIX-3165; not built: containment, a registry, package installs, editing others' plugins](figures/end-state.svg)
 
 The box is one path from a change to a running app ([D2](DECISIONS.md#d2)); both children use
 it. The fence holds what this epic refuses: plugin code still runs with the operator's rights.
@@ -71,31 +71,31 @@ This table is the reviewed snapshot. Linear holds live state.
 
 | Issue | What it delivers | Why the set needs it | Status |
 |---|---|---|---|
-| [FIX-3161](https://linear.app/fixpoint-labs/issue/FIX-3161) | Plugin Builder: a worker Teammates ships on by default, whose tools stage a plugin; the diff view with Apply; the apply action; the supervised restart that puts plugins back | The substance | Backlog · spec in the spec set |
-| [FIX-3227](https://linear.app/fixpoint-labs/issue/FIX-3227) | The Plugins screen installs (pack file or git address) through the same Apply, exports, and turns plugins off or removes them | What Plugin Builder makes, a person can hand on and take in without a terminal | Backlog · spec in the spec set · blocked by FIX-3161 |
+| [FIX-3227](https://linear.app/fixpoint-labs/issue/FIX-3227) | `PluginsPage` in the app kit, mounted by Teammates. Admin routes to preview, install, toggle, remove and export, and an upload route for pack bytes. The install action and its approve view, a writer that drops an enable, each enable's source, export of the enabled tree as it is, and the supervised restart that puts enables back | The owner needs import and export to test plugins now, and it builds what Plugin Builder applies through | Backlog · spec draft [#6472](https://github.com/fixpoint-labs/flow-state-dev/pull/6472) · blocks FIX-3161 |
+| [FIX-3161](https://linear.app/fixpoint-labs/issue/FIX-3161) | Plugin Builder: a worker Teammates ships on by default, whose tools stage a plugin; the diff, as a base on FIX-3227's approve view; Apply calls FIX-3227's install action | The substance | Backlog · blocked by FIX-3227 |
 | [FIX-3243](https://linear.app/fixpoint-labs/issue/FIX-3243) · closure · **required** | The QA run: the goal check, each person's journey, each child's goal check, the seams | The only child that proves the whole | Backlog · blocked by FIX-3161, FIX-3227 |
 
-2 children with work, 1 closure. Whether two is really one: FIX-3227 is the one I'd cut, since
-the commands already do its job. It stays because the desktop app (FIX-3156) has no terminal,
-and because it is the only proof that a Plugin Builder plugin travels. Collapse trigger: if
-FIX-3227 needs an apply path of its own, the division is wrong.
+2 children with work, 1 closure. Whether two is really one: the owner settled it on 2026-12-13 by
+putting FIX-3227 first, for testing. Collapse trigger: if FIX-3161 needs an apply path of its
+own, the division is wrong.
 
 ## How the issues flow into each other
 
 ```mermaid
 flowchart LR
-  P["FIX-3173 · add, pack, share, the hash enable · consumed"] -.-> A
-  G["FIX-3237 · add keeps the replaced tree · consumed"] -.-> A
+  P["FIX-3173 · add, pack, share, the hash enable · consumed"] -.-> B
+  G["FIX-3237 · the staged swap in add · consumed"] -.-> B
   S["FIX-3180 · the Plugins settings page · consumed"] -.-> B
-  A["FIX-3161 · Plugin Builder"] -->|"the apply action and plugin rollback"| B["FIX-3227 · install, export, manage"]
-  B -->|"the install action"| M["FIX-3156 · desktop open and drop · not this epic"]
+  B["FIX-3227 · install, export, manage"] -->|"the install action, approve view and put-back"| A["FIX-3161 · Plugin Builder"]
+  B -->|"the upload route"| M["FIX-3156 · desktop open and drop · not this epic"]
   A --> C["FIX-3243 · closure · required"]
   B --> C
 ```
 
-An edge is what one issue hands the next; a dashed input is consumed, not owned. FIX-3161 goes
-first because FIX-3227 must not restart onto a plugin without a way back. Both are specced in
-parallel. FIX-3156 consumes FIX-3227's install and is not in this set.
+An edge is what one issue hands the next; a dashed input is consumed, not owned. FIX-3227 goes
+first, by the owner's call, and builds the install action and the put-back, so neither restarts
+onto a plugin without a way back. FIX-3156 posts pack bytes to FIX-3227's upload route and is
+not in this set.
 
 ## What stays as it is
 
@@ -115,10 +115,10 @@ parallel. FIX-3156 consumes FIX-3227's install and is not in this set.
 |---|---|
 | [FIX-3151 D10](../FIX-3151/DECISIONS.md#d10--kit-builder-writes-kits-never-the-apps-own-code): Kit Builder writes kits; you approve a restart, not a diff | **Superseded.** The owner re-scoped FIX-3161 on 2026-12-13: plugins, not kits, and you approve a diff |
 | #6297 (closed draft): Kit Builder's tools, chat-turn gate, check in a child process | **Quarried** by FIX-3161 for the tools. Its chat-turn gate is replaced by the Apply action ([ER-4](DECISIONS.md#who-owns-what)) |
-| `addPlugin`, `sharePlugin`, `enablePlugin` (FIX-3173) | **Extended.** `addPlugin` takes a staged folder as a source; it stays the only enable |
-| `packPlugin`'s `buildKit` | **Not used before Apply.** It imports the bundle to read `configSchema` ([D2](DECISIONS.md#d2)) |
+| `addPlugin`, `sharePlugin`, `enablePlugin` (FIX-3173) | **Extended** by FIX-3227: split into preview and install, tied by the hash. Plugin Builder's staged folder goes through them. Still the only enable |
+| `packPlugin`'s `buildKit` | **Not used before Apply, nor by export.** It imports the bundle to read `configSchema`, and its rebuild changes the hash ([D2](DECISIONS.md#d2)) |
 | FIX-3191's settings rollback, run in the start's `catch` | **Kept** for a failure the child catches itself. A plugin put-back never reads it: the restart parent restores its own copy, taken when the last good start reported ready, so before Apply, when the next child throws, dies or never gets ready ([ER-3](DECISIONS.md#who-owns-what)) |
-| `listPlugins` and the Plugins settings page (FIX-3180) | **Builds on.** FIX-3227 adds install, export and manage |
+| `listPlugins` and `PluginSettingsPage` (FIX-3180) | **Builds on.** FIX-3227's `PluginsPage` lists plugins and links each settings page |
 | The admin flow's operator check and `restart` action (FIX-3165) | **Builds on.** Apply is an admin action under that check |
 | #6288 (closed): the Electron POC's in-app install | **Quarried** by FIX-3227 for the screen; its shell is FIX-3156's |
 
@@ -126,10 +126,10 @@ parallel. FIX-3156 consumes FIX-3227's install and is not in this set.
 |---|---|---|
 | Plugin Builder, a worker and its staging tools | A coding task (harness-manager); a hire | A coding task makes a branch and a PR for the project; a hire has no code. A worker in Teammates' team, its file tools over `createHostPlace` |
 | The diff view and Apply | `add`'s show step (`PluginShown`, with the hash it replaces) | Extends it with a base; an install is a diff with no base ([ER-8](DECISIONS.md#who-owns-what)) |
-| A local-folder source for `addPlugin` | The archive and git sources | One more source kind, not a pack round trip |
+| Preview and install, tied by the hash; upload and export routes | `addPlugin`'s `allow`; the keys route; `packPlugin` | One call cannot span two requests, so `addPlugin` becomes the two. The routes reuse the keys route's guard. Export archives without the rebuild |
 | The restart parent's copy and its restore | FIX-3191's on-disk record | Not that record: the new child can write it. The parent copies the enable map and the settings text into memory at each ready, and writes enables back through the trust record's lock |
 | Supervising start in the restart parent | The parent's exit-75 restart | Extends it: a child that dies or isn't ready in time is a failed start |
-| Off and remove | `enablePlugin` | `disablePlugin` beside it, under the same lock |
+| Off and remove; an enable's source | `enablePlugin` | A writer that drops an enable, and a recorded source, in the same record, file and lock |
 
 | The debt | |
 |---|---|

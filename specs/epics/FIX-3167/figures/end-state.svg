@@ -55,16 +55,16 @@
     <text class="t-s" x="336" y="91">the tree add will enable</text>
     <text class="t-s" x="336" y="106">no plugin module evaluated yet</text>
     <rect class="cell" x="32" y="138" width="274" height="74" rx="5"/>
-    <text class="t-b" x="46" y="160">The apply action</text>
-    <text class="t-s" x="46" y="177">operator only; add on the staged folder</text>
+    <text class="t-b" x="46" y="160">The install action</text>
+    <text class="t-s" x="46" y="177">operator only; preview, then install</text>
     <text class="t-s" x="46" y="192">the hash shown is the one enabled</text>
     <rect class="cell" x="322" y="138" width="274" height="74" rx="5"/>
     <text class="t-b" x="336" y="160">Put back on a failed start</text>
     <text class="t-s" x="336" y="177">threw, died, or never ready</text>
     <text class="t-s" x="336" y="192">from the parent&#x27;s own copy, once</text>
     <rect class="cell" x="32" y="224" width="274" height="74" rx="5"/>
-    <text class="t-b" x="46" y="246">The Plugins screen</text>
-    <text class="t-s" x="46" y="263">install a pack or a git address</text>
+    <text class="t-b" x="46" y="246">PluginsPage, in the app kit</text>
+    <text class="t-s" x="46" y="263">upload a pack, or a git address</text>
     <text class="t-s" x="46" y="278">export, turn off, remove</text>
     <rect class="cell" x="322" y="224" width="274" height="74" rx="5"/>
     <text class="t-b" x="336" y="246">A supervised restart</text>
