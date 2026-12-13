@@ -1,5 +1,5 @@
 <svg viewBox="0 0 940 346" role="img" xmlns="http://www.w3.org/2000/svg"
-     aria-label="Who owns what: six project rules against four epics. PR-1, a fill with no slot is skipped and reported: owned by FIX-3166, inherited by FIX-3165, FIX-3151 and FIX-3167. PR-2, bundles leave out the host's shared libraries: owned by FIX-3165, inherited by FIX-3166 and FIX-3167. PR-3, one plugin folder layout at every scope: owned by FIX-3166, inherited by FIX-3165, FIX-3151 and FIX-3167. PR-4, data and config per app under .flow-state: owned by FIX-3165, inherited by FIX-3166, FIX-3151 and FIX-3167. PR-5, .fsdev is refused by name: owned by FIX-3165, inherited by FIX-3151. PR-6, Teammates refuses teammates.json and .teammates by name: owned by FIX-3151, inherited by FIX-3165. FIX-3167 is optional, behind the kill line. Every rule has exactly one owner.">
+     aria-label="Who owns what: six project rules against four epics. PR-1, a fill with no slot is skipped and reported: owned by FIX-3166, inherited by FIX-3165, FIX-3151 and FIX-3167. PR-2, bundles leave out the host's shared libraries: owned by FIX-3165, inherited by FIX-3166 and FIX-3167. PR-3, one plugin folder layout at every scope: owned by FIX-3166, inherited by FIX-3165, FIX-3151 and FIX-3167. PR-4, data and config per app under .flow-state: owned by FIX-3165, inherited by FIX-3166, FIX-3151 and FIX-3167. PR-5, .fsdev is refused by name: owned by FIX-3165, inherited by FIX-3151. PR-6, Teammates refuses teammates.json and .teammates by name: owned by FIX-3151, inherited by FIX-3165. FIX-3167 has not started. Every rule has exactly one owner.">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
             --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
@@ -23,7 +23,7 @@
     <text class="t-b" x="446" y="36">FIX-3165</text><text class="t-s" x="446" y="50">app kit</text>
     <text class="t-b" x="546" y="36">FIX-3166</text><text class="t-s" x="546" y="50">plugins</text>
     <text class="t-b" x="646" y="36">FIX-3151</text><text class="t-s" x="646" y="50">Teammates</text>
-    <text class="t-b" x="746" y="36">FIX-3167</text><text class="t-s" x="746" y="50">builder · optional</text>
+    <text class="t-b" x="746" y="36">FIX-3167</text><text class="t-s" x="746" y="50">builder</text>
   </g>
 
   <g id="pr-1">

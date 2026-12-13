@@ -3,8 +3,9 @@
 [Spec](SPEC.md) · [Decisions](DECISIONS.md) · **Rules** · [Plan](PLAN.md)
 
 What every epic under this project obeys. Each rule has exactly one owner: the epic that
-implements and proves it. Every other epic inherits it. None is built yet, so *checked where* names
-the epic check that must prove it.
+implements and proves it. Every other epic inherits it. *Checked where* names the epic check that
+proves it. PR-6's owner has wrapped, with FIX-3169 and the clean-machine closure FIX-3162 merged;
+the others wait on their owners' closures, FIX-3182 and FIX-3175.
 
 | | Rule | Owner | Checked where |
 |---|---|---|---|
@@ -22,4 +23,6 @@ app kit owns the folder and refusing `.fsdev/`, Teammates 1.0 owns moving Teamma
 declare a slot beside `slot.*`; make a plugin an npm package for anything but native code; read
 `.agents/` or `.claude/` in the foundation rather than through a plugin; add config shared across
 apps before a second app exists; read anything from an untrusted folder but its `settings.json`, or
-record trust as a side effect of anything but the person's confirmation ([PD-6](DECISIONS.md#pd-6)).
+record trust as a side effect of anything but the person's confirmation ([PD-6](DECISIONS.md#pd-6));
+read or write a model key in a person's or principal's directory ([PD-7](DECISIONS.md#pd-7)); or put
+an OS-specific step (`/proc`, a shell-only command, a macOS-only path) in code the desktop app runs.

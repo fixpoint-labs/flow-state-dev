@@ -3,10 +3,11 @@
 [Spec](SPEC.md) · **Decisions** · [Rules](BUSINESS-RULES.md) · [Plan](PLAN.md)
 
 Calls that bind more than one epic under this project. A call one epic owns lives in that epic's
-spec. Every card below is the product owner's, made on 2026-12-10: PD-1 to PD-5 when FIX-3151 was
-re-scoped and FIX-3165 to FIX-3167 were filed, PD-6 as the answer A1 later that day. They are
-recorded in FIX-3165's and FIX-3166's merged epic specs and in
-[the working map](https://claude.ai/artifact/7Jd6vGDUVV4gDoGywjhPEV), and no epic reopens them.
+spec. Every card below is the product owner's. PD-1 to PD-5 were made on 2026-12-10, when FIX-3151
+was re-scoped and FIX-3165 to FIX-3167 were filed, and PD-6 as the answer A1 later that day; they
+are recorded in FIX-3165's and FIX-3166's merged epic specs and in
+[the working map](https://claude.ai/artifact/7Jd6vGDUVV4gDoGywjhPEV). PD-7 and PD-8 are his calls
+of 2026-12-12 and 2026-12-13, recorded in FIX-3212, FIX-3230 and FIX-3232. No epic reopens them.
 
 <a name="pd-1"></a>
 ### PD-1 · Two nouns: a kit declares extension points, a plugin is a folder that fills them
@@ -88,8 +89,41 @@ terminal. A plugin under `plugins/` is enabled by the hash of the tree `add` sho
 in by hand stays off. FIX-3165 owns the record and its grant (FIX-3176); FIX-3166's walk enforces
 it (FIX-3171). Rejected: loading a folder on presence; re-asking whenever its content changes.
 
+A command setting the host acts on (`setup`, `checks`, and the other `trustedOnly` values) is
+also fingerprinted when trust is granted. If a pulled commit changes it, the folder's value is
+ignored until the person confirms again (the owner's answer (b), 2026-12-10; FIX-3165 A1).
+
 **Costs** one confirmation per folder, and a trusted folder takes a later `git pull` without
-asking, prompt text included. Whether commands should re-ask is [Open](#open).
+asking for anything but a changed command setting.
+
+<a name="pd-7"></a>
+### PD-7 · Model keys belong to the install, not to a person
+
+**Binds** FIX-3165, FIX-3151, FIX-3167.
+
+One key file per `.flow-state` install, the install's `.flow-state/.env`, shared by every app run
+from it; keys set at launch override it, for servers and CI. `~/.flow-state/.env` is the install
+for runs outside a project folder, not a layer over a folder's keys. Rejected: keys per person or
+principal, which FIX-3181 shipped and FIX-3212 removed. Org-level keys (FIX-3231) come later;
+nothing built now may close them off. The move from "per app" to "per install" is FIX-3230,
+[#6451](https://github.com/fixpoint-labs/flow-state-dev/pull/6451) in review.
+
+**Costs** everyone on a shared server spends one key, with no per-person attribution. Accepted
+until an org brings its own.
+
+<a name="pd-8"></a>
+### PD-8 · The folder is the shared base, and each person adds their own plugins and workers on top
+
+**Binds** FIX-3165, FIX-3166, FIX-3167.
+
+A project's `.flow-state/` is what everyone gets. Each person layers their own plugins and workers
+on it from their own user scope. On a single-user host that is already true. On a server that
+serves many people it is not built: a person's own folder fills nothing there, and
+`add --scope user` refuses with "not yet on shared servers" (FIX-3216). The design is FIX-3232,
+which waits on keeping one person's workers and plugin code out of another's run. Rejected: the
+base only, for everyone, which closing FIX-3215 left as the interim.
+
+**Costs** isolation between people inside one server process, which no epic here builds yet.
 
 ## Who owns what
 
@@ -112,41 +146,29 @@ its report; Teammates 1.0 owns refusing its own old layout.
   and the trust record), `./react`. fsdev depends on it, never the reverse (FIX-3165 D2).
 - **Coding-run files live in `<checkout>/.flow-state/data/harness-manager/`**, kept out of commits
   by a rule the host writes to the common git dir's `info/exclude` (FIX-3165 D3, D6).
-- **Keys: the person's file outranks the folder's.** A folder `.env` is read only once trusted, only
-  fills unset names, and never sets a proxy or provider base URL (FIX-3165 D7).
-- **On a multi-principal host, user scope is per principal**, from the verified identity, with no
-  fallback to `~/.flow-state/`; trust stays the host OS user's (FIX-3165 D8).
-- **Plugin Builder waits** for the app kit and plugins to land their folder and slot pieces.
-- **After 1.0**: multi-session conversations (FIX-3168) and the macOS app (FIX-3156).
+- **Keys: one file per install** ([PD-7](#pd-7)). A folder `.env` is read only once trusted, only
+  fills unset names, and never sets a name that steers what a child loads or runs, a proxy or a
+  provider base URL (FIX-3165 D7, FIX-3200).
+- **On a multi-principal host, user scope is per principal for settings only**, from the verified
+  identity, with no fallback to `~/.flow-state/`; keys are never a principal's, and trust stays the
+  host OS user's (FIX-3165 D8). Whether per-principal settings stay at all is FIX-3165's to ask.
+- **Sign-in is the app host's.** `teammates serve` and `fsdev serve` are thin commands over one
+  sign-in (FIX-3198, FIX-3188), settled as Teammates 1.0 wrapped.
+- **Code the desktop app runs stays platform-neutral** (the owner, 2026-12-13): no `/proc`, no
+  shell-specific step and nothing macOS-only in the host, the app kit or plugins, because the
+  desktop app ships for Windows and Linux too (FIX-3228).
+- **Plugin Builder starts on what the app kit and plugins landed.** Its first issues, FIX-3227 and
+  FIX-3161, are next in the owner's queue.
+- **After 1.0**: multi-session conversations (FIX-3168). The owner moved FIX-3236, FIX-3224 and
+  FIX-3242 out of Teammates 1.0 on 2026-12-13.
 
-The same day's one-epic calls (Teammates' first UI slots, a default folder such as `~/Teammates`
+The 2026-12-10 one-epic calls (Teammates' first UI slots, a default folder such as `~/Teammates`
 in place of the `workdir` setting, left nav and command palette later) live in
 [FIX-3165's spec](https://github.com/fixpoint-labs/flow-state-dev/tree/main/specs/epics/FIX-3165), which builds them.
 
 <a name="open"></a>
 ## Open
 
-Settled since the last refresh: presence loading ([PD-6](#pd-6)); plugin roots through
-`openKitFolder` and confined installs (FIX-3166 ER-3, ER-7); `data/<app>/` as a root only
-(FIX-3165 ER-9); the run files (*decided once*).
-
-### Should a trusted folder ask again when its commands change?
-
-*Pending the product owner. Asked in FIX-3165's merged spec; the trust record is shared with
-FIX-3166, so the answer binds both.*
-
-- **Plain terms.** A folder is trusted once, by its path. After that, someone pushes a commit that
-  changes the folder's setup or check command, you pull it, and the app runs the new command on
-  your machine without asking.
-- **The trade-off.** (a) Keep it as is: no prompt after the first, and a pulled commit can run a
-  new command unasked. (b) The trust record also stores a hash of the folder's command settings
-  (`setup`, `checks`); when they change, those commands wait for a fresh confirmation, and every
-  other setting still loads without a prompt. (c) Hash all of `.flow-state/`: closes the most, but
-  asks on every pulled settings edit, which trains people to click through.
-- **My recommendation: (b).** One field in the trust record closes the sharpest case, and command
-  settings change rarely, so the prompt is rare and means something.
-- **What would change my mind.** Command settings turning out to change often, so (b) asks as
-  much as (c).
-- **What being wrong costs.** (b) wrongly: an occasional extra prompt. (a) wrongly: a pulled
-  commit runs a new command on the person's machine, on a server install as the server's user.
-  Answered before FIX-3176 and FIX-3171 are built, (b) is one field; after, a stored-record change.
+None. Settled since the last refresh: whether a trusted folder asks again when its commands change,
+answered (b) by the owner on 2026-12-10 ([PD-6](#pd-6)); model keys ([PD-7](#pd-7)); a person's own
+plugins and workers on a shared base ([PD-8](#pd-8)).
