@@ -1,6 +1,7 @@
 /**
- * Make `TEAMMATES_WORKDIR` a git checkout of this repository, for hosts
- * (Railway) whose build has no `.git` folder.
+ * Make `SUPER_APP_TEAMMATES_FOLDER`, the folder the super app opens Teammates
+ * on, a git checkout of this repository, for hosts (Railway) whose build has no
+ * `.git` folder. Unset, Teammates opens this checkout and nothing is cloned.
  *
  * The operator sets the path; this never creates or overwrites the variable.
  * A missing folder is filled with a shallow clone of `SUPER_APP_TEAMMATES_REPO`
@@ -41,8 +42,8 @@ const GIT_ENV_ALLOW = [
 ];
 
 /** The absolute path the operator named, or `undefined` when the variable is unset. */
-export function resolveWorkdir(env = process.env) {
-  const value = env.TEAMMATES_WORKDIR?.trim();
+export function resolveTeammatesFolder(env = process.env) {
+  const value = env.SUPER_APP_TEAMMATES_FOLDER?.trim();
   return value === undefined || value === "" ? undefined : resolve(value);
 }
 
@@ -60,15 +61,15 @@ function resolveBranch(env = process.env) {
  * @param {(args: string[], opts: { cwd?: string, env?: NodeJS.ProcessEnv }) => Promise<{ code: number, stdout: string, stderr: string }>} [options.run]
  * @param {(line: string) => void} [options.log]
  * @param {(line: string) => void} [options.warn]
- * @returns {Promise<{ status: "cloned"|"existing"|"skipped"|"error", reason?: string, workdir?: string }>}
+ * @returns {Promise<{ status: "cloned"|"existing"|"skipped"|"error", reason?: string, folder?: string }>}
  */
-export async function ensureTeammatesWorkdir({ env = process.env, run = runGit, log = () => {}, warn = () => {} } = {}) {
-  const workdir = resolveWorkdir(env);
-  if (workdir === undefined) return { status: "skipped", reason: "TEAMMATES_WORKDIR is not set" };
-  if (!env.TEAMMATES_WORKDIR.trim().startsWith("/")) {
-    const reason = `TEAMMATES_WORKDIR must be an absolute path, got ${JSON.stringify(workdir)}`;
+export async function ensureTeammatesFolder({ env = process.env, run = runGit, log = () => {}, warn = () => {} } = {}) {
+  const folder = resolveTeammatesFolder(env);
+  if (folder === undefined) return { status: "skipped", reason: "SUPER_APP_TEAMMATES_FOLDER is not set" };
+  if (!env.SUPER_APP_TEAMMATES_FOLDER.trim().startsWith("/")) {
+    const reason = `SUPER_APP_TEAMMATES_FOLDER must be an absolute path, got ${JSON.stringify(folder)}`;
     warn(reason);
-    return { status: "error", reason, workdir };
+    return { status: "error", reason, folder };
   }
 
   const repo = resolveRepo(env);
@@ -78,51 +79,51 @@ export async function ensureTeammatesWorkdir({ env = process.env, run = runGit, 
   try {
     let st;
     try {
-      st = statSync(workdir);
+      st = statSync(folder);
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
       st = undefined;
     }
 
     if (st !== undefined && !st.isDirectory()) {
-      const reason = `TEAMMATES_WORKDIR names ${workdir}, which is not a folder`;
+      const reason = `SUPER_APP_TEAMMATES_FOLDER names ${folder}, which is not a folder`;
       warn(reason);
-      return { status: "error", reason, workdir };
+      return { status: "error", reason, folder };
     }
 
-    if (st !== undefined && existsSync(join(workdir, ".git"))) {
-      log(`Teammates workdir ${workdir} already has a checkout; leaving it as is`);
-      return { status: "existing", workdir };
+    if (st !== undefined && existsSync(join(folder, ".git"))) {
+      log(`Teammates folder ${folder} already has a checkout; leaving it as is`);
+      return { status: "existing", folder };
     }
 
-    if (st !== undefined && readdirSync(workdir).length > 0) {
-      const hint = workdir === "/app" || workdir === process.cwd()
+    if (st !== undefined && readdirSync(folder).length > 0) {
+      const hint = folder === "/app" || folder === process.cwd()
         ? " Point it at a folder on the volume, for example /fsdev/flow-state-dev, not the deployed tree."
         : "";
-      const reason = `TEAMMATES_WORKDIR names ${workdir}, which already has files and is not a git checkout; leaving it alone.${hint}`;
+      const reason = `SUPER_APP_TEAMMATES_FOLDER names ${folder}, which already has files and is not a git checkout; leaving it alone.${hint}`;
       warn(reason);
-      return { status: "error", reason, workdir };
+      return { status: "error", reason, folder };
     }
 
     const clone = async (destination) => {
       const result = await withTrustedGit(env, token, (gitEnv, prefix) =>
-        run([...prefix, "clone", "--depth", "1", "--no-local", "--branch", branch, "--single-branch", "--", repo, destination], { env: gitEnv, cwd: dirname(workdir) }),
+        run([...prefix, "clone", "--depth", "1", "--no-local", "--branch", branch, "--single-branch", "--", repo, destination], { env: gitEnv, cwd: dirname(folder) }),
       );
       if (result.code !== 0) {
-        throw new Error(`git clone into ${workdir} failed: ${failureDetail(result, token)}`);
+        throw new Error(`git clone into ${folder} failed: ${failureDetail(result, token)}`);
       }
     };
     // Preserve the destination itself: it may be a mounted volume.
     const cloneDirectly = async () => {
-      mkdirSync(workdir, { recursive: true });
-      if (readdirSync(workdir).length > 0) {
-        throw new Error(`Teammates workdir ${workdir} is no longer empty; leaving it alone`);
+      mkdirSync(folder, { recursive: true });
+      if (readdirSync(folder).length > 0) {
+        throw new Error(`Teammates folder ${folder} is no longer empty; leaving it alone`);
       }
       try {
-        await clone(workdir);
+        await clone(folder);
       } catch (error) {
-        for (const entry of readdirSync(workdir)) {
-          rmSync(join(workdir, entry), { recursive: true, force: true });
+        for (const entry of readdirSync(folder)) {
+          rmSync(join(folder, entry), { recursive: true, force: true });
         }
         throw error;
       }
@@ -131,13 +132,13 @@ export async function ensureTeammatesWorkdir({ env = process.env, run = runGit, 
     if (st !== undefined) {
       await cloneDirectly();
     } else {
-      mkdirSync(dirname(workdir), { recursive: true });
-      const incoming = mkdtempSync(`${workdir}.incoming-`);
+      mkdirSync(dirname(folder), { recursive: true });
+      const incoming = mkdtempSync(`${folder}.incoming-`);
       try {
         await clone(incoming);
         try {
           // Rename replaces only an empty destination directory; never remove user data.
-          renameSync(incoming, workdir);
+          renameSync(incoming, folder);
         } catch (error) {
           if (error.code !== "EXDEV" && error.code !== "EBUSY") throw error;
           await cloneDirectly();
@@ -146,12 +147,12 @@ export async function ensureTeammatesWorkdir({ env = process.env, run = runGit, 
         rmSync(incoming, { recursive: true, force: true });
       }
     }
-    log(`cloned ${repo} into ${workdir}`);
-    return { status: "cloned", workdir };
+    log(`cloned ${repo} into ${folder}`);
+    return { status: "cloned", folder };
   } catch (error) {
-    const reason = `Preparing Teammates workdir ${workdir} failed: ${sanitize(error.message, token)}`;
+    const reason = `Preparing Teammates folder ${folder} failed: ${sanitize(error.message, token)}`;
     warn(reason);
-    return { status: "error", reason, workdir };
+    return { status: "error", reason, folder };
   }
 }
 

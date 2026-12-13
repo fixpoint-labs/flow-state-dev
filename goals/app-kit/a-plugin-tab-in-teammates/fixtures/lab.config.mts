@@ -1,6 +1,7 @@
 /**
- * The goal's Teammates: the lab's own host (`packages/teammates/host.mts`) on a fresh store over a
- * scratch checkout, with the plugin kits `GOAL_PLUGINS` names installed beside it and, when
+ * The goal's Teammates: the lab's own host (`packages/teammates/host.mts`) over the Teammates folder
+ * `fsdev dev` runs in (a scratch repository the run made with `teammatesFolder`), its store in that
+ * folder's data root, with the plugin kits `GOAL_PLUGINS` names installed beside it and, when
  * `GOAL_WITHHOLD` names a built-in tab, `teammatesSidebar` without it. `fsdev dev --config` serves
  * it over the pages the run built. Nothing here is imported by Teammates' page.
  *
@@ -12,6 +13,7 @@ import { dirname, join } from "node:path";
 import { defineKit } from "@flow-state-dev/core";
 import { openTeammates } from "../../../../packages/teammates/host.mts";
 import { teammates, teammatesSidebar } from "../../../../packages/teammates/kit.mts";
+import { teammatesStore } from "../../../teammates-lab/lab.mts";
 
 const need = (key: string) => {
   const value = process.env[key];
@@ -44,15 +46,16 @@ const PLUGINS = {
 
 const plugins = (process.env.GOAL_PLUGINS ?? "").split(",").filter((name) => name !== "");
 const withhold = process.env.GOAL_WITHHOLD ?? "";
-const store = need("TEAMMATES_STORE");
+const workdir = process.cwd();
+const store = teammatesStore(workdir);
 mkdirSync(dirname(store), { recursive: true });
 
 export default await openTeammates({
   store,
   model: "openai/gpt-6-luna",
   userId: need("TEAMMATES_USER"),
-  workdir: need("TEAMMATES_WORKDIR"),
-  runsRoot: join(dirname(store), "teammates-runs"),
+  workdir,
+  runsRoot: join(dirname(store), "runs"),
   scriptedHarnessStepMs: 200,
   kits: plugins.map((name) => PLUGINS[name as keyof typeof PLUGINS]()),
   ...(withhold === "" ? {} : { sidebar: teammatesSidebar().without(teammates.slots.tabs, withhold) }),

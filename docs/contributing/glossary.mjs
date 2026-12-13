@@ -1813,7 +1813,7 @@ export const AREAS = [
     why: "process tooling (this glossary and the guard's own test among them)",
   },
   { id: "goals", scope: false, re: /^goals\//, why: "tests of behaviour: renamed identifiers reach them through typecheck, their words stay" },
-  { id: "config", scope: false, re: /^[^/]+\.(json|ya?ml)$|^\.changeset\/config\.json$|^eslint\.config\.mjs$|^LICENSE$|^\.gitignore$|^\.ignore$|^\.node-version$/, why: "root configuration" },
+  { id: "config", scope: false, re: /^[^/]+\.(json|ya?ml)$|^\.changeset\/config\.json$|^eslint\.config\.mjs$|^LICENSE$|^\.gitignore$|^\.ignore$|^\.node-version$|^\.flow-state\/(settings\.json|\.gitignore)$/, why: "root configuration, and this repository's own Teammates folder" },
   { id: "package-src", scope: true, re: /^packages\/[^/]+\/src\// },
   { id: "package-tests", scope: true, re: /^packages\/[^/]+\/(test|tests|e2e)\// },
   { id: "package-other", scope: true, re: /^packages\// },
