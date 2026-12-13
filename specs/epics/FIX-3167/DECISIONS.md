@@ -4,8 +4,8 @@
 
 The calls above either child: what was chosen, what lost, and what each locks in. Two are the
 sign-off, and one fork is open for the owner. The owner set three things on 2026-12-13 in
-FIX-3161 and FIX-3227, and these cards build on them without reopening them: Plugin Builder
-writes **plugins**, it ships **on by default**, and the operator **approves a diff**.
+FIX-3161 and FIX-3227, and these cards build on them: Plugin Builder writes **plugins**, it ships
+**on by default**, and the operator **approves a diff**.
 
 ## The tree
 
@@ -13,10 +13,10 @@ writes **plugins**, it ships **on by default**, and the operator **approves a di
 flowchart TD
   E["FIX-3167"] --> D1["D1 · two children and a closure, now"]
   D1 -.->|"rejected"| X1["Plugin Builder alone · the commands are enough"]
-  E --> D2["D2 · one way in · staged, shown, add, restart, put back"]
+  E --> D2["D2 · one way in · stage, show, Apply, add, restart, put back"]
   D2 -.->|"rejected"| X2["Plugin Builder writes into plugins/ and applies itself"]
   E --> O["Open · safely means reviewed and reversible, or contained?"]
-  O -.->|"recommended"| O1["reviewed and reversible now · containment its own epic"]
+  O -.->|"recommended"| O1["reviewed and reversible now"]
 ```
 
 <a name="d1"></a>
@@ -26,7 +26,7 @@ flowchart TD
 |---|---|
 | **Instead of** | Plugin Builder alone, with install and share left to the `add`, `pack` and `share` commands |
 | **Because** | A plugin that only the terminal can hand on does not reach the desktop app (FIX-3156), which has no terminal, and nothing proves a builder's plugin travels |
-| **Locks in** | FIX-3227 waits for FIX-3161's apply path. A collapse trigger: if FIX-3227 needs an apply path of its own, the division is wrong |
+| **Locks in** | FIX-3227 waits for FIX-3161's apply action. A collapse trigger: if FIX-3227 needs an apply path of its own, the division is wrong |
 
 **What would change my mind:** the desktop app slips past this epic and nobody else asks for
 in-app install. Then FIX-3227 leaves the set and joins FIX-3156.
@@ -36,16 +36,16 @@ in-app install. Then FIX-3227 leaves the set and joins FIX-3156.
 It comes down to the desktop app: without a screen, a plugin travels only through a terminal.
 
 <a name="d2"></a>
-## D2 · One way in: staged, shown, approved, enabled by `add`, restarted, put back on a failed start
+## D2 · One way in: stage, show, Apply, enable by `add`, restart, put back on a failed start
 
 | | |
 |---|---|
-| **Instead of** | Plugin Builder writing straight into `plugins/<name>/` and applying through its own check and restart, as #6297's `applyKits` did |
-| **Because** | The enable binds the bytes shown (FIX-3166 ER-3). A tool that writes in place either breaks that binding or needs a second enable. Install from the screen needs the same steps, so a second path would appear by the second source |
-| **Locks in** | Plugin Builder stages outside `plugins/`, and applies by packing the staged tree and handing it to `addPlugin`, whose `allow` is the operator's yes on the diff. FIX-3191's last-good record grows the start's plugin enables. A change lands one restart later than a direct write would |
+| **Instead of** | Plugin Builder writing straight into `plugins/<name>/` and applying through its own check, chat yes and restart, as #6297's `applyKits` did |
+| **Because** | The enable binds the bytes shown (FIX-3166 ER-3). A tool that writes in place breaks that binding or needs a second enable, and install from the screen needs the same steps |
+| **Locks in** | Plugin Builder stages outside `plugins/` and builds the kit with `bundleEntry` alone; nothing imports the bundle. It writes `plugin.json`'s `config` itself, as data (FIX-3166 ER-6's "written by hand"), so the hash covers it and no code computes it; the start's plugin load refuses a `config` that doesn't match `kit.configSchema`. The diff page's **Apply** calls one admin action, under the operator check, which hands the staged folder to `addPlugin` as a local source, with no pack and no rebuild, so the hash enabled is the hash shown. Plugin Builder has no apply tool. FIX-3227's install calls the same action. Then the supervised restart, and the put-back of [ER-3](#who-owns-what) |
 
-**What would change my mind:** a plugin source that `addPlugin` cannot take as an archive or a
-git address. Then the source joins `addPlugin`, not a second path beside it.
+**What would change my mind:** a plugin source `addPlugin` cannot take. Then the source joins
+`addPlugin`, not a path beside it.
 
 ![D2 trade-off: one way in, chosen, beside writing into plugins/ and applying itself; decided by the hash enable](figures/d2-one-way-in.svg)
 
@@ -56,114 +56,120 @@ It comes down to the enable: writing in place breaks the hash binding, or double
 
 - **Plain terms.** A plugin is code that runs inside Teammates with your computer account's
   rights. It can read the install's keys and your files and reach the network, as Teammates can.
-  Plugin Builder writes that code. Your yes on the diff is what lets it run, and nothing else
-  limits it.
-- **The trade-off.** *Reviewed and reversible* ships with this epic: nothing runs before your
-  yes, only your own message can lead to one, and a start that fails puts itself back. Its cost:
-  a yes on code you skimmed grants it your full rights. *Contained* runs each plugin in its own
-  locked-down process, so a yes grants less. Its cost: every plugin hook and tool calls across a
-  process line, the kit format changes for every app, and it is an epic larger than this one. The
-  coding agents Teammates already runs are not contained either (FIX-3151).
-- **My recommendation:** reviewed and reversible now, with containment designed below and filed
-  as its own epic when the trigger fires.
+  Plugin Builder writes that code. Pressing Apply on the diff is what lets it run.
+- **The trade-off.** *Reviewed and reversible* ships with this epic: nothing runs before Apply,
+  only the operator's button applies, and a start that fails puts itself back. Its cost: Apply on
+  a skimmed diff grants full rights. *Contain the tools only* runs a plugin's tool bodies in a
+  child process started with Node's `--permission` flags, while its hooks and screens stay in
+  Teammates; the model's most-used reach is fenced, at the cost of a process call per tool use.
+  *Contain all plugin code* fences hooks too, changes the kit format for every app, and is an
+  epic larger than this one. Figma contains plugin code with no network by default; Letta runs
+  agent-written tools in an E2B sandbox. The coding agents Teammates already runs are not
+  contained (FIX-3151).
+- **My recommendation:** reviewed and reversible now. When the trigger fires, contain the tools
+  first.
 - **What would change my mind:** plugins from people you don't know, through a catalogue or a
-  shared link, or the people you show this to not reading a diff before saying yes.
-- **What being wrong costs:** if contained was right, a plugin you approved can read the keys in
-  the install's `.env` until you turn it off. If reviewed was right and we contain anyway, the
-  builder waits months for a boundary nobody asked for.
+  shared link, or people pressing Apply without reading the diff.
+- **What being wrong costs:** if containment was right, a plugin you approved can read the keys
+  in the install's `.env` until you turn it off. If reviewed was right and we contain anyway,
+  the builder waits on a boundary nobody asked for.
 
-**Designed here, not built.** Node's permission model (`--permission` with file, child-process
-and worker allow-lists) applies to a whole process, so code inside Teammates' process cannot be
-held to less than Teammates. A contained plugin runs in a child process started with those
-flags, its folder readable and nothing else; its kit's hooks and tools answer over a channel,
-and its UI fills already run in the page. Keys stay with FIX-3229's proxy. The plugin folder,
-`plugin.json` and the hash enable do not change; the kit's install contract does.
+The containment design goes in a follow-up epic when this fork closes.
 
-![Open fork: reviewed and reversible, recommended, beside contained plugin code; decided by what a yes grants](figures/open-containment.svg)
+![Open fork: reviewed and reversible, recommended, beside containing tools only and containing all plugin code; decided by what Apply grants](figures/open-containment.svg)
 
-It comes down to what a yes grants, against a process line through every hook and tool.
+It comes down to what Apply grants, against a process line through what is fenced.
 
 ## Who owns what
 
-![Who owns what: eight rules by three issues, each rule with one owner](figures/ownership.svg)
+![Who owns what: five rules by three issues, each rule with one owner](figures/ownership.svg)
 
 Read a row: one *owns* cell is where the rule is decided and built; a *uses* cell must not
-re-decide it; a *checks* cell is where the closure proves it.
+re-decide it; a *checks* cell is where the closure proves it. ER-5 to ER-7 moved to
+[the child specs](#for-the-child-specs), since each binds one child.
 
 | # | Rule every child obeys | Owner | Checked at |
 |---|---|---|---|
-| ER-1 | **Nothing runs before the yes, and the yes enables exactly what it saw.** Plugin Builder writes a staged copy outside `plugins/` and outside every path a start reads. The kit bundle is built before the diff, so the diff's tree hash is the hash `addPlugin` records. A write after the yes voids it. The check that loads the code runs only after the yes, in a child process | FIX-3161 · FIX-3227 uses for its show step | The closure, leg a's marker |
-| ER-2 | **One way in** ([D2](#d2)). Every in-app enable is `addPlugin` (FIX-3173); every restart is the admin flow's `restart`. Off is a dropped enable, which start already reads as not enabled. No second enable record, apply path or restart | FIX-3161 · FIX-3227 uses | Each spec review |
-| ER-3 | **A failed restart puts back the last good start's plugins, once,** with its settings: FIX-3191's record extended to the plugin enables and the trees they name. A cold start is never undone, as FIX-3191 says | FIX-3161 · FIX-3227 uses | The closure, leg b |
-| ER-4 | **Only the operator, on a trusted folder, from their own message.** The operator comes from the verified principal (BP-031), as the admin flow checks it. Plugin Builder applies only on a turn the operator's own message started; text in a page, a reply or a task applies nothing | FIX-3161 · FIX-3227 uses the admin check | The closure's control |
-| ER-5 | **Plugin Builder's reach.** Its tools write only the staged copy of a plugin it made, confined by `createHostPlace`. No shell, git or network. Never Teammates' code, settings, keys, the trust record, or another plugin: to change one it didn't make, it copies it under a new name | FIX-3161 | FIX-3161's spec review |
-| ER-6 | **No package install.** A plugin's code is bundled against the host's libraries; `add` copies bytes and drops `node_modules`. Neither child runs `npm`, `pnpm` or an install script, so FIX-3242 needs nothing from this set. An import the bundle cannot resolve fails with a named error | FIX-3161 · FIX-3227 uses | The closure's gap sweep |
-| ER-7 | **Platform-neutral.** Paths through `node:path` and `node:os`, no shell strings, no macOS-only locations. Opening or dropping a pack on the desktop window is FIX-3156's, calling FIX-3227's install action | FIX-3227 · FIX-3161 uses | Each spec review; CI on Linux |
-| ER-8 | **One view to approve a plugin tree.** Plugin Builder's diff and the screen's install both show a tree before it is enabled; an install is a diff with no base | FIX-3161 · FIX-3227 uses | FIX-3227's spec review |
+| ER-1 | **No plugin module is evaluated in any process before Apply, and the hash shown is the hash enabled.** [D2](#d2) is how | FIX-3161 · FIX-3227 uses | The closure, leg a's marker and hash |
+| ER-2 | **One way in** ([D2](#d2)): one apply action enables; every restart is the admin flow's `restart`; off is a dropped enable | FIX-3161 · FIX-3227 uses | Each spec review |
+| ER-3 | **A failed restart puts back the last good start's plugins, once.** Each good start snapshots the enable map from the trust record, under its lock, beside FIX-3191's settings record. A failed start restores both: one that throws, and one the restart parent sees exit before ready or not ready within a bounded timeout. A plugin added since the snapshot is dropped. A replaced one comes back on the tree FIX-3237's swap keeps, or comes back off and named. Only a restart the app asked for; a cold start is never undone | FIX-3161 · FIX-3227 uses | The closure, leg b |
+| ER-4 | **Only the operator, on a trusted folder, by the Apply action.** The admin flow's operator check, from the verified principal (BP-031). No tool, chat reply or page text applies anything | FIX-3161 · FIX-3227 uses | The closure's control |
+| ER-8 | **One view to approve a plugin tree, with one Apply.** Plugin Builder's diff and the screen's install; an install is a diff with no base | FIX-3161 · FIX-3227 uses | FIX-3227's spec review |
 
 ## Coordination seams
 
 | Seam | Between | Rule |
 |---|---|---|
-| The last-good record | FIX-3161, FIX-3227, and FIX-3191's code | 3161 extends it once; 3227's restart uses it unchanged |
+| The restart parent | FIX-3161 and FIX-3156 (#6466) | 3161 adds start supervision (ER-3); 3156 adds a cooperative stop and a port report. One supervision path, whichever lands second builds on the first |
+| The kept tree | FIX-3161 and FIX-3237 | 3237's stage-and-swap in `add` keeps the replaced tree; 3161 keeps it until the next good start |
+| The settings put-back | FIX-3161 and FIX-3240 | 3240 puts back only unchanged files; the enable restore follows the same rule |
 | The approve view | FIX-3161 and FIX-3227 | 3161 builds it; 3227 shows an install in it (ER-8) |
-| The Plugins page | FIX-3227 and FIX-3180's page | 3227 adds actions to the one page; a Plugin Builder plugin is listed like any other |
-| The install action | FIX-3227 and FIX-3156 | The desktop's open and drop call it; no second install in the shell |
-| The gate's kit import | This set and FIX-3225 | FIX-3225 item 4 stays FIX-3166's; ER-1 keeps Plugin Builder out of `plugins/`, so no new window opens |
+| The Plugins page | FIX-3227 and FIX-3180's page | 3227 adds actions to the one page |
+| The install action | FIX-3227 and FIX-3156 | The desktop's open and drop call it |
+| The gate's kit import | This set and FIX-3225 | Item 4 stays FIX-3166's; Plugin Builder never writes in `plugins/` |
+
+## For the child specs
+
+Seeds, not rules. Each binds one child.
+
+**FIX-3161**
+- Tools write only the staged copy of a plugin it made, through `createHostPlace`: no shell, git
+  or network; never Teammates' code, settings, keys, the trust record or another plugin. To change
+  someone else's plugin, it copies it under a new name.
+- It never writes `kit/bundle.mjs`. The host builds it from the source shown; the diff marks it
+  derived, and it is hashed. Bundling takes no plugin-supplied bundler config.
+- Cut a separate post-Apply child check unless it is `pluginKits` on the staged tree, unchanged.
+  The supervised restart already starts a fresh child and undoes a failure.
+- No package install: code is bundled against the host's libraries. An import the bundle cannot
+  resolve fails with a named error. FIX-3242 needs nothing from this set.
+- Reuse: `scratchDiff` and `RunChanges` for the diff; `PluginShown` grows a base and
+  `writeShown` renders it; `openBuiltInTeam` for the worker; the enable snapshot under
+  `trust.ts`'s `updateRecord`; Chief of Staff routes "change Teammates" here.
+
+**FIX-3227**
+- `disablePlugin` beside `enablePlugin`, under the same lock.
+- FIX-3214 (the screen shows a refused plugin as ready) lands before it or inside it.
+- Export packs the enabled bytes; it never rebuilds or imports.
+- Platform-neutral: paths through `node:path` and `node:os`, no shell strings, no macOS-only
+  locations. The desktop's open and drop are FIX-3156's.
+
+**FIX-3243**
+- Leg b's plugin throws on import. Leg a's marker is written when the module first loads.
+- Pin the installer for the packed install, or depend on FIX-3222.
 
 ## Decided in review, recorded so no child reopens them
 
-- **Where a Plugin Builder plugin lands: the folder's `.flow-state/plugins/`,** as FIX-3161 says
-  and as `add` defaults; the person's own `~/.flow-state/plugins/` when they ask for it to be
-  theirs, on a one-person install (on a server for many, `add` refuses the user scope). That
-  keeps the standing call: each person can add their own on top of the shared base.
-- **Plugin Builder changes only plugins it made** (ER-5). Editing a friend's plugin in place
-  breaks what `share` hands on and the hash the person enabled. *Would change:* the owner wants
-  in-place edits of any plugin.
-- **The desktop's open and drop are FIX-3156's.** FIX-3156's own description claims them; FIX-3227
-  ships the screen and the action both use. The closure proves the browser.
-- **The children start once this spec merges.** The epic description held them until FIX-3165 and
-  FIX-3166 landed their folder and slot pieces; every piece consumed here is Done on `main`.
-- **FIX-3161 blocks FIX-3227** in Linear, for ER-3. Both are specced in parallel.
+- **Where a Plugin Builder plugin lands: the folder's `.flow-state/plugins/`,** as FIX-3161 says;
+  the person's `~/.flow-state/plugins/` when they ask, on a one-person install. Per-person on a
+  shared server is FIX-3232.
+- **The yes is a button, not a chat reply** (EM, from the analysis on #6469). Injection is ruled
+  out by how the pieces connect, and install and Plugin Builder share one Apply.
+- **The desktop's open and drop are FIX-3156's.** The closure proves the browser.
+- **The children start once this spec merges.** Every piece consumed is Done on `main`.
+- **FIX-3161 blocks FIX-3227** in Linear, for ER-3.
 
 ## What the end-state POC showed
 
-None built. #6297 already ran the hardest part (a builder's tools, the user-turn gate, a check
-in a child process) end to end on the kit model, and D2 composes the rest from code on `main`.
+None built. #6297 ran a builder's tools end to end on the kit model, and D2 composes the rest.
 
 ## Analysis
 
-### Analysis — FIX-3167 epic spec · 2026-12-13 · watermark 2026-12-13
+### Analysis — FIX-3167 epic spec · 2026-12-13 · watermark 2026-12-12
 
-**Verdict:** Right approach, with changes — the changes are folded (D2, ER-3, ER-8).
-
-Run inline by the author: this dispatch had no sub-agent tool, so the analyst was not
-independent. Re-run it fresh before the gate if the coordinator can.
-
-1. Reuse — `addPlugin`, `packPlugin`, `sharePlugin`, `enablePlugin` (reuse); FIX-3191's last-good
-   (extend); `listPlugins` and the settings page (extend); `createHostPlace` (reuse); start's
-   gate (reuse, in a child). Nothing treated as new has an existing piece.
-2. Prior art — VS Code extensions run in a separate extension host process, not contained, and
-   lean on a marketplace and trust prompts; Claude Code asks for folder trust once and runs
-   hooks with full rights. Both choose reviewed over contained, the open fork's recommendation.
-3. Other shapes — one issue (Plugin Builder writes and installs) loses: install from a file is
-   not Plugin Builder's job. Plugin Builder as a coding task loses: a branch and a PR for a
-   folder that is not a repository.
-4. New factors — FIX-3230 (keys per install), FIX-3242 (install scripts), FIX-3225 (gate gaps),
-   FIX-3228 (desktop on Windows and Linux): ER-6, ER-7 and the seams carry them.
-5. Necessity — FIX-3227 is the weakest child; D1 keeps it on the desktop app's need.
-6. Ergonomics — the person meets one new thing, a diff to approve. No new framework term.
-7. Concerns — a yes on code grants full rights; the open fork.
-
-| Finding | Objective | Changes the approach? | Disposition |
-|---|---|---|---|
-| The rollback covered settings only; a builder's plugin could keep the app down | 7 | Yes | Folded: ER-3 |
-| Two "show before enable" views would appear | 1 | Yes | Folded: ER-8 |
-| Writing in `plugins/` breaks the hash enable | 3 | Yes | Folded: D2, ER-1 |
+The independent pass is [on #6469](https://github.com/fixpoint-labs/flow-state-dev/pull/6469#issuecomment-7681402017):
+**right approach, with changes.** Folded: building through `pack` imported the bundle before
+the yes (D2, ER-1); `addPlugin` takes the staged folder (D2); the yes is an admin action (ER-2,
+ER-4, ER-8); ER-3 priced against the trust record, FIX-3237 and FIX-3240; the tools-only
+containment option (Open). Recorded: the child-spec seeds above. The author's inline pass,
+superseded, found the same rollback gap.
 
 ## How it got here
 
-- **Drafted (Dec 13)** — two children and a closure under one outcome. FIX-3243 filed as the
-  closure; FIX-3161 blocks FIX-3227. One fork open.
+- **Drafted (Dec 13)** — two children and a closure. FIX-3243 filed as the closure; FIX-3161
+  blocks FIX-3227. One fork open.
+- **Review round 1 (Dec 13)** — Codex: packing imported plugin code before the yes, and a dead
+  or hung child escaped the rollback. The analysis: Apply is an admin action, `addPlugin` takes
+  the staged folder, ER-3 priced honestly, a middle containment option. Cursor: ER-5 to ER-7
+  moved to the child specs.
 
 **Open: one** — [reviewed and reversible, or contained](#open-containment).

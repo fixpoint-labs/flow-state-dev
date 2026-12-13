@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="Open fork: what does safely mean for plugin code? Recommended: reviewed and reversible, now. Instead of: contained plugin code. It comes down to what a yes grants: your full rights, where containment grants less. The price of containment: a process line through every hook and tool, and an epic larger than this one. Both keep review and rollback. Locks in containment designed here and filed when it fires. Flips if plugins come from people you don&#x27;t know, or a yes is given without reading the diff."
+<svg viewBox="0 0 940 418" role="img" aria-label="Open fork: what does safely mean for plugin code? Recommended: reviewed and reversible. Instead of: containing only the plugin&#x27;s tool bodies in a child process with Node&#x27;s permission flags, or containing all plugin code. It comes down to what Apply grants: your full rights, less for tool calls only, or less for everything. Costs: a process call per tool use, or a process line through every hook and a kit format change. All three keep review and rollback. Locks in tools contained first when the trigger fires, designed in a follow-up epic. Flips if plugins come from people you don&#x27;t know, or Apply is pressed without reading the diff."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -49,56 +49,68 @@
     <text class="t-q" x="32" y="52">What does “safely” mean for plugin code?</text>
   </g>
   <g id="options">
-    <rect class="rec" x="212" y="76" width="348" height="46" rx="5"/>
-    <text class="t-tag c-code" x="228" y="93">RECOMMENDED</text>
-    <text class="t-h c-code" x="228" y="112">Reviewed and reversible, now</text>
-    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
-    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">Contained plugin code</text>
+    <rect class="rec" x="212" y="76" width="224" height="46" rx="5"/>
+    <text class="t-tag c-code" x="226" y="93">RECOMMENDED</text>
+    <text class="t-h c-code" x="226" y="112">Reviewed, reversible</text>
+    <rect class="lost" x="452" y="76" width="224" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="466" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="466" y="112">Contain tools only</text>
+    <rect class="lost" x="692" y="76" width="224" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="706" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="706" y="112">Contain all code</text>
   </g>
   <g id="row-1">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">WHAT A YES</text>
+    <text class="t-lbl" x="32" y="156">WHAT APPLY</text>
     <text class="t-lbl" x="32" y="169">GRANTS</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
-    <text class="mark minus" x="228" y="162">−</text>
-    <text class="t-b" x="248" y="161">Your full rights</text>
-    <text class="t-s" x="248" y="179">a skimmed diff can read the keys</text>
-    <text class="mark plus" x="592" y="162">+</text>
-    <text class="t-b" x="612" y="161">Less than your rights</text>
-    <text class="t-s" x="612" y="179">its folder, and what it is given</text>
+    <text class="mark minus" x="216" y="162">−</text>
+    <text class="t-b" x="234" y="161">Your full rights</text>
+    <text class="t-s" x="234" y="179">a skimmed diff can read keys</text>
+    <text class="mark tie" x="456" y="162">=</text>
+    <text class="t-b" x="474" y="161">Less, for tool calls</text>
+    <text class="t-s" x="474" y="179">hooks still have full rights</text>
+    <text class="mark plus" x="696" y="162">+</text>
+    <text class="t-b" x="714" y="161">Less than your rights</text>
+    <text class="t-s" x="714" y="179">its folder, and what it is given</text>
   </g>
   <g id="row-2">
     <text class="t-lbl" x="32" y="220">COST</text>
-    <text class="mark plus" x="228" y="226">+</text>
-    <text class="t-b" x="248" y="225">Ships with this epic</text>
-    <text class="t-s" x="248" y="243">no change to the kit format</text>
-    <text class="mark minus" x="592" y="226">−</text>
-    <text class="t-b" x="612" y="225">A process line through every hook</text>
-    <text class="t-s" x="612" y="243">and tool; an epic larger than this one</text>
+    <text class="mark plus" x="216" y="226">+</text>
+    <text class="t-b" x="234" y="225">Ships with this epic</text>
+    <text class="t-s" x="234" y="243">no change to the kit format</text>
+    <text class="mark minus" x="456" y="226">−</text>
+    <text class="t-b" x="474" y="225">A process call per tool</text>
+    <text class="t-s" x="474" y="243">a channel for tool bodies</text>
+    <text class="mark minus" x="696" y="226">−</text>
+    <text class="t-b" x="714" y="225">A process line everywhere</text>
+    <text class="t-s" x="714" y="243">kit format changes; an epic</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
   <g id="row-3">
     <text class="t-lbl" x="32" y="278">BACKSTOP</text>
-    <text class="mark plus" x="228" y="284">+</text>
-    <text class="t-b" x="248" y="283">Only your message, and a way back</text>
-    <text class="t-s" x="248" y="301">a failed start puts itself back</text>
-    <text class="mark tie" x="592" y="284">=</text>
-    <text class="t-b" x="612" y="283">The same, as well</text>
-    <text class="t-s" x="612" y="301">review and rollback still apply</text>
+    <text class="mark plus" x="216" y="284">+</text>
+    <text class="t-b" x="234" y="283">Only Apply, and a way back</text>
+    <text class="t-s" x="234" y="301">a failed start puts itself back</text>
+    <text class="mark tie" x="456" y="284">=</text>
+    <text class="t-b" x="474" y="283">The same, as well</text>
+    <text class="t-s" x="474" y="301">review and rollback apply</text>
+    <text class="mark tie" x="696" y="284">=</text>
+    <text class="t-b" x="714" y="283">The same, as well</text>
+    <text class="t-s" x="714" y="301">review and rollback apply</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
   <g id="locks-in">
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
-    <text class="t-b" x="32" y="369">Containment designed, filed when it fires</text>
-    <text class="t-s" x="32" y="387">the plugin folder and enable do not change</text>
+    <text class="t-b" x="32" y="369">Tools contained first, when it fires</text>
+    <text class="t-s" x="32" y="387">the design goes in a follow-up epic</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="349">FLIPS IF</text>
     <text class="t-b" x="494" y="369">Plugins from people you don&#x27;t know</text>
-    <text class="t-s" x="494" y="387">or a yes given without reading the diff</text>
+    <text class="t-s" x="494" y="387">or Apply pressed without reading the diff</text>
   </g>
 </svg>

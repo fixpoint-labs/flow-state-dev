@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 470" role="img" aria-label="What is in the box. In the box, this epic: Plugin Builder, a worker whose tools write a staged plugin; a diff to approve; a check after the yes; apply through the shipped add and the app host&#x27;s restart; rollback of plugins on a failed restart; and the Plugins screen&#x27;s install, export and manage. Composed in from the plugins and app kit epics: add, pack and share, the hash enable, the restart, the last-good record, and the Plugins settings page. Elsewhere: the desktop&#x27;s open and drop, FIX-3156, and install scripts, FIX-3242. Below a fence, not built: containment of plugin code, a registry, package installs for plugins, and editing someone else&#x27;s plugin in place."
+<svg viewBox="0 0 940 470" role="img" aria-label="What is in the box. In the box, this epic: Plugin Builder, a worker that stages a plugin and cannot apply it; a diff with one Apply; the apply action, operator only, enabling the staged folder through add; a supervised restart; a put-back of settings and the enable map when a start throws, dies or is never ready; and the Plugins screen&#x27;s install, export and manage. Composed in from the plugins and app kit epics: add, pack and share, the hash enable, the restart, the last-good record, and the Plugins settings page. Elsewhere: the desktop&#x27;s open and drop, FIX-3156, and install scripts, FIX-3242. Below a fence, not built: containment of plugin code, a registry, package installs for plugins, and editing someone else&#x27;s plugin in place."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -49,27 +49,27 @@
     <rect class="cell" x="32" y="52" width="274" height="74" rx="5"/>
     <text class="t-b" x="46" y="74">Plugin Builder</text>
     <text class="t-s" x="46" y="91">a worker, on by default</text>
-    <text class="t-s" x="46" y="106">writes a staged plugin, nothing else</text>
+    <text class="t-s" x="46" y="106">stages a plugin; it cannot apply</text>
     <rect class="cell" x="322" y="52" width="274" height="74" rx="5"/>
-    <text class="t-b" x="336" y="74">A diff to approve</text>
+    <text class="t-b" x="336" y="74">A diff, and one Apply</text>
     <text class="t-s" x="336" y="91">the tree add will enable</text>
-    <text class="t-s" x="336" y="106">nothing in it has run</text>
+    <text class="t-s" x="336" y="106">no plugin module evaluated yet</text>
     <rect class="cell" x="32" y="138" width="274" height="74" rx="5"/>
-    <text class="t-b" x="46" y="160">A check after the yes</text>
-    <text class="t-s" x="46" y="177">start&#x27;s own gate, in a child</text>
-    <text class="t-s" x="46" y="192">then add enables the tree</text>
+    <text class="t-b" x="46" y="160">The apply action</text>
+    <text class="t-s" x="46" y="177">operator only; add on the staged folder</text>
+    <text class="t-s" x="46" y="192">the hash shown is the one enabled</text>
     <rect class="cell" x="322" y="138" width="274" height="74" rx="5"/>
     <text class="t-b" x="336" y="160">Put back on a failed start</text>
-    <text class="t-s" x="336" y="177">the last good plugins, once</text>
-    <text class="t-s" x="336" y="192">FIX-3191&#x27;s record, extended</text>
+    <text class="t-s" x="336" y="177">threw, died, or never ready</text>
+    <text class="t-s" x="336" y="192">settings and the enable map, once</text>
     <rect class="cell" x="32" y="224" width="274" height="74" rx="5"/>
     <text class="t-b" x="46" y="246">The Plugins screen</text>
     <text class="t-s" x="46" y="263">install a pack or a git address</text>
     <text class="t-s" x="46" y="278">export, turn off, remove</text>
     <rect class="cell" x="322" y="224" width="274" height="74" rx="5"/>
-    <text class="t-b" x="336" y="246">Only the operator&#x27;s yes</text>
-    <text class="t-s" x="336" y="263">from their own message</text>
-    <text class="t-s" x="336" y="278">on a trusted folder</text>
+    <text class="t-b" x="336" y="246">A supervised restart</text>
+    <text class="t-s" x="336" y="263">the restart parent watches start</text>
+    <text class="t-s" x="336" y="278">a bounded wait for ready</text>
   </g>
   <g id="composed-in">
     <rect class="from" x="628" y="16" width="296" height="186" rx="7"/>
@@ -77,7 +77,7 @@
     <text class="t-b" x="644" y="62">· add, pack, share</text>
     <text class="t-b" x="644" y="88">· the hash enable of a tree</text>
     <text class="t-b" x="644" y="114">· the admin flow&#x27;s restart</text>
-    <text class="t-b" x="644" y="140">· the last-good record</text>
+    <text class="t-b" x="644" y="140">· the settings last-good record</text>
     <text class="t-b" x="644" y="166">· the Plugins settings page</text>
   </g>
   <g id="elsewhere">

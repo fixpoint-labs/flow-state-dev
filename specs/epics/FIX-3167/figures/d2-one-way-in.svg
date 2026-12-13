@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D2, how does a change reach the running app? Chosen: one way in, stage, show, enable through add, restart, and put back on a failed start. Instead of: Plugin Builder writes into plugins and applies itself. It comes down to the hash enable: the bytes shown are the bytes enabled, where a write in place breaks it or needs a second enable. The price: a pack and an add per change. The next source takes the same path. Locks in one apply path and one rollback. Flips if a source cannot be an archive or a git address."
+<svg viewBox="0 0 940 418" role="img" aria-label="D2, how does a change reach the running app? Chosen: one way in, stage, show, Apply, enable through add on the staged folder, restart, and put back on a failed start. Instead of: Plugin Builder writes into plugins and applies itself. It comes down to the hash enable: the bytes shown are the bytes enabled, where a write in place breaks it or needs a second enable. The price: a button press and a restart per change. The next source takes the same path. Locks in one apply action under the operator check; Plugin Builder has no apply tool. Flips if a source cannot be an archive or a git address."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -51,7 +51,7 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">One way in: stage, show, add, restart</text>
+    <text class="t-h c-code" x="228" y="112">One way in: stage, show, Apply, add</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">Write into plugins/, apply itself</text>
@@ -64,7 +64,7 @@
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
     <text class="t-b" x="248" y="161">The bytes shown are the bytes enabled</text>
-    <text class="t-s" x="248" y="179">add records the hash of the diff&#x27;s tree</text>
+    <text class="t-s" x="248" y="179">add takes the staged folder; no rebuild</text>
     <text class="mark minus" x="592" y="162">−</text>
     <text class="t-b" x="612" y="161">Broken, or a second enable</text>
     <text class="t-s" x="612" y="179">a write in place changes the tree</text>
@@ -72,8 +72,8 @@
   <g id="row-2">
     <text class="t-lbl" x="32" y="220">SPEED</text>
     <text class="mark minus" x="228" y="226">−</text>
-    <text class="t-b" x="248" y="225">A pack and an add per change</text>
-    <text class="t-s" x="248" y="243">and one restart</text>
+    <text class="t-b" x="248" y="225">A button press and a restart</text>
+    <text class="t-s" x="248" y="243">a chat yes is not enough</text>
     <text class="mark plus" x="592" y="226">+</text>
     <text class="t-b" x="612" y="225">A direct write</text>
     <text class="t-s" x="612" y="243">then a restart</text>
@@ -83,8 +83,8 @@
     <text class="t-lbl" x="32" y="278">THE NEXT</text>
     <text class="t-lbl" x="32" y="291">SOURCE</text>
     <text class="mark plus" x="228" y="284">+</text>
-    <text class="t-b" x="248" y="283">The screen&#x27;s install takes the same path</text>
-    <text class="t-s" x="248" y="301">one rollback, one restart</text>
+    <text class="t-b" x="248" y="283">Install calls the same Apply</text>
+    <text class="t-s" x="248" y="301">one action, one put-back</text>
     <text class="mark minus" x="592" y="284">−</text>
     <text class="t-b" x="612" y="283">A second apply path</text>
     <text class="t-s" x="612" y="301">by the second plugin source</text>
@@ -93,8 +93,8 @@
   <g id="locks-in">
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
-    <text class="t-b" x="32" y="369">One apply path and one rollback</text>
-    <text class="t-s" x="32" y="387">FIX-3191&#x27;s record grows the plugin enables</text>
+    <text class="t-b" x="32" y="369">One apply action, under the operator check</text>
+    <text class="t-s" x="32" y="387">Plugin Builder has no apply tool</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
