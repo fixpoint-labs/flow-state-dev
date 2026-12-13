@@ -280,7 +280,7 @@ export async function writeKey(from: ReadFrom, scope: SettingsScope, name: strin
  * Set, or with `null` remove, every key in `entries` in the install's `.env`,
  * keeping the file's other lines, comments included, in place. One read and
  * one atomic write (mode 0600) under a lock beside the file, so the batch
- * lands whole or not at all. Never records trust.
+ * lands whole or not at all. An empty batch does nothing. Never records trust.
  *
  * `scope` is always `"folder"`, the install: keys are per install, so the user
  * scope takes none. The parameter stays so a key source beside the install
@@ -294,6 +294,7 @@ export async function writeKey(from: ReadFrom, scope: SettingsScope, name: strin
  */
 export async function writeKeys(from: ReadFrom, entries: Readonly<Record<string, string | null>>, scope: SettingsScope): Promise<void> {
   const names = Object.keys(entries);
+  if (names.length === 0) return;
   for (const name of names) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`"${name}" is not a variable name.`);
   const named = names.join(", ");
   const file = installKeyFile(from);
@@ -308,7 +309,6 @@ export async function writeKeys(from: ReadFrom, entries: Readonly<Record<string,
   }
   // Every value is checked before the file is touched.
   const lines = new Map(names.map((name) => [name, entries[name] === null ? undefined : envLine(name, entries[name] as string)]));
-  if (lines.size === 0) return;
   await mkdir(dirname(file), { recursive: true });
   const lease = await acquireLock(`${file}.lock`, KEY_LOCK_BOUNDS, { owner: "writeKeys", what: file });
   try {

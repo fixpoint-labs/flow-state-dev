@@ -77,10 +77,10 @@ async function installPlugin(scopePath: string, name: string, enable = true): Pr
 /** The app's own kit: `setup` marked trustedOnly, as a host command is. */
 const appKit = { kitName: "note-app", configSchema: z.object({ title: z.string().min(1).optional(), setup: trustedOnly(z.string()).optional() }).strict() };
 
-async function open({ trusted = true, restart, dataRoot }: { trusted?: boolean; restart?: () => void; dataRoot?: string } = {}) {
-  box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
-  if (trusted) await grantTrust(box.root, []);
-  const admin = appAdmin({ app: "note-app", workingRoot: box.root, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }) });
+async function open({ trusted = true, restart, dataRoot, workingRoot = box.root }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string } = {}) {
+  box.plant(workingRoot, { ".flow-state/settings.json": "{}\n" });
+  if (trusted) await grantTrust(workingRoot, []);
+  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }) });
   const state = createFlowState({
     flows: [admin.flow],
     adapters: [admin.adapter],
@@ -363,6 +363,12 @@ describe("the keys route", () => {
     expect(answer.status).toBe(400);
     expect(((await answer.json()) as { message: string }).message).toContain("disk full");
     expect(readFileSync(file, "utf8")).toBe(kept);
+  });
+
+  it("answers an empty batch with a no-op, even for an app opened on the home folder, which holds no keys", async () => {
+    const { as } = await open({ workingRoot: box.home });
+    expect((await as(OPERATOR).setKeys({ keys: {} })).status).toBe(200);
+    expect(existsSync(join(box.home, ".flow-state/.env"))).toBe(false);
   });
 
   it("refuses a key on an install nobody trusted, naming the app's init --trust, writing nothing", async () => {

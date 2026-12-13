@@ -325,6 +325,11 @@ describe("writeKeys", () => {
     expect(readFileSync(join(box.root, ".flow-state/.env"), "utf8")).toBe("# mine\nA=one\nC=3\n");
   });
 
+  it("does nothing for an empty batch, even for an app opened on the home folder", async () => {
+    await expect(writeKeys({ workingRoot: box.home, trust: trusted }, {}, "folder")).resolves.toBeUndefined();
+    expect(existsSync(join(box.home, ".flow-state/.env"))).toBe(false);
+  });
+
   it("checks every entry before writing: one bad value or name and none of the batch lands", async () => {
     box.plant(box.root, { ".flow-state/.env": "A=1\n" });
     const from = { workingRoot: box.root, trust: trusted };
