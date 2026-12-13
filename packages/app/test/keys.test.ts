@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FOLDER_ENV_REFUSED, grantTrust, readKeys, resolveScopes, resolveTrust, writeKey } from "../src/host/index";
+import { FOLDER_ENV_REFUSED, grantTrust, readKeys, resolveScopes, resolveTrust, writeKey, writeKeys } from "../src/host/index";
 import { useSandbox } from "./helpers";
 
 const box = useSandbox();
@@ -315,5 +315,21 @@ describe("writeKey", () => {
     const from = { workingRoot: box.root, trust: trusted };
     await expect(writeKey(from, "folder", "A", "a # b")).rejects.toThrow(/doesn't read back/);
     expect(existsSync(join(box.root, ".flow-state/.env"))).toBe(false);
+  });
+});
+
+describe("writeKeys", () => {
+  it("sets, replaces and removes a batch in one write, keeping other lines in place", async () => {
+    box.plant(box.root, { ".flow-state/.env": "# mine\nA=1\nB=2\n" });
+    await writeKeys({ workingRoot: box.root, trust: trusted }, { A: "one", B: null, C: "3" }, "folder");
+    expect(readFileSync(join(box.root, ".flow-state/.env"), "utf8")).toBe("# mine\nA=one\nC=3\n");
+  });
+
+  it("checks every entry before writing: one bad value or name and none of the batch lands", async () => {
+    box.plant(box.root, { ".flow-state/.env": "A=1\n" });
+    const from = { workingRoot: box.root, trust: trusted };
+    await expect(writeKeys(from, { A: "fine", B: "a # b" }, "folder")).rejects.toThrow(/B's value .*doesn't read back/);
+    await expect(writeKeys(from, { A: "fine", "B-C": "x" }, "folder")).rejects.toThrow(/"B-C" is not a variable name/);
+    expect(readFileSync(join(box.root, ".flow-state/.env"), "utf8")).toBe("A=1\n");
   });
 });

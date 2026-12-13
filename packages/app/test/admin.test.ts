@@ -5,7 +5,7 @@
 // conditions (a)-(d); the key-write limits are ported from #6321's teammates-admin tests).
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createClient, viewRef } from "@flow-state-dev/client";
 import { createFlowState, createInProcessFetch, PrincipalResolutionError } from "@flow-state-dev/engine";
@@ -16,9 +16,23 @@ import { recordFailure } from "../src/host/server/last-failure";
 import { trustedOnly } from "../src/kit/index";
 import { useSandbox } from "./helpers";
 
+// The atomic write, still run, unless a test arms `writeFault` to fail the write whose content it matches.
+const writeFault = vi.hoisted(() => ({ when: undefined as ((content: string) => boolean) | undefined }));
+vi.mock("@flow-state-dev/engine/host", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@flow-state-dev/engine/host")>();
+  return {
+    ...actual,
+    atomicWriteFile: vi.fn(async (...args: Parameters<typeof actual.atomicWriteFile>) => {
+      if (writeFault.when?.(String(args[1])) === true) throw new Error("disk full");
+      return actual.atomicWriteFile(...args);
+    }),
+  };
+});
+
 const box = useSandbox();
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
+  writeFault.when = undefined;
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -334,6 +348,20 @@ describe("the keys route", () => {
     expect(((await roundTrip.json()) as { message: string }).message).toContain("doesn't read back");
     expect((await op.setKeys({ keys: { [KEY]: "sk-elsewhere" } }, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
     expect((await op.setKeys({ keys: { [KEY]: "sk-text" } }, { headers: { "content-type": "text/plain" } })).status).toBe(415);
+    expect(readFileSync(file, "utf8")).toBe(kept);
+  });
+
+  // FIX-3239: a batch is saved in one write, so a write that fails leaves the file as it was.
+  it("saves a batch whole or not at all: when the write carrying the second key fails, no key from it lands", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    expect((await op.setKeys({ keys: { [KEY]: "sk-before" } })).status).toBe(200);
+    const file = join(folderScope(), ".env");
+    const kept = readFileSync(file, "utf8");
+    writeFault.when = (content) => content.includes("OPENAI_API_KEY=sk-second");
+    const answer = await op.setKeys({ keys: { [KEY]: "sk-first", OPENAI_API_KEY: "sk-second" } });
+    expect(answer.status).toBe(400);
+    expect(((await answer.json()) as { message: string }).message).toContain("disk full");
     expect(readFileSync(file, "utf8")).toBe(kept);
   });
 
