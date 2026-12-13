@@ -14,7 +14,7 @@ import { errorText, isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { realOrResolved } from "../../real-path";
 import { resolveScopes } from "../../scopes";
-import { readSettingsText, replaceSettingsText } from "../../settings";
+import { readSettingsText, replaceSettingsText, settingsFileIsLink } from "../../settings";
 import type { SettingsScope } from "../../where";
 import type { RolledBackFile } from "../../admin/contract";
 
@@ -101,15 +101,10 @@ export function startSettingsFiles(app: string, workingRoot: string, principals:
 export function readStartTexts(files: readonly StartSettingsFile[]): Map<string, string | null> {
   const texts = new Map<string, string | null>();
   for (const file of files) {
-    if (settingsIsLink(file)) process.stderr.write(`No undo for ${settingsPathOf(file)}: it is a link\n`);
+    if (settingsFileIsLink(file.folder)) process.stderr.write(`No undo for ${settingsPathOf(file)}: it is a link\n`);
     else texts.set(file.folder, readSettingsText(file.folder));
   }
   return texts;
-}
-
-/** Whether `file`'s settings file is a link. */
-function settingsIsLink(file: StartSettingsFile): boolean {
-  return lstatSync(settingsPathOf(file), { throwIfNoEntry: false })?.isSymbolicLink() === true;
 }
 
 /**
@@ -185,7 +180,7 @@ export async function rollBackSettings(files: readonly StartSettingsFile[], fold
 async function rollBackEach(files: readonly StartSettingsFile[], folderTrusted: boolean, rolledBack: RolledBackFile[]): Promise<void> {
   for (const file of files) {
     // A link is never put back: no failed copy of its target, and the link stays as it is.
-    if ((file.scope === "folder" && !folderTrusted) || settingsIsLink(file)) continue;
+    if ((file.scope === "folder" && !folderTrusted) || settingsFileIsLink(file.folder)) continue;
     const good = readLastGood(file);
     if (good === undefined) continue;
     const failedCopy = join(file.recordDir, failedFile(file.scope));

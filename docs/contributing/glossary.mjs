@@ -984,7 +984,7 @@ export const ENTRIES = [
   },
   {
     term: "Settings scope",
-    means: "Where a setting or key is read from (`SettingsScope`): `user` (`~/.flow-state/`, or the principal's directory on a multi-principal host, D8) or `folder` (the working root's `.flow-state/`), read user first with the folder winning. Not a state scope. Folder trust is not a settings scope: it lives with the host's OS user.",
+    means: "Where a setting or key is read from (`SettingsScope`): `user` (`~/.flow-state/`, or for settings the principal's directory on a multi-principal host, D8, where no user scope is read for keys: they are the app's) or `folder` (the working root's `.flow-state/`), read user first with the folder winning. Not a state scope. Folder trust is not a settings scope: it lives with the host's OS user.",
     decision: "Owner, 2026-12-10 (epic FIX-3165 ER-7, D5)",
     published: false,
     retires: [],

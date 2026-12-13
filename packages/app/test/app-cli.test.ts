@@ -881,6 +881,18 @@ describe("add, pack and share", () => {
     expect(readFileSync(starts, "utf8")).toContain("https://example.invalid/plugin.git");
   });
 
+  it("add --scope user on a server for many people refuses, naming the folder scope, and reports no success", async () => {
+    const multi = createAppCli({ app: "note-app", kit, principals: "multi", defaultFolder: join(box.home, "NoteApp"), start: () => { throw new Error("unused"); } });
+    const out = io("y");
+    expect(await multi.run(["add", "https://example.invalid/plugin.git", box.root, "--scope", "user"], out)).toBe(1);
+    expect(out.lines.join("\n")).toMatch(/not yet on shared servers/);
+    expect(out.lines.join("\n")).not.toMatch(/^Added /m);
+    // On a host for one person, the same command reaches the fetch: only the shared server refuses.
+    const single = io("y");
+    expect(await cli().run(["add", "https://example.invalid/plugin.git", box.root, "--scope", "user"], single)).toBe(1);
+    expect(single.lines.join("\n")).toMatch(/could not fetch/);
+  });
+
   it("pack archives a plugin folder named against the io's folder, into --out, and names the file", async () => {
     pluginDir();
     const out = { ...io(), cwd: box.home };

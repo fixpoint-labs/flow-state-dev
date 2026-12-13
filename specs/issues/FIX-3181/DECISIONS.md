@@ -67,6 +67,10 @@ It comes down to a `git pull` on a running install: it must not restart coding r
   trust })`, plugged into `createModelResolver` as a per-call key source, never written to
   `process.env`. A request with no principal throws (ER-11). `readKeys` takes its process
   environment from `launchEnv`, so the folder values in `process.env` never outrank a user file.
+  *Superseded for keys, 2026-12-12: model keys are per app ([the epic's decision](../../epics/FIX-3165/DECISIONS.md#keys-per-app)).
+  FIX-3212 removed the per-principal resolver, `keyEnv` and the call's `principal`: every
+  principal's model calls, evaluators' included, use the keys `start` applied, and a multi host
+  reads no user scope for keys.*
 - **The admin flow is mounted here** (FIX-3180 owns it): restart only; last-failure/`changed` per
   [FIX-3180 (c)](../FIX-3180/DECISIONS.md#decided-not-asked).
 - **`init` writes the folder's `.gitignore` of `.env`** (ER-2, review N4), and is the only writer

@@ -66,7 +66,10 @@ export interface AppAdminOptions {
   readonly kit?: { readonly kitName: string; readonly configSchema: z.ZodTypeAny; readonly key?: string };
   /** The app's data folder, where a failed start is recorded: the settings view shows it. */
   readonly dataRoot?: string;
-  /** `"multi"` on a host serving many principals: the user scope read is the caller's own. Default `"single"`. */
+  /**
+   * `"multi"` on a host serving many principals: the user scope settings read is the caller's own, and keys
+   * are the app's, saved to the folder scope only. Default `"single"`.
+   */
   readonly principals?: "single" | "multi";
   /** Keys the app takes beyond every model provider's and gateway's. */
   readonly keys?: readonly string[];
@@ -92,8 +95,7 @@ const MAX_KEY_BYTES = 4096;
 
 /**
  * Who a block's caller is, as the host signed them in: the request's identity, which carries the
- * run's verified user, org and tenant (the user scope's carries no org), so a flow read names the
- * same principal the keys route and the runtime's model resolver do.
+ * run's verified user, org and tenant, so a flow read names that principal's user-scope settings.
  */
 type Caller = { readonly request?: { readonly identity?: { readonly userId?: string; readonly orgId?: string; readonly tenantId?: string } } };
 
@@ -207,13 +209,13 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
             changed: state.changed(),
             canRestart: options.restart !== undefined,
             lastFailure: options.dataRoot === undefined ? null : readLastFailure(options.dataRoot),
-            folderSettingsFile: join(scopeFolderOf(from, "folder")!, SETTINGS_FILE),
+            folderSettingsFile: join(folderOf(from), SETTINGS_FILE),
           };
         },
       ),
       [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
         keys: await keyStates(from, state.keys, options.dotenv ?? []),
-        keyFile: keyFileOf(from) ?? null,
+        keyFile: envFileOf(from, keyScope(from)) ?? null,
       })),
     },
   })({ id: APP_ADMIN_FLOW });
@@ -223,7 +225,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
 async function keyStates(from: ReadFrom, names: readonly string[], dotenv: readonly string[]): Promise<z.infer<typeof listedKey>[]> {
   const launch = launchEnv();
   const { files } = await readKeys(from, { dotenv });
-  const userFile = keyFileOf(from);
+  const userFile = envFileOf(from, "user");
   // `files` is highest first: the `dotenv` files, the user file, then the folder's.
   const read = files.map((file) => ({ file, vars: parseEnv(readFileSync(file, "utf8")) as Record<string, string> }));
   return names.map((name) => {
@@ -235,10 +237,22 @@ async function keyStates(from: ReadFrom, names: readonly string[], dotenv: reado
   });
 }
 
-/** The `.env` a key saved with the default scope goes to; `undefined` when the read has none. */
-function keyFileOf(from: ReadFrom): string | undefined {
-  const user = scopeFolderOf(from, "user");
-  return user === undefined ? undefined : join(user, ENV_FILE);
+/** The scope a key saved with no scope named goes to: the user's, or on a multi-principal host the folder's, as keys are the app's there. */
+function keyScope(from: ReadFrom): SettingsScope {
+  return from.principals === "multi" ? "folder" : "user";
+}
+
+/** `scope`'s `.env` for this read; `undefined` when the read has no such scope. */
+function envFileOf(from: ReadFrom, scope: SettingsScope): string | undefined {
+  const folder = scopeFolderOf(from, scope);
+  return folder === undefined ? undefined : join(folder, ENV_FILE);
+}
+
+/** The folder scope's directory, which every read has. @throws Error if a read had none. */
+function folderOf(from: ReadFrom): string {
+  const folder = scopeFolderOf(from, "folder");
+  if (folder === undefined) throw new Error(`The read of ${from.workingRoot} has no folder scope.`);
+  return folder;
 }
 
 /** What the flow and the keys route share. */
@@ -257,10 +271,14 @@ interface AdminState {
 /** The source stamped on the keys route's principal lookups. */
 const KEYS_SOURCE = "app-admin-keys";
 
-/** What the keys route takes: keys to set, or with `null` remove, in one scope (default the user's). */
-function keysInput(names: readonly string[]) {
+/**
+ * What the keys route takes: keys to set, or with `null` remove, in one scope (default the user's).
+ * On a multi-principal host only the folder's: keys are the app's there, never a person's.
+ */
+function keysInput(names: readonly string[], multi: boolean) {
   const value = z.string().refine((v) => Buffer.byteLength(v, "utf8") <= MAX_KEY_BYTES, `A key's value is at most ${MAX_KEY_BYTES} bytes.`);
-  return z.object({ scope: z.enum(["user", "folder"]).default("user"), keys: z.record(z.enum(names as [string, ...string[]]), value.nullable()) }).strict();
+  const scope = multi ? z.enum(["folder"]).default("folder") : z.enum(["user", "folder"]).default("user");
+  return z.object({ scope, keys: z.record(z.enum(names as [string, ...string[]]), value.nullable()) }).strict();
 }
 
 /**
@@ -305,7 +323,7 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
       return writes.runExclusive(folder, write);
     },
   };
-  const input = keysInput(state.keys);
+  const input = keysInput(state.keys, multi);
   const adapter: InboundTransportAdapter = {
     source: KEYS_SOURCE,
     createBindings: (host) => ({
@@ -325,8 +343,8 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
             });
             if (caller instanceof Response) return caller;
             if (!isOperatorUser(caller)) return Response.json({ error: "forbidden", message: NOT_OPERATOR }, { status: 403 });
-            // The request's tenant, read as every flow route reads it (the resolver's principal carries none),
-            // so a key lands in the principal folder the run's model calls read.
+            // The request's tenant, read as every flow route reads it (the resolver's principal carries none):
+            // a pinned operator's tenant must match it too.
             let tenantId: string | undefined;
             try {
               tenantId = extractTenantId(req);
@@ -339,6 +357,9 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
             } catch {
               return Response.json({ error: "forbidden", message: NOT_OPERATOR }, { status: 403 });
             }
+            // Keys are the app's, so no principal aims a write: on a multi-principal host the read
+            // carries none, and only the folder scope is there.
+            if (multi) from = { ...from, principal: null };
             const parsed = input.safeParse(await req.json().catch(() => undefined));
             if (!parsed.success) {
               return Response.json({ error: "invalid-keys", message: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") }, { status: 400 });

@@ -159,24 +159,28 @@ await runGoal(async (failures, tell) => {
   if (cKeys.keys.https_proxy !== undefined || cKeys.keys.OPENAI_BASE_URL !== undefined) failures.push(`c:proxy · a trusted folder set a proxy or base URL`);
   evidence.push(`c: refused ${refused.map((r) => r.name).join(", ")}`);
 
-  // d · two principals on one host: the second reads none of the first's settings or keys after a write.
+  // d · two principals on one host: the second reads none of the first's settings after a write, and
+  // model keys are the app's (the owner's decision, 2026-12-12): every principal reads the trusted
+  // folder's key, no principal's user scope is read or written for one.
   const alice = { tenantId: "acme", orgId: "eng", userId: "alice" };
   const bob = { tenantId: "acme", orgId: "eng", userId: "bob" };
   const forAlice = { workingRoot: a, principal: alice, principals: "multi" as const, trust: aTrust };
   const forBob = { workingRoot: a, principal: bob, principals: "multi" as const, trust: aTrust };
-  await writeKey(forAlice, "user", "OPENAI_API_KEY", "sk-alice");
   await settings.write(forAlice, "user", { setup: "echo alice" });
-  const bobKeys = await readKeys(forBob, { launchEnv: launch });
+  const aliceRead = await settings.read(forAlice);
   const bobRead = await settings.read(forBob);
-  const aliceKeys = await readKeys(forAlice, { launchEnv: launch });
-  if (aliceKeys.keys.OPENAI_API_KEY !== "sk-alice") failures.push(`d:own · alice doesn't read her own key`);
-  if (bobKeys.keys.OPENAI_API_KEY !== undefined || bobRead.setup !== undefined) {
-    failures.push(`d:isolated · bob read alice's key or setting: ${bobKeys.keys.OPENAI_API_KEY}, ${bobRead.setup}`);
-  }
+  if (aliceRead.setup !== "echo alice") failures.push(`d:own · alice doesn't read her own setting: ${aliceRead.setup}`);
+  if (bobRead.setup !== undefined) failures.push(`d:isolated · bob read alice's setting: ${bobRead.setup}`);
+  let keyRefused = false;
+  await writeKey({ ...forAlice, workingRoot: c, trust: cTrust }, "user", "OPENAI_API_KEY", "sk-alice").catch(() => (keyRefused = true));
+  if (!keyRefused) failures.push(`d:key-refused · a multi-principal host saved a key to alice's user scope`);
+  const appKeys = await Promise.all([alice, bob].map((principal) => readKeys({ workingRoot: c, principal, principals: "multi", trust: cTrust }, { launchEnv: launch })));
+  const appKey = appKeys.map((read) => read.keys.OPENAI_API_KEY);
+  if (appKey.some((key) => key !== "sk-folder")) failures.push(`d:app-key · a principal's key isn't the app's (the trusted folder's sk-folder): ${JSON.stringify(appKey)}`);
   let threw = false;
-  await readKeys({ workingRoot: a, principals: "multi", trust: aTrust }).catch(() => (threw = true));
-  if (!threw) failures.push(`d:no-fallback · a multi-principal read with no principal fell back to ~/.flow-state`);
-  evidence.push(`d: alice ${aliceKeys.keys.OPENAI_API_KEY}, bob ${String(bobKeys.keys.OPENAI_API_KEY)}`);
+  await settings.read({ workingRoot: a, principals: "multi", trust: aTrust }).catch(() => (threw = true));
+  if (!threw) failures.push(`d:no-fallback · a multi-principal settings read with no principal fell back to ~/.flow-state`);
+  evidence.push(`d: alice ${aliceRead.setup}, bob ${String(bobRead.setup)}, keys ${JSON.stringify(appKey)}`);
 
   // e · a trusted root's trustedOnly values apply as confirmed at grant; a later change waits for a re-grant.
   const e = join(TMP, "confirmed");

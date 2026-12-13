@@ -16,7 +16,7 @@ try {
   if (op === "pack") result = await packPlugin(a!, b!);
   else if (op === "add") {
     let shown: PluginShown | undefined;
-    const added = await addPlugin(a!, { workingRoot: b!, scope: c as "folder" | "user", allow: (tree) => ((shown = tree), true) });
+    const added = await addPlugin(a!, { workingRoot: b!, principals: "single", scope: c as "folder" | "user", allow: (tree) => ((shown = tree), true) });
     result = { ...added, shown };
   } else throw new Error(`unknown op "${op}"`);
   console.log(JSON.stringify({ ok: true, result }));

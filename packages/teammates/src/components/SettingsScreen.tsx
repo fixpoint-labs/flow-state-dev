@@ -6,18 +6,17 @@
  * variable. A key is shown as set or not and where from, never its value; one set where Teammates was
  * started, or in a `--dotenv` file, wins over the person's file, so the screen says so instead of
  * offering to change it. Every change applies on a restart (`AppScreen`'s banner). Behind
- * `teammates serve`'s sign-in it also offers Sign out.
+ * the kit's sign-in it also offers Sign out.
  */
 import { useMemo, useState, type FormEvent } from "react";
 import { useView } from "@flow-state-dev/react";
-import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, SettingsStatus, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
+import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, SettingsStatus, signInMeta, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
 import { HARNESSES } from "../../server/harnesses.ts";
-import { SIGN_IN_META } from "../../server/sign-in-ref.ts";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useAdminAction, useRestart } from "./AppScreen";
 import { Field, field, plain, primary } from "./TeammateForms";
@@ -324,13 +323,13 @@ function KeyRow({ entry, onSaved }: { entry: ListedKey; onSaved: () => void }) {
   );
 }
 
-/** Whether the page was served behind `teammates serve`'s sign-in, whose gateway writes a meta tag saying so. */
-const behindSignIn = () => document.querySelector(`meta[name="${SIGN_IN_META}"]`) !== null;
+/** Whether the page was served behind the kit's sign-in, whose host writes a meta tag saying so. */
+const behindSignIn = () => document.querySelector(`meta[name="${signInMeta("teammates")}"]`) !== null;
 
 /** Sign out of this server: the sign-in's own route, which clears its cookie and shows the sign-in page. */
 function SignOut() {
   return (
-    <ScreenSection title="Sign-in" description="This server keeps only a hash of its password, TEAMMATES_PASSWORD_HASH, set where teammates serve was started (never in a key file). Make one with teammates hash-password. A new password, and every restart of teammates serve, signs everyone out.">
+    <ScreenSection title="Sign-in" description="This server keeps only a hash of its password, TEAMMATES_PASSWORD_HASH, set where teammates serve was started (never in a key file). Make one with teammates hash-password. Sessions end when teammates serve stops or the password changes; a restart from this screen keeps them.">
       <form method="post" action="sign-out" className="flex justify-end">
         <button type="submit" className={plain}>
           Sign out
