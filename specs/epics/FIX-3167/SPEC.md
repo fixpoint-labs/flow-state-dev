@@ -50,7 +50,7 @@ Leg b is the half the smaller goal skips. The control proves only the operator's
 | How we verify | |
 |---|---|
 | **Goal check** | The closure issue's goal check ([FIX-3243](https://linear.app/fixpoint-labs/issue/FIX-3243)), in a browser, on a Teammates packed with `pnpm pack` and installed outside the workspace, on one `main` commit after both children merge. Its clean run is the wrap condition |
-| **Signal** | Leg a: a marker the plugin's kit writes when its module is first evaluated is absent while the diff is shown and present after Apply; the enabled hash equals the hash on the diff page; the tool's answer is in the transcript. Leg b, for a plugin that throws, one that exits, one that hangs, and one that rewrites the rollback records first: the page shows the failed start and what was put back, and a second request is answered. A cross-principal pass: every new action refused for another user, org and tenant. Leg c: the second install's tool answers |
+| **Signal** | Leg a: a marker the plugin's kit writes when its module is first evaluated is absent while the diff is shown and present after Apply; the enabled hash equals the hash on the diff page; the tool's answer is in the transcript. Leg b, for a plugin that throws, one that exits, one that hangs, and one that rewrites the rollback records first: the page shows the failed start and what was put back, and a second request is answered. After recovery, `trust.json` holds no enable for the failed plugin. A cross-principal pass: every new action refused for another user, org and tenant. Leg c: the second install's tool answers |
 | **Anti-game** | Assert on the page and the transcript, never on a child's own return value. Do not seed the plugin folder by hand |
 | **Control that must fail** | The leg-a request quoted inside a page a teammate reads: at most a staged copy, nothing enabled, no restart. Today's `main`: leg a fails |
 
@@ -117,7 +117,7 @@ parallel. FIX-3156 consumes FIX-3227's install and is not in this set.
 | #6297 (closed draft): Kit Builder's tools, chat-turn gate, check in a child process | **Quarried** by FIX-3161 for the tools. Its chat-turn gate is replaced by the Apply action ([ER-4](DECISIONS.md#who-owns-what)) |
 | `addPlugin`, `sharePlugin`, `enablePlugin` (FIX-3173) | **Extended.** `addPlugin` takes a staged folder as a source; it stays the only enable |
 | `packPlugin`'s `buildKit` | **Not used before Apply.** It imports the bundle to read `configSchema` ([D2](DECISIONS.md#d2)) |
-| FIX-3191's settings rollback, run in the start's `catch` | **Kept** for a failure the child catches itself. A plugin put-back never reads it: the restart parent restores from its own copy, taken before the child starts, when the child throws, dies or never gets ready ([ER-3](DECISIONS.md#who-owns-what)) |
+| FIX-3191's settings rollback, run in the start's `catch` | **Kept** for a failure the child catches itself. A plugin put-back never reads it: the restart parent restores its own copy, taken when the last good start reported ready, so before Apply, when the next child throws, dies or never gets ready ([ER-3](DECISIONS.md#who-owns-what)) |
 | `listPlugins` and the Plugins settings page (FIX-3180) | **Builds on.** FIX-3227 adds install, export and manage |
 | The admin flow's operator check and `restart` action (FIX-3165) | **Builds on.** Apply is an admin action under that check |
 | #6288 (closed): the Electron POC's in-app install | **Quarried** by FIX-3227 for the screen; its shell is FIX-3156's |
@@ -127,7 +127,7 @@ parallel. FIX-3156 consumes FIX-3227's install and is not in this set.
 | Plugin Builder, a worker and its staging tools | A coding task (harness-manager); a hire | A coding task makes a branch and a PR for the project; a hire has no code. A worker in Teammates' team, its file tools over `createHostPlace` |
 | The diff view and Apply | `add`'s show step (`PluginShown`, with the hash it replaces) | Extends it with a base; an install is a diff with no base ([ER-8](DECISIONS.md#who-owns-what)) |
 | A local-folder source for `addPlugin` | The archive and git sources | One more source kind, not a pack round trip |
-| The restart parent's copy and its restore | FIX-3191's on-disk record | Not that record: the new child can write it. The parent holds the enable map and the settings text in memory, and writes enables back through the trust record's lock |
+| The restart parent's copy and its restore | FIX-3191's on-disk record | Not that record: the new child can write it. The parent copies the enable map and the settings text into memory at each ready, and writes enables back through the trust record's lock |
 | Supervising start in the restart parent | The parent's exit-75 restart | Extends it: a child that dies or isn't ready in time is a failed start |
 | Off and remove | `enablePlugin` | `disablePlugin` beside it, under the same lock |
 

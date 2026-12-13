@@ -42,7 +42,7 @@ It comes down to the desktop app: without a screen, a plugin travels only throug
 |---|---|
 | **Instead of** | Plugin Builder writing straight into `plugins/<name>/` and applying through its own check, chat yes and restart, as #6297's `applyKits` did |
 | **Because** | The enable binds the bytes shown (FIX-3166 ER-3). A tool that writes in place breaks that binding or needs a second enable, and install from the screen needs the same steps |
-| **Locks in** | Plugin Builder stages outside `plugins/` and builds the kit with `bundleEntry` alone; nothing imports the bundle. It writes `plugin.json`'s `config` itself, as data (FIX-3166 ER-6's "written by hand"), so the hash covers it and no code computes it; the start's plugin load refuses a `config` that doesn't match `kit.configSchema`. The diff page's **Apply** calls one admin action, under the operator check, which hands the staged folder to `addPlugin` as a local source, with no pack and no rebuild, so the hash enabled is the hash shown. Plugin Builder has no apply tool. FIX-3227's install calls the same action. There is no separate check before the enable: Apply enables, the supervised restart is the check, and a failed restart puts the enable back ([ER-3](#who-owns-what)) |
+| **Locks in** | Plugin Builder stages outside `plugins/` and builds the kit with `bundleEntry` alone; nothing imports the bundle. It writes `plugin.json`'s `config` itself, as data (FIX-3166 ER-6's "written by hand"), so the hash covers it and no code computes it; the start's plugin load refuses a `config` that doesn't match `kit.configSchema`. The diff page's **Apply** calls one admin action, under the operator check, which hands the staged folder to `addPlugin` as a local source, with no pack and no rebuild, so the hash enabled is the hash shown. Plugin Builder has no apply tool. FIX-3227's install calls the same action. The order: the last good start's ready, where the restart parent copies the enables; Apply, which enables; the supervised restart, which is the check; on failure, the parent restores its copy, which drops Apply's enable ([ER-3](#who-owns-what)). There is no separate check before the enable |
 
 **What would change my mind:** a plugin source `addPlugin` cannot take. Then the source joins
 `addPlugin`, not a path beside it.
@@ -92,7 +92,7 @@ re-decide it; a *checks* cell is where the closure proves it. ER-5 to ER-7 moved
 |---|---|---|---|
 | ER-1 | **No plugin module is evaluated in any process before Apply, and the hash shown is the hash enabled.** [D2](#d2) is how | FIX-3161 · FIX-3227 uses | The closure, leg a's marker and hash |
 | ER-2 | **One way in** ([D2](#d2)): one apply action enables; every restart is the admin flow's `restart`; off is a dropped enable | FIX-3161 · FIX-3227 uses | Each spec review |
-| ER-3 | **A failed restart puts back the last good plugins, once, and trusts nothing the new child could write.** Before it spawns a child after a requested restart, the restart parent copies into its own memory the enable map and the settings text the child will read. On any exit before ready, a signal, or no ready within a bounded timeout, the parent restores from that copy and starts one more child. A plugin enabled since the copy is dropped, so a failed requested restart undoes Apply's enable and the next cold start does not load it. A replaced plugin gets its old hash back: it loads only if the tree FIX-3237's swap kept still hashes to it, and otherwise stays off and is named. FIX-3191's on-disk record still serves a failure the child catches itself, but it is never the source of a plugin put-back. A cold start is never undone | FIX-3161 · FIX-3227 uses | The closure, leg b, with a plugin that exits, one that hangs, and one that rewrites `last-good.*.json` and `trust.json` before it throws |
+| ER-3 | **A failed restart puts back the last good plugins, once, and trusts nothing the new child could write.** Each time a child reports ready (the last good start), the restart parent copies the enable map and the settings text into its own memory. Apply runs later, in that serving child, so the copy predates Apply's enable and anything the next child writes. After a requested restart, on any exit before ready, a signal, or no ready within a bounded timeout, the parent restores that copy and starts one more child. Apply's enable is not in the copy, so it is dropped, and the next cold start does not load the plugin. A replaced plugin gets its old hash back: it loads only if the tree FIX-3237's swap kept still hashes to it, and otherwise stays off and is named. FIX-3191's on-disk record still serves a failure the child catches itself, but it is never the source of a plugin put-back. A cold start is never undone | FIX-3161 · FIX-3227 uses | The closure, leg b, with a plugin that exits, one that hangs, and one that rewrites `last-good.*.json` and `trust.json` before it throws; after recovery `trust.json` has no enable for the failed plugin |
 | ER-4 | **Only the operator, on a trusted folder, by the Apply action.** The admin flow's operator check, from the verified principal (BP-031). No tool, chat reply or page text applies anything. **Required proof:** every new admin action (apply, install, export, off, remove) joins the non-operator suite in `packages/app/test/admin.test.ts`, refused for another user, the operator's `userId` in another org, and another tenant | FIX-3161 · FIX-3227 uses | Each child's PR (the suite); the closure's control and its cross-principal pass |
 | ER-8 | **One view to approve a plugin tree, with one Apply.** Plugin Builder's diff and the screen's install; an install is a diff with no base | FIX-3161 · FIX-3227 uses | FIX-3227's spec review |
 
@@ -137,7 +137,7 @@ Seeds, not rules. Each binds one child.
 
 **FIX-3243**
 - Leg b runs four plugins: one throws on import, one exits, one hangs, one rewrites the records
-  before it throws. Leg a's marker is written when the module first loads.
+  before it throws. After each recovery, `trust.json` has no enable for that plugin. Leg a's marker is written when the module first loads.
 - A cross-principal pass: each new action refused for another user, org and tenant.
 - Pin the installer for the packed install, or depend on FIX-3222.
 
@@ -178,5 +178,7 @@ superseded, found the same rollback gap.
 - **Cursor security review (Dec 13)** — ER-3's put-back comes from the restart parent's memory,
   never a record the new child could write; ER-4 gets cross-principal tests as its proof. D2
   says the supervised restart is the check.
+- **Gitar (Dec 13)** — the parent's copy is taken at each ready, not before the restart: a copy
+  taken before the restart would already hold Apply's enable.
 
 **Open: one** — [reviewed and reversible, or contained](#open-containment).
