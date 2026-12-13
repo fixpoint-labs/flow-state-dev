@@ -11,20 +11,31 @@
 import type { SlotFile } from "@flow-state-dev/core";
 import { parseFrontmatterYaml, splitFrontmatter } from "@flow-state-dev/orchestration/internal";
 import { TEAM_MD, refusedTeamDeclarationMessage, type TeamManifest } from "../manifest";
+import { placeOf } from "./tree-path";
+
+/** A team as the slot holds it: its manifest, and the root its `TEAM.md` was found in. */
+export type TeamEntry = TeamManifest & { readonly root: string };
 
 /**
- * Read one `TEAM.md` into its team, keyed by the team's folder name.
+ * The slot key of `team`'s `TEAM.md` in `root`. Keyed by both, so a `TEAM.md`
+ * in one root never stands in for another root's: a worker is told only what
+ * its own root's file says.
+ */
+export const teamKey = (root: string, team: string): string => `${root}\0${team}`;
+
+/**
+ * Read one `TEAM.md` into its team, keyed by its root and the team's folder name.
  *
  * @throws When the file has no frontmatter or `description`, or declares a
  *   key the framework derives or imposes.
  */
-export function readTeam(file: SlotFile): Record<string, TeamManifest> {
-  const teamId = file.path.split("/")[2]!;
+export function readTeam(file: SlotFile): Record<string, TeamEntry> {
+  const { root, team: teamId } = placeOf(file) as { root: string; team: string };
   const loaded = parseTeamMd(file.text, teamId);
   const refused = refusedTeamDeclarationMessage(loaded.declared);
   if (refused !== undefined) throw new Error(`${TEAM_MD} in "${teamId}/" ${refused}`);
   return {
-    [teamId]: {
+    [teamKey(root, teamId)]: {
       id: teamId,
       description: loaded.declared["description"] as string,
       ...(typeof loaded.declared["name"] === "string" ? { name: loaded.declared["name"] } : {}),
@@ -32,6 +43,7 @@ export function readTeam(file: SlotFile): Record<string, TeamManifest> {
       // ABSENT, not `""`, when the body is whitespace: an empty layer would be
       // a value every worker flow's schema could see.
       ...(loaded.body.trim().length > 0 ? { instructions: loaded.body } : {}),
+      root,
     },
   };
 }

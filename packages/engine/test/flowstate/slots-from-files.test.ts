@@ -20,7 +20,7 @@ import { z } from "zod";
 import { DEFAULT_ORG_ID, defineFlow, defineHook, defineKit, handler, sequencer, slot, type HookSlotFill, type SlotFile } from "@flow-state-dev/core";
 import { SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
 import { createFlowState, inMemoryStores, runAction, type FlowState } from "../../src";
-import { treeHash, type FolderSources } from "../../src/folder";
+import { fillSlotsFromFiles, treeHash, type FolderSources } from "../../src/folder";
 import { createInMemoryStores } from "../../src/host";
 
 const states: FlowState[] = [];
@@ -359,6 +359,22 @@ describe("slots filled from files", () => {
     const { folders } = scopes({}, { "a/x.md": "", "b/y.txt": "" });
     await start([kit], folders());
     expect(reads.sort()).toEqual(["md:a/x.md", "txt:b/y.txt"]);
+  });
+});
+
+describe("fillSlotsFromFiles", () => {
+  // A host reads its files before anything starts: an entry the install would
+  // refuse must not reach it as if it were a valid one.
+  it("refuses an entry its slot's schema rejects, as an install would, and keeps the rest parsed", async () => {
+    const { folders } = scopes({}, { "notes/a.md": "fine", "notes/b.md": "" });
+    const notes = slot.keyed(z.string().min(1, "a note needs text"), { files: "notes/*.md", read: (file) => ({ [file.path.slice("notes/".length, -".md".length)]: file.text }) });
+    const counts = slot.list(z.number(), { files: "notes/*.md", read: (file) => (file.text === "" ? "not a number" : file.text.length) });
+    const { values, problems } = await fillSlotsFromFiles({ notes, counts }, folders());
+    expect(values).toEqual({ notes: { a: "fine" }, counts: [4] });
+    expect(problems).toEqual([
+      expect.stringMatching(/^slot "notes": .*b\.md.* gave the entry "b" its schema refuses: a note needs text\.$/),
+      expect.stringMatching(/^slot "counts": .*b\.md.* gave an entry its schema refuses: /),
+    ]);
   });
 });
 
