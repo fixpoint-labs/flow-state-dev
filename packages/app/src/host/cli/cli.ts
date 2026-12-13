@@ -75,8 +75,9 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   readonly defaultFolder: string;
   /**
    * `"single"` (default): one person's install; start-up applies the keys to
-   * `process.env`. `"multi"`: a server for many; each model call resolves with
-   * its own principal's keys, which are never written to `process.env`.
+   * `process.env`. `"multi"`: a server for many; user-scope settings are each
+   * principal's own, and model keys are the app's (no user `.env` is read for
+   * them), which every principal's calls use.
    */
   readonly principals?: Principals;
   /** For `doctor`: each coding harness's readiness, from `harnessReadiness`. */
