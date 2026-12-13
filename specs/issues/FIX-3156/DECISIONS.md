@@ -75,15 +75,21 @@ Then the old name stays, and the desktop opens packs from the menu and from drop
   window passes `--no-open`, `--port 0`, and a launch environment with Electron's own variables
   removed. The window picks no port.
 - **The window loads only the port that `start` reports over the launcher channel.** `start`
-  sends the port it actually bound once a server is serving it, on the first start and after each
-  restart, and the window navigates only on a report. The channel is the proof that the server
+  sends the port the serving child actually bound, read after the child's listen succeeds, on the
+  first start and after each restart. Never the number the restart parent picked for `--port 0`
+  and released, since another process can take it in between; and the window navigates only on a report. The channel is the proof that the server
   is the one the window started, so no launch token is needed. If `start` exits before it reports
   a port, the window shows the error and the log, and never probes or loads a port. This closes
   the gap where another local process takes a pre-picked port, answers `/healthz` and receives
   the bridge (Gitar, [#6466](https://github.com/fixpoint-labs/flow-state-dev/pull/6466#discussion_r4906490714)).
 - **Quit closes the channel the window launched `start` with; `start` drains and exits when it
-  closes.** That is the convergence point for "nothing outlives Quit": the restart parent's drain
-  is the one stop path, a signal reaches it on POSIX only, and a channel reaches it everywhere.
+  closes.** That is the convergence point for "nothing outlives Quit", and it reaches the server
+  in two hops, both by channel. Window to `start`: the launcher channel. `start` to its serving
+  child: the restart parent asks the child to close over the channel it already uses to hand over
+  the sign-in, the child runs the host's drain and store cleanup and exits, and today's repeated
+  SIGTERM is only the fallback after a timeout. A signal on Windows is a forced kill that skips the
+  drain, so neither hop relies on one. This lives in the app host, not the desktop app, so
+  FIX-3228 is packaging only (Codex, [#6466](https://github.com/fixpoint-labs/flow-state-dev/pull/6466#discussion_r4906500004)).
   The launcher's channel is not the restart parent's own child channel. A crash of the window
   closes it too.
 - **FIX-3236 blocks this issue.** `start` logs harness readiness, and that check can outlive the
@@ -146,5 +152,18 @@ independent read. The reviewer should weigh it as the author's.
   over the launcher channel, because a pre-picked port can be taken by another process that then
   gets the bridge (Gitar). D3 adds nothing for the old pack name, and D1's table keeps decisions
   only, because both were weight with nothing to carry (the owner's two cuts).
+- **Review** — the stop path reaches the serving child by a channel too, with SIGTERM as the
+  fallback, because the restart parent's SIGTERM is a forced kill on Windows (Codex). The
+  reported port is the child's bound port, not the parent's pre-pick.
+
+## Notes from review
+
+- "consider one sentence in implementation that the **job is path-scoped** (e.g. `apps/teammates-desktop/**`) and caches bundled Node/toolchain, while still requiring both runners before merge for desktop-touched PRs." — Cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6466#discussion_r4906502472)). Adopted as the implementer's line: path-scoped, Node cached, both runners required on any PR that touches the desktop app.
+- "a single alternate-folder leg in required CI may be enough; second plugin could be optional unless you've seen real regressions there." — Cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6466#discussion_r4906502475)). Noted for the implementer: one required alternate-folder leg; a second plugin is the implementer's call. The goal is unchanged.
+- "wire port-report + channel-close into the existing restart-parent drain / ready point, not add a second shutdown path. Same for env scrub: prefer `launchEnv()` over ad-hoc `ELECTRON_*` deletes." — Cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6466#discussion_r4906502479)). The first half is now in the Adds row. On the second half: `launchEnv()` is a snapshot of the environment the app kit was loaded with, and it removes nothing, so the implementer chooses how Electron's variables are kept out of `start`.
+- "explicitly **do not** reintroduce agent binary bundling (~400MB each)" — Cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6466#discussion_r4906502484)). Now a line in the #6288 row.
+
+These are inputs, not instructions. Adopt, adapt, or discard; you owe no justification for
+discarding one.
 
 **Open: none.**
