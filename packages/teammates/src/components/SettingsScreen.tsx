@@ -10,7 +10,7 @@
  */
 import { useMemo, useState, type FormEvent } from "react";
 import { useView } from "@flow-state-dev/react";
-import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, SettingsStatus, useAppSettings, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
+import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, SettingsStatus, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
@@ -63,7 +63,7 @@ export function SettingsScreen() {
   const app = settings.app;
   const status = <SettingsStatus changed={settings.changed} lastFailure={settings.lastFailure} onCleared={settings.refresh} onRestart={restart} />;
   return (
-    <ScreenFrame title="Settings" status={status} description={context === undefined ? undefined : <span>Saved in <code className="font-mono text-xs">{context.folder}/.flow-state/settings.json</code></span>}>
+    <ScreenFrame title="Settings" status={status} description={settings.folderSettingsFile === undefined ? undefined : <span>Saved in <code className="font-mono text-xs">{settings.folderSettingsFile}</code></span>}>
       {app === undefined || context === undefined ? (
         <p className="text-sm text-text-3">{settings.failure !== undefined ? `The settings didn't load: ${settings.failure}` : "Loading…"}</p>
       ) : (
@@ -196,9 +196,18 @@ const labelOf = (name: string) => KEY_LABELS[name] ?? name;
 function KeysGroup({ onSaved }: { onSaved: () => void }) {
   const { client, pollIntervalMs } = useAppClient();
   const read = useView(adminKeysView, {} as never, { client, pollIntervalMs });
-  const keys = (read.value as { keys: ListedKey[] } | undefined)?.keys;
+  const answer = read.value as KeysAnswer | undefined;
+  const keys = answer?.keys;
+  const file = answer?.keyFile;
   return (
-    <ScreenSection title="Keys" description="Saved in your own key file, ~/.flow-state/.env, so they work in every folder and never sit in a repository. Teammates never shows a key once it is saved.">
+    <ScreenSection
+      title="Keys"
+      description={
+        <>
+          Saved in your own key file{file ? <>, <code className="font-mono text-xs">{file}</code>,</> : null} so they work in every folder and never sit in a repository. Teammates never shows a key once it is saved.
+        </>
+      }
+    >
       {keys === undefined ? (
         <p className="text-sm text-text-3">{read.stale ? `The keys didn't load: ${read.failure?.message ?? "no answer"}` : "Loading…"}</p>
       ) : (
