@@ -12,6 +12,10 @@
 | **quits the app** | n/a | The server, its restarts and every check it started stop with it. Nothing keeps running or writing under their home folder |
 | **will want it on Windows or Linux** ([FIX-3228](https://linear.app/fixpoint-labs/issue/FIX-3228)) | No desktop app | The same app, built from the same code. FIX-3228 adds installers and signing, not a second app ([D1](DECISIONS.md#d1)) |
 
+**An Electron app, platform-neutral; macOS is where it is tested and verified first.** Windows and
+Linux are packaging only, installers and signing ([FIX-3228](https://linear.app/fixpoint-labs/issue/FIX-3228)), and the self-check on a Linux
+build in CI is the guard that keeps it that way ([D1](DECISIONS.md#d1)).
+
 The prior attempt, [#6288](https://github.com/fixpoint-labs/flow-state-dev/pull/6288), was a Mac app
 built before the app host, `.flow-state/` and plugins. It is the source of the DMG build, the CI
 job and the window code. Its own setup wizard, its own app folder and its macOS-only paths are
