@@ -357,6 +357,14 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
     check("clean-tree", store.status === 0 && store.out.trim() === "", `the run left the tree dirty: ${tail(store.out)}`);
     const view = await settingsView(origin);
     check("its-settings", (view?.app?.folder as { name?: string } | undefined)?.name === "flow-state-dev", `the Settings screen's folder settings aren't the repository's: ${JSON.stringify(view?.app)}`);
+    // Offline, or an origin the machine can't reach: start still serves (FIX-3218 found this in a first run).
+    machine.run("pkill -TERM -f 'teammates start' || true", { user: "root" });
+    for (let i = 0; i < 60 && run.exited() === null; i++) await sleep(500);
+    machine.run(`git -C ${repo} remote set-url origin /nowhere/flow-state-dev.git`);
+    const offlinePort = await freePort();
+    const offline = machine.spawn(`exec ${npx} start --port ${offlinePort} --no-open`, { cwd: repo, env: launch });
+    const offlineUp = await waitFor(async () => (offline.exited() !== null ? "exited" : (await answers(`http://127.0.0.1:${offlinePort}`)) ? "up" : undefined), 300_000);
+    check("offline-origin", offlineUp === "up", `with origin unreachable, start didn't serve: ${tail(offline.log(), 1000)}`);
     machine.remove();
     evidence(`start at a clone of ${head.slice(0, 10)} opened its root, store under its .flow-state/data, tree clean`);
   })
