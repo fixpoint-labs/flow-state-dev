@@ -102,3 +102,5 @@ export const PLUGINS_DIR = "plugins";
 export const PLUGIN_MANIFEST = "plugin.json";
 /** A plugin's bundled kit, at its root: loaded by the host, never filled into a slot. */
 export const PLUGIN_KIT_DIR = "kit";
+/** The most a plugin's files may total: `add` refuses a larger tree, and the walk's gate reads no further. */
+export const PLUGIN_MAX_BYTES = 20 * 1024 * 1024;

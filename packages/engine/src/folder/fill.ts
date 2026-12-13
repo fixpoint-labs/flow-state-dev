@@ -8,9 +8,11 @@
  * - a scope's own folder is read when it is the user scope, or when the host's
  *   `trusted` answers yes for it. With no `trusted`, no folder scope is read.
  * - a plugin, `plugins/<name>/` in a read scope, is read only when its
- *   {@link treeHash} equals the hash the host's `enables` recorded for that
- *   name in that scope, and the host's `plugin` accepts its manifest. With no
- *   `enables` or no `plugin`, no plugin is read.
+ *   tree hash (`readTree`) equals the hash the host's `enables` recorded for
+ *   that name in that scope, and the host's `plugin` accepts its manifest. With
+ *   no `enables` or no `plugin`, no plugin is read. The gate reads each of its
+ *   files once and keeps the bytes it hashed, and the walk fills the plugin
+ *   from those bytes, so what fills is exactly what was hashed.
  *
  * A scope whose folder is not a `.flow-state/` is an app's own folder (its
  * source tree, which holds `workforce/` beside everything else): it has no
@@ -43,11 +45,12 @@ import {
   FLOW_STATE_DIR,
   PLUGIN_KIT_DIR,
   PLUGIN_MANIFEST,
+  PLUGIN_MAX_BYTES,
   PLUGINS_DIR,
   SETTINGS_FILE,
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
-import { listFiles, treeHash } from "./tree";
+import { listFiles, readTree, type ReadTree } from "./tree";
 import { classify, ignoredEntry, openRoot, openStructuralDirectory, refusedIgnoredName, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
@@ -141,9 +144,9 @@ interface OpenRoot {
   readonly scopeIndex: number;
   readonly plugin?: string;
   readonly skip: ReadonlySet<string>;
-  /** Set for an app's own folder: the only top-level names read; `undefined` reads the whole root. */
-  readonly only?: ReadonlySet<string>;
   readonly required: readonly string[];
+  /** A plugin's files as the gate read and hashed them: the walk fills from these bytes, never from disk again. */
+  readonly contents?: ReadonlyMap<string, Buffer>;
 }
 
 /** Whether a scope's folder is a `.flow-state/`, the host's layout, rather than an app's own folder. */
@@ -172,10 +175,10 @@ function reachedTops(slots: readonly FileSlot[]): ReadonlySet<string> | undefine
  * `problems`, so the caller names all of it at once.
  */
 export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderSources): Promise<FilledFromFiles> {
-  const problems: string[] = [];
-  const notTrusted: string[] = [];
-  const notEnabled: InstallReport["notEnabled"][number][] = [];
-  const skipped = new Map<string, string[]>();
+  // The verdict `passedPlugins` gave for these sources, taken once: the files read come from the check the code was imported by.
+  const verdict = gated.get(sources) ?? (await gate(sources));
+  gated.delete(sources);
+  const { roots, problems, notTrusted, notEnabled, skipped } = verdict;
   const fills = new Map<string, FileFill[]>(slots.map((entry) => [entry.key, []]));
   const matchers = slots.map((entry) => ({ entry, matches: picomatch(entry.files.pattern) }));
   const reached = reachedTops(slots);
@@ -193,35 +196,31 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
     return { fills, report: { skipped: [], notTrusted: [], notEnabled: [], deadHookFills: [] }, problems };
   }
 
-  const roots: OpenRoot[] = [];
-  for (const [scopeIndex, scope] of sources.scopes.entries()) {
-    const gate = await scopeGate(scope, sources);
-    if (gate === "absent") continue; // A scope with no folder fills nothing.
-    if (gate === "not-trusted") {
-      notTrusted.push(scope.path);
-      continue;
-    }
-    if (!isFlowStateDir(scope)) {
-      roots.push({ path: scope.path, scope, scopeIndex, skip: new Set(), ...(reached !== undefined ? { only: reached } : {}), required: [] });
-      continue;
-    }
-    roots.push({ path: scope.path, scope, scopeIndex, skip: SCOPE_LAYOUT, required: [] });
-    roots.push(...(await pluginRoots(scope, scopeIndex, sources, problems, notEnabled, skipped)));
-  }
-
   for (const root of roots) {
     const where = root.plugin === undefined ? `${root.scope.scope} scope folder` : `plugin "${root.plugin}"`;
     let files: readonly string[];
-    try {
-      await openRoot(root.path, where);
-      const listed = await listFiles(root.path, root.skip, root.only === undefined ? {} : { only: root.only });
-      for (const report of listed.refused) problems.push(`${where}: ${report.error.message} (${root.path})`);
-      files = listed.files;
-    } catch (err) {
-      problems.push(`${(err as Error).message}`);
-      continue;
+    /** A file's text: for a plugin, the bytes its gate hashed; for a scope's own folder, read from disk, confined. */
+    let textOf: (rel: string) => Promise<string>;
+    if (root.contents !== undefined) {
+      const contents = root.contents;
+      // The walk's listing of the same tree: past the layout and the OS droppings, as `listFiles` lists for slots.
+      files = [...contents.keys()].filter((file) => !root.skip.has(file.split("/")[0]!.toLowerCase()) && ignoredEntry(path.posix.basename(file), { kind: "file" }) !== "skip");
+      textOf = async (rel) => contents.get(rel)!.toString("utf8");
+    } else {
+      try {
+        await openRoot(root.path, where);
+        // An app's own folder is read only where a slot's pattern reaches; a `.flow-state/` is read whole.
+        const only = isFlowStateDir(root.scope) ? undefined : reached;
+        const listed = await listFiles(root.path, root.skip, only === undefined ? {} : { only });
+        for (const report of listed.refused) problems.push(`${where}: ${report.error.message} (${root.path})`);
+        files = listed.files;
+      } catch (err) {
+        problems.push(`${(err as Error).message}`);
+        continue;
+      }
+      const realRoot = await fs.realpath(root.path);
+      textOf = async (rel) => fs.readFile(await confined(root.path, realRoot, rel), "utf8");
     }
-    const realRoot = await fs.realpath(root.path);
     /** A neighbour must be one of these: the listing already left out the layout and ignored names. */
     const listing = new Set(files);
     const read = new Set<string>();
@@ -235,16 +234,15 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
         read.add(file);
         const label = labelOf(root, file);
         try {
-          const absolute = await confined(root.path, realRoot, file);
           const origin = { path: file, scope: root.scope.scope, ...(root.plugin !== undefined ? { plugin: root.plugin } : {}) };
           const handed: SlotFile = {
             ...origin,
-            text: await fs.readFile(absolute, "utf8"),
+            text: await textOf(file),
             neighbour: async (asked) => {
               try {
                 const rel = neighbourPath(file, asked);
                 if (!listing.has(rel)) throw new Error(`"${rel}" is not a file this root lists for slots — refused.`);
-                const text = await fs.readFile(await confined(root.path, realRoot, rel), "utf8");
+                const text = await textOf(rel);
                 read.add(rel);
                 return text;
               } catch (err) {
@@ -378,16 +376,50 @@ export async function fillSlotsFromFiles(
  * plugin's code from (its bundled `kit/`). The same gate the walk runs, so
  * code loads only from a tree that also fills slots. What it refuses, the
  * walk reports.
+ *
+ * Asked before the start that walks the same `sources` object, its verdict is
+ * the one that walk takes, so each plugin is hashed once per start and the
+ * files read come from the check the code was imported by. Every call checks
+ * again, and a walk takes a verdict once, so a restart checks again too.
  */
 export async function passedPlugins(sources: FolderSources): Promise<PluginRoot[]> {
-  const passed: PluginRoot[] = [];
+  const verdict = await gate(sources);
+  // Kept for the next walk over these sources, the start this host is booting, which takes it instead of hashing again.
+  gated.set(sources, verdict);
+  return verdict.roots.flatMap((root) => (root.plugin === undefined ? [] : [{ name: root.plugin, path: root.path, scope: root.scope.scope }]));
+}
+
+/** What the gate decided for a set of sources: the roots it passed, and what it refused and why. */
+interface GateVerdict {
+  readonly roots: OpenRoot[];
+  readonly problems: string[];
+  readonly notTrusted: string[];
+  readonly notEnabled: InstallReport["notEnabled"][number][];
+  readonly skipped: Map<string, string[]>;
+}
+
+/** The verdict `passedPlugins` last gave for a sources object, until one walk over it takes it. */
+const gated = new WeakMap<FolderSources, GateVerdict>();
+
+/** Run the gate over every scope: each scope's own folder, then each plugin in a read scope, hashed once. */
+async function gate(sources: FolderSources): Promise<GateVerdict> {
+  const verdict: GateVerdict = { roots: [], problems: [], notTrusted: [], notEnabled: [], skipped: new Map() };
   for (const [scopeIndex, scope] of sources.scopes.entries()) {
-    if (!isFlowStateDir(scope) || (await scopeGate(scope, sources)) !== "read") continue;
-    for (const root of await pluginRoots(scope, scopeIndex, sources, [], [], new Map())) {
-      passed.push({ name: root.plugin!, path: root.path, scope: scope.scope });
+    const read = await scopeGate(scope, sources);
+    if (read === "absent") continue; // A scope with no folder fills nothing.
+    if (read === "not-trusted") {
+      verdict.notTrusted.push(scope.path);
+      continue;
     }
+    if (!isFlowStateDir(scope)) {
+      // An app's own folder: no plugins, and the walk reads only the top-level folders its slots reach.
+      verdict.roots.push({ path: scope.path, scope, scopeIndex, skip: new Set(), required: [] });
+      continue;
+    }
+    verdict.roots.push({ path: scope.path, scope, scopeIndex, skip: SCOPE_LAYOUT, required: [] });
+    verdict.roots.push(...(await pluginRoots(scope, scopeIndex, sources, verdict.problems, verdict.notEnabled, verdict.skipped)));
   }
-  return passed;
+  return verdict;
 }
 
 /** Whether a scope's own folder is read: absent, not trusted (a folder scope the host doesn't trust), or read. */
@@ -444,14 +476,18 @@ async function pluginRoots(
       refuse("this host does not check plugin manifests");
       continue;
     }
-    // Hashed only once it could pass: a plugin that can't is never read.
-    let hash: string;
+    // Hashed only once it could pass: a plugin that can't is never read. Its bytes are kept, so what fills is what was hashed.
+    // No larger tree was ever enabled (`add` refuses one), so reading stops at the cap.
+    const tooLarge = new Error("over the cap");
+    let tree: ReadTree;
     try {
-      hash = await treeHash(pluginPath);
+      tree = await readTree(pluginPath, { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => tooLarge });
     } catch (err) {
-      problems.push(`plugin "${name}": ${(err as Error).message}`);
+      if (err === tooLarge) refuse(`its files total more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB, more than any plugin add enables`);
+      else problems.push(`plugin "${name}": ${(err as Error).message}`);
       continue;
     }
+    const hash = tree.hash;
     if (enabled.hash !== hash) {
       refuse("its files changed since it was added; add it again to see the change and enable it");
       continue;
@@ -461,7 +497,7 @@ async function pluginRoots(
       refuse(answer.reason ?? "the host refused its manifest");
       continue;
     }
-    roots.push({ path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [] });
+    roots.push({ path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [], contents: tree.contents });
   }
   return roots;
 }
