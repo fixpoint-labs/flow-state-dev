@@ -25,6 +25,10 @@
  * `<basePath>/users/:userId/stream` and moves frames between the socket and
  * the engine's socket session. The engine decides what a socket hears; this
  * file only carries frames.
+ *
+ * Sign-in: with `signIn`, every request and upgrade on the port passes the
+ * password sign-in (`./sign-in`) before anything else answers it, the health
+ * check aside.
  */
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
@@ -45,7 +49,7 @@ import { type FlowState } from "@flow-state-dev/engine";
 import { createServerApp } from "./app";
 import { createPageHtmlTransform } from "./page-html";
 import { assertNetworkBindIsAuthenticated, isLoopbackAuthority } from "./bind-guard";
-import { isLoopbackHost } from "./sign-in";
+import { isLoopbackHost, type SignIn } from "./sign-in";
 
 /** Options for {@link serve}. All have sensible defaults for PaaS hosting. */
 export interface ServeOptions {
@@ -55,6 +59,16 @@ export interface ServeOptions {
   host?: string;
   /** Explicitly permit default-resolver flows on a network interface. */
   allowUnauthenticated?: boolean;
+  /**
+   * A password sign-in (`createSignIn` from `./sign-in`) every request
+   * passes first, on this port: pages, the API, static files and WebSocket
+   * upgrades. Without its session cookie a page load goes to `/sign-in` and
+   * anything else gets 401; `GET` on the health path and the sign-in routes
+   * answer without one. It verifies the caller is the one person who holds
+   * the password; the flows' resolvers still name the principal, and the
+   * network guard still runs.
+   */
+  signIn?: SignIn;
   /** API mount prefix. Default `"/api/flows"` (matches `createFlowApiRouter`). */
   basePath?: string;
   /** Health endpoint path. Default `"/healthz"`. 200 once ready, 503 before. */
@@ -198,6 +212,9 @@ export async function serve(
     ? undefined
     : createNetworkAuthGuard();
   const staticDir = options.staticDir;
+  const signIn = options.signIn;
+  // The health check answers without signing in; its default path is `createServerApp`'s.
+  const healthPath = options.healthPath ?? "/healthz";
   const shutdownGraceMs = options.shutdownGraceMs ?? DEFAULT_SHUTDOWN_GRACE_MS;
   const handleSignals = options.handleSignals ?? true;
   const disposeOnClose = options.disposeOnClose ?? true;
@@ -311,6 +328,11 @@ export async function serve(
           if (isLoopbackHost(host) && !isLoopbackAuthority(request.headers.get("host"))) {
             return new Response("Forbidden", { status: 403 });
           }
+          if (signIn !== undefined && !(request.method === "GET" && new URL(request.url).pathname === healthPath)) {
+            const { incoming, outgoing } = env as HttpBindings;
+            // Answered here: the sign-in routes, or a request with no session (a redirect or a 401).
+            if (signIn.handle(incoming, outgoing)) return RESPONSE_ALREADY_SENT;
+          }
           if (networkGuard !== undefined) {
             const router = isFlowState(app) ? await app.getRouter() : app;
             const refused = await networkGuard(router);
@@ -339,7 +361,13 @@ export async function serve(
       },
     ) as Server;
     server.once("error", onError);
-    server.on("upgrade", (req, socket, head) => push.upgrade(server, req, socket, head));
+    server.on("upgrade", (req, socket, head) => {
+      if (signIn !== undefined && !signIn.signedIn(req)) {
+        socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
+      push.upgrade(server, req, socket, head);
+    });
   });
 }
 

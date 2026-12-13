@@ -1,9 +1,12 @@
 /**
- * `createAppCli`: an app's `init [folder] [--trust]`, `start [folder]` and
- * `doctor [folder]`. `init` is trust's one confirmation; `start` opens a folder
- * (the one named, else this one when it holds `.flow-state/settings.json`, else
- * the app's default) and serves the app's `start` hook through the one host;
- * `doctor` only reads. Settings are the kit's `config`, so it takes no others.
+ * `createAppCli`: an app's `init [folder] [--trust]`, `start [folder]`,
+ * `doctor [folder]` and `hash-password`. `init` is trust's one confirmation;
+ * `start` opens a folder (the one named, else this one when it holds
+ * `.flow-state/settings.json`, else the app's default) and serves the app's
+ * `start` hook through the one host, behind the host's sign-in when
+ * `<APP>_PASSWORD_HASH` is in the launch environment, and only on loopback
+ * without it (`sign-in.ts`); `doctor` only reads. Settings are the kit's
+ * `config`, so it takes no others.
  * Every app also has the plugin commands `add`, `pack` and `share`, mounted as
  * `AppCommand`s (`plugin-commands.ts`). An app adds its own commands through
  * `commands`, parsed and listed in the help as the built-ins are. With
@@ -20,19 +23,19 @@ import { ENV_FILE, FLOW_STATE_DIR, flowStateDataPath, oldLayoutProblem, SETTINGS
 import { errorText } from "@flow-state-dev/core/helpers";
 import { repositoryIdentity } from "@flow-state-dev/workspace";
 import { hostAuthorEnv, hostGit } from "@flow-state-dev/workspace/internal";
-import { readKeys } from "../../keys";
+import { launchEnv, readKeys } from "../../keys";
 import { SettingsError, kitSettings } from "../../settings";
 import { resolveTrust, type TrustedKit } from "../../trust";
 import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
 import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
-import { isLoopbackHost } from "@flow-state-dev/node";
 import { pluginCommands } from "./plugin-commands";
+import { hashPasswordCommand, hostSignIn, signInVariables } from "./sign-in";
 import { AppHostError } from "../server/host-error";
 import { recordFailure, recordRetryFailure } from "../server/last-failure";
 import { readStartTexts, recordGoodStart, rollBackSettings, startSettingsFiles, type StartSettingsFile } from "../server/last-good";
 import { requestRecoveryRestart } from "../server/restart-parent";
-import { runAppHost, type HostRuntime } from "../server/serve-host";
+import { DEFAULT_HOST, runAppHost, type HostRuntime } from "../server/serve-host";
 
 /** One coding harness's readiness, as `harnessReadiness(...).read()` (`@flow-state-dev/harness-manager`) returns it. */
 export interface ReadinessReport {
@@ -87,7 +90,7 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   /**
    * The app's own commands, by the name typed after the app's. Each is parsed
    * and listed in the help as `init`, `start` and `doctor` are. A name that is
-   * a built-in's (`init`, `start`, `doctor`, `add`, `pack`, `share`, `help`)
+   * a built-in's (`init`, `start`, `doctor`, `hash-password`, `add`, `pack`, `share`, `help`)
    * throws when the CLI is made.
    */
   readonly commands?: Readonly<Record<string, AppCommand>>;
@@ -126,13 +129,6 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * launch environment. Never a secret: every page carries it.
    */
   readonly pageMeta?: () => Readonly<Record<string, string>>;
-  /**
-   * `start` binds loopback only: a `--host` that isn't loopback is refused
-   * (exit 2) before anything listens, with this line after the refusal (the
-   * app's own command for a network, say). For an app whose `start` serves
-   * with no sign-in of its own. Absent: any host, under `runAppHost`'s guard.
-   */
-  readonly loopbackOnly?: { readonly hint: string };
 }
 
 /**
@@ -186,15 +182,19 @@ class UsageError extends Error {}
 const LOCAL_GIT_TIMEOUT_MS = 30_000;
 
 /** The commands every app has; an app's own may not take these names. */
-const BUILT_IN_COMMANDS = ["init", "start", "doctor", "add", "pack", "share", "help"] as const;
+const BUILT_IN_COMMANDS = ["init", "start", "doctor", "hash-password", "add", "pack", "share", "help"] as const;
 
 /**
- * An app's `init`, `start`, `doctor`, `add`, `pack` and `share`, and its own `commands`.
+ * An app's `init`, `start`, `doctor`, `hash-password`, `add`, `pack` and `share`, and its own `commands`.
  *
- * @throws Error when one of `commands` takes a built-in command's name.
+ * @throws Error when one of `commands` takes a built-in command's name, or for `loopbackOnly`, which is gone.
  */
 export function createAppCli<C extends z.ZodTypeAny>(options: AppCliOptions<C>): AppCli {
   const { app } = options;
+  // Gone with no alias: off loopback `start` signs callers in, or refuses.
+  if (Object.hasOwn(options, "loopbackOnly")) {
+    throw new Error(`${app}: createAppCli's loopbackOnly is gone. Off loopback, start needs ${signInVariables(app).hash} and signs callers in; without it, start binds loopback only.`);
+  }
   const own = options.commands ?? {};
   for (const name of BUILT_IN_COMMANDS) {
     if (Object.hasOwn(own, name)) throw new Error(`${app}: the command "${name}" is a built-in one; give the app's own another name`);
@@ -209,6 +209,7 @@ Usage:
   ${app} init [folder] [--trust]     Make an app folder and trust it
   ${app} start [folder]              Open the app (--port n, --host h, --no-open, --dotenv file)
   ${app} doctor [folder]             Check what the folder needs
+  ${app} hash-password < password    Print the hash ${signInVariables(app).hash} takes
 ${Object.entries(commands)
   .map(([name, command]) => `  ${app} ${name.padEnd(27)} ${command.summary}\n`)
   .join("")}
@@ -294,12 +295,12 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       "no-open": { type: "boolean" },
       dotenv: { type: "string", multiple: true },
     });
-    if (options.loopbackOnly !== undefined && values.host !== undefined && !isLoopbackHost(values.host)) {
-      throw new UsageError(`${app} start serves with no sign-in, so it binds loopback only, not ${values.host}. ${options.loopbackOnly.hint}`);
-    }
     const port = values.port === undefined ? (options.defaultPort ?? 0) : Number(values.port);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port ?? options.defaultPort}`);
     const { workingRoot, choice } = folderOf(positionals, io);
+    const host = values.host ?? DEFAULT_HOST;
+    // D1, D2: before anything listens. Off loopback, no hash, no start, whatever the app's resolver.
+    const signIn = hostSignIn({ app, host, workingRoot, launched: launchEnv() });
     // Before the host runs or anything is written, as in `init`: the home repository gets no app data.
     if (options.gitRepository === true) await workingRepositoryTop(workingRoot);
     const check = () => {
@@ -311,9 +312,10 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       }
     };
     const pkg = ownPackage();
-    const host = await runAppHost({
-      host: values.host,
+    const served = await runAppHost({
+      host,
       port,
+      ...(signIn === undefined ? {} : { signIn }),
       cwd: pkg?.root ?? io.cwd,
       app: options.pages ?? pkg?.name,
       supervise: true,
@@ -367,8 +369,13 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
         await recordGoodStart(settingsFiles, texts);
         return started;
       },
+    }).catch((error: unknown) => {
+      // serve()'s guard, which runs behind the sign-in too: a flow on the default resolver would
+      // take a caller-named user. Refused as bad input, as a host with no hash is.
+      if (error instanceof AppHostError && error.message.startsWith(`Refusing to bind ${host}:`)) throw new AppHostError(error.message, EXIT_USAGE);
+      throw error;
     });
-    return host.exited;
+    return served.exited;
   }
 
   async function doctor(argv: readonly string[], io: AppCliIo): Promise<number> {
@@ -432,6 +439,10 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             break;
           case "doctor":
             code = await doctor(rest, io);
+            break;
+          case "hash-password":
+            args(rest, {});
+            code = await hashPasswordCommand({ input: process.stdin, write: io.write, error: (text) => process.stderr.write(text) });
             break;
           default:
             if (command !== undefined && Object.hasOwn(commands, command)) {

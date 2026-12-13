@@ -10,14 +10,23 @@ import type { AppHostOptions } from "../src/host/server/serve-host";
 import { useSandbox } from "./helpers";
 
 let given: AppHostOptions | undefined;
+/** What the host throws when it runs, as serve() would refuse a bind; `undefined` serves. */
+let hostThrows: Error | undefined;
 vi.mock("../src/host/server/serve-host", () => ({
+  DEFAULT_HOST: "127.0.0.1",
   runAppHost: async (options: AppHostOptions) => {
     given = options;
+    if (hostThrows !== undefined) throw hostThrows;
     return { url: "", devtoolUrl: undefined, exited: Promise.resolve(0), close: async () => {} };
   },
 }));
 
+// The launch environment `start` reads its sign-in from, set per test.
+let launched: Record<string, string> = {};
+vi.mock("../src/keys", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/keys")>()), launchEnv: () => launched }));
+
 const { createAppCli } = await import("../src/host/cli/cli");
+const { hashPassword } = await import("@flow-state-dev/node/sign-in");
 const { readLastFailure } = await import("../src/host/server/last-failure");
 
 const box = useSandbox();
@@ -26,6 +35,8 @@ const io = () => ({ cwd: box.root, write: () => {} });
 
 beforeEach(() => {
   given = undefined;
+  hostThrows = undefined;
+  launched = {};
 });
 
 describe("start's port", () => {
@@ -69,17 +80,102 @@ describe("start's pages and host", () => {
     expect(given?.pageMeta).toEqual({ "note-app-mark": "1" });
   });
 
-  it("with loopbackOnly, refuses a host that isn't loopback before anything listens, with the app's hint", async () => {
-    box.plant(box.root, { ".flow-state/settings.json": "{}" });
+});
+
+// FIX-3198 D1/D2: off loopback a kit app needs the host's sign-in, turned on by `<APP>_PASSWORD_HASH`
+// in the launch environment, and no resolver of its own gets it around that.
+describe("start's sign-in", () => {
+  const HASH = hashPassword("correct horse battery");
+  const run = async (args: string[]) => {
     const lines: string[] = [];
-    const cli = createAppCli({ app: "note-app", kit, defaultFolder: box.root, loopbackOnly: { hint: "Run: note-app share" }, start: vi.fn() });
+    const code = await createAppCli({ app: "note-app", kit, defaultFolder: box.root, start: vi.fn() }).run(["start", box.root, ...args], { cwd: box.root, write: (line) => lines.push(line) });
+    return { code, out: lines.join("\n") };
+  };
+  beforeEach(() => box.plant(box.root, { ".flow-state/settings.json": "{}" }));
+
+  it("refuses a host that isn't loopback with no hash, before anything listens, naming the variable and the command", async () => {
     for (const host of ["0.0.0.0", "::", "192.0.2.10"]) {
-      expect(await cli.run(["start", box.root, "--host", host], { cwd: box.root, write: (line) => lines.push(line) })).toBe(2);
+      const { code, out } = await run(["--host", host]);
+      expect(code).toBe(2);
       expect(given).toBeUndefined();
+      expect(out).toContain("NOTE_APP_PASSWORD_HASH");
+      expect(out).toContain("note-app hash-password");
     }
-    expect(lines.join("\n")).toContain("Run: note-app share");
-    expect(await cli.run(["start", box.root, "--host", "127.0.0.1"], io())).toBe(0);
+  });
+
+  it("serves loopback with no hash and no sign-in", async () => {
+    expect((await run([])).code).toBe(0);
+    expect(given?.signIn).toBeUndefined();
+    expect((await run(["--host", "127.0.0.1"])).code).toBe(0);
     expect(given?.host).toBe("127.0.0.1");
+    expect(given?.signIn).toBeUndefined();
+  });
+
+  it("turns the sign-in on with a hash, on loopback too, with one cookie per folder", async () => {
+    launched = { NOTE_APP_PASSWORD_HASH: HASH };
+    expect((await run([])).code).toBe(0);
+    expect(given?.signIn?.passwordHash()).toBe(HASH);
+    expect(given?.signIn?.name).toBe("note-app");
+    expect(given?.signIn?.cookie).toMatch(/^note-app_session_[0-9a-f]{12}$/);
+    const cookie = given?.signIn?.cookie;
+    box.plant(join(box.root, "other"), { ".flow-state/settings.json": "{}" });
+    await createAppCli({ app: "note-app", kit, defaultFolder: box.root, start: vi.fn() }).run(["start", join(box.root, "other")], io());
+    expect(given?.signIn?.cookie).not.toBe(cookie);
+  });
+
+  it("off loopback with a hash, refuses plain HTTP unless the operator says HTTPS is in front or allows it", async () => {
+    launched = { NOTE_APP_PASSWORD_HASH: HASH };
+    const refused = await run(["--host", "0.0.0.0"]);
+    expect(refused.code).toBe(2);
+    expect(given).toBeUndefined();
+    expect(refused.out).toContain("NOTE_APP_SECURE_COOKIE=1");
+    launched = { NOTE_APP_PASSWORD_HASH: HASH, NOTE_APP_SECURE_COOKIE: "1", NOTE_APP_TRUST_PROXY: "1" };
+    expect((await run(["--host", "0.0.0.0"])).code).toBe(0);
+    expect(given?.host).toBe("0.0.0.0");
+    expect(given?.signIn).toMatchObject({ secureCookie: true, trustProxy: true });
+    expect(given?.allowUnauthenticated).toBeUndefined();
+    launched = { NOTE_APP_PASSWORD_HASH: HASH, NOTE_APP_ALLOW_HTTP: "1" };
+    expect((await run(["--host", "0.0.0.0"])).code).toBe(0);
+    expect(given?.signIn).toMatchObject({ secureCookie: false, trustProxy: false });
+  });
+
+  it("refuses a hash that doesn't read, on any host", async () => {
+    launched = { NOTE_APP_PASSWORD_HASH: "hunter2" };
+    const { code, out } = await run([]);
+    expect(code).toBe(2);
+    expect(given).toBeUndefined();
+    expect(out).toContain("NOTE_APP_PASSWORD_HASH");
+  });
+
+  it("never reads the variables from a folder .env", async () => {
+    box.plant(box.root, { ".flow-state/.env": `NOTE_APP_PASSWORD_HASH=${HASH}\nNOTE_APP_ALLOW_HTTP=1\n` });
+    process.env.NOTE_APP_PASSWORD_HASH = HASH;
+    try {
+      const { code } = await run(["--host", "0.0.0.0"]);
+      expect(code).toBe(2);
+      expect(given).toBeUndefined();
+    } finally {
+      delete process.env.NOTE_APP_PASSWORD_HASH;
+    }
+  });
+
+  it("behind the sign-in, still refuses (exit 2) a flow serve()'s guard refuses, naming it", async () => {
+    launched = { NOTE_APP_PASSWORD_HASH: HASH, NOTE_APP_ALLOW_HTTP: "1" };
+    const { AppHostError } = await import("../src/host/server/host-error");
+    hostThrows = new AppHostError('Refusing to bind 0.0.0.0: flow "notes" has no authentication configured, so …');
+    const { code, out } = await run(["--host", "0.0.0.0"]);
+    expect(given?.signIn).toBeDefined();
+    expect(given?.allowUnauthenticated).toBeUndefined();
+    expect(code).toBe(2);
+    expect(out).toContain('flow "notes" has no authentication configured');
+    // Any other failure keeps its own code.
+    hostThrows = new AppHostError("listen EADDRINUSE");
+    expect((await run(["--host", "0.0.0.0"])).code).toBe(3);
+  });
+
+  it("refuses loopbackOnly by name: it is gone", () => {
+    const options = { app: "note-app", kit, defaultFolder: box.root, start: vi.fn(), loopbackOnly: { hint: "x" } };
+    expect(() => createAppCli(options as Parameters<typeof createAppCli>[0])).toThrow(/loopbackOnly.*NOTE_APP_PASSWORD_HASH/);
   });
 });
 

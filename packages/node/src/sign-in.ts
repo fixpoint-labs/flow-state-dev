@@ -1,6 +1,7 @@
 /**
  * A password sign-in in front of a Node HTTP server, for a server reached from other machines:
- * `apps/super-app` and `teammates serve` put it in front of what they proxy.
+ * `apps/super-app` and `teammates serve` put it in front of what they proxy, and `serve({ signIn })`
+ * runs it on its own port.
  *
  * - Open without signing in: `GET` and `POST /sign-in`, `POST /sign-out`. Anything else needs the
  *   session cookie: a page load is sent to the sign-in page, any other request gets 401.
