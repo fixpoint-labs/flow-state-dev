@@ -19,6 +19,11 @@ const ran: string[] = [];
 /** A hook fill: a block that records its label when it runs. */
 export const recorder = (label: string) => handler({ name: label, inputSchema: z.any(), execute: () => (ran.push(label), {}) });
 
+/**
+ * The fixture app's settings kit (`createAppCli`'s `kit`): `greeting`, and
+ * `command`, which only a trusted folder may set; and `relay.hooks`, filled
+ * from `hooks/*.json`, whose one flow, `relay-flow`, runs `noted` only.
+ */
 export const relay = defineKit({
   name: "relay",
   // `command` is a value only a trusted folder may set.

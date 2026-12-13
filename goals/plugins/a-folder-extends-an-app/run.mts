@@ -1,5 +1,6 @@
+// The closure of FIX-3166 (FIX-3175).
 /**
- * Goal check (the closure of FIX-3166): a folder extends an app with no code
+ * Goal check: a folder extends an app with no code
  * in the app, the app lists what the folder filled and skipped, and the
  * foundation reads files with fewer lines than before.
  *
@@ -14,10 +15,10 @@
  * above it.
  *
  * Run: pnpm tsx goals/plugins/a-folder-extends-an-app/run.mts
- * Controls: GOAL_CONTROL=before-3171 | no-required | shared-user-scope (see goal.md)
+ * Controls: GOAL_CONTROL=before-3171 | no-required | shared-user-scope | linked-node-modules (see goal.md)
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitServer } from "../../lib/git-server.mts";
@@ -28,9 +29,10 @@ const TMP = goalTmpDir("plugins-a-folder-extends-an-app");
 const HOME = join(TMP, "home");
 mkdirSync(HOME, { recursive: true });
 
-/** The `main` commit before FIX-3171 first merged (#6342): no plugin is read there. */
+// The main commit before FIX-3171 first merged (#6342).
+/** The `main` commit before the shared walk first merged: no plugin is read there. */
 const BEFORE_3171 = "662fb3f7b4^";
-const CONTROLS = ["before-3171", "no-required", "shared-user-scope"] as const;
+const CONTROLS = ["before-3171", "no-required", "shared-user-scope", "linked-node-modules"] as const;
 const control = process.env.GOAL_CONTROL as (typeof CONTROLS)[number] | undefined;
 if (control !== undefined && !CONTROLS.includes(control)) throw new Error(`setup: unknown GOAL_CONTROL "${control}"; known: ${CONTROLS.join(", ")}`);
 
@@ -40,6 +42,8 @@ function checkout(): string {
   const at = join(TMP, "before-3171");
   if (!existsSync(join(at, "node_modules"))) {
     rmSync(at, { recursive: true, force: true });
+    // A worktree an earlier run left half-removed would refuse the add.
+    execFileSync("git", ["-C", REPO_ROOT, "worktree", "prune"], { stdio: "ignore" });
     execFileSync("git", ["-C", REPO_ROOT, "worktree", "add", "--detach", at, BEFORE_3171], { stdio: "ignore" });
     execFileSync("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], { cwd: at, stdio: "ignore" });
     for (const pkg of ["contracts", "core", "engine", "workspace", "client", "react", "node", "app", "orchestration", "scheduled", "tools", "workforce"]) {
@@ -132,6 +136,8 @@ function packed(name: string, as: string, edit: (manifest: Record<string, unknow
   const manifest = JSON.parse(readFileSync(join(dir, "plugin.json"), "utf8"));
   edit(manifest);
   writeFileSync(join(dir, "plugin.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  // An author packs a kit in a project that installed FSD: `pack` builds and imports the kit there. Never shipped.
+  if (existsSync(join(dir, "kit"))) symlinkSync(join(REPO, "goals/node_modules"), join(dir, "node_modules"));
   const out = join(TMP, "out", as);
   const ran = closure(["pack", dir, "--out", out]);
   const file = /^Packed \S+ \S+: (.+)$/m.exec(ran.out)?.[1]?.trim();
@@ -285,6 +291,32 @@ await runGoal(async (failures, tell) => {
     else evidence.push(`d:required: refused, "${strict.stderr.match(named)![0]}"`);
   });
 
+  // ---- leg e · a plugin's server-side kit takes zod from the host, with no node_modules above it ----
+  await leg("e:host-libraries", () => {
+    const root = trustedRoot("e");
+    const { archive } = packed("bundled", "bundled");
+    added(archive, root, ["--scope", "user"]);
+    const installed = join(HOME, ".flow-state/plugins/bundled");
+    const link = join(HOME, "node_modules");
+    if (control === "linked-node-modules") symlinkSync(join(REPO, "goals/node_modules"), link);
+    try {
+      // Every folder from the installed plugin up to `/`: none may hold a node_modules, a link included.
+      const above: string[] = [];
+      for (let dir = installed; ; dir = dirname(dir)) {
+        if (existsSync(join(dir, "node_modules")) || lstatSync(join(dir, "node_modules"), { throwIfNoEntry: false }) !== undefined) above.push(join(dir, "node_modules"));
+        if (dirname(dir) === dir) break;
+      }
+      if (control === "linked-node-modules") evidence.push(`e:host-libraries (control): zod reachable only through ${above.join(", ")}`);
+      else if (above.length > 0) failures.push(`e:host-libraries · a node_modules above the plugin would answer for the host: ${above.join(", ")}`);
+      const ask = fsdevRun("e-ask", root, "bundled-flow", "ask", {});
+      if (ask.output?.answer !== "the bundled kit answers with the host's zod") failures.push(`e:host-libraries · the plugin's kit did not answer (exit ${ask.status}): ${tail(ask.stderr)}`);
+      else evidence.push(`e:host-libraries: ${ask.output.answer}; no node_modules above ${installed}${control === "linked-node-modules" ? " but the control's link" : ""}`);
+    } finally {
+      rmSync(link, { force: true });
+      rmSync(installed, { recursive: true, force: true });
+    }
+  });
+
   // ---- journey · writes a kit: relay's files slot filled from the user scope and a plugin ----
   await leg("j:kit", () => {
     const root = trustedRoot("j-kit");
@@ -394,7 +426,8 @@ await runGoal(async (failures, tell) => {
     }
   });
 
-  // ---- sweep · the lead measure (FIX-3166 ER-4) ----
+  // ---- sweep · the lead measure ----
+  // FIX-3166 ER-4.
   const lines = (files: string[]) => files.reduce((sum, file) => sum + readFileSync(join(REPO_ROOT, file), "utf8").split("\n").length - 1, 0);
   const frozen = execFileSync("git", ["-C", REPO_ROOT, "ls-files", "packages/workforce/src/loader/*.ts", "packages/orchestration/src/skills/read-directory.ts", "packages/engine/src/folder/*.ts", "packages/core/src/kit/*.ts"], { encoding: "utf8" })
     .split("\n")

@@ -1,3 +1,4 @@
+// On a multi-principal host, FIX-3165 D8.
 /**
  * The fixture host: the workforce kit and `relay`, and nothing that reads a
  * file. Its folders are the app's own source folder (this one, whose
@@ -8,7 +9,7 @@
  * the same gate.
  *
  * On a host that serves many principals, start-up reads no principal's user
- * scope (`principal: null`), as `openAppFolder` does (FIX-3165 D8).
+ * scope (`principal: null`), as `openAppFolder` does.
  *
  * Its probe flow, built on the installation the kit hired, answers a task with
  * the worker it names, reads the relay kit's settings as the app does, and
