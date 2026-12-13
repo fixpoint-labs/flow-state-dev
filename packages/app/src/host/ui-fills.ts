@@ -4,7 +4,8 @@
  * and builds each fill of every slot declared `slot.keyed(uiSlotValue)` (or a
  * `uiSlotValueWith` value) with
  * `bundleEntry`. {@link serveUiFills} lists them through a view, one slot at
- * a time, and serves the built files, each address carrying its hash. A
+ * a time, and serves the built files, each address carrying its hash: a
+ * fill's module, and the stylesheet it imports, which the page links with it. A
  * plugin added later draws after a restart, with no page build.
  *
  * A fill that doesn't build is listed with its error, which `UiSlot` draws in
@@ -74,7 +75,9 @@ export async function buildUiFills(kits: readonly KitInstance[], outDir: string,
       for (const file of built.files) files.set(`${n}/${basename(file)}`, file);
       const js = built.files.find((file) => file.endsWith(".js"));
       if (js === undefined) return { ...named, error: `${value.entry} built no module.` };
-      return { ...named, url: `${UI_FILLS_PATH}${n}/${basename(js)}?v=${built.hash}` };
+      const address = (file: string) => `${UI_FILLS_PATH}${n}/${basename(file)}?v=${built.hash}`;
+      const css = built.files.find((file) => file.endsWith(".css"));
+      return { ...named, url: address(js), ...(css !== undefined ? { css: address(css) } : {}) };
     }),
   );
   return { listed, file: (path) => files.get(path) };

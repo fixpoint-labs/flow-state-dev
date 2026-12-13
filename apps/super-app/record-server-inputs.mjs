@@ -23,6 +23,12 @@
  *
  * The variable is removed from the environment once read, so a process the
  * lab starts (a coding agent, say) doesn't record into the same file.
+ *
+ * With `SUPER_APP_SERVER_INPUTS_CHILD=1` the step runs the app kit's restart
+ * parent (`teammates start`), which loads the preload too and re-runs itself as
+ * the child that serves. The parent, the process without the app kit's
+ * `FSDEV_DEV_WATCH_CHILD`, records nothing and leaves both variables for that
+ * child and each restart of it.
  */
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import Module, { registerHooks } from "node:module";
@@ -31,8 +37,14 @@ import { fileURLToPath } from "node:url";
 import { BUILD_INPUTS_FILE, hashOf } from "../../scripts/build-inputs.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const outDir = process.env.SUPER_APP_SERVER_INPUTS;
-delete process.env.SUPER_APP_SERVER_INPUTS;
+/** Set by the app kit's restart parent (`@flow-state-dev/app/host`, `restart-parent.ts`) on the child it re-runs itself as. */
+const WATCH_CHILD_ENV = "FSDEV_DEV_WATCH_CHILD";
+const restartParent = process.env.SUPER_APP_SERVER_INPUTS_CHILD === "1" && process.env[WATCH_CHILD_ENV] === undefined;
+const outDir = restartParent ? undefined : process.env.SUPER_APP_SERVER_INPUTS;
+if (!restartParent) {
+  delete process.env.SUPER_APP_SERVER_INPUTS;
+  delete process.env.SUPER_APP_SERVER_INPUTS_CHILD;
+}
 
 if (outDir !== undefined && outDir !== "") {
   /** Repo-relative path to the hash of its content when it loaded. */

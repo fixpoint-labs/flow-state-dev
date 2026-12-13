@@ -65,9 +65,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "vite build && tsx ../../packages/fsdev/bin/fsdev.ts dev --app @flow-state-dev/teammates/app",
+    "dev": "vite build && cd ../.. && tsx packages/fsdev/bin/fsdev.ts dev --app ./packages/teammates/cli/index.ts --config packages/teammates/fsdev.config.mts",
     "build": "vite build && tsc -p tsconfig.build.json && node ../../scripts/add-esm-extensions.mjs dist",
-    "teammates": "tsx cli/bin.ts",
     "screenshots": "pnpm install --frozen-lockfile --prefer-offline && vite build && tsx screenshots.mts",
     "fsdev": "tsx ../../packages/fsdev/bin/fsdev.ts",
     "prepublishOnly": "node scripts/check-build.mjs",

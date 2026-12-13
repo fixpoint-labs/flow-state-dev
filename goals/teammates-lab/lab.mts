@@ -55,16 +55,16 @@ export interface ServedTeammates {
  * goal serves pages of its own (`pages`, a patched copy) or a config of its own (`config`, which
  * opens the folder as Teammates' own does and adds in-process overrides to `teammatesApp`),
  * `fsdev dev` over that config in the folder. Resolves once it answers, or with `exited` once it
- * has exited (a folder it refuses, say).
+ * has exited (a folder it refuses, say). `cwd` is where it runs, the folder by default: `teammates start` names the folder, so it opens it from anywhere; `fsdev dev` opens the folder it runs in.
  */
-export async function serveTeammatesFolder(o: { workdir: string; env: Record<string, string>; port: number; pages?: string; config?: string; log: string }): Promise<ServedTeammates> {
+export async function serveTeammatesFolder(o: { workdir: string; env: Record<string, string>; port: number; pages?: string; config?: string; log: string; cwd?: string }): Promise<ServedTeammates> {
   const origin = `http://127.0.0.1:${o.port}`;
   await refuseIfAnswering(origin);
   const own = o.pages === undefined && o.config === undefined;
   const [command, args] = own
     ? [process.execPath, [TEAMMATES_BIN, "start", o.workdir, "--port", String(o.port), "--no-open"]]
     : [TSX, [FSDEV, "dev", "--app", o.pages ?? join(TEAMMATES_PACKAGE, "cli", "index.ts"), "--config", o.config ?? join(TEAMMATES_PACKAGE, "fsdev.config.mts"), "--port", String(o.port), "--no-open"]];
-  const cwd = o.workdir;
+  const cwd = o.cwd ?? o.workdir;
   let log = "";
   const child = spawn(command, args, { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"], env: o.env });
   const keep = (chunk: Buffer) => {
