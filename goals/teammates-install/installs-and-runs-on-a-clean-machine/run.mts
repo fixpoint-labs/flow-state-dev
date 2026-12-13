@@ -12,8 +12,9 @@ import { cpSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient, viewRef } from "@flow-state-dev/client";
+import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { freePort, REPO_ROOT, repoPath, sleep } from "../../lib/index.mts";
+import { freePort, REPO_ROOT, repoPath, sleep, waitFor } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { baseImage, buildImage, docker, dockerAnswers, Machine, removeRunArtifacts, RUN_LABEL, type Ran } from "./machine.mts";
 import { startStubModel, stubAnswer } from "./stub-model.mts";
@@ -47,38 +48,13 @@ function tarballs(scratch: string, say: (line: string) => void): string {
   return join(dest, "tarballs");
 }
 
-/** Wait until `probe` answers truthy or `ms` runs out. */
-async function waitFor<T>(probe: () => Promise<T | undefined>, ms: number): Promise<T | undefined> {
-  for (const until = Date.now() + ms; Date.now() < until; await sleep(1_000)) {
-    const value = await probe().catch(() => undefined);
-    if (value) return value;
-  }
-  return undefined;
-}
-
 const answers = (origin: string) => waitFor(() => fetch(`${origin}/api/flows`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.ok || undefined), 2_000);
 
-/** Run one admin action as the page does and read its stored output; throws with the failure. */
-async function action(origin: string, name: string, input: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
-  const sessionId = `goal-${Math.random().toString(36).slice(2)}`;
-  const sent = await fetch(`${origin}/api/flows/app-admin/${sessionId}/actions/${name}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ input, userId: USER, sessionId }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const body = (await sent.json()) as { request?: { id?: string } };
-  if (!sent.ok) throw new Error(`${name}: ${sent.status} ${JSON.stringify(body)}`);
-  for (let i = 0; i < 100; i++) {
-    const status = (await (await fetch(`${origin}/api/flows/app-admin/requests/${body.request?.id}/status?include_result_output=true&userId=${USER}`)).json()) as {
-      result?: { output?: unknown };
-      status?: string;
-    };
-    if (status.result?.output !== undefined) return status.result.output as Record<string, unknown>;
-    if (status.status === "failed") throw new Error(`${name}: ${JSON.stringify(status).slice(0, 600)}`);
-    await sleep(100);
-  }
-  throw new Error(`${name}: no output`);
+/** Run one admin action as the page does: its output, or a throw saying why it failed. */
+async function action(origin: string, name: string, input: Record<string, unknown> = {}): Promise<unknown> {
+  const done = await (await createClient({ userId: USER, baseUrl: origin }).flow("app-admin").send(name, input, { sessionId: oneOffSessionId() })).result({ timeoutMs: 30_000 });
+  if (done.status !== "completed") throw new Error(`${name}: ${done.status} ${JSON.stringify(done.error ?? null).slice(0, 600)}`);
+  return done.output;
 }
 
 type SettingsView = { app: { folder: unknown; user: unknown } | null; changed: boolean; lastFailure: { message: string; rolledBack?: { file: string; settings: string[] | null }[] } | null };
@@ -92,10 +68,10 @@ const roster = async (origin: string) => (await createWorkforceClient(createClie
 async function ask(origin: string, line: string): Promise<string> {
   const fsd = createClient({ userId: USER, baseUrl: origin });
   const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: LEAD });
-  const before = await itemCount(fsd, session.id);
+  const before = (await assistantText(fsd, session.id)).length;
   const sent = await fsd.flow(session.flowId ?? session.flowKind).send("respond", { message: line }, { sessionId: session.id });
   await sent.wait();
-  return (await assistantText(fsd, session.id)).slice(before.text);
+  return (await assistantText(fsd, session.id)).slice(before);
 }
 
 type Fsd = ReturnType<typeof createClient>;
@@ -106,7 +82,6 @@ async function assistantText(fsd: Fsd, sessionId: string): Promise<string> {
     .map((item) => (item.content ?? []).map((part) => part.text ?? "").join(""))
     .join("\n");
 }
-const itemCount = async (fsd: Fsd, sessionId: string) => ({ text: (await assistantText(fsd, sessionId)).length });
 
 /** Everything the lead's conversation has said so far. */
 async function leadSaid(origin: string): Promise<string> {
