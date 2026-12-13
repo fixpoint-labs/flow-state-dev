@@ -105,7 +105,6 @@ export async function buildHost(options: HostOptions) {
       [workforce.slots.flows]: { probe: (installation: any) => [probe(installation, options)] },
       ...(options.deadCodeFill === true ? { [relay.slots.hooks.quiet]: [recorder("from-code")] } : {}),
     },
-    root: APP_SOURCE,
     stores: { default: { primary: inMemoryStores() } },
   } as never);
 }
