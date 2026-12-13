@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="Open fork 2: who may install a plugin from the screen? Recommended: the rule Settings already uses. Instead of: a sign-in for every install. It comes down to the desktop app: the rule installs out of the box with no password on your own machine, where a sign-in needs a password before the first plugin. The price: on a shared computer another account could install code that then runs as you, where a sign-in allows only the password holder. On a server both require the signed-in operator. Locks in: this computer counts as you when no password is set. Flips if several people log in to the same computer."
+<svg viewBox="0 0 940 420" role="img" aria-label="Open fork 2, a security trade-off: on your own machine, who may install a plugin? Recommended: whoever holds a secret the server makes at each start. Instead of: anyone at this computer. It comes down to another account on the same computer: with the secret it is refused, because the secret&#x27;s file is readable by your account alone; under the old rule it can install code that runs with your keys. The desktop app installs out of the box either way, since it holds the secret. The price: a bookmark without the secret must be reopened from teammates start or the desktop, because the secret changes each start; under the old rule a bookmark works as saved. Locks in: every plugin action and restart needs the start&#x27;s secret, even with no password set. Flips if the secret in the address breaks a workflow you rely on; then a password for local installs instead."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -35,65 +35,66 @@
 
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
-    <text class="t-lbl" x="32" y="32">OPEN 2 · THE CALL</text>
-    <text class="t-q" x="32" y="52">Who may install a plugin from the screen?</text>
+    <text class="t-lbl" x="32" y="32">OPEN 2 · SECURITY · THE CALL</text>
+    <text class="t-q" x="32" y="52">On your own machine, who may install a plugin?</text>
   </g>
 
   <g id="options">
     <rect class="rec" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">RECOMMENDED</text>
-    <text class="t-h c-code" x="228" y="112">The rule Settings uses</text>
+    <text class="t-h c-code" x="228" y="112">A secret made at each start</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">A sign-in for every install</text>
+    <text class="t-h c-lost" x="592" y="112">Anyone at this computer</text>
   </g>
 
   <g id="row-0">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">THE DESKTOP APP</text>
+    <text class="t-lbl" x="32" y="156">ANOTHER ACCOUNT</text>
+    <text class="t-lbl" x="32" y="169">ON THIS COMPUTER</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">Installs out of the box</text>
-    <text class="t-s" x="248" y="179">no password on your own machine</text>
+    <text class="t-b" x="248" y="161">Refused: it has no secret</text>
+    <text class="t-s" x="248" y="179">the secret&#x27;s file is yours alone</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">A password first</text>
-    <text class="t-s" x="612" y="179">before the first plugin</text>
+    <text class="t-b" x="612" y="161">Can install</text>
+    <text class="t-s" x="612" y="179">its code runs with your keys</text>
   </g>
 
   <g id="row-1">
-    <text class="t-lbl" x="32" y="222">A SHARED COMPUTER</text>
-    <text class="mark minus" x="228" y="224">−</text>
-    <text class="t-b" x="248" y="223">Another account can install</text>
-    <text class="t-s" x="248" y="241">its code then runs as you</text>
-    <text class="mark plus" x="592" y="224">+</text>
-    <text class="t-b" x="612" y="223">Only the password holder</text>
-    <text class="t-s" x="612" y="241">whoever reaches the port</text>
+    <text class="t-lbl" x="32" y="222">THE DESKTOP APP</text>
+    <text class="mark tie" x="228" y="224">=</text>
+    <text class="t-b" x="248" y="223">Installs out of the box</text>
+    <text class="t-s" x="248" y="241">it holds the secret</text>
+    <text class="mark tie" x="592" y="224">=</text>
+    <text class="t-b" x="612" y="223">Installs out of the box</text>
+    <text class="t-s" x="612" y="241">the same</text>
     <line class="row" x1="16" y1="252" x2="924" y2="252"/>
   </g>
 
   <g id="row-2">
-    <text class="t-lbl" x="32" y="284">ON A SERVER</text>
-    <text class="mark tie" x="228" y="286">=</text>
-    <text class="t-b" x="248" y="285">The signed-in operator</text>
-    <text class="t-s" x="248" y="303">required off this machine already</text>
-    <text class="mark tie" x="592" y="286">=</text>
-    <text class="t-b" x="612" y="285">The signed-in operator</text>
-    <text class="t-s" x="612" y="303">the same</text>
+    <text class="t-lbl" x="32" y="284">A SAVED BOOKMARK</text>
+    <text class="mark minus" x="228" y="286">−</text>
+    <text class="t-b" x="248" y="285">Reopen from start or desktop</text>
+    <text class="t-s" x="248" y="303">the secret changes each start</text>
+    <text class="mark plus" x="592" y="286">+</text>
+    <text class="t-b" x="612" y="285">Works as saved</text>
+    <text class="t-s" x="612" y="303">nothing to carry</text>
     <line class="row" x1="16" y1="314" x2="924" y2="314"/>
   </g>
 
   <g id="locks-in">
     <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="351">LOCKS IN</text>
-    <text class="t-b" x="32" y="371">This computer counts as you when no password is set</text>
-    <text class="t-s" x="32" y="389">as Settings and keys do today</text>
+    <text class="t-b" x="32" y="371">Every plugin action and restart needs the start&#x27;s secret</text>
+    <text class="t-s" x="32" y="389">even with no password set; you never type it</text>
   </g>
 
   <g id="flips-if">
     <rect class="foot" x="478" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="351">FLIPS IF</text>
-    <text class="t-b" x="494" y="371">Several people log in to the same computer</text>
-    <text class="t-s" x="494" y="389">shared lab machines, family Macs</text>
+    <text class="t-b" x="494" y="371">The secret in the address breaks a workflow you rely on</text>
+    <text class="t-s" x="494" y="389">then a password for local installs instead</text>
   </g>
 </svg>
