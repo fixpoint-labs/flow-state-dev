@@ -40,15 +40,18 @@ export const NOT_PACKED: ReadonlySet<string> = new Set([".git", "node_modules"])
 const TERMINAL_CONTROL = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 
 /**
- * Every file of the plugin at `dir`, OS droppings included: the set `treeHash`
- * hashes, which `pack` archives and `add` shows and installs.
+ * Every file of the plugin at `dir`, OS droppings included and packed archives
+ * (`*.fsd-plugin.tgz`) left out: the set `pack` archives and `add` shows,
+ * hashes and installs, so an installed plugin's `treeHash` is the hash shown.
  * @throws Error naming each link or unreadable entry, and each path holding a
  *   terminal control character (escaped).
  */
 export async function pluginFiles(dir: string): Promise<readonly string[]> {
   await openRoot(dir, "plugin folder");
-  const { files, refused } = await listFiles(dir, NOT_PACKED, { droppings: true });
+  const { files: listed, refused } = await listFiles(dir, NOT_PACKED, { droppings: true });
   if (refused.length > 0) throw new Error(`${refused.map((entry) => entry.error.message).join("; ")} (${dir})`);
+  // FIX-3238: `--out` defaults to the folder packed, so an earlier archive is often in it; it is never part of the tree.
+  const files = listed.filter((file) => !file.endsWith(PLUGIN_ARCHIVE_EXTENSION));
   // Refused here, the one listing both an archive and a clone pass through, so no such name is ever shown or enabled.
   const controlled = files.filter((file) => TERMINAL_CONTROL.test(file));
   if (controlled.length > 0) {
@@ -75,11 +78,13 @@ export function escapeControls(text: string): string {
  */
 export async function packPlugin(dir: string, outDir: string): Promise<{ file: string; name: string; version: string }> {
   let manifest = readPluginManifest(dir, { range: false });
-  if ((await pluginFiles(dir)).includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
+  // Listed once, before the rebuild: it rewrites `plugin.json` and writes only the bundle, which joins the list if it is new.
+  let files = await pluginFiles(dir);
+  if (files.includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
     await buildKit(dir, manifest.name);
     manifest = readPluginManifest(dir, { range: false });
+    if (!files.includes(PLUGIN_BUNDLE)) files = [...files, PLUGIN_BUNDLE].sort();
   }
-  const files = await pluginFiles(dir);
   const file = join(outDir, `${manifest.name}-${manifest.version}${PLUGIN_ARCHIVE_EXTENSION}`);
   await mkdir(outDir, { recursive: true });
   await create({ gzip: true, file, cwd: dir, portable: true, noMtime: true }, [...files]);
