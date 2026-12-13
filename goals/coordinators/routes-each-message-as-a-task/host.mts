@@ -52,7 +52,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import * as core from "@flow-state-dev/core";
 import * as engine from "@flow-state-dev/engine";
 import { createClient } from "@flow-state-dev/client";
@@ -333,7 +333,8 @@ const on = (installation: any) => (built ??= buildOn(installation));
 
 const workforceKit = kit.workforce;
 const state = engine.createFlowState({
-  kits: [workforceKit({ directory: treeDir })],
+  kits: [workforceKit()],
+  folders: { scopes: [{ path: dirname(treeDir), scope: "folder" }], trusted: (root: string) => root === dirname(treeDir) },
   fill: {
     [workforceKit.slots.workerFlows]: {
       helper: wf.workerFlow((installation: any) => on(installation).helper, { roles: ["contributor"] }),

@@ -9,16 +9,18 @@
  * **This module is the whole read path.** A reference differs from a document
  * in exactly three installed fields, and the three are one decision:
  *
- * - **`contentFile`** — the file, not a copy of its body. Re-read whenever an
- *   execution context is built, so an edit in git reaches the next request.
+ * - **`content`** — the whole file as the shared walk read it at start, not a
+ *   stored row. An edit reaches the app on its next start, as every other file
+ *   in the workforce folder does; nothing reads the file again outside the
+ *   walk's checks.
  * - **`writable: false` and `llmWritable: false`** — the seal, on both doors.
  * - **`render`** — strips the frontmatter the file carries, so a reader gets
  *   the document rather than the YAML above it.
  *
  * **The seal is load-bearing, not decoration.** A stored content row WINS over
- * `contentFile` exactly as it wins over `content`, so an unsealed `contentFile`
- * is a first-boot seed with a longer name: one write and the file never comes
- * back. Sealed, no row can ever be written, so the file is re-read every time.
+ * `content`, so an unsealed reference is a first-boot seed with a longer name:
+ * one write and the file never comes back. Sealed, no row can ever be written,
+ * so the file's text is what every read gets.
  * The two halves ship together or the convention does not hold.
  *
  * **What the seal IS, stated exactly, because a weaker guarantee under a
@@ -77,7 +79,7 @@ const DERIVED_KEYS = new Set<string>(DERIVED_REFERENCE_KEYS);
 /**
  * Serve the document, not the file.
  *
- * `contentFile` hands the engine the bytes on disk, frontmatter and all, while
+ * `content` hands the engine the file's text, frontmatter and all, while
  * a `resources/` document is installed with its parsed body. Without this a
  * reference would read as `---\ndescription: …\n---\n` followed by the
  * handbook, which is a content change nobody asked for and one every prompt
@@ -122,9 +124,9 @@ export function isReferenceDefinition(entry: unknown): boolean {
  * that loads, resolves, reads blank, and reports nothing.
  */
 const referenceWithoutFileMessage = (ref: string): string =>
-  `Reference "${ref}" carries no file path. A reference is served FROM its file, so a ` +
-  `hand-built record needs \`filePath\` set to the document's absolute path — ` +
-  `\`readReferencesDirectory\` fills it in for a record read off disk.`;
+  `Reference "${ref}" carries no file text. A reference is served FROM its file, so a ` +
+  `hand-built record needs \`text\` set to the document's whole file — the workforce ` +
+  `kit's \`references\` slot fills it in for a file it read.`;
 
 // FIX-1442.
 /**
@@ -142,10 +144,10 @@ const referenceWithoutFileMessage = (ref: string): string =>
  * Throws rather than collecting, matching the mutable install half: a reference
  * that cannot become a resource is startup misconfiguration.
  *
- * @param references Records from `readReferencesDirectory`, or hand-built ones
- *   carrying an absolute {@link ResourceDoc.filePath}.
+ * @param references Records the workforce kit's `references` slot read, or
+ *   hand-built ones carrying the file's {@link ResourceDoc.text}.
  * @returns The L1 map, keyed by ref.
- * @throws If a record declares a derived setting, carries no file path, or
+ * @throws If a record declares a derived setting, carries no file text, or
  *   `defineResource` rejects its frontmatter.
  */
 export function referencesFromDocs(references: ResourceDoc[]): DeclaredResources {
@@ -157,8 +159,8 @@ export function referencesFromDocs(references: ResourceDoc[]): DeclaredResources
       throw new Error(`Reference "${doc.ref}" ${refused}`);
     }
 
-    const filePath = doc.filePath;
-    if (typeof filePath !== "string" || filePath.trim().length === 0) {
+    const text = doc.text;
+    if (typeof text !== "string") {
       throw new Error(referenceWithoutFileMessage(doc.ref));
     }
 
@@ -173,7 +175,7 @@ export function referencesFromDocs(references: ResourceDoc[]): DeclaredResources
         scope: "org",
         stateSchema: REFERENCE_STATE_SCHEMA,
         default: {},
-        contentFile: filePath,
+        content: text,
         // Both doors, and both DERIVED — the module header states exactly what
         // that guarantees and what it does not. `writable` refuses code at the
         // engine; `llmWritable` keeps the model's write tool from being offered

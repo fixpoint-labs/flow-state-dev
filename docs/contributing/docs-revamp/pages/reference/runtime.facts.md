@@ -1,5 +1,11 @@
 # Fact sheet: Runtime configuration (R-12, reference, `reference/runtime`)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Pass 1. Cites only: existing user docs (`apps/docs/**`, package READMEs), the exported surface and its doc
 comments, tests, `goals/`, and the examples under `examples/` and `labs/`. No spec was read. The rows other
 pages' depth passes moved here (the `→ R-12` rows in the `*.record.md` files) are checked in section 20; every

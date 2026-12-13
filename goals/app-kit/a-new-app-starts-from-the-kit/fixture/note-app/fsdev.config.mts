@@ -13,4 +13,4 @@ const notes = defineFlow({
   },
 })();
 
-export default createFlowState({ flows: [notes], root: import.meta.url, stores: { default: { primary: inMemoryStores() } } });
+export default createFlowState({ flows: [notes], stores: { default: { primary: inMemoryStores() } } });

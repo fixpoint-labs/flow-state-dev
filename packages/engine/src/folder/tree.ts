@@ -29,12 +29,18 @@ export interface ListedTree {
  * List every real file under `root`, past `IGNORED_ENTRIES` files (a folder or link by one of those names is refused, {@link ignoredEntry}) and the
  * top-level names in `skip` (lowercase; matched whatever the entry's case, since
  * on a case-insensitive file system `PLUGINS/` is `plugins/`). Does not open the root: callers open it first
- * (`openRoot`, `openKitFolder`), which refuses a linked root.
+ * (`openRoot`), which refuses a linked root.
  *
  * With `droppings`, those ignored files are listed too: what {@link treeHash}
  * reads, and what `add` shows and installs. Only filling slots passes over them.
+ * With `only`, just those top-level names are read: an app's own folder, where
+ * the walk reads only what a slot's pattern reaches.
  */
-export async function listFiles(root: string, skip: ReadonlySet<string> = new Set(), { droppings = false }: { droppings?: boolean } = {}): Promise<ListedTree> {
+export async function listFiles(
+  root: string,
+  skip: ReadonlySet<string> = new Set(),
+  { droppings = false, only }: { droppings?: boolean; only?: ReadonlySet<string> } = {},
+): Promise<ListedTree> {
   const files: string[] = [];
   const refused: PathReport<TreeRefusalKind>[] = [];
   async function walk(dir: string, prefix: string): Promise<void> {
@@ -46,7 +52,7 @@ export async function listFiles(root: string, skip: ReadonlySet<string> = new Se
       return;
     }
     for (const name of names.sort()) {
-      if (prefix === "" && skip.has(name.toLowerCase())) continue;
+      if (prefix === "" && (skip.has(name.toLowerCase()) || (only !== undefined && !only.has(name)))) continue;
       const rel = prefix === "" ? name : `${prefix}/${name}`;
       const entry = await classify(path.join(dir, name));
       const ignored = ignoredEntry(name, entry);

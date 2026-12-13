@@ -27,7 +27,7 @@ import {
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { REPO_ROOT, goalTmpDir, runGoal, workforceTree } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, runGoal, workforceTree, workforceFolders } from "../../lib/index.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
 
@@ -230,7 +230,7 @@ const service = (installation: WorkerInstallation) => [
 ];
 const stores = inMemoryStores();
 const state = createFlowState({
-  kits: [workforce({ directory, routines: { providers: [github] } })],
+  kits: [workforce({ routines: { providers: [github] } })], folders: workforceFolders(directory),
   fill: {
     [workforce.slots.workerFlows]: { doer: doerFlow, follower: followerFlow, coordinator },
     [workforce.slots.flows]: { service }

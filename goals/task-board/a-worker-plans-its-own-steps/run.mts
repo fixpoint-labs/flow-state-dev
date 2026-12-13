@@ -33,7 +33,8 @@ import {
   loadFixture,
   runGoal,
   silentLogger,
-  type ModulePatch
+  type ModulePatch,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 
@@ -127,7 +128,7 @@ function startHost(db: string) {
     resolveId: (id: string) => (id === "goal/real" ? MODEL : id)
   });
   return createFlowState({
-    kits: [workforce({ directory: TREE })],
+    kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
         agent: workerFlow((installation) => defineAgentWorkerFlow({ installation })),

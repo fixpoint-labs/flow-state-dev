@@ -36,7 +36,7 @@ import {
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { actingAs, hearsMessages, silentLogger, untilIdle, workforceTree, writeGoalReport } from "../../lib/index.mts";
+import { actingAs, hearsMessages, silentLogger, untilIdle, workforceTree, writeGoalReport, workforceFolders } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 
 const env = (name: string): string => {
@@ -100,7 +100,7 @@ const researcherFlow = (installation: WorkerInstallation) =>
 const scheduler = createBearerSecretPrincipalResolver({ secret: SECRET, principal: { userId: "scheduler", orgId: ORG } });
 // No schedule index: the host's own cron POSTs per schedule.
 const state = createFlowState({
-  kits: [workforce({ directory: workforceTree(workers) })],
+  kits: [workforce()], folders: workforceFolders(workforceTree(workers)),
   fill: {
     [workforce.slots.workerFlows]: {
       launch: workerFlow(launchFlow, { roles: ["manager"] }),

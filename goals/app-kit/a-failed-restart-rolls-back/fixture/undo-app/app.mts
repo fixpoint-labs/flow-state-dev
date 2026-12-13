@@ -51,7 +51,6 @@ export async function undoHost(opened: Opened): Promise<FlowState> {
   return createFlowState({
     flows: [undoFlow(opened.settings.title), admin.flow],
     adapters: [admin.adapter],
-    root: import.meta.url,
     dataRoot: opened.dataRoot,
     resolvePrincipal: () => ({ userId: OPERATOR, orgId: "goal-org" }),
   });

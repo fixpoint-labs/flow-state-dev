@@ -845,8 +845,8 @@ export const ENTRIES = [
   },
   {
     term: "Kit",
-    means: "FSD's own installable unit above a flow: a config, the kits it requires, slots other kits fill, an optional folder it owns in the app, and an install that returns flows (which carry the resources, views and capabilities). Screens use a kit through its package's ordinary exports; a kit has no client half.",
-    decision: "Owner, 2026-11-10 (epic FIX-2618 O1, O5); FIX-2619; FIX-2626 D1 (no kit client runtime)",
+    means: "FSD's own installable unit above a flow: a config, the kits it requires, slots other kits, the app and files fill, and an install that returns flows (which carry the resources, views and capabilities). A kit owns no folder: a slot names the files that fill it, read from every folder the app names as a scope. Screens use a kit through its package's ordinary exports; a kit has no client half.",
+    decision: "Owner, 2026-11-10 (epic FIX-2618 O1, O5); FIX-2619; FIX-2626 D1 (no kit client runtime); FIX-3166 ER-8, FIX-3172 (no folder a kit owns)",
     // Never a session factory (that entry). A third-party ecosystem stays a non-goal (docs/objectives.md).
     retires: [],
   },
@@ -984,7 +984,7 @@ export const ENTRIES = [
   },
   {
     term: "Settings scope",
-    means: "Where a setting or key is read from (`SettingsScope`): `user` (`~/.flow-state/`, or the principal's directory on a multi-principal host, D8) or `folder` (the working root's `.flow-state/`), read user first with the folder winning. Not a state scope. Folder trust is not a settings scope: it lives with the host's OS user.",
+    means: "Where a setting or key is read from (`SettingsScope`): `user` (`~/.flow-state/`, or for settings the principal's directory on a multi-principal host, D8, where no user scope is read for keys: they are the app's) or `folder` (the working root's `.flow-state/`), read user first with the folder winning. Not a state scope. Folder trust is not a settings scope: it lives with the host's OS user.",
     decision: "Owner, 2026-12-10 (epic FIX-3165 ER-7, D5)",
     published: false,
     retires: [],

@@ -1,5 +1,11 @@
 # Facts for Workforce (K-05, catalog, kit template)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line. Sources are limited to what a fact sheet may cite: existing user docs, the exported surface and its doc comments, tests, `goals/`, one example. No spec is cited; the page plan's Sources line was used only for placement. Paths are from the repo root.
 
 Legend: **[page]** the page states it. **[ref]** belongs on a Reference page (`reference/workforce`, `reference/worker-md`, `reference/kits`); the page links, does not state it. **[gap]** nothing citable exists; the page must not assert it. **[reconcile]** a name or path that depends on something unsettled; mark for cutover. **[verify]** not confirmed end to end; keep off the page or soften. **[cut]** history or mechanism; never on the page.

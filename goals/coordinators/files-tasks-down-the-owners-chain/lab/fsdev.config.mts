@@ -25,7 +25,7 @@
  * that commit's packages. The app installs Workforce as its kit, so that
  * commit must have `@flow-state-dev/workforce/kit`.
  */
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as engine from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
@@ -113,7 +113,8 @@ const modelResolver = Object.assign(
 // ---- the app ----------------------------------------------------------------
 
 // The kit reads the goal-local tree at start, refusing a file it can't load, and serves `agent` and the coordinator.
-const kit = workforce({ directory: join(HERE, "..", "fixtures", "workforce"), coordinator: { routeModel: "scripted/route" } });
+const TREE = join(HERE, "..", "fixtures", "workforce");
+const kit = workforce({ coordinator: { routeModel: "scripted/route" } });
 
 const bearers = Object.values(PEOPLE).map((person) =>
   engine.createBearerSecretPrincipalResolver({ secret: person.bearer, principal: { userId: person.userId, orgId: ORG } }),
@@ -134,6 +135,7 @@ const resolvePrincipal = async (context: unknown) => {
 
 export default engine.createFlowState({
   kits: [kit],
+  folders: { scopes: [{ path: dirname(TREE), scope: "folder" }], trusted: (root: string) => root === dirname(TREE) },
   stores: { default: { primary: sqliteStores({ filename: STORE }) } },
   modelResolver,
   resolvePrincipal,

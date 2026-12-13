@@ -26,8 +26,10 @@ afterEach(() => {
 
 /** A trusted folder scope holding two enabled plugins, each with one note. */
 async function twoPlugins(): Promise<FolderSources> {
-  const folder = mkdtempSync(join(tmpdir(), "fsd-one-gate-"));
-  dirs.push(folder);
+  const tmp = mkdtempSync(join(tmpdir(), "fsd-one-gate-"));
+  dirs.push(tmp);
+  // A `.flow-state/` folder: an app's own folder has no plugins.
+  const folder = join(tmp, ".flow-state");
   for (const name of ["alpha", "beta"]) {
     mkdirSync(join(folder, "plugins", name, "notes"), { recursive: true });
     writeFileSync(join(folder, "plugins", name, "plugin.json"), "{}");

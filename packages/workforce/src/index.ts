@@ -2,15 +2,16 @@
  * `@flow-state-dev/workforce` — the records and helpers a workforce app
  * composes, beside the workforce kit that installs it.
  *
- * An app installs workforce as a kit: `workforce({ directory })` from the
- * `./kit` subpath, in `createFlowState({ kits })`. The kit reads the folder,
+ * An app installs workforce as a kit: `workforce({ … })` from the `./kit`
+ * subpath, in `createFlowState({ kits, folders })`. The kit reads the
+ * `workforce/` folder in every folder the app names as a scope,
  * builds the installation every worker flow runs on, and registers one copy
  * of each worker flow and the roster flow. The root carries what an app
  * composes around that: `WorkerManifest`, the record a worker is made of,
  * whether described in files or written by hand; `workerFlow`, which hands a
  * flow of the app's own the installation from the kit's `workerFlows` slot;
  * and the entries, roles and contracts such a flow declares. Reading the
- * folder off disk is the `./loader` subpath's job (`readWorkforceFolder`),
+ * folder off disk is the `./loader` subpath's job (`workforceFileSlots`),
  * kept out of the root so importing this package does not pull a consumer
  * onto `node:fs`.
  *

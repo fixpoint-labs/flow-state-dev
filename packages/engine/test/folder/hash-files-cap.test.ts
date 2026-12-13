@@ -50,8 +50,10 @@ describe("hashFiles with maxBytes", () => {
   });
 
   it("the walk's gate reads no enabled plugin past the cap that add enforces, refusing it unread", async () => {
-    const scope = mkdtempSync(join(tmpdir(), "fsd-hash-cap-scope-"));
-    dirs.push(scope);
+    const tmp = mkdtempSync(join(tmpdir(), "fsd-hash-cap-scope-"));
+    dirs.push(tmp);
+    // A `.flow-state/` folder: an app's own folder has no plugins.
+    const scope = join(tmp, ".flow-state");
     const plugin = join(scope, "plugins/big");
     mkdirSync(plugin, { recursive: true });
     writeFileSync(join(plugin, "plugin.json"), "{}");

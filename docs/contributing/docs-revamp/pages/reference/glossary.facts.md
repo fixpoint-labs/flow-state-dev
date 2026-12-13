@@ -1,5 +1,11 @@
 # Fact sheet: Glossary (R-39, reference, `reference/glossary`)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Pass 1. Cites only: the existing glossary pages (`apps/docs/docs/glossary.md`, "OLD" below; its revamp
 copy `docs/contributing/docs-revamp/pages/reference/glossary.md` differs only in frontmatter), the
 vocabulary source the sitemap names (`docs/contributing/glossary.mjs`, "G" below, a contributor file,

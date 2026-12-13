@@ -37,23 +37,11 @@ describe("defineKit", () => {
     expect(() => greeter({ greeting: 3 } as never)).toThrow(/kit "greeter": its config is invalid: greeting:/);
   });
 
-  it("refuses config for a kit that takes none, and a folder path for a kit that owns no folder", () => {
+  it("refuses config for a kit that takes none, a folder path among it", () => {
     const plain = defineKit({ name: "plain", install: flows });
     expect(() => plain({ model: "x" } as never)).toThrow(/kit "plain" takes no config, but was given "model"/);
-    expect(() => plain({ directory: "./elsewhere" })).toThrow(/kit "plain": `directory` is set, but this kit owns no folder/);
-  });
-
-  it("keeps the app's folder path apart from the kit's own config", () => {
-    const owner = defineKit({
-      name: "owner",
-      config: z.object({ model: z.string() }).strict(),
-      directory: { path: "owner", read: () => undefined },
-      install: flows,
-    });
-    const installed = owner({ model: "m", directory: "./mine" });
-    // `.strict()` would refuse `directory` if it reached the schema.
-    expect(installed.config).toEqual({ model: "m" });
-    expect(installed.directory).toBe("./mine");
+    // No kit owns a folder: an app names its folders once, as scopes.
+    expect(() => plain({ directory: "./elsewhere" } as never)).toThrow(/kit "plain" takes no config, but was given "directory"/);
   });
 
   it("drops one slot's contribution on a copy, leaving the original as it was", () => {

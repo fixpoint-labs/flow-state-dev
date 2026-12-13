@@ -23,7 +23,6 @@ import { appAdmin, type AppAdmin, type AppAdminOptions } from "../../admin/flow"
 import { AppHostError } from "../server/host-error";
 import { requestRestart } from "../server/restart-parent";
 import { buildUiFills, serveUiFills, type BuildUiFillsOptions } from "../ui-fills";
-import { principalModelResolver } from "./principal-models";
 
 /** A kit whose `config` is the app's settings. */
 export interface SettingsKit<C extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -76,8 +75,7 @@ export interface OpenedFolder<S = unknown> {
   readonly launchEnv: Readonly<Record<string, string>>;
   /**
    * The model resolver to build the server with: core's `createModelResolver`
-   * over `process.env` for one principal, or, for many, one that resolves each
-   * call with its principal's own keys and throws on a call with none.
+   * over `process.env`, the app's keys, for every principal the host serves.
    */
   models(options?: CreateModelResolverOptions): ModelResolver;
   /**
@@ -109,8 +107,8 @@ export interface OpenedFolder<S = unknown> {
  * Keys, by `principals`: with one, every key `readKeys` finds (the launch
  * environment, `dotenv`, the user's `~/.flow-state/.env`, the trusted folder's
  * `.env`) is set in `process.env` where it is unset, once. With many, only the
- * launch environment, `dotenv` and the trusted folder's `.env` are: each
- * principal's own keys are read per model call ({@link OpenedFolder.models}).
+ * launch environment, `dotenv` and the trusted folder's `.env` are: model keys
+ * are the app's, so no user file is read for them.
  * A file skipped for want of trust, or a name refused from one, is named on stderr.
  *
  * @throws AppHostError when the folder holds the old layout: core's `OLD_LAYOUT`, or a path of `oldLayout`.
@@ -140,16 +138,15 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   for (const file of keys.skipped) write(`skipped ${file}: ${workingRoot} is not a trusted folder. Trust it with init --trust.`);
   for (const { name, file } of keys.refused) write(`ignored ${name} in ${file}: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs.`);
   // The one place start-up keys reach process.env, never over a launch name. On a multi host these
-  // are only the launch environment, --dotenv and the trusted folder's .env (`principal: null` above),
-  // which FIX-3181 DECISIONS has start apply; no principal's own key is read here.
+  // are only the launch environment, --dotenv and the trusted folder's .env: the app's keys, which
+  // every principal's model calls use (`readKeys` reads no user scope there).
   for (const [name, value] of Object.entries(keys.keys)) if (!(name in launched)) process.env[name] ??= value;
 
   const settings = await kitSettings(o.kit).read(where);
   const dataRoot = dataDir(workingRoot, o.app);
-  const models = (options: CreateModelResolverOptions = {}): ModelResolver =>
-    multi
-      ? principalModelResolver({ workingRoot, trust, launchEnv: launched, dotenv: o.dotenv ?? [], options, build: createModelResolver })
-      : createModelResolver(options);
+  // Model keys are the app's on every host (epic FIX-3165, keys per app): one resolver over the keys
+  // start-up applied, for every principal's calls, generators' and evaluators' alike.
+  const models = (options: CreateModelResolverOptions = {}): ModelResolver => createModelResolver(options);
   const uiFills = async (kits: readonly KitInstance[], options?: BuildUiFillsOptions) =>
     serveUiFills(await buildUiFills(kits, join(dataRoot, "ui-fills"), options));
   const admin = (options: Pick<AppAdminOptions, "operator" | "keys">): AppAdmin =>

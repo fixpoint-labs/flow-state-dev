@@ -15,7 +15,7 @@
  * session or a notice.
  */
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createModelResolver } from "@flow-state-dev/core";
 import * as engine from "@flow-state-dev/engine";
@@ -61,7 +61,7 @@ const modelResolver = Object.assign(
 const verify = engine.createBearerSecretPrincipalResolver({ secret: ALICE.bearer, principal: { userId: ALICE.userId, orgId: ORG } });
 
 export default engine.createFlowState({
-  kits: [workforce({ directory: TREE })],
+  kits: [workforce()], folders: { scopes: [{ path: dirname(TREE), scope: "folder" }], trusted: (root: string) => root === dirname(TREE) },
   fill: {
     // The agent and coordinator flows as this Lab builds them, in place of the kit's own.
     [workforce.slots.workerFlows]: {
