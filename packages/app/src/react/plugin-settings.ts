@@ -39,6 +39,8 @@ export interface AppSettings {
   readonly changed: boolean;
   /** The last start that failed, until cleared, with what a failed restart put back. */
   readonly lastFailure: LastFailureAnswer | null;
+  /** Where the folder's settings are saved, built by the server; `undefined` until the first read lands. */
+  readonly folderSettingsFile: string | undefined;
   /** Why the last read failed (the caller isn't the operator, say). */
   readonly failure: string | undefined;
   /** Read again now. */
@@ -54,6 +56,7 @@ export function useAppSettings(): AppSettings {
     app: value?.app,
     changed: value?.changed ?? false,
     lastFailure: value?.lastFailure ?? null,
+    folderSettingsFile: value?.folderSettingsFile,
     failure: read.stale ? (read.failure?.message ?? "The settings didn't load.") : undefined,
     refresh: read.refresh,
   };
