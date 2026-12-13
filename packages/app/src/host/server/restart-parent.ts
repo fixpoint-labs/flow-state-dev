@@ -102,7 +102,7 @@ export interface HandedSignIn {
   readonly hash: string;
 }
 
-/** The one ask of this process's parent: `start` and the host both read its answer. */
+/** The parent's one answer to this process: `start` and the host both read it. */
 let handedSignIn: Promise<HandedSignIn> | undefined;
 
 /**
@@ -113,11 +113,11 @@ let handedSignIn: Promise<HandedSignIn> | undefined;
  * @throws Error when this process has no parent to ask, or it doesn't answer in time.
  */
 export function takeHandedSignIn(): Promise<HandedSignIn> {
-  handedSignIn ??= askParentForSignIn();
+  handedSignIn ??= readSignInFromParent();
   return handedSignIn;
 }
 
-function askParentForSignIn(): Promise<HandedSignIn> {
+function readSignInFromParent(): Promise<HandedSignIn> {
   return new Promise((resolve, reject) => {
     if (process.send === undefined) return reject(new Error("No restart parent to hand this server the sign-in."));
     const onMessage = (message: unknown) => {
