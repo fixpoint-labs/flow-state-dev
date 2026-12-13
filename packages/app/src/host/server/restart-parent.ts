@@ -112,7 +112,7 @@ export function takeSignInKey(): Promise<string> {
       reject(new Error("The restart parent didn't hand this server the sign-in's key."));
     }, SIGN_IN_KEY_TIMEOUT_MS);
     process.on("message", onMessage);
-    process.send({ fsdevSignInKeyAsk: true });
+    process.send({ fsdevSignInKeyWanted: true });
   });
 }
 
@@ -200,7 +200,7 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
     watcher.on("message", (message) => {
       if (typeof message !== "object" || message === null) return;
       // A child with a sign-in asks for the one key every child signs cookies with.
-      if (options.signInKey !== undefined && "fsdevSignInKeyAsk" in message) current.send({ fsdevSignInKey: options.signInKey }, () => {});
+      if (options.signInKey !== undefined && "fsdevSignInKeyWanted" in message) current.send({ fsdevSignInKey: options.signInKey }, () => {});
       if (!ready && "fsdevDevReady" in message) {
         ready = true;
         options.onFirstReady(url);

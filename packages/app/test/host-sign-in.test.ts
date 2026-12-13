@@ -67,7 +67,7 @@ describe("a restart child's sign-in key", () => {
     vi.spyOn(process, "off").mockImplementation((() => process) as never);
     process.send = ((message: unknown) => (sent.push(message), true)) as typeof process.send;
     const key = takeSignInKey();
-    expect(sent).toEqual([{ fsdevSignInKeyAsk: true }]);
+    expect(sent).toEqual([{ fsdevSignInKeyWanted: true }]);
     // The parent's answer, as superviseHost sends it.
     for (const listener of listeners) listener({ fsdevSignInKey: "the-parents-key" });
     await expect(key).resolves.toBe("the-parents-key");
