@@ -24,12 +24,13 @@
  *
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-plugin-tab-in-teammates/run.mts
  */
-import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright";
-import { fixturePath, freePort, goalTmpDir, intentFreeEnv, REPO_ROOT, repoPath, runGoal, startHost, type Host } from "../../lib/index.mts";
+import { fixturePath, freePort, goalTmpDir, REPO_ROOT, repoPath, runGoal, startHost, type Host } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { teammatesFolder } from "../../teammates-lab/lab.mts";
 
 const PACKAGE = repoPath("packages", "teammates");
 const USER = "u_goal";
@@ -94,21 +95,20 @@ function buildPages(scratch: string, patches: readonly Patch[]): string {
   return pages;
 }
 
-/** Teammates on `pages`, with the plugins `plugins` names and the built-in tab `withhold` withheld. */
+/**
+ * Teammates on `pages`, with the plugins `plugins` names and the built-in tab `withhold` withheld:
+ * `fsdev dev` over the fixture config in a Teammates folder of its own (the lab's `teammatesFolder`,
+ * a scratch repository trusted under a scratch home), so each start has a fresh store.
+ */
 async function startTeammates(scratch: string, pages: string, port: number, plugins: string, withhold: string): Promise<Host> {
+  const folder = join(scratch, `folder-${withhold || "all"}`);
+  const env = teammatesFolder(folder, join(scratch, "home"), { TEAMMATES_USER: USER, GOAL_PLUGINS: plugins, GOAL_WITHHOLD: withhold });
   return startHost({
     name: `Teammates (plugins: ${plugins || "none"}; withheld: ${withhold || "none"})`,
-    command: "pnpm",
-    args: ["exec", "tsx", join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
-    cwd: PACKAGE,
-    env: intentFreeEnv(process.env, {
-      GOAL_CONTROL: "",
-      GOAL_PLUGINS: plugins,
-      GOAL_WITHHOLD: withhold,
-      TEAMMATES_STORE: join(scratch, `store-${withhold || "all"}`, "teammates.sqlite"),
-      TEAMMATES_USER: USER,
-      TEAMMATES_WORKDIR: join(scratch, "workdir"),
-    }),
+    command: repoPath("node_modules", ".bin", "tsx"),
+    args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
+    cwd: folder,
+    env,
     port,
     ready: "/",
   });
@@ -148,10 +148,6 @@ async function openSheet(page: Page, item: string, sheet: string): Promise<strin
 
 await runGoal(async (failures, tell) => {
   const scratch = goalTmpDir("a-plugin-tab-in-teammates");
-  const workdir = join(scratch, "workdir");
-  mkdirSync(workdir, { recursive: true });
-  execFileSync("git", ["init", "-q", workdir]);
-  execFileSync("git", ["-C", workdir, "-c", "user.name=goal", "-c", "user.email=goal@localhost", "commit", "-q", "--allow-empty", "-m", "start"]);
   const pages = buildPages(scratch, CONTROLS[CONTROL]!);
   const browser = await launchChromium();
   const port = await freePort();
