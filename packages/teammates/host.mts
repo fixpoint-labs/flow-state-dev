@@ -103,7 +103,6 @@ export function screenshotCommand(command: string | undefined, paths: string | u
 export async function openTeammates(options: TeammatesOptions) {
   const workdir = workingFolder(options.workdir);
   const tree = options.tree ?? join(packageRoot(import.meta.url), "workforce");
-  // The built-in team, filled in code; the walk reads only the user's and the folder's scopes.
   const folders: FolderSources = options.folders ?? { scopes: [] };
   const team = await openBuiltInTeam(tree, folders);
   // Who each worker hands work to, and who picks the reviewers' tool: the built-in team's alone, since no other worker may declare either.
