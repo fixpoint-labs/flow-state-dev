@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { scriptedModels } from "../../../labs/test-support/contract";
-import { cutFromOriginDefault, openTeammates } from "../host.mts";
+import { openTeammates } from "../host.mts";
+import { cutFromOriginDefault } from "../server/origin-base.ts";
 import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 
 const cleanups: Array<() => Promise<void> | void> = [];

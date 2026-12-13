@@ -14,12 +14,13 @@ import { fetch, search } from "@flow-state-dev/tools";
 import { githubTrustedReviewers, operatorGitHub, projectSourceTools, type OperatorGitHubTokenRead, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { readWorkforceFolder } from "@flow-state-dev/workforce/loader";
-import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, type WorkspaceHost, type WorkspaceSetup } from "@flow-state-dev/workspace";
+import { checkCommandsFrom, localRepoWorkspaceHost, type WorkspaceSetup } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { inventoryWriterFlow, openAppInventory } from "./flows/inventory.mts";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { cutFromOriginDefault } from "./server/origin-base.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { teammates, teammatesSidebar } from "./kit.mts";
 
@@ -93,28 +94,6 @@ export function screenshotCommand(command: string | undefined, paths: string | u
   const globs = (paths ?? "").split(",").map((path) => path.trim()).filter((path) => path !== "");
   if (globs.length === 0) throw new Error("TEAMMATES_SCREENSHOT_PATHS: name the paths whose change runs TEAMMATES_SCREENSHOTS, such as packages/teammates/src/**.");
   return { command: named, paths: globs };
-}
-
-/**
- * `host`, with each run cut from the working folder's pinned remote's default branch (`remoteDefaultBranch`), asked
- * when a run's source is, not at start: a checkout whose `origin` can't be reached still opens. While the remote
- * can't answer the source rejects, naming it, rather than cut from `HEAD` (a preview branch, say); the next ask
- * tries again, and the first answer is kept. `HEAD` only for a folder that pins no remote.
- */
-export function cutFromOriginDefault(host: WorkspaceHost, runsRoot: string, workdir: string): WorkspaceHost {
-  let base: Promise<string | undefined> | undefined;
-  return {
-    ...host,
-    source: async (ctx) => {
-      const answer = await host.source(ctx);
-      if (answer.kind !== "repo") return answer;
-      base ??= remoteDefaultBranch(runsRoot, workdir).catch((error: unknown) => {
-        base = undefined;
-        throw error;
-      });
-      return { ...answer, baseRef: (await base) ?? "HEAD" };
-    },
-  };
 }
 
 /** The lab's host. @throws When the working folder is missing or not a checkout, or the workers' tree doesn't load. */
