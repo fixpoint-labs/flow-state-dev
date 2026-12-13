@@ -19,3 +19,6 @@
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-13 | fix/FIX-3207 @ 88b29ac (on #6411 @ 1382701) | n/a | PASS | a,b,c: roster has `teammates.proofreader`, `scribe`, `scout`; a session opens on proofreader; the plugin's flow answers with its saved greeting. d: the untrusted folder's worker absent, `scribe` present, report names it. e: three refusals, each naming its file |
+| 2026-12-13 | fix/FIX-3207 @ 88e24be | n/a | FAIL (expected) | `no-folders`: a, b, c, d:report and e fail; only the built-in team loads |
+| 2026-12-13 | fix/FIX-3207 @ 88e24be | n/a | FAIL (expected) | `no-reserve`: e fails; the auditor that declares `githubReviewers` starts and joins the roster; a built-in's name falls to the engine's code-and-file refusal, which names neither the full file path nor the reservation |
