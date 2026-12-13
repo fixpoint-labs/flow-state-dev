@@ -3,8 +3,8 @@
  * server code. esbuild bundles one entry with its own files and any package it
  * imports, and leaves {@link HOST_LIBRARIES} out. For the browser each host
  * library becomes a read of the page's {@link HOST_LIBRARIES_GLOBAL}, so a fill
- * uses the page's one React with no page rebuild; for node it stays an import
- * that node resolves itself.
+ * uses the page's one React with no page rebuild; for node it stays an import,
+ * which `importKit` resolves to the host's own copy (`host-library-hooks`).
  *
  * esbuild is loaded on the first call, so a kit that imports `./kit` for
  * `uiSlotValue` loads no bundler.
