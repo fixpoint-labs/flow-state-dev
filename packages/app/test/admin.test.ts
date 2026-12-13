@@ -87,8 +87,8 @@ async function open({ trusted = true, restart, dataRoot }: { trusted?: boolean; 
     const client = createClient({ userId, baseUrl: "", fetcher });
     const flow = client.flow(APP_ADMIN_FLOW);
     return {
-      plugins: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW))).value as { app: { key: string; user: unknown; folder: unknown } | null; plugins: Array<Record<string, unknown>>; changed: boolean; canRestart: boolean; lastFailure: { message: string; at: string } | null },
-      keys: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: Array<{ name: string; from: string | null }> },
+      plugins: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW))).value as { app: { key: string; user: unknown; folder: unknown } | null; plugins: Array<Record<string, unknown>>; changed: boolean; canRestart: boolean; lastFailure: { message: string; at: string } | null; folderSettingsFile: string },
+      keys: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: Array<{ name: string; from: string | null }>; keyFile: string | null },
       send: async (action: string, input: unknown) => {
         const { id: sessionId } = await flow.createSession();
         return (await (await flow.send(action as never, input as never, { sessionId })).result()) as { status: string; output?: { needsInit?: boolean }; error?: { message: string } };
@@ -221,6 +221,16 @@ describe("what the settings view says about the server", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     box.plant(box.root, { ".flow-state/settings.json": '{ "note-app": { "title": "by hand" } }\n' });
     expect((await op.plugins()).changed).toBe(true);
+  });
+});
+
+// A page can't join these paths itself: the `.flow-state` names live server side only (FIX-3165 ER-1).
+describe("where the views say things are saved", () => {
+  it("names the folder's settings file and the key file, the files saves write", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    expect((await op.plugins()).folderSettingsFile).toBe(folderSettings());
+    expect((await op.keys()).keyFile).toBe(join(userScope(), ".env"));
   });
 });
 

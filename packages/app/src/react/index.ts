@@ -22,6 +22,7 @@ export {
   APP_ADMIN_SAVE,
   APP_ADMIN_RESTART,
   APP_ADMIN_KEYS_PATH,
+  type KeysAnswer,
   type ListedKey,
   type SaveAnswer,
 } from "../admin/contract";
