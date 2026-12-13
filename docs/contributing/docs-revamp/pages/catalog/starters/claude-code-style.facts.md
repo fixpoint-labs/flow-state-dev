@@ -1,5 +1,11 @@
 # Facts for The Claude Code-style starter (K-03, catalog)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line. Sources are limited to what a fact sheet may cite: existing user docs, the exported surface and its doc comments, package READMEs, tests, `goals/`, and one example that uses it (here the example is the lab itself). No spec, no `docs/internal/`, no `CLAUDE.md`. The page plan's Sources line names `labs/claude-code-style` README; the README is citable (it is the example's own README). Its in-code comments that carry tracker ids are not quoted.
 
 Paths are from the repo root. Abbreviations:

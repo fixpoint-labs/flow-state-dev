@@ -10,7 +10,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import type { PullRequestFollower } from "@flow-state-dev/core/harness";
@@ -18,6 +18,7 @@ import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { Harness } from "@flow-state-dev/core/harness";
 import { scriptedHarness } from "../src/scripted-harness";
+import { workforceFolders } from "./fixtures";
 
 /** What each harness manager the kit builds is configured with. */
 const managerConfigs = vi.hoisted(() => [] as Array<Record<string, unknown>>);
@@ -43,8 +44,8 @@ afterEach(async () => {
 });
 
 function team(): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-harness-kit-follow-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-harness-kit-follow-")), "workforce");
+  dirs.push(dirname(dir));
   const file = join(dir, "teams/core/workers/codex/WORKER.md");
   mkdirSync(join(file, ".."), { recursive: true });
   writeFileSync(file, "---\nname: Codex\ndescription: Codex.\nflow: coder\nharness: codex\n---\nYou are Codex.");
@@ -56,7 +57,7 @@ const workspace = localWorkspaceHost({ root: join(tmpdir(), "fsd-harness-kit-run
 
 async function start(config: Partial<Parameters<typeof harnesses>[0]>): Promise<void> {
   const state = createFlowState({
-    kits: [harnesses({ workspace, ...config }), workforce({ directory: team() })],
+    kits: [harnesses({ workspace, ...config }), workforce()], folders: workforceFolders(team()),
     fill: { [harnesses.slots.harnesses]: [harness] },
     stores: { default: { primary: inMemoryStores() } },
   });

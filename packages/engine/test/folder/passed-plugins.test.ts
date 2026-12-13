@@ -15,9 +15,12 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+/** A scope's `.flow-state/` holding `files`: only such a folder has plugins. */
 function scope(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-passed-"));
-  dirs.push(dir);
+  const temp = mkdtempSync(join(tmpdir(), "fsd-passed-"));
+  dirs.push(temp);
+  const dir = join(temp, ".flow-state");
+  mkdirSync(dir);
   for (const [file, body] of Object.entries(files)) {
     mkdirSync(join(dir, file, ".."), { recursive: true });
     writeFileSync(join(dir, file), body);

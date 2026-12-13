@@ -49,15 +49,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WorkforceCodeError, discoverWorkforceCode } from "../src/codegen/discover";
-import { readPackagesDirectory } from "../src/loader/read-packages-directory";
-import {
-  readReferencesDirectory,
-  readResourcesDirectory,
-} from "../src/loader/read-resources-directory";
-import { readWorkerSkills } from "../src/loader/read-worker-skills";
-import { readWorkforce } from "../src/loader/read-workforce";
-import { isWorkforcePath } from "../src/loader/read-workforce-folder";
-import { DOCUMENT_SLOTS } from "../src/loader/resource-convention";
+import type { WorkforceRoster } from "../src/loader";
+import { DOCUMENT_FOLDERS } from "../src/loader/resource-convention";
+import { readTree } from "./read-tree";
 
 /** Repo root, from this file: `packages/workforce/test/` is three levels down. */
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -216,7 +210,7 @@ const RESERVED = new Set([
   // this suite exists to notice a folder the pages publish and the code does
   // not, so its own vocabulary must not be a second place the slot names live.
   // A third slot added later arrives here on its own.
-  ...DOCUMENT_SLOTS,
+  ...DOCUMENT_FOLDERS,
   "skills",
   "flows",
   "blocks",
@@ -291,7 +285,7 @@ function toShape(token: string): string | undefined {
       // as one under `resources/` is, and normalizing only one of them left
       // half the convention's shapes spelled as whatever the page's example
       // happened to call them.
-      if (parent !== undefined && (DOCUMENT_SLOTS as readonly string[]).includes(parent)) {
+      if (parent !== undefined && (DOCUMENT_FOLDERS as readonly string[]).includes(parent)) {
         return `<name>.${extension}`;
       }
       if (parent === "teams") return "<team>";
@@ -372,7 +366,7 @@ function shapesDeclaredIn(text: string): Set<string> {
     // A `<slot>` shape is one sentence standing for both slots, so it becomes
     // both. Everything else passes through untouched.
     if (shape.includes(SLOT_PLACEHOLDER)) {
-      for (const slot of DOCUMENT_SLOTS) shapes.add(shape.replace(SLOT_PLACEHOLDER, slot));
+      for (const slot of DOCUMENT_FOLDERS) shapes.add(shape.replace(SLOT_PLACEHOLDER, slot));
       continue;
     }
     shapes.add(shape);
@@ -485,9 +479,25 @@ const NOT_AN_EXTENSION: ReadonlyArray<{ token: string; why: string }> = [
 /** The page that publishes the package convention. */
 const PACKAGES_PAGE = "apps/docs/docs/reference/workforce-folder.md";
 
-/** Write one instance of every published shape into the fixture tree. */
-async function writeAllPublishedShapes(root: string): Promise<void> {
-  for (const shape of PUBLISHED_SHAPES) await shape.write(root);
+/** The rows that declare a worker: every other row's file hangs off one of them. */
+const isWorkerShape = (entry: PublishedShape): boolean => entry.shape.endsWith("/WORKER.md");
+
+/**
+ * Write one shape's instance into a fresh tree, beside every worker shape's.
+ *
+ * One row at a time, because the app refuses to start on any problem: the
+ * fixture's deliberate collisions (one basename in `resources/` and
+ * `references/` at one level) would otherwise stand for every other row.
+ */
+async function writeOneShape(root: string, entry: PublishedShape): Promise<void> {
+  for (const worker of PUBLISHED_SHAPES.filter(isWorkerShape)) await worker.write(root);
+  await entry.write(root);
+  // A file in a worker's own folder reaches that worker only beside its WORKER.md.
+  for (const file of await filesIn(root)) {
+    const folder = /^((?:org|teams\/[^/]+)\/workers\/[^/]+)\//.exec(file)?.[1];
+    if (folder === undefined) continue;
+    await fs.writeFile(path.join(root, folder, "WORKER.md"), doc("A worker."), { flag: "wx" }).catch(() => undefined);
+  }
 }
 
 async function writeFile(root: string, at: string, contents: string): Promise<void> {
@@ -980,39 +990,32 @@ const PUBLISHED_SHAPES: readonly PublishedShape[] = [
 ];
 
 /**
- * Run every reader over one tree and gather what each made of it.
+ * Read the tree the way an app does — the workforce kit's slots on the shared
+ * walk, then the roster — and `fsdev gen`'s walk, and gather what each made
+ * of it.
  *
- * All readers see the same tree on purpose: an author writes one tree, and a
- * shape that is silent is silent across the whole package, not just in the one
- * reader you would have thought to ask.
+ * Both see the same tree on purpose: an author writes one tree, and a shape
+ * that is silent is silent across the whole package.
  */
 async function readEverything(root: string): Promise<Readout> {
   const reported: string[] = [];
-
-  const workforce = await readWorkforce(root);
-  for (const error of workforce.errors) reported.push(error.path);
-  for (const worker of workforce.skillErrors) {
-    for (const error of worker.errors) reported.push(error.path);
+  let roster: WorkforceRoster | undefined;
+  try {
+    const read = await readTree(root);
+    roster = read;
+    // A file no slot reads is a line in the install report: a report like any refusal.
+    for (const { folder, files } of read.report.skipped) {
+      const under = path.relative(root, folder).split(path.sep).join("/");
+      for (const file of files) reported.push(under === "" ? file : `${under}/${file}`);
+    }
+  } catch (err) {
+    // The app's refusal names every path it refuses: a quoted file
+    // (`"workforce/<path>"`) or a roster problem's `<layer> <path>:` lead.
+    const message = (err as Error).message;
+    for (const match of message.matchAll(/"workforce\/([^"]+)"/g)) reported.push(match[1]!);
+    for (const match of message.matchAll(/^ {2}- (?:worker|skill|reference) ([^:]+):/gm)) reported.push(match[1]!);
+    reported.push(message);
   }
-  for (const error of workforce.teamErrors) reported.push(error.path);
-
-  const resources = await readResourcesDirectory(root);
-  for (const error of resources.errors) reported.push(error.path);
-
-  const references = await readReferencesDirectory(root);
-  for (const error of references.errors) reported.push(error.path);
-
-  // The worker the fixture's team shapes hang off. Read directly rather than
-  // through `readWorkforce`'s join so a shape stays observable even when the
-  // `WORKER.md` beside it is the thing that failed.
-  const worker = await readWorkerSkills(root, { team: "alpha", worker: "lead" });
-  for (const error of worker.errors) reported.push(error.path);
-
-  // Read directly for the reason the worker's skills are: a package row stays
-  // observable when the worker beside it failed, and the org's and a team's
-  // libraries are packages no worker has to name to be read.
-  const packages = await readPackagesDirectory(root);
-  for (const error of packages.errors) reported.push(error.path);
 
   let codeWalkThrew = false;
   let code: string[] = [];
@@ -1027,50 +1030,30 @@ async function readEverything(root: string): Promise<Readout> {
     packageBlocks = discovered.packageBlocks.map((entry) => `${entry.package}:${entry.name}`);
   } catch (err) {
     // The codegen walk refuses loudly, by throwing once with every problem
-    // named. That is the policy working — but every predicate here asks
-    // `reported.includes(path)`, an exact match per element, so pushing the
-    // aggregate message as one string means a path INSIDE it never matches and
-    // a conforming refusal gets classified as silence. The message counts as a
-    // report to a human reading the failure; it does not count to `includes`.
-    //
-    // So the structured list is used instead, and each problem contributes the
-    // path it names. The walk quotes the offending path in every problem it
-    // builds, which is what makes this recoverable rather than a guess.
+    // named. Each problem contributes the path it quotes, so a conforming
+    // refusal is not classified as silence.
     const problems = err instanceof WorkforceCodeError ? err.problems : [(err as Error).message];
     for (const problem of problems) {
       const quoted = [...problem.matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
-      // A refusal can name two paths (a duplicate basename names both). Push
-      // each, and the raw problem too so a human reading a failure sees it.
       reported.push(...quoted, problem);
     }
-    // `files` and `resourceModules` are lost with the throw, so every OTHER
-    // code shape in this run reads unaccounted. That is deliberate rather than
-    // papered over: a degraded readout should fail loudly and be explained, not
-    // quietly excuse whatever it can no longer see.
     codeWalkThrew = true;
   }
 
-  // The kit's claim pass. A file the kit's folder reader does not claim is
-  // refused by path when the app starts, which is a report like any reader's
-  // error. Refusing what is unclaimed is the engine's half, tested there; what
-  // this package decides is the claim set, so it is asked directly. Asked of
-  // the rule rather than through `readWorkforceFolder`, which claims nothing
-  // when the roster fails — as this fixture's deliberate collisions make it —
-  // and would leave every path reading as refused.
-  for (const rel of await filesIn(root)) if (!isWorkforcePath(rel)) reported.push(rel);
-
+  const workers = roster?.workers ?? [];
+  const documents = roster?.documents ?? [];
   return {
-    workers: workforce.workers.map((worker) => worker.id),
-    documents: resources.documents.map((document) => document.ref),
-    references: references.documents.map((reference) => reference.ref),
-    teams: workforce.teams.map((team) => team.id),
+    workers: workers.map((worker) => worker.id),
+    documents: documents.map((document) => document.ref),
+    references: (roster?.references ?? []).map((reference) => reference.ref),
+    teams: (roster?.teams ?? []).map((team) => team.id),
     resourceModules,
     workerBlocks,
-    packages: packages.packages.map((found) => found.path),
+    packages: [...new Set(workers.flatMap((worker) => (worker.packages ?? []).map((found) => found.path)))],
     packageBlocks,
     code,
-    teamWorkerSkills: worker.skills.map((skill) => skill.name),
-    workerAddressedRefs: resources.documents.flatMap((document) => {
+    teamWorkerSkills: (workers.find((worker) => worker.id === "alpha.lead")?.skills ?? []).map((skill) => skill.name),
+    workerAddressedRefs: documents.flatMap((document) => {
       const addressed = workerFromRef(document.ref);
       return addressed === undefined ? [] : [{ ref: document.ref, ...addressed }];
     }),
@@ -1116,10 +1099,11 @@ describe("the published workforce-tree surface", () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "published-tree-surface-"));
+    root = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "published-tree-surface-")), "workforce");
+    await fs.mkdir(root);
   });
   afterEach(async () => {
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(path.dirname(root), { recursive: true, force: true });
   });
 
   it("is what the table says it is", async () => {
@@ -1181,7 +1165,7 @@ describe("the published workforce-tree surface", () => {
       for (const extension of extensionsDeclaredIn(contents)) declaredExtensions.add(extension);
     }
 
-    const tabled = new Set(PUBLISHED_SHAPES.map((row) => row.shape));
+    const tabled = new Set(PUBLISHED_SHAPES.map((entry) => entry.shape));
 
     // Every shape the pages spell must have a row.
     expect(
@@ -1216,12 +1200,19 @@ describe("the published workforce-tree surface", () => {
   });
 
   it("is either consumed or reported — never passed over in silence", async () => {
-    await writeAllPublishedShapes(root);
-
-    const out = await readEverything(root);
-    const silent = PUBLISHED_SHAPES.filter((shape) => !shape.accountedFor(out)).map(
-      (shape) => shape.shape,
-    );
+    const silent: string[] = [];
+    let codeWalkThrew = false;
+    for (const entry of PUBLISHED_SHAPES) {
+      const tree = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "published-tree-shape-")), "workforce");
+      try {
+        await writeOneShape(tree, entry);
+        const out = await readEverything(tree);
+        codeWalkThrew ||= out.codeWalkThrew;
+        if (!entry.accountedFor(out)) silent.push(entry.shape);
+      } finally {
+        await fs.rm(path.dirname(tree), { recursive: true, force: true });
+      }
+    }
 
     // Equality, not containment, in both directions. A new silent shape fails
     // on arrival; a gap someone has since closed fails until it is struck from
@@ -1230,8 +1221,8 @@ describe("the published workforce-tree surface", () => {
       [...silent].sort(),
       `Silent shapes and known gaps disagree.\n` +
         `Known gaps:\n${KNOWN_SILENT_GAPS.map((gap) => `  ${gap.shape}  (${gap.owner})`).join("\n")}\n` +
-        (out.codeWalkThrew
-          ? `NOTE: the codegen walk threw, so its files and modules are empty this run — ` +
+        (codeWalkThrew
+          ? `NOTE: the codegen walk threw for some row, so its files and modules are empty for that row — ` +
             `code shapes it did not name are unverifiable rather than silent.\n`
           : ``) +
         `A shape here that is not a known gap is a new instance of the class: make it work, ` +
@@ -1248,20 +1239,23 @@ describe("the published workforce-tree surface", () => {
       ).toBe(true);
     }
 
-    await writeAllPublishedShapes(root);
-    // A team worker folder holding documents and no `WORKER.md`. The convention
-    // says such a folder's documents load and the missing file is reported
-    // separately, so this is the case that proves the assertion below
-    // discriminates: its ref is unresolved for a reason the author is TOLD, and
-    // it must not read the same as silence.
-    await writeFile(root, "teams/alpha/workers/ghost/resources/note.md", doc("A note."));
-
+    // Every worker shape and every `resources/` document shape: the refs a worker's documents get.
+    for (const entry of PUBLISHED_SHAPES.filter((entry) => isWorkerShape(entry) || /\/resources\/<name>\.md$/.test(entry.shape))) {
+      await entry.write(root);
+    }
     const out = await readEverything(root);
 
     // The fixture tree gives `org/workers/build/` its WORKER.md (see the
     // `org/workers/<worker>/resources/<name>.md` row), so the ref of the document
     // beside it resolves to a loaded worker, not merely to a reported folder.
     expect(out.workers).toContain("build");
+
+    // A team worker folder holding documents and no `WORKER.md` is refused,
+    // naming the folder: its ref is unresolved for a reason the author is TOLD,
+    // and it must not read the same as silence. This is the case that proves
+    // the assertion below discriminates.
+    await writeFile(root, "teams/alpha/workers/ghost/resources/note.md", doc("A note."));
+    expect((await readEverything(root)).reported).toContain("teams/alpha/workers/ghost");
 
     // The class policy, applied to an address instead of a path: a ref that
     // names a worker must name one that loaded, or one whose absence was

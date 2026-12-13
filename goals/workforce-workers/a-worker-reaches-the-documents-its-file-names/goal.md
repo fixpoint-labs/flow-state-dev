@@ -12,7 +12,7 @@ before. A document a worker isn't granted answers its model exactly as one that 
 and the ones it should be able to write. `fixtures/workforce/**` carries the same thing as files:
 `org/resources/handbook.md`, `org/resources/payroll.md`, and a `WORKER.md` per worker — one granting
 `handbook` bare, one granting `payroll: rw`, one declaring no `resources:` key at all.
-`fixtures/typo/` is the control tree, one character wrong in a grant. Held-out: every id, ref and
+`fixtures/typo/workforce/` is the control tree, one character wrong in a grant. Held-out: every id, ref and
 expected set is read from the fixture and graded against what the tools answered, so renaming a
 document or moving a grant still passes a correct implementation.
 

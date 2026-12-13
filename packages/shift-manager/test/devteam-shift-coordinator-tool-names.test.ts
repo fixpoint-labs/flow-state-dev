@@ -16,12 +16,14 @@ import {
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { shiftCoordinatorProjectTools } from "../teams/devteam/host.mts";
+import { workforceFolders } from "../teams/devteam/workforce-folders.mts";
 
 /** The installation the workforce kit hires over a folder with no workers, read through its `flows` slot. */
 async function emptyInstallation(): Promise<WorkerInstallation> {
   let installation: WorkerInstallation | undefined;
   const state = createFlowState({
-    kits: [workforce({ directory: mkdtempSync(join(tmpdir(), "no-workers-")) })],
+    kits: [workforce()],
+    folders: workforceFolders(join(mkdtempSync(join(tmpdir(), "no-workers-")), "workforce")),
     // Builds no flow: the entry only keeps the installation the kit hands it.
     fill: { [workforce.slots.flows]: { read: (on: WorkerInstallation) => ((installation = on), []) } },
     stores: { test: { primary: inMemoryStores() } },

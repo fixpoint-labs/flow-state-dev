@@ -32,7 +32,7 @@
 
 import path from "node:path";
 import {
-  IGNORED_ENTRIES,
+  ignoredName,
   classify,
   openRoot,
   openStructuralDirectory,
@@ -120,7 +120,11 @@ export async function readBlocksSlot(
   /** basename → the entry that already claimed it, within THIS folder. */
   const claimed = new Map<string, string>();
   for (const entryName of [...slot.entries].sort()) {
-    if (IGNORED_ENTRIES.has(entryName)) continue;
+    const dropping = await ignoredName(slotDir, entryName);
+    if (dropping !== undefined) {
+      if (dropping !== "skip") problems.push(dropping.message);
+      continue;
+    }
 
     const entryPath = `${slotPath}/${entryName}`;
     const entry = await classify(path.join(slotDir, entryName));
@@ -282,7 +286,11 @@ export async function discoverWorkerBlocks(root: string): Promise<WorkerBlockDis
     if (workers.entries === undefined) continue;
 
     for (const workerName of [...workers.entries].sort()) {
-      if (IGNORED_ENTRIES.has(workerName)) continue;
+      const dropping = await ignoredName(path.join(team.dir, WORKERS_LEVEL), workerName);
+      if (dropping !== undefined) {
+        if (dropping !== "skip") problems.push(dropping.message);
+        continue;
+      }
 
       const workerDir = path.join(team.dir, WORKERS_LEVEL, workerName);
       const entryPath = `${workersPath}/${workerName}`;
@@ -363,7 +371,11 @@ async function refuseUnderWorkers(
   if (workers.entries === undefined) return;
 
   for (const workerName of [...workers.entries].sort()) {
-    if (IGNORED_ENTRIES.has(workerName)) continue;
+    const dropping = await ignoredName(path.join(parentDir, WORKERS_LEVEL), workerName);
+    if (dropping !== undefined) {
+      if (dropping !== "skip") problems.push(dropping.message);
+      continue;
+    }
     const workerDir = path.join(parentDir, WORKERS_LEVEL, workerName);
     const entryPath = `${workersPath}/${workerName}`;
     if ((await classify(workerDir)).kind !== "directory") continue;

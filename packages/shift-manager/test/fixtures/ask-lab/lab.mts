@@ -40,13 +40,14 @@ import {
   PROJECTS_FLOW,
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { readWorkforceFolder, type WorkforceFolder } from "@flow-state-dev/workforce/loader";
+import { readWorkforceRoster, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
 import { cpSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { DEFAULT_ORG_ID, defineFlow } from "@flow-state-dev/core";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ASKER_FLOW, defineAskerFlow } from "./asker.mts";
+import { workforceFolders } from "../../../teams/devteam/workforce-folders.mts";
 
 /** The tree this Lab reads. */
 const ASK_LAB_TREE = join(dirname(fileURLToPath(import.meta.url)), "workforce");
@@ -58,8 +59,8 @@ const SHIFT_COORDINATOR_TREE = join(dirname(fileURLToPath(import.meta.url)), "wi
 export const ASK_LAB_USER_ID = "u_ask_lab";
 
 /** Read the tree, refusing it whole if anything did not load. The workforce kit reads it again, and claims its files. */
-async function readAskLabTree(root: string = ASK_LAB_TREE): Promise<WorkforceFolder> {
-  return readWorkforceFolder({ path: root, claim: () => undefined });
+async function readAskLabTree(root: string = ASK_LAB_TREE): Promise<WorkforceRoster> {
+  return readWorkforceRoster(workforceFolders(root));
 }
 
 /** The folder the Lab serves: the tree, or with the shift coordinator's tree laid over it, a copy. */
@@ -177,7 +178,8 @@ export async function openAskLab(options: AskLabOptions = {}) {
   };
   const primary = inMemoryStores();
   const flowState = createFlowState({
-    kits: [workforce({ directory: root, coordinator: { routeModel: ROUTE_MODEL } })],
+    kits: [workforce({ coordinator: { routeModel: ROUTE_MODEL } })],
+    folders: workforceFolders(root),
     fill: {
       [workforce.slots.workerFlows]: {
         [ASKER_FLOW]: workerFlow(

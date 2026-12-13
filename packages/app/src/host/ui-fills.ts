@@ -33,7 +33,7 @@ export interface UiFills {
 
 /** What {@link buildUiFills} reads besides the kits: what `createFlowState` is given. */
 export interface BuildUiFillsOptions {
-  /** The app's root, as `createFlowState({ root })` takes it: a relative `entry` reads against it. Default: the working directory. */
+  /** The app's root, a path or a URL such as `import.meta.url`: a relative `entry` reads against it. Default: the working directory. */
   readonly root?: string | URL;
   /** The app's own fills, as `createFlowState({ fill })` takes them. */
   readonly fill?: Readonly<Record<string, unknown>>;
@@ -52,7 +52,7 @@ function entryPath(entry: string, root: string): string {
  * naming both); never for a fill's own code.
  */
 export async function buildUiFills(kits: readonly KitInstance[], outDir: string, options: BuildUiFillsOptions = {}): Promise<UiFills> {
-  const plan = planKits(kits, options.fill, options.root);
+  const plan = planKits(kits, options.fill);
   const root = rootPath(options.root);
   const fills: { slot: string; key: string; value: UiSlotValue }[] = [];
   for (const kit of plan.order) {

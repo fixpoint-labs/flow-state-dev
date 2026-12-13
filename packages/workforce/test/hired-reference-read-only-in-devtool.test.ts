@@ -26,7 +26,7 @@ import {
 import {
   createInMemoryStores
 } from "@flow-state-dev/engine/host";
-import { readDeclaredRoster } from "../src/loader/read-declared-roster";
+import { readTree } from "./read-tree";
 import { referencesFromDocs } from "../src/references-from-docs";
 import { resourcesFromDocs } from "../src/resources-from-docs";
 import { mintWorkers } from "../src/hire";
@@ -48,8 +48,9 @@ afterAll(async () => {
 });
 
 async function tree(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "devtool-seal-"));
-  roots.push(root);
+  const app = await fs.mkdtemp(path.join(os.tmpdir(), "devtool-seal-"));
+  roots.push(app);
+  const root = path.join(app, "workforce");
   const files: Record<string, string> = {
     "org/references/handbook.md": "---\ndescription: The org handbook\nllmReadable: true\n---\nORG HANDBOOK",
     "teams/engineering/resources/scratch.md":
@@ -114,8 +115,7 @@ async function completed(
 
 /** Disk → loader → install → hire → router → one real action → the debug tree. */
 async function devtoolResources(root: string): Promise<SnapshotEntry[]> {
-  const roster = await readDeclaredRoster(root);
-  expect(roster.problems).toEqual([]);
+  const roster = await readTree(root);
   const documents = resourcesFromDocs(roster.documents);
   const references = referencesFromDocs(roster.references);
 

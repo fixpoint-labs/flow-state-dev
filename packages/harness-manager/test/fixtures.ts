@@ -7,7 +7,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 /** A real git repository with one commit, so `worktree add` has something to cut. */
 export function seedRepo(dir: string): void {
@@ -38,4 +38,14 @@ export function seedRepo(dir: string): void {
   // resolves this URL: the phase's `gh` call is replaced in every test that
   // reaches it.
   git("remote", "add", "origin", "https://github.com/fixpoint-labs/conductor-fixture.git");
+}
+
+/**
+ * The folders a test app hands `createFlowState` to read `tree`, a folder
+ * named `workforce`: its parent, as the app's own folder scope, trusted here.
+ */
+export function workforceFolders(tree: string): { scopes: { path: string; scope: "folder" }[]; trusted: (root: string) => boolean } {
+  if (basename(tree) !== "workforce") throw new Error(`workforceFolders: "${tree}" is not a folder named workforce`);
+  const app = dirname(tree);
+  return { scopes: [{ path: app, scope: "folder" }], trusted: (root) => root === app };
 }

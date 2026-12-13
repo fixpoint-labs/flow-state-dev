@@ -64,7 +64,8 @@ import {
   silentLogger,
   untilIdle,
   type ModulePatch,
-  workforceTree
+  workforceTree,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -258,7 +259,7 @@ type Field = (typeof FIELDS)[number];
 function buildHost(filename: string) {
   // The agent and coordinator flows as the goal builds them, in place of the kit's own.
   const state = createFlowState({
-    kits: [workforce({ directory: TREE })],
+    kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
         agent: workerFlow((installation) => defineAgentWorkerFlow({ installation })),

@@ -12,6 +12,12 @@
  *   name in that scope, and the host's `plugin` accepts its manifest. With no
  *   `enables` or no `plugin`, no plugin is read.
  *
+ * A scope whose folder is not a `.flow-state/` is an app's own folder (its
+ * source tree, which holds `workforce/` beside everything else): it has no
+ * plugins, and only the top-level folders a slot's pattern reaches are read,
+ * so the rest of the app is never walked. A `.flow-state/` and every plugin
+ * in it are read whole, so a file no slot reads there is always reported.
+ *
  * A root that fails the gate is listed in the report and never opened. Every
  * root that passes is opened through `openRoot` and listed once; each
  * real file is matched against every slot's `files` pattern and handed, one at
@@ -30,10 +36,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import picomatch from "picomatch";
-import type { SlotFile, SlotFiles } from "@flow-state-dev/core";
+import type { KeyedSlot, ListSlot, SlotFile, SlotFiles } from "@flow-state-dev/core";
 import {
   DATA_DIR,
   ENV_FILE,
+  FLOW_STATE_DIR,
   PLUGIN_KIT_DIR,
   PLUGIN_MANIFEST,
   PLUGINS_DIR,
@@ -134,11 +141,32 @@ interface OpenRoot {
   readonly scopeIndex: number;
   readonly plugin?: string;
   readonly skip: ReadonlySet<string>;
+  /** Set for an app's own folder: the only top-level names read; `undefined` reads the whole root. */
+  readonly only?: ReadonlySet<string>;
   readonly required: readonly string[];
 }
 
+/** Whether a scope's folder is a `.flow-state/`, the host's layout, rather than an app's own folder. */
+const isFlowStateDir = (scope: FolderScope): boolean => path.basename(scope.path) === FLOW_STATE_DIR;
+
 /**
- * Walk every scope once and fill every slot's `files` from it.
+ * The top-level names the slots' patterns reach, or `undefined` when a pattern
+ * starts with a glob and so may reach any of them.
+ */
+function reachedTops(slots: readonly FileSlot[]): ReadonlySet<string> | undefined {
+  const tops = new Set<string>();
+  for (const { files } of slots) {
+    const top = files.pattern.split("/")[0]!;
+    if (/[*?[\]{}()!+@]/.test(top)) return undefined;
+    tops.add(top);
+  }
+  return tops;
+}
+
+/**
+ * Walk every scope once and fill every slot's `files` from it. Two scopes of
+ * one kind (two `folder` scopes, say) are refused, naming both: a reader is
+ * handed a file's scope kind, so it could not tell their files apart.
  *
  * Never throws for what it finds: everything that must fail the install is in
  * `problems`, so the caller names all of it at once.
@@ -150,6 +178,20 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
   const skipped = new Map<string, string[]>();
   const fills = new Map<string, FileFill[]>(slots.map((entry) => [entry.key, []]));
   const matchers = slots.map((entry) => ({ entry, matches: picomatch(entry.files.pattern) }));
+  const reached = reachedTops(slots);
+
+  // A reader is handed a file's scope kind, not its folder: two scopes of one kind would be
+  // one root to it, and one would shadow the other or leak its fills into it. Refused, naming both.
+  const firstOfKind = new Map<string, string>();
+  for (const scope of sources.scopes) {
+    const earlier = firstOfKind.get(scope.scope);
+    if (earlier !== undefined) {
+      problems.push(`two ${scope.scope} scopes, ${earlier} and ${scope.path}: a slot's reader can't tell their files apart, so the host names one ${scope.scope} scope.`);
+    } else firstOfKind.set(scope.scope, scope.path);
+  }
+  if (problems.length > 0) {
+    return { fills, report: { skipped: [], notTrusted: [], notEnabled: [], deadHookFills: [] }, problems };
+  }
 
   const roots: OpenRoot[] = [];
   for (const [scopeIndex, scope] of sources.scopes.entries()) {
@@ -157,6 +199,10 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
     if (gate === "absent") continue; // A scope with no folder fills nothing.
     if (gate === "not-trusted") {
       notTrusted.push(scope.path);
+      continue;
+    }
+    if (!isFlowStateDir(scope)) {
+      roots.push({ path: scope.path, scope, scopeIndex, skip: new Set(), ...(reached !== undefined ? { only: reached } : {}), required: [] });
       continue;
     }
     roots.push({ path: scope.path, scope, scopeIndex, skip: SCOPE_LAYOUT, required: [] });
@@ -168,7 +214,7 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
     let files: readonly string[];
     try {
       await openRoot(root.path, where);
-      const listed = await listFiles(root.path, root.skip);
+      const listed = await listFiles(root.path, root.skip, root.only === undefined ? {} : { only: root.only });
       for (const report of listed.refused) problems.push(`${where}: ${report.error.message} (${root.path})`);
       files = listed.files;
     } catch (err) {
@@ -236,6 +282,98 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
 }
 
 /**
+ * A keyed slot's fills from files, one record per file: two files in one
+ * scope giving one key is a problem naming both, and across scopes the later
+ * scope's file wins the key.
+ */
+export function keyedByScope(key: string, given: readonly FileFill[], problems: string[]): { from: string; value: Record<string, unknown> }[] {
+  const winners = new Map<string, { from: string; scopeIndex: number; entry: unknown }>();
+  for (const { from, scopeIndex, value } of given) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      problems.push(`slot "${key}" is keyed, but the reader of ${from} returned something other than a record of entries.`);
+      continue;
+    }
+    for (const [entryKey, entry] of Object.entries(value)) {
+      const earlier = winners.get(entryKey);
+      if (earlier !== undefined && earlier.scopeIndex === scopeIndex) {
+        problems.push(`slot "${key}": the key "${entryKey}" is filled by ${earlier.from} and by ${from}; withhold one of them.`);
+        continue;
+      }
+      winners.set(entryKey, { from, scopeIndex, entry });
+    }
+  }
+  const byFile = new Map<string, Record<string, unknown>>();
+  for (const [entryKey, { from, entry }] of winners) {
+    const record = byFile.get(from) ?? Object.create(null);
+    record[entryKey] = entry;
+    byFile.set(from, record);
+  }
+  return [...byFile].map(([from, value]) => ({ from, value }));
+}
+
+/** What `checkEntry` returns for an entry its slot's schema refused. */
+export const NOT_PARSED: unique symbol = Symbol("not parsed");
+
+/**
+ * One slot entry checked against its slot's schema: the entry as the schema
+ * parsed it (defaults, coercions), or `NOT_PARSED` with the refusal, naming
+ * who gave it, in `problems`. The one check an install and
+ * `fillSlotsFromFiles` both run, so a host reading files ahead of a start
+ * refuses what the start would.
+ */
+export function checkEntry(
+  schema: KeyedSlot<unknown>["schema"],
+  entry: unknown,
+  at: { readonly key: string; readonly from: string; readonly label: string },
+  problems: string[],
+): unknown {
+  const parsed = schema.safeParse(entry);
+  if (parsed.success) return parsed.data;
+  problems.push(`slot "${at.key}": ${at.from} gave ${at.label} its schema refuses: ${parsed.error.issues.map((issue) => issue.message).join("; ")}.`);
+  return NOT_PARSED;
+}
+
+/**
+ * Fill keyed and list slots from `sources`, as a kit's install would see
+ * them, with no runtime: the walk, then each keyed slot by scope (the later
+ * scope wins a key) and each list in walk order, every entry checked
+ * against its slot's schema as an install checks it. For a host or a kit that reads its files before anything
+ * starts; `createFlowState({ folders })` runs the same walk and merge.
+ *
+ * Never throws for what it finds: everything that would fail an install is
+ * in `problems`.
+ *
+ * @param slots The slots by name; one with no `files` is left out.
+ */
+export async function fillSlotsFromFiles(
+  slots: Readonly<Record<string, KeyedSlot<unknown> | ListSlot<unknown>>>,
+  sources: FolderSources,
+): Promise<{ values: Record<string, unknown>; report: InstallReport; problems: string[] }> {
+  const named = Object.entries(slots).filter(([, declaration]) => declaration.files !== undefined);
+  const walked = await fillFromFiles(named.map(([key, declaration]) => ({ key, files: declaration.files as SlotFiles<unknown> })), sources);
+  const problems = [...walked.problems];
+  const values: Record<string, unknown> = {};
+  for (const [key, declaration] of named) {
+    const given = walked.fills.get(key) ?? [];
+    if (declaration.kind === "keyed") {
+      const into: Record<string, unknown> = Object.create(null);
+      for (const { from, value } of keyedByScope(key, given, problems)) {
+        for (const [entryKey, entry] of Object.entries(value)) {
+          const parsed = checkEntry(declaration.schema, entry, { key, from, label: `the entry "${entryKey}"` }, problems);
+          if (parsed !== NOT_PARSED) into[entryKey] = parsed;
+        }
+      }
+      values[key] = into;
+      continue;
+    }
+    values[key] = given
+      .flatMap(({ from, value }) => (Array.isArray(value) ? value : [value]).map((entry) => checkEntry(declaration.schema, entry, { key, from, label: "an entry" }, problems)))
+      .filter((parsed) => parsed !== NOT_PARSED);
+  }
+  return { values, report: walked.report, problems };
+}
+
+/**
  * The plugins the gate passes, in scope order: what a host may import a
  * plugin's code from (its bundled `kit/`). The same gate the walk runs, so
  * code loads only from a tree that also fills slots. What it refuses, the
@@ -244,7 +382,7 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
 export async function passedPlugins(sources: FolderSources): Promise<PluginRoot[]> {
   const passed: PluginRoot[] = [];
   for (const [scopeIndex, scope] of sources.scopes.entries()) {
-    if ((await scopeGate(scope, sources)) !== "read") continue;
+    if (!isFlowStateDir(scope) || (await scopeGate(scope, sources)) !== "read") continue;
     for (const root of await pluginRoots(scope, scopeIndex, sources, [], [], new Map())) {
       passed.push({ name: root.plugin!, path: root.path, scope: scope.scope });
     }

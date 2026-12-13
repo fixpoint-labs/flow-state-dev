@@ -41,7 +41,7 @@
  * request store is read only to wait until nothing is running.
  */
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as core from "@flow-state-dev/core";
 import * as engine from "@flow-state-dev/engine";
@@ -164,7 +164,8 @@ function helperOn(installation: any) {
 
 const workforceKit = kit.workforce;
 const state = engine.createFlowState({
-  kits: [workforceKit({ directory: join(HERE, "fixtures", "workforce") })],
+  kits: [workforceKit()],
+  folders: { scopes: [{ path: dirname(join(HERE, "fixtures", "workforce")), scope: "folder" }], trusted: (root: string) => root === dirname(join(HERE, "fixtures", "workforce")) },
   fill: {
     [workforceKit.slots.workerFlows]: {
       helper: wf.workerFlow(helperOn, { roles: ["contributor"] }),

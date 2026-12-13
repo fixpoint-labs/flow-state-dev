@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { IGNORED_ENTRIES, classify, openRoot, openStructuralDirectory } from "../../src/folder";
-import { openKitFolder } from "../../src/folder/claim";
+import { listFiles } from "../../src/folder/tree";
 
 const roots: string[] = [];
 
@@ -69,11 +69,11 @@ describe("IGNORED_ENTRIES", () => {
     expect(() => mutable.delete(".DS_Store")).toThrow();
     expect(() => mutable.clear()).toThrow();
 
-    // And the claim pass still sees the list it was built with: the entry is
-    // refused, not silently passed.
+    // And the listing still sees the list it was built with: the entry is
+    // listed, not silently passed.
     const { real } = linkedRoot();
-    const opened = await openKitFolder(real, "kit folder");
-    expect((await opened.unclaimed()).map((report) => report.path)).toEqual(["teams"]);
+    writeFileSync(join(real, "teams", "engineering", "WORKER.md"), "");
+    expect((await listFiles(real)).files).toEqual(["teams/engineering/WORKER.md"]);
     expect(IGNORED_ENTRIES.has("engineering")).toBe(false);
   });
 

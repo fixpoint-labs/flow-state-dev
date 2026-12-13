@@ -31,7 +31,7 @@ describe("the kitchen-sink workforce and packages", () => {
     mkdirSync(join(copy, at), { recursive: true });
     // A package whose PACKAGE.md names no description: the loader refuses it.
     writeFileSync(join(copy, at, "PACKAGE.md"), "---\nname: refunds\n---\n");
-    const refused = await serveWorkforce(workforce({ directory: copy, generated, agent: { catalog: generated.blocks } })).then(
+    const refused = await serveWorkforce(workforce({ generated, agent: { catalog: generated.blocks } }), copy).then(
       () => "started",
       (error: Error) => error.message,
     );
