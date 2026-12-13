@@ -295,6 +295,14 @@ describe("the keys route", () => {
     expect(existsSync(join(userScope(), ".env"))).toBe(false);
   });
 
+  // The screen offers Remove for a "folder" key, and a removal edits only the install's .env: so a key
+  // only fsdev's .env.local walk-up holds must never be labelled "folder" (the view reads no walk-up).
+  it("never labels a key only a .env.local holds as the install's", async () => {
+    box.plant(box.root, { ".env.local": `${KEY}=from-walk-up\n` });
+    const { as } = await open();
+    expect((await as(OPERATOR).keys()).keys.find((k) => k.name === KEY)).toEqual({ name: KEY, from: null });
+  });
+
   // Keys are per install (the owner's decision, 2026-12-13): the user scope takes no key, on any host.
   it("refuses a key aimed at the user scope by name, writing nothing", async () => {
     const { as } = await open();
