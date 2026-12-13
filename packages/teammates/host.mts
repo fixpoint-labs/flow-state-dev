@@ -69,7 +69,7 @@ export interface TeammatesOptions {
   adapters?: Parameters<typeof createFlowState>[0]["adapters"];
   /** Kits installed beside the lab's own, such as a plugin's that fills the `teammates` kit's slots. */
   kits?: readonly KitInstance[];
-  /** The person's and the folder's `.flow-state/`, read beside the built-in team (`server/built-in-team.ts`). Unset: none. */
+  /** The user's and the folder's `.flow-state/`, read beside the built-in team (`server/built-in-team.ts`). Unset: none. */
   folders?: FolderSources;
   /** The sidebar's built-in tabs. Default `teammatesSidebar()`; `teammatesSidebar().without(teammates.slots.tabs, key)` withholds one. */
   sidebar?: KitInstance;
@@ -102,7 +102,7 @@ export function screenshotCommand(command: string | undefined, paths: string | u
 export async function openTeammates(options: TeammatesOptions) {
   const workdir = workingFolder(options.workdir);
   const tree = options.tree ?? join(packageRoot(import.meta.url), "workforce");
-  // The built-in team, filled in code; the walk reads only the person's and the folder's scopes.
+  // The built-in team, filled in code; the walk reads only the user's and the folder's scopes.
   const folders: FolderSources = options.folders ?? { scopes: [] };
   const team = await openBuiltInTeam(tree, folders);
   // Who each worker hands work to, and who picks the reviewers' tool: the built-in team's alone, since no other worker may declare either.

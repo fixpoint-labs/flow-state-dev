@@ -2,11 +2,11 @@
  * Teammates' built-in team, and what a folder may not claim of it.
  *
  * The built-in team (the package's `workforce/`, or a goal's `tree`) is filled into the workforce
- * kit's convention slots in code, not handed over as a scope: two folder-kind scopes would share
+ * kit's convention slots in code, not handed over as a scope: two folder scopes would share
  * one root key, so each would reach the other's skills, and the walk refuses that. Its entries are
  * re-rooted under {@link BUILT_IN_ROOT} so its skills and packages reach only its own workers.
  *
- * The person's and the folder's `.flow-state/` scopes are read once before the start, and a worker
+ * The user's and the folder's `.flow-state/` scopes are read once before the start, and a worker
  * or `TEAM.md` there that takes a built-in key, or a worker that declares `delegates` or
  * `capabilities.githubReviewers`, stops it, naming the file. Those are the privileges the host gives
  * by worker; they stay where the package put them.
@@ -91,7 +91,7 @@ export async function openBuiltInTeam(tree: string, folders: FolderSources): Pro
  * claimant's.
  *
  * @param builtIn The built-in team's roster: its worker ids and team keys are reserved.
- * @param sources The person's and the folder's scopes, with the host's answers about them.
+ * @param sources The user's and the folder's scopes, with the host's answers about them.
  */
 export async function reservedClaims(builtIn: WorkforceRoster, sources: FolderSources): Promise<string[]> {
   if (sources.scopes.length === 0) return [];

@@ -1,5 +1,5 @@
 /**
- * The team is the built-in workers plus the person's and the folder's own: a worker in
+ * The team is the built-in workers plus the user's and the folder's own: a worker in
  * `~/.flow-state/workforce/` or a trusted folder's `.flow-state/workforce/` joins the roster, and
  * one in a folder nobody trusted doesn't. A worker there that claims a built-in's name, or the
  * two privileges the host gives by worker (`delegates`, the reviewers' tool), stops the start,
@@ -67,15 +67,15 @@ async function open(s: ReturnType<typeof scratch>, folders?: FolderSources) {
   return (await workforce.roster()).map((entry) => entry.id).sort();
 }
 
-describe("the team reads the person's and the folder's workers", () => {
-  it("lists a trusted folder's worker and the person's own beside the built-in team", async () => {
+describe("the team reads the user's and the folder's workers", () => {
+  it("lists a trusted folder's worker and the user's own beside the built-in team", async () => {
     const s = scratch();
     s.worker(s.folder, "teams/teammates/workers/proofreader");
     s.worker(s.user, "org/workers/scribe");
     expect(await open(s, sources(s, true))).toEqual([...BUILT_IN, "scribe", "teammates.proofreader"].sort());
   });
 
-  it("leaves an untrusted folder's worker unread, and still reads the person's", async () => {
+  it("leaves an untrusted folder's worker unread, and still reads the user's", async () => {
     const s = scratch();
     s.worker(s.folder, "teams/teammates/workers/proofreader");
     s.worker(s.user, "org/workers/scribe");
@@ -96,7 +96,7 @@ describe("what only the built-in team has", () => {
     await expect(open(s, sources(s, true))).rejects.toThrow(new RegExp(`${file.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}: "teammates\\.chief-of-staff" is a built-in worker's name`));
   });
 
-  it("refuses the folder's claim when the person's own claims the same name too", async () => {
+  it("refuses the folder's claim when the user's own claims the same name too", async () => {
     const s = scratch();
     s.worker(s.user, "teams/teammates/workers/coder");
     const folderFile = s.worker(s.folder, "teams/teammates/workers/coder");

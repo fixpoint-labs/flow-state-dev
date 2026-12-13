@@ -79,7 +79,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   // A goal's config sets the scripted coder as the override. A goal that runs the real `teammates`
   // command can take none, so `GOAL_HARNESS=stub` is read too; it goes once every goal reaches the override.
   const stepMs = overrides.scriptedHarnessStepMs ?? (env.GOAL_HARNESS === "stub" ? Number(env.GOAL_HARNESS_STEP_MS ?? 2_000) : undefined);
-  // The person's `.flow-state/`, then the folder's once trusted: their workers join the team and
+  // The user's `.flow-state/`, then the folder's once trusted: their workers join the team and
   // their enabled plugins install, each with the settings saved on its page (`plugins.<name>`).
   const where = { workingRoot: opened.workingRoot, trust: opened.trust };
   const scopes = resolveScopes(where);
