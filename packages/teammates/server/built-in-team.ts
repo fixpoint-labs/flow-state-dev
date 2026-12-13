@@ -22,7 +22,7 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import { assembleRoster, workforceFileSlots, type WorkforceFills, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
 
 /** The root key the built-in team's entries carry: never a scope's (`user:…`, `folder:…`). */
-export const BUILT_IN_ROOT = "teammates:built-in";
+const BUILT_IN_ROOT = "teammates:built-in";
 
 /** The privileges the host reads by worker: who may hand work on, and who holds the reviewers' tool. */
 const RESERVED_PRIVILEGES = ["delegates", "capabilities.githubReviewers"] as const;
@@ -47,7 +47,7 @@ export interface BuiltInTeam {
 }
 
 /** Read the built-in team from the folder `tree` sits in (`<folder>/workforce/`), trusted in this code. */
-export async function readBuiltInTeam(tree: string): Promise<BuiltInTeam> {
+async function readBuiltInTeam(tree: string): Promise<BuiltInTeam> {
   const folder = join(tree, "..");
   const read = await readWorkforceFills({ scopes: [{ path: folder, scope: "folder" }], trusted: (root) => root === folder });
   const rooted = <T extends { readonly root: string }>(entry: T): T => ({ ...entry, root: BUILT_IN_ROOT });
@@ -93,7 +93,7 @@ export async function openBuiltInTeam(tree: string, folders: FolderSources): Pro
  * @param builtIn The built-in team's roster: its worker ids and team keys are reserved.
  * @param sources The user's and the folder's scopes, with the host's answers about them.
  */
-export async function reservedClaims(builtIn: WorkforceRoster, sources: FolderSources): Promise<string[]> {
+async function reservedClaims(builtIn: WorkforceRoster, sources: FolderSources): Promise<string[]> {
   if (sources.scopes.length === 0) return [];
   const read = await readWorkforceFills(sources);
   const workers = new Set(builtIn.workers.map((worker) => worker.id));

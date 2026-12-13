@@ -37,6 +37,7 @@ const PATCHES = CONTROLS[CONTROL]!;
 
 const dir = goalTmpDir("teammates-a-folder-worker-joins-the-team");
 // The host's libraries for the plugin's bundle, as the plugins goal gives its apps (`goals/plugins/pack-and-add`).
+// That a plugin bundle resolves the host's libraries without this link is proved by FIX-3175's closure-goal leg (#6422).
 symlinkSync(join(REPO_ROOT, "goals/node_modules"), join(dir, "node_modules"));
 const HOME = join(dir, "home");
 const USER_SCOPE = join(HOME, ".flow-state");
