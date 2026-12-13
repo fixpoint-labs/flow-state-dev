@@ -14,7 +14,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
-import type { FolderSources } from "@flow-state-dev/engine/folder";
+import { treeHash, type FolderSources } from "@flow-state-dev/engine/folder";
+import { checkPlugin } from "@flow-state-dev/app/host";
+import { defineKit, slot } from "@flow-state-dev/core";
+import { z } from "zod";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { openTeammates } from "../host.mts";
 
@@ -53,7 +56,7 @@ const sources = (s: ReturnType<typeof scratch>, trusted: boolean): FolderSources
   trusted: (path) => trusted && path === s.folder,
 });
 
-async function open(s: ReturnType<typeof scratch>, folders?: FolderSources) {
+async function open(s: ReturnType<typeof scratch>, folders?: FolderSources, kits?: Parameters<typeof openTeammates>[0]["kits"]) {
   const flowState = await openTeammates({
     store: join(s.root, "teammates.sqlite"),
     model: "openai/gpt-6-luna",
@@ -64,6 +67,7 @@ async function open(s: ReturnType<typeof scratch>, folders?: FolderSources) {
     // No turn runs here; a resolver of our own keeps the runner's model variables out of it.
     modelResolver: Object.assign((modelId: string) => ({ modelId }), { resolveId: (id: string) => id }) as never,
     ...(folders === undefined ? {} : { folders }),
+    ...(kits === undefined ? {} : { kits }),
   });
   cleanups.push(async () => (flowState as unknown as { dispose?: () => Promise<void> }).dispose?.());
   const loopback = createInProcessFetch(flowState as never) as unknown as typeof fetch;
@@ -120,5 +124,32 @@ describe("what only the built-in team has", () => {
     const s = scratch();
     s.worker(s.folder, `teams/teammates/workers/${LEAD}`);
     expect(await open(s, sources(s, false))).toEqual(BUILT_IN);
+  });
+});
+
+describe("an enabled plugin", () => {
+  it("whose required file another kit reads starts, and its worker joins: the check reads only Workforce's slots, the start checks the rest", async () => {
+    const s = scratch();
+    const plugin = join(s.user, "plugins", "notes-plugin");
+    mkdirSync(join(plugin, "notes"), { recursive: true });
+    writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ name: "notes-plugin", version: "1.0.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" }, required: ["notes/hello.md"] }));
+    writeFileSync(join(plugin, "notes", "hello.md"), "Hello.\n");
+    s.worker(plugin, "org/workers/greeter");
+    const hash = await treeHash(plugin);
+    const folders: FolderSources = { ...sources(s, true), enables: (scope): Record<string, { hash: string }> => (scope === s.user ? { "notes-plugin": { hash } } : {}), plugin: checkPlugin };
+    // The app's own kit reads `notes/*.md`, so the plugin's required file has a reader at start.
+    const notes = defineKit({ name: "notes", slots: { notes: slot.keyed(z.string(), { files: "notes/*.md", read: (file) => ({ [file.path]: file.text }) }) }, install: () => ({ flows: [] }) });
+    expect(await open(s, folders, [notes()])).toEqual([...BUILT_IN, "greeter"].sort());
+  });
+
+  it("whose required file no kit reads still stops the start, at the app's install", async () => {
+    const s = scratch();
+    const plugin = join(s.user, "plugins", "notes-plugin");
+    mkdirSync(join(plugin, "notes"), { recursive: true });
+    writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ name: "notes-plugin", version: "1.0.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" }, required: ["notes/hello.md"] }));
+    writeFileSync(join(plugin, "notes", "hello.md"), "Hello.\n");
+    const hash = await treeHash(plugin);
+    const folders: FolderSources = { ...sources(s, true), enables: (scope): Record<string, { hash: string }> => (scope === s.user ? { "notes-plugin": { hash } } : {}), plugin: checkPlugin };
+    await expect(open(s, folders)).rejects.toThrow(/requires "notes\/hello\.md" to fill a slot, and no slot in this app reads it/);
   });
 });

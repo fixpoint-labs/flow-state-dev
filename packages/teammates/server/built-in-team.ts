@@ -95,7 +95,9 @@ export async function openBuiltInTeam(tree: string, folders: FolderSources): Pro
  */
 async function reservedClaims(builtIn: WorkforceRoster, sources: FolderSources): Promise<string[]> {
   if (sources.scopes.length === 0) return [];
-  const read = await readWorkforceFills(sources);
+  // This read installs only Workforce's slots, so a plugin's required files are checked by the app's own install, not here.
+  const plugin = sources.plugin;
+  const read = await readWorkforceFills(plugin === undefined ? sources : { ...sources, plugin: async (root) => ({ ...(await plugin(root)), required: [] }) });
   const workers = new Set(builtIn.workers.map((worker) => worker.id));
   const teams = new Set(builtIn.teams.map((team) => team.id));
   // A root key is `<scope>:<plugin>`; the scope's folder is the one `sources` names for it.
