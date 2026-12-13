@@ -6,7 +6,7 @@
 import { join } from "node:path";
 import { fileLabel, type FolderSources } from "@flow-state-dev/engine/folder";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { assembleRoster, readWorkforceFills, type WorkforceFills, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
+import { assembleRoster, readWorkforceFills, teamKey, type WorkforceFills, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
 
 /** The root key the built-in team's entries carry: never a scope's (`user:…`, `folder:…`). */
 const BUILT_IN_ROOT = "teammates:built-in";
@@ -25,7 +25,8 @@ async function readBuiltInTeam(tree: string): Promise<BuiltInTeam> {
   const each = <T extends { readonly root: string }>(record: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, rooted(entry)]));
   const fills: WorkforceFills = {
     workers: each(read.workers),
-    teams: read.teams,
+    // A team's instructions reach only workers of its own root, so its key moves with them.
+    teams: Object.fromEntries(Object.values(read.teams).map((team) => [teamKey(BUILT_IN_ROOT, team.id), rooted(team)])),
     skills: read.skills.map(rooted),
     packages: read.packages.map(rooted),
     resources: each(read.resources),
@@ -71,7 +72,7 @@ async function reservedClaims(builtIn: WorkforceRoster, sources: FolderSources):
     if (worker.declared.delegates !== undefined) problems.push(`${at}: declares \`delegates\`, which only the built-in team may hold. Remove it.`);
     if (Object.hasOwn(worker.declared.capabilities ?? {}, "githubReviewers")) problems.push(`${at}: declares \`capabilities.githubReviewers\`, which only the built-in team may hold. Remove it.`);
   }
-  for (const key of Object.keys(read.teams)) {
+  for (const { id: key } of Object.values(read.teams)) {
     if (teams.has(key)) problems.push(`workforce/teams/${key}/TEAM.md in ${sources.scopes.map((scope) => scope.path).join(" or ")}: "${key}" is the built-in team, and built-in names are reserved. Add workers under teams/${key}/workers/ without a TEAM.md.`);
   }
   return problems;

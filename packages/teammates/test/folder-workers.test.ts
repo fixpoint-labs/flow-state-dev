@@ -20,6 +20,8 @@ import { defineKit, slot } from "@flow-state-dev/core";
 import { z } from "zod";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { openTeammates } from "../host.mts";
+import { openBuiltInTeam } from "../server/built-in-team.ts";
+import { readWorkforceRoster } from "@flow-state-dev/workforce/loader";
 
 const WORKERS = fileURLToPath(new URL("../workforce/teams/teammates/workers", import.meta.url));
 const BUILT_IN = readdirSync(WORKERS).map((name) => `teammates.${name}`).sort();
@@ -97,6 +99,17 @@ describe("the team reads the user's and the folder's workers", () => {
     const s = scratch();
     s.worker(s.folder, "teams/teammates/workers/proofreader");
     expect(await open(s)).toEqual(BUILT_IN);
+  });
+});
+
+describe("the built-in team, filled in code", () => {
+  it("keeps its team's instructions on its own workers, and gives none to a folder worker on the same team", async () => {
+    const s = scratch();
+    s.worker(s.folder, "teams/teammates/workers/proofreader");
+    const team = await openBuiltInTeam(fileURLToPath(new URL("../workforce", import.meta.url)), sources(s, true));
+    for (const worker of team.roster.workers) expect(worker.teamName, worker.id).toBe("Teammates");
+    const roster = await readWorkforceRoster(sources(s, true));
+    expect(roster.workers.find((worker) => worker.id === "teammates.proofreader")?.teamName).toBeUndefined();
   });
 });
 

@@ -17,4 +17,5 @@
 
 export { readWorkforceFills, readWorkforceRoster } from "./read-roster";
 export { assembleRoster, type WorkforceFills, type WorkforceRoster } from "./roster";
+export { teamKey } from "./read-team";
 export { workforceFileSlots } from "./slots";
