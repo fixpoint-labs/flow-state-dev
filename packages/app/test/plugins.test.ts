@@ -82,6 +82,18 @@ describe("pack", () => {
     expect(config.properties.model["x-fsd-trustedOnly"]).toBeUndefined();
   });
 
+  // FIX-3238: `--out` defaults to the folder `pack` runs in, so `pack .` twice would put the first archive in the second.
+  it("packs a folder into itself twice to the same archive: an earlier archive is never part of the tree", async () => {
+    const dir = plugin();
+    const first = await packPlugin(dir, dir);
+    const firstBytes = readFileSync(first.file);
+    const second = await packPlugin(dir, dir);
+    const entries = execFileSync("tar", ["tzf", second.file], { encoding: "utf8" }).trim().split("\n");
+    expect(entries).toEqual(["notes/hello.md", "plugin.json"]);
+    expect(readFileSync(second.file).equals(firstBytes)).toBe(true);
+    expect(await pluginFiles(dir)).toEqual(["notes/hello.md", "plugin.json"]);
+  });
+
   it("share names the archive, and no git remote for a folder that is not a repository", async () => {
     const shared = await sharePlugin(plugin(), join(box.root, "out"));
     expect(shared.file).toMatch(/release-notes-1\.2\.0\.fsd-plugin\.tgz$/);
@@ -183,6 +195,18 @@ describe("add", () => {
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "kit"]);
     await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/"kit\/\.DS_Store" is a directory/);
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
+  });
+
+  // FIX-3238: a packed archive is never part of a plugin's tree, by any route in, so it is never shown, hashed or installed.
+  it("drops an earlier packed archive an archive carries: the installed hash is the shown hash", async () => {
+    const dir = plugin({ "release-notes-1.1.0.fsd-plugin.tgz": "an earlier archive", "dist/release-notes-1.0.0.fsd-plugin.tgz": "older" });
+    const tgz = join(box.root, "with-archive.fsd-plugin.tgz");
+    execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "dist", "release-notes-1.1.0.fsd-plugin.tgz"]);
+    let shown: { files: readonly string[]; hash: string } | undefined;
+    const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
+    if (!added.added) throw new Error("not added");
+    expect(shown!.files).toEqual(["notes/hello.md", "plugin.json"]);
+    expect(await treeHash(added.path)).toBe(shown!.hash);
   });
 
   // Codex 4883027292: an OS dropping in an archive is shown, hashed and installed like any file.
