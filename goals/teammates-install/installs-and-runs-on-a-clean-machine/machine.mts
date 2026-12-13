@@ -156,4 +156,7 @@ export class Machine {
 export function removeRunArtifacts(): void {
   const containers = docker(["ps", "-aq", "--filter", `label=${RUN_LABEL}`]).out.split("\n").filter(Boolean);
   if (containers.length > 0) docker(["rm", "-f", ...containers], 120_000);
+  // The image under test, the systemd machine and the proxy shims: every image built with the run's label.
+  const images = docker(["images", "-q", "--filter", `label=${RUN_LABEL}`]).out.split("\n").filter(Boolean);
+  if (images.length > 0) docker(["rmi", "-f", ...new Set(images)], 300_000);
 }

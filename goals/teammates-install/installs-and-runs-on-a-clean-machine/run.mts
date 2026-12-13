@@ -232,7 +232,8 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
     check("names-file", (fellBack!.lastFailure!.rolledBack ?? []).some((r) => r.file.endsWith("settings.json")), `the screen doesn't say which file was put back: ${JSON.stringify(fellBack!.lastFailure)}`);
     const still = stub.calls.length;
     const again = await ask(origin, "One more time.");
-    check("still-answers", again.includes(stubAnswer(CHANGED_MODEL)) && stub.calls.slice(still).every((c) => c.model === CHANGED_MODEL), `after the fall-back the turn ran on ${JSON.stringify(stub.calls.slice(still).map((c) => c.model))}`);
+    const afterFallBack = over("model calls after the fall-back", stub.calls.slice(still));
+    check("still-answers", again.includes(stubAnswer(CHANGED_MODEL)) && afterFallBack.every((c) => c.model === CHANGED_MODEL), `after the fall-back the turn ran on ${JSON.stringify(afterFallBack.map((c) => c.model))}`);
     evidence(`model ${CHANGED_MODEL} and key held after the screen's restart; a bad file fell back ("${fellBack!.lastFailure!.message.slice(0, 120)}")`);
   })
 
@@ -334,10 +335,14 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
     const bare = join(scratch, "origin.git");
     const head = execFileSync("git", ["-C", REPO_ROOT, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
     execFileSync("git", ["clone", "-q", "--bare", "--depth", "1", `file://${REPO_ROOT}`, bare]);
-    execFileSync("chown", ["-R", "1000:1000", bare]);
     const repo = `${HOME}/flow-state-dev`;
-    const machine = Machine.start({ image: baseImage("node:24-bookworm", scratch), tarballs: dir, mounts: [`${bare}:/srv/flow-state-dev.git:ro`] });
-    const cloned = machine.run(`git clone -q /srv/flow-state-dev.git ${repo} && git -C ${repo} rev-parse HEAD`, { timeout: 600_000 });
+    const machine = Machine.start({ image: baseImage("node:24-bookworm", scratch), tarballs: dir, mounts: [`${bare}:/mnt/origin.git:ro`] });
+    // The mount keeps the host's owner, whoever runs the goal: root copies it in (git refuses a repository another
+    // user owns without `safe.directory`), then hands the origin and the clone to the person.
+    const cloned = machine.run(
+      `git -c safe.directory='*' clone -q --bare /mnt/origin.git /srv/flow-state-dev.git && git clone -q /srv/flow-state-dev.git ${repo} && chown -R node: /srv/flow-state-dev.git ${repo} && git -c safe.directory='*' -C ${repo} rev-parse HEAD`,
+      { user: "root", timeout: 600_000 },
+    );
     if (!check("clone", cloned.status === 0 && cloned.out.includes(head), `git clone of the commit under test: ${tail(cloned.out)}`)) return;
     if (!check("committed", machine.run(`test -f ${repo}/.flow-state/settings.json`).status === 0, `the clone at ${head} has no .flow-state/settings.json`)) return;
     const port = await freePort();
