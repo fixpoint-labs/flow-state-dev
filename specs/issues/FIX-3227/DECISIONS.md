@@ -32,7 +32,7 @@ Both are recommendations. Dashed edges are what each turns down.
   git source unless that test holds, the same test that shows the field. The desktop app and
   `teammates start` pass it; `teammates serve` and Docker do not.
 - **What would change my mind:** a team server where people paste git addresses. Refusing
-  private addresses and capping the clone come first, then it widens.
+  private addresses comes first, then it widens. The clone's byte cap ships either way.
 - **What being wrong costs: the one-way door.** Widening later adds a feature; narrowing after a
   release takes one away.
 
@@ -70,16 +70,19 @@ It comes down to another account on your computer: the secret refuses it; the ol
 <a name="put-back"></a>
 ## The put-back (ER-3)
 
-- **Copy at ready.** Each time a child reports ready, the restart parent copies the enable map
-  and every settings file's text into its own memory. Apply runs later, in that child, so the
-  copy always predates Apply's enable.
+- **Two copies, taken at different times.** The restart parent copies the **enable map** each
+  time a child reports ready, so that copy always predates Apply's enable. It copies **every
+  settings file** when the restart is requested. The child asking is the last good one, so its
+  files are the operator's intended state, a setting saved since the last ready included. Only
+  the failing new child's writes are undone.
 - **Failure.** A requested restart fails on an exit before ready, a signal, a missed readiness
   timeout, or a throw the child catches: the child reports it and restores nothing.
 - **Timeout.** The parent signals the child, waits until it has exited, then writes its copy,
   then starts the next child. A child that keeps rewriting `trust.json` can't outrun the write.
-- **Restore.** Every settings file and the enable map come back from the copy, through the trust
-  record's lock. Never from `last-good.*.json` or `trust.json`, which the child can write.
+- **Restore.** The enable map and every settings file come back from those copies, through the
+  trust record's lock. Never from `last-good.*.json` or `trust.json`, which the child can write.
   FIX-3240's skip does not apply here: a file the failing child rewrote is not an edit to keep.
+  The page names every settings file it restored.
 - **Enables, not trees** (ER-3 at `ed1c88fe`). A plugin replaced since the last good start comes
   back off and is named; one whose tree is gone is dropped and named "removed, not restored".
   **Cost:** a bad update leaves the plugin off rather than restoring the version that worked.
@@ -95,9 +98,10 @@ It comes down to another account on your computer: the secret refuses it; the ol
   start sweeps orphans.
 - **ER-1's convergence point: `addPlugin`'s install,** through FIX-3237's atomic replace (#6464).
   The command, Apply and Turn on pass through it; Turn on hashes again at enable time.
-- **Bytes, not paths.** A pack arrives only on the upload route, which stops reading at
-  `PLUGIN_MAX_BYTES` and deletes the partial file. The desktop posts a file's bytes. The git path
-  needs the same cap before objects land; that is a prerequisite of Open 1's git.
+- **One byte cap on every source.** A pack arrives only on the upload route, which stops reading
+  at `PLUGIN_MAX_BYTES` and deletes the partial file. The desktop posts a file's bytes. The git
+  path that ships, on your own machine, gets the same cap before objects are written. Refusing
+  private addresses is the only precondition left for widening git beyond your own machine.
 - **From the host, never the request (BP-031):** `principals`, the listen address and the proxy
   setting. Every action is refused cross-site and checked against the operator (ER-4) before
   anything is fetched or written.

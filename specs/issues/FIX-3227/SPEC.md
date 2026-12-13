@@ -26,7 +26,7 @@ atomic replace) and FIX-3214 (the screen shows a refused plugin as ready).
 
 **On a trusted folder, the operator installs a plugin from a pack file, exports one, and turns one
 off, on or away from Teammates' Plugins screen. Only the tree they saw is enabled, a change runs
-after the restart they approve, and a restart that fails comes back on the last good start.**
+after the restart they approve, and a restart that fails comes back on the last good start's plugins.**
 
 | Is it the right goal? | |
 |---|---|
@@ -40,7 +40,7 @@ flowchart LR
   K["a packed fixture plugin · trusted folder"] --> U["upload in a real browser · Apply · restart"]
   U --> S["the served app · its fill answers"]
   S -->|"export · add in a second folder · same hash"| P["PASS"]
-  B["six failing plugins"] --> R["the app answers · files match the last good start"]
+  B["six failing plugins"] --> R["the app answers · saved settings kept · its writes undone"]
   R --> P
   C["control · Apply ignores the named hash"] -.-> F["must FAIL · a changed tree is enabled"]
   N["control · put back from disk"] -.-> G["must FAIL · the rewriter stays enabled"]
@@ -51,7 +51,7 @@ The check reads the served app and the files on disk, never an action's answer.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/app-kit/plugins-from-the-page/` · model n/a · a real browser against `teammates start`, not plain `fsdev dev` (FIX-3233) · the user read from what the page is served (FIX-3245) · run by the implementer · verdict in the implementation PR |
-| **Signal** | `a:install` nothing under `plugins/` and no enable before Apply; after the restart, the fill is served. `b:changed` a staged tree altered after preview is refused. `c:export` the download, added in a second folder, enables the same hash; the first hash is unchanged. `d:manage` off, on and remove each show after the restart. `e:rollback` six plugins, each applied alone: one throws at import; one exits; one hangs; one never reports ready and keeps rewriting `trust.json`; one rewrites `last-good.*.json` and `trust.json`, then throws; one writes `setup` into the user's `settings.json`, then throws. After each recovery the app answers, `trust.json` holds no enable for that plugin, and every settings file matches the last good start. A batch that also removed X lists X "removed, not restored". `f:refused` an unauthenticated local request (no start secret), a second principal and a cross-site request are refused, and a git stage on a server whose git field is hidden is refused; no file changes |
+| **Signal** | `a:install` nothing under `plugins/` and no enable before Apply; after the restart, the fill is served. `b:changed` a staged tree altered after preview is refused. `c:export` the download, added in a second folder, enables the same hash; the first hash is unchanged. `d:manage` off, on and remove each show after the restart. `e:rollback` six plugins, each applied alone: one throws at import; one exits; one hangs; one never reports ready and keeps rewriting `trust.json`; one rewrites `last-good.*.json` and `trust.json`, then throws; one writes `setup` into the user's `settings.json`, then throws. After each recovery the app answers, `trust.json` holds no enable for that plugin, and every settings file matches its state when the restart was requested; the page names each settings file it restored. A setting saved after the last ready, then a broken plugin applied and the restart failed: the saved setting survives and the plugin's settings write does not. A batch that also removed X lists X "removed, not restored". `f:refused` an unauthenticated local request (no start secret), a second principal and a cross-site request are refused, and a git stage on a server whose git field is hidden is refused; no file changes |
 | **Input** | A packed fixture plugin with a fill and a kit; the six failing plugins; a batch that removes one plugin and applies a failing one. Another scope must pass too |
 | **Anti-game** | Assert on what the restarted app serves and on disk, never on an action's return. Do not seed `plugins/` by hand |
 | **Control that must fail** | `GOAL_CONTROL=ignore-hash` fails `b:changed`. `GOAL_CONTROL=restore-from-disk` fails `e:rollback` on the rewriting plugins. `GOAL_CONTROL=no-start-secret` fails `f:refused`. Today's `main` fails `a:install` |
@@ -97,8 +97,9 @@ flowchart LR
 
 Stage, preview, then **Apply**, which hands the staged folder to `addPlugin` named by its hash.
 FIX-3161's Builder uses the same Apply. One approved batch is one Apply and one supervised restart.
-The restart parent copies the enables and settings text into memory at each ready and restores
-only from that copy ([how](DECISIONS.md#put-back)).
+The restart parent copies the enable map into memory at each ready, and every settings file when
+the restart is requested. It restores only from those copies, so a setting saved since the last
+ready survives and only the failing child's writes are undone ([how](DECISIONS.md#put-back)).
 
 ## What stays as it is
 
@@ -115,7 +116,7 @@ only from that copy ([how](DECISIONS.md#put-back)).
 | `packPlugin`, `sharePlugin` | **Extends** pack's archive step for export, without the rebuild that would change the hash. `share` unused: installed plugins have no `.git` |
 | `enablePlugin`, `readEnables` (`app-folder-trust`) | **Extends:** a drop writer and a recorded source, under the same lock |
 | The admin flow and keys route (`app-admin`) | **Extends:** the actions, an upload and an export route, and the start secret on each |
-| The restart parent (`app-host`) | **Extends:** the copy at ready, a readiness timeout, kill then restore |
+| The restart parent (`app-host`) | **Extends:** enables copied at ready, settings at the restart request, a readiness timeout, kill then restore |
 | FIX-3191's on-disk record and the start's `catch` (`app-cli`) | **Narrowed:** on a requested restart the child restores nothing; the record is never a put-back source |
 | FIX-3240: put back only files still holding what the failed start read | **Not on this path:** a file the failing child rewrote is not an edit to keep ([decided](DECISIONS.md#put-back)) |
 | `useAppSettings`, `PluginSettingsPage`, `SettingsStatus` (FIX-3180) | **Builds on** |
@@ -135,7 +136,7 @@ only from that copy ([how](DECISIONS.md#put-back)).
 |---|---|
 | **Removes** | No code. The terminal stops being the only way |
 | **Adds** | One screen, two routes, the actions, a drop writer, start supervision, a start secret. Permanent by design. An enable's source; older enables read "not recorded" |
-| **Leaves** | Settings saves and the keys route keep today's local rule; the start secret should cover them too (no issue filed yet). Before git widens past your own machine: refuse private addresses and cap the clone. Per-person plugins on shared servers: FIX-3232 |
+| **Leaves** | Settings saves and the keys route keep today's local rule; the start secret should cover them too (no issue filed yet). The git path that ships gets the upload's byte cap before objects are written; refusing private addresses is the one precondition for widening git past your own machine. Per-person plugins on shared servers: FIX-3232 |
 
 **Net: up, by one screen, its routes, start supervision and a secret,** with one Apply and one
 restart path.
