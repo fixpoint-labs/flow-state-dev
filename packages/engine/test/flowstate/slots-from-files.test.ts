@@ -135,6 +135,22 @@ describe("slots filled from files", () => {
     expect(runtime.installReport.notEnabled).toEqual([]);
   });
 
+  it("refuses two scopes of one kind, naming both: a reader could not tell their files apart", async () => {
+    const { kit } = notesKit();
+    const first = folderWith({ "notes/a.md": "a" });
+    const second = folderWith({ "notes/b.md": "b" });
+    const folders: FolderSources = {
+      scopes: [
+        { path: first, scope: "folder" },
+        { path: second, scope: "folder" },
+      ],
+      trusted: () => true,
+    };
+    await expect(start([kit], folders)).rejects.toThrow(
+      new RegExp(`two folder scopes, .*${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}.* and .*${second.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    );
+  });
+
   describe("an app's own folder", () => {
     /** The app's source tree as a folder scope: not a `.flow-state/`, so read only where a slot reaches. */
     function appFolder(files: Record<string, string>): FolderSources {

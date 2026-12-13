@@ -310,6 +310,13 @@ describe("a kit's folder", () => {
     // @ts-expect-error -- `directory` is not a factory input: the app names its folders once, as scopes.
     expect(() => notes({ directory: "./notes" })).toThrow(/kit "notes" takes no config, but was given "directory"/);
   });
+
+  it("is not resolved against an app root: `root` is refused by name, pointing at `folders`", () => {
+    // It only ever told a kit's own folder where to resolve; with no kit owning one, nothing reads it.
+    expect(() => createFlowState({ stores, root: import.meta.url } as never)).toThrow(
+      /createFlowState: the `root` option is gone: no kit reads files by it\. Name the folders kits read in `folders`/,
+    );
+  });
 });
 
 // A kit's start-up work (re-deriving what its stores mirror, say) has to run once the app serves, and

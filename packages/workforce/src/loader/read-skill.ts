@@ -14,8 +14,7 @@
  */
 
 import type { SlotFile } from "@flow-state-dev/core";
-import { SKILL_MD } from "@flow-state-dev/orchestration";
-import { parseFrontmatterYaml, splitFrontmatter } from "@flow-state-dev/orchestration/internal";
+import { SKILL_MD, parseFrontmatterYaml, splitFrontmatter } from "@flow-state-dev/orchestration/internal";
 import { REFUSED_SKILL_SCOPE_KEY, REFUSED_SKILL_SCOPE_KEY_MESSAGE } from "../manifest";
 import { placeOf } from "./tree-path";
 

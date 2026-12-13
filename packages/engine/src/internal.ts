@@ -46,7 +46,7 @@ export {
 } from "./blobs/attachments";
 // FIX-3178: the app kit's `buildUiFills` merges every slot as `createFlowState({ kits })` will, so the
 // fills it builds are exactly the ones the running app holds, two fills under one key refused alike,
-// and reads a fill's relative entry against the root `createFlowState({ root })` names, as a kit's folder is.
+// and reads a fill's relative entry against its own `root` with the same `rootPath`.
 export { planKits, rootPath, type KitPlan } from "./flowstate/kits";
 // FIX-3189: the app kit's fills route resolves its caller at the `app-ui` address as a session-less
 // engine route does, so a claimed user id reaches the development resolver alone.

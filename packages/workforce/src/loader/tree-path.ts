@@ -34,7 +34,7 @@ export interface TreePlace {
 }
 
 /** The root a file was found in, as a key: two files share one when they are in the same scope's folder, or the same plugin. */
-export const rootKey = (file: Pick<SlotFile, "scope" | "plugin">): string => `${file.scope}:${file.plugin ?? ""}`;
+const rootKey = (file: Pick<SlotFile, "scope" | "plugin">): string => `${file.scope}:${file.plugin ?? ""}`;
 
 /** Where `file`, one a workforce slot's pattern matched, sits. */
 export function placeOf(file: Pick<SlotFile, "path" | "scope" | "plugin">): TreePlace {

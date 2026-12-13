@@ -82,7 +82,8 @@ interface Roster {
 function run(name: string, folders: { user: string; app: string }): { status: number; roster?: Roster; stderr: string } {
   const capture = join(TMP, `${name}.json`);
   const ran = spawnSync(join(REPO, "packages/fsdev/node_modules/.bin/tsx"), [join(REPO, "packages/fsdev/bin/fsdev.ts"), "run", "probe", "roster", "--input", "{}", "--config", CONFIG, "--capture", capture], {
-    cwd: join(TMP, name),
+    // From the app's folder: before kits named their files, a kit's folder resolved against it.
+    cwd: folders.app,
     env: { ...process.env, GOAL_USER: folders.user, GOAL_APP: folders.app },
     encoding: "utf8",
   });

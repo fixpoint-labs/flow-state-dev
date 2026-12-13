@@ -164,7 +164,9 @@ function reachedTops(slots: readonly FileSlot[]): ReadonlySet<string> | undefine
 }
 
 /**
- * Walk every scope once and fill every slot's `files` from it.
+ * Walk every scope once and fill every slot's `files` from it. Two scopes of
+ * one kind (two `folder` scopes, say) are refused, naming both: a reader is
+ * handed a file's scope kind, so it could not tell their files apart.
  *
  * Never throws for what it finds: everything that must fail the install is in
  * `problems`, so the caller names all of it at once.
@@ -177,6 +179,19 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
   const fills = new Map<string, FileFill[]>(slots.map((entry) => [entry.key, []]));
   const matchers = slots.map((entry) => ({ entry, matches: picomatch(entry.files.pattern) }));
   const reached = reachedTops(slots);
+
+  // A reader is handed a file's scope kind, not its folder: two scopes of one kind would be
+  // one root to it, and one would shadow the other or leak its fills into it. Refused, naming both.
+  const firstOfKind = new Map<string, string>();
+  for (const scope of sources.scopes) {
+    const earlier = firstOfKind.get(scope.scope);
+    if (earlier !== undefined) {
+      problems.push(`two ${scope.scope} scopes, ${earlier} and ${scope.path}: a slot's reader can't tell their files apart, so the host names one ${scope.scope} scope.`);
+    } else firstOfKind.set(scope.scope, scope.path);
+  }
+  if (problems.length > 0) {
+    return { fills, report: { skipped: [], notTrusted: [], notEnabled: [], deadHookFills: [] }, problems };
+  }
 
   const roots: OpenRoot[] = [];
   for (const [scopeIndex, scope] of sources.scopes.entries()) {

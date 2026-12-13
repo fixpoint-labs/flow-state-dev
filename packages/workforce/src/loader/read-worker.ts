@@ -33,7 +33,7 @@ import { validateSegment } from "./segments";
 import { placeOf } from "./tree-path";
 
 /** The document that describes a worker. */
-export const WORKER_MD = "WORKER.md";
+const WORKER_MD = "WORKER.md";
 
 /** A worker as the slot holds it: its manifest, and the root its file was found in. */
 export type WorkerEntry = WorkerManifest & { readonly root: string };

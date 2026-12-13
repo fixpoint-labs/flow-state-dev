@@ -77,7 +77,8 @@ export interface GeneratedMaps {
 /**
  * Each code file the generated module does not hold, as a problem naming it
  * with "run `fsdev gen`": a file added since the module was generated would
- * otherwise load as nothing.
+ * otherwise load as nothing. The kit asks only when the app hands it a
+ * generated module.
  */
 export function ungeneratedCode(paths: readonly string[], generated: GeneratedMaps): string[] {
   const holds = (rel: string): boolean => {

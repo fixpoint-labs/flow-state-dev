@@ -10,8 +10,8 @@
  *     shared catalog, bound per generator with `skills.with({ ... })`.
  *   - `createSkillActivator` — the up-front matcher that writes activations
  *     into a binding's `activeState` field.
- *   - `skillFromFiles`, `skillsFromFiles` — skills from their folders' files,
- *     as the engine's shared walk lists them; they read no disk.
+ *   - `skillsFromFiles` — skills from a skills folder's files, as the engine's
+ *     shared walk lists them; it reads no disk.
  *
  * Type contracts live in `@flow-state-dev/core` (re-exported here for
  * convenience) so other packages can refer to them without depending on
@@ -114,7 +114,7 @@ export {
   matchedSkillSchema,
 } from "./skill-activation-types";
 
-export { SKILL_MD, skillFromFiles, skillsFromFiles } from "./read-directory";
+export { skillsFromFiles } from "./read-directory";
 
 // Re-export the canonical types from core.
 export type { InitialSkill, MatchedSkill, SkillActivationSource, SkillContextMode, SkillFile, SkillState, ToolCatalog } from "@flow-state-dev/core/types";

@@ -380,6 +380,13 @@ class InternalFlowState<TSettings extends object>
         "createFlowState: the `worker` option is now `jobQueue`. Pass the same adapter as `jobQueue`."
       );
     }
+    // `root` only told a kit's own folder where to resolve. No kit owns one now,
+    // so a config still passing it would have it silently ignored.
+    if ((options as { root?: unknown }).root !== undefined) {
+      throw new FlowStateConfigError(
+        "createFlowState: the `root` option is gone: no kit reads files by it. Name the folders kits read in `folders` (`{ scopes, trusted }`)."
+      );
+    }
     const jobQueueMode = options.jobQueue?.mode;
     if (jobQueueMode !== undefined && !JOB_QUEUE_MODES.includes(jobQueueMode)) {
       throw new FlowStateConfigError(
@@ -1016,9 +1023,9 @@ class InternalFlowState<TSettings extends object>
    * stores or diverge on which `StoreRegistry` they use.
    */
   async #buildRuntime(): Promise<FlowStateRuntime> {
-    // Kits first: a folder with an unused file refuses the app before any
-    // store opens, and every entry point that reaches the runtime gets the
-    // same refusal. Registered here, so `meta.flowKeys` lists a kit's flows
+    // Kits first: a file a slot's reader refuses fails the app before any
+    // store opens (a file no slot reads is only a report line), and every
+    // entry point that reaches the runtime gets the same refusal. Registered here, so `meta.flowKeys` lists a kit's flows
     // only after start-up.
     const kits = await installKits(this.#kitPlan, this.#options.folders);
     for (const flow of kits.flows) {
