@@ -9,6 +9,7 @@ import { useSandbox } from "./helpers";
 
 let given: AppHostOptions | undefined;
 vi.mock("../src/host/server/serve-host", () => ({
+  DEFAULT_HOST: "127.0.0.1",
   runAppHost: async (options: AppHostOptions) => {
     given = options;
     return { url: "", devtoolUrl: undefined, exited: Promise.resolve(0), close: async () => {} };

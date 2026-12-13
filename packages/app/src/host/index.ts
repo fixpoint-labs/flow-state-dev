@@ -4,7 +4,8 @@
  * settings, its keys, the host OS user's trust record), the UI slots' fills,
  * built when the host starts and served to the page, the admin flow an app's
  * Settings screen reads and saves through, the one app host and restart
- * parent that serves it, `createAppCli`, the `init`, `start` and `doctor`
+ * parent that serves it (signing callers in when the app's password hash is
+ * set), `createAppCli`, the `init`, `start`, `doctor` and `hash-password`
  * every app on the kit gets, beside the commands an app mounts
  * (`AppCommand`), and plugins: the walk's `plugin` answer, their bundled kits,
  * and `pack`, `share` and `add`.
@@ -22,11 +23,13 @@ export { appAdmin, type AppAdmin, type AppAdminOptions } from "../admin/flow";
 export { pluginSettingsKey } from "../admin/plugins";
 // The app host (mechanism row app-host): serve a runtime under the one restart parent.
 export { AppHostError } from "./server/host-error";
-export { runAppHost, DEFAULT_HOST, type AppHostOptions, type HostRuntime } from "./server/serve-host";
+export { runAppHost, DEFAULT_HOST, type AppHostOptions, type AppHostSignIn, type HostRuntime } from "./server/serve-host";
 export { requestRestart, reportWatchFiles } from "./server/restart-parent";
 export { resolvePackageExport } from "./server/package-export";
-// The app CLI (mechanism row app-cli): init, start, doctor, and trust's one confirmation.
+// The app CLI (mechanism row app-cli): init, start, doctor, hash-password, and trust's one confirmation.
 export { createAppCli, repositoryTop, workingRepositoryTop, type AppCliIo, type AppCommand, type AppCommandArgs } from "./cli/cli";
+// The host's sign-in, named after the app: its launch-environment variables and its session cookie.
+export { signInVariables, sessionCookie } from "./cli/sign-in";
 // The folder a command opens, and opening it, for a host that serves an app without the CLI
 // (`fsdev dev --app` over the app's config) or a command beside `start` that fronts it.
 export { openAppFolder, resolveFolder, type OpenedFolder } from "./cli/folder";

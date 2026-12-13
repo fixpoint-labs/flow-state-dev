@@ -13,7 +13,7 @@ const [op, a, b, c] = process.argv.slice(2);
 try {
   let result: unknown;
   if (op === "pack") result = await packPlugin(a!, b!);
-  else if (op === "add") result = await addPlugin(a!, { workingRoot: b!, scope: c as "folder" | "user", allow: () => true });
+  else if (op === "add") result = await addPlugin(a!, { workingRoot: b!, principals: "single", scope: c as "folder" | "user", allow: () => true });
   else throw new Error(`unknown op "${op}"`);
   console.log(JSON.stringify({ ok: true, result }));
 } catch (error) {

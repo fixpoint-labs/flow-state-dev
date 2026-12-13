@@ -24,6 +24,6 @@ export {
   type OpenedDirectory,
   type PathReport,
 } from "./walk";
-export { listFiles, treeHash, type ListedTree } from "./tree";
+export { hashFiles, listFiles, readTree, treeHash, type ListedTree, type ReadTree, type TreeCap } from "./tree";
 export { fileLabel, fillSlotsFromFiles, passedPlugins } from "./fill";
 export type { FolderScope, FolderSources, InstallReport, PluginAnswer, PluginRoot } from "./fill";

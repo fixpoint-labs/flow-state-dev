@@ -22,12 +22,12 @@
  * `add` never builds or runs the plugin's code: it shows and enables bytes.
  */
 import { constants } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { extract, list } from "tar";
-import { PLUGIN_KIT_DIR, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
-import { treeHash } from "@flow-state-dev/engine/folder";
+import { PLUGIN_KIT_DIR, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
+import { hashFiles } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, readCredentialHelpers, remoteCallConfig } from "@flow-state-dev/workspace/internal";
 import { resolveScopes } from "../../scopes";
@@ -35,8 +35,7 @@ import { enablePlugin, readEnables, resolveTrust } from "../../trust";
 import { PLUGIN_BUNDLE, readPluginManifest } from "./manifest";
 import { NOT_PACKED, PLUGIN_ARCHIVE_EXTENSION, pluginFiles } from "./pack";
 
-/** The most a plugin may hold. */
-const MAX_PLUGIN_BYTES = 20 * 1024 * 1024;
+/** The most files a plugin may hold; its bytes are capped by `PLUGIN_MAX_BYTES`. */
 const MAX_PLUGIN_FILES = 2000;
 /** The longest a clone may take. */
 const CLONE_TIMEOUT_MS = 120_000;
@@ -61,6 +60,12 @@ export interface AddPluginOptions {
   readonly workingRoot: string;
   /** `"folder"` (default): the working root's `.flow-state/`, which must be trusted. `"user"`: the host user's own. */
   readonly scope?: "folder" | "user";
+  /**
+   * Whether the host serves one person (`"single"`) or many (`"multi"`). Named by
+   * every caller: on `"multi"` the user scope is refused, since no person's own
+   * folder is read yet.
+   */
+  readonly principals: "single" | "multi";
   /** Shown the tree and its hash; `true` enables that tree. */
   readonly allow: (shown: PluginShown) => boolean | Promise<boolean>;
 }
@@ -69,12 +74,17 @@ export interface AddPluginOptions {
  * Add the plugin at `source` (an archive file, or an `https` or `ssh` git
  * remote) to a scope, once `allow` says yes to the tree it shows.
  *
- * @throws Error when the source's shape is refused, the folder scope is not
- *   trusted, the fetch fails, or the tree breaks a rule (each named).
+ * @throws Error when the user scope is asked for on a server for many people,
+ *   the source's shape is refused, the folder scope is not trusted, the fetch
+ *   fails, or the tree breaks a rule (each named).
  */
 export async function addPlugin(source: string, options: AddPluginOptions): Promise<{ added: false } | { added: true; name: string; hash: string; path: string }> {
-  const from = sourceOf(source);
   const scope = options.scope ?? "folder";
+  // A server for many reads no person's own folder yet: a plugin added there would fill nothing.
+  if (scope === "user" && options.principals === "multi") {
+    throw new Error("Adding to your own folder is not yet on shared servers: this server reads no person's own folder, so the plugin would fill nothing. Add it to the folder everyone shares, with --scope folder.");
+  }
+  const from = sourceOf(source);
   const scopePath = resolveScopes({ workingRoot: options.workingRoot }).find((entry) => entry.scope === scope)!.path;
   const trust = await resolveTrust(options.workingRoot, []);
   if (scope === "folder" && !trust.trusted) {
@@ -87,17 +97,21 @@ export async function addPlugin(source: string, options: AddPluginOptions): Prom
     else await clone(from.url, from.scheme, work, tree);
     // What pack never ships is dropped here, so the files shown, counted, hashed and installed are one set.
     for (const name of NOT_PACKED) await rm(join(tree, name), { recursive: true, force: true });
+    // One listing, and one pass over it: each file's size checked before it is read, then read once for the hash,
+    // so a file past the cap is never read and the hash is of exactly the files installed.
     const files = await pluginFiles(tree);
-    const bytes = (await Promise.all(files.map(async (file) => (await stat(join(tree, file))).size))).reduce((sum, size) => sum + size, 0);
     if (files.length > MAX_PLUGIN_FILES) throw new Error(`${source} holds ${files.length} files; a plugin holds at most ${MAX_PLUGIN_FILES}.`);
-    if (bytes > MAX_PLUGIN_BYTES) throw new Error(`${source} holds more than ${MAX_PLUGIN_BYTES / 1024 / 1024} MB; a plugin holds at most that.`);
+    const { hash } = await hashFiles(tree, files, {
+      maxBytes: PLUGIN_MAX_BYTES,
+      tooLarge: () => new Error(`${source} holds more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB; a plugin holds at most that.`),
+    });
     const manifest = readPluginManifest(tree);
     if (files.some((file) => file.startsWith(`${PLUGIN_KIT_DIR}/`)) && !files.includes(PLUGIN_BUNDLE)) {
       throw new Error(`${source} has a kit/ with no ${PLUGIN_BUNDLE}. add never builds a plugin: its author packs it, which builds the bundle.`);
     }
     const path = join(scopePath, PLUGINS_DIR, manifest.name);
     const enabled = (await readEnables(scopePath))[manifest.name];
-    const shown: PluginShown = { name: manifest.name, version: manifest.version, files, hash: await treeHash(tree), path, ...(enabled ? { replaces: enabled.hash } : {}) };
+    const shown: PluginShown = { name: manifest.name, version: manifest.version, files, hash, path, ...(enabled ? { replaces: enabled.hash } : {}) };
     if (!(await options.allow(shown))) return { added: false };
     await rm(path, { recursive: true, force: true });
     // Exactly the files listed: what is installed is what was shown and hashed, whatever the listing skipped.
@@ -158,7 +172,7 @@ async function extractArchive(file: string, tree: string): Promise<void> {
     throw new Error(`${file} is not a ${PLUGIN_ARCHIVE_EXTENSION} archive: ${(error as Error).message}`);
   }
   if (count > MAX_PLUGIN_FILES) problems.push(`${file} holds ${count} files; a plugin holds at most ${MAX_PLUGIN_FILES}.`);
-  if (bytes > MAX_PLUGIN_BYTES) problems.push(`${file} holds more than ${MAX_PLUGIN_BYTES / 1024 / 1024} MB; a plugin holds at most that.`);
+  if (bytes > PLUGIN_MAX_BYTES) problems.push(`${file} holds more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB; a plugin holds at most that.`);
   if (problems.length > 0) throw new Error(problems.join("\n"));
   await mkdir(tree);
   await extract({ file, cwd: tree, strict: true, preservePaths: false, filter: (_path, entry) => "type" in entry && (entry.type === "File" || entry.type === "Directory") });

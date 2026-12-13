@@ -79,15 +79,61 @@ export async function listFiles(
  *   it is a link or can't be read: such a tree is never enabled.
  */
 export async function treeHash(root: string): Promise<string> {
+  return (await readTree(root)).hash;
+}
+
+/** A tree as one pass read it: its {@link treeHash}, its total size, and each file's bytes, the ones hashed. */
+export interface ReadTree {
+  readonly hash: string;
+  readonly bytes: number;
+  /** Each listed file's bytes, by its path, in path order. */
+  readonly contents: ReadonlyMap<string, Buffer>;
+}
+
+/** Why {@link hashFiles} stops: the most the files may total, and the error it refuses with. */
+export interface TreeCap {
+  readonly maxBytes: number;
+  readonly tooLarge: () => Error;
+}
+
+/**
+ * {@link treeHash}'s tree, kept: the root opened and listed as `treeHash` does,
+ * each file read once, and the bytes hashed handed back, so a caller uses
+ * exactly the content the hash is of, never a later read.
+ *
+ * @throws Error as {@link treeHash} does, or `cap.tooLarge()` (see {@link hashFiles}).
+ */
+export async function readTree(root: string, cap?: TreeCap): Promise<ReadTree> {
   await openRoot(root, "plugin folder");
   const { files, refused } = await listFiles(root, new Set(), { droppings: true });
   if (refused.length > 0) {
     throw new Error(`${refused.map((report) => report.error.message).join("; ")} (${root})`);
   }
+  return hashFiles(root, files, cap);
+}
+
+/**
+ * The {@link treeHash} of `files` under `root`, as {@link listFiles} listed
+ * them, their total size, and the bytes hashed: each file read once. For a
+ * caller that has the listing already (`add`), so the hash it records is of
+ * exactly the files it shows and installs.
+ *
+ * With `cap`, each file's size is checked before it is read, and the tree is
+ * refused with `cap.tooLarge()` before any file that would take the total past
+ * `cap.maxBytes` is read.
+ */
+export async function hashFiles(root: string, files: readonly string[], cap?: TreeCap): Promise<ReadTree> {
   const tree = createHash("sha256");
+  const contents = new Map<string, Buffer>();
+  let total = 0;
   for (const file of files) {
-    const bytes = await fs.readFile(path.join(root, ...file.split("/")));
+    const absolute = path.join(root, ...file.split("/"));
+    if (cap !== undefined && total + (await fs.lstat(absolute)).size > cap.maxBytes) throw cap.tooLarge();
+    const bytes = await fs.readFile(absolute);
+    total += bytes.length;
+    if (cap !== undefined && total > cap.maxBytes) throw cap.tooLarge(); // grew between the size check and the read
+    contents.set(file, bytes);
     tree.update(`${file}\0${createHash("sha256").update(bytes).digest("hex")}\n`);
   }
-  return tree.digest("hex");
+  return { hash: tree.digest("hex"), bytes: total, contents };
 }
