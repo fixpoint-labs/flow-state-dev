@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { resolve } from "node:path";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { executeServeCommand } from "../src/commands/serve";
 import { CliError } from "../src/resolve-block";
 import { EXIT_CONFIG_ERROR } from "../src/exit-codes";
@@ -141,6 +144,26 @@ describe("fsdev serve", () => {
     } finally {
       if (saved === undefined) delete process.env.HOST;
       else process.env.HOST = saved;
+    }
+  });
+  it("reads $PORT from an env file it loads, not only from the shell", async () => {
+    // Hold a port, so the bind's failure names the port serve tried: the env file's, not 3000.
+    const held = createServer();
+    const port = await new Promise<number>((r) => held.listen(0, "127.0.0.1", () => r((held.address() as { port: number }).port)));
+    const envFile = join(mkdtempSync(join(tmpdir(), "fsdev-serve-")), "port.env");
+    writeFileSync(envFile, `PORT=${port}\n`);
+    const saved = process.env.PORT;
+    delete process.env.PORT;
+    try {
+      const err = await executeServeCommand({ cwd: initFailDir, host: "127.0.0.1", dotenv: [envFile] }).catch((e) => e);
+      expect(err).toBeInstanceOf(CliError);
+      expect(err.exitCode).toBe(EXIT_CONFIG_ERROR);
+      expect(err.message).toContain(`127.0.0.1:${port}`);
+      expect(err.message).toContain("EADDRINUSE");
+    } finally {
+      held.close();
+      if (saved === undefined) delete process.env.PORT;
+      else process.env.PORT = saved;
     }
   });
 });

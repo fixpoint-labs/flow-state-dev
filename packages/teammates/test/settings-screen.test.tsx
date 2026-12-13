@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { grantTrust, openAppFolder } from "@flow-state-dev/app/host";
+import { signInMeta } from "@flow-state-dev/app/react";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -168,7 +169,7 @@ describe("the Settings screen", () => {
     await screen.findByLabelText("Team name", undefined, LOAD);
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
     cleanup();
-    const meta = document.head.appendChild(Object.assign(document.createElement("meta"), { name: "teammates-sign-in", content: "1" }));
+    const meta = document.head.appendChild(Object.assign(document.createElement("meta"), { name: signInMeta("teammates"), content: "1" }));
     try {
       await drawn(<SettingsScreen />);
       const out = await screen.findByRole("button", { name: "Sign out" }, LOAD);

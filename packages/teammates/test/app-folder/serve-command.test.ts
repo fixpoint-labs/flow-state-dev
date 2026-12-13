@@ -1,15 +1,18 @@
 /**
  * `teammates serve`, as a server install runs it: it refuses to start without a password hash from
- * where it was started, and with one the page and the API are reached only through the sign-in, the
- * page knowing it sits behind one. The password itself never reaches the server, and the opt-ins are
- * read from where it was started, never a key file: the folder's `.env` or the person's own.
+ * where it was started, and with one the page and the API are reached only through the kit's
+ * sign-in, the page knowing it sits behind one. Neither the password nor its hash is in the serving
+ * process's environment, and the opt-ins are read from where it was started, never a key file: the
+ * folder's `.env` or the person's own.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { request as httpRequest } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sessionCookie } from "@flow-state-dev/app/host";
+import { signInMeta } from "@flow-state-dev/app/react";
 import { hashPassword, isPasswordHash } from "@flow-state-dev/node/sign-in";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -49,7 +52,12 @@ vi.setConfig({ testTimeout: 120_000 });
 const run = (args: readonly string[], env: NodeJS.ProcessEnv, input?: string) =>
   spawnSync(process.execPath, [BIN, ...args], { env, encoding: "utf8", timeout: 30_000, ...(input === undefined ? {} : { input }) });
 
-/** `teammates serve appDir --port 0 ...args`, once it says it is serving, and the address it names. */
+/** The address a started `teammates` names on its `App:` line. */
+const ADDRESS = /App:\s+(http:\S+)/;
+/** The line a `start` behind the sign-in prints once it listens. */
+const SIGNED_IN = "Sign-in: on. Sessions end when this command stops.";
+
+/** `teammates serve appDir --port 0 ...args`, once it says it is serving behind the sign-in, and the address it names. */
 async function served(appDir: string, args: readonly string[], env: NodeJS.ProcessEnv = STARTED) {
   let log = "";
   const child = spawn(process.execPath, [BIN, "serve", appDir, "--port", "0", ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -61,11 +69,11 @@ async function served(appDir: string, args: readonly string[], env: NodeJS.Proce
     await exited;
   });
   const deadline = Date.now() + 90_000;
-  while (!/serving at (http:\S+), behind a sign-in/.test(log)) {
+  while (!(ADDRESS.test(log) && log.includes(SIGNED_IN))) {
     if (child.exitCode !== null || Date.now() > deadline) throw new Error(`teammates serve didn't come up:\n${log}`);
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  return { child, exited, log, url: /serving at (http:\S+),/.exec(log)![1]! };
+  return { child, exited, log, url: `${ADDRESS.exec(log)![1]!}/` };
 }
 
 /** The environment of each process `pid` started (Linux's /proc). */
@@ -130,7 +138,7 @@ describe("teammates serve", () => {
     expect(await (await fetch(new URL("sign-in", pinned.url))).text()).toContain("Day shift");
   });
 
-  // The serving line is a promise the server is up: a folder start refuses never gets it.
+  // The sign-in line is a promise the server is up: a folder start refuses never gets it.
   it("doesn't say it is serving when the folder behind it doesn't start", async () => {
     const root = mkdtempSync(join(tmpdir(), "teammates-serve-"));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -138,7 +146,7 @@ describe("teammates serve", () => {
     const refused = spawnSync(process.execPath, [BIN, "serve", root, "--port", "0", "--host", "127.0.0.1"], { env: STARTED, encoding: "utf8", timeout: 60_000 });
     expect(refused.status).not.toBe(0);
     expect(refused.stdout + refused.stderr).toContain(join(root, "teammates.json"));
-    expect(refused.stdout).not.toContain("serving at");
+    expect(refused.stdout + refused.stderr).not.toContain(SIGNED_IN);
   });
 
   // With no folder named, serve opens the folder start would (here, ~/Teammates), and names its session cookie after that one.
@@ -158,16 +166,23 @@ describe("teammates serve", () => {
       if (child.exitCode === null) child.kill("SIGTERM");
       await exited;
     });
-    for (const until = Date.now() + 90_000; !/serving at (http:\S+), behind a sign-in/.test(log); ) {
+    for (const until = Date.now() + 90_000; !(ADDRESS.test(log) && log.includes(SIGNED_IN)); ) {
       if (child.exitCode !== null || Date.now() > until) throw new Error(`teammates serve didn't come up:\n${log}`);
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     expect(log).toContain(`Folder: ${teammatesHome}`);
     expect(existsSync(join(elsewhere, ".flow-state"))).toBe(false);
-    const url = /serving at (http:\S+),/.exec(log)![1]!;
+    const url = `${ADDRESS.exec(log)![1]!}/`;
     const signedIn = await fetch(new URL("sign-in", url), { method: "POST", body: new URLSearchParams({ password: PASSWORD, next: "/" }), redirect: "manual" });
     const cookieName = signedIn.headers.get("set-cookie")!.split("=")[0];
-    expect(cookieName).toBe(`teammates_session_${createHash("sha256").update(teammatesHome).digest("hex").slice(0, 12)}`);
+    child.kill("SIGTERM");
+    await exited;
+    // Pinned: a browser keeps today's session across the change only if the name is today's.
+    expect(cookieName).toBe(sessionCookie("teammates", teammatesHome));
+    // Another folder on the same host gets its own cookie, so a browser keeps the two sessions apart.
+    const other = await served(await appFolder(), ["--host", "127.0.0.1"]);
+    const otherIn = await fetch(new URL("sign-in", other.url), { method: "POST", body: new URLSearchParams({ password: PASSWORD, next: "/" }), redirect: "manual" });
+    expect(otherIn.headers.get("set-cookie")!.split("=")[0]).not.toBe(cookieName);
   });
 
   // scrypt would throw on N=16383 at the first sign-in: refuse it at start-up instead.
@@ -176,7 +191,7 @@ describe("teammates serve", () => {
     const oddN = HASH.replace(/^scrypt:16384:/, "scrypt:16383:");
     const refused = run(["serve", appDir, "--port", "0", "--host", "127.0.0.1"], { ...ENV, TEAMMATES_PASSWORD_HASH: oddN });
     expect(refused.status).toBe(2);
-    expect(refused.stdout).not.toContain("serving at");
+    expect(refused.stdout + refused.stderr).not.toContain(SIGNED_IN);
     expect(refused.stdout).toContain("isn't a hash from `teammates hash-password`");
   });
 
@@ -208,7 +223,7 @@ describe("teammates serve", () => {
     inKeyFile(`${variable}=1`);
     const refused = run(["serve", appDir, "--port", "0"], STARTED);
     expect(refused.status).toBe(2);
-    expect(refused.stdout).not.toContain("serving at");
+    expect(refused.stdout + refused.stderr).not.toContain(SIGNED_IN);
     expect(refused.stdout).toContain("Refusing to serve on 0.0.0.0 over plain HTTP");
   });
 
@@ -225,10 +240,36 @@ describe("teammates serve", () => {
     expect((await attempt(PASSWORD, "203.0.113.2")).status).toBe(429);
   });
 
-  it("serves the app only through the sign-in, and says a restart signs everyone out", async () => {
+  // An install behind an HTTPS proxy on the same machine binds loopback, and the proxy keeps the public Host.
+  // Only the operator's TEAMMATES_TRUST_PROXY=1 lifts the loopback Host check, which guards an unproxied install from DNS rebinding.
+  it("behind a same-machine proxy that keeps the public Host, answers only with TEAMMATES_TRUST_PROXY=1", async () => {
+    const appDir = await appFolder();
+    const proxied = (url: string, path: string) =>
+      new Promise<number>((resolve, reject) => {
+        const { port } = new URL(url);
+        const req = httpRequest({ host: "127.0.0.1", port, path, headers: { host: "teammates.example.com" } }, (res) => {
+          res.resume();
+          resolve(res.statusCode!);
+        });
+        req.on("error", reject);
+        req.end();
+      });
+    const trusted = await served(appDir, ["--host", "127.0.0.1"], { ...STARTED, TEAMMATES_SECURE_COOKIE: "1", TEAMMATES_TRUST_PROXY: "1" });
+    expect(await proxied(trusted.url, "/sign-in")).toBe(200);
+    expect(await proxied(trusted.url, "/api/flows")).toBe(401);
+    expect(trusted.log).not.toContain("TEAMMATES_TRUST_PROXY=1");
+    trusted.child.kill("SIGTERM");
+    await trusted.exited;
+    const untrusted = await served(appDir, ["--host", "127.0.0.1"], { ...STARTED, TEAMMATES_SECURE_COOKIE: "1" });
+    expect(await proxied(untrusted.url, "/sign-in")).toBe(403);
+    // The 403 says nothing, so start-up names the flag once.
+    expect(untrusted.log.split("TEAMMATES_TRUST_PROXY=1").length - 1).toBe(1);
+  });
+
+  it("serves the app only through the sign-in, and says stopping it signs everyone out", async () => {
     const appDir = await appFolder();
     const { child, exited, url, log } = await served(appDir, ["--host", "127.0.0.1"]);
-    expect(log).toContain("Sessions end when this command restarts");
+    expect(log).toContain("Sessions end when this command stops");
 
     const page = await fetch(url, { headers: { accept: "text/html" }, redirect: "manual" });
     expect(page.status).toBe(302);
@@ -239,22 +280,18 @@ describe("teammates serve", () => {
     const signedIn = await fetch(new URL("sign-in", url), { method: "POST", body: new URLSearchParams({ password: PASSWORD, next: "/" }), redirect: "manual" });
     expect(signedIn.status).toBe(303);
     const cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;
-    // The gateway answers first; the server behind it comes up after.
-    let app = await fetch(url, { headers: { accept: "text/html", cookie } });
-    for (const until = Date.now() + 90_000; app.status === 503 && Date.now() < until; ) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      app = await fetch(url, { headers: { accept: "text/html", cookie } });
-    }
+    // Nothing answers until the server is up, so once it has said so, the page is there.
+    const app = await fetch(url, { headers: { accept: "text/html", cookie } });
     expect(app.status).toBe(200);
-    expect(await app.text()).toContain('name="teammates-sign-in"');
+    expect(await app.text()).toContain(`name="${signInMeta("teammates")}"`);
     expect((await fetch(new URL("api/flows", url), { headers: { cookie } })).status).toBe(200);
 
     child.kill("SIGTERM");
     expect(await exited).toBe(0);
   });
 
-  // The inner server is what a coding run is started from: it doesn't inherit the hash, and the folder holds no password.
-  it.runIf(existsSync("/proc/self/environ"))("keeps the password and its hash out of the inner server's environment and the folder", async () => {
+  // The server is what a coding run is started from: it doesn't inherit the hash, and the folder holds no password.
+  it.runIf(existsSync("/proc/self/environ"))("keeps the password and its hash out of the server's environment and the folder", async () => {
     const appDir = await appFolder();
     const { child } = await served(appDir, ["--host", "127.0.0.1"]);
     let inner: string[] = [];

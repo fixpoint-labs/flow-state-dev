@@ -6,7 +6,7 @@
  * above `$HOME` and a symlinked `$HOME` are tested with its CLI.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -17,10 +17,33 @@ import { teammates } from "../../kit.mts";
 
 const HOME = process.env.HOME;
 const roots: string[] = [];
-afterEach(() => {
+afterEach(async () => {
+  await codingAgentChecksExited();
   process.env.HOME = HOME;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+
+/**
+ * A start logs each coding agent's readiness without waiting for it (`logReadiness`), and Claude
+ * Code's check runs `claude`, which writes `~/.claude` under the test's `$HOME` after `dispose()`
+ * returns. Wait for those processes to exit, so the folder is deleted after the last write. Reads
+ * Linux's /proc; elsewhere it doesn't wait.
+ */
+async function codingAgentChecksExited(): Promise<void> {
+  if (!existsSync("/proc/self/stat")) return;
+  const running = () =>
+    readdirSync("/proc").some((entry) => {
+      if (!/^\d+$/.test(entry)) return false;
+      try {
+        // The parent pid is the 4th field, after the command name in parentheses.
+        const parent = Number(readFileSync(`/proc/${entry}/stat`, "utf8").replace(/^.*\) /s, "").split(" ")[1]);
+        return parent === process.pid && readFileSync(`/proc/${entry}/cmdline`, "utf8").includes("claude-agent-sdk");
+      } catch {
+        return false;
+      }
+    });
+  for (const until = Date.now() + 30_000; running() && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 100));
+}
 
 const temp = () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "teammates-home-repo-")));

@@ -12,7 +12,7 @@ import { addPlugin, checkPlugin, packPlugin, pluginKits, readEnables } from "../
 const [dir, outDir] = process.argv.slice(2) as [string, string];
 try {
   const { file } = await packPlugin(dir, outDir);
-  await addPlugin(file, { workingRoot: process.cwd(), scope: "user", allow: () => true });
+  await addPlugin(file, { workingRoot: process.cwd(), principals: "single", scope: "user", allow: () => true });
   const scopes = [{ path: join(process.env.HOME!, ".flow-state"), scope: "user" as const }];
   const kits = await pluginKits({ scopes, trusted: () => true, enables: readEnables, plugin: checkPlugin });
   console.log(JSON.stringify(kits.map(({ kit }) => ({ kitName: kit.kitName, hostZod: kit.configSchema instanceof z.ZodType }))));
