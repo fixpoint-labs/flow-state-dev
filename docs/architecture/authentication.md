@@ -335,6 +335,11 @@ with `-` as `_`. They are read only from the launch environment
 (`launchEnv()`), never a folder `.env`, so nothing that writes the folder can
 turn the sign-in off or change its password. Off loopback, plain HTTP is
 refused unless `_SECURE_COOKIE=1` (TLS ends in front) or `_ALLOW_HTTP=1`.
+A loopback bind answers only a loopback `Host` (against DNS rebinding);
+`_TRUST_PROXY=1`, the operator saying a proxy on this machine forwards every
+request, lifts that check behind the sign-in only, since such a proxy keeps the
+public `Host`. Without it, `start` says so in its start-up lines; the 403
+itself names nothing.
 `<app> hash-password` makes the hash from a password on stdin. The session
 cookie is named per app folder, and its signing key is made once by the
 restart parent and handed to each child over IPC, never the environment or a

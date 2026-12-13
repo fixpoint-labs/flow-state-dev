@@ -66,7 +66,9 @@ export interface ServeOptions {
    * anything else gets 401; `GET` on the health path and the sign-in routes
    * answer without one. It verifies the caller is the one person who holds
    * the password; the flows' resolvers still name the principal, and the
-   * network guard still runs.
+   * network guard still runs. On a loopback bind, a sign-in made with
+   * `trustProxy` also lifts the loopback Host check, since a proxy in front
+   * keeps the public Host.
    */
   signIn?: SignIn;
   /** API mount prefix. Default `"/api/flows"` (matches `createFlowApiRouter`). */
@@ -325,7 +327,10 @@ export async function serve(
     server = honoServe(
       {
         fetch: async (request, env) => {
-          if (isLoopbackHost(host) && !isLoopbackAuthority(request.headers.get("host"))) {
+          // Against DNS rebinding: a loopback bind answers only a loopback Host. Lifted only behind the
+          // sign-in, when the operator says a proxy on this machine forwards every request (it keeps the
+          // public Host): a rebinding page then still meets the sign-in, holding no cookie for this origin.
+          if (isLoopbackHost(host) && !isLoopbackAuthority(request.headers.get("host")) && signIn?.trustProxy !== true) {
             return new Response("Forbidden", { status: 403 });
           }
           if (signIn !== undefined && !(request.method === "GET" && new URL(request.url).pathname === healthPath)) {

@@ -35,7 +35,8 @@ import { AppHostError } from "../server/host-error";
 import { recordFailure, recordRetryFailure } from "../server/last-failure";
 import { readStartTexts, recordGoodStart, rollBackSettings, startSettingsFiles, type StartSettingsFile } from "../server/last-good";
 import { requestRecoveryRestart } from "../server/restart-parent";
-import { DEFAULT_HOST, runAppHost, type HostRuntime } from "../server/serve-host";
+import { DEFAULT_HOST, runAppHost, type AppHostSignIn, type HostRuntime } from "../server/serve-host";
+import { isLoopbackHost } from "@flow-state-dev/node/sign-in";
 
 /** One coding harness's readiness, as `harnessReadiness(...).read()` (`@flow-state-dev/harness-manager`) returns it. */
 export interface ReadinessReport {
@@ -321,7 +322,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       app: options.pages ?? pkg?.name,
       supervise: true,
       open: values["no-open"] !== true,
-      banner: [folderLine(workingRoot, choice)],
+      banner: [folderLine(workingRoot, choice), ...proxyNotice(app, host, signIn)],
       ...(options.pageMeta === undefined ? {} : { pageMeta: options.pageMeta() }),
       check,
       runtime: async ({ afterRestart, recovering }) => {
@@ -464,6 +465,15 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       return code;
     },
   };
+}
+
+/**
+ * The start-up line for a sign-in on loopback with no `<APP>_TRUST_PROXY`: a proxy in front that
+ * keeps the public Host gets 403 then (the loopback Host check), and the 403 itself says nothing.
+ */
+function proxyNotice(app: string, host: string, signIn: AppHostSignIn | undefined): string[] {
+  if (signIn === undefined || signIn.trustProxy === true || !isLoopbackHost(host)) return [];
+  return [`Sign-in: behind a proxy that keeps the public Host header? Set ${signInVariables(app).trustProxy}=1, or its requests get 403.`];
 }
 
 /** `parseArgs`, folder positional allowed, its refusals as usage errors. */

@@ -5,6 +5,7 @@
  * session cookie, and `GET /healthz` and the sign-in routes answer without
  * one. Signed in, the request reaches the router.
  */
+import { request } from "node:http";
 import { connect } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FlowApiRouter } from "@flow-state-dev/engine/host";
@@ -27,9 +28,9 @@ afterEach(async () => {
   while (handles.length > 0) await handles.pop()!.close();
 });
 
-async function start(): Promise<string> {
-  const signIn = createSignIn({ cookie: "app_session", name: "app", passwordHash: () => HASH });
-  const handle = await serve(router, { host: "127.0.0.1", port: 0, signIn, handleSignals: false });
+async function start(options: { trustProxy?: boolean; signIn?: boolean } = {}): Promise<string> {
+  const signIn = options.signIn === false ? undefined : createSignIn({ cookie: "app_session", name: "app", passwordHash: () => HASH, trustProxy: options.trustProxy });
+  const handle = await serve(router, { host: "127.0.0.1", port: 0, handleSignals: false, ...(signIn === undefined ? {} : { signIn }) });
   handles.push(handle);
   return `http://127.0.0.1:${handle.port}`;
 }
@@ -67,6 +68,39 @@ function upgradeStatus(port: number, path: string, cookie?: string): Promise<str
     socket.on("end", () => resolve(text.split("\r\n")[0] ?? ""));
   });
 }
+
+/** GET `path` on `origin` with the Host header a proxy in front keeps: the public name. */
+function viaProxy(origin: string, path: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request(`${origin}${path}`, { headers: { host: "app.example.com" } }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+// A loopback bind behind a reverse proxy on the same machine sees the public Host. The loopback
+// Host check (against DNS rebinding) lifts only when the operator says a proxy is in front.
+describe("serve() on loopback, behind a proxy that keeps the public Host", () => {
+  it("with the sign-in on and trustProxy, answers the sign-in and gates the API", async () => {
+    const origin = await start({ trustProxy: true });
+    expect(await viaProxy(origin, "/sign-in")).toBe(200);
+    expect(await viaProxy(origin, "/healthz")).toBe(200);
+    expect(await viaProxy(origin, "/api/flows/notes/x")).toBe(401);
+  });
+
+  it("with the sign-in on but no trustProxy, refuses the public Host (403)", async () => {
+    const origin = await start();
+    expect(await viaProxy(origin, "/sign-in")).toBe(403);
+  });
+
+  it("with no sign-in, refuses the public Host (403)", async () => {
+    const origin = await start({ signIn: false });
+    expect(await viaProxy(origin, "/healthz")).toBe(403);
+  });
+});
 
 describe("serve() with a sign-in", () => {
   it("sends a page load to the sign-in page and refuses the API without the cookie", async () => {
