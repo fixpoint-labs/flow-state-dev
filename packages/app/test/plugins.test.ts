@@ -255,7 +255,7 @@ describe("add, replacing a plugin already there", () => {
   /** v1 added and enabled in the user scope, and an archive of v2 to replace it with. */
   async function installedThenNext(): Promise<{ next: string; oldHash: string }> {
     const { file } = await packPlugin(plugin(), join(box.root, "v1"));
-    const added = await addPlugin(file, { workingRoot: box.root, scope: "user", allow });
+    const added = await addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow });
     if (!added.added) throw new Error("v1 not added");
     execFileSync("rm", ["-rf", join(box.root, "release-notes")]);
     const next = plugin({ "notes/hello.md": "hello from v2\n", "notes/extra.md": "new in v2\n" }, { version: "1.3.0" });
@@ -278,7 +278,7 @@ describe("add, replacing a plugin already there", () => {
   it("replaces the files and the enabled hash, showing the hash it replaces", async () => {
     const { next, oldHash } = await installedThenNext();
     let replaces: string | undefined;
-    const added = await addPlugin(next, { workingRoot: box.root, scope: "user", allow: (shown) => ((replaces = shown.replaces), true) });
+    const added = await addPlugin(next, { workingRoot: box.root, principals: "single", scope: "user", allow: (shown) => ((replaces = shown.replaces), true) });
     if (!added.added) throw new Error("v2 not added");
     expect(replaces).toBe(oldHash);
     expect(readFileSync(join(target(), "notes/hello.md"), "utf8")).toBe("hello from v2\n");
@@ -292,7 +292,7 @@ describe("add, replacing a plugin already there", () => {
     const { next, oldHash } = await installedThenNext();
     let copies = 0;
     fault.copyFile = () => ++copies === 2;
-    await expect(addPlugin(next, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/ENOSPC/);
+    await expect(addPlugin(next, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/ENOSPC/);
     await v1Survives(oldHash);
   });
 
@@ -300,7 +300,7 @@ describe("add, replacing a plugin already there", () => {
     const { next, oldHash } = await installedThenNext();
     let failed = false;
     fault.rename = (dest) => dest === target() && !failed && (failed = true);
-    await expect(addPlugin(next, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/ENOSPC/);
+    await expect(addPlugin(next, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/ENOSPC/);
     await v1Survives(oldHash);
   });
 
@@ -310,16 +310,27 @@ describe("add, replacing a plugin already there", () => {
     const kept = readFileSync(record, "utf8");
     // Shown and allowed, then the record can't be read, so the enable can't be written.
     const allowThenBreak = () => (writeFileSync(record, "not json"), true);
-    await expect(addPlugin(next, { workingRoot: box.root, scope: "user", allow: allowThenBreak })).rejects.toThrow(/trust\.json is not JSON/);
+    await expect(addPlugin(next, { workingRoot: box.root, principals: "single", scope: "user", allow: allowThenBreak })).rejects.toThrow(/trust\.json is not JSON/);
     writeFileSync(record, kept);
     await v1Survives(oldHash);
+  });
+
+  it("a first add whose enable fails leaves no plugin folder and nothing staged", async () => {
+    const { file } = await packPlugin(plugin(), join(box.root, "out"));
+    const record = join(scope(), "trust.json");
+    // The record is read before allow is asked, so it breaks only once the tree is allowed.
+    box.plant(scope(), { "trust.json": "{}" });
+    const allowThenBreak = () => (writeFileSync(record, "not json"), true);
+    await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow: allowThenBreak })).rejects.toThrow(/trust\.json is not JSON/);
+    expect(existsSync(target())).toBe(false);
+    expect(staged()).toEqual([]);
   });
 
   it("a first add that fails partway leaves no plugin folder and nothing staged", async () => {
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
     let copies = 0;
     fault.copyFile = () => ++copies === 2;
-    await expect(addPlugin(file, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/ENOSPC/);
+    await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/ENOSPC/);
     expect(existsSync(target())).toBe(false);
     expect(staged()).toEqual([]);
     expect(await readEnables(scope())).toEqual({});

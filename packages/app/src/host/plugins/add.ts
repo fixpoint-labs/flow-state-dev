@@ -17,16 +17,17 @@
  * 4. **Inspect** the tree: no link, the limits, `plugin.json` reads and its host
  *    range holds, and a `kit/` carries its built `kit/bundle.mjs`.
  * 5. **Show** the tree and its hash (and the hash it replaces) to `allow`.
- * 6. **On allow**, copy exactly the listed files to `<scope>/plugins/<name>/` and record the hash.
+ * 6. **On allow**, stage exactly the listed files, swap them in for `<scope>/plugins/<name>/` and record
+ *    the hash; the copy it replaces is deleted only then, and put back if any of those steps fails.
  *
  * `add` never builds or runs the plugin's code: it shows and enables bytes.
  */
-import { constants } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { constants, existsSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { extract, list } from "tar";
-import { PLUGIN_KIT_DIR, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
+import { DATA_DIR, PLUGIN_KIT_DIR, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { hashFiles } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, readCredentialHelpers, remoteCallConfig } from "@flow-state-dev/workspace/internal";
@@ -113,13 +114,39 @@ export async function addPlugin(source: string, options: AddPluginOptions): Prom
     const enabled = (await readEnables(scopePath))[manifest.name];
     const shown: PluginShown = { name: manifest.name, version: manifest.version, files, hash, path, ...(enabled ? { replaces: enabled.hash } : {}) };
     if (!(await options.allow(shown))) return { added: false };
-    await rm(path, { recursive: true, force: true });
-    // Exactly the files listed: what is installed is what was shown and hashed, whatever the listing skipped.
-    for (const file of files) {
-      await mkdir(dirname(join(path, file)), { recursive: true });
-      await copyFile(join(tree, file), join(path, file), constants.COPYFILE_EXCL);
+    // FIX-3237: the new tree is staged, swapped in by rename, and enabled before the old copy is deleted;
+    // a failure at any step puts the old copy back, so the plugin that was there keeps working.
+    // Staged in the scope's data/, on the same file system as plugins/ so each rename is atomic. The walk
+    // (`fillFromFiles`) passes over data/ as the scope's own layout and treats every folder in plugins/ as a
+    // plugin, and a name starting with "." can never be an app's data folder, so nothing reads the staging.
+    await mkdir(join(scopePath, DATA_DIR), { recursive: true });
+    const staging = await mkdtemp(join(scopePath, DATA_DIR, ".plugin-add-"));
+    const staged = join(staging, "new");
+    const aside = join(staging, "old");
+    let movedAside = false;
+    let swapped = false;
+    try {
+      // Exactly the files listed: what is installed is what was shown and hashed, whatever the listing skipped.
+      for (const file of files) {
+        await mkdir(dirname(join(staged, file)), { recursive: true });
+        await copyFile(join(tree, file), join(staged, file), constants.COPYFILE_EXCL);
+      }
+      await mkdir(dirname(path), { recursive: true });
+      if (existsSync(path)) {
+        await rename(path, aside);
+        movedAside = true;
+      }
+      await rename(staged, path);
+      swapped = true;
+      // The last step that can fail: its record write is atomic, so when it throws the old enable is still the record.
+      await enablePlugin({ workingRoot: options.workingRoot, trust }, scope, manifest.name, shown.hash);
+    } catch (error) {
+      if (swapped) await rm(path, { recursive: true, force: true });
+      if (movedAside) await rename(aside, path);
+      throw error;
+    } finally {
+      await rm(staging, { recursive: true, force: true });
     }
-    await enablePlugin({ workingRoot: options.workingRoot, trust }, scope, manifest.name, shown.hash);
     return { added: true, name: manifest.name, hash: shown.hash, path };
   } finally {
     await rm(work, { recursive: true, force: true });
