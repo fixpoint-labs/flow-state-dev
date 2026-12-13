@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 440" role="img" aria-label="Today, the Teammates page has Settings and Keys only, and a plugin is installed, packed or shared only from the terminal through add, pack and share, which write plugins and the enable record; a failed restart puts back settings only. After, a Plugins screen from the app kit lists each plugin with its scope, source and state, installs from a pack file or, on your own machine, a git address, and exports, turns off, on or removes one. It reaches the server through an upload route, admin actions and an export route, which call the same preview and install steps the add command uses, and write the same plugins folder and enable record, now with a source and a drop. A failed restart puts back the enables with the settings."
+<svg viewBox="0 0 940 440" role="img" aria-label="Today, the Teammates page has Settings and Keys only, and a plugin is installed, packed or shared only from the terminal through add, pack and share, which write plugins and the enable record; a failed restart puts back settings only. After, a Plugins screen from the app kit lists each plugin with its scope, source and state, installs from a pack file or, on your own machine, a git address, and exports, turns off, on or removes one. Through an upload route, admin actions and an export route, it stages a tree, previews it with its hash, and Apply hands the staged folder to addPlugin, which writes the same plugins folder and enable record, now with a source and a drop. One supervised restart follows; if it fails, the restart parent restores the enables and settings it copied in memory at the last ready, never from a file on disk."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -61,16 +61,16 @@
     <path class="arrow" d="M709,176 L709,190"/>
     <path class="head" d="M705,189 L713,189 L709,196 z"/>
     <rect class="kept" x="510" y="198" width="398" height="54" rx="5"/>
-    <text class="t-b" x="526" y="220">Preview, then install by its hash</text>
-    <text class="t-s" x="526" y="238">the same two steps the add command runs</text>
+    <text class="t-b" x="526" y="220">Stage · preview · Apply by its hash</text>
+    <text class="t-s" x="526" y="238">Apply hands the staged folder to addPlugin</text>
     <path class="arrow" d="M709,252 L709,266"/>
     <path class="head" d="M705,265 L713,265 L709,272 z"/>
     <rect class="kept" x="510" y="274" width="398" height="54" rx="5"/>
     <text class="t-b" x="526" y="296">plugins/ and the enable record</text>
     <text class="t-s" x="526" y="314">plus its source, and a drop for off and remove</text>
     <rect class="kept" x="510" y="346" width="398" height="62" rx="5"/>
-    <text class="t-b" x="526" y="368">Restart you approve · a failed one puts back</text>
-    <text class="t-s" x="526" y="386">settings and plugin enables: the app</text>
-    <text class="t-s" x="526" y="400">comes up without the broken plugin</text>
+    <text class="t-b" x="526" y="368">One supervised restart you approve</text>
+    <text class="t-s" x="526" y="386">on failure the parent restores its copy</text>
+    <text class="t-s" x="526" y="400">from the last ready, never a file on disk</text>
   </g>
 </svg>

@@ -99,13 +99,17 @@ It comes down to the undo: only a restart can put the last good plugins back.
 <a name="decided-not-asked"></a>
 ## Decided, not asked
 
-- **Preview and install are two calls tied by the hash.** Preview fetches into a staging folder
-  in the app's data folder, which no start reads, and returns the files, hash and what it
-  replaces. Install names the hash; the server re-hashes the staged tree and refuses a mismatch.
-  A preview is dropped after install, on the next preview, or at start.
-- **Convergence point for "only the tree shown is enabled": the install step.** `add`, Install
-  and Turn on all pass through it (with FIX-3237's staged swap), and it writes through
-  `enablePlugin`.
+- **One apply path, named Apply, as the epic names it (ER-2).** *Stage* fetches or takes an
+  upload into a staging folder in the app's data folder, which no start reads. *Preview* returns
+  the files, the hash and what it replaces. The admin **Apply** action hands the staged folder to
+  `addPlugin` as a local source, named by that hash; the hash is checked again and a mismatch is
+  refused. A local source is taken only from Apply, never from the `add` command's string. A
+  staged folder is dropped after Apply, on the next stage, or at start. FIX-3161's Builder calls
+  the same Apply on its own staged folder. One approved batch is one Apply, then one supervised
+  restart.
+- **Convergence point for "only the tree shown is enabled": `addPlugin`'s install.** The `add`
+  command, Apply and Turn on all pass through it (with FIX-3237's staged swap), and it writes
+  through `enablePlugin`.
 - **Bytes, not paths.** A pack reaches the server only on the upload route. The desktop reads an
   opened or dropped file and posts its bytes. FIX-3156's spec hands the screen a path; that seam
   changes.
@@ -120,15 +124,30 @@ It comes down to the undo: only a restart can put the last good plugins back.
   deletes the folder.** Start already reads a dropped enable as "not enabled."
 - **An enable records its source:** a git address with no credential, or the pack's file name.
   It is the screen's "comes from" and Export's address to copy.
-- **Rollback puts back enables, not trees.** A plugin replaced since the last good start lists
-  as "not enabled," with why. ER-3's "and the trees they name" would keep a copy of every
-  replaced plugin.
+- **The put-back (ER-3) comes from the restart parent's memory, never from disk.** Each time a
+  child reports ready (the last good start), the parent copies the enable map and the settings
+  text into its own memory. Apply runs later, in that serving child, so the copy is always taken
+  before Apply's enable, never just before the restart. A requested restart fails when the child
+  exits before ready, is killed by a signal, or misses a bounded readiness timeout. Then the
+  parent restores its copy and starts one more child. It never restores from `last-good.*.json`
+  or `trust.json`, because the new child can write both. Writes go back through the trust
+  record's lock. FIX-3191's on-disk record still serves a failure the child catches itself.
+- **One supervision path.** FIX-3156 (#6466) extends the same restart parent with a cooperative
+  stop over the parent–child channel and a port report after listen. Whichever of the two lands
+  second builds on the first.
+- **The put-back restores enables, not trees** (confirmed by the epic owner). A plugin replaced
+  since the last good start gets its old hash back. That hash no longer matches the tree on disk,
+  so the plugin comes back off and the page names it. Keeping replaced trees would mean a copy of
+  every plugin ever replaced.
 - **A restored enable whose tree is gone is dropped, not restored.** If a batch removed plugin X
-  and the restart then fails, X's folder no longer exists. The rollback drops X's enable and the
+  and the restart then fails, X's folder no longer exists. The put-back drops X's enable and the
   page lists X as "removed, not restored", so the start never names a missing tree and the app
   still comes back up.
 - **The screen and actions are the app kit's**, so every app on it gets them; Teammates mounts
   the page in Settings.
+- **Every new admin action joins the non-operator suite** in `packages/app/test/admin.test.ts`
+  (epic ER-4): upload, preview, Apply, on, off, remove and export, each refused for another user,
+  the operator's `userId` in another org, and another tenant.
 - **The approve view (ER-8) shows a tree with no base:** files, hash, what it replaces, and that
   a `kit/` is code that runs as you. FIX-3161 adds the base.
 - **An untrusted folder** lists its plugins and offers no install; the page names `init`.
@@ -144,14 +163,15 @@ It comes down to the undo: only a restart can put the last good plugins back.
 | "Copy git address" through `sharePlugin` | An installed plugin has no `.git`; its address is the source recorded at install |
 | Keep old copies of replaced plugins for rollback | A second copy of every plugin ever replaced, for a case the person fixes by installing again |
 | A Teammates-only screen | Every app on the kit needs it, and the desktop opens what the app kit serves |
-| Wait for FIX-3161's rollback, as the epic orders it | Jake needs the screen now, and a screen that restarts with no undo leaves the desktop down |
+| Put plugin enables in FIX-3191's on-disk last-good record | The new child can rewrite that record and `trust.json`, so a plugin could change what its own put-back restores. A child that dies or hangs never runs the start's `catch` either (Cursor's review on #6469) |
+| Split `addPlugin` into its own preview and install calls | A second name for the job the epic calls Apply; FIX-3161 would then add a third |
 
 ## Analysis
 
 2026-12-13 · watermark 2026-12-13 (the epic spec, #6469) · **Right approach, with changes.** Run
 inline by the author, since this session has no sub-agent tool. Re-run it fresh before the gate.
 
-1. **Reuse:** `addPlugin`, `packPlugin`, `enablePlugin`, the admin flow and FIX-3191's record are
+1. **Reuse:** `addPlugin`, `packPlugin`, `enablePlugin`, the admin flow and the restart parent are
    extended; `PluginsPage` is the one new piece ([Builds on / Adds](SPEC.md#whats-already-here-and-the-debt)).
 2. **Prior art** (from general knowledge, not searched): VS Code installs a `.vsix` from a file
    and restarts its extension host. Jenkins and Grafana install from a URL for admins, and both
@@ -161,12 +181,13 @@ inline by the author, since this session has no sub-agent tool. Re-run it fresh 
    the direction.
 5. **Necessity:** the desktop has no terminal, and Jake needs it to test.
 6. **Ergonomics:** one screen; an app adds one element.
-7. **Concerns:** ER-3 and ER-8 ownership; the git field on servers.
+7. **Concerns:** the git field on servers. ER-3 and ER-8 ownership is settled by Jake's order
+   decision.
 
 | Finding | Changes the approach? | Disposition |
 |---|---|---|
 | Export through `packPlugin` disables the plugin it exports | Yes | Folded: no rebuild |
-| Going first means restarting with no plugin undo | Yes | Folded: ER-3 taken |
+| Going first means restarting with no plugin undo | Yes | Folded: ER-3 owned here, from the parent's memory |
 | The desktop's spec hands the screen a path | Yes | Folded: bytes; seam reported |
 
 ## How it got here
@@ -176,5 +197,9 @@ inline by the author, since this session has no sub-agent tool. Re-run it fresh 
   from FIX-3161 because this goes first.
 - **Review (Gitar)** — the rollback drops a restored enable whose tree a removal deleted, and
   reports it as "removed, not restored", because the batch remove-then-failed-restart had no rule.
+- **Epic reconciliation (architect, #6469)** — the put-back moves from FIX-3191's on-disk record
+  to the restart parent's in-memory copy at each ready, because the new child can rewrite the
+  record. The apply path takes the epic's name, Apply. Ownership follows Jake's order decision
+  (2026-12-13, about 22:06Z).
 
 **Open: three** — [git address](#open-git), [operator](#open-operator), [restart](#open-restart).
