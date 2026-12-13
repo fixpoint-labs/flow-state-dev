@@ -10,14 +10,13 @@
  */
 import { useMemo, useState, type FormEvent } from "react";
 import { useView } from "@flow-state-dev/react";
-import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, SettingsStatus, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
+import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, SettingsStatus, signInMeta, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
 import { HARNESSES } from "../../server/harnesses.ts";
-import { SIGN_IN_META } from "../../server/sign-in-ref.ts";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useAdminAction, useRestart } from "./AppScreen";
 import { Field, field, plain, primary } from "./TeammateForms";
@@ -325,7 +324,7 @@ function KeyRow({ entry, onSaved }: { entry: ListedKey; onSaved: () => void }) {
 }
 
 /** Whether the page was served behind the kit's sign-in, whose host writes a meta tag saying so. */
-const behindSignIn = () => document.querySelector(`meta[name="${SIGN_IN_META}"]`) !== null;
+const behindSignIn = () => document.querySelector(`meta[name="${signInMeta("teammates")}"]`) !== null;
 
 /** Sign out of this server: the sign-in's own route, which clears its cookie and shows the sign-in page. */
 function SignOut() {

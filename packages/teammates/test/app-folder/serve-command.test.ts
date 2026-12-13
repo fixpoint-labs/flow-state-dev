@@ -6,11 +6,12 @@
  * folder's `.env` or the person's own.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { request as httpRequest } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { signInMeta } from "@flow-state-dev/app/host";
 import { hashPassword, isPasswordHash } from "@flow-state-dev/node/sign-in";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -173,7 +174,12 @@ describe("teammates serve", () => {
     const url = `${ADDRESS.exec(log)![1]!}/`;
     const signedIn = await fetch(new URL("sign-in", url), { method: "POST", body: new URLSearchParams({ password: PASSWORD, next: "/" }), redirect: "manual" });
     const cookieName = signedIn.headers.get("set-cookie")!.split("=")[0];
-    expect(cookieName).toBe(`teammates_session_${createHash("sha256").update(teammatesHome).digest("hex").slice(0, 12)}`);
+    child.kill("SIGTERM");
+    await exited;
+    // The host names the cookie after the folder: the one it sets for ~/Teammates named outright.
+    const named = await served(teammatesHome, ["--host", "127.0.0.1"]);
+    const namedIn = await fetch(new URL("sign-in", named.url), { method: "POST", body: new URLSearchParams({ password: PASSWORD, next: "/" }), redirect: "manual" });
+    expect(cookieName).toBe(namedIn.headers.get("set-cookie")!.split("=")[0]);
   });
 
   // scrypt would throw on N=16383 at the first sign-in: refuse it at start-up instead.
@@ -231,6 +237,32 @@ describe("teammates serve", () => {
     expect((await attempt(PASSWORD, "203.0.113.2")).status).toBe(429);
   });
 
+  // An install behind an HTTPS proxy on the same machine binds loopback, and the proxy keeps the public Host.
+  // Only the operator's TEAMMATES_TRUST_PROXY=1 lifts the loopback Host check, which guards an unproxied install from DNS rebinding.
+  it("behind a same-machine proxy that keeps the public Host, answers only with TEAMMATES_TRUST_PROXY=1", async () => {
+    const appDir = await appFolder();
+    const proxied = (url: string, path: string) =>
+      new Promise<number>((resolve, reject) => {
+        const { port } = new URL(url);
+        const req = httpRequest({ host: "127.0.0.1", port, path, headers: { host: "teammates.example.com" } }, (res) => {
+          res.resume();
+          resolve(res.statusCode!);
+        });
+        req.on("error", reject);
+        req.end();
+      });
+    const trusted = await served(appDir, ["--host", "127.0.0.1"], { ...STARTED, TEAMMATES_SECURE_COOKIE: "1", TEAMMATES_TRUST_PROXY: "1" });
+    expect(await proxied(trusted.url, "/sign-in")).toBe(200);
+    expect(await proxied(trusted.url, "/api/flows")).toBe(401);
+    expect(trusted.log).not.toContain("TEAMMATES_TRUST_PROXY=1");
+    trusted.child.kill("SIGTERM");
+    await trusted.exited;
+    const untrusted = await served(appDir, ["--host", "127.0.0.1"], { ...STARTED, TEAMMATES_SECURE_COOKIE: "1" });
+    expect(await proxied(untrusted.url, "/sign-in")).toBe(403);
+    // The 403 says nothing, so start-up names the flag once.
+    expect(untrusted.log.split("TEAMMATES_TRUST_PROXY=1").length - 1).toBe(1);
+  });
+
   it("serves the app only through the sign-in, and says stopping it signs everyone out", async () => {
     const appDir = await appFolder();
     const { child, exited, url, log } = await served(appDir, ["--host", "127.0.0.1"]);
@@ -248,7 +280,7 @@ describe("teammates serve", () => {
     // Nothing answers until the server is up, so once it has said so, the page is there.
     const app = await fetch(url, { headers: { accept: "text/html", cookie } });
     expect(app.status).toBe(200);
-    expect(await app.text()).toContain('name="teammates-sign-in"');
+    expect(await app.text()).toContain(`name="${signInMeta("teammates")}"`);
     expect((await fetch(new URL("api/flows", url), { headers: { cookie } })).status).toBe(200);
 
     child.kill("SIGTERM");

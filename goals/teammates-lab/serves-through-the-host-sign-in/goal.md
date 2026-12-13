@@ -22,3 +22,6 @@
 | 2026-12-13 | fix/FIX-3188 (pre-push) | n/a | PASS | a: exit 2, port closed; b: page → `/sign-in?next=%2F`, API 401, socket 401; signed in: page 200 with the meta, API 200; c: restart 202, server pid replaced, same cookie 200, none 401; d: one listening port, cookie `teammates_session_<sha12>`; e: serve-command.test.ts 14/14, runs-from-its-folder PASS with `f: serve exited 2` |
 | 2026-12-13 | fix/FIX-3188 (pre-push) | n/a | FAIL (expected) | `serve-skips-hash-check`: a:closed (serve bound 127.0.0.1 with no hash and no sign-in), also a:exit, a:named |
 | 2026-12-13 | fix/FIX-3188 (pre-push) | n/a | FAIL (expected) | `gateway-kept`: d:one-port (the tree listened on two ports) |
+| 2026-12-13 | fix/FIX-3188 after #6442's proxy fix (114d35844e), pre-push | n/a | PASS | as above; e: serve-command.test.ts 15/15 (with the same-machine proxy case), runs-from-its-folder `f: serve exited 2` |
+| 2026-12-13 | same | n/a | FAIL (expected) | `serve-skips-hash-check`: a:closed, also a:exit, a:named |
+| 2026-12-13 | same | n/a | FAIL (expected) | `gateway-kept`: d:one-port |
