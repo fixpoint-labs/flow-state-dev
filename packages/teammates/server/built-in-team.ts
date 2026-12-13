@@ -4,27 +4,19 @@
  * worker or team key, `delegates`, or the reviewers' tool. Node-only.
  */
 import { join } from "node:path";
-import { defineKit } from "@flow-state-dev/core";
 import { PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
-import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
-import type { FolderSources } from "@flow-state-dev/engine/folder";
+import { fillSlotsFromFiles, type FolderSources } from "@flow-state-dev/engine/folder";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { assembleRoster, workforceFileSlots, type WorkforceFills, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
 
 /** The root key the built-in team's entries carry: never a scope's (`user:…`, `folder:…`). */
 const BUILT_IN_ROOT = "teammates:built-in";
 
-/** `sources`' workforce files as the kit's slots hold them, read once with nothing installed. @throws The walk's refusal, every problem named. */
+/** `sources`' workforce files as the kit's slots hold them, with nothing installed. @throws Naming every problem the walk found. */
 async function readWorkforceFills(sources: FolderSources): Promise<WorkforceFills> {
-  let fills: WorkforceFills | undefined;
-  const reader = defineKit({ name: "teammates-workforce-read", slots: workforceFileSlots, install: ({ slots }) => ((fills = slots), { flows: [] }) });
-  const state = createFlowState({ kits: [reader()], folders: sources, stores: { read: { primary: inMemoryStores() } } });
-  try {
-    await state.getRuntime();
-    return fills!;
-  } finally {
-    await state.dispose();
-  }
+  const { values, problems } = await fillSlotsFromFiles(workforceFileSlots, sources);
+  if (problems.length > 0) throw new Error(`teammates: the workforce files did not load:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
+  return values as unknown as WorkforceFills;
 }
 
 /** The built-in team: its roster, and its fills for `createFlowState`'s `fill`, keyed by the workforce kit's slots. */
