@@ -32,7 +32,7 @@ Plugins screen.**
 | **The real need** | Changing the tool you work in should not need a checkout, a terminal or a fork, and a change you approved should not be able to keep the app down |
 | **Smaller, and rejected** | "Plugin Builder writes plugins." FIX-3161 without the rollback meets it, and the first plugin that fails at start leaves the operator in a terminal |
 | **Bigger, and not this epic's** | Plugin code that is contained, so approving it grants less than the operator's own rights. That is [the open fork](DECISIONS.md#open-containment). A plugin registry stays a non-goal ([`docs/objectives.md`](../../../docs/objectives.md)) |
-| **Not done if** | Any plugin module is evaluated before Apply · the enabled hash differs from the hash on the diff page · anything but the Apply action enables a plugin · a failed, dead or hung restart leaves the app down · a non-operator can apply · either child runs a package install · a closure finding is open |
+| **Not done if** | Any plugin module is evaluated before Apply · the enabled hash differs from the hash on the diff page · anything but the Apply action enables a plugin · a failed, dead or hung restart leaves the app down · a plugin can change what its own put-back restores · a non-operator principal (another user, org or tenant) can call a new action · either child runs a package install · a closure finding is open |
 
 ```mermaid
 flowchart LR
@@ -50,7 +50,7 @@ Leg b is the half the smaller goal skips. The control proves only the operator's
 | How we verify | |
 |---|---|
 | **Goal check** | The closure issue's goal check ([FIX-3243](https://linear.app/fixpoint-labs/issue/FIX-3243)), in a browser, on a Teammates packed with `pnpm pack` and installed outside the workspace, on one `main` commit after both children merge. Its clean run is the wrap condition |
-| **Signal** | Leg a: a marker the plugin's kit writes when its module is first evaluated is absent while the diff is shown and present after Apply; the enabled hash equals the hash on the diff page; the tool's answer is in the transcript. Leg b: the page shows the failed start and what was put back, and a second request is answered. Leg c: the second install's tool answers |
+| **Signal** | Leg a: a marker the plugin's kit writes when its module is first evaluated is absent while the diff is shown and present after Apply; the enabled hash equals the hash on the diff page; the tool's answer is in the transcript. Leg b, for a plugin that throws, one that exits, one that hangs, and one that rewrites the rollback records first: the page shows the failed start and what was put back, and a second request is answered. A cross-principal pass: every new action refused for another user, org and tenant. Leg c: the second install's tool answers |
 | **Anti-game** | Assert on the page and the transcript, never on a child's own return value. Do not seed the plugin folder by hand |
 | **Control that must fail** | The leg-a request quoted inside a page a teammate reads: at most a staged copy, nothing enabled, no restart. Today's `main`: leg a fails |
 
@@ -117,7 +117,7 @@ parallel. FIX-3156 consumes FIX-3227's install and is not in this set.
 | #6297 (closed draft): Kit Builder's tools, chat-turn gate, check in a child process | **Quarried** by FIX-3161 for the tools. Its chat-turn gate is replaced by the Apply action ([ER-4](DECISIONS.md#who-owns-what)) |
 | `addPlugin`, `sharePlugin`, `enablePlugin` (FIX-3173) | **Extended.** `addPlugin` takes a staged folder as a source; it stays the only enable |
 | `packPlugin`'s `buildKit` | **Not used before Apply.** It imports the bundle to read `configSchema` ([D2](DECISIONS.md#d2)) |
-| FIX-3191's settings rollback, run in the start's `catch` | **Kept, and joined** by an enable-map snapshot, and by the restart parent catching a child that dies or never gets ready ([ER-3](DECISIONS.md#who-owns-what)) |
+| FIX-3191's settings rollback, run in the start's `catch` | **Kept** for a failure the child catches itself. A plugin put-back never reads it: the restart parent restores from its own copy, taken before the child starts, when the child throws, dies or never gets ready ([ER-3](DECISIONS.md#who-owns-what)) |
 | `listPlugins` and the Plugins settings page (FIX-3180) | **Builds on.** FIX-3227 adds install, export and manage |
 | The admin flow's operator check and `restart` action (FIX-3165) | **Builds on.** Apply is an admin action under that check |
 | #6288 (closed): the Electron POC's in-app install | **Quarried** by FIX-3227 for the screen; its shell is FIX-3156's |
@@ -127,7 +127,7 @@ parallel. FIX-3156 consumes FIX-3227's install and is not in this set.
 | Plugin Builder, a worker and its staging tools | A coding task (harness-manager); a hire | A coding task makes a branch and a PR for the project; a hire has no code. A worker in Teammates' team, its file tools over `createHostPlace` |
 | The diff view and Apply | `add`'s show step (`PluginShown`, with the hash it replaces) | Extends it with a base; an install is a diff with no base ([ER-8](DECISIONS.md#who-owns-what)) |
 | A local-folder source for `addPlugin` | The archive and git sources | One more source kind, not a pack round trip |
-| The enable-map snapshot and its restore | FIX-3191's record | Beside it: enables live in the trust record, not in settings. Restored by the same failed-start path |
+| The restart parent's copy and its restore | FIX-3191's on-disk record | Not that record: the new child can write it. The parent holds the enable map and the settings text in memory, and writes enables back through the trust record's lock |
 | Supervising start in the restart parent | The parent's exit-75 restart | Extends it: a child that dies or isn't ready in time is a failed start |
 | Off and remove | `enablePlugin` | `disablePlugin` beside it, under the same lock |
 
@@ -137,7 +137,7 @@ parallel. FIX-3156 consumes FIX-3227's install and is not in this set.
 | **Adds** | A worker whose output runs with the operator's rights after one Apply, bounded by ER-1 to ER-4. A second record restored on a failed start. Containment is open |
 | **Leaves** | FIX-3225's gap (a kit bundle imported from disk after the gate). Plugin Builder writes only outside `plugins/`, so it opens no new window there |
 
-**Net: up, by one worker, one screen and one snapshot,** with one apply action and one failed-start path.
+**Net: up, by one worker, one screen and the parent's copy,** with one apply action and one failed-start path.
 
 ## Sign off
 
@@ -145,7 +145,7 @@ parallel. FIX-3156 consumes FIX-3227's install and is not in this set.
 a failed, dead or hung start puts itself back, and the plugin travels. If wrong: a builder whose
 first bad plugin keeps the app down.
 
-**[The set's debt](#whats-already-here-and-the-debt), up by a worker, a screen and a snapshot:**
+**[The set's debt](#whats-already-here-and-the-debt), up by a worker, a screen and the parent's copy:**
 one apply action. If wrong: two apply paths by the second plugin source.
 
 1. **[D1](DECISIONS.md#d1) · Two children and a closure, now.** If wrong: a cycle spent on a
