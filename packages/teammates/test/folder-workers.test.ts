@@ -1,0 +1,120 @@
+/**
+ * The team is the built-in workers plus the person's and the folder's own: a worker in
+ * `~/.flow-state/workforce/` or a trusted folder's `.flow-state/workforce/` joins the roster, and
+ * one in a folder nobody trusted doesn't. A worker there that claims a built-in's name, or the
+ * two privileges the host gives by worker (`delegates`, the reviewers' tool), stops the start,
+ * naming its file: otherwise a folder's `chief-of-staff/WORKER.md` would inherit Chief of Staff's
+ * delegation and the reviewers' tool by its file name.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createClient } from "@flow-state-dev/client";
+import { createInProcessFetch } from "@flow-state-dev/engine";
+import type { FolderSources } from "@flow-state-dev/engine/folder";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { openTeammates } from "../host.mts";
+
+const BUILT_IN = ["teammates.chief-of-staff", "teammates.coder", "teammates.researcher", "teammates.writer"];
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+/** A scratch user scope and folder scope, and a writer of worker files into either. */
+function scratch() {
+  const root = mkdtempSync(join(tmpdir(), "teammates-folder-workers-"));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const repo = join(root, "repo");
+  execFileSync("git", ["init", "-q", repo]);
+  const user = join(root, "home", ".flow-state");
+  const folder = join(repo, ".flow-state");
+  const worker = (scope: string, path: string, frontmatter = "") => {
+    const file = join(scope, "workforce", path, "WORKER.md");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `---\ndescription: A worker from a scope.\n${frontmatter}---\n\nYou help.\n`);
+    return file;
+  };
+  return { root, repo, user, folder, worker };
+}
+
+/** The scopes as the start hook hands them: the user's, then the folder's behind `trusted`. */
+const sources = (s: ReturnType<typeof scratch>, trusted: boolean): FolderSources => ({
+  scopes: [
+    { path: s.user, scope: "user" },
+    { path: s.folder, scope: "folder" },
+  ],
+  trusted: (path) => trusted && path === s.folder,
+});
+
+async function open(s: ReturnType<typeof scratch>, folders?: FolderSources) {
+  const flowState = await openTeammates({
+    store: join(s.root, "teammates.sqlite"),
+    model: "openai/gpt-6-luna",
+    userId: "alice",
+    workdir: s.repo,
+    runsRoot: join(s.root, "runs"),
+    scriptedHarnessStepMs: 50,
+    // No turn runs here; a resolver of our own keeps the runner's model variables out of it.
+    modelResolver: Object.assign((modelId: string) => ({ modelId }), { resolveId: (id: string) => id }) as never,
+    ...(folders === undefined ? {} : { folders }),
+  });
+  cleanups.push(async () => (flowState as unknown as { dispose?: () => Promise<void> }).dispose?.());
+  const loopback = createInProcessFetch(flowState as never) as unknown as typeof fetch;
+  const workforce = createWorkforceClient(createClient({ userId: "alice", baseUrl: "", fetcher: (input, init) => loopback(input, init) }));
+  return (await workforce.roster()).map((entry) => entry.id).sort();
+}
+
+describe("the team reads the person's and the folder's workers", () => {
+  it("lists a trusted folder's worker and the person's own beside the built-in team", async () => {
+    const s = scratch();
+    s.worker(s.folder, "teams/teammates/workers/proofreader");
+    s.worker(s.user, "org/workers/scribe");
+    expect(await open(s, sources(s, true))).toEqual([...BUILT_IN, "scribe", "teammates.proofreader"].sort());
+  });
+
+  it("leaves an untrusted folder's worker unread, and still reads the person's", async () => {
+    const s = scratch();
+    s.worker(s.folder, "teams/teammates/workers/proofreader");
+    s.worker(s.user, "org/workers/scribe");
+    expect(await open(s, sources(s, false))).toEqual([...BUILT_IN, "scribe"].sort());
+  });
+
+  it("reads only the built-in team when no folders are handed over", async () => {
+    const s = scratch();
+    s.worker(s.folder, "teams/teammates/workers/proofreader");
+    expect(await open(s)).toEqual(BUILT_IN);
+  });
+});
+
+describe("what only the built-in team has", () => {
+  it("refuses a folder worker named like Chief of Staff, naming the file and the built-in", async () => {
+    const s = scratch();
+    const file = s.worker(s.folder, "teams/teammates/workers/chief-of-staff", "delegates: all\n");
+    await expect(open(s, sources(s, true))).rejects.toThrow(new RegExp(`${file.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}: "teammates\\.chief-of-staff" is a built-in worker's name`));
+  });
+
+  it("refuses the folder's claim when the person's own claims the same name too", async () => {
+    const s = scratch();
+    s.worker(s.user, "teams/teammates/workers/coder");
+    const folderFile = s.worker(s.folder, "teams/teammates/workers/coder");
+    await expect(open(s, sources(s, true))).rejects.toThrow(folderFile);
+  });
+
+  it("refuses a worker under a new name that declares the reviewers' tool or delegates", async () => {
+    const s = scratch();
+    const auditor = s.worker(s.folder, "org/workers/auditor", "capabilities:\n  githubReviewers: [tool]\n");
+    const router = s.worker(s.user, "org/workers/router", "delegates: all\n");
+    const refused = open(s, sources(s, true));
+    await expect(refused).rejects.toThrow(`${auditor}: declares \`capabilities.githubReviewers\``);
+    await expect(refused).rejects.toThrow(`${router}: declares \`delegates\``);
+  });
+
+  it("ignores a claim in a folder nobody trusted, which is never read", async () => {
+    const s = scratch();
+    s.worker(s.folder, "teams/teammates/workers/chief-of-staff");
+    expect(await open(s, sources(s, false))).toEqual(BUILT_IN);
+  });
+});
