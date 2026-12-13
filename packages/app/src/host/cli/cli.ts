@@ -30,12 +30,15 @@ import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
 import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
 import { pluginCommands } from "./plugin-commands";
-import { hashPasswordCommand, hostSignIn, signInVariables } from "./sign-in";
+import { hashPasswordCommand, hostSignIn, signInMeta, signInVariables } from "./sign-in";
 import { AppHostError } from "../server/host-error";
 import { recordFailure, recordRetryFailure } from "../server/last-failure";
 import { readStartTexts, recordGoodStart, rollBackSettings, startSettingsFiles, type StartSettingsFile } from "../server/last-good";
-import { requestRecoveryRestart } from "../server/restart-parent";
+import { requestRecoveryRestart, signInFromParent } from "../server/restart-parent";
 import { DEFAULT_HOST, runAppHost, type HostRuntime } from "../server/serve-host";
+
+/** The banner line of a `start` behind the sign-in. A restart keeps sessions: the restart parent holds the cookie key. */
+const SIGNED_IN_BANNER = "Sign-in: on. Sessions end when this command stops.";
 
 /** One coding harness's readiness, as `harnessReadiness(...).read()` (`@flow-state-dev/harness-manager`) returns it. */
 export interface ReadinessReport {
@@ -129,6 +132,11 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * launch environment. Never a secret: every page carries it.
    */
   readonly pageMeta?: () => Readonly<Record<string, string>>;
+  /**
+   * The name the sign-in page shows, for the folder `start` serves (a team's own
+   * name, say), read in the process that serves. Default: the app's name.
+   */
+  readonly signInName?: (workingRoot: string) => string | Promise<string>;
 }
 
 /**
@@ -299,8 +307,15 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port ?? options.defaultPort}`);
     const { workingRoot, choice } = folderOf(positionals, io);
     const host = values.host ?? DEFAULT_HOST;
+    // A restart child has no hash in its environment: its parent hands it over IPC, with the cookie key.
+    const handed = await signInFromParent();
+    const launched = handed === undefined ? launchEnv() : { ...launchEnv(), [signInVariables(app).hash]: handed.hash };
     // D1, D2: before anything listens. Off loopback, no hash, no start, whatever the app's resolver.
-    const signIn = hostSignIn({ app, host, workingRoot, launched: launchEnv() });
+    const checked = hostSignIn({ app, host, workingRoot, launched });
+    const signIn = checked === undefined || options.signInName === undefined ? checked : { ...checked, name: await options.signInName(workingRoot) };
+    // Read: from here the restart parent holds the hash, so no child, and nothing a child starts (a
+    // coding run included), inherits it. This process's own launch record still holds it (FIX-3151 D8).
+    delete process.env[signInVariables(app).hash];
     // Before the host runs or anything is written, as in `init`: the home repository gets no app data.
     if (options.gitRepository === true) await workingRepositoryTop(workingRoot);
     const check = () => {
@@ -320,13 +335,11 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       app: options.pages ?? pkg?.name,
       supervise: true,
       open: values["no-open"] !== true,
-      banner: [folderLine(workingRoot, choice)],
-      ...(options.pageMeta === undefined ? {} : { pageMeta: options.pageMeta() }),
+      banner: [folderLine(workingRoot, choice), ...(signIn === undefined ? [] : [SIGNED_IN_BANNER])],
+      // Every page says whether it sits behind the sign-in, so it can offer Sign out (`POST /sign-out`).
+      pageMeta: { ...options.pageMeta?.(), ...(signIn === undefined ? {} : { [signInMeta(app)]: "1" }) },
       check,
       runtime: async ({ afterRestart, recovering }) => {
-        // Read already (`launchEnv()` is the launch snapshot): nothing this server starts, a coding run
-        // included, inherits the hash. The restart parent keeps it, to hand to the next child.
-        delete process.env[signInVariables(app).hash];
         check();
         const dataRoot = flowStateDataPath(workingRoot, app);
         // The settings files this start reads, and their text before it reads them: a good start records that text.

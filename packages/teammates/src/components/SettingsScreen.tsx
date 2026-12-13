@@ -6,7 +6,7 @@
  * variable. A key is shown as set or not and where from, never its value; one set where Teammates was
  * started, or in a `--dotenv` file, wins over the person's file, so the screen says so instead of
  * offering to change it. Every change applies on a restart (`AppScreen`'s banner). Behind
- * `teammates serve`'s sign-in it also offers Sign out.
+ * the kit's sign-in it also offers Sign out.
  */
 import { useMemo, useState, type FormEvent } from "react";
 import { useView } from "@flow-state-dev/react";
@@ -324,7 +324,7 @@ function KeyRow({ entry, onSaved }: { entry: ListedKey; onSaved: () => void }) {
   );
 }
 
-/** Whether the page was served behind `teammates serve`'s sign-in, whose gateway writes a meta tag saying so. */
+/** Whether the page was served behind the kit's sign-in, whose host writes a meta tag saying so. */
 const behindSignIn = () => document.querySelector(`meta[name="${SIGN_IN_META}"]`) !== null;
 
 /** Sign out of this server: the sign-in's own route, which clears its cookie and shows the sign-in page. */

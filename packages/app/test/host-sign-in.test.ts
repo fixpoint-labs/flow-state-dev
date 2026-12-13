@@ -1,11 +1,11 @@
 // FIX-3198: the app host signs callers in on its own port, a restart child takes the one cookie
-// key from its parent over IPC, and `hash-password` is every kit app's.
+// key and the password's hash from its parent over IPC, and `hash-password` is every kit app's.
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FlowApiRouter } from "@flow-state-dev/engine/host";
 import { hashPassword, isPasswordHash } from "@flow-state-dev/node/sign-in";
 import { runAppHost, type AppHost } from "../src/host/server/serve-host";
-import { takeSignInKey } from "../src/host/server/restart-parent";
+import { takeHandedSignIn } from "../src/host/server/restart-parent";
 import { hashPasswordCommand } from "../src/host/cli/sign-in";
 
 const PASSWORD = "correct horse battery";
@@ -51,7 +51,7 @@ describe("runAppHost({ signIn })", () => {
   });
 });
 
-describe("a restart child's sign-in key", () => {
+describe("a restart child's sign-in", () => {
   afterEach(() => {
     delete process.send;
   });
@@ -66,15 +66,15 @@ describe("a restart child's sign-in key", () => {
     }) as never);
     vi.spyOn(process, "off").mockImplementation((() => process) as never);
     process.send = ((message: unknown) => (sent.push(message), true)) as typeof process.send;
-    const key = takeSignInKey();
-    expect(sent).toEqual([{ fsdevSignInKeyWanted: true }]);
+    const handed = takeHandedSignIn();
+    expect(sent).toEqual([{ fsdevSignInWanted: true }]);
     // The parent's answer, as superviseHost sends it.
-    for (const listener of listeners) listener({ fsdevSignInKey: "the-parents-key" });
-    await expect(key).resolves.toBe("the-parents-key");
+    for (const listener of listeners) listener({ fsdevSignIn: { key: "the-parents-key", hash: HASH } });
+    await expect(handed).resolves.toEqual({ key: "the-parents-key", hash: HASH });
   });
 
   it("refuses with no parent to ask", async () => {
-    await expect(takeSignInKey()).rejects.toThrow(/restart parent/);
+    await expect(takeHandedSignIn()).rejects.toThrow(/restart parent/);
   });
 });
 

@@ -35,6 +35,14 @@ export function signInVariables(app: string) {
 }
 
 /**
+ * The `<meta>` name on every page `start` serves behind the sign-in (`<app>-sign-in`), so a page
+ * can tell it is signed in and offer Sign out. Not a secret: it says only that the sign-in is on.
+ */
+export function signInMeta(app: string): string {
+  return `${app}-sign-in`;
+}
+
+/**
  * The sign-in `start` serves `workingRoot` behind on `host`, or `undefined`
  * for none (loopback, no hash).
  *

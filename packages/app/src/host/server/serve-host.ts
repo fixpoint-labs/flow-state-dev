@@ -15,8 +15,9 @@
  *
  * With `signIn`, the host signs callers in on every port it opens (`serve()`'s
  * `signIn`): the operator who holds the password, verified before any flow's
- * resolver runs. The restart parent makes the cookie key once and hands it to
- * each child, so a restart signs no one out.
+ * resolver runs. The restart parent makes the cookie key once and hands it,
+ * with the password's hash, to each child, so a restart signs no one out and
+ * no child's environment holds the hash.
  */
 import { exec } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -32,7 +33,7 @@ import {
   chainPageHandlers,
   createReloadSignal,
   superviseHost,
-  takeSignInKey,
+  takeHandedSignIn,
   takeWatchChild,
   watchLabFiles,
   type ReloadSignal,
@@ -167,8 +168,9 @@ export async function runAppHost(options: AppHostOptions): Promise<AppHost> {
       port: options.port,
       devtool,
       watch,
-      // Made once, here: every child signs cookies with it, so a restart signs no one out.
-      ...(options.signIn === undefined ? {} : { signInKey: randomBytes(32).toString("hex") }),
+      // The key is made once, here: every child signs cookies with it, so a restart signs no one out.
+      // The hash goes over the same channel, so no child's environment holds it.
+      ...(options.signIn === undefined ? {} : { signIn: { key: randomBytes(32).toString("hex"), hash: options.signIn.passwordHash() } }),
       onFirstReady: (url) => {
         if (options.open !== false) openBrowser(shownUrl(url, host));
       },
@@ -193,9 +195,9 @@ export async function runAppHost(options: AppHostOptions): Promise<AppHost> {
 
   let signIn: SignIn | undefined;
   if (options.signIn !== undefined) {
-    // A child's key comes from its parent, the same for every child; a host with no parent makes its own.
-    const secret = child === undefined ? undefined : await takeSignInKey().catch((err: unknown) => Promise.reject(new AppHostError(errorText(err))));
-    signIn = createSignIn({ ...options.signIn, ...(secret === undefined ? {} : { secret }) });
+    // A child's key and hash come from its parent, the same for every child; a host with no parent makes its own key.
+    const handed = child === undefined ? undefined : await takeHandedSignIn().catch((err: unknown) => Promise.reject(new AppHostError(errorText(err))));
+    signIn = createSignIn({ ...options.signIn, ...(handed === undefined ? {} : { secret: handed.key, passwordHash: () => handed.hash }) });
   }
   const runtime = await options.runtime({ afterRestart: child?.restarted === true, recovering: child?.recovering === true });
   const server = await startListeners({
