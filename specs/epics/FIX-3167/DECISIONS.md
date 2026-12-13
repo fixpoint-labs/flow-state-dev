@@ -93,7 +93,7 @@ re-decide it; a *checks* cell is where the closure proves it. ER-5 to ER-7 moved
 | ER-1 | **No plugin module is evaluated in any process before Apply, and the hash shown is the hash enabled.** [D2](#d2) is how | FIX-3227 · FIX-3161 uses | The closure, leg a's marker and hash |
 | ER-2 | **One way in** ([D2](#d2)): one apply action enables; every restart is the admin flow's `restart`; off is a dropped enable | FIX-3227 · FIX-3161 uses | Each spec review |
 | ER-3 | **A failed restart puts back the last good enables, once, and trusts nothing the new child could write.** Each time a child reports ready (the last good start), the restart parent copies the enable map and the settings text into its own memory. Apply runs later, in that serving child, so the copy predates Apply's enable and anything the next child writes. After a requested restart, on any exit before ready, a signal, or no ready within a bounded timeout, the parent restores that copy and starts one more child. Apply's enable is not in the copy, so it is dropped, and the next cold start does not load the plugin. **Enables only, not trees: a plugin replaced since the last good start comes back turned off and is named, and one whose tree is gone is dropped and named** (EM, 2026-12-13; FIX-3237 deletes the old copy once the enable succeeds). The parent writes enables back through the trust record's lock. FIX-3191's on-disk record still serves a failure the child catches itself, but it is never the source of a plugin put-back. A cold start is never undone | FIX-3227 · FIX-3161 uses | The closure, leg b, with a plugin that exits, one that hangs, and one that rewrites `last-good.*.json` and `trust.json` before it throws; after recovery `trust.json` has no enable for the failed plugin |
-| ER-4 | **Only the operator, on a trusted folder, by the Apply action.** The admin flow's operator check, from the verified principal (BP-031). No tool, chat reply or page text applies anything. **Required proof:** every new admin action (apply, install, export, off, remove) joins the non-operator suite in `packages/app/test/admin.test.ts`, refused for another user, the operator's `userId` in another org, and another tenant | FIX-3227 · FIX-3161 uses | Each child's PR (the suite); the closure's control and its cross-principal pass |
+| ER-4 | **Only the operator, on a trusted folder, by the Apply action.** The admin flow's operator check, from the verified principal (BP-031). No tool, chat reply or page text applies anything. **Required proof:** every new admin action and route (apply, preview, install, toggle, remove, export, and the upload route) joins the non-operator suite in `packages/app/test/admin.test.ts`, refused for another user, the operator's `userId` in another org, and another tenant | FIX-3227 · FIX-3161 uses | Each child's PR (the suite); the closure's control and its cross-principal pass |
 | ER-8 | **One view to approve a plugin tree, with one Apply.** The screen's install shows a tree with no base; Plugin Builder's diff adds the base | FIX-3227 · FIX-3161 uses | FIX-3161's spec review |
 
 ## Coordination seams
@@ -138,7 +138,8 @@ Seeds, not rules. Each binds one child.
 - `PluginsPage` in the app kit; Teammates mounts it.
 - The put-back (ER-3) and its supervised start, in the restart parent, writing enables through
   `trust.ts`'s `updateRecord`. Not FIX-3191's on-disk record.
-- Install, export, off and remove join the non-operator suite in `admin.test.ts` (ER-4).
+- Each of preview, install, toggle, remove, export and the upload route joins the non-operator
+  suite in `admin.test.ts` (ER-4); FIX-3161's Apply calls install, so the set ER-4 names is covered.
 - FIX-3214 (the screen shows a refused plugin as ready) lands before it or inside it.
 - Export archives the enabled tree as it is, not through `packPlugin`, whose rebuild would
   change the hash. A tree that no longer matches its enable is refused.
@@ -148,7 +149,7 @@ Seeds, not rules. Each binds one child.
 **FIX-3243**
 - Leg b runs four plugins: one throws on import, one exits, one hangs, one rewrites the records
   before it throws. After each recovery, `trust.json` has no enable for that plugin. Leg a's marker is written when the module first loads.
-- A cross-principal pass: each new action refused for another user, org and tenant.
+- A cross-principal pass: Apply, preview, install, toggle, remove, export, and the upload route, each refused for another user, org and tenant.
 - Pin the installer for the packed install, or depend on FIX-3222.
 
 ## Decided in review, recorded so no child reopens them
