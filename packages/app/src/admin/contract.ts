@@ -89,6 +89,8 @@ export const settingsAnswer = z.object({
   canRestart: z.boolean(),
   /** The last start that failed, until cleared: with the settings files a failed restart put back, never their values. */
   lastFailure: lastFailure.nullable(),
+  /** Where the folder's settings are saved: its `settings.json`, as a path a page shows as given. */
+  folderSettingsFile: z.string(),
 });
 
 /** What a save answers: `needsInit` when it set a field that runs on this machine in the folder, which applies only once `init` confirms it there. */
@@ -100,7 +102,16 @@ export const listedKey = z.object({
   from: z.enum(["environment", "dotenv", "user", "folder"]).nullable(),
 });
 
+/** The keys view's answer. */
+export const keysAnswer = z.object({
+  keys: z.array(listedKey),
+  /** The key file a key saved here goes to, as a path a page shows as given; `null` when the read has none. */
+  keyFile: z.string().nullable(),
+});
+
 /** What a save answers. */
 export type SaveAnswer = z.infer<typeof saveAnswer>;
 /** One key as the keys view lists it. */
 export type ListedKey = z.infer<typeof listedKey>;
+/** The keys view's answer. */
+export type KeysAnswer = z.infer<typeof keysAnswer>;

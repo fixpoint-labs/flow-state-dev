@@ -10,7 +10,7 @@
 | **clones a repository that holds a `.flow-state/`** | n/a | Its `settings.json` is read, and nothing else: no folder `.env`, no `.env.local`, and no setting the host acts on with authority (a command, who the server acts as, the folder it edits, the harness), until they confirm trust once |
 | **pulls a commit that changes a trusted folder's `setup`** | n/a | The folder keeps loading, but the new `setup` (and any changed `trustedOnly` value) is not applied until they confirm again with `init` or `init --trust`; until then the user file's value or the default is used |
 | **keeps their model key in `~/.flow-state/.env`** | A repository's `.env.local` read first replaces it | Their key wins over any file the repository ships; a found file only fills names still unset, never a name in `FOLDER_ENV_REFUSED` (`packages/app/src/keys.ts`). It works in every folder, trusted or not |
-| **runs `fsdev run` with keys in a repository's `.env.local`** | The walk-up reads it, in any repository | Shipped as (a) in #6331: until the folder is trusted, it is skipped, with one line naming the file and the fix (`fsdev init --trust` at the git root; `fsdev/src/load-keys.ts`). The owner has not signed off on the [owner ask](DECISIONS.md#open); (b) would read it as before, the walk-up exempt from trust |
+| **runs `fsdev run` with keys in a repository's `.env.local`** | The walk-up reads it, in any repository | Shipped as (a) in #6331: until the folder is trusted, it is skipped, with one line naming the file and the fix (`fsdev init --trust` at the git root; `fsdev/src/load-keys.ts`). The owner chose this on 2026-12-12 ([D3](DECISIONS.md#d3)) |
 | **runs Teammates over plain HTTP on purpose** | Sets `TEAMMATES_ALLOW_HTTP` in the shell (#6322, draft) | The same: Teammates reads it from `launchEnv`, which no `.env` file reaches |
 | **serves several users from one host** | n/a | Each principal's settings and keys sit in their own directory, and each model call uses its own principal's key (FIX-3181's multi-principal mode) |
 
@@ -130,7 +130,7 @@ untrusted repository's `.env.local` is skipped until `fsdev init --trust`. Pages
 | The debt | |
 |---|---|
 | **Removes** | fsdev's own loader and its untrusted walk-up (moved, not copied); through FIX-3169, Teammates' `settings.ts`, `env-file.ts` and #6322's snapshot |
-| **Adds** | One package and a core subpath (epic). An upgrade break for `fsdev` users with keys in `.env.local`, named in the changeset ([Open](DECISIONS.md#open)) |
+| **Adds** | One package and a core subpath (epic). An upgrade break for `fsdev` users with keys in `.env.local`, named in the changeset ([D3](DECISIONS.md#d3)) |
 | **Leaves** | `TEAMMATES_*` overrides; config shared across apps (epic) |
 
 **Net: down.** Two folder readers, two `.env` loaders and two allow records become one each.
@@ -148,8 +148,9 @@ allow file. If wrong: Teammates keeps its copy (the closure's leg b catches it).
    If wrong: a moved folder asks again, or a clone of a trusted repository is trusted unseen.
 2. **[D2](DECISIONS.md#d2) · The host passes `launchEnv` to the app; no field on `defineKit`.**
    If wrong: each app that needs an operator-only setting reads `launchEnv` by hand.
+3. **[D3](DECISIONS.md#d3) · `fsdev` skips an untrusted repository's `.env.local` and prints the fix** (owner, 2026-12-12).
+   If wrong: each fsdev user runs `init --trust` once per repository for nothing.
 
-**Open: [does `fsdev` read an untrusted repository's `.env.local`?](DECISIONS.md#open)** The one to
-weigh. The epic's reopened A1 is [decided (b)](../../epics/FIX-3165/DECISIONS.md#decided-trust): D1's entry carries `trustedOnlyHash`.
+The epic's reopened A1 is [decided (b)](../../epics/FIX-3165/DECISIONS.md#decided-trust): D1's entry carries `trustedOnlyHash`.
 
 Feature · `app` (new) + `core` + `fsdev` · large · epic FIX-3165
