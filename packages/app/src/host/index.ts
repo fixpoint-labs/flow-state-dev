@@ -27,7 +27,6 @@ export { runAppHost, DEFAULT_HOST, type AppHostOptions, type AppHostSignIn, type
 export { requestRestart, reportWatchFiles } from "./server/restart-parent";
 export { resolvePackageExport } from "./server/package-export";
 // The app CLI (mechanism row app-cli): init, start, doctor, hash-password, and trust's one confirmation.
-export { signInMeta } from "../sign-in-meta";
 export { createAppCli, repositoryTop, workingRepositoryTop, type AppCliIo, type AppCommand, type AppCommandArgs } from "./cli/cli";
 // The host's sign-in, named after the app: its launch-environment variables and its session cookie.
 export { signInVariables, sessionCookie } from "./cli/sign-in";

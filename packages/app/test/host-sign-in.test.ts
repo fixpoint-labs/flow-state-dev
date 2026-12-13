@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FlowApiRouter } from "@flow-state-dev/engine/host";
 import { hashPassword, isPasswordHash } from "@flow-state-dev/node/sign-in";
 import { runAppHost, type AppHost } from "../src/host/server/serve-host";
-import { takeHandedSignIn } from "../src/host/server/restart-parent";
 import { hashPasswordCommand } from "../src/host/cli/sign-in";
 
 const PASSWORD = "correct horse battery";
@@ -51,6 +50,12 @@ describe("runAppHost({ signIn })", () => {
   });
 });
 
+/** restart-parent.ts with no ask made yet: it asks its parent once per process. */
+async function freshRestartParent() {
+  vi.resetModules();
+  return import("../src/host/server/restart-parent");
+}
+
 describe("a restart child's sign-in", () => {
   afterEach(() => {
     delete process.send;
@@ -66,7 +71,10 @@ describe("a restart child's sign-in", () => {
     }) as never);
     vi.spyOn(process, "off").mockImplementation((() => process) as never);
     process.send = ((message: unknown) => (sent.push(message), true)) as typeof process.send;
+    const { takeHandedSignIn } = await freshRestartParent();
     const handed = takeHandedSignIn();
+    // Asked once: the host reads the same answer `start` did.
+    expect(takeHandedSignIn()).toBe(handed);
     expect(sent).toEqual([{ fsdevSignInWanted: true }]);
     // The parent's answer, as superviseHost sends it.
     for (const listener of listeners) listener({ fsdevSignIn: { key: "the-parents-key", hash: HASH } });
@@ -74,6 +82,7 @@ describe("a restart child's sign-in", () => {
   });
 
   it("refuses with no parent to ask", async () => {
+    const { takeHandedSignIn } = await freshRestartParent();
     await expect(takeHandedSignIn()).rejects.toThrow(/restart parent/);
   });
 });

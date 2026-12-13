@@ -11,7 +11,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { signInMeta } from "@flow-state-dev/app/host";
+import { sessionCookie } from "@flow-state-dev/app/host";
+import { signInMeta } from "@flow-state-dev/app/react";
 import { hashPassword, isPasswordHash } from "@flow-state-dev/node/sign-in";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -176,10 +177,12 @@ describe("teammates serve", () => {
     const cookieName = signedIn.headers.get("set-cookie")!.split("=")[0];
     child.kill("SIGTERM");
     await exited;
-    // The host names the cookie after the folder: the one it sets for ~/Teammates named outright.
-    const named = await served(teammatesHome, ["--host", "127.0.0.1"]);
-    const namedIn = await fetch(new URL("sign-in", named.url), { method: "POST", body: new URLSearchParams({ password: PASSWORD, next: "/" }), redirect: "manual" });
-    expect(cookieName).toBe(namedIn.headers.get("set-cookie")!.split("=")[0]);
+    // Pinned: a browser keeps today's session across the change only if the name is today's.
+    expect(cookieName).toBe(sessionCookie("teammates", teammatesHome));
+    // Another folder on the same host gets its own cookie, so a browser keeps the two sessions apart.
+    const other = await served(await appFolder(), ["--host", "127.0.0.1"]);
+    const otherIn = await fetch(new URL("sign-in", other.url), { method: "POST", body: new URLSearchParams({ password: PASSWORD, next: "/" }), redirect: "manual" });
+    expect(otherIn.headers.get("set-cookie")!.split("=")[0]).not.toBe(cookieName);
   });
 
   // scrypt would throw on N=16383 at the first sign-in: refuse it at start-up instead.

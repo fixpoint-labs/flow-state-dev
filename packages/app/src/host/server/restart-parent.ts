@@ -102,13 +102,22 @@ export interface HandedSignIn {
   readonly hash: string;
 }
 
+/** The one ask of this process's parent: `start` and the host both read its answer. */
+let handedSignIn: Promise<HandedSignIn> | undefined;
+
 /**
  * The sign-in, asked of the restart parent over the IPC channel (never the
- * environment or a file). Node's IPC channel is a pipe on every platform.
+ * environment or a file), once per process: a second call gets the same
+ * answer. Node's IPC channel is a pipe on every platform.
  *
  * @throws Error when this process has no parent to ask, or it doesn't answer in time.
  */
 export function takeHandedSignIn(): Promise<HandedSignIn> {
+  handedSignIn ??= askParentForSignIn();
+  return handedSignIn;
+}
+
+function askParentForSignIn(): Promise<HandedSignIn> {
   return new Promise((resolve, reject) => {
     if (process.send === undefined) return reject(new Error("No restart parent to hand this server the sign-in."));
     const onMessage = (message: unknown) => {

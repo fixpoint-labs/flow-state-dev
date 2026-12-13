@@ -25,3 +25,6 @@
 | 2026-12-13 | fix/FIX-3188 after #6442's proxy fix (114d35844e), pre-push | n/a | PASS | as above; e: serve-command.test.ts 15/15 (with the same-machine proxy case), runs-from-its-folder `f: serve exited 2` |
 | 2026-12-13 | same | n/a | FAIL (expected) | `serve-skips-hash-check`: a:closed, also a:exit, a:named |
 | 2026-12-13 | same | n/a | FAIL (expected) | `gateway-kept`: d:one-port |
+| 2026-12-13 | fix/FIX-3188 after #6442 d99f15fd, the architect cuts, pre-push | n/a | PASS | a–d as above; e: serve-command.test.ts 15/15, runs-from-its-folder `f: serve exited 2` |
+| 2026-12-13 | same | n/a | FAIL (expected) | `serve-skips-hash-check`: a:closed, also a:exit, a:named |
+| 2026-12-13 | same | n/a | FAIL (expected) | `gateway-kept`: d:one-port |

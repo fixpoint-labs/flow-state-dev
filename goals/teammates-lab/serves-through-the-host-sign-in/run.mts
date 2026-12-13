@@ -108,7 +108,7 @@ function listeningPorts(pids: readonly number[]): number[] {
 await goal("teammates-lab › serves through the host sign-in", { model: "n/a", issue: "FIX-3188" })
   // serve hands the folder to `start` without its own hash check: on loopback the host starts with no sign-in.
   .control("serve-skips-hash-check", {
-    patches: [{ module: "packages/teammates/cli/bin.ts", from: "if \\(!startedWith\\[HASH_VARIABLE\\]\\) \\{", to: "if (false) {" }],
+    patches: [{ module: "packages/teammates/cli/bin.ts", from: "if \\(!startedWith\\[HASH_VARIABLE\\]\\) throw", to: "if (false) throw" }],
     mustFail: ["a:closed"],
     alsoRed: ["a:exit", "a:named"],
     legs: ["a"],
