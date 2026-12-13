@@ -78,7 +78,7 @@ export async function packPlugin(dir: string, outDir: string): Promise<{ file: s
   // Listed once, before the rebuild: it rewrites `plugin.json` and writes only the bundle, which joins the list if it is new.
   let files = await pluginFiles(dir);
   if (files.includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
-    await buildKit(dir);
+    await buildKit(dir, manifest.name);
     manifest = readPluginManifest(dir, { range: false });
     if (!files.includes(PLUGIN_BUNDLE)) files = [...files, PLUGIN_BUNDLE].sort();
   }
@@ -105,8 +105,8 @@ export async function sharePlugin(dir: string, outDir: string): Promise<{ file: 
   return remote === "" ? { file } : { file, remote: withoutCredential(remote) };
 }
 
-/** Build `kit/index.ts` into `kit/bundle.mjs`, and write `plugin.json`'s `config` from the kit it exports. */
-async function buildKit(dir: string): Promise<void> {
+/** Build plugin `name`'s `kit/index.ts` into `kit/bundle.mjs`, and write `plugin.json`'s `config` from the kit it exports. */
+async function buildKit(dir: string, name: string): Promise<void> {
   const outDir = await mkdtemp(join(tmpdir(), "fsd-plugin-pack-"));
   try {
     const built = await bundleEntry({ entry: join(dir, PLUGIN_KIT_DIR, "index.ts"), platform: "node", outDir });
@@ -115,7 +115,7 @@ async function buildKit(dir: string): Promise<void> {
   } finally {
     await rm(outDir, { recursive: true, force: true });
   }
-  const kit = await importKit(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, join(dir, PLUGIN_KIT_DIR, "index.ts"));
+  const kit = await importKit(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, name, join(dir, PLUGIN_KIT_DIR, "index.ts"));
   if (kit.configSchema === undefined) return;
   const manifestFile = join(dir, PLUGIN_MANIFEST);
   const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as Record<string, unknown>;

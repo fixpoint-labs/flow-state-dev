@@ -1,9 +1,11 @@
 // FIX-3173: a plugin is a folder with `plugin.json`; `pack` bundles its kit
 // and archives it, and `add` enables exactly the tree it showed, in a scope it
 // may write, from a source it judged before anything ran.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { addPlugin, checkPlugin, grantTrust, packPlugin, pluginKits, readEnables, sharePlugin } from "../src/host/index";
@@ -227,3 +229,43 @@ describe("pluginKits", () => {
     expect(await pluginKits(sources)).toEqual([]);
   });
 });
+
+describe("a plugin's kit takes the host libraries from the host, under plain node", () => {
+  it("imports a kit added under $HOME with no node_modules above it: zod and @flow-state-dev/* are the host's", () => {
+    const dir = plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "x";` });
+    expect(nodeModulesAbove(box.root)).toEqual([]);
+    const host = runHost(dir);
+    expect(host.stderr).toBe("");
+    // hostZod: the plugin's config schema is an instance of the host's zod, one copy, not a second.
+    expect(JSON.parse(host.stdout)).toEqual([{ kitName: "release-notes", hostZod: true }]);
+    expect(nodeModulesAbove(join(box.home, ".flow-state/plugins/release-notes"))).toEqual([]);
+  });
+
+  it("refuses any other bare import, naming it and the plugin: a plugin reaches none of the host's own packages", () => {
+    // `tar` is the host's own dependency, so only the refusal keeps the plugin from it. Hand-built: pack would bundle it in.
+    const dir = plugin({ "kit/bundle.mjs": `import { create } from "tar";\nexport default Object.assign(() => ({ create }), { kitName: "release-notes" });\n` });
+    const host = runHost(dir);
+    expect(host.status).toBe(1);
+    expect(host.stderr).toMatch(/plugin "release-notes" imports "tar", which is not a host library/);
+  });
+});
+
+/** Run `fixtures/plugin-host.mts` under node for the plugin at `dir`: from the working root, with the test's `$HOME`. */
+function runHost(dir: string): { status: number | null; stdout: string; stderr: string } {
+  const tsx = pathToFileURL(createRequire(join(APP, "../../package.json")).resolve("tsx")).href;
+  const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/plugin-host.mts"), dir, join(box.root, "out")], {
+    cwd: box.root,
+    env: { ...process.env, HOME: box.home },
+    encoding: "utf8",
+  });
+  return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+}
+
+/** Each `node_modules` folder node would search from `dir` upward. */
+function nodeModulesAbove(dir: string): string[] {
+  const found: string[] = [];
+  for (let at = dir; ; at = dirname(at)) {
+    if (existsSync(join(at, "node_modules"))) found.push(join(at, "node_modules"));
+    if (dirname(at) === at) return found;
+  }
+}
