@@ -69,6 +69,20 @@ describe("start's pages and host", () => {
     expect(given?.pageMeta).toEqual({ "note-app-mark": "1" });
   });
 
+  // The page names its user in every per-user route. Without the user the runtime declares, it
+  // falls back to the DevTool's default and the server refuses each of those routes as another's.
+  it("hands the host the user the app's FlowState declares for its pages", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}" });
+    const flowState = {
+      meta: { devtool: { userId: "you" } },
+      getRuntime: async () => ({ registry: { list: () => [] } }),
+      dispose: async () => {},
+    };
+    await createAppCli({ app: "note-app", kit, defaultFolder: box.root, start: () => flowState as never }).run(["start", box.root], io());
+    const runtime = await given!.runtime({ afterRestart: false, recovering: false });
+    expect(runtime.devtoolConfig).toEqual({ userId: "you" });
+  });
+
   it("with loopbackOnly, refuses a host that isn't loopback before anything listens, with the app's hint", async () => {
     box.plant(box.root, { ".flow-state/settings.json": "{}" });
     const lines: string[] = [];
