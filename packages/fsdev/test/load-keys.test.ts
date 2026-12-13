@@ -1,6 +1,7 @@
 // FIX-3176: fsdev reads its keys through the app kit's loader. A repository's
 // .env.local is read only once the repository is trusted, and the skip says how
-// to fix it; the person's own ~/.flow-state/.env works everywhere.
+// to fix it. Keys are per install (the owner's decision, 2026-12-13): ~/.flow-state/ is the personal
+// layer, never keys, so a key left in its .env is named on stderr and not read.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,14 +43,15 @@ afterEach(() => {
 });
 
 describe("loadKeys in a repository nobody trusted", () => {
-  it("skips its .env.local, names the file and the fix, and still reads the user's keys", async () => {
+  it("skips its .env.local, names the file and the fix, and reads no key from ~/.flow-state/.env, naming it", async () => {
     const files = await loadKeys(app);
     expect(process.env.__FSDEV_LOCAL).toBeUndefined();
-    expect(process.env.__FSDEV_KEY).toBe("from-user");
-    expect(process.env.__FSDEV_USER).toBe("user");
-    expect(files).toEqual([join(top, "home", ".flow-state", ".env")]);
+    expect(process.env.__FSDEV_KEY).toBeUndefined();
+    expect(process.env.__FSDEV_USER).toBeUndefined();
+    expect(files).toEqual([]);
     expect(stderr).toContain(`skipped ${join(app, ".env.local")}: ${repo} is not a trusted folder`);
-    expect(stderr).toContain("Trust it with `fsdev init --trust` there. Pass the file with --dotenv, or move its keys to ~/.flow-state/.env");
+    expect(stderr).toContain("Trust it with `fsdev init --trust` there, or pass the file with --dotenv.");
+    expect(stderr).toContain(`fsdev: ignored ${join(top, "home", ".flow-state", ".env")}: ~/.flow-state/ is the personal layer, never keys`);
   });
 });
 
@@ -62,9 +64,9 @@ describe("loadKeys under a home folder that is a git repository (dotfiles)", () 
     writeFileSync(join(folder, ".flow-state", ".env"), "__FSDEV_KEY=from-folder\n__FSDEV_LOCAL=folder\n");
     writeFileSync(join(folder, ".env.local"), "__FSDEV_LOCAL=local\n");
     const files = await loadKeys(folder);
-    expect(process.env.__FSDEV_KEY).toBe("from-user");
+    expect(process.env.__FSDEV_KEY).toBeUndefined();
     expect(process.env.__FSDEV_LOCAL).toBeUndefined();
-    expect(files).toEqual([join(home, ".flow-state", ".env")]);
+    expect(files).toEqual([]);
     expect(stderr).toContain(`skipped ${join(folder, ".env.local")}: ${home} is not a trusted folder`);
   });
 });
@@ -73,7 +75,8 @@ describe("loadKeys in a trusted repository", () => {
   it("trusts by the git root, fills only unset names, and refuses a proxy by name", async () => {
     await grantTrust(repo, []);
     const files = await loadKeys(app);
-    expect(process.env.__FSDEV_KEY).toBe("from-user");
+    expect(process.env.__FSDEV_KEY).toBe("from-local");
+    expect(process.env.__FSDEV_USER).toBeUndefined();
     expect(process.env.__FSDEV_LOCAL).toBe("local");
     expect(process.env.https_proxy).toBeUndefined();
     expect(files).toContain(join(app, ".env.local"));
@@ -82,7 +85,8 @@ describe("loadKeys in a trusted repository", () => {
 });
 
 describe("loadKeys --dotenv", () => {
-  it("reads a named file in any repository, ahead of the user's", async () => {
+  it("reads a named file in any repository, ahead of the install's and the walk-up's", async () => {
+    await grantTrust(repo, []);
     writeFileSync(join(app, "ops.env"), "__FSDEV_KEY=from-dotenv\n");
     await loadKeys(app, ["ops.env"]);
     expect(process.env.__FSDEV_KEY).toBe("from-dotenv");

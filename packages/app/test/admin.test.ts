@@ -66,7 +66,7 @@ const appKit = { kitName: "note-app", configSchema: z.object({ title: z.string()
 async function open({ trusted = true, restart, dataRoot }: { trusted?: boolean; restart?: () => void; dataRoot?: string } = {}) {
   box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
   if (trusted) await grantTrust(box.root, []);
-  const admin = appAdmin({ workingRoot: box.root, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }) });
+  const admin = appAdmin({ app: "note-app", workingRoot: box.root, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }) });
   const state = createFlowState({
     flows: [admin.flow],
     adapters: [admin.adapter],
@@ -222,6 +222,17 @@ describe("what the settings view says about the server", () => {
     box.plant(box.root, { ".flow-state/settings.json": '{ "note-app": { "title": "by hand" } }\n' });
     expect((await op.plugins()).changed).toBe(true);
   });
+
+  // Keys are per install: ~/.flow-state/.env is read for no key, so editing it changes nothing a restart applies.
+  it("says changed when the install's key file is edited by hand, and not for ~/.flow-state/.env", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    box.plant(box.home, { ".flow-state/.env": "OPENAI_API_KEY=sk-home\n" });
+    expect((await op.plugins()).changed).toBe(false);
+    box.plant(box.root, { ".flow-state/.env": "OPENAI_API_KEY=sk-install\n" });
+    expect((await op.plugins()).changed).toBe(true);
+  });
 });
 
 // A page can't join these paths itself: the `.flow-state` names live server side only (FIX-3165 ER-1).
@@ -230,20 +241,21 @@ describe("where the views say things are saved", () => {
     const { as } = await open();
     const op = as(OPERATOR);
     expect((await op.plugins()).folderSettingsFile).toBe(folderSettings());
-    expect((await op.keys()).keyFile).toBe(join(userScope(), ".env"));
+    expect((await op.keys()).keyFile).toBe(join(folderScope(), ".env"));
   });
 });
 
 describe("the keys route", () => {
-  it("sets a key in the user's .env at 0600 and the view says where from, never sending a value back", async () => {
+  it("sets a key in the install's .env at 0600 and the view says where from, never sending a value back", async () => {
     const { as } = await open();
     const op = as(OPERATOR);
     expect((await op.setKeys({ keys: { [KEY]: "sk-secret 'quoted'" } })).status).toBe(200);
-    const file = join(userScope(), ".env");
+    const file = join(folderScope(), ".env");
+    expect(existsSync(join(userScope(), ".env"))).toBe(false);
     expect(readFileSync(file, "utf8")).toContain(`${KEY}=sk-secret 'quoted'\n`);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     const view = await op.keys();
-    expect(view.keys.find((k) => k.name === KEY)).toEqual({ name: KEY, from: "user" });
+    expect(view.keys.find((k) => k.name === KEY)).toEqual({ name: KEY, from: "folder" });
     expect(JSON.stringify(view)).not.toContain("sk-secret");
     expect(JSON.stringify(await op.plugins())).not.toContain("sk-secret");
     expect((await op.setKeys({ keys: { [KEY]: null } })).status).toBe(200);
@@ -253,7 +265,7 @@ describe("the keys route", () => {
   it("refuses a name off the allowlist, a value over 4096 bytes, one that doesn't read back, a cross-site and a non-JSON request, writing nothing", async () => {
     const { as } = await open();
     const op = as(OPERATOR);
-    const file = join(userScope(), ".env");
+    const file = join(folderScope(), ".env");
     const refused = await op.setKeys({ keys: { HOME: "/" } });
     expect(refused.status).toBe(400);
     expect(((await refused.json()) as { message: string }).message).toContain("HOME");
@@ -270,11 +282,27 @@ describe("the keys route", () => {
     expect(readFileSync(file, "utf8")).toBe(kept);
   });
 
-  it("refuses a folder .env write on a folder nobody trusted", async () => {
+  it("refuses a key on an install nobody trusted, naming the app's init --trust, writing nothing", async () => {
     const { as } = await open({ trusted: false });
-    const answer = await as(OPERATOR).setKeys({ scope: "folder", keys: { [KEY]: "sk-folder" } });
+    for (const body of [{ keys: { [KEY]: "sk-folder" } }, { scope: "folder", keys: { [KEY]: "sk-folder" } }]) {
+      const answer = await as(OPERATOR).setKeys(body);
+      expect(answer.status).toBe(400);
+      const { message } = (await answer.json()) as { message: string };
+      expect(message).toContain("not a trusted folder");
+      expect(message).toContain("note-app init --trust");
+    }
+    expect(existsSync(join(folderScope(), ".env"))).toBe(false);
+    expect(existsSync(join(userScope(), ".env"))).toBe(false);
+  });
+
+  // Keys are per install (the owner's decision, 2026-12-13): the user scope takes no key, on any host.
+  it("refuses a key aimed at the user scope by name, writing nothing", async () => {
+    const { as } = await open();
+    const answer = await as(OPERATOR).setKeys({ scope: "user", keys: { [KEY]: "sk-mine" } });
     expect(answer.status).toBe(400);
-    expect(((await answer.json()) as { message: string }).message).toContain("not a trusted folder");
+    expect(((await answer.json()) as { message: string }).message).toContain("keys are per install");
+    expect(existsSync(join(userScope(), ".env"))).toBe(false);
+    expect(existsSync(join(folderScope(), ".env"))).toBe(false);
   });
 
   it("refuses a signed-out caller with the sign-in's status, before a malformed tenant header", async () => {
@@ -299,7 +327,7 @@ describe("saves at the same time", () => {
     expect([a.status, b.status]).toEqual(["completed", "completed"]);
     expect(JSON.parse(readFileSync(folderSettings(), "utf8")).plugins).toEqual({ one: { greeting: "one" }, two: { greeting: "two" } });
     await Promise.all([op.setKeys({ keys: { [KEY]: "sk-one" } }), op.setKeys({ keys: { OPENAI_API_KEY: "sk-two" } })]);
-    const keys = readFileSync(join(userScope(), ".env"), "utf8");
+    const keys = readFileSync(join(folderScope(), ".env"), "utf8");
     expect(keys).toMatch(new RegExp(`^${KEY}=sk-one$`, "m"));
     expect(keys).toMatch(/^OPENAI_API_KEY=sk-two$/m);
   });
@@ -327,7 +355,8 @@ describe("a signed-in caller who isn't the operator", () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(restarted).toBe(0);
     expect(readFileSync(folderSettings(), "utf8")).toBe(settingsBefore);
-    expect(() => readFileSync(join(userScope(), ".env"), "utf8")).toThrow();
+    expect(existsSync(join(folderScope(), ".env"))).toBe(false);
+    expect(existsSync(join(userScope(), ".env"))).toBe(false);
   });
 
   it("restarts for the operator through the host's hook", async () => {
@@ -341,7 +370,7 @@ describe("a signed-in caller who isn't the operator", () => {
 
 // Codex P2 and Cursor's security review on #6358: on a multi-principal host the operator is one full
 // principal (user, org, tenant), checked on every path (the views, the actions, the keys route). Settings
-// saved to the user scope land in that principal's folder; keys are the app's and land in the folder's.
+// saved to the user scope land in that principal's folder; keys are the install's and land in the folder's.
 describe("a multi-principal host", () => {
   const PIN = { userId: OPERATOR, orgId: "acme" };
 
@@ -422,7 +451,7 @@ describe("a multi-principal host", () => {
     expect(await answer(as({ tenant: "t1" }).setKey("sk-ok"))).toEqual([200, undefined]);
   });
 
-  it("stores the principal's user settings in its own cell, tenant included, and a key as the app's, in the folder", async () => {
+  it("stores the principal's user settings in its own cell, tenant included, and a key as the install's, in the folder", async () => {
     const { as } = await multiHost({ ...PIN, tenantId: "t1" });
     const op = as({ tenant: "t1" });
     expect((await op.setKey("sk-app")).status).toBe(200);
@@ -438,7 +467,7 @@ describe("a multi-principal host", () => {
     expect(keys[KEY]).toBe("sk-app");
   });
 
-  it("refuses a key aimed at the user scope: keys are the app's, never a principal's", async () => {
+  it("refuses a key aimed at the user scope: keys are the install's, never a principal's", async () => {
     const { as } = await multiHost({ ...PIN, tenantId: "t1" });
     const response = await as({ tenant: "t1" }).setKey("sk-mine", {}, "user");
     expect(response.status).toBe(400);

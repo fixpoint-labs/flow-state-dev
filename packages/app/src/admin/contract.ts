@@ -101,7 +101,7 @@ export const saveAnswer = z.object({ ok: z.literal(true), needsInit: z.boolean()
 /** One key as the keys view lists it: set or not, and where from. Never its value. */
 export const listedKey = z.object({
   name: z.string(),
-  from: z.enum(["environment", "dotenv", "user", "folder"]).nullable(),
+  from: z.enum(["environment", "dotenv", "folder"]).nullable(),
 });
 
 /** The keys view's answer. */

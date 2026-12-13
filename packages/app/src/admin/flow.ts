@@ -23,13 +23,13 @@ import { parseEnv } from "node:util";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { analyzeSettingsSchema, type SettingsField } from "@flow-state-dev/contracts/types/suspension";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
-import { ENV_FILE, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
+import { SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
 import { createKeyedAsyncGate, guardSecretRoute, type InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import { extractTenantId, jsonSchemaIssues, type JsonSchemaIssue } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
-import { envLine, launchEnv, readKeys, writeKey } from "../keys";
+import { envLine, installKeyFile, launchEnv, readKeys, writeKey } from "../keys";
 import { clearLastFailure, readLastFailure } from "../host/server/last-failure";
 import { resolveScopes, scopeFolderOf } from "../scopes";
 import { kitSettings } from "../settings";
@@ -53,7 +53,9 @@ import { listPlugins, pluginSettingsKey } from "./plugins";
 
 /** What the admin flow needs from the host that serves it. */
 export interface AppAdminOptions {
-  /** The folder the app opened: its `.flow-state/` is the folder scope. */
+  /** The app's command, named in the fix a refused key gives (`<app> init --trust`). */
+  readonly app?: string;
+  /** The folder the app opened: its `.flow-state/` is the folder scope, the install whose `.env` holds the keys. */
   readonly workingRoot: string;
   /**
    * Who may read and change the folder. A `userId` alone on a single-principal
@@ -67,8 +69,8 @@ export interface AppAdminOptions {
   /** The app's data folder, where a failed start is recorded: the settings view shows it. */
   readonly dataRoot?: string;
   /**
-   * `"multi"` on a host serving many principals: the user scope settings read is the caller's own, and keys
-   * are the app's, saved to the folder scope only. Default `"single"`.
+   * `"multi"` on a host serving many principals: the user scope settings read is the caller's own. Keys
+   * are per install on every host, saved to the folder scope. Default `"single"`.
    */
   readonly principals?: "single" | "multi";
   /** Keys the app takes beyond every model provider's and gateway's. */
@@ -215,7 +217,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
       ),
       [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
         keys: await keyStates(from, state.keys, options.dotenv ?? []),
-        keyFile: envFileOf(from, keyScope(from)) ?? null,
+        keyFile: installKeyFile(from) ?? null,
       })),
     },
   })({ id: APP_ADMIN_FLOW });
@@ -225,27 +227,14 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
 async function keyStates(from: ReadFrom, names: readonly string[], dotenv: readonly string[]): Promise<z.infer<typeof listedKey>[]> {
   const launch = launchEnv();
   const { files } = await readKeys(from, { dotenv });
-  const userFile = envFileOf(from, "user");
-  // `files` is highest first: the `dotenv` files, the user file, then the folder's.
+  // `files` is highest first: the `dotenv` files, then the install's and the walk-up's.
   const read = files.map((file) => ({ file, vars: parseEnv(readFileSync(file, "utf8")) as Record<string, string> }));
   return names.map((name) => {
     if (launch[name] !== undefined) return { name, from: "environment" as const };
     const holder = read.find((entry) => entry.vars[name] !== undefined);
     if (holder === undefined) return { name, from: null };
-    const where = holder.file === userFile ? ("user" as const) : read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const);
-    return { name, from: where };
+    return { name, from: read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const) };
   });
-}
-
-/** The scope a key saved with no scope named goes to: the user's, or on a multi-principal host the folder's, as keys are the app's there. */
-function keyScope(from: ReadFrom): SettingsScope {
-  return from.principals === "multi" ? "folder" : "user";
-}
-
-/** `scope`'s `.env` for this read; `undefined` when the read has no such scope. */
-function envFileOf(from: ReadFrom, scope: SettingsScope): string | undefined {
-  const folder = scopeFolderOf(from, scope);
-  return folder === undefined ? undefined : join(folder, ENV_FILE);
 }
 
 /** The folder scope's directory, which every read has. @throws Error if a read had none. */
@@ -272,12 +261,13 @@ interface AdminState {
 const KEYS_SOURCE = "app-admin-keys";
 
 /**
- * What the keys route takes: keys to set, or with `null` remove, in one scope (default the user's).
- * On a multi-principal host only the folder's: keys are the app's there, never a person's.
+ * What the keys route takes: keys to set, or with `null` remove, in the install's `.env`, the folder
+ * scope (`scope` may name it, and names nothing else). Keys are per install on every host: a `"user"`
+ * scope is refused by name.
  */
-function keysInput(names: readonly string[], multi: boolean) {
+function keysInput(names: readonly string[]) {
   const value = z.string().refine((v) => Buffer.byteLength(v, "utf8") <= MAX_KEY_BYTES, `A key's value is at most ${MAX_KEY_BYTES} bytes.`);
-  const scope = multi ? z.enum(["folder"]).default("folder") : z.enum(["user", "folder"]).default("user");
+  const scope = z.enum(["folder"], { errorMap: () => ({ message: 'keys are per install: a key is saved to this folder\'s .flow-state/.env, scope "folder". The user scope takes no keys.' }) }).default("folder");
   return z.object({ scope, keys: z.record(z.enum(names as [string, ...string[]]), value.nullable()) }).strict();
 }
 
@@ -296,7 +286,11 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
   const writes = createKeyedAsyncGate();
   // The settings and key files as they were when this server started: a later change waits for a restart.
   const startedFrom = new Map<string, string>();
-  const scopeFiles = (from: ReadFrom): string[] => resolveScopes(from).flatMap(({ path }) => [join(path, SETTINGS_FILE), join(path, ENV_FILE)]);
+  // Every scope's settings file, and the install's key file: the only `.env` start-up reads (keys per install).
+  const scopeFiles = (from: ReadFrom): string[] => {
+    const keyFile = installKeyFile(from);
+    return [...resolveScopes(from).map(({ path }) => join(path, SETTINGS_FILE)), ...(keyFile === undefined ? [] : [keyFile])];
+  };
   const startRead: ReadFrom = { workingRoot: options.workingRoot, trust: { trusted: false }, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
   for (const file of scopeFiles(startRead)) startedFrom.set(file, fingerprint(file));
   /** The operator's user, and on a pinned host its org: the part of the check that needs no tenant. */
@@ -323,7 +317,7 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
       return writes.runExclusive(folder, write);
     },
   };
-  const input = keysInput(state.keys, multi);
+  const input = keysInput(state.keys);
   const adapter: InboundTransportAdapter = {
     source: KEYS_SOURCE,
     createBindings: (host) => ({
@@ -357,9 +351,14 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
             } catch {
               return Response.json({ error: "forbidden", message: NOT_OPERATOR }, { status: 403 });
             }
-            // Keys are the app's, so no principal aims a write: on a multi-principal host the read
+            // Keys are the install's, so no principal aims a write: on a multi-principal host the read
             // carries none, and only the folder scope is there.
             if (multi) from = { ...from, principal: null };
+            const file = installKeyFile(from);
+            if (file !== undefined && !from.trust.trusted) {
+              const fix = `${options.app === undefined ? "" : `${options.app} `}init --trust`;
+              return Response.json({ error: "untrusted", message: `${options.workingRoot} is not a trusted folder, so a key can't be saved to ${file}. Trust it first: ${fix}.` }, { status: 400 });
+            }
             const parsed = input.safeParse(await req.json().catch(() => undefined));
             if (!parsed.success) {
               return Response.json({ error: "invalid-keys", message: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") }, { status: 400 });

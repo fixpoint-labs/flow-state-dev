@@ -145,8 +145,8 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
     // The command npx runs is the built one: a tarball that shipped `cli/bin.ts` would run source through tsx.
     const shipped = machine.run(`p=$(dirname $(dirname $(readlink -f $(find ${HOME}/.npm/_npx -path '*/.bin/teammates' | head -1)))); test -f "$p/dist/cli/bin.js" && test ! -e "$p/cli/bin.ts" && echo "$p"`);
     check("built", shipped.status === 0, `the installed package has no dist/cli/bin.js, or ships cli/bin.ts: ${tail(shipped.out)}`);
-    // The person's own key, where Teammates keeps keys: their home's .flow-state/.env.
-    machine.run(`mkdir -p ${HOME}/.flow-state && printf 'OPENAI_API_KEY=${KEY_A}\\n' > ${HOME}/.flow-state/.env && chmod 600 ${HOME}/.flow-state/.env`);
+    // The person's key, where Teammates keeps keys: the team folder's .flow-state/.env (keys are per install).
+    machine.run(`printf 'OPENAI_API_KEY=${KEY_A}\\n' > ${TEAM}/.flow-state/.env && chmod 600 ${TEAM}/.flow-state/.env`);
     const served = await start(TEAM);
     if (!check("start", served.origin !== undefined, `teammates start in ${TEAM} never answered: ${tail(served.log(), 1500)}`)) return;
     const origin = served.origin!;
@@ -173,7 +173,7 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
     const refused = await action(origin, "saveSettings", { scope: "folder", value: { runTimeoutMs: -5 } }).then(() => "", (e) => String(e));
     check("refused", /runTimeoutMs/.test(refused), `the screen saved a negative runTimeoutMs, or its refusal didn't name it: ${refused.slice(0, 300)}`);
     await action(origin, "saveSettings", { scope: "folder", value: { model: `openai/${CHANGED_MODEL}` } });
-    const keyPut = await fetch(`${origin}/api/flows/app-admin-keys`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ scope: "user", keys: { OPENAI_API_KEY: KEY_B } }) });
+    const keyPut = await fetch(`${origin}/api/flows/app-admin-keys`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ keys: { OPENAI_API_KEY: KEY_B } }) });
     check("key-saved", keyPut.ok, `the keys route answered ${keyPut.status}: ${tail(await keyPut.text())}`);
     const waiting = await settingsView(origin);
     check("waits", waiting?.changed === true, `after the saves the screen didn't say a restart applies them: ${JSON.stringify(waiting)}`);
@@ -189,7 +189,7 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
     const calls = over("model calls after the change", stub.calls.slice(before));
     check("model-holds", reply.includes(stubAnswer(CHANGED_MODEL)) && calls.every((c) => c.model === CHANGED_MODEL), `after the restart the turn ran on ${JSON.stringify(calls.map((c) => c.model))}`);
     check("key-holds", calls.every((c) => c.key === KEY_B), `after the restart the turn sent ${JSON.stringify(calls.map((c) => c.key))}`);
-    const files = machine.run(`cat ${TEAM}/.flow-state/settings.json; echo; grep -c '^OPENAI_API_KEY=${KEY_B}$' ${HOME}/.flow-state/.env`);
+    const files = machine.run(`cat ${TEAM}/.flow-state/settings.json; echo; grep -c '^OPENAI_API_KEY=${KEY_B}$' ${TEAM}/.flow-state/.env`);
     includes("files", files.out, `openai/${CHANGED_MODEL}`, "the folder's settings.json");
 
     // A change that won't start: written by hand, as a person edits the file, then the screen's restart.

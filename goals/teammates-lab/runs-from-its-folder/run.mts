@@ -133,17 +133,17 @@ await runGoal(async (failures, tell) => {
     tell.over("a: store and marker on disk", [store, markerA].filter(existsSync));
     evidence.push(`a: task ${settledText(row)}, marker ${existsSync(markerA)}, store ${existsSync(store)}`);
 
-    // ---- e · a key typed on Settings goes to the person's own key file, shown set, never its value
+    // ---- e · a key typed on Settings goes to the folder's key file (keys are per install), shown set, never its value
     const value = `sk-goal-${randomInt(1e9)}`;
     const put = await fetch(`${serverA.origin}/api/flows/app-admin-keys`, { method: "POST", headers: { "content-type": "application/json", origin: serverA.origin }, body: JSON.stringify({ keys: { OPENAI_API_KEY: value } }) });
-    const keyFile = join(HOME, ".flow-state", ".env");
+    const keyFile = join(a, ".flow-state", ".env");
     const inFile = existsSync(keyFile) && readFileSync(keyFile, "utf8").includes(`OPENAI_API_KEY=${value}`);
     if (!put.ok || !inFile) failures.push(`e:key-file: the key route answered ${put.status} and ${keyFile} ${inFile ? "holds" : "doesn't hold"} it`);
-    if (existsSync(join(a, ".flow-state", ".env"))) failures.push("e:not-folder: a key landed in the folder's .env");
+    if (existsSync(join(HOME, ".flow-state", ".env"))) failures.push("e:not-home: a key landed in ~/.flow-state/.env, the personal layer");
     const me = createClient({ userId: USER, baseUrl: serverA.origin });
     const keys = (await me.view(viewRef("app-admin", "keys"), {})) as { value?: { keys: { name: string; from: string | null }[] } };
     const listed = keys.value?.keys.find((k) => k.name === "OPENAI_API_KEY");
-    if (listed?.from !== "user") failures.push(`e:shown-set: the keys view says ${JSON.stringify(listed)}`);
+    if (listed?.from !== "folder") failures.push(`e:shown-set: the keys view says ${JSON.stringify(listed)}`);
     if (JSON.stringify(keys).includes(value)) failures.push("e:never-value: the keys view answered the key's value");
     tell.over("e: key file line", inFile ? [keyFile] : []);
     evidence.push(`e: key in ${keyFile}, view from=${listed?.from}`);
@@ -200,9 +200,8 @@ await runGoal(async (failures, tell) => {
   }
   evidence.push("d: init, start and doctor refused each old path by name");
 
-  // ---- f · an opt-in in a key file never opts serve into plain HTTP -------------------------------
-  mkdirSync(join(HOME, ".flow-state"), { recursive: true });
-  writeFileSync(join(HOME, ".flow-state", ".env"), "TEAMMATES_ALLOW_HTTP=1\n");
+  // ---- f · an opt-in in the trusted folder's key file never opts serve into plain HTTP -------------
+  writeFileSync(join(a, ".flow-state", ".env"), "TEAMMATES_ALLOW_HTTP=1\n");
   const serve = teammates(["serve", a, "--host", "0.0.0.0", "--port", "0"], { ...ENV, TEAMMATES_PASSWORD_HASH: hashPassword("a long enough password") });
   if (serve.status !== 2) failures.push(`f:refused: serve with TEAMMATES_ALLOW_HTTP only in a key file exited ${serve.status}: ${said(serve).slice(-300)}`);
   evidence.push(`f: serve exited ${serve.status}`);

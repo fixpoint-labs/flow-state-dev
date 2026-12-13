@@ -22,12 +22,17 @@ flowchart TD
 The tree carries no decision cards: each edge is a rule the epic or the closure rule already set,
 or an engineering call below.
 
-<a name="keys-per-app"></a>
-## Decided by the owner: model keys are per app
+<a name="keys-per-install"></a><a name="keys-per-app"></a>
+## Decided by the owner: keys per install
 
-Jake, 2026-12-12, verbatim: "Not sure where per person/user came from. At most I'd imagine per
-org, but for now it can be per app". So leg d asserts that every model call on a multi-principal
-host, a generator's and an evaluator's, uses the app's key, and asserts no key per principal.
+Jake, 2026-12-13, verbatim: "yes, do one key file per install and file BYOK. Org level BYOK would
+be the target, not user level. ... for right now we are focused on single user setups with only
+keeping things open for multi-org later." It replaces his 2026-12-12 per-app wording ("for now it
+can be per app"). `~/.flow-state/` is the personal layer (settings, plugins, workers, trust), never
+keys; keys live in the install folder's `.flow-state/.env`, launch env overrides (FIX-3230). So leg
+d asserts that every model call on a multi-principal host, a generator's and an evaluator's, uses
+the install's key, that a second app on the same install resolves the same key, and that a key in
+`~/.flow-state/.env` is not read; it asserts no key per principal.
 Leg d keeps the data half (ER-9): principals and tenants land in separate directories and read
 none of each other's. Leg d depends on FIX-3212, which removes the per-principal key path and
 into which FIX-3204 is to fold once Jake has seen FIX-3212's list. The epic's D8 and ER-11 still say per principal; their amendment is
@@ -43,7 +48,7 @@ its own small epic-spec PR, opened now, not at wrap.
   |---|---|---|
   | FIX-3203 (#6400) | a · `a:fill` | The fill's stylesheet applies, read as computed style |
   | FIX-3205 (#6396) | a · `a:link` | A linked folder `settings.json` is refused |
-  | FIX-3212 (FIX-3204 to fold in; #6399 paused) | d · `d:app-key` | On a multi-principal host, generators and evaluators both use the app's key |
+  | FIX-3212 (FIX-3204 to fold in; #6399 paused), FIX-3230 | d · `d:app-key` | On a multi-principal host, generators and evaluators both use the install's key; two apps on one install share it |
   | FIX-3198 (#6403, spec) | d · gate rule; item 3 | Leg d takes only its gate rule: loopback, so no sign-in. Its own goal joins item 3 |
   | FIX-3209 (none yet) | the repository check | The spelling test fails on a violation outside `core` in CI; the run already runs it uncached |
 
@@ -96,9 +101,10 @@ one commit and one host. Watermark: `main` at `bf9d4f17ba`.
 - **Review (#6409)** — Codex clean on `65a17de`. Gitar's one optional finding: the blockers are
   now named one by one, FIX-3189 and 3191 included.
 - **Direction approved by the EM under Jake's delegation (2026-12-12): no one-way door.**
-- **Owner decision (Jake, 2026-12-12)** — model keys are per app: leg d drops its per-principal
-  key check for `d:app-key`, whose control is `principal-key-file`: a different key in alice's
-  user-scope `.env`, which the app's key must still win over. The control patches the kit's host
+- **Owner decision (Jake, 2026-12-12, now keys per install, 2026-12-13)** — leg d drops its per-principal
+  key check for `d:app-key`, whose control is `user-file-layer` (it was `principal-key-file`): a
+  different key in alice's user-scope `.env` and in `~/.flow-state/.env`, which the install's key
+  must still win over. The control patches the kit's host
   path, not fixture code. Leg d then points at
   FIX-3212, and the D8 and ER-11 amendment moves to its own epic-spec PR (Architect's coherence check).
 - **Cursor's security review (2026-12-12)** — no two callers differed by org alone: leg d gains a

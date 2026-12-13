@@ -37,7 +37,7 @@ async function appFolder(): Promise<string> {
   return root;
 }
 
-/** Put `line` in the person's own key file, `~/.flow-state/.env`. */
+/** Put `line` in `~/.flow-state/.env`, the personal layer: never read for keys, so nothing there reaches `serve` either. */
 function inKeyFile(line: string): void {
   mkdirSync(join(HOME, ".flow-state"), { recursive: true });
   writeFileSync(join(HOME, ".flow-state", ".env"), `${line}\n`);

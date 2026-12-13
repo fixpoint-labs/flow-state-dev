@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 426" role="img" aria-label="D8, where user-scope settings live on a server; model keys are per app, not here. Chosen: a directory per principal, encoded with scopeFolder&#x27;s encoder, on a host that serves more than one principal. Instead of: one ~/.flow-state for the whole process. It comes down to the first row, whether a second principal reads the first&#x27;s settings: with one directory it does, and its write replaces them. Second row, the price: every read and write takes the principal, and a multi-principal host that omits it throws. Third row, a tie: a single-user install keeps ~/.flow-state either way. Locks in: leg d reads settings and data; keys are the app&#x27;s. Flips if no host ever serves more than one principal."
+<svg viewBox="0 0 940 426" role="img" aria-label="D8, where user-scope settings live on a server; model keys are per install, not here. Chosen: a directory per principal, encoded with scopeFolder&#x27;s encoder, on a host that serves more than one principal. Instead of: one ~/.flow-state for the whole process. It comes down to the first row, whether a second principal reads the first&#x27;s settings: with one directory it does, and its write replaces them. Second row, the price: every read and write takes the principal, and a multi-principal host that omits it throws. Third row, a tie: a single-user install keeps ~/.flow-state either way. Locks in: leg d reads settings and data; keys are the install&#x27;s. Flips if no host ever serves more than one principal."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -89,7 +89,7 @@
     <rect class="foot" x="16" y="336" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="357">LOCKS IN</text>
     <text class="t-b" x="32" y="377">Leg d reads the second&#x27;s settings and data</text>
-    <text class="t-s" x="32" y="395">model keys are the app&#x27;s, not a principal&#x27;s</text>
+    <text class="t-s" x="32" y="395">model keys are the install&#x27;s, not a principal&#x27;s</text>
   </g>
 
   <g id="flips-if">

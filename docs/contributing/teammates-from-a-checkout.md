@@ -256,8 +256,9 @@ Keep your own coding agent, model and user in `~/.flow-state/settings.json`: the
 wins over yours, so the repository commits none of them. In a trusted checkout, a setting saved on
 the *Settings* screen rewrites the committed `.flow-state/settings.json`: commit it in a pull
 request or revert it. A coding run starts from the commit, never the changed file, and can't
-change `.flow-state/` itself. Untrusted, *Settings* can't write the folder's file. Keys come from
-your own key file, `~/.flow-state/.env`, which the Settings screen writes. These variables, read
+change `.flow-state/` itself. Untrusted, *Settings* can't write the folder's file. Keys are per
+install: they come from the trusted folder's `.flow-state/.env`, which the Settings screen writes;
+`~/.flow-state/.env` is not read for keys. These variables, read
 only from where the server was started (never from a key file), are read over the settings:
 
 | Variable | What it sets | Default |

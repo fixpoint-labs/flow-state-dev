@@ -2,8 +2,8 @@
 /**
  * The Settings screen, drawn against a real folder's server (in process), over the app kit's admin
  * flow: what a person changes there lands in the folder's `settings.json` → `teammates` and the
- * person's own key file and nothing else, a key is never shown back, and a setting a variable pins is
- * shown but not offered.
+ * folder's key file (keys are per install) and nothing else, a key is never shown back, and a
+ * setting a variable pins is shown but not offered.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { execFileSync } from "node:child_process";
@@ -26,7 +26,7 @@ afterEach(async () => {
   for (const step of cleanups.splice(0).reverse()) await step();
 });
 
-/** A home of the tests' own: the person's key file and trust record are under it. */
+/** A home of the tests' own: the trust record is under it, and `~/.flow-state/.env`, which holds no keys. */
 const HOME = mkdtempSync(join(tmpdir(), "teammates-screens-home-"));
 const homeBefore = process.env.HOME;
 beforeAll(() => {
@@ -36,7 +36,8 @@ afterAll(() => {
   process.env.HOME = homeBefore;
   rmSync(HOME, { recursive: true, force: true });
 });
-const KEY_FILE = join(HOME, ".flow-state", ".env");
+/** The install's key file, where the screen saves keys: the folder's `.flow-state/.env`. */
+const keyFile = (root: string) => join(root, ".flow-state", ".env");
 
 const LOAD = { timeout: 10_000 };
 // Each case opens a folder's server: its first read takes seconds under a full suite.
@@ -56,7 +57,6 @@ const savedSettings = (root: string) => (JSON.parse(readFileSync(join(root, ".fl
 async function drawn(ui: React.ReactElement, { launch = {} }: { launch?: Record<string, string> } = {}) {
   const root = mkdtempSync(join(tmpdir(), "teammates-screens-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  cleanups.push(() => rmSync(KEY_FILE, { force: true }));
   execFileSync("git", ["init", "-q", root]);
   mkdirSync(join(root, ".flow-state"));
   writeFileSync(join(root, ".flow-state", "settings.json"), "{}\n");
@@ -117,11 +117,10 @@ describe("the Settings screen", () => {
   });
 
   it("keeps what a person typed while the settings change elsewhere, as another group's save does", async () => {
-    await drawn(<SettingsScreen />);
+    const { root } = await drawn(<SettingsScreen />);
     const name = (await screen.findByLabelText("Team name", undefined, LOAD)) as HTMLInputElement;
     fireEvent.change(name, { target: { value: "Acme" } });
-    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
-    writeFileSync(KEY_FILE, "OPENAI_API_KEY=sk-elsewhere\n");
+    writeFileSync(keyFile(root), "OPENAI_API_KEY=sk-elsewhere\n");
     await screen.findByRole("button", { name: "Remove OpenAI key" }, LOAD);
     expect(name.value).toBe("Acme");
   });
@@ -148,19 +147,20 @@ describe("the Settings screen", () => {
   it("names the settings file and key file the server sends, not paths it builds itself", async () => {
     const { root } = await drawn(<SettingsScreen />);
     await screen.findByText(join(realpathSync(root), ".flow-state", "settings.json"), undefined, LOAD);
-    await screen.findByText(KEY_FILE, undefined, LOAD);
+    await screen.findByText(keyFile(realpathSync(root)), undefined, LOAD);
   });
 
-  it("saves a key to the person's own key file, not the folder, and shows it as set, never its value", async () => {
+  it("saves a key to the folder's key file, not ~/.flow-state/.env, and shows it as set, never its value", async () => {
     const { root } = await drawn(<SettingsScreen />);
     fireEvent.click(await screen.findByRole("button", { name: "Add OpenAI key" }, LOAD));
     fireEvent.change(screen.getByLabelText("OPENAI_API_KEY"), { target: { value: "sk-from-the-screen" } });
     fireEvent.click(within(screen.getByRole("form", { name: "OpenAI key" })).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(readFileSync(KEY_FILE, "utf8")).toMatch(/^OPENAI_API_KEY=sk-from-the-screen$/m), LOAD);
+    await waitFor(() => expect(readFileSync(keyFile(root), "utf8")).toMatch(/^OPENAI_API_KEY=sk-from-the-screen$/m), LOAD);
     await screen.findByRole("button", { name: "Remove OpenAI key" }, LOAD);
     expect(document.body.textContent).not.toContain("sk-from-the-screen");
-    // Nowhere in the folder: not its .env, its settings, or the store the server keeps there.
-    expect(filesHolding(join(root, ".flow-state"), "sk-from-the-screen")).toEqual([]);
+    // Only in the key file: not the settings, the store the server keeps in the folder, or the home folder.
+    expect(filesHolding(join(root, ".flow-state"), "sk-from-the-screen")).toEqual([keyFile(root)]);
+    expect(filesHolding(HOME, "sk-from-the-screen")).toEqual([]);
   });
 
   it("offers Sign out only behind teammates serve's sign-in, posting to its route", async () => {

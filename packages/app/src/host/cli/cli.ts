@@ -25,7 +25,7 @@ import { SettingsError, kitSettings } from "../../settings";
 import { resolveTrust, type TrustedKit } from "../../trust";
 import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
-import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
+import { folderLine, IGNORED_HOME_KEYS, keysGoIn, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
 import { isLoopbackHost } from "@flow-state-dev/node";
 import { pluginCommands } from "./plugin-commands";
 import { AppHostError } from "../server/host-error";
@@ -70,8 +70,8 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   /**
    * `"single"` (default): one person's install; start-up applies the keys to
    * `process.env`. `"multi"`: a server for many; user-scope settings are each
-   * principal's own, and model keys are the app's (no user `.env` is read for
-   * them), which every principal's calls use.
+   * principal's own. Model keys are per install on either (no user `.env` is
+   * read for them), and every principal's calls use them.
    */
   readonly principals?: Principals;
   /** For `doctor`: each coding harness's readiness, from `harnessReadiness`. */
@@ -404,6 +404,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     const keys = await readKeys(where);
     for (const { name, file } of keys.refused) line("warn", "Keys", `${name} in ${file} is ignored: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs`, "Set it in the shell, or remove it");
     if (keys.refused.length === 0) line("ok", "Keys", `${keys.files.length} env file${keys.files.length === 1 ? "" : "s"} read`);
+    for (const file of keys.ignored) line("off", "Keys", `${file} is not read: ${IGNORED_HOME_KEYS}`, keysGoIn(workingRoot));
     for (const harness of (await options.readiness?.()) ?? []) {
       if (harness.ready) line("ok", harness.label, "ready");
       else line("off", harness.label, `not set up: ${harness.reason ?? "unknown"}`, harness.remedy ?? undefined);

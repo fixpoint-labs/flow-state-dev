@@ -1,7 +1,8 @@
 # Teammates as a server: `teammates serve` behind its sign-in, its folder at /data/app in the /data
 # volume (a git repository: its settings in .flow-state/settings.json, its data in .flow-state/data/),
 # the sign-in password's hash beside it at /data/sign-in.hash, and HOME at /data/home, so the trust
-# record and the operator's own keys (~/.flow-state/) survive a new container.
+# record (~/.flow-state/) survives a new container. Model keys come from the container's environment,
+# or the Settings screen, which saves them in the folder's /data/app/.flow-state/.env.
 #
 #   docker compose up -d          # with compose.yaml beside this file
 #
