@@ -38,7 +38,7 @@ import { parseHookSlotKey, REQUEST_FINISHED, REQUEST_STARTED } from "@flow-state
 import { resolveSharedUserCellKey } from "../stores/scope-keys";
 import type { StoreRegistry } from "../stores/types";
 import { FlowStateConfigError } from "../errors/flow-error";
-import { deadHookLine, fillFromFiles, formatInstallReport, type FileFill, type FileSlot, type FolderSources, type InstallReport } from "../folder/fill";
+import { deadHookLine, fillFromFiles, formatInstallReport, keyedByScope, type FileFill, type FileSlot, type FolderSources, type InstallReport } from "../folder/fill";
 
 /** What construction settled about the kits, for start-up to install. */
 export interface KitPlan {
@@ -359,28 +359,7 @@ function fileContributions(
       contributions.set(key, given.map(({ from, value }) => ({ from, value })));
       continue;
     }
-    const winners = new Map<string, { from: string; scopeIndex: number; entry: unknown }>();
-    for (const { from, scopeIndex, value } of given) {
-      if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        problems.push(`slot "${key}" is keyed, but the reader of ${from} returned something other than a record of entries.`);
-        continue;
-      }
-      for (const [entryKey, entry] of Object.entries(value)) {
-        const earlier = winners.get(entryKey);
-        if (earlier !== undefined && earlier.scopeIndex === scopeIndex) {
-          problems.push(`slot "${key}": the key "${entryKey}" is filled by ${earlier.from} and by ${from}; withhold one of them.`);
-          continue;
-        }
-        winners.set(entryKey, { from, scopeIndex, entry });
-      }
-    }
-    const byFile = new Map<string, Record<string, unknown>>();
-    for (const [entryKey, { from, entry }] of winners) {
-      const record = byFile.get(from) ?? Object.create(null);
-      record[entryKey] = entry;
-      byFile.set(from, record);
-    }
-    contributions.set(key, [...byFile].map(([from, value]) => ({ from, value })));
+    contributions.set(key, keyedByScope(key, given, problems));
   }
   return contributions;
 }

@@ -136,4 +136,11 @@ Run over the set, not per member: see the spec-set PR body.
   (BP-034). The App kit fixtures' `root: import.meta.url` lines are deleted; `buildUiFills` keeps
   its own `root` for a fill's entry.
 
+- **Amendment 3 (2026-12-13), EM call** — Workforce may import the engine only through its
+  subpaths, so `readWorkforceRoster` no longer starts a throwaway runtime. The slot fill is exposed on
+  `@flow-state-dev/engine/folder` as `fillSlotsFromFiles(slots, folders)`: the shared walk, then each
+  keyed slot by scope and each list in walk order, returning the values and the install report. Its
+  keyed merge (`keyedByScope`) is the one `createFlowState`'s install uses, so there is one path. The
+  boundary rule is not widened.
+
 **Open: none.**
