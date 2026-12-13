@@ -123,6 +123,10 @@ It comes down to the undo: only a restart can put the last good plugins back.
 - **Rollback puts back enables, not trees.** A plugin replaced since the last good start lists
   as "not enabled," with why. ER-3's "and the trees they name" would keep a copy of every
   replaced plugin.
+- **A restored enable whose tree is gone is dropped, not restored.** If a batch removed plugin X
+  and the restart then fails, X's folder no longer exists. The rollback drops X's enable and the
+  page lists X as "removed, not restored", so the start never names a missing tree and the app
+  still comes back up.
 - **The screen and actions are the app kit's**, so every app on it gets them; Teammates mounts
   the page in Settings.
 - **The approve view (ER-8) shows a tree with no base:** files, hash, what it replaces, and that
@@ -170,5 +174,7 @@ inline by the author, since this session has no sub-agent tool. Re-run it fresh 
 - **Draft** — framed as the terminal's install, export and manage on one screen; preview and
   install tied by the hash over the shipped `add`; the plugin rollback and the approve view taken
   from FIX-3161 because this goes first.
+- **Review (Gitar)** — the rollback drops a restored enable whose tree a removal deleted, and
+  reports it as "removed, not restored", because the batch remove-then-failed-restart had no rule.
 
 **Open: three** — [git address](#open-git), [operator](#open-operator), [restart](#open-restart).

@@ -47,8 +47,8 @@ The check reads the served app, the files on disk and the enable record, never a
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/app-kit/plugins-from-the-page/` · model n/a · a real browser against Teammates' screen · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | `a:install` before Install, nothing under `plugins/` and no enable; after it and the restart, the fill is served and the row shows its source. `b:changed` a staged tree altered after preview is refused, nothing enabled. `c:export` the download, added in a second folder, enables the same hash; the first tree's hash is unchanged. `d:manage` off then restart: the fill is gone; on: back; remove: the folder is gone. `e:rollback` a kit that throws at import: after the restart the app answers and the page names what it put back. `f:refused` a second principal and a cross-site request get 403; every file is unchanged |
-| **Input** | A fixture plugin packed with `pack`, with a fill and a kit. A plugin with only a fill, or a second scope, must pass too |
+| **Signal** | `a:install` before Install, nothing under `plugins/` and no enable; after it and the restart, the fill is served and the row shows its source. `b:changed` a staged tree altered after preview is refused, nothing enabled. `c:export` the download, added in a second folder, enables the same hash; the first tree's hash is unchanged. `d:manage` off then restart: the fill is gone; on: back; remove: the folder is gone. `e:rollback` a kit that throws at import: after the restart the app answers and the page names what it put back. In a batch that also removes plugin X, X's enable is not restored and the page lists X as "removed, not restored". `f:refused` a second principal and a cross-site request get 403; every file is unchanged |
+| **Input** | A fixture plugin packed with `pack`, with a fill and a kit; a plugin whose kit throws; a batch that removes one plugin and installs the throwing one before the restart. A plugin with only a fill, or a second scope, must pass too |
 | **Anti-game** | Assert on what the restarted app serves and on disk, not on the action's return or the page's state. Do not seed `plugins/` by hand |
 | **Control that must fail** | `GOAL_CONTROL=ignore-hash` must fail `b:changed`. `GOAL_CONTROL=no-plugin-rollback` must fail `e:rollback`. Today's `main` fails `a:install` |
 
@@ -134,7 +134,7 @@ screen or terminal, goes through the one install step.
 
 **Net: up, by one screen and its routes,** with no second install, enable, restart or undo path.
 
-## Sign off
+## Need your sign-off
 
 **[The goal](#the-goal-and-how-well-know-its-met), at that size,** with the plugin rollback in
 it. If wrong: a screen whose first broken plugin keeps the desktop app down.
@@ -142,11 +142,13 @@ it. If wrong: a screen whose first broken plugin keeps the desktop app down.
 **[The debt](#whats-already-here-and-the-debt), up by one screen:** the install step, enable
 record and rollback are extended, not copied. If wrong: a second install path by FIX-3161.
 
-**Open: three,** each with a recommendation.
+**Open: three,** hardest first, each with a recommendation. Each links to its full six-part ask.
 
-1. **[Git address](DECISIONS.md#open-git):** only where the server is your own machine. The one
-   to weigh: it is the hard one to take back.
-2. **[Who the operator is](DECISIONS.md#open-operator):** the rule Settings already uses.
-3. **[Restart or reload](DECISIONS.md#open-restart):** restart, after you approve it.
+1. **[Git address: fetched by any server, or only when the server is your own machine?](DECISIONS.md#open-git)**
+   I recommend your own machine only. The one to weigh: it is the hard one to take back.
+2. **[Operator: anyone at this computer, or only someone who signed in?](DECISIONS.md#open-operator)**
+   I recommend the rule Settings already uses.
+3. **[After a change: restart with your approval, or reload in place?](DECISIONS.md#open-restart)**
+   I recommend restart, after you approve it.
 
 Feature · `app` (host, admin, react) + `teammates` · large · epic [FIX-3167](https://github.com/fixpoint-labs/flow-state-dev/pull/6469)
