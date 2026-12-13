@@ -17,7 +17,7 @@ import { FlowProvider, useFlowContext, useView, type BlockComponentType, type Re
 import { CLASS_KEYS, MAP_KEYS, mergeRenderers, RenderersProvider } from "@flow-state-dev/react/internal";
 import { ITEM_RENDERERS_KIT, ITEM_RENDERERS_SLOT, UI_FILLS_FLOW, UI_FILLS_VIEW, type ListedUiFill } from "../ui/contract";
 import { hostLibraryTable } from "./host-libraries";
-import { importFill } from "./load-fill";
+import { importFill, loadFillStylesheet } from "./load-fill";
 
 const FILLS: ViewRef = viewRef(UI_FILLS_FLOW, UI_FILLS_VIEW);
 
@@ -31,13 +31,13 @@ export type UiSlotFill = { readonly key: string; readonly title?: string; readon
 type Loaded = { readonly component: ComponentType<any> } | { readonly error: string };
 const modules = new Map<string, Promise<Loaded>>();
 
-/** Import the fill at `url` once. Never rejects. */
-function load(url: string): Promise<Loaded> {
+/** Import the fill at `url` once, with the stylesheet at `css` when it has one. Never rejects. */
+function load(url: string, css: string | undefined): Promise<Loaded> {
   let loading = modules.get(url);
   if (loading === undefined) {
     hostLibraryTable();
-    loading = importFill(url).then(
-      (module) => (typeof module.default === "function" || isComponentObject(module.default) ? { component: module.default as ComponentType<any> } : { error: "The fill's module doesn't default-export a component." }),
+    loading = Promise.all([importFill(url), css === undefined ? undefined : loadFillStylesheet(css)]).then(
+      ([module]) => (typeof module.default === "function" || isComponentObject(module.default) ? { component: module.default as ComponentType<any> } : { error: "The fill's module doesn't default-export a component." }),
       (error: unknown) => ({ error: errorText(error) }),
     );
     modules.set(url, loading);
@@ -67,7 +67,10 @@ export function useUiSlot(kit: string, slot: string): { readonly settled: boolea
   const read = useView(FILLS, { slot: `${kit}.${slot}` } as never);
   const { userId } = useFlowContext();
   const listed = read.value as readonly ListedUiFill[] | undefined;
-  const urls = (listed ?? []).flatMap((fill) => ("url" in fill ? [addressFor(fill.url, userId)] : []));
+  const sources = (listed ?? []).flatMap((fill) =>
+    "url" in fill ? [{ url: addressFor(fill.url, userId), css: fill.css === undefined ? undefined : addressFor(fill.css, userId) }] : [],
+  );
+  const urls = sources.map((source) => source.url);
   const [loaded, setLoaded] = useState<Readonly<Record<string, Loaded>>>({});
   const owned = useRef<readonly string[]>([]);
   const urlsKey = urls.join(" ");
@@ -80,15 +83,15 @@ export function useUiSlot(kit: string, slot: string): { readonly settled: boolea
       const kept = Object.entries(before).filter(([url]) => now.has(url));
       return kept.length === Object.keys(before).length ? before : Object.fromEntries(kept);
     });
-    for (const url of urls) {
-      void load(url).then((result) => {
+    for (const { url, css } of sources) {
+      void load(url, css).then((result) => {
         if (current) setLoaded((before) => (before[url] === result ? before : { ...before, [url]: result }));
       });
     }
     return () => {
       current = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- imports again only when the listed addresses change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- imports again only when the listed addresses change; a stylesheet shares its module's build hash.
   }, [urlsKey]);
   const fills = useMemo<readonly UiSlotFill[]>(
     () =>

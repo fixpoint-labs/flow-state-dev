@@ -17,12 +17,16 @@
  *                only the page's one React and one @flow-state-dev/react can do that
  *   a:bundled    the good fill's `clsx` output is on the page: a library outside
  *                HOST_LIBRARIES came with the fill
+ *   a:styled     the good fill's line is drawn in the colour its own stylesheet gives it:
+ *                the stylesheet the fill imports loads with it
  *   b:late       after a restart with one more plugin, its fill draws
  *   b:no-rebuild the page's bundle is byte-for-byte the one built before the restart
  *
  * Controls:
- *   GOAL_CONTROL=no-import  the page is built with a `UiSlot` that never imports a fill
- *                           (the view still lists them): must FAIL a:good
+ *   GOAL_CONTROL=no-import      the page is built with a `UiSlot` that never imports a fill
+ *                               (the view still lists them): must FAIL a:good
+ *   GOAL_CONTROL=no-stylesheet  the page is built with a `UiSlot` that never links a fill's
+ *                               stylesheet (it imports every module): must FAIL a:styled alone
  *
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-ui-slot-fill-draws/run.mts
  */
@@ -35,8 +39,8 @@ import { fixturePath, freePort, goalTmpDir, REPO_ROOT, runGoal, startHost, type 
 import { launchChromium } from "../../lib/playwright.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROL !== "no-import") {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: no-import`);
+if (CONTROL !== "" && CONTROL !== "no-import" && CONTROL !== "no-stylesheet") {
+  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: no-import, no-stylesheet`);
   process.exit(2);
 }
 
@@ -44,15 +48,21 @@ const scratch = goalTmpDir("a-ui-slot-fill-draws");
 const staticDir = join(scratch, "static");
 const fixture = (name: string) => fixturePath(import.meta.url, name);
 
-/** The control: `UiSlot` lists its fills and imports none of them. */
-const neverImport: Plugin = {
-  name: "goal-control-no-import",
+/** A control: the page's loader of a fill (`load-fill.ts`) as `contents`. */
+const loaderAs = (name: string, contents: string): Plugin => ({
+  name: `goal-control-${name}`,
   setup(on) {
-    on.onLoad({ filter: /packages[\\/]app[\\/]src[\\/]react[\\/]load-fill\.ts$/ }, () => ({
-      contents: "export const importFill = () => new Promise(() => {});",
-      loader: "ts",
-    }));
+    on.onLoad({ filter: /packages[\\/]app[\\/]src[\\/]react[\\/]load-fill\.ts$/ }, () => ({ contents, loader: "ts" }));
   },
+});
+const CONTROLS: Record<string, Plugin> = {
+  /** `UiSlot` lists its fills and imports none of them. */
+  "no-import": loaderAs("no-import", "export const importFill = () => new Promise(() => {});\nexport const loadFillStylesheet = () => Promise.resolve();"),
+  /** `UiSlot` imports every fill and links no stylesheet, saying it has. */
+  "no-stylesheet": loaderAs(
+    "no-stylesheet",
+    "export const importFill = (url: string) => import(/* @vite-ignore */ new URL(url, document.baseURI).href);\nexport const loadFillStylesheet = () => Promise.resolve();",
+  ),
 };
 
 /** Build the app's page once, and return its bundle's hash. */
@@ -66,7 +76,7 @@ async function buildPage(): Promise<string> {
     jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' },
     logLevel: "silent",
-    plugins: CONTROL === "no-import" ? [neverImport] : [],
+    plugins: CONTROL === "" ? [] : [CONTROLS[CONTROL]!],
   });
   writeFileSync(join(staticDir, "index.html"), `<!doctype html><html><head><meta charset="utf-8"><title>goal app</title></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
   return pageHash();
@@ -88,7 +98,7 @@ async function startGoalHost(fills: string, port: number): Promise<Host> {
 }
 
 /** Open the page and wait until `text` is drawn, or a few seconds pass. What the page shows, as text. */
-async function read(page: Page, origin: string, waitFor: string): Promise<{ text: string; alerts: string[] }> {
+async function read(page: Page, origin: string, waitFor: string): Promise<{ text: string; alerts: string[]; goodColor: string | undefined }> {
   await page.goto(origin);
   await page.getByText(waitFor).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
   // Every fill had its chance: the control's never land, so this is the settled page.
@@ -96,6 +106,12 @@ async function read(page: Page, origin: string, waitFor: string): Promise<{ text
   return {
     text: await page.locator("main").innerText(),
     alerts: await page.getByRole("alert").allInnerTexts(),
+    goodColor: await page
+      .locator("main")
+      .getByText("good fill drawn")
+      .first()
+      .evaluate((node) => getComputedStyle(node).color, undefined, { timeout: 1_000 })
+      .catch(() => undefined),
   };
 }
 
@@ -121,6 +137,8 @@ await runGoal(async (failures, tell) => {
     const secondReact = consoleErrors.filter((line) => /Invalid hook call|more than one copy of React/i.test(line));
     if (secondReact.length > 0) failures.push(`a:one-react: the browser reported a second React: ${secondReact.join(" | ")}`);
     if (!first.text.includes("library bundled")) failures.push(`a:bundled: the good fill's clsx output isn't on the page`);
+    // `fixtures/ui/good.css` colours the line rgb(12, 34, 56); the page's own colour is the browser's default.
+    if (first.goodColor !== "rgb(12, 34, 56)") failures.push(`a:styled: the good fill's line isn't drawn in its stylesheet's colour; it is ${JSON.stringify(first.goodColor)}`);
     const badAlert = first.alerts.find((alert) => alert.includes("the bad fill threw on purpose"));
     if (badAlert === undefined) failures.push(`a:in-place: no error for the bad fill is drawn; alerts: ${JSON.stringify(first.alerts)}`);
     else if (!badAlert.includes("The bad panel")) failures.push(`a:in-place: the error doesn't name the bad fill's place: ${JSON.stringify(badAlert)}`);
@@ -134,7 +152,7 @@ await runGoal(async (failures, tell) => {
 
     return {
       failures,
-      evidence: `first page: ${JSON.stringify(first.text)}; alerts: ${JSON.stringify(first.alerts)}; after restart: ${JSON.stringify(second.text)}; page bundle ${builtHash.slice(0, 12)} unchanged`,
+      evidence: `first page: ${JSON.stringify(first.text)}; good fill's colour: ${first.goodColor}; alerts: ${JSON.stringify(first.alerts)}; after restart: ${JSON.stringify(second.text)}; page bundle ${builtHash.slice(0, 12)} unchanged`,
     };
   } finally {
     host.stop();
