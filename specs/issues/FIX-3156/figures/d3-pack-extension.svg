@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D3, what a plugin pack&#x27;s file is called. Chosen: name-version.fsd-plugin. Instead of: keeping .fsd-plugin.tgz. It comes down to double-clicking a pack: the OS reads only the last extension, so it finds Teammates for .fsd-plugin, and an archive tool for .tgz unless the app claims every tarball. The price: a rename in the app kit, its pending changeset and tests. A tie: what is inside the file. Locks in the public file name for every app on the kit. Flips if a release has already sent .fsd-plugin.tgz files to people."
+<svg viewBox="0 0 940 420" role="img" aria-label="D3, what a plugin pack&#x27;s file is called. Chosen: name-version.fsd-plugin. Instead of: keeping .fsd-plugin.tgz. It comes down to double-clicking a pack: the OS reads only the last extension, so it finds Teammates for .fsd-plugin, and an archive tool for .tgz unless the app claims every tarball. The price: a rename in the app kit, its pending changeset and its fixture names; nothing is added for the old name. A tie: what is inside the file. Locks in the public file name for every app on the kit. Flips if a release has already sent .fsd-plugin.tgz files to people."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -66,7 +66,7 @@
     <text class="t-lbl" x="32" y="222">WHAT CHANGES</text>
     <text class="mark minus" x="228" y="224">−</text>
     <text class="t-b" x="248" y="223">A rename in the app kit</text>
-    <text class="t-s" x="248" y="241">one constant, tests, a changeset; old name refused</text>
+    <text class="t-s" x="248" y="241">one constant, fixture names, a changeset</text>
     <text class="mark plus" x="592" y="224">+</text>
     <text class="t-b" x="612" y="223">Nothing</text>
     <text class="t-s" x="612" y="241">menu and window drops only</text>

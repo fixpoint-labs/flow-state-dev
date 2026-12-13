@@ -47,7 +47,7 @@ processes after Quit, never the app's own report.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/teammates-desktop/a-clean-machine-opens-the-app/`: its `goal.md` names a CI job that builds the app, then runs the packaged app's self-check, on a macOS runner (the DMG, mounted) and on a Linux runner (the unpacked build, under a virtual display). Scripted model. Run by the implementer at completion; verdict in the implementation PR |
-| **Signal** | **a** the page answers from the server the app started, and that process's executable is the bundled Node. **b** after first run, the folder holds `.flow-state/settings.json` and is trusted. **c** a turn gets the scripted answer. **d** a pack delivered as the OS delivers an opened file shows the install question; nothing is on disk before yes; after yes the plugin is in the folder and listed. **e** after Quit, the server process the app started and its children have exited and the port refuses connections, within 10 seconds |
+| **Signal** | **a** the page answers from the server the app started, and that process's executable is the bundled Node; with another process already listening on a loopback port, the window never loads that process's page. **b** after first run, the folder holds `.flow-state/settings.json` and is trusted. **c** a turn gets the scripted answer. **d** a pack delivered as the OS delivers an opened file shows the install question; nothing is on disk before yes; after yes the plugin is in the folder and listed. **e** after Quit, the server process the app started and its children have exited and the port refuses connections, within 10 seconds |
 | **Input** | A fresh home folder and the example plugin, packed. A folder the person picks instead of the default, or a second plugin, must pass too |
 | **Anti-game** | Don't assert on the app's log lines, on a mocked server process, or on the checkout run. Run with no `node` on `PATH`, so a system Node can't stand in |
 | **Control that must fail** | `GOAL_CONTROL=system-node` (start the server on the first `node` on `PATH`) must FAIL **a**. `GOAL_CONTROL=leave-host` (Quit closes the window only) must FAIL **e**. Both on both runners, shown in the PR before the PASS |
@@ -97,17 +97,21 @@ desktop app is private and gets none.
 
 ```mermaid
 flowchart LR
-  W["desktop window"] -->|"spawn · launcher channel"| N["bundled Node · teammates start · --no-open"]
+  W["desktop window"] -->|"spawn · launcher channel"| N["bundled Node · teammates start · --port 0"]
   N --> R["restart parent"]
-  R --> H["app host · /healthz"]
-  W -->|"waits for 200, then loads"| H
+  R --> H["app host · the port it bound"]
+  N -->|"reports that port · first start and each restart"| W
+  W -->|"loads only the reported port"| H
   W -->|"Quit closes the channel"| N
   O["OS: open file · drop"] --> W
   W -->|"the pack's path"| I["the install screen · FIX-3227"]
 ```
 
-The window starts the one command every route runs, and stops it by closing the channel it
-started it with: a channel works on every OS, where a signal does not.
+The window starts the one command every route runs, on port 0, and loads only the port `start`
+reports back over the channel it started it with. It picks no port and probes none, so a process
+that already holds a port can't be loaded in its place. If `start` exits before it reports, the
+window shows the error. Quit closes the same channel: a channel works on every OS, where a signal
+does not.
 
 ## What stays as it is
 
@@ -129,15 +133,15 @@ started it with: a channel works on every OS, where a signal does not.
 | The Settings screen's keys and coding-agent fields, and the harness readiness pill | **Builds on.** They are the rest of first run, in place of a desktop wizard |
 | `packPlugin` / `addPlugin` and `PLUGIN_ARCHIVE_EXTENSION` (FIX-3173) | **Amends** the extension only ([D3](DECISIONS.md#d3)). Same archive, same checks |
 | The plugin install screen (FIX-3227, not built) | **Builds on.** The desktop hands it an opened pack; it has no install screen of its own |
-| `/healthz` (`@flow-state-dev/node`) | **Builds on.** How the window knows the server is up; #6288's ready message is not brought back |
+| The restart parent's port reservation for `--port 0` (`app-host`) | **Builds on.** `start` picks the port; the window is told it, never guesses it |
 | Epic FIX-3151 [D9](../../epics/FIX-3151/DECISIONS.md#d9) | **Superseded in part.** Kept: Electron, bundled Node, the DMG, signing. Replaced: the folder in `Application Support` and the first-run asks (D2), "Mac app" (D1), the `.teammates-kit` type (already retired by FIX-3173; D3 says what a pack is) |
 | [#6288](https://github.com/fixpoint-labs/flow-state-dev/pull/6288) (closed) | **Reused in part**: the DMG build, the Node download and checksum, the CI job, the window and menu. Not reused: `login-path.ts`, `first-run.ts`, the setup pages, the `desktop` subpaths into Teammates' sources |
 
 | Adds | Existing piece considered | Why it doesn't fit, or how composed |
 |---|---|---|
 | `apps/teammates-desktop` (private): the window, the menu, the OS events | `teammates start` opening a browser | A browser tab can't be the target of a double-clicked pack or a Dock drop, and needs Node first. The window composes `start`; it serves nothing |
-| `start` stops when the process that launched it closes its channel | The restart parent's SIGTERM drain (`app-host`) | Extends it: the same drain, reached by a channel. SIGTERM on Windows kills the parent without the drain and leaves the server running ([decided, not asked](DECISIONS.md#decided-not-asked)) |
-| One table of per-OS facts in the desktop app | `process.platform` checks where needed | One place FIX-3228 fills in, and the one place the Linux leg proves is reached ([D1](DECISIONS.md#d1)) |
+| A launcher channel on `start`: it reports the port it bound when a server is serving, and stops when the channel closes | The restart parent's SIGTERM drain and its `onFirstReady` (`app-host`); `/healthz` on a pre-picked port | Extends both: the same drain and the same ready point, reached by a channel. SIGTERM on Windows skips the drain; a pre-picked port can be taken by another process ([decided, not asked](DECISIONS.md#decided-not-asked)) |
+| One table of per-OS decisions in the desktop app: tool `PATH` for the coding agents, menu shortcuts, installer settings | `process.platform` checks where needed; Electron's and Node's own per-OS APIs | One place FIX-3228 fills in, and the one place the Linux leg proves is reached. What Electron or Node already resolves per OS stays with them ([D1](DECISIONS.md#d1)) |
 
 | The debt | |
 |---|---|

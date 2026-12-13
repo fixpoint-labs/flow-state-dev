@@ -28,8 +28,8 @@ here so it has a check behind it.
 | | |
 |---|---|
 | **Instead of** | A Mac app now and a port later: #6288's `apps/teammates-mac`, with a login-shell `PATH` read, `~/Library` paths and macOS events spread through the main process |
-| **Because** | A rule nobody checks drifts on the first macOS-only convenience. With every per-OS fact in one table (where the person's tools are, where the window keeps its own browser data, the menu's shortcuts, how an opened file arrives, installer settings), and the packaged self-check run on Linux in CI, a macOS-only path fails a build before FIX-3228 starts. The code stops the server by closing a channel, not by a POSIX signal, for the same reason |
-| **Locks in** | The name `teammates-desktop` (the app folder, the CI job, the product's own word), a Linux leg on every desktop build from now on, and a table FIX-3228 fills in for Windows. A macOS nicety that can't be put in the table is refused, or waits for a reason to change this |
+| **Because** | A rule nobody checks drifts on the first macOS-only convenience. With every per-OS decision in one table (where the person's tools are for the coding agents' `PATH`, the menu's shortcuts, installer settings), and the packaged self-check run on Linux in CI, a macOS-only path fails a build before FIX-3228 starts. The code stops the server by closing a channel, not by a POSIX signal, for the same reason |
+| **Locks in** | The name `teammates-desktop` (the app folder, the CI job, the product's own word), a Linux leg on every desktop build from now on, and a table FIX-3228 fills in for Windows. The table holds decisions only: what Electron and Node already resolve per OS (the app-data folder, how an opened file arrives) stays in their own APIs and one handler, not in the table. A macOS nicety that can't be put in the table is refused, or waits for a reason to change this |
 
 ![D1, how the desktop app treats other operating systems. Chosen: one app with per-OS facts in one table and a Linux leg in CI. Instead of: a Mac app now and a port later. It comes down to what FIX-3228 costs: packaging, against a rewrite of the main process. The price: a Linux CI leg on every build, and macOS conveniences that don't fit the table are refused. Tie: what a Mac user sees. Locks in the name and the Linux leg. Flips if Windows and Linux are dropped from the roadmap](figures/d1-platform-neutral.svg)
 
@@ -59,9 +59,9 @@ team.
 |---|---|
 | **Instead of** | Keeping `.fsd-plugin.tgz` (FIX-3173), and opening packs only from an *Install plugin…* menu item and drops on the open window |
 | **Because** | macOS, Windows and Linux file managers pick the app for a file by its last extension. For `.fsd-plugin.tgz` that is `.tgz`, so the app could open packs only by claiming every tarball on the machine. A single-part extension lets a double-click and a Dock drop find Teammates on all three. The format inside is unchanged (a gzip tar), and no release has carried the old name yet: its changeset is still pending |
-| **Locks in** | The public file name people send each other, in the app kit, so every app on the kit gets it, not only Teammates. Under BP-034, `add` refuses an old `.fsd-plugin.tgz` by name and says to rename it; nothing reads both. Call sites that the rename moves in the same PR, or builds from `PLUGIN_ARCHIVE_EXTENSION`: the FIX-3175 closure goal ([#6422](https://github.com/fixpoint-labs/flow-state-dev/pull/6422)), which packs `*.fsd-plugin.tgz` and calls `add` on it, and the FIX-3238 test fixtures ([#6463](https://github.com/fixpoint-labs/flow-state-dev/pull/6463)), which write the literal name |
+| **Locks in** | The public file name people send each other, in the app kit, so every app on the kit gets it, not only Teammates. The rename changes `PLUGIN_ARCHIVE_EXTENSION` and the existing fixture names, and adds nothing for the old name: it never shipped, so there is nothing to migrate or refuse by name (BP-034: abandoned). Nothing reads both. Call sites that the rename moves in the same PR, or builds from `PLUGIN_ARCHIVE_EXTENSION`: the FIX-3175 closure goal ([#6422](https://github.com/fixpoint-labs/flow-state-dev/pull/6422)), which packs `*.fsd-plugin.tgz` and calls `add` on it, and the FIX-3238 test fixtures ([#6463](https://github.com/fixpoint-labs/flow-state-dev/pull/6463)), which write the literal name |
 
-![D3, what a plugin pack's file is called. Chosen: name-version.fsd-plugin. Instead of: keeping .fsd-plugin.tgz. It comes down to double-clicking a pack: the OS finds Teammates for the single extension, and for .tgz finds an archive tool unless the app claims every tarball. The price: a rename in the app kit, a pending changeset and its tests. Tie: what is inside the file. Locks in the public file name. Flips if a release has already sent .fsd-plugin.tgz to people](figures/d3-pack-extension.svg)
+![D3, what a plugin pack's file is called. Chosen: name-version.fsd-plugin. Instead of: keeping .fsd-plugin.tgz. It comes down to double-clicking a pack: the OS finds Teammates for the single extension, and for .tgz finds an archive tool unless the app claims every tarball. The price: a rename in the app kit, its pending changeset and its fixture names. Tie: what is inside the file. Locks in the public file name. Flips if a release has already sent .fsd-plugin.tgz to people](figures/d3-pack-extension.svg)
 
 It comes down to the double-click: the OS only reads `.tgz`, so the old name opens in an archive tool.
 
@@ -72,10 +72,15 @@ Then the old name stays, and the desktop opens packs from the menu and from drop
 
 - **The desktop composes `start`, never `runAppHost` in Electron's own Node.** Native modules
   (SQLite) are built for the bundled Node 24, and every route runs the command (epic ER-1). The
-  window passes `--no-open`, a free loopback port, and a launch environment with Electron's own
-  variables removed.
-- **The window waits for `/healthz` on the port it chose**, then loads the page. #6288's
-  `ready` message is not brought back: the host already answers the question.
+  window passes `--no-open`, `--port 0`, and a launch environment with Electron's own variables
+  removed. The window picks no port.
+- **The window loads only the port that `start` reports over the launcher channel.** `start`
+  sends the port it actually bound once a server is serving it, on the first start and after each
+  restart, and the window navigates only on a report. The channel is the proof that the server
+  is the one the window started, so no launch token is needed. If `start` exits before it reports
+  a port, the window shows the error and the log, and never probes or loads a port. This closes
+  the gap where another local process takes a pre-picked port, answers `/healthz` and receives
+  the bridge (Gitar, [#6466](https://github.com/fixpoint-labs/flow-state-dev/pull/6466#discussion_r4906490714)).
 - **Quit closes the channel the window launched `start` with; `start` drains and exits when it
   closes.** That is the convergence point for "nothing outlives Quit": the restart parent's drain
   is the one stop path, a signal reaches it on POSIX only, and a channel reaches it everywhere.
@@ -96,8 +101,10 @@ Then the old name stays, and the desktop opens packs from the menu and from drop
   file manager.
 - **Signing is configuration.** The CI job signs and notarizes when the Apple secrets are set, and
   ad-hoc signs otherwise, with the first-open steps in the app's README (epic D9, kept).
-- **The window's own browser data** lives in the OS's app-data folder for the app (Electron's
-  `userData`), from the D1 table.
+- **The window's own browser data** lives where Electron's `app.getPath('userData')` puts it,
+  already per OS; it is not a table row.
+- **An opened pack arrives one way per OS** (`open-file` on macOS, `argv` and `second-instance`
+  elsewhere) and is handled once, in the one handler that hands it to the page.
 
 ## Considered and dropped
 
@@ -108,7 +115,8 @@ Then the old name stays, and the desktop opens packs from the menu and from drop
 | A native Swift shell | Epic D9: nobody here maintains Swift, and it fails D1 outright |
 | No desktop app: a signed `.pkg` that installs Node and the command, and opens a browser tab | Smallest. A browser tab can't receive a double-clicked pack or a Dock drop, and quitting a tab doesn't stop the server |
 | Register `.tgz` as a document type | Teammates would offer to open every tarball on the machine |
-| A `ready` message from `start` over IPC (#6288) | `/healthz` already says it, on every host |
+| The window picks a free port and waits for `/healthz` on it | Between the pick and `start`'s bind, another process can take the port, answer `/healthz` and get the bridge. The port report over the launcher channel replaces it |
+| A per-launch token echoed by `/healthz` | The launcher channel already proves the server is ours; a token adds a second proof and a public field |
 
 ## Analysis
 
@@ -134,5 +142,9 @@ independent read. The reviewer should weigh it as the author's.
 - **Draft** — framed as a window over the command for a person with no terminal, platform-neutral
   by a table and a Linux CI leg; rebuilt on the app host from #6288's build, CI job and window,
   with its setup wizard, folder and macOS-only paths left behind.
+- **Review** — the window no longer picks a port: `start` binds port 0 and reports the port
+  over the launcher channel, because a pre-picked port can be taken by another process that then
+  gets the bridge (Gitar). D3 adds nothing for the old pack name, and D1's table keeps decisions
+  only, because both were weight with nothing to carry (the owner's two cuts).
 
 **Open: none.**
