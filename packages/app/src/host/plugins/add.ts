@@ -62,10 +62,11 @@ export interface AddPluginOptions {
   /** `"folder"` (default): the working root's `.flow-state/`, which must be trusted. `"user"`: the host user's own. */
   readonly scope?: "folder" | "user";
   /**
-   * `"multi"` on a server for many people: there, the user scope is refused, since
-   * no person's own folder is read yet. Default `"single"`.
+   * Whether the host serves one person (`"single"`) or many (`"multi"`). Named by
+   * every caller: on `"multi"` the user scope is refused, since no person's own
+   * folder is read yet.
    */
-  readonly principals?: "single" | "multi";
+  readonly principals: "single" | "multi";
   /** Shown the tree and its hash; `true` enables that tree. */
   readonly allow: (shown: PluginShown) => boolean | Promise<boolean>;
 }

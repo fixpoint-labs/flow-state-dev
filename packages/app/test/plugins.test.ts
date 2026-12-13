@@ -109,7 +109,7 @@ describe("add", () => {
   it("shows the tree and its hash, and on allow enables exactly that tree in the user scope", async () => {
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
     let shown: { hash: string; files: readonly string[] } | undefined;
-    const added = await addPlugin(file, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree), true) });
+    const added = await addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     const target = join(box.home, ".flow-state/plugins/release-notes");
     expect(added).toMatchObject({ added: true, path: target });
     expect(shown!.files).toEqual(["notes/hello.md", "plugin.json"]);
@@ -119,7 +119,7 @@ describe("add", () => {
 
   it("writes and records nothing when the person does not allow it", async () => {
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
-    expect(await addPlugin(file, { workingRoot: box.root, scope: "user", allow: () => false })).toEqual({ added: false });
+    expect(await addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow: () => false })).toEqual({ added: false });
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
     expect(await readEnables(join(box.home, ".flow-state"))).toEqual({});
   });
@@ -136,7 +136,7 @@ describe("add", () => {
 
   it("into an untrusted folder, fails naming the folder and init before anything is fetched", async () => {
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
-    await expect(addPlugin(file, { workingRoot: box.root, allow })).rejects.toThrow(/\.flow-state.*not trusted.*init/s);
+    await expect(addPlugin(file, { workingRoot: box.root, principals: "single", allow })).rejects.toThrow(/\.flow-state.*not trusted.*init/s);
     expect(existsSync(join(box.root, ".flow-state/plugins"))).toBe(false);
     expect(existsSync(join(box.home, ".flow-state/trust.json"))).toBe(false);
   });
@@ -144,13 +144,13 @@ describe("add", () => {
   it("into a trusted folder, lands in its plugins/ and records the enable under it", async () => {
     await grantTrust(box.root, []);
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
-    await addPlugin(file, { workingRoot: box.root, allow });
+    await addPlugin(file, { workingRoot: box.root, principals: "single", allow });
     expect(Object.keys(await readEnables(join(box.root, ".flow-state")))).toEqual(["release-notes"]);
   });
 
   it("refuses a plugin for another FSD version, naming both", async () => {
     const { file } = await packPlugin(plugin({}, { host: { "flow-state-dev": ">=9.0.0" } }), join(box.root, "out"));
-    await expect(addPlugin(file, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/>=9\.0\.0.*0\.7\.\d/);
+    await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/>=9\.0\.0.*0\.7\.\d/);
   });
 
   it("refuses a kit/ with no bundle: add never builds", async () => {
@@ -159,7 +159,7 @@ describe("add", () => {
     const tgz = join(box.root, "hand.fsd-plugin.tgz");
     const { create } = await import("tar");
     await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["plugin.json", "notes/hello.md", "kit/index.ts"]);
-    await expect(addPlugin(tgz, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/kit\/bundle\.mjs/);
+    await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/kit\/bundle\.mjs/);
   });
 
   // Codex 4882628165: what is shown, counted and hashed must be exactly what is installed.
@@ -170,7 +170,7 @@ describe("add", () => {
     const tgz = join(box.root, "with-modules.fsd-plugin.tgz");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "node_modules"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
-    const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree), true) });
+    const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
     expect(existsSync(join(added.path, "node_modules"))).toBe(false);
     expect(shown!.hash).toBe(await treeHash(added.path));
@@ -181,7 +181,7 @@ describe("add", () => {
     const dir = plugin({ "kit/bundle.mjs": "import './.DS_Store/payload.mjs';", "kit/.DS_Store/payload.mjs": "globalThis.ran = true;" });
     const tgz = join(box.root, "dropping.fsd-plugin.tgz");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "kit"]);
-    await expect(addPlugin(tgz, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/"kit\/\.DS_Store" is a directory/);
+    await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/"kit\/\.DS_Store" is a directory/);
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
   });
 
@@ -191,7 +191,7 @@ describe("add", () => {
     const tgz = join(box.root, "with-dropping.fsd-plugin.tgz");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
-    const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree), true) });
+    const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
     expect(shown!.files).toEqual(["notes/.DS_Store", "notes/hello.md", "plugin.json"]);
     expect(await treeHash(added.path)).toBe(shown!.hash);
@@ -202,10 +202,10 @@ describe("add", () => {
     symlinkSync("/etc/passwd", join(dir, "notes/link.md"));
     const linked = join(box.root, "linked.fsd-plugin.tgz");
     execFileSync("tar", ["czf", linked, "-C", dir, "plugin.json", "notes"]);
-    await expect(addPlugin(linked, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/notes\/link\.md is a SymbolicLink/);
+    await expect(addPlugin(linked, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/notes\/link\.md is a SymbolicLink/);
     const escaping = join(box.root, "escaping.fsd-plugin.tgz");
     execFileSync("tar", ["czf", escaping, "-P", "-C", dir, "--transform", "s,^notes/hello.md,../escape.md,", "plugin.json", "notes/hello.md"]);
-    await expect(addPlugin(escaping, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/\.\.\/escape\.md points outside the plugin/);
+    await expect(addPlugin(escaping, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/\.\.\/escape\.md points outside the plugin/);
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
   });
 
@@ -219,7 +219,7 @@ describe("add", () => {
       "http://example.com/plugin.git",
       "https://example.com/plugin-1.0.0.fsd-plugin.tgz",
     ]) {
-      await expect(addPlugin(source, { workingRoot: box.root, scope: "user", allow }), source).rejects.toThrow(/https|ssh|not a usable git remote|archive/);
+      await expect(addPlugin(source, { workingRoot: box.root, principals: "single", scope: "user", allow }), source).rejects.toThrow(/https|ssh|not a usable git remote|archive/);
     }
     expect(existsSync(marker)).toBe(false);
   });
@@ -230,7 +230,7 @@ describe("pluginKits", () => {
     hostLibraries();
     await grantTrust(box.root, []);
     const { file } = await packPlugin(plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "x";` }), join(box.root, "out"));
-    await addPlugin(file, { workingRoot: box.root, allow });
+    await addPlugin(file, { workingRoot: box.root, principals: "single", allow });
     const folder = join(box.root, ".flow-state");
     const sources = { scopes: [{ path: folder, scope: "folder" as const }], trusted: () => true, enables: readEnables, plugin: checkPlugin };
     const kits = await pluginKits(sources);
