@@ -3,6 +3,8 @@
  * fixed ports, restarts it on exit 75 always and on a file change only under
  * `--watch` (`node --watch`, loopback only), opens the browser once, and drains
  * it on SIGTERM. A `--watch` child's pages reload when the next child answers.
+ * A host with a sign-in has the parent make the cookie key once and hand it to
+ * each child that asks, over the IPC channel, so a restart signs no one out.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -86,6 +88,34 @@ export function requestRecoveryRestart(): Promise<never> {
   });
 }
 
+/** How long a child waits for its parent to hand it the sign-in's cookie key. */
+const SIGN_IN_KEY_TIMEOUT_MS = 10_000;
+
+/**
+ * The sign-in's cookie key, asked of the restart parent over the IPC channel
+ * (never the environment or a file). Every child gets the same key, so a
+ * cookie one signed survives a restart.
+ *
+ * @throws Error when this process has no parent to ask, or it doesn't answer in time.
+ */
+export function takeSignInKey(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (process.send === undefined) return reject(new Error("No restart parent to hand this server the sign-in's key."));
+    const onMessage = (message: unknown) => {
+      if (typeof message !== "object" || message === null || !("fsdevSignInKey" in message)) return;
+      clearTimeout(timer);
+      process.off("message", onMessage);
+      resolve(String(message.fsdevSignInKey));
+    };
+    const timer = setTimeout(() => {
+      process.off("message", onMessage);
+      reject(new Error("The restart parent didn't hand this server the sign-in's key."));
+    }, SIGN_IN_KEY_TIMEOUT_MS);
+    process.on("message", onMessage);
+    process.send({ fsdevSignInKeyWanted: true });
+  });
+}
+
 /** Options for {@link superviseHost}. */
 export interface SuperviseOptions {
   host: string;
@@ -99,6 +129,8 @@ export interface SuperviseOptions {
   onFirstReady(url: string): void;
   /** Called each time a child is started again. */
   onRestarting?(): void;
+  /** The sign-in's cookie key, made once here and handed to each child that asks ({@link takeSignInKey}). */
+  signInKey?: string;
 }
 
 /** The supervising parent. */
@@ -167,6 +199,8 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
     exitedOnce = new Promise<void>((resolve) => watcher.once("exit", () => resolve()));
     watcher.on("message", (message) => {
       if (typeof message !== "object" || message === null) return;
+      // A child with a sign-in asks for the one key every child signs cookies with.
+      if (options.signInKey !== undefined && "fsdevSignInKeyWanted" in message) current.send({ fsdevSignInKey: options.signInKey }, () => {});
       if (!ready && "fsdevDevReady" in message) {
         ready = true;
         options.onFirstReady(url);

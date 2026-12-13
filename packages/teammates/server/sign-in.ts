@@ -1,14 +1,12 @@
 /**
  * What `teammates serve`'s sign-in reads: the password's hash, from the environment it was started
- * with and nowhere else, and the shortest password `teammates hash-password` hashes. The server never
- * holds the password itself. The gateway is `gateway.ts`.
+ * with and nowhere else. The server never holds the password itself. The gateway is `gateway.ts`;
+ * `teammates hash-password` is the app kit's.
  */
-import { hashPassword, isPasswordHash } from "@flow-state-dev/node/sign-in";
+import { isPasswordHash } from "@flow-state-dev/node/sign-in";
 
 /** The variable that holds the sign-in password's hash. */
 export const HASH_VARIABLE = "TEAMMATES_PASSWORD_HASH";
-/** The shortest password `teammates hash-password` takes: the server sees only the hash, so this is the one place it is checked. */
-const MIN_PASSWORD_LENGTH = 10;
 
 /**
  * The sign-in password's hash: `TEAMMATES_PASSWORD_HASH` from where Teammates was started. Never
@@ -23,13 +21,4 @@ export function readPasswordHash(startedWith: NodeJS.ProcessEnv): { hash: string
   if (hash === "") return { problem: `${HASH_VARIABLE} isn't set. It's the hash of the password people sign in with. ${make}` };
   if (!isPasswordHash(hash)) return { problem: `${HASH_VARIABLE} isn't a hash from \`teammates hash-password\`. ${make}` };
   return { hash };
-}
-
-/**
- * A hash of `password` for {@link HASH_VARIABLE}.
- * @returns The hash, or why the password can't be used.
- */
-export function makePasswordHash(password: string): { hash: string } | { problem: string } {
-  if (password.length < MIN_PASSWORD_LENGTH) return { problem: `The password is ${password.length} characters; a server needs at least ${MIN_PASSWORD_LENGTH} characters.` };
-  return { hash: hashPassword(password) };
 }

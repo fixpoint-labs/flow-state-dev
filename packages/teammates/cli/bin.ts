@@ -8,13 +8,14 @@
  *     teammates serve [folder] [--port n] [--host h]
  *     teammates hash-password < password
  *
- * Every command is the app kit's `createAppCli`: `init`, `start` and `doctor` its own, `serve`,
- * `hash-password` and `--version` mounted as Teammates' `commands`. The folder's settings are
+ * Every command is the app kit's `createAppCli`: `init`, `start`, `doctor` and `hash-password` its
+ * own, `serve` and `--version` mounted as Teammates' `commands`. The folder's settings are
  * `.flow-state/settings.json` → `teammates`, its data `.flow-state/data/teammates/`, and keys the
  * person's own (`~/.flow-state/.env`). With no folder named: this one if it holds
  * `.flow-state/settings.json`, else `~/Teammates`. A folder on Teammates' layout from before
  * `.flow-state/` is refused by name. `init` makes a folder no repository holds one (`gitRepository`).
- * `start` binds loopback only; `serve` puts a sign-in in front of it for a network.
+ * `start` binds loopback only unless `TEAMMATES_PASSWORD_HASH` turns the kit's sign-in on; `serve`
+ * puts its own sign-in in front of a loopback `start`.
  */
 import type { AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
@@ -30,7 +31,7 @@ import { teammates } from "../kit.mts";
 import { DEFAULT_PORT, OLD_LAYOUT, teamName } from "../server/kit.ts";
 import { packageRoot } from "../server/package-root.ts";
 import { teammatesReadiness } from "../server/readiness.ts";
-import { HASH_VARIABLE, makePasswordHash, readPasswordHash } from "../server/sign-in.ts";
+import { HASH_VARIABLE, readPasswordHash } from "../server/sign-in.ts";
 
 /** Bad arguments or a folder a command refuses: exit 2, before anything is written or listens. */
 const refused = (message: string) => new AppHostError(message, 2);
@@ -56,8 +57,6 @@ const cli = createAppCli({
   pages: "@flow-state-dev/teammates/app",
   // D1: the folder `init` makes Teammates' becomes a git repository when none holds it.
   gitRepository: true,
-  // `start` serves with no sign-in: off loopback, that would be every machine on the network.
-  loopbackOnly: { hint: "To serve others on a network, run: teammates serve --host <host>" },
   pageMeta: (): Record<string, string> => (launchEnv()[BEHIND_SIGN_IN] === "1" ? { [SIGN_IN_META]: "1" } : {}),
   readiness: () => readiness.read(),
   start: (opened) => teammatesApp(opened),
@@ -66,10 +65,6 @@ const cli = createAppCli({
       summary: `Run it as a server others reach, behind a password (its hash in ${HASH_VARIABLE})`,
       options: { port: { type: "string" }, host: { type: "string" } },
       run: ({ values, positionals }) => serve(values, positionals),
-    },
-    "hash-password": {
-      summary: "Read a password on stdin and print the hash serve takes",
-      run: () => hashPasswordCommand(),
     },
     "--version": {
       summary: "Print the version",
@@ -108,8 +103,9 @@ async function serve(values: AppCommandArgs["values"], positionals: readonly str
     names: { secureCookie: "TEAMMATES_SECURE_COOKIE", allowHttp: "TEAMMATES_ALLOW_HTTP" },
   });
   if (refusal !== undefined) throw refused(refusal);
-  // The server doesn't inherit the hash. This process's own /proc entry still holds it, and a
-  // coding run under the same user can read it there: D8 accepts that (an offline guess at the hash).
+  // The server doesn't inherit the hash, so the loopback `start` behind the gateway runs no sign-in
+  // of its own. This process's own /proc entry still holds it, and a coding run under the same user
+  // can read it there: D8 accepts that (an offline guess at the hash).
   delete process.env[HASH_VARIABLE];
   process.env[BEHIND_SIGN_IN] = "1";
   // The folder, chosen once by `start`'s own rules: the gateway's cookie is named after it, and `start` is handed it.
@@ -153,28 +149,6 @@ async function serve(values: AppCommandArgs["values"], positionals: readonly str
   gateway.closeAllConnections();
   await new Promise((resolveClose) => gateway.close(resolveClose));
   return code;
-}
-
-/**
- * `teammates hash-password`: read a password on stdin (its first line) and print the hash `serve`
- * takes as TEAMMATES_PASSWORD_HASH. On stdin, not as an argument, so it stays out of shell history
- * and the process list. A password under 10 characters is refused here, the one place it is seen.
- */
-async function hashPasswordCommand(): Promise<number> {
-  if (process.stdin.isTTY) process.stderr.write("Password (at least 10 characters), then Enter: ");
-  let input = "";
-  for await (const chunk of process.stdin) {
-    input += String(chunk);
-    if (input.includes("\n")) break;
-  }
-  const made = makePasswordHash(input.split(/\r?\n/)[0] ?? "");
-  // On stderr, never stdout: stdout is the hash, and a script writes it to a file.
-  if ("problem" in made) {
-    process.stderr.write(`${made.problem}\n`);
-    return 2;
-  }
-  process.stdout.write(`${made.hash}\n`);
-  return 0;
 }
 
 await cli.run(process.argv);

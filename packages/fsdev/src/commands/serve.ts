@@ -2,25 +2,28 @@
  * `fsdev serve` command — starts a production HTTP server for the flow API and
  * MCP endpoints, with no DevTool UI.
  *
- * The production counterpart to `fsdev dev`: it loads the app's committed
- * `fsdev.config.*` (never directory discovery), hands the app's `FlowState` to
- * `@flow-state-dev/node`'s `serve()` with no `staticDir` (so the DevTool SPA is
- * never mounted), and binds PaaS-friendly defaults (`$HOST ?? 0.0.0.0`,
- * `$PORT ?? 3000`) — the inverse of `dev`'s localhost + fixed port. Before
- * binding a network host it runs the shared loopback-bind guard, which refuses to
- * expose a flow that would run on the framework's default (unauthenticated)
- * principal resolver.
+ * The production counterpart to `fsdev dev`, through the same host: it loads
+ * the app's committed `fsdev.config.*` (never directory discovery) and hands
+ * its `FlowState` to the app kit's `runAppHost` with no app and no DevTool, no
+ * restart parent and no sign-in, binding PaaS-friendly defaults
+ * (`$HOST ?? 0.0.0.0`, `$PORT ?? 3000`) — the inverse of `dev`'s localhost +
+ * fixed port. Before binding a network host the host runs the shared
+ * loopback-bind guard, which refuses to expose a flow that would run on the
+ * framework's default (unauthenticated) principal resolver.
  */
 import type { Command } from "commander";
-import { serve } from "@flow-state-dev/node";
+import { runAppHost } from "@flow-state-dev/app/host";
 import { resolveRuntimeSource } from "../resolve-runtime";
 import { CliError } from "../resolve-block";
 import { cliAction, collectValues } from "../cli-options";
-import { EXIT_SUCCESS, EXIT_CONFIG_ERROR } from "../exit-codes";
+import { EXIT_CONFIG_ERROR } from "../exit-codes";
 import { errorText } from "@flow-state-dev/core/helpers";
 
+/** The port when neither `--port` nor `$PORT` names one. */
+const DEFAULT_PORT = 3000;
+
 interface ServeCommandOptions {
-  /** `-p, --port` — omit to let `$PORT ?? 3000` apply via serve(). */
+  /** `-p, --port` — omit to let `$PORT ?? 3000` apply. */
   port?: string;
   /** `--host` — omit to let `$HOST ?? 0.0.0.0` apply. */
   host?: string;
@@ -51,21 +54,10 @@ export function registerServeCommand(program: Command): void {
 
 /** Core execution logic for `fsdev serve`, separated for testability. */
 export async function executeServeCommand(options: ServeCommandOptions): Promise<void> {
-  // Resolve and validate the port. `--port` wins; else `$PORT` (which serve()
-  // would otherwise read and truncate); else undefined, so serve() applies its
-  // 3000 default. Both explicit sources require an all-digits string in range —
-  // `parseInt` would silently truncate `3000abc` to 3000 or `1e3` to 1 and bind
-  // the wrong port on a typo, and the docs classify an invalid port as exit 3.
-  const envPort = process.env.PORT;
-  const portInput =
-    options.port ?? (envPort !== undefined && envPort.length > 0 ? envPort : undefined);
-  let port: number | undefined;
-  if (portInput !== undefined) {
-    port = /^\d+$/.test(portInput) ? Number(portInput) : NaN;
-    if (!Number.isInteger(port) || port < 0 || port > 65535) {
-      throw new CliError(`Invalid port: ${portInput}`, EXIT_CONFIG_ERROR);
-    }
-  }
+  // `--port` wins, else `$PORT`, else 3000. A shell `$PORT` is checked here,
+  // before any config loads; one only an env file sets is read once the files
+  // load, below.
+  let port = parsePort(options.port ?? nonEmpty(process.env.PORT));
 
   // Load .env and the committed config. requireConfig throws before directory
   // discovery runs, so a repo with conventional flow modules doesn't import them
@@ -83,75 +75,72 @@ export async function executeServeCommand(options: ServeCommandOptions): Promise
     throw new CliError("fsdev serve requires a committed fsdev config.", EXIT_CONFIG_ERROR);
   }
 
-  // $HOST fallback mirrors serve()'s $PORT handling (an empty env value counts as
-  // unset) and preserves the documented `HOST=127.0.0.1` local-only recipe for
-  // apps migrating off a hand-written entrypoint.
+  try {
+    port ??= parsePort(nonEmpty(process.env.PORT));
+  } catch (err) {
+    await resolved.flowState.dispose().catch(() => {});
+    throw err;
+  }
+
+  // $HOST fallback mirrors $PORT's (an empty env value counts as unset) and
+  // preserves the documented `HOST=127.0.0.1` local-only recipe for apps
+  // migrating off a hand-written entrypoint.
   const envHost = process.env.HOST;
   const host =
     options.host ?? (envHost !== undefined && envHost.length > 0 ? envHost : undefined) ?? "0.0.0.0";
 
-  // Serve over HTTP with no staticDir (no DevTool UI, ever). serve owns the
-  // node:http bridge and unbuffered SSE; the config's adapters (e.g. MCP) mount
-  // as they do under `dev`. handleSignals: false so shutdown lives in one path.
-  const handle = await serve(resolved.flowState, {
+  // No app and no DevTool, so the host mounts no pages; the config's adapters
+  // (e.g. MCP) mount as they do under `dev`. The host installs the
+  // SIGINT/SIGTERM path that drains and disposes the FlowState, and releases
+  // it when the guard or the listen fails.
+  const flowState = resolved.flowState;
+  const server = await runAppHost({
     host,
+    port: port ?? DEFAULT_PORT,
+    cwd: options.cwd ?? process.cwd(),
+    open: false,
     allowUnauthenticated: options.allowUnauthenticated,
-    port,
-    basePath: "/api/flows",
-    handleSignals: false,
-  }).catch(async (err: unknown) => {
-    // A guard or listen failure — ownership never transferred, so
-    // dispose the FlowState. Surface as a config error (exit 3): an operational
-    // misconfiguration a deployment script can act on, not an internal bug.
-    await resolved.flowState.dispose().catch(() => {});
-    throw new CliError(
-      `Failed to start server on ${host}:${port ?? process.env.PORT ?? 3000}: ` +
-        `${errorText(err)}`,
-      EXIT_CONFIG_ERROR,
-    );
+    runtime: async () => ({
+      serveApp: flowState,
+      // The config's flow keys: listing the flow kinds would initialize the stores before the bind.
+      flowNames: flowState.meta.flowKeys,
+      dataLine: `config: ${resolved.configPath}`,
+      releaseRuntime: () => flowState.dispose(),
+    }),
+  }).catch((err: unknown) => {
+    // A guard or listen failure: an operational misconfiguration a deployment
+    // script can act on (exit 3), not an internal bug.
+    throw new CliError(`Failed to start server on ${host}:${port ?? DEFAULT_PORT}: ${errorText(err)}`, EXIT_CONFIG_ERROR);
   });
 
-  // Install the graceful-shutdown path BEFORE awaiting readiness. serve() was
-  // called with handleSignals: false, so until these are registered a SIGTERM
-  // during a slow store cold start would hit Node's default (immediate exit) —
-  // skipping request drain and store/worker disposal. handle.close() disposes
-  // the FlowState (via createServerApp), so we don't dispose separately here.
-  let shuttingDown = false;
-  const shutdown = async () => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    process.stderr.write("\nShutting down...\n");
-    await handle.close();
-    process.exit(EXIT_SUCCESS);
-  };
-  const onSignal = () => void shutdown();
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
-
   // Router construction (store init + adapter route validation, e.g. duplicate
-  // MCP bindings) runs async inside createServerApp and, on failure, surfaces
-  // only as /healthz 500 — serve() itself resolves once the socket binds. Await
-  // it here so a post-bind init failure fails `fsdev serve` with EXIT_CONFIG_ERROR
-  // (what the deployment docs and process supervisors expect) instead of leaving
-  // a bound process that 500s every request. ready() observes the same memoized
-  // init createServerApp already kicked off — no double initialization. If a
-  // signal already began shutdown while we waited, don't announce success.
+  // MCP bindings) runs async once the server binds and, on failure, surfaces
+  // only as /healthz 500. Await it here so a post-bind init failure fails
+  // `fsdev serve` with EXIT_CONFIG_ERROR (what the deployment docs and process
+  // supervisors expect) instead of leaving a bound process that 500s every
+  // request. ready() observes the same memoized init — no double initialization.
   try {
-    await resolved.flowState.ready();
+    await flowState.ready();
   } catch (err) {
-    process.off("SIGINT", onSignal);
-    process.off("SIGTERM", onSignal);
-    if (!shuttingDown) await handle.close().catch(() => {});
-    throw new CliError(
-      `Server failed to initialize: ${errorText(err)}`,
-      EXIT_CONFIG_ERROR,
-    );
+    // close() drains the server and disposes the FlowState.
+    await server.close().catch(() => {});
+    throw new CliError(`Server failed to initialize: ${errorText(err)}`, EXIT_CONFIG_ERROR);
   }
-  if (shuttingDown) return;
+}
 
-  process.stderr.write("\n");
-  process.stderr.write(`  Server running at http://${host}:${handle.port}\n`);
-  process.stderr.write(`  API:    http://${host}:${handle.port}/api/flows\n`);
-  process.stderr.write(`  Config: ${resolved.configPath}\n`);
-  process.stderr.write("\n");
+/** An env value, with an empty one as unset. */
+function nonEmpty(value: string | undefined): string | undefined {
+  return value !== undefined && value.length > 0 ? value : undefined;
+}
+
+/**
+ * A port from `--port` or `$PORT`: an all-digits string in range, else exit 3.
+ * `parseInt` would silently truncate `3000abc` to 3000 or `1e3` to 1 and bind
+ * the wrong port on a typo, and the docs classify an invalid port as exit 3.
+ */
+function parsePort(input: string | undefined): number | undefined {
+  if (input === undefined) return undefined;
+  const port = /^\d+$/.test(input) ? Number(input) : NaN;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new CliError(`Invalid port: ${input}`, EXIT_CONFIG_ERROR);
+  return port;
 }
