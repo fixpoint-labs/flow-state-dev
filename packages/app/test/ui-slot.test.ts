@@ -17,10 +17,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListedUiFill } from "../src/ui/contract";
 
 const pending = new Map<string, { resolve: (module: unknown) => void; reject: (error: unknown) => void }>();
+const pendingSheets = new Map<string, { resolve: () => void; reject: (error: unknown) => void }>();
 vi.mock("../src/react/load-fill", () => ({
   importFill: (url: string) =>
     new Promise((resolve, reject) => {
       pending.set(url, { resolve, reject });
+    }),
+  loadFillStylesheet: (url: string) =>
+    new Promise<void>((resolve, reject) => {
+      pendingSheets.set(url, { resolve, reject });
     }),
 }));
 
@@ -45,6 +50,7 @@ async function resolveFill(url: string, component: ComponentType<any>) {
 
 beforeEach(() => {
   pending.clear();
+  pendingSheets.clear();
   listed = {};
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -107,6 +113,33 @@ describe("UiSlot", () => {
     listed = { "my-app.panels": [fillAt("my-app.panels", "as-ada")] };
     render(createElement(FlowProvider, { userId: "ada", children: createElement(UiSlot, { kit: "my-app", slot: "panels" }) }));
     expect([...pending.keys()]).toEqual(["/f/as-ada.js?v=1&userId=ada"]);
+  });
+
+  it("loads the stylesheet a fill imports, as the page's user, and draws the fill only once both have landed", async () => {
+    listed = { "my-app.panels": [fillAt("my-app.panels", "styled", { css: "/f/styled.css?v=1" }), fillAt("my-app.panels", "plain")] };
+    render(createElement(FlowProvider, { userId: "ada", children: createElement(UiSlot, { kit: "my-app", slot: "panels" }) }));
+    // Started with the module, not after it; and a fill with no stylesheet loads none.
+    expect([...pendingSheets.keys()]).toEqual(["/f/styled.css?v=1&userId=ada"]);
+    await resolveFill("/f/styled.js?v=1&userId=ada", () => createElement("p", null, "styled fill"));
+    // Drawn before its stylesheet lands, the fill would flash unstyled.
+    expect(screen.queryByText("styled fill")).toBeNull();
+    await act(async () => {
+      pendingSheets.get("/f/styled.css?v=1&userId=ada")!.resolve();
+    });
+    expect(screen.getByText("styled fill")).toBeTruthy();
+  });
+
+  it("draws a fill whose stylesheet didn't load as its error, saying so", async () => {
+    listed = { "my-app.panels": [fillAt("my-app.panels", "unstyled", { title: "Styled panel", css: "/f/unstyled.css?v=1" })] };
+    render(createElement(UiSlot, { kit: "my-app", slot: "panels" }));
+    await resolveFill("/f/unstyled.js?v=1", () => createElement("p", null, "drawn unstyled"));
+    await act(async () => {
+      pendingSheets.get("/f/unstyled.css?v=1")!.reject(new Error("The stylesheet /f/unstyled.css?v=1 didn't load."));
+    });
+    expect(screen.queryByText("drawn unstyled")).toBeNull();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Styled panel, in my-app.panels, didn't load.");
+    expect(alert.textContent).toContain("/f/unstyled.css?v=1 didn't load");
   });
 
   it("forgets an address the view no longer lists: listed again, it is imported again", async () => {
