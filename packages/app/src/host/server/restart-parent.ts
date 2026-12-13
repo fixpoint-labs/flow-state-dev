@@ -3,8 +3,9 @@
  * fixed ports, restarts it on exit 75 always and on a file change only under
  * `--watch` (`node --watch`, loopback only), opens the browser once, and drains
  * it on SIGTERM. A `--watch` child's pages reload when the next child answers.
- * A host with a sign-in has the parent make the cookie key once and hand it to
- * each child that asks, over the IPC channel, so a restart signs no one out.
+ * A host with a sign-in has the parent make the cookie key once and hand it,
+ * with the password's hash, to each child that asks, over the IPC channel: a
+ * restart signs no one out, and no child's environment holds the hash.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -42,6 +43,8 @@ export interface WatchChild {
    * ({@link requestRecoveryRestart}). The parent hands it to that next child only.
    */
   readonly recovering?: boolean;
+  /** Set when the parent holds a sign-in: the child asks for it ({@link takeHandedSignIn}). */
+  readonly signIn?: true;
 }
 
 /**
@@ -88,32 +91,60 @@ export function requestRecoveryRestart(): Promise<never> {
   });
 }
 
-/** How long a child waits for its parent to hand it the sign-in's cookie key. */
-const SIGN_IN_KEY_TIMEOUT_MS = 10_000;
+/** How long a child waits for its parent to hand it the sign-in. */
+const SIGN_IN_TIMEOUT_MS = 10_000;
+
+/** What a restart parent hands each child that serves behind its sign-in. */
+export interface HandedSignIn {
+  /** The cookie key: the same for every child, so a cookie one signed survives a restart. */
+  readonly key: string;
+  /** The password's hash, kept out of the child's environment so nothing the child starts inherits it. */
+  readonly hash: string;
+}
+
+/** The parent's one answer to this process: `start` and the host both read it. */
+let handedSignIn: Promise<HandedSignIn> | undefined;
 
 /**
- * The sign-in's cookie key, asked of the restart parent over the IPC channel
- * (never the environment or a file). Every child gets the same key, so a
- * cookie one signed survives a restart.
+ * The sign-in, asked of the restart parent over the IPC channel (never the
+ * environment or a file), once per process: a second call gets the same
+ * answer. Node's IPC channel is a pipe on every platform.
  *
  * @throws Error when this process has no parent to ask, or it doesn't answer in time.
  */
-export function takeSignInKey(): Promise<string> {
+export function takeHandedSignIn(): Promise<HandedSignIn> {
+  handedSignIn ??= readSignInFromParent();
+  return handedSignIn;
+}
+
+function readSignInFromParent(): Promise<HandedSignIn> {
   return new Promise((resolve, reject) => {
-    if (process.send === undefined) return reject(new Error("No restart parent to hand this server the sign-in's key."));
+    if (process.send === undefined) return reject(new Error("No restart parent to hand this server the sign-in."));
     const onMessage = (message: unknown) => {
-      if (typeof message !== "object" || message === null || !("fsdevSignInKey" in message)) return;
+      if (typeof message !== "object" || message === null || !("fsdevSignIn" in message)) return;
       clearTimeout(timer);
       process.off("message", onMessage);
-      resolve(String(message.fsdevSignInKey));
+      const handed = message.fsdevSignIn as HandedSignIn;
+      resolve({ key: String(handed.key), hash: String(handed.hash) });
     };
     const timer = setTimeout(() => {
       process.off("message", onMessage);
-      reject(new Error("The restart parent didn't hand this server the sign-in's key."));
-    }, SIGN_IN_KEY_TIMEOUT_MS);
+      reject(new Error("The restart parent didn't hand this server the sign-in."));
+    }, SIGN_IN_TIMEOUT_MS);
     process.on("message", onMessage);
-    process.send({ fsdevSignInKeyWanted: true });
+    process.send({ fsdevSignInWanted: true });
   });
+}
+
+/**
+ * The sign-in this process's restart parent holds, or `undefined` when it is
+ * not a restart child or its parent has no sign-in. Reads the child's mark
+ * without taking it, so the host's {@link takeWatchChild} still finds it.
+ */
+export function signInFromParent(): Promise<HandedSignIn | undefined> {
+  const raw = process.env[CHILD_ENV];
+  if (raw === undefined || (JSON.parse(raw) as WatchChild).signIn !== true) return Promise.resolve(undefined);
+  return takeHandedSignIn();
 }
 
 /** Options for {@link superviseHost}. */
@@ -129,8 +160,8 @@ export interface SuperviseOptions {
   onFirstReady(url: string): void;
   /** Called each time a child is started again. */
   onRestarting?(): void;
-  /** The sign-in's cookie key, made once here and handed to each child that asks ({@link takeSignInKey}). */
-  signInKey?: string;
+  /** The sign-in's cookie key, made once here, and the password's hash: handed to each child that asks ({@link takeHandedSignIn}). */
+  signIn?: HandedSignIn;
 }
 
 /** The supervising parent. */
@@ -153,7 +184,7 @@ export interface Supervisor {
 export async function superviseHost(options: SuperviseOptions): Promise<Supervisor> {
   const port = await reservePort(options.host, options.port);
   const devtoolPort = options.devtool ? await reservePort(options.host, 0) : undefined;
-  const child: WatchChild = { port, ...(devtoolPort === undefined ? {} : { devtoolPort }), ...(options.watch ? {} : { restartOnly: true }) };
+  const child: WatchChild = { port, ...(devtoolPort === undefined ? {} : { devtoolPort }), ...(options.watch ? {} : { restartOnly: true }), ...(options.signIn === undefined ? {} : { signIn: true as const }) };
   // Every child after the first follows a restart; the recovery mark goes to the next child only (FIX-3191 D2).
   let spawned = 0;
   let recoverNext = false;
@@ -199,8 +230,8 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
     exitedOnce = new Promise<void>((resolve) => watcher.once("exit", () => resolve()));
     watcher.on("message", (message) => {
       if (typeof message !== "object" || message === null) return;
-      // A child with a sign-in asks for the one key every child signs cookies with.
-      if (options.signInKey !== undefined && "fsdevSignInKeyWanted" in message) current.send({ fsdevSignInKey: options.signInKey }, () => {});
+      // A child with a sign-in asks for the one key every child signs cookies with, and the hash.
+      if (options.signIn !== undefined && "fsdevSignInWanted" in message) current.send({ fsdevSignIn: options.signIn }, () => {});
       if (!ready && "fsdevDevReady" in message) {
         ready = true;
         options.onFirstReady(url);

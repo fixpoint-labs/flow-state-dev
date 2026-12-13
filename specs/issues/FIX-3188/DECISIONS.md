@@ -23,6 +23,11 @@ flowchart TD
 <a name="open"></a>
 ## Open
 
+**Owner, 2026-12-13: all three as recommended.** The starting page is dropped (the issue's "Done
+when" changed to match); the hash goes over the restart parent's channel; the host takes a
+sign-in page name and marks every page when the sign-in is on. FIX-3198 builds strictly to its own
+spec, so 2 and 3 are built in this issue, on top of FIX-3198's code.
+
 <a name="open-1"></a>
 ### Open 1 · The starting page: drop it, as FIX-3198 decided, or reopen FIX-3198 to keep it?
 
@@ -104,7 +109,8 @@ on. Any kit app with a sign-in wants a Sign-out button; this is not Teammates-on
 **What would change my mind.** FIX-3198's implementer is past the point where it is cheap. Then
 this issue adds both to the kit, on a branch stacked on FIX-3198's.
 
-**What being wrong costs.** Cosmetic. One Teammates test changes wording.
+**What being wrong costs.** Functional, not cosmetic: Teammates loses Sign out, and a page can no
+longer tell whether it sits behind the sign-in.
 
 ![Open 3: the host gives a name and a meta tag, recommended, beside Teammates doing without. Decides it: Sign out on every kit app. Price: two small host options. Flips if FIX-3198's build can't take them cheaply](figures/open-sign-in-page.svg)
 
@@ -129,7 +135,7 @@ EM calls, each with what being wrong costs.
   first, then the server" becomes "nothing answers until the server is up" (open 1), and the
   hash-in-environment test holds if open 2 goes as recommended. Their messages may change
   wording where the host words a refusal. *If wrong:* a test that reads as a gateway test.
-- **The "serving at …, behind a sign-in" line and "Sessions end when this command restarts"** are
+- **The "serving at …, behind a sign-in" line and "Sessions end when this command stops"** are
   printed once `/healthz` on the public port answers, by `serve` or the host's banner; the
   implementer's call. Both stay true: a restart keeps sessions, and stopping the command ends
   them (a new cookie key).

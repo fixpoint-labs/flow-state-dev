@@ -177,7 +177,7 @@ mechanisms:
     builtOn: [host]
     overlaps:
       - { id: host, relation: distinct-jobs, note: "host is the process that holds createFlowState and answers a platform; node's serve() is its adapter. This decides which process serves (parent or child), restarts it and serves an app's pages beside the API, through that adapter." }
-      - { id: fsdev, relation: distinct-jobs, note: "fsdev dev and fsdev serve were hosts; they now resolve only their runtime (a config, or discovered flows) and hand it here. Teammates' start is createAppCli's, so it runs under this restart parent too; its serve still fronts a loopback start with its own gateway until FIX-3188." }
+      - { id: fsdev, relation: distinct-jobs, note: "fsdev dev and fsdev serve were hosts; they now resolve only their runtime (a config, or discovered flows) and hand it here. Teammates' start is createAppCli's, so it runs under this restart parent too, and its serve is that start with the sign-in required." }
     status: canonical
     doc: specs/issues/FIX-3181/SPEC.md
 
@@ -509,7 +509,7 @@ mechanisms:
     doc: docs/architecture/authentication.md
 
   - id: sign-in
-    job: A password sign-in in front of a self-hosted server that other machines reach, gating every request behind a signed session cookie, with slow guessing and the start refused off loopback over plain HTTP (`plainHttpRefusal`). It names no principal; the super app and `teammates serve` put it in front of what they proxy, and serve({ signIn }) runs it on its own port, which is how app-host signs every kit app's callers in.
+    job: A password sign-in in front of a self-hosted server that other machines reach, gating every request behind a signed session cookie, with slow guessing and the start refused off loopback over plain HTTP (`plainHttpRefusal`). It names no principal; the super app puts it in front of what it proxies, and serve({ signIn }) runs it on its own port, which is how app-host signs every kit app's callers in, `teammates serve` included.
     package: "@flow-state-dev/node"
     anchor: createSignIn
     file: packages/node/src/sign-in.ts

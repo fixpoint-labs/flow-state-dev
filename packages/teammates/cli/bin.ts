@@ -15,23 +15,16 @@
  * `.flow-state/settings.json`, else `~/Teammates`. A folder on Teammates' layout from before
  * `.flow-state/` is refused by name. `init` makes a folder no repository holds one (`gitRepository`).
  * `start` binds loopback only unless `TEAMMATES_PASSWORD_HASH` turns the kit's sign-in on; `serve`
- * puts its own sign-in in front of a loopback `start`.
+ * is `start` with that sign-in required, on any host.
  */
-import type { AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { styleText } from "node:util";
-import { AppHostError, createAppCli, launchEnv, resolveFolder, type AppCommandArgs } from "@flow-state-dev/app/host";
-import { plainHttpRefusal } from "@flow-state-dev/node/sign-in";
-import { freePort } from "@flow-state-dev/workspace";
+import { AppHostError, createAppCli, launchEnv, signInVariables, type AppCommandArgs } from "@flow-state-dev/app/host";
 import { teammatesApp } from "../server/app.ts";
-import { SIGN_IN_META } from "../server/sign-in-ref.ts";
-import { createGateway } from "../server/gateway.ts";
 import { teammates } from "../kit.mts";
 import { DEFAULT_PORT, OLD_LAYOUT, teamName } from "../server/kit.ts";
 import { packageRoot } from "../server/package-root.ts";
 import { teammatesReadiness } from "../server/readiness.ts";
-import { HASH_VARIABLE, readPasswordHash } from "../server/sign-in.ts";
 
 /** Bad arguments or a folder a command refuses: exit 2, before anything is written or listens. */
 const refused = (message: string) => new AppHostError(message, 2);
@@ -41,12 +34,8 @@ const readiness = teammatesReadiness();
 /** The folder a command opens with none named and this one not Teammates'. */
 const DEFAULT_FOLDER = "~/Teammates";
 
-/**
- * Set by `serve` for the `start` it fronts (its restart parent passes it on): every page that start
- * serves says it sits behind the sign-in, so the Settings screen offers Sign out. Not a secret, and
- * nothing else reads it.
- */
-const BEHIND_SIGN_IN = "TEAMMATES_BEHIND_SIGN_IN";
+/** The variable that holds the sign-in password's hash (`TEAMMATES_PASSWORD_HASH`), read by the kit's host; `serve` requires it. */
+const HASH_VARIABLE = signInVariables("teammates").hash;
 
 const cli = createAppCli({
   app: "teammates",
@@ -57,7 +46,8 @@ const cli = createAppCli({
   pages: "@flow-state-dev/teammates/app",
   // D1: the folder `init` makes Teammates' becomes a git repository when none holds it.
   gitRepository: true,
-  pageMeta: (): Record<string, string> => (launchEnv()[BEHIND_SIGN_IN] === "1" ? { [SIGN_IN_META]: "1" } : {}),
+  // The sign-in page shows the team's own name, as the Settings screen does.
+  signInName: (workingRoot) => teamName(workingRoot, launchEnv()),
   readiness: () => readiness.read(),
   start: (opened) => teammatesApp(opened),
   commands: {
@@ -82,73 +72,22 @@ function version(): string {
 }
 
 /**
- * `teammates serve`: the sign-in gateway (`gateway.ts`) on the public address, in front of `start`
- * on a loopback port. The gateway listens first, showing a page that reloads until the server is up,
- * and stays up across the server's restarts. The password's hash and how the sign-in meets the
- * network (`TEAMMATES_PASSWORD_HASH`, `TEAMMATES_SECURE_COOKIE`, `TEAMMATES_ALLOW_HTTP`,
- * `TEAMMATES_TRUST_PROXY`) are read only from the launch environment, never a key file: anything
- * that writes the folder, or a coding run, can change those.
+ * `teammates serve`: `start` with the kit's sign-in required, on any host, loopback included (a
+ * loopback install behind an HTTPS proxy is still on a network). Its defaults are a server's:
+ * every address, `$PORT` then 4400, no browser. The host does the rest: whether the hash reads,
+ * the plain-HTTP rule, the opt-ins, the cookie, `/healthz` and the restart parent.
  */
-async function serve(values: AppCommandArgs["values"], positionals: readonly string[]): Promise<number> {
+function serve(values: AppCommandArgs["values"], positionals: readonly string[]): Promise<number> {
   const startedWith = launchEnv();
   // An empty PORT, as a host or compose file can set it, means no port was given.
   const port = (values.port as string | undefined) ?? (startedWith.PORT || undefined);
   if (port !== undefined && !/^\d+$/.test(port)) throw refused(`--port must be a number, not "${port}"`);
-  const credential = readPasswordHash(startedWith);
-  if ("problem" in credential) throw refused(credential.problem);
+  // Required on any host, loopback too: a same-machine proxy is still a network.
+  if (!startedWith[HASH_VARIABLE]) throw refused(`${HASH_VARIABLE} isn't set: make it with \`teammates hash-password\` and set it where Teammates starts, never in a folder's .env.`);
   const host = (values.host as string | undefined) ?? "0.0.0.0";
-  const refusal = plainHttpRefusal(host, {
-    secureCookie: startedWith.TEAMMATES_SECURE_COOKIE === "1",
-    allowHttp: startedWith.TEAMMATES_ALLOW_HTTP === "1",
-    names: { secureCookie: "TEAMMATES_SECURE_COOKIE", allowHttp: "TEAMMATES_ALLOW_HTTP" },
-  });
-  if (refusal !== undefined) throw refused(refusal);
-  // The server doesn't inherit the hash, so the loopback `start` behind the gateway runs no sign-in
-  // of its own. This process's own /proc entry still holds it, and a coding run under the same user
-  // can read it there: D8 accepts that (an offline guess at the hash).
-  delete process.env[HASH_VARIABLE];
-  process.env[BEHIND_SIGN_IN] = "1";
-  // The folder, chosen once by `start`'s own rules: the gateway's cookie is named after it, and `start` is handed it.
-  const { workingRoot } = resolveFolder({ folder: positionals[0], cwd: process.cwd(), defaultFolder: DEFAULT_FOLDER, oldLayout: OLD_LAYOUT });
-  const inner = await freePort();
-  // The cookie key is random per process (`createSignIn`'s default): a restart of serve ends every session.
-  const gateway = createGateway({
-    passwordHash: () => credential.hash,
-    target: () => inner,
-    appDir: workingRoot,
-    name: await teamName(workingRoot, startedWith),
-    secureCookie: startedWith.TEAMMATES_SECURE_COOKIE === "1",
-    trustProxy: startedWith.TEAMMATES_TRUST_PROXY === "1",
-  });
-  const publicPort = port === undefined ? DEFAULT_PORT : Number(port);
-  await new Promise<void>((resolveListen, reject) => {
-    gateway.once("error", (error: NodeJS.ErrnoException) =>
-      reject(error.code === "EADDRINUSE" ? refused(`Port ${publicPort} is in use. Is Teammates already serving? Pick another with --port.`) : error),
-    );
-    gateway.listen(publicPort, host, () => resolveListen());
-  });
-  const shown = `http://${host === "0.0.0.0" || host === "::" ? "localhost" : host}:${(gateway.address() as AddressInfo).port}/`;
-  // `start` runs this process's command again for each server it starts (its restart parent), so the
-  // command becomes that `start`: on loopback, at the port the gateway passes requests to.
-  process.argv = [process.argv[0]!, process.argv[1]!, "start", workingRoot, "--port", String(inner), "--host", "127.0.0.1", "--no-open"];
-  let stopped = false;
-  const running = cli.run(process.argv).finally(() => (stopped = true));
-  // Serving is said once the server behind the gateway answers: a folder `start` refuses never gets the line.
-  void (async () => {
-    while (!stopped) {
-      const up = await fetch(`http://127.0.0.1:${inner}/healthz`, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false);
-      if (up && !stopped) {
-        process.stdout.write(`\n  ${styleText("green", "✓")} Teammates is serving at ${styleText("bold", shown)}, behind a sign-in\n  Sessions end when this command restarts. Stop it with Ctrl+C.\n\n`);
-        return;
-      }
-      await new Promise((resolveWait) => setTimeout(resolveWait, 250));
-    }
-  })();
-  const code = await running;
-  // The server has stopped: end the browsers' open streams and sockets with it.
-  gateway.closeAllConnections();
-  await new Promise((resolveClose) => gateway.close(resolveClose));
-  return code;
+  // `start` runs this process's command again for each server it starts (its restart parent), so the command becomes that `start`.
+  process.argv = [process.argv[0]!, process.argv[1]!, "start", ...positionals.slice(0, 1), "--port", port ?? String(DEFAULT_PORT), "--host", host, "--no-open"];
+  return cli.run(process.argv);
 }
 
 await cli.run(process.argv);

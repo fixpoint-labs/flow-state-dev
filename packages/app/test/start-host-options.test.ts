@@ -25,6 +25,13 @@ vi.mock("../src/host/server/serve-host", () => ({
 let launched: Record<string, string> = {};
 vi.mock("../src/keys", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/keys")>()), launchEnv: () => launched }));
 
+// What a restart parent hands this process over IPC, set per test; `undefined`: no parent with a sign-in.
+let handed: { key: string; hash: string } | undefined;
+vi.mock("../src/host/server/restart-parent", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/host/server/restart-parent")>()),
+  signInFromParent: async () => handed,
+}));
+
 const { createAppCli } = await import("../src/host/cli/cli");
 const { hashPassword } = await import("@flow-state-dev/node/sign-in");
 const { readLastFailure } = await import("../src/host/server/last-failure");
@@ -37,6 +44,7 @@ beforeEach(() => {
   given = undefined;
   hostThrows = undefined;
   launched = {};
+  handed = undefined;
 });
 
 describe("start's port", () => {
@@ -173,18 +181,48 @@ describe("start's sign-in", () => {
     expect((await run(["--host", "0.0.0.0"])).code).toBe(3);
   });
 
-  it("keeps the hash out of what the serving process starts", async () => {
+  // FIX-3188 (FIX-3151 D8): a coding run is started from the serving process, so it must not inherit the hash.
+  it("takes the hash out of the environment before the host starts a child, and still signs in with it", async () => {
     launched = { NOTE_APP_PASSWORD_HASH: HASH };
     process.env.NOTE_APP_PASSWORD_HASH = HASH;
     try {
       expect((await run([])).code).toBe(0);
-      // The parent hands its children the environment it was started with.
-      expect(process.env.NOTE_APP_PASSWORD_HASH).toBe(HASH);
-      await given!.runtime({ afterRestart: false, recovering: false }).catch(() => {});
       expect(process.env.NOTE_APP_PASSWORD_HASH).toBeUndefined();
+      expect(given?.signIn?.passwordHash()).toBe(HASH);
     } finally {
       delete process.env.NOTE_APP_PASSWORD_HASH;
     }
+  });
+
+  it("in a restart child, signs in with the hash its parent handed it, none in its environment", async () => {
+    handed = { key: "the-parents-key", hash: HASH };
+    const { code } = await run(["--host", "0.0.0.0"]);
+    expect(code).toBe(2);
+    expect(given).toBeUndefined();
+    launched = { NOTE_APP_ALLOW_HTTP: "1" };
+    expect((await run(["--host", "0.0.0.0"])).code).toBe(0);
+    expect(given?.signIn?.passwordHash()).toBe(HASH);
+  });
+
+  it("names the sign-in page with signInName, for the folder it serves; the app's name without it", async () => {
+    launched = { NOTE_APP_PASSWORD_HASH: HASH };
+    expect((await run([])).code).toBe(0);
+    expect(given?.signIn?.name).toBe("note-app");
+    const named = await createAppCli({ app: "note-app", kit, defaultFolder: box.root, start: vi.fn(), signInName: async (root) => `Team at ${root}` }).run(["start", box.root], io());
+    expect(named).toBe(0);
+    expect(given?.signIn?.name).toBe(`Team at ${box.root}`);
+  });
+
+  // A page offers Sign out only behind the sign-in: the meta is how it knows, for every kit app.
+  it("marks every page with <app>-sign-in, and says sessions end when the command stops, only with the sign-in on", async () => {
+    const off = await run([]);
+    expect(off.code).toBe(0);
+    expect(given?.pageMeta).toEqual({});
+    expect(given?.banner?.join("\n")).not.toContain("Sign-in");
+    launched = { NOTE_APP_PASSWORD_HASH: HASH };
+    expect((await run([])).code).toBe(0);
+    expect(given?.pageMeta).toEqual({ "note-app-sign-in": "1" });
+    expect(given?.banner).toContain("Sign-in: on. Sessions end when this command stops.");
   });
 
   it("on loopback with the sign-in on, says once at start how to serve behind a proxy, unless the operator did", async () => {
