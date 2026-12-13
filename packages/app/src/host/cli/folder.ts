@@ -34,7 +34,7 @@ export interface SettingsKit<C extends z.ZodTypeAny = z.ZodTypeAny> {
 export type Principals = "single" | "multi";
 
 /** Why `~/.flow-state/.env` went unread, for the start-up line and `doctor`. */
-export const IGNORED_HOME_KEYS = "~/.flow-state/ is the personal layer, never keys: keys are per install.";
+export const IGNORED_HOME_KEYS = `~/${FLOW_STATE_DIR}/ is the personal layer, never keys: keys are per install.`;
 
 /** Where an app opened on `workingRoot` keeps its keys, for the start-up line and `doctor`. */
 export function keysGoIn(workingRoot: string): string {

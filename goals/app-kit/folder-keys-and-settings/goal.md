@@ -38,3 +38,5 @@
 | 2026-12-13 | fix/FIX-3230-keys-per-install (pre-push) | n/a | FAIL (expected) | `user-file-layer`: a:key, b:ignored-line, b:key, c:key, c:ignored, d:principal-key, d:home-unread, d:notice (each read sk-user-goal from ~/.flow-state/.env) |
 | 2026-12-13 | fix/FIX-3230-keys-per-install (pre-push) | n/a | FAIL (expected) | `no-trust-gate`: a:key got sk-local, a:proxy, a:unread, b:skip-line, b:unread, b:key, c:key, c:refused, c:proxy |
 | 2026-12-13 | fix/FIX-3230-keys-per-install (pre-push) | n/a | FAIL (expected) | `no-trusted-only-hash`: e:changed, e:reported |
+| 2026-12-13 | fix/FIX-3230-keys-per-install @ d97a943 (main merged in) | n/a | PASS | a–e as above after FIX-3198 and FIX-3188 merged |
+| 2026-12-13 | fix/FIX-3230-keys-per-install @ d97a943 | n/a | FAIL (expected) | `user-file-layer`: a:key, b:ignored-line, b:key, c:key, c:ignored, d:principal-key, d:home-unread, d:notice |
