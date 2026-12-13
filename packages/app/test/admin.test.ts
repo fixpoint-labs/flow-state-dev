@@ -3,7 +3,7 @@
 // kitSettings as the plugin reads them. Keys go through a route of their own, which never answers a
 // value and keeps none in the store. Only the folder's operator reaches any of it (FIX-3151's
 // conditions (a)-(d); the key-write limits are ported from #6321's teammates-admin tests).
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -340,8 +340,8 @@ describe("a signed-in caller who isn't the operator", () => {
 });
 
 // Codex P2 and Cursor's security review on #6358: on a multi-principal host the operator is one full
-// principal (user, org, tenant), and every path (the views, the actions, the keys route) stores to the
-// same principal folder the runtime's model resolver reads, the request's tenant included.
+// principal (user, org, tenant), checked on every path (the views, the actions, the keys route). Settings
+// saved to the user scope land in that principal's folder; keys are the app's and land in the folder's.
 describe("a multi-principal host", () => {
   const PIN = { userId: OPERATOR, orgId: "acme" };
 
@@ -366,10 +366,12 @@ describe("a multi-principal host", () => {
       }) as typeof fetch;
       const client = createClient({ userId: OPERATOR, baseUrl: "", fetcher });
       const flow = client.flow(APP_ADMIN_FLOW);
+      const keysView = async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: { name: string; from: string | null }[]; keyFile: string | null };
       return {
-        setKey: (value: string, headers: Record<string, string> = {}) =>
-          fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ keys: { [KEY]: value } }) }),
-        keyFrom: async () => ((await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: { name: string; from: string | null }[] }).keys.find((k) => k.name === KEY)?.from,
+        setKey: (value: string, headers: Record<string, string> = {}, scope?: string) =>
+          fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ ...(scope === undefined ? {} : { scope }), keys: { [KEY]: value } }) }),
+        keyFrom: async () => (await keysView()).keys.find((k) => k.name === KEY)?.from,
+        keyFile: async () => (await keysView()).keyFile,
         view: () => client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW)),
         save: async (value: unknown) => {
           const { id: sessionId } = await flow.createSession();
@@ -420,17 +422,27 @@ describe("a multi-principal host", () => {
     expect(await answer(as({ tenant: "t1" }).setKey("sk-ok"))).toEqual([200, undefined]);
   });
 
-  it("stores the matching principal's key and settings in the cell the model resolver reads, tenant included", async () => {
+  it("stores the principal's user settings in its own cell, tenant included, and a key as the app's, in the folder", async () => {
     const { as } = await multiHost({ ...PIN, tenantId: "t1" });
     const op = as({ tenant: "t1" });
-    expect((await op.setKey("sk-t1")).status).toBe(200);
-    expect(await op.keyFrom()).toBe("user");
+    expect((await op.setKey("sk-app")).status).toBe(200);
+    expect(await op.keyFrom()).toBe("folder");
+    expect(await op.keyFile()).toBe(join(box.root, ".flow-state", ".env"));
     expect((await op.saveUser({ title: "mine" })).status).toBe("completed");
     const principal = { userId: OPERATOR, orgId: "acme", tenantId: "t1" };
     const cell = await cellOf(principal);
     expect(JSON.parse(readFileSync(join(cell, "settings.json"), "utf8"))["note-app"]).toEqual({ title: "mine" });
-    // What principalModelResolver reads for this principal's model calls.
-    const { keys } = await readKeys({ workingRoot: box.root, principal, principals: "multi", trust: await resolveTrust(box.root, []) }, { launchEnv: {} });
-    expect(keys[KEY]).toBe("sk-t1");
+    expect(existsSync(join(cell, ".env"))).toBe(false);
+    // The app's keys, which every principal's model calls use.
+    const { keys } = await readKeys({ workingRoot: box.root, principals: "multi", trust: await resolveTrust(box.root, []) }, { launchEnv: {} });
+    expect(keys[KEY]).toBe("sk-app");
+  });
+
+  it("refuses a key aimed at the user scope: keys are the app's, never a principal's", async () => {
+    const { as } = await multiHost({ ...PIN, tenantId: "t1" });
+    const response = await as({ tenant: "t1" }).setKey("sk-mine", {}, "user");
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toBe("invalid-keys");
+    expect(existsSync(join(await cellOf({ userId: OPERATOR, orgId: "acme", tenantId: "t1" }), ".env"))).toBe(false);
   });
 });

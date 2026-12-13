@@ -1,6 +1,7 @@
 /**
  * Opening an app folder for `start`: which keys reach the shared process
- * environment depends on how many principals the host serves, and the old
+ * environment depends on how many principals the host serves (on many, only
+ * the app's: no user file is read for keys), and the old
  * `.fsdev/` layout is refused by name.
  */
 import { existsSync } from "node:fs";
@@ -44,11 +45,11 @@ describe("openAppFolder", () => {
     }
   });
 
-  it("multi: leaves every user file's key out of process.env, the shared one", async () => {
+  it("multi: reads no user file for keys, so none reaches process.env, the shared one", async () => {
     box.plant(box.home, { ".flow-state/.env": `${NAME}=from-user\n` });
     const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "multi", write: () => {} });
     expect(process.env[NAME]).toBeUndefined();
-    expect(() => opened.models()("openai/gpt-6-luna")).toThrow(/principal/);
+    expect(opened.keys.files).not.toContain(join(box.home, ".flow-state", ".env"));
   });
 
   it("builds an installed kit's UI fills into the app's data folder, for the start hook to serve", async () => {
