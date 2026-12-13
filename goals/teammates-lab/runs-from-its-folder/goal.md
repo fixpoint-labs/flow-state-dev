@@ -31,3 +31,5 @@
 | 2026-12-11 | feat/FIX-3169-flow-state-layout (pre-push) | n/a | FAIL (expected until #6359) | a, b, d, e, f pass; *c*: `init --trust` leaves the plain folder without `.git`. `createAppCli({ gitRepository: true })` is #6359's, not merged; the follow-up commit on this PR passes it |
 | 2026-12-11 | same | n/a | FAIL (expected) | `checks-from-raw-file`: *b:no-marker* (the untrusted folder's checks ran), and *c* as above |
 | 2026-12-11 | same | n/a | FAIL (expected until #6359) | `GOAL_INPUT=setup`: a, b, d, e, f pass; *c* as above |
+| 2026-12-13 | fix/FIX-3230-keys-per-install (pre-push) | n/a | PASS | keys per install: e: the key posted to the keys route is in the trusted folder's `.flow-state/.env`, not `~/.flow-state/.env`, view from=folder; f: serve exited 2 with `TEAMMATES_ALLOW_HTTP=1` in the folder's key file; a–d as before |
+| 2026-12-13 | fix/FIX-3230-keys-per-install (pre-push) | n/a | FAIL (expected) | `checks-from-raw-file`: b:no-marker |
