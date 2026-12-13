@@ -315,6 +315,18 @@ describe("add, replacing a plugin already there", () => {
     await v1Survives(oldHash);
   });
 
+  it("keeps the old copy on disk, and reports the first error, when putting it back fails too", async () => {
+    const { next } = await installedThenNext();
+    const record = join(scope(), "trust.json");
+    const allowThenBreak = () => (writeFileSync(record, "not json"), true);
+    // The second rename into the plugin's folder is the rollback's, putting the old copy back.
+    let intoPlace = 0;
+    fault.rename = (dest) => dest === target() && ++intoPlace === 2;
+    await expect(addPlugin(next, { workingRoot: box.root, principals: "single", scope: "user", allow: allowThenBreak })).rejects.toThrow(/trust\.json is not JSON[\s\S]*could not be put back/);
+    const [kept] = staged();
+    expect(readFileSync(join(scope(), "data", kept!, "old/notes/hello.md"), "utf8")).toBe("hello from the plugin\n");
+  });
+
   it("a first add whose enable fails leaves no plugin folder and nothing staged", async () => {
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
     const record = join(scope(), "trust.json");

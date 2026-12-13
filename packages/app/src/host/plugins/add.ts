@@ -125,6 +125,7 @@ export async function addPlugin(source: string, options: AddPluginOptions): Prom
     const aside = join(staging, "old");
     let movedAside = false;
     let swapped = false;
+    let keepAside = false;
     try {
       // Exactly the files listed: what is installed is what was shown and hashed, whatever the listing skipped.
       for (const file of files) {
@@ -141,11 +142,17 @@ export async function addPlugin(source: string, options: AddPluginOptions): Prom
       // The last step that can fail: its record write is atomic, so when it throws the old enable is still the record.
       await enablePlugin({ workingRoot: options.workingRoot, trust }, scope, manifest.name, shown.hash);
     } catch (error) {
-      if (swapped) await rm(path, { recursive: true, force: true });
-      if (movedAside) await rename(aside, path);
+      try {
+        if (swapped) await rm(path, { recursive: true, force: true });
+        if (movedAside) await rename(aside, path);
+      } catch {
+        // Putting the old copy back failed too: it stays where it was moved aside, and the first error is the one reported.
+        keepAside = true;
+        throw new Error(`${(error as Error).message} The plugin that was there could not be put back; its files are kept at ${aside}.`, { cause: error });
+      }
       throw error;
     } finally {
-      await rm(staging, { recursive: true, force: true });
+      if (!keepAside) await rm(staging, { recursive: true, force: true });
     }
     return { added: true, name: manifest.name, hash: shown.hash, path };
   } finally {
