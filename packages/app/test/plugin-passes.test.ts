@@ -38,7 +38,7 @@ describe("add, in one pass over the tree", () => {
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
     listed.mockClear();
     hashed.mockClear();
-    const added = await addPlugin(file, { workingRoot: box.root, scope: "user", allow });
+    const added = await addPlugin(file, { workingRoot: box.root, scope: "user", principals: "single", allow });
     expect(added).toMatchObject({ added: true });
     expect(listed).toHaveBeenCalledTimes(1);
     expect(hashed).not.toHaveBeenCalled();
@@ -48,7 +48,7 @@ describe("add, in one pass over the tree", () => {
   it("hands its size cap and its own size error to the one pass", async () => {
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
     passed.mockClear();
-    await addPlugin(file, { workingRoot: box.root, scope: "user", allow });
+    await addPlugin(file, { workingRoot: box.root, scope: "user", principals: "single", allow });
     expect(passed).toHaveBeenCalledTimes(1);
     const options = passed.mock.calls[0]![2];
     expect(options?.maxBytes).toBe(20 * 1024 * 1024);
@@ -61,7 +61,7 @@ describe("add, in one pass over the tree", () => {
     const tgz = join(box.root, "upper-git.fsd-plugin.tgz");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", ".GIT"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
-    const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree), true) });
+    const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", principals: "single", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
     expect(shown!.files).toEqual(["notes/hello.md", "plugin.json"]);
     expect(await folder.treeHash(added.path)).toBe(shown!.hash);
