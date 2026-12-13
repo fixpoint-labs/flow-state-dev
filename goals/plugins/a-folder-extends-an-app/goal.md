@@ -7,7 +7,8 @@
 - `a:answers`: after `add <https git URL>`, the plugin's worker answers a task, beside the app's own.
 - `a:report`: stderr lists the plugin's `ui/panel.tsx` as no slot's, under its folder.
 - `b:required`: after adding `needs-ui`, the app does not start, naming the required file and that no slot reads it.
-- `c:principal`: on a host declared multi-principal, a task run as alice is answered by the worker in alice's own user folder; bob's worker is in none of alice's fills; `resolveScopes` with no principal throws. The principal is the run's (`fsdev run --user`), and each folder is what the real `resolveScopes` gives it.
+- `c:layered`: on a single-user host, the working root's `.flow-state/` (trusted by `init`) holds a base worker and the run's `$HOME/.flow-state/` the person's own (another id): a task for the person's worker is answered by it, and the base worker is on the same roster. Each person adds workers of their own on top of the base config everyone gets.
+- `c:shared-refusal`: on a host declared multi-principal, `closure add <archive> --scope user` exits non-zero and prints "not yet on shared servers", and the next run (as alice) serves the base config's worker and none from that plugin. Single-user setups come first; shared servers refuse a person's own plugins until they can keep them apart. The refusal lands with FIX-3216 (PR #6450), so this branch fails the leg: `add` succeeds. The roster clause holds today because a shared server reads no person's folder at all; it bites once one does.
 - `d:hooks`: `hooker`'s two dead hook files are each a line in stderr and the app starts; the app's own code fill for `quiet` stops startup, naming the point.
 - `d:required`: in a run of its own, `hooker` with `required: ["hooks/undeclared.json"]` stops startup, naming the file, the point and the slot.
 - `e:host-libraries`: the `bundled` plugin, whose server-side kit imports zod, added from its archive with `--scope user` under the run's `$HOME`, with no `node_modules` from its folder up to `/` (checked in the leg, links included): the app starts and the kit answers.
@@ -19,7 +20,7 @@
 **Controls:**
 - `GOAL_CONTROL=before-3171`: leg a on `662fb3f7b4^`, the `main` commit before FIX-3171 first merged (a fresh worktree with its own install and builds). Must fail `a:answers`.
 - `GOAL_CONTROL=no-required`: `needs-ui` and `hooker` packed with `required` removed. Must fail `b:required` and `d:required` (both install and start).
-- `GOAL_CONTROL=shared-user-scope`: leg c's scopes resolved as a single-user host's. Must fail `c:principal`.
+- `GOAL_CONTROL=no-user-scope`: the single-user host reads no user scope (`principal: null`), so `$HOME/.flow-state/` is never read. Must fail `c:layered`, so its pass is the user scope's worker layered on the base, not the base alone. Replaces `shared-user-scope`, which only distinguished the multi-principal isolation clauses (moved to FIX-3232).
 - `GOAL_CONTROL=linked-node-modules`: `$HOME/node_modules` linked to an installed copy, so zod resolves through the link. Must pass `e:host-libraries`, so its failure without the link is the host's resolution, not the kit.
 
 ## Verdict log
@@ -32,3 +33,5 @@
 | 2026-12-13 | b06201c (FIX-3172, before the two-scopes refusal), this goal copied in | n/a | FAIL | New leg **e:host-libraries FAIL**: start stops with "Cannot find module 'zod'" required from `$HOME/.flow-state/plugins/bundled/kit/bundle.mjs`; no `node_modules` above it (FIX-3221). Other legs as on de6982e: all hold but c:principal |
 | 2026-12-13 | b06201c | n/a | FAIL (as before, c:principal) | `linked-node-modules`: **e:host-libraries PASS**, zod through `$HOME/node_modules` only, so the leg reaches the host's resolution |
 | 2026-12-13 | fix/fix-3175 (FIX-3172 at 1382701) | n/a | FAIL | e:host-libraries fails on zod as at b06201c, before the walk runs (FIX-3221); every other leg on two folder scopes (FIX-3219) |
+| 2026-12-13 | fix/fix-3175 @ 96f5819 + leg c rewritten (c:layered, c:shared-refusal) | n/a | FAIL | Every start refuses "two folder scopes" (FIX-3219), c:layered included. c:shared-refusal also fails on `add --scope user` exiting 0 on a multi-principal host (FIX-3216, expected on this branch) |
+| 2026-12-13 | same, diagnostic with the app's own folder dropped (not committed) | n/a | FAIL | **c:layered PASS**: `my-desk (my own desk)` answers; roster `["base-desk","my-desk"]`. c:shared-refusal: `add` exits 0 (FIX-3216); roster `["base-desk"]`, no helper. a:answers' own-worker clause fails as before. `no-user-scope`: **c:layered FAIL** as it must, roster `["base-desk"]`, answer null |

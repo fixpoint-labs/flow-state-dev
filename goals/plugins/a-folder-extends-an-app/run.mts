@@ -15,7 +15,7 @@
  * above it.
  *
  * Run: pnpm tsx goals/plugins/a-folder-extends-an-app/run.mts
- * Controls: GOAL_CONTROL=before-3171 | no-required | shared-user-scope | linked-node-modules (see goal.md)
+ * Controls: GOAL_CONTROL=before-3171 | no-required | no-user-scope | linked-node-modules (see goal.md)
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -32,7 +32,7 @@ mkdirSync(HOME, { recursive: true });
 // The main commit before FIX-3171 first merged (#6342).
 /** The `main` commit before the shared walk first merged: no plugin is read there. */
 const BEFORE_3171 = "662fb3f7b4^";
-const CONTROLS = ["before-3171", "no-required", "shared-user-scope", "linked-node-modules"] as const;
+const CONTROLS = ["before-3171", "no-required", "no-user-scope", "linked-node-modules"] as const;
 const control = process.env.GOAL_CONTROL as (typeof CONTROLS)[number] | undefined;
 if (control !== undefined && !CONTROLS.includes(control)) throw new Error(`setup: unknown GOAL_CONTROL "${control}"; known: ${CONTROLS.join(", ")}`);
 
@@ -223,37 +223,54 @@ await runGoal(async (failures, tell) => {
     else evidence.push(`b:required: refused, "${run.stderr.match(named)![0]}"`);
   });
 
-  // ---- leg c · two principals on a multi-principal host ----
-  await leg("c:principal", () => {
-    const multi = { CLOSURE_PRINCIPALS: "multi", ...(control === "shared-user-scope" ? { CLOSURE_SHARED_USER_SCOPE: "1" } : {}) };
-    const root = trustedRoot("c", multi);
-    const principals = { a: { user: "alice", org: "acme" }, b: { user: "bob", org: "acme" } };
-    // Each principal's user scope, as the real resolver gives it for that run's verified principal.
-    const folders: Record<string, string> = {};
-    for (const [key, who] of Object.entries(principals)) {
-      const scopes = fsdevRun(`c-scopes-${key}`, root, "probe", "scopes", {}, { ...who, env: multi });
-      const user = (scopes.output?.scopes as Array<{ path: string; scope: string }> | null)?.find((entry) => entry.scope === "user")?.path;
-      if (scopes.status !== 0 || user === undefined) throw new Error(`no user scope resolved for ${who.user}: ${JSON.stringify(scopes.output)} ${tail(scopes.stderr)}`);
-      folders[key] = user;
-      if (key === "a") {
-        if (!/^throws: /.test(scopes.output.unnamed)) failures.push(`c:principal · resolving with no principal did not throw: ${scopes.output.unnamed}`);
-        else evidence.push(`c:principal: with no principal, resolveScopes ${scopes.output.unnamed.slice(0, 120)}…`);
+  // ---- leg c · a person's own worker beside the base config; a shared server refuses one ----
+  await leg("c:layered", () => {
+    // Single-user host: the working root's `.flow-state/` is the base config, `$HOME/.flow-state/` the person's own.
+    const root = trustedRoot("c");
+    const workers = { base: join(root, ".flow-state/workforce/org/workers/base-desk"), own: join(HOME, ".flow-state/workforce/org/workers/my-desk") };
+    mkdirSync(workers.base, { recursive: true });
+    writeFileSync(join(workers.base, "WORKER.md"), "---\ndescription: the base config's desk\n---\nYou are everyone's desk.\n");
+    mkdirSync(workers.own, { recursive: true });
+    writeFileSync(join(workers.own, "WORKER.md"), "---\ndescription: my own desk\n---\nYou are my desk.\n");
+    try {
+      const asked = fsdevRun("c-ask", root, "probe", "ask", { worker: "my-desk", task: "what's on my plate" }, { env: control === "no-user-scope" ? { CLOSURE_NO_USER_SCOPE: "1" } : {} });
+      const roster: string[] = asked.output?.roster ?? [];
+      tell.over("c:layered · workers served", roster);
+      if (asked.status !== 0) failures.push(`c:layered · the app did not start (exit ${asked.status}): ${tail(asked.stderr)}`);
+      else {
+        if (typeof asked.output.answer !== "string" || !asked.output.answer.startsWith("my-desk (my own desk)")) failures.push(`c:layered · the person's own worker did not answer: ${JSON.stringify(asked.output)}`);
+        else evidence.push(`c:layered: ${asked.output.answer}`);
+        if (!roster.includes("base-desk")) failures.push(`c:layered · the base config's worker is not served beside the person's own: ${JSON.stringify(roster)}`);
+        else evidence.push(`c:layered: roster ${JSON.stringify(roster)}`);
       }
-      const worker = `${who.user}-desk`;
-      mkdirSync(join(user, "workforce/org/workers", worker), { recursive: true });
-      writeFileSync(join(user, "workforce/org/workers", worker, "WORKER.md"), `---\ndescription: ${who.user}'s own desk\n---\nYou are ${who.user}'s desk.\n`);
+    } finally {
+      rmSync(join(HOME, ".flow-state/workforce"), { recursive: true, force: true });
     }
-    if (folders.a === folders.b) failures.push(`c:principal · both principals resolve one user scope: ${folders.a}`);
-    const asked = fsdevRun("c-ask", root, "probe", "ask", { worker: "alice-desk", task: "what's on my plate" }, { ...principals.a, env: multi });
+  });
+
+  // Lands with FIX-3216; this branch is expected to fail it.
+  await leg("c:shared-refusal", () => {
+    // A home of its own, so an add that wrongly succeeds can't reach the other legs' user scope.
+    const multi = { CLOSURE_PRINCIPALS: "multi", HOME: join(TMP, "home-shared") };
+    rmSync(multi.HOME, { recursive: true, force: true });
+    mkdirSync(multi.HOME, { recursive: true });
+    const root = trustedRoot("c-shared", multi);
+    // The base config everyone on the server gets, so the roster read below is not empty.
+    const base = join(root, ".flow-state/workforce/org/workers/base-desk");
+    mkdirSync(base, { recursive: true });
+    writeFileSync(join(base, "WORKER.md"), "---\ndescription: the base config's desk\n---\nYou are everyone's desk.\n");
+    const { archive } = packed("helper", "helper-shared-server");
+    const ran = closure(["add", archive, root, "--scope", "user"], { answer: "y", env: multi });
+    if (ran.status === 0) failures.push(`c:shared-refusal · \`add --scope user\` on a shared server exited 0: ${tail(ran.out)}`);
+    else if (!/not yet on shared servers/.test(ran.out)) failures.push(`c:shared-refusal · the refusal doesn't say "not yet on shared servers": ${tail(ran.out)}`);
+    else evidence.push(`c:shared-refusal: refused, ${ran.out.trim().split("\n").at(-1)}`);
+    const asked = fsdevRun("c-shared-ask", root, "probe", "ask", { worker: "helper", task: "x" }, { user: "alice", env: multi });
     const roster: string[] = asked.output?.roster ?? [];
-    tell.over("c:principal · workers served to alice", roster);
-    if (asked.status !== 0) failures.push(`c:principal · the app did not start (exit ${asked.status}): ${tail(asked.stderr)}`);
-    else {
-      if (roster.includes("bob-desk")) failures.push(`c:principal · bob's user-scope worker was loaded for alice: ${JSON.stringify(roster)}`);
-      else evidence.push(`c:principal: bob-desk is in none of alice's fills (roster ${JSON.stringify(roster)})`);
-      if (asked.output.answer === null) failures.push(`c:principal · alice's task was not answered by her user-scope worker: alice-desk is not in the roster ${JSON.stringify(roster)} (principal ${JSON.stringify(asked.output.principal)})`);
-      else evidence.push(`c:principal: ${asked.output.answer}`);
-    }
+    tell.over("c:shared-refusal · workers served", roster);
+    if (asked.status !== 0) failures.push(`c:shared-refusal · the app did not start (exit ${asked.status}): ${tail(asked.stderr)}`);
+    else if (!roster.includes("base-desk")) failures.push(`c:shared-refusal · the base config's worker is not served: ${JSON.stringify(roster)}`);
+    else if (roster.includes("helper") || asked.output.answer !== null) failures.push(`c:shared-refusal · the refused plugin's worker is served: ${JSON.stringify(asked.output)}`);
+    else evidence.push(`c:shared-refusal: no helper in the next run's roster ${JSON.stringify(roster)}`);
   });
 
   // ---- leg d · a plugin's hooks/ files, and a code hook fill ----

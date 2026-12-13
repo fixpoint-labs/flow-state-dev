@@ -12,8 +12,7 @@
  * scope (`principal: null`), as `openAppFolder` does.
  *
  * Its probe flow, built on the installation the kit hired, answers a task with
- * the worker it names, reads the relay kit's settings as the app does, and
- * tells the run's verified principal its scopes.
+ * the worker it names and reads the relay kit's settings as the app does.
  */
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,8 +31,8 @@ export interface HostOptions {
   readonly principals: "single" | "multi";
   /** `true`: the app also fills `relay`'s `quiet` hook from code, which no flow declares. */
   readonly deadCodeFill?: boolean;
-  /** `true` (a control): the scopes are resolved as a single-user host's, whatever `principals` says. */
-  readonly sharedUserScope?: boolean;
+  /** `true` (a control): no user scope is read (`principal: null`), as on a multi-principal host. */
+  readonly noUserScope?: boolean;
 }
 
 /** The principal a run was verified as, from its user scope's identity. */
@@ -69,30 +68,13 @@ const probe = (installation: any, options: HostOptions) =>
           execute: async () => ({ relay: await kitSettings(relay).read({ workingRoot: options.workingRoot, trust: await resolveTrust(options.workingRoot, [relay]) }) }),
         }),
       },
-      scopes: {
-        block: handler({
-          name: "scopes",
-          inputSchema: z.object({}).passthrough(),
-          execute: (_input: unknown, ctx: any) => {
-            const principal = principalOf(ctx);
-            let unnamed: string;
-            try {
-              unnamed = JSON.stringify(resolveScopes({ workingRoot: options.workingRoot, principals: "multi" } as never));
-            } catch (error) {
-              unnamed = `throws: ${(error as Error).message}`;
-            }
-            return { principal: principal ?? null, scopes: principal === undefined ? null : resolveScopes({ workingRoot: options.workingRoot, principal, principals: "multi" } as never), unnamed };
-          },
-        }),
-      },
     },
   })();
 
 /** The host's FlowState over `workingRoot`. */
 export async function buildHost(options: HostOptions) {
   const { workingRoot, principals } = options;
-  const multi = principals === "multi" && options.sharedUserScope !== true;
-  const scopes = resolveScopes({ workingRoot, ...(multi ? { principal: null, principals: "multi" } : {}) } as never);
+  const scopes = resolveScopes({ workingRoot, ...(principals === "multi" || options.noUserScope === true ? { principal: null, principals } : {}) } as never);
   const folders = {
     scopes: [{ path: APP_SOURCE, scope: "folder" as const }, ...scopes],
     trusted: async (scopePath: string) => scopePath === APP_SOURCE || (await resolveTrust(dirname(scopePath), [])).trusted,
