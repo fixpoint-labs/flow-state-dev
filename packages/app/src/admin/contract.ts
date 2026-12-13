@@ -29,6 +29,8 @@ export const APP_ADMIN_RESTART = "restart";
 /**
  * Where a key is set: a route of its own, so a key's value is never an
  * action's input, which the store keeps. `POST` `{ scope?, keys: { NAME: value | null } }`.
+ * `scope` defaults to `"user"`; on a host that serves more than one principal model keys are the
+ * app's, so it is `"folder"`, the only scope taken there.
  */
 export const APP_ADMIN_KEYS_PATH = "/api/flows/app-admin-keys";
 

@@ -110,7 +110,7 @@ mechanisms:
 
   # The app kit's readers of an app's .flow-state/ folder (@flow-state-dev/app/host, FIX-3176).
   - id: app-folder-scopes
-    job: Where an app's .flow-state/ folder is read. The user scope (~/.flow-state/, or the principal's own folder on a multi-principal host) comes first, then the working root's .flow-state/. dataDir gives each app its data root under data/<app>/.
+    job: Where an app's .flow-state/ folder is read. The user scope (~/.flow-state/, or for settings the principal's own folder on a multi-principal host, where keys are the app's and no user scope is read for them) comes first, then the working root's .flow-state/. dataDir gives each app its data root under data/<app>/.
     package: "@flow-state-dev/app"
     anchor: resolveScopes
     file: packages/app/src/scopes.ts
@@ -133,7 +133,7 @@ mechanisms:
     doc: specs/issues/FIX-3176/SPEC.md
 
   - id: app-keys
-    job: The one .env loader. Highest first, it reads the launch environment (snapshotted before any file is read), --dotenv files, the user .env, then, only once the folder is trusted, the folder .env and fsdev's .env.local walk-up. A found file fills only unset names and never sets a proxy or a provider base URL. writeKey changes one key in a scope's .env. The loader never assigns process.env.
+    job: The one .env loader. Highest first, it reads the launch environment (snapshotted before any file is read), --dotenv files, the user .env (never on a multi-principal host, where model keys are the app's), then, only once the folder is trusted, the folder .env and fsdev's .env.local walk-up. A found file fills only unset names and never sets a proxy or a provider base URL. writeKey changes one key in a scope's .env, and refuses the user scope on a multi-principal host. The loader never assigns process.env.
     package: "@flow-state-dev/app"
     anchor: readKeys
     file: packages/app/src/keys.ts
@@ -182,7 +182,7 @@ mechanisms:
     doc: specs/issues/FIX-3181/SPEC.md
 
   - id: app-cli
-    job: The command line every app on the kit gets, init, start and doctor, from createAppCli. init makes the folder's .flow-state/ and is trust's one confirmation (confirmTrust, which fsdev init calls too, asking through terminalPrompt) - a terminal's yes or --trust, over every kit, asking again for each kit not confirmed. start opens a folder (the one named, this one when it holds settings.json, else the app's own) in the spec's order and serves the app's start hook through app-host; on a multi-principal host each model call resolves with its principal's keys. Each good start records the settings files it read, each with its owner (last-good.ts); a start after an exit 75 that fails, a settings file that fails to load included, puts them back once, records what it put back for the settings page, and asks the restart parent for one recovery start, which puts nothing back. A cold start never rewrites settings. doctor reads and reports.
+    job: The command line every app on the kit gets, init, start and doctor, from createAppCli. init makes the folder's .flow-state/ and is trust's one confirmation (confirmTrust, which fsdev init calls too, asking through terminalPrompt) - a terminal's yes or --trust, over every kit, asking again for each kit not confirmed. start opens a folder (the one named, this one when it holds settings.json, else the app's own) in the spec's order and serves the app's start hook through app-host; on a multi-principal host every principal's model calls use the app's keys. Each good start records the settings files it read, each with its owner (last-good.ts); a start after an exit 75 that fails, a settings file that fails to load included, puts them back once, records what it put back for the settings page, and asks the restart parent for one recovery start, which puts nothing back. A cold start never rewrites settings. doctor reads and reports.
     package: "@flow-state-dev/app"
     anchor: createAppCli
     file: packages/app/src/host/cli/cli.ts
