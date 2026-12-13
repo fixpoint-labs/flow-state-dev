@@ -324,6 +324,9 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       ...(options.pageMeta === undefined ? {} : { pageMeta: options.pageMeta() }),
       check,
       runtime: async ({ afterRestart, recovering }) => {
+        // Read already (`launchEnv()` is the launch snapshot): nothing this server starts, a coding run
+        // included, inherits the hash. The restart parent keeps it, to hand to the next child.
+        delete process.env[signInVariables(app).hash];
         check();
         const dataRoot = flowStateDataPath(workingRoot, app);
         // The settings files this start reads, and their text before it reads them: a good start records that text.

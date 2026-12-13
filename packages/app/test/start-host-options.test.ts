@@ -173,6 +173,20 @@ describe("start's sign-in", () => {
     expect((await run(["--host", "0.0.0.0"])).code).toBe(3);
   });
 
+  it("keeps the hash out of what the serving process starts", async () => {
+    launched = { NOTE_APP_PASSWORD_HASH: HASH };
+    process.env.NOTE_APP_PASSWORD_HASH = HASH;
+    try {
+      expect((await run([])).code).toBe(0);
+      // The parent hands its children the environment it was started with.
+      expect(process.env.NOTE_APP_PASSWORD_HASH).toBe(HASH);
+      await given!.runtime({ afterRestart: false, recovering: false }).catch(() => {});
+      expect(process.env.NOTE_APP_PASSWORD_HASH).toBeUndefined();
+    } finally {
+      delete process.env.NOTE_APP_PASSWORD_HASH;
+    }
+  });
+
   it("refuses loopbackOnly by name: it is gone", () => {
     const options = { app: "note-app", kit, defaultFolder: box.root, start: vi.fn(), loopbackOnly: { hint: "x" } };
     expect(() => createAppCli(options as Parameters<typeof createAppCli>[0])).toThrow(/loopbackOnly.*NOTE_APP_PASSWORD_HASH/);
