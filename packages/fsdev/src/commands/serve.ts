@@ -54,20 +54,10 @@ export function registerServeCommand(program: Command): void {
 
 /** Core execution logic for `fsdev serve`, separated for testability. */
 export async function executeServeCommand(options: ServeCommandOptions): Promise<void> {
-  // Resolve and validate the port. `--port` wins; else `$PORT`; else the 3000
-  // default. Both explicit sources require an all-digits string in range —
-  // `parseInt` would silently truncate `3000abc` to 3000 or `1e3` to 1 and bind
-  // the wrong port on a typo, and the docs classify an invalid port as exit 3.
-  const envPort = process.env.PORT;
-  const portInput =
-    options.port ?? (envPort !== undefined && envPort.length > 0 ? envPort : undefined);
-  let port: number | undefined;
-  if (portInput !== undefined) {
-    port = /^\d+$/.test(portInput) ? Number(portInput) : NaN;
-    if (!Number.isInteger(port) || port < 0 || port > 65535) {
-      throw new CliError(`Invalid port: ${portInput}`, EXIT_CONFIG_ERROR);
-    }
-  }
+  // `--port` wins, else `$PORT`, else 3000. A shell `$PORT` is checked here,
+  // before any config loads; one only an env file sets is read once the files
+  // load, below.
+  let port = parsePort(options.port ?? nonEmpty(process.env.PORT));
 
   // Load .env and the committed config. requireConfig throws before directory
   // discovery runs, so a repo with conventional flow modules doesn't import them
@@ -83,6 +73,13 @@ export async function executeServeCommand(options: ServeCommandOptions): Promise
     // Unreachable: requireConfig makes a non-config resolution throw. Narrows the
     // union for TypeScript and fails loudly if that invariant ever changes.
     throw new CliError("fsdev serve requires a committed fsdev config.", EXIT_CONFIG_ERROR);
+  }
+
+  try {
+    port ??= parsePort(nonEmpty(process.env.PORT));
+  } catch (err) {
+    await resolved.flowState.dispose().catch(() => {});
+    throw err;
   }
 
   // $HOST fallback mirrors $PORT's (an empty env value counts as unset) and
@@ -129,4 +126,21 @@ export async function executeServeCommand(options: ServeCommandOptions): Promise
     await server.close().catch(() => {});
     throw new CliError(`Server failed to initialize: ${errorText(err)}`, EXIT_CONFIG_ERROR);
   }
+}
+
+/** An env value, with an empty one as unset. */
+function nonEmpty(value: string | undefined): string | undefined {
+  return value !== undefined && value.length > 0 ? value : undefined;
+}
+
+/**
+ * A port from `--port` or `$PORT`: an all-digits string in range, else exit 3.
+ * `parseInt` would silently truncate `3000abc` to 3000 or `1e3` to 1 and bind
+ * the wrong port on a typo, and the docs classify an invalid port as exit 3.
+ */
+function parsePort(input: string | undefined): number | undefined {
+  if (input === undefined) return undefined;
+  const port = /^\d+$/.test(input) ? Number(input) : NaN;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new CliError(`Invalid port: ${input}`, EXIT_CONFIG_ERROR);
+  return port;
 }

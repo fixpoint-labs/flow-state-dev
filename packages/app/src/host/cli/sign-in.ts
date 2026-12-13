@@ -23,7 +23,12 @@ const EXIT_REFUSED = 2;
 /** The shortest password `hash-password` hashes. The server sees only the hash, so this is the one place it is checked. */
 const MIN_PASSWORD_LENGTH = 10;
 
-/** The four variables an app's sign-in reads, named after the app. */
+/**
+ * The four launch-environment variables an app's sign-in reads, named after the app: `<APP>` is
+ * `app` upper-cased with `-` as `_` (`my-app` → `MY_APP_PASSWORD_HASH`).
+ *
+ * @returns `hash` (`<APP>_PASSWORD_HASH`), `secureCookie`, `allowHttp` and `trustProxy`.
+ */
 export function signInVariables(app: string) {
   const prefix = app.toUpperCase().replace(/-/g, "_");
   return {
@@ -74,10 +79,11 @@ export function hostSignIn(options: {
 }
 
 /**
- * The session cookie's name for an app folder. A browser shares cookies across a host's ports, so
- * two folders served on one host each need their own; the port can change, the folder doesn't.
+ * The session cookie's name for an app folder: `<app>_session_` and the first 12 hex digits of the
+ * folder's resolved path's SHA-256. A browser shares cookies across a host's ports, so two folders
+ * served on one host each need their own; the port can change, the folder doesn't.
  */
-function sessionCookie(app: string, workingRoot: string): string {
+export function sessionCookie(app: string, workingRoot: string): string {
   return `${app}_session_${createHash("sha256").update(resolve(workingRoot)).digest("hex").slice(0, 12)}`;
 }
 

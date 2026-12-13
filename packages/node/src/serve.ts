@@ -46,7 +46,7 @@ import {
   type PushDelivery
 } from "@flow-state-dev/engine/host";
 import { type FlowState } from "@flow-state-dev/engine";
-import { createServerApp } from "./app";
+import { createServerApp, DEFAULT_HEALTH_PATH } from "./app";
 import { createPageHtmlTransform } from "./page-html";
 import { assertNetworkBindIsAuthenticated, isLoopbackAuthority } from "./bind-guard";
 import { isLoopbackHost, type SignIn } from "./sign-in";
@@ -215,8 +215,8 @@ export async function serve(
     : createNetworkAuthGuard();
   const staticDir = options.staticDir;
   const signIn = options.signIn;
-  // The health check answers without signing in; its default path is `createServerApp`'s.
-  const healthPath = options.healthPath ?? "/healthz";
+  // The health check answers without signing in.
+  const healthPath = options.healthPath ?? DEFAULT_HEALTH_PATH;
   const shutdownGraceMs = options.shutdownGraceMs ?? DEFAULT_SHUTDOWN_GRACE_MS;
   const handleSignals = options.handleSignals ?? true;
   const disposeOnClose = options.disposeOnClose ?? true;
