@@ -10,7 +10,7 @@
  */
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@flow-state-dev/client";
@@ -36,9 +36,6 @@ if (!(CONTROL in CONTROLS)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; 
 const PATCHES = CONTROLS[CONTROL]!;
 
 const dir = goalTmpDir("teammates-a-folder-worker-joins-the-team");
-// The host's libraries for the plugin's bundle, as the plugins goal gives its apps (`goals/plugins/pack-and-add`).
-// That a plugin bundle resolves the host's libraries without this link is proved by FIX-3175's closure-goal leg (#6422).
-symlinkSync(join(REPO_ROOT, "goals/node_modules"), join(dir, "node_modules"));
 const HOME = join(dir, "home");
 const USER_SCOPE = join(HOME, ".flow-state");
 mkdirSync(USER_SCOPE, { recursive: true });
