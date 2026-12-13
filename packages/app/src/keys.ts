@@ -338,7 +338,7 @@ export async function writeKeys(from: ReadFrom, entries: Readonly<Record<string,
  *
  * @throws Error naming `name` when `parseEnv` would read the value back as something else.
  */
-export function envLine(name: string, value: string): string {
+function envLine(name: string, value: string): string {
   const line = `${name}=${value}`;
   if (parseEnv(line)[name] !== value) {
     throw new Error(
