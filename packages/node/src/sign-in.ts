@@ -153,6 +153,8 @@ export interface SignIn {
   signedIn(req: IncomingMessage): boolean;
   /** The headers with the session cookie taken out, for the server behind. */
   strip(headers: IncomingHttpHeaders): IncomingHttpHeaders;
+  /** The operator said a reverse proxy on this machine forwards every request ({@link SignInOptions.trustProxy}). */
+  readonly trustProxy: boolean;
 }
 
 /**
@@ -346,7 +348,7 @@ export function createSignIn(options: SignInOptions): SignIn {
     return out;
   };
 
-  return { handle, signedIn, strip };
+  return { handle, signedIn, strip, trustProxy: options.trustProxy === true };
 }
 
 function redirect(res: ServerResponse, location: string, status = 302): void {

@@ -35,7 +35,8 @@ import { AppHostError } from "../server/host-error";
 import { recordFailure, recordRetryFailure } from "../server/last-failure";
 import { readStartTexts, recordGoodStart, rollBackSettings, startSettingsFiles, type StartSettingsFile } from "../server/last-good";
 import { requestRecoveryRestart, signInFromParent } from "../server/restart-parent";
-import { DEFAULT_HOST, runAppHost, type HostRuntime } from "../server/serve-host";
+import { DEFAULT_HOST, runAppHost, type AppHostSignIn, type HostRuntime } from "../server/serve-host";
+import { isLoopbackHost } from "@flow-state-dev/node/sign-in";
 
 /** The banner line of a `start` behind the sign-in. A restart keeps sessions: the restart parent holds the cookie key. */
 const SIGNED_IN_BANNER = "Sign-in: on. Sessions end when this command stops.";
@@ -336,7 +337,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       app: options.pages ?? pkg?.name,
       supervise: true,
       open: values["no-open"] !== true,
-      banner: [folderLine(workingRoot, choice), ...(signIn === undefined ? [] : [SIGNED_IN_BANNER])],
+      banner: [folderLine(workingRoot, choice), ...(signIn === undefined ? [] : [SIGNED_IN_BANNER]), ...proxyNotice(app, host, signIn)],
       // Every page says whether it sits behind the sign-in, so it can offer Sign out (`POST /sign-out`).
       pageMeta: { ...options.pageMeta?.(), ...(signIn === undefined ? {} : { [signInMeta(app)]: "1" }) },
       check,
@@ -477,6 +478,15 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       return code;
     },
   };
+}
+
+/**
+ * The start-up line for a sign-in on loopback with no `<APP>_TRUST_PROXY`: a proxy in front that
+ * keeps the public Host gets 403 then (the loopback Host check), and the 403 itself says nothing.
+ */
+function proxyNotice(app: string, host: string, signIn: AppHostSignIn | undefined): string[] {
+  if (signIn === undefined || signIn.trustProxy === true || !isLoopbackHost(host)) return [];
+  return [`Sign-in: behind a proxy that keeps the public Host header? Set ${signInVariables(app).trustProxy}=1, or its requests get 403.`];
 }
 
 /** `parseArgs`, folder positional allowed, its refusals as usage errors. */

@@ -225,6 +225,16 @@ describe("start's sign-in", () => {
     expect(given?.banner).toContain("Sign-in: on. Sessions end when this command stops.");
   });
 
+  it("on loopback with the sign-in on, says once at start how to serve behind a proxy, unless the operator did", async () => {
+    const notice = (banner: readonly string[] | undefined) => (banner ?? []).filter((line) => line.includes("NOTE_APP_TRUST_PROXY=1"));
+    launched = { NOTE_APP_PASSWORD_HASH: HASH };
+    expect((await run([])).code).toBe(0);
+    expect(notice(given?.banner)).toHaveLength(1);
+    launched = { NOTE_APP_PASSWORD_HASH: HASH, NOTE_APP_TRUST_PROXY: "1" };
+    expect((await run([])).code).toBe(0);
+    expect(notice(given?.banner)).toHaveLength(0);
+  });
+
   it("refuses loopbackOnly by name: it is gone", () => {
     const options = { app: "note-app", kit, defaultFolder: box.root, start: vi.fn(), loopbackOnly: { hint: "x" } };
     expect(() => createAppCli(options as Parameters<typeof createAppCli>[0])).toThrow(/loopbackOnly.*NOTE_APP_PASSWORD_HASH/);
