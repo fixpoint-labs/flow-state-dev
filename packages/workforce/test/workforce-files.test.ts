@@ -59,6 +59,14 @@ describe("workers", () => {
     expect(refused).toContain('"workforce/teams/eng/workers/lead/WORKER.md"');
   });
 
+  it("keep the file the walk read on the slot entry, out of the roster record", async () => {
+    // A host reads the slot entry's `file` to name a worker's WORKER.md; a roster record is the
+    // worker as hired, and carries no trace of where it was read.
+    const roster = await read({ "teams/eng/workers/lead/WORKER.md": worker("leads") });
+    expect(Object.hasOwn(roster.workers[0]!, "file")).toBe(false);
+    expect(Object.hasOwn(roster.workers[0]!, "root")).toBe(false);
+  });
+
   it("refuse a folder name that cannot be an id", async () => {
     expect(await refusal({ "teams/eng/workers/Lead/WORKER.md": worker("leads") })).toMatch(/Worker folder name "Lead" must be lowercase/);
   });
