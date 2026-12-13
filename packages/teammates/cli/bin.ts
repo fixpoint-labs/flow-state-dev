@@ -82,8 +82,8 @@ function serve(values: AppCommandArgs["values"], positionals: readonly string[])
   // An empty PORT, as a host or compose file can set it, means no port was given.
   const port = (values.port as string | undefined) ?? (startedWith.PORT || undefined);
   if (port !== undefined && !/^\d+$/.test(port)) throw refused(`--port must be a number, not "${port}"`);
-  // Approved spec: on any host, loopback too, where `start` would serve with no sign-in (a proxy in front is still a network).
-  if (!startedWith[HASH_VARIABLE]) throw refused(`${HASH_VARIABLE} isn't set: teammates serve needs a password. Make its hash with \`teammates hash-password\`.`);
+  // Required on any host, loopback too: a same-machine proxy is still a network.
+  if (!startedWith[HASH_VARIABLE]) throw refused(`${HASH_VARIABLE} isn't set: make it with \`teammates hash-password\` and set it where Teammates starts, never in a folder's .env.`);
   const host = (values.host as string | undefined) ?? "0.0.0.0";
   // `start` runs this process's command again for each server it starts (its restart parent), so the command becomes that `start`.
   process.argv = [process.argv[0]!, process.argv[1]!, "start", ...positionals.slice(0, 1), "--port", port ?? String(DEFAULT_PORT), "--host", host, "--no-open"];
