@@ -201,8 +201,8 @@ export function createAppCli<C extends z.ZodTypeAny>(options: AppCliOptions<C>):
     if (Object.hasOwn(own, name)) throw new Error(`${app}: the command "${name}" is a built-in one; give the app's own another name`);
   }
   // The plugin commands are mounted as an app's own are: one dispatch, one help list.
-  const commands: Readonly<Record<string, AppCommand>> = { ...pluginCommands({ app, defaultFolder: options.defaultFolder }), ...own };
   const principals = options.principals ?? "single";
+  const commands: Readonly<Record<string, AppCommand>> = { ...pluginCommands({ app, defaultFolder: options.defaultFolder, principals }), ...own };
   const kits: readonly TrustedKit[] = [options.kit, ...(options.kits ?? [])];
   const help = `${app}
 

@@ -124,6 +124,16 @@ describe("add", () => {
     expect(await readEnables(join(box.home, ".flow-state"))).toEqual({});
   });
 
+  it("into the user scope on a server for many people, refuses before anything is fetched: no person's own folder is read there yet", async () => {
+    const { file } = await packPlugin(plugin(), join(box.root, "out"));
+    let shown = false;
+    const added = addPlugin(file, { workingRoot: box.root, scope: "user", principals: "multi", allow: () => ((shown = true), true) });
+    await expect(added).rejects.toThrow(/not yet on shared servers.*--scope folder/s);
+    expect(shown).toBe(false);
+    expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
+    expect(await readEnables(join(box.home, ".flow-state"))).toEqual({});
+  });
+
   it("into an untrusted folder, fails naming the folder and init before anything is fetched", async () => {
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
     await expect(addPlugin(file, { workingRoot: box.root, allow })).rejects.toThrow(/\.flow-state.*not trusted.*init/s);

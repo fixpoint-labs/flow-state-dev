@@ -61,6 +61,11 @@ export interface AddPluginOptions {
   readonly workingRoot: string;
   /** `"folder"` (default): the working root's `.flow-state/`, which must be trusted. `"user"`: the host user's own. */
   readonly scope?: "folder" | "user";
+  /**
+   * `"multi"` on a server for many people: there, the user scope is refused, since
+   * no person's own folder is read yet. Default `"single"`.
+   */
+  readonly principals?: "single" | "multi";
   /** Shown the tree and its hash; `true` enables that tree. */
   readonly allow: (shown: PluginShown) => boolean | Promise<boolean>;
 }
@@ -69,12 +74,17 @@ export interface AddPluginOptions {
  * Add the plugin at `source` (an archive file, or an `https` or `ssh` git
  * remote) to a scope, once `allow` says yes to the tree it shows.
  *
- * @throws Error when the source's shape is refused, the folder scope is not
- *   trusted, the fetch fails, or the tree breaks a rule (each named).
+ * @throws Error when the user scope is asked for on a server for many people,
+ *   the source's shape is refused, the folder scope is not trusted, the fetch
+ *   fails, or the tree breaks a rule (each named).
  */
 export async function addPlugin(source: string, options: AddPluginOptions): Promise<{ added: false } | { added: true; name: string; hash: string; path: string }> {
-  const from = sourceOf(source);
   const scope = options.scope ?? "folder";
+  // A server for many reads no person's own folder yet: a plugin added there would fill nothing.
+  if (scope === "user" && options.principals === "multi") {
+    throw new Error("Adding to your own folder is not yet on shared servers: this server reads no person's own folder, so the plugin would fill nothing. Add it to the folder everyone shares, with --scope folder.");
+  }
+  const from = sourceOf(source);
   const scopePath = resolveScopes({ workingRoot: options.workingRoot }).find((entry) => entry.scope === scope)!.path;
   const trust = await resolveTrust(options.workingRoot, []);
   if (scope === "folder" && !trust.trusted) {
