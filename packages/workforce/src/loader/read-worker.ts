@@ -36,7 +36,7 @@ import { placeOf } from "./tree-path";
 const WORKER_MD = "WORKER.md";
 
 /** A worker as the slot holds it: its manifest, the root its file was found in, and that file as the walk found it. */
-export type WorkerEntry = WorkerManifest & { readonly root: string; readonly file?: Pick<SlotFile, "path" | "scope" | "plugin"> };
+export type WorkerEntry = WorkerManifest & { readonly root: string; readonly file: Pick<SlotFile, "path" | "scope" | "plugin"> };
 
 /**
  * Read one `WORKER.md` into its worker, keyed by its id.
@@ -53,8 +53,7 @@ export function readWorker(file: SlotFile): Record<string, WorkerEntry> {
   const { declared, body } = parseWorkerMd(file.text, workerName);
   const refused = refusedDeclaration(declared, workerName);
   if (refused !== undefined) throw refused;
-  const where = { path: file.path, scope: file.scope, ...(file.plugin === undefined ? {} : { plugin: file.plugin }) };
-  return { [id]: { id, declared, body, root: place.root, file: where } };
+  return { [id]: { id, declared, body, root: place.root, file: { path: file.path, scope: file.scope, plugin: file.plugin } } };
 }
 
 function parseWorkerMd(

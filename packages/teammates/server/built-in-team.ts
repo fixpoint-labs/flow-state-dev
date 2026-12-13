@@ -4,20 +4,12 @@
  * worker or team key, `delegates`, or the reviewers' tool. Node-only.
  */
 import { join } from "node:path";
-import { PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
-import { fillSlotsFromFiles, type FolderSources } from "@flow-state-dev/engine/folder";
+import { fileLabel, type FolderSources } from "@flow-state-dev/engine/folder";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { assembleRoster, workforceFileSlots, type WorkforceFills, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
+import { assembleRoster, readWorkforceFills, type WorkforceFills, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
 
 /** The root key the built-in team's entries carry: never a scope's (`user:…`, `folder:…`). */
 const BUILT_IN_ROOT = "teammates:built-in";
-
-/** `sources`' workforce files as the kit's slots hold them, with nothing installed. @throws Naming every problem the walk found. */
-async function readWorkforceFills(sources: FolderSources): Promise<WorkforceFills> {
-  const { values, problems } = await fillSlotsFromFiles(workforceFileSlots, sources);
-  if (problems.length > 0) throw new Error(`teammates: the workforce files did not load:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
-  return values as unknown as WorkforceFills;
-}
 
 /** The built-in team: its roster, and its fills for `createFlowState`'s `fill`, keyed by the workforce kit's slots. */
 export interface BuiltInTeam {
@@ -28,7 +20,7 @@ export interface BuiltInTeam {
 /** Read the built-in team from the folder `tree` sits in (`<folder>/workforce/`), trusted in this code. */
 async function readBuiltInTeam(tree: string): Promise<BuiltInTeam> {
   const folder = join(tree, "..");
-  const read = await readWorkforceFills({ scopes: [{ path: folder, scope: "folder" }], trusted: (root) => root === folder });
+  const { fills: read } = await readWorkforceFills({ scopes: [{ path: folder, scope: "folder" }], trusted: (root) => root === folder });
   const rooted = <T extends { readonly root: string }>(entry: T): T => ({ ...entry, root: BUILT_IN_ROOT });
   const each = <T extends { readonly root: string }>(record: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, rooted(entry)]));
   const fills: WorkforceFills = {
@@ -69,13 +61,12 @@ async function reservedClaims(builtIn: WorkforceRoster, sources: FolderSources):
   if (sources.scopes.length === 0) return [];
   // This read installs only Workforce's slots, so a plugin's required files are checked by the app's own install, not here.
   const plugin = sources.plugin;
-  const read = await readWorkforceFills(plugin === undefined ? sources : { ...sources, plugin: async (root) => ({ ...(await plugin(root)), required: [] }) });
+  const { fills: read } = await readWorkforceFills(plugin === undefined ? sources : { ...sources, plugin: async (root) => ({ ...(await plugin(root)), required: [] }) });
   const workers = new Set(builtIn.workers.map((worker) => worker.id));
   const teams = new Set(builtIn.teams.map((team) => team.id));
   const problems: string[] = [];
   for (const worker of Object.values(read.workers)) {
-    // The file as the walk names it: its path under its root, and the scope that root is in.
-    const at = worker.file === undefined ? worker.id : `"${worker.file.plugin === undefined ? "" : `${PLUGINS_DIR}/${worker.file.plugin}/`}${worker.file.path}" in the ${worker.file.scope} scope (${sources.scopes.find((scope) => scope.scope === worker.file!.scope)?.path})`;
+    const at = fileLabel(worker.file, sources.scopes);
     if (workers.has(worker.id)) problems.push(`${at}: "${worker.id}" is a built-in worker's name, and built-in names are reserved. Give this worker a name of its own.`);
     if (worker.declared.delegates !== undefined) problems.push(`${at}: declares \`delegates\`, which only the built-in team may hold. Remove it.`);
     if (Object.hasOwn(worker.declared.capabilities ?? {}, "githubReviewers")) problems.push(`${at}: declares \`capabilities.githubReviewers\`, which only the built-in team may hold. Remove it.`);
