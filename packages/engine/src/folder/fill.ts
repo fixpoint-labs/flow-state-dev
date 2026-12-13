@@ -468,8 +468,16 @@ async function pluginRoots(
 
 /** How a file is named in a message: its path under its scope, and the scope's folder. */
 function labelOf(root: OpenRoot, file: string): string {
-  const under = root.plugin === undefined ? file : `${PLUGINS_DIR}/${root.plugin}/${file}`;
-  return `"${under}" in the ${root.scope.scope} scope (${root.scope.path})`;
+  return fileLabel({ path: file, scope: root.scope.scope, ...(root.plugin === undefined ? {} : { plugin: root.plugin }) }, [root.scope]);
+}
+
+/**
+ * How the walk names a file in its messages: its path under its root (a plugin's under
+ * `plugins/<name>/`), then its scope and that scope's folder, from `scopes`.
+ */
+export function fileLabel(file: Pick<SlotFile, "path" | "scope" | "plugin">, scopes: readonly FolderScope[]): string {
+  const under = file.plugin === undefined ? file.path : `${PLUGINS_DIR}/${file.plugin}/${file.path}`;
+  return `"${under}" in the ${file.scope} scope (${scopes.find((scope) => scope.scope === file.scope)?.path})`;
 }
 
 /**

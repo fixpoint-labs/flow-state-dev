@@ -13,7 +13,9 @@
  * `GOAL_HARNESS_STEP_MS` apart, default 2000) is read for it; that read goes once every goal reaches the override.
  */
 import { join } from "node:path";
-import { workingRepositoryTop, type OpenedFolder } from "@flow-state-dev/app/host";
+import { checkPlugin, kitSettings, pluginKits, pluginSettingsKey, readEnables, resolveScopes, workingRepositoryTop, type OpenedFolder } from "@flow-state-dev/app/host";
+import type { KitInstance } from "@flow-state-dev/core";
+import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
@@ -77,7 +79,21 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   // A goal's config sets the scripted coder as the override. A goal that runs the real `teammates`
   // command can take none, so `GOAL_HARNESS=stub` is read too; it goes once every goal reaches the override.
   const stepMs = overrides.scriptedHarnessStepMs ?? (env.GOAL_HARNESS === "stub" ? Number(env.GOAL_HARNESS_STEP_MS ?? 2_000) : undefined);
+  // The user's `.flow-state/`, then the folder's once trusted: their workers join the team and
+  // their enabled plugins install, each with the settings saved on its page (`plugins.<name>`).
+  const where = { workingRoot: opened.workingRoot, trust: opened.trust };
+  const scopes = resolveScopes(where);
+  const folderScope = scopes.find((scope) => scope.scope === "folder")!.path;
+  const folders: FolderSources = { scopes, trusted: (path) => path === folderScope && opened.trust.trusted, enables: readEnables, plugin: checkPlugin };
+  const plugins: KitInstance[] = [];
+  for (const { name, kit } of await pluginKits(folders)) {
+    // A plugin kit with no `config` takes none.
+    const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(where);
+    plugins.push((config === undefined ? kit() : kit(config as Record<string, unknown>)) as KitInstance);
+  }
   return openTeammates({
+    folders,
+    kits: plugins,
     flows: [admin.flow],
     adapters: [admin.adapter],
     ...(overrides.user === undefined ? {} : { user: overrides.user }),

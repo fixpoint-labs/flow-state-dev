@@ -10,6 +10,17 @@ import { assembleRoster, type WorkforceFills, type WorkforceRoster } from "./ros
 import { workforceFileSlots } from "./slots";
 
 /**
+ * Read `folders`' workforce files into the kit's slots, as at start, with nothing installed.
+ *
+ * @throws When the kit would not start: every file a reader refused, named.
+ */
+export async function readWorkforceFills(folders: FolderSources): Promise<{ readonly fills: WorkforceFills; readonly report: InstallReport }> {
+  const { values, report, problems } = await fillSlotsFromFiles(workforceFileSlots, folders);
+  if (problems.length > 0) throw new Error(`the workforce folder did not load:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
+  return { fills: values as unknown as WorkforceFills, report };
+}
+
+/**
  * Read `folders` as the workforce kit reads them at start: its file slots on
  * the shared walk, then the roster.
  *
@@ -17,7 +28,6 @@ import { workforceFileSlots } from "./slots";
  *   problem putting the roster together, named.
  */
 export async function readWorkforceRoster(folders: FolderSources): Promise<WorkforceRoster & { readonly report: InstallReport }> {
-  const { values, report, problems } = await fillSlotsFromFiles(workforceFileSlots, folders);
-  if (problems.length > 0) throw new Error(`the workforce folder did not load:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
-  return { ...assembleRoster(values as unknown as WorkforceFills), report };
+  const { fills, report } = await readWorkforceFills(folders);
+  return { ...assembleRoster(fills), report };
 }

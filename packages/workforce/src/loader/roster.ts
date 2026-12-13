@@ -75,7 +75,7 @@ export function assembleRoster(fills: WorkforceFills): WorkforceRoster {
   }
 
   const workers: WorkerManifest[] = [];
-  for (const { root, ...worker } of Object.values(fills.workers)) {
+  for (const { root, file: _file, ...worker } of Object.values(fills.workers)) {
     // The reader minted this id, so it always parses.
     const { team, name } = parseDeclaredWorkerId(worker.id)!;
     const own = team === undefined ? `org/${WORKERS_LEVEL}/${name}` : `teams/${team}/${WORKERS_LEVEL}/${name}`;
