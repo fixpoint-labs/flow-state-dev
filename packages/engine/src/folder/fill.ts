@@ -36,7 +36,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import picomatch from "picomatch";
-import type { SlotFile, SlotFiles } from "@flow-state-dev/core";
+import type { KeyedSlot, ListSlot, SlotFile, SlotFiles } from "@flow-state-dev/core";
 import {
   DATA_DIR,
   ENV_FILE,
@@ -279,6 +279,66 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
     report: { skipped: [...skipped].map(([folder, names]) => ({ folder, files: names })), notTrusted, notEnabled, deadHookFills: [] },
     problems,
   };
+}
+
+/**
+ * A keyed slot's fills from files, one record per file: two files in one
+ * scope giving one key is a problem naming both, and across scopes the later
+ * scope's file wins the key.
+ */
+export function keyedByScope(key: string, given: readonly FileFill[], problems: string[]): { from: string; value: Record<string, unknown> }[] {
+  const winners = new Map<string, { from: string; scopeIndex: number; entry: unknown }>();
+  for (const { from, scopeIndex, value } of given) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      problems.push(`slot "${key}" is keyed, but the reader of ${from} returned something other than a record of entries.`);
+      continue;
+    }
+    for (const [entryKey, entry] of Object.entries(value)) {
+      const earlier = winners.get(entryKey);
+      if (earlier !== undefined && earlier.scopeIndex === scopeIndex) {
+        problems.push(`slot "${key}": the key "${entryKey}" is filled by ${earlier.from} and by ${from}; withhold one of them.`);
+        continue;
+      }
+      winners.set(entryKey, { from, scopeIndex, entry });
+    }
+  }
+  const byFile = new Map<string, Record<string, unknown>>();
+  for (const [entryKey, { from, entry }] of winners) {
+    const record = byFile.get(from) ?? Object.create(null);
+    record[entryKey] = entry;
+    byFile.set(from, record);
+  }
+  return [...byFile].map(([from, value]) => ({ from, value }));
+}
+
+/**
+ * Fill keyed and list slots from `sources`, as a kit's install would see
+ * them, with no runtime: the walk, then each keyed slot by scope (the later
+ * scope wins a key) and each list in walk order, every entry as its reader
+ * returned it. For a host or a kit that reads its files before anything
+ * starts; `createFlowState({ folders })` runs the same walk and merge.
+ *
+ * Never throws for what it finds: everything that would fail an install is
+ * in `problems`.
+ *
+ * @param slots The slots by name; one with no `files` is left out.
+ */
+export async function fillSlotsFromFiles(
+  slots: Readonly<Record<string, KeyedSlot<unknown> | ListSlot<unknown>>>,
+  sources: FolderSources,
+): Promise<{ values: Record<string, unknown>; report: InstallReport; problems: string[] }> {
+  const named = Object.entries(slots).filter(([, declaration]) => declaration.files !== undefined);
+  const walked = await fillFromFiles(named.map(([key, declaration]) => ({ key, files: declaration.files as SlotFiles<unknown> })), sources);
+  const problems = [...walked.problems];
+  const values: Record<string, unknown> = {};
+  for (const [key, declaration] of named) {
+    const given = walked.fills.get(key) ?? [];
+    values[key] =
+      declaration.kind === "keyed"
+        ? Object.assign(Object.create(null), ...keyedByScope(key, given, problems).map((fill) => fill.value))
+        : given.flatMap((fill) => (Array.isArray(fill.value) ? fill.value : [fill.value]));
+  }
+  return { values, report: walked.report, problems };
 }
 
 /**
