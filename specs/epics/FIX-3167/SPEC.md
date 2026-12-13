@@ -10,7 +10,7 @@
 | **is asked to approve that change** | Has nothing to approve: no one in Teammates writes plugins | Reads a diff of exactly the files that will be enabled. None of their code has run in any process |
 | **approves a change that breaks the start** | Finds the terminal, works out which plugin did it, and turns it off by hand | Teammates comes back on the last good start's plugins, whether the start threw, died or hung, and says what it put back |
 | **got a plugin from a friend, or wants to send one** | Runs `teammates add`, `pack` or `share` in a terminal | Uses the Plugins screen: install a pack file or a git address, export one, turn one on or off. Install uses the same Apply |
-| **maintains the app kit** | Would carry a second apply path inside Teammates, as Kit Builder's draft (#6297) did | Keeps one apply action over the shipped `add`, and one supervised restart that puts plugins back |
+| **maintains the app kit** | Would carry a second apply path inside Teammates, as Kit Builder's draft (#6297) did | Keeps one action, Apply, over the shipped `add`, and one supervised restart that puts plugins back |
 
 **Why now.** Teammates 1.0 (FIX-3151) wrapped on 2026-12-13 on the app kit (FIX-3165) and
 plugins (FIX-3166). The pieces this epic composes are on `main`: `add`, `pack`, `share` and the
@@ -56,7 +56,7 @@ Leg b is the half the smaller goal skips. The control proves only the operator's
 
 ## What's in the box
 
-![What's in the box: Plugin Builder staging a plugin, the diff with one Apply, the install action (preview, then install by hash), a supervised restart that puts plugins back, and the Plugins screen; composed in from FIX-3166 and FIX-3165; not built: containment, a registry, package installs, editing others' plugins](figures/end-state.svg)
+![What's in the box: Plugin Builder staging a plugin, the diff with one Apply, Apply (preview, then Apply by hash), a supervised restart that puts plugins back, and the Plugins screen; composed in from FIX-3166 and FIX-3165; not built: containment, a registry, package installs, editing others' plugins](figures/end-state.svg)
 
 The box is one path from a change to a running app ([D2](DECISIONS.md#d2)); both children use
 it. The fence holds what this epic refuses: plugin code still runs with the operator's rights.
@@ -71,8 +71,8 @@ This table is the reviewed snapshot. Linear holds live state.
 
 | Issue | What it delivers | Why the set needs it | Status |
 |---|---|---|---|
-| [FIX-3227](https://linear.app/fixpoint-labs/issue/FIX-3227) | `PluginsPage` in the app kit, mounted by Teammates. Admin routes to preview, install, toggle, remove and export, and an upload route for pack bytes. The install action and its approve view, a writer that drops an enable, each enable's source, export of the enabled tree as it is, and the supervised restart that puts enables back | The owner needs import and export to test plugins now, and it builds what Plugin Builder applies through | Backlog · spec draft [#6472](https://github.com/fixpoint-labs/flow-state-dev/pull/6472) · blocks FIX-3161 |
-| [FIX-3161](https://linear.app/fixpoint-labs/issue/FIX-3161) | Plugin Builder: a worker Teammates ships on by default, whose tools stage a plugin; the diff, as a base on FIX-3227's approve view; Apply calls FIX-3227's install action | The substance | Backlog · blocked by FIX-3227 |
+| [FIX-3227](https://linear.app/fixpoint-labs/issue/FIX-3227) | `PluginsPage` in the app kit, mounted by Teammates. Admin routes for preview, Apply, toggle, remove and export, and an upload route for pack bytes. Apply and its approve view, a writer that drops an enable, each enable's source, export of the enabled tree as it is, and the supervised restart that puts enables back | The owner needs import and export to test plugins now, and it builds what Plugin Builder applies through | Backlog · spec draft [#6472](https://github.com/fixpoint-labs/flow-state-dev/pull/6472) · blocks FIX-3161 |
+| [FIX-3161](https://linear.app/fixpoint-labs/issue/FIX-3161) | Plugin Builder: a worker Teammates ships on by default, whose tools stage a plugin; the diff, as a base on FIX-3227's approve view; Apply is FIX-3227's action | The substance | Backlog · blocked by FIX-3227 |
 | [FIX-3243](https://linear.app/fixpoint-labs/issue/FIX-3243) · closure · **required** | The QA run: the goal check, each person's journey, each child's goal check, the seams | The only child that proves the whole | Backlog · blocked by FIX-3161, FIX-3227 |
 
 2 children with work, 1 closure. Whether two is really one: the owner settled it on 2026-12-13 by
@@ -86,14 +86,14 @@ flowchart LR
   P["FIX-3173 · add, pack, share, the hash enable · consumed"] -.-> B
   G["FIX-3237 · the staged swap in add · consumed"] -.-> B
   S["FIX-3180 · the Plugins settings page · consumed"] -.-> B
-  B["FIX-3227 · install, export, manage"] -->|"the install action, approve view and put-back"| A["FIX-3161 · Plugin Builder"]
+  B["FIX-3227 · install, export, manage"] -->|"Apply, the approve view and the put-back"| A["FIX-3161 · Plugin Builder"]
   B -->|"the upload route"| M["FIX-3156 · desktop open and drop · not this epic"]
   A --> C["FIX-3243 · closure · required"]
   B --> C
 ```
 
 An edge is what one issue hands the next; a dashed input is consumed, not owned. FIX-3227 goes
-first, by the owner's call, and builds the install action and the put-back, so neither restarts
+first, by the owner's call, and builds Apply and the put-back, so neither restarts
 onto a plugin without a way back. FIX-3156 posts pack bytes to FIX-3227's upload route and is
 not in this set.
 
@@ -137,7 +137,7 @@ not in this set.
 | **Adds** | A worker whose output runs with the operator's rights after one Apply, bounded by ER-1 to ER-4. A second record restored on a failed start. Containment is open |
 | **Leaves** | FIX-3225's gap (a kit bundle imported from disk after the gate). Plugin Builder writes only outside `plugins/`, so it opens no new window there |
 
-**Net: up, by one worker, one screen and the parent's copy,** with one apply action and one failed-start path.
+**Net: up, by one worker, one screen and the parent's copy,** with one action, Apply, and one failed-start path.
 
 ## Sign off
 
@@ -146,7 +146,7 @@ a failed, dead or hung start puts itself back, and the plugin travels. If wrong:
 first bad plugin keeps the app down.
 
 **[The set's debt](#whats-already-here-and-the-debt), up by a worker, a screen and the parent's copy:**
-one apply action. If wrong: two apply paths by the second plugin source.
+one action, Apply. If wrong: two apply paths by the second plugin source.
 
 1. **[D1](DECISIONS.md#d1) · Two children and a closure, now.** If wrong: a cycle spent on a
    screen the commands already cover.

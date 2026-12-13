@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 470" role="img" aria-label="What is in the box. In the box, this epic: Plugin Builder, a worker that stages a plugin and cannot apply it; a diff with one Apply; the apply action, operator only, enabling the staged folder through add; a supervised restart; a put-back from the restart parent&#x27;s own copy of the enables and settings, taken when the last good start reported ready, when a start throws, dies or is never ready; and the Plugins screen&#x27;s install, export and manage. Composed in from the plugins and app kit epics: add, pack and share, the hash enable, the restart, the last-good record, and the Plugins settings page. Elsewhere: the desktop&#x27;s open and drop, FIX-3156, and install scripts, FIX-3242. Below a fence, not built: containment of plugin code, a registry, package installs for plugins, and editing someone else&#x27;s plugin in place."
+<svg viewBox="0 0 940 470" role="img" aria-label="What is in the box. In the box, this epic: Plugin Builder, a worker that stages a plugin and cannot apply it; a diff with one Apply; Apply, one action, operator only, enabling a previewed tree by its hash through add&#x27;s install step; a supervised restart; a put-back from the restart parent&#x27;s own copy of the enables and settings, taken when the last good start reported ready, when a start throws, dies or is never ready; and the Plugins screen&#x27;s install, export and manage. Composed in from the plugins and app kit epics: add, pack and share, the hash enable, the restart, the last-good record, and the Plugins settings page. Elsewhere: the desktop&#x27;s open and drop, FIX-3156, and install scripts, FIX-3242. Below a fence, not built: containment of plugin code, a registry, package installs for plugins, and editing someone else&#x27;s plugin in place."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -55,8 +55,8 @@
     <text class="t-s" x="336" y="91">the tree add will enable</text>
     <text class="t-s" x="336" y="106">no plugin module evaluated yet</text>
     <rect class="cell" x="32" y="138" width="274" height="74" rx="5"/>
-    <text class="t-b" x="46" y="160">The install action</text>
-    <text class="t-s" x="46" y="177">operator only; preview, then install</text>
+    <text class="t-b" x="46" y="160">Apply, one action</text>
+    <text class="t-s" x="46" y="177">operator only; preview, then Apply</text>
     <text class="t-s" x="46" y="192">the hash shown is the one enabled</text>
     <rect class="cell" x="322" y="138" width="274" height="74" rx="5"/>
     <text class="t-b" x="336" y="160">Put back on a failed start</text>

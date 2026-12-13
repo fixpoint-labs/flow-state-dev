@@ -26,7 +26,7 @@ flowchart TD
 |---|---|
 | **Instead of** | Plugin Builder alone, with install and share left to the `add`, `pack` and `share` commands |
 | **Because** | The owner needs import and export to test plugins now. A plugin that only the terminal can hand on does not reach the desktop app (FIX-3156), which has no terminal, and nothing proves a builder's plugin travels |
-| **Locks in** | FIX-3227 goes first (the owner, 2026-12-13: he needs import and export to test plugins), and it builds what both use: the install action, the approve view and the put-back. FIX-3161 waits for it. A collapse trigger: if FIX-3161 needs an apply path of its own, the division is wrong |
+| **Locks in** | FIX-3227 goes first (the owner, 2026-12-13: he needs import and export to test plugins), and it builds what both use: Apply, the approve view and the put-back. FIX-3161 waits for it. A collapse trigger: if FIX-3161 needs an apply path of its own, the division is wrong |
 
 **What would change my mind:** once import and export are in the app, nobody asks Teammates to
 build a plugin. Then FIX-3161 leaves the set and the epic wraps on FIX-3227.
@@ -42,7 +42,7 @@ It comes down to the desktop app: without a screen, a plugin travels only throug
 |---|---|
 | **Instead of** | Plugin Builder writing straight into `plugins/<name>/` and applying through its own check, chat yes and restart, as #6297's `applyKits` did |
 | **Because** | The enable binds the bytes shown (FIX-3166 ER-3). A tool that writes in place breaks that binding or needs a second enable, and install from the screen needs the same steps |
-| **Locks in** | Plugin Builder stages outside `plugins/` and builds the kit with `bundleEntry` alone; nothing imports the bundle. It writes `plugin.json`'s `config` itself, as data (FIX-3166 ER-6's "written by hand"), so the hash covers it and no code computes it; the start's plugin load refuses a `config` that doesn't match `kit.configSchema`. FIX-3227 builds the one install action: preview stages and hashes a tree where no start reads, and install takes only that hash, through `add`'s own install step. The diff page's **Apply** calls that action, under the operator check, with Plugin Builder's staged folder, with no pack and no rebuild, so the hash enabled is the hash shown. Plugin Builder has no apply tool. The order: the last good start's ready, where the restart parent copies the enables; Apply, which enables; the supervised restart, which is the check; on failure, the parent restores its copy, which drops Apply's enable ([ER-3](#who-owns-what)). There is no separate check before the enable |
+| **Locks in** | Plugin Builder stages outside `plugins/` and builds the kit with `bundleEntry` alone; nothing imports the bundle. It writes `plugin.json`'s `config` itself, as data (FIX-3166 ER-6's "written by hand"), so the hash covers it and no code computes it; the start's plugin load refuses a `config` that doesn't match `kit.configSchema`. FIX-3227 builds the one action, **Apply**: preview stages and hashes a tree where no start reads, and Apply takes only that hash, through `add`'s own install step. The screen's install and Plugin Builder's diff page both call Apply, under the operator check; Plugin Builder's call carries its staged folder, with no pack and no rebuild, so the hash enabled is the hash shown. Plugin Builder has no apply tool. The order: the last good start's ready, where the restart parent copies the enables; Apply, which enables; the supervised restart, which is the check; on failure, the parent restores its copy, which drops Apply's enable ([ER-3](#who-owns-what)). There is no separate check before the enable |
 
 **What would change my mind:** a plugin source `addPlugin` cannot take. Then the source joins
 `addPlugin`, not a path beside it.
@@ -91,9 +91,9 @@ re-decide it; a *checks* cell is where the closure proves it. ER-5 to ER-7 moved
 | # | Rule every child obeys | Owner | Checked at |
 |---|---|---|---|
 | ER-1 | **No plugin module is evaluated in any process before Apply, and the hash shown is the hash enabled.** [D2](#d2) is how | FIX-3227 · FIX-3161 uses | The closure, leg a's marker and hash |
-| ER-2 | **One way in** ([D2](#d2)): one apply action enables; every restart is the admin flow's `restart`; off is a dropped enable | FIX-3227 · FIX-3161 uses | Each spec review |
+| ER-2 | **One way in** ([D2](#d2)): one action, Apply, enables; every restart is the admin flow's `restart`; off is a dropped enable | FIX-3227 · FIX-3161 uses | Each spec review |
 | ER-3 | **A failed restart puts back the last good enables, once, and trusts nothing the new child could write.** Each time a child reports ready (the last good start), the restart parent copies the enable map and the settings text into its own memory. Apply runs later, in that serving child, so the copy predates Apply's enable and anything the next child writes. After a requested restart, on any exit before ready, a signal, or no ready within a bounded timeout, the parent restores that copy and starts one more child. Apply's enable is not in the copy, so it is dropped, and the next cold start does not load the plugin. **Enables only, not trees: a plugin replaced since the last good start comes back turned off and is named, and one whose tree is gone is dropped and named** (EM, 2026-12-13; FIX-3237 deletes the old copy once the enable succeeds). The parent writes enables back through the trust record's lock. FIX-3191's on-disk record still serves a failure the child catches itself, but it is never the source of a plugin put-back. A cold start is never undone | FIX-3227 · FIX-3161 uses | The closure, leg b, with a plugin that exits, one that hangs, and one that rewrites `last-good.*.json` and `trust.json` before it throws; after recovery `trust.json` has no enable for the failed plugin |
-| ER-4 | **Only the operator, on a trusted folder, by the Apply action.** The admin flow's operator check, from the verified principal (BP-031). No tool, chat reply or page text applies anything. **Required proof:** every new admin action and route (apply, preview, install, toggle, remove, export, and the upload route) joins the non-operator suite in `packages/app/test/admin.test.ts`, refused for another user, the operator's `userId` in another org, and another tenant | FIX-3227 · FIX-3161 uses | Each child's PR (the suite); the closure's control and its cross-principal pass |
+| ER-4 | **Only the operator, on a trusted folder, by the Apply action.** The admin flow's operator check, from the verified principal (BP-031). No tool, chat reply or page text applies anything. **Required proof:** every new admin action and route (Apply, preview, toggle, remove, export, and the upload route) joins the non-operator suite in `packages/app/test/admin.test.ts`, refused for another user, the operator's `userId` in another org, and another tenant | FIX-3227 · FIX-3161 uses | Each child's PR (the suite); the closure's control and its cross-principal pass |
 | ER-8 | **One view to approve a plugin tree, with one Apply.** The screen's install shows a tree with no base; Plugin Builder's diff adds the base | FIX-3227 · FIX-3161 uses | FIX-3161's spec review |
 
 ## Coordination seams
@@ -105,7 +105,7 @@ re-decide it; a *checks* cell is where the closure proves it. ER-5 to ER-7 moved
 | The settings put-back | FIX-3227 and FIX-3240 | 3240 puts back only unchanged files; the enable restore follows the same rule |
 | The approve view | FIX-3227 and FIX-3161 | 3227 builds it with no base; 3161 adds the base (ER-8) |
 | The Plugins page | FIX-3227 and FIX-3180's page | 3227 adds `PluginsPage` to the app kit, linking each plugin's settings page; Teammates mounts it |
-| The install action | FIX-3227 and FIX-3156 | The desktop's open and drop post the pack's bytes to the upload route, never a path |
+| Apply and the upload route | FIX-3227 and FIX-3156 | The desktop's open and drop post the pack's bytes to the upload route, never a path |
 | The gate's kit import | This set and FIX-3225 | Item 4 stays FIX-3166's; Plugin Builder never writes in `plugins/` |
 
 ## For the child specs
@@ -126,11 +126,11 @@ Seeds, not rules. Each binds one child.
 - Reuse: `scratchDiff` and `RunChanges` for the diff; `PluginShown` grows a base and
   `writeShown` renders it; `openBuiltInTeam` for the worker; Chief of Staff routes "change
   Teammates" here.
-- Apply calls FIX-3227's install action with the staged folder; it adds the base to FIX-3227's
+- Its diff page calls FIX-3227's Apply with the staged folder; it adds the base to FIX-3227's
   approve view.
 
 **FIX-3227**
-- Admin routes: preview, install, toggle, remove and export, and a separate upload route for
+- Admin routes: preview, Apply, toggle, remove and export, and a separate upload route for
   pack bytes. All behind the operator check and the cross-site guard.
 - `trust.ts` gains a writer that drops an enable, beside `enablePlugin`, under the same lock.
   Each enable records its source (a git address with no credential, or the pack's name), for
@@ -138,8 +138,8 @@ Seeds, not rules. Each binds one child.
 - `PluginsPage` in the app kit; Teammates mounts it.
 - The put-back (ER-3) and its supervised start, in the restart parent, writing enables through
   `trust.ts`'s `updateRecord`. Not FIX-3191's on-disk record.
-- Each of preview, install, toggle, remove, export and the upload route joins the non-operator
-  suite in `admin.test.ts` (ER-4); FIX-3161's Apply calls install, so the set ER-4 names is covered.
+- Each of Apply, preview, toggle, remove, export, and the upload route joins the non-operator suite in
+  `admin.test.ts` (ER-4). FIX-3161 adds no route; its diff page calls the same Apply.
 - FIX-3214 (the screen shows a refused plugin as ready) lands before it or inside it.
 - Export archives the enabled tree as it is, not through `packPlugin`, whose rebuild would
   change the hash. A tree that no longer matches its enable is refused.
@@ -149,7 +149,7 @@ Seeds, not rules. Each binds one child.
 **FIX-3243**
 - Leg b runs four plugins: one throws on import, one exits, one hangs, one rewrites the records
   before it throws. After each recovery, `trust.json` has no enable for that plugin. Leg a's marker is written when the module first loads.
-- A cross-principal pass: Apply, preview, install, toggle, remove, export, and the upload route, each refused for another user, org and tenant.
+- A cross-principal pass: Apply, preview, toggle, remove, export, and the upload route, each refused for another user, org and tenant.
 - Pin the installer for the packed install, or depend on FIX-3222.
 
 ## Decided in review, recorded so no child reopens them
