@@ -203,7 +203,7 @@ describe("add", () => {
     const tgz = join(box.root, "with-archive.fsd-plugin.tgz");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "dist", "release-notes-1.1.0.fsd-plugin.tgz"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
-    const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree), true) });
+    const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
     expect(shown!.files).toEqual(["notes/hello.md", "plugin.json"]);
     expect(await treeHash(added.path)).toBe(shown!.hash);
