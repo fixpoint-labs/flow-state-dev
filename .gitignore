@@ -51,7 +51,7 @@ graphify-out/*
 .pi/fabric
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
-graft/
+/graft/
 .omp/
 
 # Playwright writes its last-run state here on every run.
@@ -69,3 +69,5 @@ packages/*/src/**/*.d.ts.map
 
 # Page-loop pass 4 type-check scratch folders
 apps/kitchen-sink/.docs-tc-*/
+apps/kitchen-sink/graft/
+labs/teammates
