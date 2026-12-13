@@ -1,0 +1,76 @@
+<svg viewBox="0 0 940 440" role="img" aria-label="Today, the Teammates page has Settings and Keys only, and a plugin is installed, packed or shared only from the terminal through add, pack and share, which write plugins and the enable record; a failed restart puts back settings only. After, a Plugins screen from the app kit lists each plugin with its scope, source and state, installs from a pack file or, on your own machine, a git address, and exports, turns off, on or removes one. It reaches the server through an upload route, admin actions and an export route, which call the same preview and install steps the add command uses, and write the same plugins folder and enable record, now with a source and a drop. A failed restart puts back the enables with the settings."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .panel { fill:var(--surface-2); }
+    .kept  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .new   { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.6; }
+    .term  { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.4; }
+    .arrow { stroke:var(--ink-3); stroke-width:1.4; fill:none; }
+    .head  { fill:var(--ink-3); }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .t-s   { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .t-new { fill:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="440"/>
+
+  <g id="today">
+    <rect class="panel" x="16" y="14" width="430" height="412" rx="8"/>
+    <text class="t-lbl" x="32" y="36">TODAY</text>
+    <rect class="kept" x="32" y="50" width="398" height="54" rx="5"/>
+    <text class="t-b" x="48" y="72">Teammates page · Settings</text>
+    <text class="t-s" x="48" y="90">settings and keys · no plugin list</text>
+    <rect class="term" x="32" y="122" width="398" height="54" rx="5"/>
+    <text class="t-b" x="48" y="144">Terminal: add · pack · share</text>
+    <text class="t-s" x="48" y="162">the only way in or out</text>
+    <path class="arrow" d="M231,176 L231,190"/>
+    <path class="head" d="M227,189 L235,189 L231,196 z"/>
+    <rect class="kept" x="32" y="198" width="398" height="54" rx="5"/>
+    <text class="t-b" x="48" y="220">addPlugin · packPlugin · sharePlugin</text>
+    <text class="t-s" x="48" y="238">show the tree and its hash · allow · copy in</text>
+    <path class="arrow" d="M231,252 L231,266"/>
+    <path class="head" d="M227,265 L235,265 L231,272 z"/>
+    <rect class="kept" x="32" y="274" width="398" height="54" rx="5"/>
+    <text class="t-b" x="48" y="296">plugins/ and the enable record</text>
+    <text class="t-s" x="48" y="314">enabled by hash · no source · no way to drop</text>
+    <rect class="kept" x="32" y="346" width="398" height="62" rx="5"/>
+    <text class="t-b" x="48" y="368">Restart · a failed one puts back</text>
+    <text class="t-s" x="48" y="386">settings only: a broken plugin</text>
+    <text class="t-s" x="48" y="400">keeps the app down</text>
+  </g>
+
+  <g id="after">
+    <rect class="panel" x="494" y="14" width="430" height="412" rx="8"/>
+    <text class="t-lbl" x="510" y="36">AFTER</text>
+    <rect class="new" x="510" y="50" width="398" height="54" rx="5"/>
+    <text class="t-new" x="830" y="66">NEW</text>
+    <text class="t-b" x="526" y="72">Plugins screen · from the app kit</text>
+    <text class="t-s" x="526" y="90">scope · source · state · install · export · off · on · remove</text>
+    <rect class="new" x="510" y="122" width="398" height="54" rx="5"/>
+    <text class="t-new" x="830" y="138">NEW</text>
+    <text class="t-b" x="526" y="144">Upload route · admin actions · export route</text>
+    <text class="t-s" x="526" y="162">operator only · refused cross-site</text>
+    <path class="arrow" d="M709,176 L709,190"/>
+    <path class="head" d="M705,189 L713,189 L709,196 z"/>
+    <rect class="kept" x="510" y="198" width="398" height="54" rx="5"/>
+    <text class="t-b" x="526" y="220">Preview, then install by its hash</text>
+    <text class="t-s" x="526" y="238">the same two steps the add command runs</text>
+    <path class="arrow" d="M709,252 L709,266"/>
+    <path class="head" d="M705,265 L713,265 L709,272 z"/>
+    <rect class="kept" x="510" y="274" width="398" height="54" rx="5"/>
+    <text class="t-b" x="526" y="296">plugins/ and the enable record</text>
+    <text class="t-s" x="526" y="314">plus its source, and a drop for off and remove</text>
+    <rect class="kept" x="510" y="346" width="398" height="62" rx="5"/>
+    <text class="t-b" x="526" y="368">Restart you approve · a failed one puts back</text>
+    <text class="t-s" x="526" y="386">settings and plugin enables: the app</text>
+    <text class="t-s" x="526" y="400">comes up without the broken plugin</text>
+  </g>
+</svg>
