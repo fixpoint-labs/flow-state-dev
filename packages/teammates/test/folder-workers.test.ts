@@ -3,13 +3,14 @@
  * `~/.flow-state/workforce/` or a trusted folder's `.flow-state/workforce/` joins the roster, and
  * one in a folder nobody trusted doesn't. A worker there that claims a built-in's name, or the
  * two privileges the host gives by worker (`delegates`, the reviewers' tool), stops the start,
- * naming its file: otherwise a folder's `chief-of-staff/WORKER.md` would inherit Chief of Staff's
- * delegation and the reviewers' tool by its file name.
+ * naming its file: otherwise a folder's copy of the lead's `WORKER.md` would inherit its delegation
+ * and the reviewers' tool by its file name.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
@@ -17,7 +18,10 @@ import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { openTeammates } from "../host.mts";
 
-const BUILT_IN = ["teammates.chief-of-staff", "teammates.coder", "teammates.researcher", "teammates.writer"];
+const WORKERS = fileURLToPath(new URL("../workforce/teams/teammates/workers", import.meta.url));
+const BUILT_IN = readdirSync(WORKERS).map((name) => `teammates.${name}`).sort();
+/** The built-in lead: the one worker file that delegates to all, and holds the reviewers' tool. */
+const LEAD = readdirSync(WORKERS).find((name) => readFileSync(join(WORKERS, name, "WORKER.md"), "utf8").includes("delegates: all"))!;
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -90,10 +94,10 @@ describe("the team reads the user's and the folder's workers", () => {
 });
 
 describe("what only the built-in team has", () => {
-  it("refuses a folder worker named like Chief of Staff, naming the file and the built-in", async () => {
+  it("refuses a folder worker named like the lead, naming the file and the built-in", async () => {
     const s = scratch();
-    const file = s.worker(s.folder, "teams/teammates/workers/chief-of-staff", "delegates: all\n");
-    await expect(open(s, sources(s, true))).rejects.toThrow(new RegExp(`${file.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}: "teammates\\.chief-of-staff" is a built-in worker's name`));
+    const file = s.worker(s.folder, `teams/teammates/workers/${LEAD}`, "delegates: all\n");
+    await expect(open(s, sources(s, true))).rejects.toThrow(`${file}: "teammates.${LEAD}" is a built-in worker's name`);
   });
 
   it("refuses the folder's claim when the user's own claims the same name too", async () => {
@@ -114,7 +118,7 @@ describe("what only the built-in team has", () => {
 
   it("ignores a claim in a folder nobody trusted, which is never read", async () => {
     const s = scratch();
-    s.worker(s.folder, "teams/teammates/workers/chief-of-staff");
+    s.worker(s.folder, `teams/teammates/workers/${LEAD}`);
     expect(await open(s, sources(s, false))).toEqual(BUILT_IN);
   });
 });
