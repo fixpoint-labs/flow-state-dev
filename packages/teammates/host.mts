@@ -14,7 +14,7 @@ import { fetch, search } from "@flow-state-dev/tools";
 import { githubTrustedReviewers, operatorGitHub, projectSourceTools, type OperatorGitHubTokenRead, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { readWorkforceFolder } from "@flow-state-dev/workforce/loader";
-import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, type WorkspaceSetup } from "@flow-state-dev/workspace";
+import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, type WorkspaceHost, type WorkspaceSetup } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { inventoryWriterFlow, openAppInventory } from "./flows/inventory.mts";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
@@ -95,6 +95,28 @@ export function screenshotCommand(command: string | undefined, paths: string | u
   return { command: named, paths: globs };
 }
 
+/**
+ * `host`, with each run cut from the working folder's pinned remote's default branch (`remoteDefaultBranch`), asked
+ * when a run's source is, not at start: a checkout whose `origin` can't be reached still opens. While the remote
+ * can't answer the source rejects, naming it, rather than cut from `HEAD` (a preview branch, say); the next ask
+ * tries again, and the first answer is kept. `HEAD` only for a folder that pins no remote.
+ */
+export function cutFromOriginDefault(host: WorkspaceHost, runsRoot: string, workdir: string): WorkspaceHost {
+  let base: Promise<string | undefined> | undefined;
+  return {
+    ...host,
+    source: async (ctx) => {
+      const answer = await host.source(ctx);
+      if (answer.kind !== "repo") return answer;
+      base ??= remoteDefaultBranch(runsRoot, workdir).catch((error: unknown) => {
+        base = undefined;
+        throw error;
+      });
+      return { ...answer, baseRef: (await base) ?? "HEAD" };
+    },
+  };
+}
+
 /** The lab's host. @throws When the working folder is missing or not a checkout, or the workers' tree doesn't load. */
 export async function openTeammates(options: TeammatesOptions) {
   const workdir = workingFolder(options.workdir);
@@ -104,7 +126,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const delegates = Object.fromEntries(declared.filter(([, d]) => d === "all" || Array.isArray(d)).map(([id, d]) => [id, d])) as Record<string, "all" | string[]>;
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   const agents = codingAgents(options.agentGitHub);
-  const workspace = localRepoWorkspaceHost({ root: options.runsRoot, repo: workdir, baseRef: (await remoteDefaultBranch(options.runsRoot, workdir)) ?? "HEAD", ...(options.setup === undefined ? {} : { setup: options.setup }), ...agents.workspace });
+  const workspace = cutFromOriginDefault(localRepoWorkspaceHost({ root: options.runsRoot, repo: workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...agents.workspace }), options.runsRoot, workdir);
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
   const harness = options.harness ?? "cursor";
