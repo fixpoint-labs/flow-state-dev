@@ -128,15 +128,15 @@ describe("the layout from before .flow-state/", () => {
   }, 60_000);
 });
 
-// `start` serves with no sign-in: off loopback that is the whole network. `serve` is the command for that.
+// Off loopback with no password hash, `start` would serve the whole network as its operator: the kit refuses it.
 describe("teammates start off loopback", () => {
-  it("refuses a host that isn't loopback, pointing at serve, before anything listens", () => {
+  it("refuses a host that isn't loopback with no password hash, naming it, before anything listens", () => {
     const root = folder({ ".flow-state/settings.json": "{}\n" });
     execFileSync("git", ["init", "-q", root]);
     for (const host of ["0.0.0.0", "::", "192.0.2.10"]) {
       const run = spawnSync(process.execPath, [BIN, "start", root, "--host", host, "--port", "0", "--no-open"], { env: ENV, encoding: "utf8", timeout: 60_000 });
       expect(run.status, `${host}: ${run.stdout}${run.stderr}`).toBe(2);
-      expect(`${run.stdout}${run.stderr}`).toMatch(/teammates serve/);
+      expect(`${run.stdout}${run.stderr}`).toMatch(/TEAMMATES_PASSWORD_HASH/);
     }
   }, 120_000);
 });

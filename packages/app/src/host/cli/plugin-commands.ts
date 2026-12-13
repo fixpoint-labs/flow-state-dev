@@ -13,7 +13,7 @@ import { addPlugin, admittedRemote, type PluginShown } from "../plugins/add";
 import { escapeControls, packPlugin, sharePlugin } from "../plugins/pack";
 import { AppHostError } from "../server/host-error";
 import type { AppCliIo, AppCommand } from "./cli";
-import { resolveFolder } from "./folder";
+import { resolveFolder, type Principals } from "./folder";
 
 /** Bad arguments: exit 2, as the built-ins' usage errors. */
 const EXIT_USAGE = 2;
@@ -24,10 +24,12 @@ export interface PluginCommandsOptions {
   readonly app: string;
   /** The folder `add` writes to when none is named and this one isn't an app's. */
   readonly defaultFolder: string;
+  /** Whether the app serves one person or many: on `"multi"`, `add --scope user` is refused. */
+  readonly principals: Principals;
 }
 
 /** `add`, `pack` and `share`, as `AppCommand`s. */
-export function pluginCommands({ app, defaultFolder }: PluginCommandsOptions): Readonly<Record<"add" | "pack" | "share", AppCommand>> {
+export function pluginCommands({ app, defaultFolder, principals }: PluginCommandsOptions): Readonly<Record<"add" | "pack" | "share", AppCommand>> {
   return {
     add: {
       summary: "Add a plugin, shown first: <source> [folder] (--scope folder|user)",
@@ -43,6 +45,7 @@ export function pluginCommands({ app, defaultFolder }: PluginCommandsOptions): R
           addPlugin(source, {
             workingRoot,
             scope,
+            principals,
             allow: async (shown) => {
               writeShown(shown, io);
               if (!canPrompt) return false;

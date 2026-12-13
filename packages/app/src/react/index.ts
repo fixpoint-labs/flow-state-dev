@@ -10,7 +10,8 @@
  * shows a page for, and `SettingsStatus` whether a change waits for a
  * restart (with the app's own restart, given one) and the last failed start. The admin flow's names and the keys
  * route's address are here too, for a screen that draws its own keys or
- * settings over them.
+ * settings over them, and `signInMeta`, the meta a page served behind the
+ * host's sign-in carries, for a screen that offers Sign out.
  */
 export { UiSlot, UiFill, useUiSlot, UiRenderers, type UiSlotProps, type UiFillProps, type UiRenderersProps, type UiSlotFill } from "./ui-slot";
 export { provideHostLibraries } from "./host-libraries";
@@ -26,3 +27,4 @@ export {
   type ListedKey,
   type SaveAnswer,
 } from "../admin/contract";
+export { signInMeta } from "../sign-in-meta";
