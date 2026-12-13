@@ -380,6 +380,13 @@ class InternalFlowState<TSettings extends object>
         "createFlowState: the `worker` option is now `jobQueue`. Pass the same adapter as `jobQueue`."
       );
     }
+    // `root` only told a kit's own folder where to resolve. No kit owns one now,
+    // so a config still passing it would have it silently ignored.
+    if ((options as { root?: unknown }).root !== undefined) {
+      throw new FlowStateConfigError(
+        "createFlowState: the `root` option is gone: no kit reads files by it. Name the folders kits read in `folders` (`{ scopes, trusted }`)."
+      );
+    }
     const jobQueueMode = options.jobQueue?.mode;
     if (jobQueueMode !== undefined && !JOB_QUEUE_MODES.includes(jobQueueMode)) {
       throw new FlowStateConfigError(

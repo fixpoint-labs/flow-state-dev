@@ -18,6 +18,5 @@ export default createFlowState({
   kits: [d(), b(), c(), ...(process.env.GOAL_CASE === "unrequired" ? [e()] : [])],
   // The app's own folder, trusted in its own code.
   folders: { scopes: [{ path: folder, scope: "folder" }], trusted: (root) => root === folder },
-  root: import.meta.url,
   stores: { default: { primary: inMemoryStores() } },
 });

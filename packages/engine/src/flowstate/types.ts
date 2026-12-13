@@ -182,13 +182,6 @@ export interface CreateFlowStateOptions<
   fill?: Readonly<Record<string, unknown>>;
 
   /**
-   * The app's folder: a path, or a URL such as `import.meta.url` (its
-   * directory). Defaults to the working directory. No kit reads files by it:
-   * the folders kits read are named once, in `folders`.
-   */
-  root?: string | URL;
-
-  /**
    * The app's data root, one folder per app: `dataDir(workingRoot, app)` from
    * `@flow-state-dev/app/host`, which `createAppCli` and fsdev pass. A
    * durable profile that names no `blobs` keeps its attachments under it.
