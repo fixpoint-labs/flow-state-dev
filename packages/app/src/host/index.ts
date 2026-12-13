@@ -28,6 +28,8 @@ export { requestRestart, reportWatchFiles } from "./server/restart-parent";
 export { resolvePackageExport } from "./server/package-export";
 // The app CLI (mechanism row app-cli): init, start, doctor, hash-password, and trust's one confirmation.
 export { createAppCli, repositoryTop, workingRepositoryTop, type AppCliIo, type AppCommand, type AppCommandArgs } from "./cli/cli";
+// The host's sign-in, named after the app: its launch-environment variables and its session cookie.
+export { signInVariables, sessionCookie } from "./cli/sign-in";
 // The folder a command opens, and opening it, for a host that serves an app without the CLI
 // (`fsdev dev --app` over the app's config) or a command beside `start` that fronts it.
 export { openAppFolder, resolveFolder, type OpenedFolder } from "./cli/folder";

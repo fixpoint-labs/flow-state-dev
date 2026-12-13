@@ -77,7 +77,8 @@ export interface ServerApp {
 }
 
 const DEFAULT_BASE_PATH = "/api/flows";
-const DEFAULT_HEALTH_PATH = "/healthz";
+/** Where the health check answers when `healthPath` names no other path. */
+export const DEFAULT_HEALTH_PATH = "/healthz";
 
 /**
  * Build the portable host app for `app` (a `FlowState` or a raw
