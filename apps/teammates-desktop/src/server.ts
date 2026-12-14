@@ -111,18 +111,18 @@ function eventOf(message: unknown): LauncherEvent | undefined {
 
 /**
  * Run `teammates init <folder>`: it makes the folder's settings and asks trust's question, which
- * `ask` puts to the person with what the command said before it. Resolves with its exit code and
+ * `putQuestion` puts to the person with what the command said before it. Resolves with its exit code and
  * output. A spawn that fails resolves with code `null`.
  */
 export function initFolder(
-  o: CommandOptions & { readonly ask: (question: string, said: readonly string[]) => Promise<boolean> },
+  o: CommandOptions & { readonly putQuestion: (question: string, said: readonly string[]) => Promise<boolean> },
 ): Promise<{ code: number | null; log: string }> {
   const log = { text: "" };
   const child = command(o, ["init", o.folder], log);
   child.on("message", (message) => {
     const event = eventOf(message);
     if (event?.event !== "ask") return;
-    void o.ask(event.question, event.said).then(
+    void o.putQuestion(event.question, event.said).then(
       (yes) => {
         if (child.connected) child.send({ fsdevLauncherAnswer: yes ? "yes" : "no" });
       },
