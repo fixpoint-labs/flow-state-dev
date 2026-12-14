@@ -2,23 +2,28 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-Two forks are open for the owner, each with a recommendation. The rest is decided below.
+Both forks the spec put to the owner are decided, each as recommended (Jake, when he queued the spec
+in #6472), and b′ (Jake, 2026-12-14) is added under the operator one. The rest is decided below.
 
 ## The tree
 
 ```mermaid
 flowchart TD
-  I["FIX-3227"] --> O1["Open 1 · git only where the server is your own machine"]
+  I["FIX-3227"] --> O1["Decided 1 · git only where the server is your own machine"]
   O1 -.->|"rejected"| X1a["any server fetches what the page names · reaches private hosts"]
   O1 -.->|"rejected"| X1b["pack only on the screen · no in-app git for testing"]
-  I --> O2["Open 2 · a secret made at each start"]
+  I --> O2["Decided 2 · a secret made at each start"]
   O2 -.->|"rejected"| X2["anyone at this computer · other local accounts"]
 ```
 
-Both are recommendations. Dashed edges are what each turns down.
+Both were recommendations, and both were taken. Dashed edges are what each turns down.
 
 <a name="open-git"></a>
-## Open 1 · Git address on the screen: fetched by any server, or only when the server is your own machine?
+## Decided 1 · Git address on the screen: fetched by any server, or only when the server is your own machine?
+
+**Decided as recommended** by Jake, when he queued the spec in #6472: a git source only where the
+server is your own machine (loopback, single principal, `TEAMMATES_TRUST_PROXY` off), enforced on
+the action.
 
 - **Plain terms.** Installing from git makes the Teammates server download code from an address
   typed into the page. A server on a network would fetch any address someone types: machines
@@ -41,7 +46,15 @@ Both are recommendations. Dashed edges are what each turns down.
 It comes down to who chooses the address: on a server, a browser does, for the server.
 
 <a name="open-operator"></a>
-## Open 2 · Security: on your own machine, anyone at this computer, or whoever holds a secret made at each start?
+## Decided 2 · Security: on your own machine, anyone at this computer, or whoever holds a secret made at each start?
+
+**Decided as recommended** by Jake, when he queued the spec in #6472: a secret made at each start.
+
+**b′** (Jake, 2026-12-14): a host running the framework's development-default resolver (the one
+that trusts the body's `userId`) refuses restart and every plugin action; the admin views and
+settings saves keep working as today. The rule keys on which resolver the host runs, not on
+whether sign-in is on: a host with a configured resolver requires the start secret on those
+actions, signed in or not.
 
 **This is a security trade-off.**
 
@@ -139,7 +152,7 @@ It comes down to another account on your computer: the secret refuses it; the ol
 sub-agent tool); an independent analysis and Cursor's security review followed and are folded.
 Reuse: `addPlugin`, `packPlugin`, `enablePlugin`, the admin flow and the restart parent are
 extended. Prior art: VS Code installs a `.vsix` from a file and restarts its host. Concerns: the
-git field and the local operator rule, now Open 1 and Open 2.
+git field and the local operator rule, then Open 1 and Open 2, since decided as recommended.
 
 ## How it got here
 
@@ -148,4 +161,4 @@ git field and the local operator rule, now Open 1 and Open 2.
   name; restart became decided; the local operator rule became a per-start secret after Cursor's
   security review.
 
-**Open: two** — [git address](#open-git), [operator](#open-operator).
+**Open: none.** Decided as recommended: [git address](#open-git), [operator](#open-operator), with b′.
