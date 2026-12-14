@@ -36,5 +36,6 @@ export { openAppFolder, resolveFolder, type OpenedFolder } from "./cli/folder";
 export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
 // Plugins (FIX-3173): plugin.json and the walk's plugin answer, the bundled kits the gate passed, and pack, share and add.
 export { checkPlugin, pluginKits, type PluginKit } from "./plugins/manifest";
+export { startSources } from "./plugins/sources";
 export { packPlugin, sharePlugin } from "./plugins/pack";
 export { addPlugin, type AddPluginOptions, type PluginShown } from "./plugins/add";

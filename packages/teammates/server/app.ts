@@ -13,9 +13,8 @@
  * `GOAL_HARNESS_STEP_MS` apart, default 2000) is read for it; that read goes once every goal reaches the override.
  */
 import { join } from "node:path";
-import { checkPlugin, kitSettings, pluginKits, pluginSettingsKey, readEnables, resolveScopes, workingRepositoryTop, type OpenedFolder } from "@flow-state-dev/app/host";
+import { kitSettings, pluginKits, pluginSettingsKey, startSources, workingRepositoryTop, type OpenedFolder } from "@flow-state-dev/app/host";
 import type { KitInstance } from "@flow-state-dev/core";
-import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
@@ -82,9 +81,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   // The user's `.flow-state/`, then the folder's once trusted: their workers join the team and
   // their enabled plugins install, each with the settings saved on its page (`plugins.<name>`).
   const where = { workingRoot: opened.workingRoot, trust: opened.trust };
-  const scopes = resolveScopes(where);
-  const folderScope = scopes.find((scope) => scope.scope === "folder")!.path;
-  const folders: FolderSources = { scopes, trusted: (path) => path === folderScope && opened.trust.trusted, enables: readEnables, plugin: checkPlugin };
+  const folders = startSources(where);
   const plugins: KitInstance[] = [];
   for (const { name, kit } of await pluginKits(folders)) {
     // A plugin kit with no `config` takes none.

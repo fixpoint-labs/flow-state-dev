@@ -6,8 +6,9 @@
  * different tie-breaks:
  *
  * - **our CLI** (`readKeys` in `@flow-state-dev/app/host`) reads the inherited environment, then a
- *   file named with `--dotenv`, then the user's `~/.flow-state/.env`, then — **only once the
- *   repository is trusted** — `.env.local` from the write root **upward**. A file fills only names
+ *   file named with `--dotenv`, then — **only once the repository is trusted** — the install's
+ *   `.flow-state/.env` and `.env.local` from the write root **upward**. Keys are per install:
+ *   `~/.flow-state/` is the personal layer and its `.env` is never read for keys. A file fills only names
  *   still unset, so the first source that assigns a key wins; within a file the **last**
  *   assignment wins. A fresh install is never trusted yet, so the next steps pass the write root's
  *   own `.env.local` with `--dotenv` ({@link cliTrust}).
@@ -99,8 +100,9 @@ function cliValueIn(path, key) {
 /**
  * Resolve one key the way our CLI would, run as the next steps print it: the inherited
  * environment, then — in a repository nobody has trusted — the write root's own `.env.local`, which
- * the next steps pass with `--dotenv` (`dotenv: true`), then the user's `~/.flow-state/.env`, then —
- * only in a trusted repository — `.env.local` from the write root upward. First source wins.
+ * the next steps pass with `--dotenv` (`dotenv: true`), then — only in a trusted repository — the
+ * install's `.flow-state/.env` (none when the write root is the home folder, the personal layer)
+ * and `.env.local` from the write root upward. First source wins.
  */
 export function resolveForCli(key, writeRoot, env) {
   if (Object.hasOwn(env, key)) {
@@ -114,10 +116,13 @@ export function resolveForCli(key, writeRoot, env) {
       return { status: statusOf(value), from: "an env file fsdev reads only through --dotenv", path, dotenv: true };
     }
   }
-  const userFile = join(homeOf(env), FLOW_STATE_DIR, FLOW_STATE_ENV_FILE);
-  const userValue = cliValueIn(userFile, key);
-  if (userValue !== undefined) return { status: statusOf(userValue), from: "your ~/.flow-state/.env", path: userFile };
   if (trusted) {
+    const install = join(writeRoot, FLOW_STATE_DIR);
+    const installFile = join(install, FLOW_STATE_ENV_FILE);
+    if (realOrResolved(install) !== realOrResolved(join(homeOf(env), FLOW_STATE_DIR)) && existsSync(installFile) && insideRoot(installFile, root)) {
+      const value = cliValueIn(installFile, key);
+      if (value !== undefined) return { status: statusOf(value), from: "the install's .flow-state/.env", path: installFile };
+    }
     // The walk-up stops at the trusted root, and a file whose real path leaves it is never read.
     for (const dir of ancestorsFrom(writeRoot)) {
       if (!insideRoot(dir, root)) break;

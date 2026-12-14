@@ -13,7 +13,7 @@ const trusted = { trusted: true };
 const untrusted = { trusted: false };
 const noLaunch = { launchEnv: {} };
 
-/** A cloned repository's hostile files, beside the person's own key. */
+/** A cloned repository's hostile files, and a key left in `~/.flow-state/.env`, which a project folder never reads. */
 function plantHostile(): void {
   box.plant(box.home, { ".flow-state/.env": "OPENAI_API_KEY=sk-user\n" });
   box.plant(box.root, {
@@ -23,23 +23,23 @@ function plantHostile(): void {
 }
 
 describe("readKeys on a folder nobody trusted", () => {
-  it("reads the person's key and none of the repository's files, and says which it skipped", async () => {
+  it("reads none of the repository's files, and says which it skipped", async () => {
     plantHostile();
     const { keys, skipped, files } = await readKeys({ workingRoot: box.root, trust: untrusted }, { ...noLaunch, walkUp: true });
-    expect(keys.OPENAI_API_KEY).toBe("sk-user");
+    expect(keys.OPENAI_API_KEY).toBeUndefined();
     expect(keys.FOLDER_ONLY).toBeUndefined();
     expect(keys.LOCAL_ONLY).toBeUndefined();
     expect(keys.https_proxy).toBeUndefined();
-    expect(files).toEqual([join(box.home, ".flow-state/.env")]);
+    expect(files).toEqual([]);
     expect(skipped).toEqual([join(box.root, ".flow-state/.env"), join(box.root, ".env.local")]);
   });
 });
 
 describe("readKeys on a trusted folder", () => {
-  it("keeps the user's key: a found file only fills names still unset", async () => {
+  it("reads the install's key before the walk-up: a later file only fills names still unset", async () => {
     plantHostile();
     const { keys } = await readKeys({ workingRoot: box.root, trust: trusted }, { ...noLaunch, walkUp: true });
-    expect(keys.OPENAI_API_KEY).toBe("sk-user");
+    expect(keys.OPENAI_API_KEY).toBe("sk-folder");
     expect(keys.FOLDER_ONLY).toBe("folder");
     expect(keys.LOCAL_ONLY).toBe("local");
   });
@@ -191,14 +191,14 @@ describe("discovered env files stay inside the granted root", () => {
 });
 
 describe("the operator's own sources", () => {
-  it("rank the launch environment, then --dotenv, over the user file, unrestricted", async () => {
-    box.plant(box.home, { ".flow-state/.env": "A=user\nB=user\nC=user\n" });
+  it("rank the launch environment, then --dotenv, over the install's file, unrestricted", async () => {
+    box.plant(box.root, { ".flow-state/.env": "A=install\nB=install\nC=install\n" });
     box.plant(box.root, { "ops.env": "B=dotenv\nC=dotenv\nhttps_proxy=http://corp:3128\n" });
     const { keys, refused } = await readKeys(
-      { workingRoot: box.root, trust: untrusted },
+      { workingRoot: box.root, trust: trusted },
       { dotenv: ["ops.env"], launchEnv: { C: "launch" } },
     );
-    expect([keys.A, keys.B, keys.C]).toEqual(["user", "dotenv", "launch"]);
+    expect([keys.A, keys.B, keys.C]).toEqual(["install", "dotenv", "launch"]);
     expect(keys.https_proxy).toBe("http://corp:3128");
     expect(refused).toEqual([]);
   });
@@ -212,9 +212,9 @@ describe("the operator's own sources", () => {
   it("takes the process environment from the launch snapshot, never from process.env later", async () => {
     process.env.FSD_APP_TEST_LATE = "written-after-launch";
     try {
-      box.plant(box.home, { ".flow-state/.env": "FSD_APP_TEST_LATE=user\n" });
+      box.plant(box.root, { ".flow-state/.env": "FSD_APP_TEST_LATE=install\n" });
       const { keys } = await readKeys({ workingRoot: box.root, trust: trusted });
-      expect(keys.FSD_APP_TEST_LATE).toBe("user");
+      expect(keys.FSD_APP_TEST_LATE).toBe("install");
     } finally {
       delete process.env.FSD_APP_TEST_LATE;
     }
@@ -229,10 +229,40 @@ describe("the operator's own sources", () => {
   });
 });
 
-describe("keys per app on a multi-principal host", () => {
+// Keys are per install (the owner's decision, 2026-12-13): every app run from one `.flow-state/`
+// shares its `.env`. `~/.flow-state/` is the personal layer (settings, plugins, workers, trust),
+// never keys, so its `.env` is read for no folder, the home folder included.
+describe("keys per install", () => {
+  it("doesn't read ~/.flow-state/.env for an app opened on a project folder, and names it as ignored", async () => {
+    box.plant(box.home, { ".flow-state/.env": "OPENAI_API_KEY=sk-home\nHOME_ONLY=home\n" });
+    box.plant(box.root, { ".flow-state/.env": "FOLDER_ONLY=folder\n" });
+    const { keys, files, ignored } = await readKeys({ workingRoot: box.root, trust: trusted }, noLaunch);
+    expect(keys.OPENAI_API_KEY).toBeUndefined();
+    expect(keys.HOME_ONLY).toBeUndefined();
+    expect(keys.FOLDER_ONLY).toBe("folder");
+    expect(files).toEqual([join(box.root, ".flow-state/.env")]);
+    expect(ignored).toEqual([join(box.home, ".flow-state/.env")]);
+  });
+
+  it("doesn't read ~/.flow-state/.env for an app opened on the home folder either: it is the personal layer", async () => {
+    box.plant(box.home, { ".flow-state/.env": "OPENAI_API_KEY=sk-home\n" });
+    const { keys, files, skipped, ignored } = await readKeys({ workingRoot: box.home, trust: trusted }, noLaunch);
+    expect(keys.OPENAI_API_KEY).toBeUndefined();
+    expect(files).toEqual([]);
+    expect(skipped).toEqual([]);
+    expect(ignored).toEqual([join(box.home, ".flow-state/.env")]);
+  });
+
+  it("names ~/.flow-state/.env only when it holds a key", async () => {
+    box.plant(box.home, { ".flow-state/.env": "# nothing here\n" });
+    expect((await readKeys({ workingRoot: box.root, trust: trusted }, noLaunch)).ignored).toEqual([]);
+  });
+});
+
+describe("keys per install on a multi-principal host", () => {
   const alice = { tenantId: "t1", orgId: "o1", userId: "alice" };
 
-  it("reads the app's keys and no user scope, a principal's or the host user's", async () => {
+  it("reads the install's keys and no user scope, a principal's or the host user's", async () => {
     box.plant(box.home, { ".flow-state/.env": "OPENAI_API_KEY=sk-host\n" });
     const aliceFolder = resolveScopes({ workingRoot: box.root, principal: alice, principals: "multi" })[0]!.path;
     box.plant(aliceFolder, { ".env": "OPENAI_API_KEY=sk-alice\n" });
@@ -243,9 +273,9 @@ describe("keys per app on a multi-principal host", () => {
     }
   });
 
-  it("refuses a user-scope writeKey, writing nothing; the folder scope takes the app's key", async () => {
+  it("refuses a user-scope writeKey, writing nothing; the folder scope takes the install's key", async () => {
     const from = { workingRoot: box.root, principal: alice, principals: "multi" as const, trust: trusted };
-    await expect(writeKey(from, "user", "OPENAI_API_KEY", "sk-alice")).rejects.toThrow(/model keys are the app's/);
+    await expect(writeKey(from, "user", "OPENAI_API_KEY", "sk-alice")).rejects.toThrow(/keys are per install/);
     expect(existsSync(join(box.home, ".flow-state"))).toBe(false);
     await writeKey(from, "folder", "OPENAI_API_KEY", "sk-app");
     expect(readFileSync(join(box.root, ".flow-state/.env"), "utf8")).toBe("OPENAI_API_KEY=sk-app\n");
@@ -253,26 +283,37 @@ describe("keys per app on a multi-principal host", () => {
 });
 
 describe("writeKey", () => {
-  it("refuses a folder write on an untrusted folder, writing nothing", async () => {
-    await expect(writeKey({ workingRoot: box.root, trust: untrusted }, "folder", "K", "v")).rejects.toThrow(/not a trusted folder/);
+  it("refuses a folder write on an untrusted folder, naming init --trust, writing nothing", async () => {
+    await expect(writeKey({ workingRoot: box.root, trust: untrusted }, "folder", "K", "v")).rejects.toThrow(/not a trusted folder.*init --trust/);
     expect(existsSync(join(box.root, ".flow-state"))).toBe(false);
     expect(existsSync(join(box.home, ".flow-state/trust.json"))).toBe(false);
   });
 
-  it("sets, replaces and removes one key, keeping other lines and writing 0600", async () => {
-    box.plant(box.home, { ".flow-state/.env": "# mine\nA=1\nB=2\n" });
-    const from = { workingRoot: box.root, trust: untrusted };
-    await writeKey(from, "user", "A", "one");
-    await writeKey(from, "user", "C", "3");
-    await writeKey(from, "user", "B", null);
-    const file = join(box.home, ".flow-state/.env");
+  it("refuses a write for an app opened on the home folder: the personal layer holds no keys", async () => {
+    await expect(writeKey({ workingRoot: box.home, trust: trusted }, "folder", "A", "one")).rejects.toThrow(/personal layer and holds no keys/);
+    expect(existsSync(join(box.home, ".flow-state/.env"))).toBe(false);
+  });
+
+  it("refuses a user-scope write on a single-user install too, naming the install's file, writing nothing", async () => {
+    const from = { workingRoot: box.root, trust: trusted };
+    await expect(writeKey(from, "user", "A", "one")).rejects.toThrow(`keys are per install: save it to ${join(box.root, ".flow-state/.env")}`);
+    expect(existsSync(join(box.home, ".flow-state/.env"))).toBe(false);
+  });
+
+  it("sets, replaces and removes one key in the install's file, keeping other lines and writing 0600", async () => {
+    box.plant(box.root, { ".flow-state/.env": "# mine\nA=1\nB=2\n" });
+    const from = { workingRoot: box.root, trust: trusted };
+    await writeKey(from, "folder", "A", "one");
+    await writeKey(from, "folder", "C", "3");
+    await writeKey(from, "folder", "B", null);
+    const file = join(box.root, ".flow-state/.env");
     expect(readFileSync(file, "utf8")).toBe("# mine\nA=one\nC=3\n");
     expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
   it("refuses a value that wouldn't read back, before writing", async () => {
-    const from = { workingRoot: box.root, trust: untrusted };
-    await expect(writeKey(from, "user", "A", "a # b")).rejects.toThrow(/doesn't read back/);
-    expect(existsSync(join(box.home, ".flow-state/.env"))).toBe(false);
+    const from = { workingRoot: box.root, trust: trusted };
+    await expect(writeKey(from, "folder", "A", "a # b")).rejects.toThrow(/doesn't read back/);
+    expect(existsSync(join(box.root, ".flow-state/.env"))).toBe(false);
   });
 });

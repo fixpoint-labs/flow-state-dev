@@ -180,6 +180,17 @@ describe("doctor", () => {
     expect(code).toBe(0);
   });
 
+  it("names a key left in ~/.flow-state/.env as not read, and where this folder's keys go, without failing", async () => {
+    await cli().run(["init", box.root, "--trust"], io());
+    box.plant(box.home, { ".flow-state/.env": "OPENAI_API_KEY=sk-home\n" });
+    const out = io();
+    const code = await cli().run(["doctor", box.root], out);
+    const text = out.lines.join("\n");
+    expect(text).toContain(`${join(box.home, ".flow-state", ".env")} is not read: ~/.flow-state/ is the personal layer, never keys`);
+    expect(text).toContain(`This folder's keys go in ${join(box.root, ".flow-state", ".env")}`);
+    expect(code).toBe(0);
+  });
+
   it("fails on settings that don't validate, naming the problem", async () => {
     box.plant(box.root, { ".flow-state/settings.json": JSON.stringify({ "note-app": { title: 7 } }) });
     const out = io();
