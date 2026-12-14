@@ -68,6 +68,8 @@ export async function probeClaudeCodeAccount(options: ProbeClaudeCodeAccountOpti
   const env = await applyClaudeCodeAuthPreference(options.env, {
     ...(options.importSdk === undefined ? {} : { importSdk: options.importSdk }),
     ...(options.defaultAuth === undefined ? {} : { defaultPreference: options.defaultAuth }),
+    // The login probe starts Claude Code too: the caller's stop ends it as well.
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   return queryClaudeCodeAccount({ ...options, env });
 }
