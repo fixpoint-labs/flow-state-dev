@@ -127,14 +127,21 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
  * One readiness read per filled slot: the capability `contributes` adds and
  * the view `install` serves read the same kept rows.
  */
+/**
+ * Why there is a stop at all: a real readiness check starts a process (Claude Code writes under
+ * `$HOME`), and a check started by any read (the start log, the readiness view, a task's refusal)
+ * must end when the app stops. So each read is built with a stop, which `onStarted` links to the
+ * engine's `host.signal`.
+ */
+const stops = new WeakMap<HarnessReadinessRead, AbortController>();
+
 const readinessOf = (() => {
-  const reads = new WeakMap<object, HarnessReadinessRead & { readonly stop: AbortController }>();
-  return (filled: Readonly<Record<string, Harness>>): HarnessReadinessRead & { readonly stop: AbortController } => {
+  const reads = new WeakMap<object, HarnessReadinessRead>();
+  return (filled: Readonly<Record<string, Harness>>): HarnessReadinessRead => {
     let read = reads.get(filled);
     if (read === undefined) {
-      // Aborted when the app stops (the kit's `onStarted`), so no check this read runs outlives it.
       const stop = new AbortController();
-      const checks = harnessReadiness(
+      read = harnessReadiness(
         Object.fromEntries(
           Object.values(filled).map((harness) => [
             harness.id,
@@ -143,7 +150,7 @@ const readinessOf = (() => {
         ),
         { signal: stop.signal },
       );
-      read = Object.assign(checks, { stop });
+      stops.set(read, stop);
       reads.set(filled, read);
     }
     return read;
@@ -209,19 +216,18 @@ export const harnesses = defineKit({
   },
   install: ({ config, slots }) => {
     const readiness = readinessOf(slots.harnesses);
+    const stop = stops.get(readiness)!;
     return {
       flows: [],
-      // The app's stop ends every readiness check, whichever read started it: a real check starts a
-      // process (Claude Code's writes under `$HOME`), which must not outlive the app. The start log
-      // is start-up work, so `dispose()` waits for it.
+      // Start-up work, so `dispose()` waits for the start log.
       onStarted: async ({ signal }) => {
         if (signal !== undefined) {
-          if (signal.aborted) readiness.stop.abort();
-          else signal.addEventListener("abort", () => readiness.stop.abort(), { once: true });
+          if (signal.aborted) stop.abort();
+          else signal.addEventListener("abort", () => stop.abort(), { once: true });
         }
         if (config.logReadiness !== true) return;
         const entries = await readiness.read();
-        if (!readiness.stop.signal.aborted) console.log(formatHarnessReadiness(entries));
+        if (!stop.signal.aborted) console.log(formatHarnessReadiness(entries));
       },
     };
   },
