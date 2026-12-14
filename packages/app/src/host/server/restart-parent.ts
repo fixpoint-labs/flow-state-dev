@@ -311,7 +311,7 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
   let spawned = 0;
   let firstReady = false;
   let closing = false;
-  // Set from a restart's ask until its next child is started, the put-back included: a second ask is the same restart.
+  // Set from a restart request until its next child is started, the put-back included: a second request is the same restart.
   let restarting = false;
   let current!: Running;
   let settle!: (code: number) => void;

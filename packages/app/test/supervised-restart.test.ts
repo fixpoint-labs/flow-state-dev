@@ -108,8 +108,8 @@ describe("the launcher channel", () => {
 });
 
 describe("a launcher channel's off state", () => {
-  it("is none unless the launcher asked for one, and the ask never reaches a child", () => {
-    // This test process has an IPC channel of its own (the test runner's): without the ask, it is not a launcher's.
+  it("is none unless the launcher asked for one, and the variable never reaches a child", () => {
+    // This test process has an IPC channel of its own (the test runner's): without the variable, it is not a launcher's.
     expect(takeLauncherChannel()).toBeUndefined();
     vi.stubEnv(LAUNCHER_ENV, "ipc");
     const send = process.send;
@@ -232,7 +232,7 @@ describe("a requested restart whose child fails before it is ready", () => {
     expect(calls.filter((call) => call.startsWith("failed"))).toHaveLength(1);
   });
 
-  it("counts two asks for one restart as one: one copy, one new child", async () => {
+  it("counts two requests for one restart as one: one copy, one new child", async () => {
     const { restarts, calls } = recordingRestarts();
     await supervise(["serve-then-restart-twice", "serve"], { restarts });
     await until(() => calls.length === 3);
