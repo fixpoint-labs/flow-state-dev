@@ -138,7 +138,7 @@ export function takeHandedSignIn(): Promise<HandedSignIn> {
 }
 
 function readSignInFromParent(): Promise<HandedSignIn> {
-  return askParent("fsdevSignInWanted", "fsdevSignIn", "the sign-in").then((handed) => {
+  return requestOfParent("fsdevSignInWanted", "fsdevSignIn", "the sign-in").then((handed) => {
     const { key, hash } = handed as HandedSignIn;
     return { key: String(key), hash: String(hash) };
   });
@@ -150,7 +150,7 @@ function readSignInFromParent(): Promise<HandedSignIn> {
  *
  * @throws Error naming `what` when this process has no parent to ask, or it doesn't answer in time.
  */
-function askParent(wanted: string, answer: string, what: string): Promise<unknown> {
+function requestOfParent(wanted: string, answer: string, what: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
     if (process.send === undefined) return reject(new Error(`No restart parent to hand this server ${what}.`));
     const onMessage = (message: unknown) => {
@@ -179,7 +179,7 @@ let handedStartSecret: Promise<string> | undefined;
  * @throws Error when this process has no parent to ask, or it doesn't answer in time.
  */
 export function takeStartSecret(): Promise<string> {
-  handedStartSecret ??= askParent("fsdevStartSecretWanted", "fsdevStartSecret", "the start secret").then(String);
+  handedStartSecret ??= requestOfParent("fsdevStartSecretWanted", "fsdevStartSecret", "the start secret").then(String);
   return handedStartSecret;
 }
 
