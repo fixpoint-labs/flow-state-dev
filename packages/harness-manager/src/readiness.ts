@@ -66,18 +66,18 @@ export type HarnessReadinessView = z.infer<typeof harnessReadinessViewSchema>;
 export interface HarnessReadinessOptions {
   /** How long one check may take. Default {@link READINESS_CHECK_TIMEOUT_MS}. */
   timeoutMs?: number;
+  /**
+   * The host's stop. Once it aborts, every check running is aborted, whichever
+   * read started it, and reads as unanswered once it settles; a check started
+   * after it reads that way at once.
+   */
+  signal?: AbortSignal;
 }
 
 /** What {@link HarnessReadinessRead.read} is asked for. */
 export interface ReadReadinessOptions {
   /** Run the checks again: every harness (`true`), or one by its key. Default: the kept rows. */
   refresh?: boolean | string;
-  /**
-   * Ends the checks this read starts when it aborts: each is aborted and reads
-   * as unanswered once it settles. A check another read started is waited for,
-   * not aborted.
-   */
-  signal?: AbortSignal;
 }
 
 /** The kept readiness of a host's harnesses. */
@@ -115,10 +115,10 @@ export function harnessReadiness(
   const rows = new Map<string, HarnessReadinessView>();
   const once = singleFlight<HarnessReadinessView>();
 
-  const run = (harness: string, signal?: AbortSignal): Promise<HarnessReadinessView> =>
+  const run = (harness: string): Promise<HarnessReadinessView> =>
     once(harness, () => {
       const slot = slots[harness]!;
-      return checkWithin(slot.check, timeoutMs, signal).then((answer) => {
+      return checkWithin(slot.check, timeoutMs, options.signal).then((answer) => {
         const row = rowOf(harness, slot.label ?? harness, answer, Date.now());
         rows.set(harness, row);
         return row;
@@ -131,7 +131,7 @@ export function harnessReadiness(
       harnesses.map((harness) => {
         const kept = rows.get(harness);
         const again = refresh === true || refresh === harness;
-        return kept !== undefined && !again ? kept : run(harness, asked.signal);
+        return kept !== undefined && !again ? kept : run(harness);
       }),
     );
   };
