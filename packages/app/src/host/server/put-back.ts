@@ -9,8 +9,10 @@
  * Only the failing child's writes are undone. Never from a file that
  * child could write: not `trust.json`, not a record in a data folder.
  *
- * The allow file comes back whole from the copy, so trust the failing child
- * granted is undone too. Enables, not trees: a plugin whose files changed
+ * The allow file is copied whole at that same point, and comes back as it
+ * stood then (trust the failing child granted is undone; another process's
+ * change before then is kept), except the app's own enables, which come back
+ * as they stood at the last ready. Enables, not trees: a plugin whose files changed
  * since the copy comes back off, and one whose files are gone is dropped,
  * "removed, not restored". The settings files and the allow file are written
  * in one turn of the allow file's lock. The settings view names each file put back, and each plugin left off.
@@ -25,7 +27,7 @@ import { treeHash } from "@flow-state-dev/engine/folder";
 import { realOrResolved } from "../../real-path";
 import { resolveScopes } from "../../scopes";
 import { readSettingsText, replaceSettingsText, settingsFileIsLink } from "../../settings";
-import { copyEnables, putBackEnables, type EnablesCopy } from "../../trust";
+import { copyAllowFile, copyEnables, putBackEnables, type AllowFileCopy, type EnablesCopy } from "../../trust";
 import type { SettingsScope } from "../../where";
 import type { PluginPutBack, RolledBackFile } from "../../admin/contract";
 import { recordFailure } from "./last-failure";
@@ -93,6 +95,7 @@ interface SettingsCopy {
 export function restartPutBack(options: PutBackOptions): RestartSupervision {
   const files = startSettingsFiles(options.app, options.workingRoot, options.principals);
   let enables: EnablesCopy | undefined;
+  let allowFile: AllowFileCopy | undefined;
   let settings: { copies: SettingsCopy[]; at: string } | undefined;
 
   return {
@@ -105,7 +108,14 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
         process.stderr.write(`Couldn't copy the enabled plugins this start came up with: ${errorText(error)}\n`);
       }
     },
-    onOldChildExited() {
+    async onOldChildExited() {
+      try {
+        allowFile = await copyAllowFile();
+      } catch (error) {
+        // A record that doesn't read when the new server starts: the put-back keeps whatever stands then.
+        allowFile = undefined;
+        process.stderr.write(`Couldn't copy the allow file before this start: ${errorText(error)}\n`);
+      }
       const copies: SettingsCopy[] = [];
       for (const file of files) {
         // A link gets no copy: its target's bytes are never copied into this scope's records.
@@ -129,6 +139,7 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
       try {
         const off = await putBackEnables(
           enables,
+          allowFile,
           async (scopePath, name, enable) => {
             const outcome = await treeOutcome(join(scopePath, PLUGINS_DIR, name), enable);
             if (outcome !== "kept") plugins.push({ scope: scopeOf.get(scopePath)!, name, outcome });

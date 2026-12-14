@@ -109,7 +109,7 @@ async function updateRecord(change: (record: TrustRecord) => void | Promise<void
       record = readRecord();
     } catch (error) {
       if (unread === undefined) throw error;
-      process.stderr.write(`${errorText(error)}\nReplacing it with the copy taken when the last good start came up.\n`);
+      process.stderr.write(`${errorText(error)}\nPutting it back from the copy taken when this start began.\n`);
       record = unread();
     }
     await change(record);
@@ -237,24 +237,31 @@ export async function readEnables(scopePath: string): Promise<Readonly<Record<st
   return readRecord()[recordKey(scopePath)]?.plugins ?? {};
 }
 
-/**
- * The allow file as a restart parent copies it at a ready: each scope's enables, and the
- * whole record, kept in memory for {@link putBackEnables}. Opaque outside this module.
- */
-export interface EnablesCopy {
-  /** Each scope's enables, by its `.flow-state/` path. */
-  readonly enables: ReadonlyMap<string, Readonly<Record<string, PluginEnable>>>;
+/** The enables a restart parent copies at each ready, by each scope's `.flow-state/` path. */
+export type EnablesCopy = ReadonlyMap<string, Readonly<Record<string, PluginEnable>>>;
+
+/** The whole allow file, as a restart parent copies it when a new server is about to start. Opaque outside this module. */
+export interface AllowFileCopy {
   readonly record: Readonly<TrustRecord>;
 }
 
 /**
- * Copy the enables of `scopePaths` and the whole allow file, as they are now.
+ * Copy the enables of `scopePaths`, as they are now.
  *
  * @throws Error when the allow file can't be read as one.
  */
 export async function copyEnables(scopePaths: readonly string[]): Promise<EnablesCopy> {
   const record = readRecord();
-  return { enables: new Map(scopePaths.map((path) => [path, record[recordKey(path)]?.plugins ?? {}])), record: structuredClone(record) };
+  return new Map(scopePaths.map((path) => [path, record[recordKey(path)]?.plugins ?? {}]));
+}
+
+/**
+ * Copy the whole allow file, as it is now.
+ *
+ * @throws Error when the allow file can't be read as one.
+ */
+export async function copyAllowFile(): Promise<AllowFileCopy> {
+  return { record: structuredClone(readRecord()) };
 }
 
 // FIX-3227 ER-3.
@@ -262,39 +269,42 @@ export async function copyEnables(scopePaths: readonly string[]): Promise<Enable
 export type EnablesTurnedOff = ReadonlyMap<string, readonly string[]>;
 
 /**
- * Put the allow file back to the copy taken at the last ready: the restart parent's put-back of
- * a failed restart. Every entry comes from the copy, whether the record reads now or not: each
- * folder's trust, its confirmed values and its enables, and no entry the copy lacks, so a grant
- * the failing child wrote is undone. In each copied scope, an enable goes back only while `keep`
- * passes it (its tree still hashes to it). Runs `first` under the allow file's lock before the
- * record is read, so writes that belong with the put-back (the settings files) take the same turn.
- * With no copy (no child was ever ready), the record is left as it is.
+ * Put the allow file back after a failed restart. It comes back as it stood when the new server
+ * started (`started`): every folder's entry and trust, its confirmed values and its enables, and
+ * no folder entry that copy lacks, so a grant the failing child wrote is undone and an entry it
+ * deleted comes back; a change another process made before then is kept. The exception is the
+ * app's own scopes' enables (`enables`, the copy at the last ready): each goes back only while
+ * `keep` passes it (its tree still hashes to it), so an enable made since the last good start is
+ * dropped. The same holds when the record no longer reads. With no `started` copy, the copy is
+ * built on the record as it stands. Runs `first` under the allow file's lock before the record
+ * is read, so writes that belong with the put-back (the settings files) take the same turn.
  */
 export async function putBackEnables(
-  copy: EnablesCopy | undefined,
+  enables: EnablesCopy | undefined,
+  started: AllowFileCopy | undefined,
   keep: (scopePath: string, name: string, enable: PluginEnable) => Promise<boolean>,
   first: () => Promise<void>,
 ): Promise<EnablesTurnedOff> {
   const off = new Map<string, string[]>();
   await updateRecord(
     async (record) => {
-      if (copy === undefined) return;
       // The record as the child found it, read only to name the enables it turns off.
       const found = structuredClone(record);
-      // Every entry comes back from the copy: trust, its confirmed values and other folders' entries
-      // included, so a grant the failing child wrote is gone too. Then each copied scope's enables, filtered.
-      for (const key of Object.keys(record)) delete record[key];
-      Object.assign(record, structuredClone(copy.record));
-      for (const [scopePath, enables] of copy.enables) {
+      if (started !== undefined) {
+        for (const key of Object.keys(record)) delete record[key];
+        Object.assign(record, structuredClone(started.record));
+      }
+      for (const [scopePath, copied] of enables ?? []) {
         const key = recordKey(scopePath);
-        off.set(scopePath, Object.keys(found[key]?.plugins ?? {}).filter((name) => !Object.hasOwn(enables, name)));
+        off.set(scopePath, Object.keys(found[key]?.plugins ?? {}).filter((name) => !Object.hasOwn(copied, name)));
         const plugins: Record<string, PluginEnable> = {};
-        for (const [name, enable] of Object.entries(enables)) if (await keep(scopePath, name, enable)) plugins[name] = enable;
+        for (const [name, enable] of Object.entries(copied)) if (await keep(scopePath, name, enable)) plugins[name] = enable;
         record[key] = { ...(record[key] ?? {}), plugins };
       }
     },
     first,
-    copy === undefined ? undefined : () => structuredClone(copy.record) as TrustRecord,
+    // A record that no longer reads: the same merge, on the copy from when the new server started, else on nothing.
+    () => ({}),
   );
   return off;
 }

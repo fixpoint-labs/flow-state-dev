@@ -253,4 +253,34 @@ describe("trust the failing child granted", () => {
     expect((await resolveTrust(elsewhere, [])).trusted).toBe(false);
     expect(Object.keys(JSON.parse(readFileSync(join(box.home, ".flow-state", "trust.json"), "utf8")))).not.toContain(join(elsewhere, ".flow-state"));
   });
+
+  it("keeps a grant another process wrote for another folder after the last ready and before the restart", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    const elsewhere = join(box.home, "elsewhere");
+    box.plant(elsewhere, { ".flow-state/settings.json": "{}\n" });
+    const hooks = putBack();
+    await hooks.onReady();
+    // While the last good server runs, the operator trusts another folder from a terminal.
+    await grantTrust(elsewhere, []);
+    await hooks.onOldChildExited();
+
+    await hooks.onRestartFailed("the plugin threw");
+
+    expect((await resolveTrust(elsewhere, [])).trusted).toBe(true);
+  });
+
+  it("brings back a folder entry the failing child deleted, as it stood when the new server started", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    const elsewhere = join(box.home, "elsewhere");
+    box.plant(elsewhere, { ".flow-state/settings.json": "{}\n" });
+    const hooks = putBack();
+    await hooks.onReady();
+    await grantTrust(elsewhere, []);
+    await hooks.onOldChildExited();
+    writeFileSync(join(box.home, ".flow-state", "trust.json"), "{}\n");
+
+    await hooks.onRestartFailed("the plugin threw");
+
+    expect((await resolveTrust(elsewhere, [])).trusted).toBe(true);
+  });
 });
