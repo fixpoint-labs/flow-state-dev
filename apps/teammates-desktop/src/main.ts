@@ -1,0 +1,294 @@
+/**
+ * Teammates' desktop app: the main process. A window over the one command every route runs,
+ * `teammates start`, on the team folder the command opens by default, `~/Teammates`.
+ *
+ * - **First run** asks only for the folder and trust's one question: it runs `teammates init` over
+ *   the launcher channel and puts the question `init` sends. Then Teammates opens, on its Settings
+ *   screen while no key is set. Keys and coding agents are Settings', never this window's.
+ * - **The window** loads only the loopback page `start` reports, after its server's listen, and
+ *   leaves it for the app's own status page whenever that server can stop answering: a restart, an
+ *   exit, the channel closing. Links off the page open in the browser.
+ * - **Quit** closes the launcher channel; `start` stops its server and exits. A window that crashes
+ *   closes the channel too.
+ *
+ * Platform-neutral: every per-OS decision is a row in `platform.ts`.
+ */
+// Spec: specs/issues/FIX-3156/ (slice 1: the window, first run and the stop).
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { DEFAULT_FOLDER } from "./default-folder.ts";
+import { platformDecisions } from "./platform.ts";
+import { initFolder, launchEnv, startServer, type RunningServer, type ServerState } from "./server.ts";
+import { SHELL, type FirstRunStep } from "./shell.ts";
+
+/** This app's folder: `dist/..`. */
+const APP_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const PRELOAD = join(APP_ROOT, "dist", "preload.cjs");
+const PAGES = join(APP_ROOT, "pages");
+const PAGES_URL = pathToFileURL(PAGES).href;
+/** The `teammates` command, as npm installs it beside this app. */
+const COMMAND = join(APP_ROOT, "node_modules", "@flow-state-dev", "teammates", "bin", "teammates.mjs");
+const BACKGROUND = { light: "#f7f5ef", dark: "#0c0b0a" };
+
+const platform = platformDecisions();
+// The window's own browser data stays where Electron puts it per OS, never in the team folder (D2).
+const memoryFile = () => join(app.getPath("userData"), "desktop.json");
+const logFile = () => join(app.getPath("logs"), "teammates.log");
+
+/**
+ * The Node that runs the command. The packaged app's own copy comes with packaging; until then
+ * a checkout runs the first `node` on `PATH`, or `TEAMMATES_DESKTOP_NODE`.
+ */
+function serverNode(): string {
+  // TODO(FIX-3228): the packaged app runs the Node it bundles (resources/node), never the system's.
+  if (app.isPackaged) throw new Error("This build has no bundled Node yet.");
+  return process.env.TEAMMATES_DESKTOP_NODE ?? "node";
+}
+
+/** The folder this app opened last, or `undefined` before the first run finished. */
+function rememberedFolder(): string | undefined {
+  try {
+    const folder = (JSON.parse(readFileSync(memoryFile(), "utf8")) as { folder?: unknown }).folder;
+    return typeof folder === "string" ? folder : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function rememberFolder(folder: string): void {
+  mkdirSync(dirname(memoryFile()), { recursive: true });
+  writeFileSync(memoryFile(), `${JSON.stringify({ folder })}\n`);
+}
+
+/** `~` and `~/…` as the home folder. */
+const expand = (folder: string) => (folder === "~" ? homedir() : folder.startsWith("~/") ? join(homedir(), folder.slice(2)) : folder);
+
+let window: BrowserWindow | undefined;
+let server: RunningServer | undefined;
+let serverState: ServerState = { status: "starting" };
+/** The origin of the page `start` last reported; cleared whenever its server can stop answering. */
+let pageOrigin: string | undefined;
+let folder: string | undefined;
+let step: FirstRunStep = { step: "folder", folder: expand(DEFAULT_FOLDER) };
+let answerTrust: ((yes: boolean) => void) | undefined;
+let quitting = false;
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", () => showWindow());
+  void app.whenReady().then(launch);
+}
+
+async function launch(): Promise<void> {
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menu()));
+  registerShell();
+  folder = rememberedFolder();
+  showWindow();
+  if (folder === undefined) showPage("first-run.html");
+  else void runServer();
+}
+
+function env(): NodeJS.ProcessEnv {
+  return launchEnv(process.env, platform.toolPaths, delimiter);
+}
+
+function log(text: string): void {
+  try {
+    mkdirSync(dirname(logFile()), { recursive: true });
+    appendFileSync(logFile(), text);
+  } catch {
+    // A log that can't be written never stops the app.
+  }
+}
+
+// --- The window ------------------------------------------------------------------------------------
+
+function showWindow(): BrowserWindow {
+  if (window !== undefined) {
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+    return window;
+  }
+  const opened = new BrowserWindow({
+    width: 1280,
+    height: 840,
+    minWidth: 900,
+    minHeight: 600,
+    title: "Teammates",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? BACKGROUND.dark : BACKGROUND.light,
+    webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  window = opened;
+  guard(opened);
+  opened.on("closed", () => (window = undefined));
+  if (serverState.status === "ready") void opened.loadURL(serverState.url);
+  else if (folder !== undefined) showPage("status.html");
+  return opened;
+}
+
+/** Only the reported page's origin and the app's own pages load; any other link opens in the browser. */
+function guard(target: BrowserWindow): void {
+  const allowed = (url: string) => (pageOrigin !== undefined && new URL(url).origin === pageOrigin) || url.startsWith(PAGES_URL);
+  const outside = (url: string) => {
+    if (/^https?:/.test(url)) void shell.openExternal(url);
+  };
+  target.webContents.on("will-navigate", (event, url) => {
+    if (allowed(url)) return;
+    event.preventDefault();
+    outside(url);
+  });
+  target.webContents.on("will-redirect", (event, url) => {
+    if (!allowed(url)) event.preventDefault();
+  });
+  target.webContents.setWindowOpenHandler(({ url }) => {
+    outside(url);
+    return { action: "deny" };
+  });
+}
+
+function showPage(page: "first-run.html" | "status.html"): void {
+  const target = window;
+  if (target === undefined) return;
+  if (target.webContents.getURL() === `${PAGES_URL}/${page}`) return void sendShell();
+  void target.loadFile(join(PAGES, page));
+}
+
+/** Tell the app's own pages where things stand. */
+function sendShell(): void {
+  for (const open of BrowserWindow.getAllWindows()) {
+    if (open.webContents.getURL().startsWith(PAGES_URL)) open.webContents.send(SHELL.state, { step, server: serverState, folder: folder ?? null });
+  }
+}
+
+// --- The server ------------------------------------------------------------------------------------
+
+function onServer(state: ServerState): void {
+  serverState = state;
+  if (state.status === "ready") {
+    pageOrigin = state.origin;
+    if (window !== undefined && new URL(window.webContents.getURL() || "about:blank").origin !== state.origin) void window.loadURL(state.url);
+  } else {
+    // The server can stop answering: leave its page, so nothing it sends reaches whoever takes the port.
+    pageOrigin = undefined;
+    if (!quitting) showPage("status.html");
+  }
+  sendShell();
+}
+
+async function runServer(): Promise<void> {
+  if (folder === undefined) return;
+  await server?.stop();
+  serverState = { status: "starting" };
+  showPage("status.html");
+  try {
+    server = await startServer({ node: serverNode(), command: COMMAND, folder, env: env(), onOutput: log, onChange: onServer });
+  } catch (error) {
+    onServer({ status: "stopped", code: null, log: String(error) });
+  }
+}
+
+// --- First run -------------------------------------------------------------------------------------
+
+async function firstRun(chosen: string): Promise<void> {
+  step = { step: "working", folder: chosen };
+  sendShell();
+  const result = await initFolder({
+    node: serverNode(),
+    command: COMMAND,
+    folder: chosen,
+    env: env(),
+    onOutput: log,
+    ask: (question, said) =>
+      new Promise<boolean>((resolve) => {
+        answerTrust = resolve;
+        step = { step: "trust", folder: chosen, question, said: [...said] };
+        sendShell();
+      }),
+  });
+  answerTrust = undefined;
+  if (result.code !== 0) {
+    step = { step: "failed", folder: chosen, log: result.log };
+    return sendShell();
+  }
+  folder = chosen;
+  rememberFolder(chosen);
+  await runServer();
+}
+
+/** A `shell:` message only from the app's own pages, never from the Teammates page. */
+function fromShell(event: IpcMainInvokeEvent): void {
+  if (!(event.senderFrame?.url ?? "").startsWith(PAGES_URL)) throw new Error("Not from Teammates' own pages.");
+}
+
+function registerShell(): void {
+  const handle = (channel: string, run: (...args: never[]) => unknown) =>
+    ipcMain.handle(channel, (event, ...args) => {
+      fromShell(event);
+      return run(...(args as never[]));
+    });
+  handle(SHELL.current, () => ({ step, server: serverState, folder: folder ?? null }));
+  handle(SHELL.chooseFolder, async () => {
+    const picked = await dialog.showOpenDialog(window!, { title: "The folder your team lives in", buttonLabel: "Choose", properties: ["openDirectory", "createDirectory"] });
+    if (picked.canceled || picked.filePaths[0] === undefined) return;
+    step = { step: "folder", folder: picked.filePaths[0] };
+    sendShell();
+  });
+  handle(SHELL.useFolder, () => {
+    if (step.step === "folder" || step.step === "failed") void firstRun(step.folder);
+  });
+  handle(SHELL.answerTrust, (yes: boolean) => {
+    if (step.step !== "trust") return;
+    step = { step: "working", folder: step.folder };
+    sendShell();
+    answerTrust?.(yes === true);
+  });
+  handle(SHELL.startAgain, () => void runServer());
+  handle(SHELL.showLogs, () => void shell.openPath(existsSync(logFile()) ? logFile() : app.getPath("logs")));
+  handle(SHELL.openFolder, () => void shell.openPath(folder ?? step.folder));
+}
+
+// --- The menu --------------------------------------------------------------------------------------
+
+function menu(): MenuItemConstructorOptions[] {
+  return [
+    ...(process.platform === "darwin" ? [{ role: "appMenu" } as MenuItemConstructorOptions] : []),
+    {
+      label: "File",
+      submenu: [
+        // FIX-3156 slice 2: *Install plugin…* and opening a `.fsd-plugin` hand the pack's bytes to the
+        // Plugins screen's upload route (FIX-3227's preview, then enable by hash). No path crosses.
+        { label: "Open Team Folder", click: () => void shell.openPath(folder ?? step.folder) },
+        { label: "Show Logs", click: () => void shell.openPath(existsSync(logFile()) ? logFile() : app.getPath("logs")) },
+        { type: "separator" },
+        process.platform === "darwin" ? { role: "close" } : { role: "quit" },
+      ],
+    },
+    { role: "editMenu" },
+    { role: "viewMenu" },
+    { role: "windowMenu" },
+  ];
+}
+
+// --- Leaving ---------------------------------------------------------------------------------------
+
+app.on("window-all-closed", () => {
+  if (!platform.staysOpenWithNoWindow) app.quit();
+});
+app.on("activate", () => void showWindow());
+app.on("before-quit", (event) => {
+  if (quitting) return;
+  quitting = true;
+  answerTrust?.(false);
+  if (server === undefined) return;
+  event.preventDefault();
+  // Leave the page first: its open connections would hold the server's drain. Then close the
+  // launcher channel: `start` stops its server, and the app leaves once it has exited.
+  const target = window;
+  const left = pageOrigin !== undefined && target !== undefined ? target.loadFile(join(PAGES, "status.html")).catch(() => undefined) : Promise.resolve();
+  pageOrigin = undefined;
+  void left.then(() => server?.stop()).finally(() => app.quit());
+});
