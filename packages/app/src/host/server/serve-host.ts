@@ -32,11 +32,13 @@ import {
   announceReady,
   chainPageHandlers,
   createReloadSignal,
+  onCloseRequest,
   superviseHost,
   takeHandedSignIn,
   takeWatchChild,
   watchLabFiles,
   type ReloadSignal,
+  type RestartSupervision,
 } from "./restart-parent";
 import { createVitePages } from "./vite-pages";
 
@@ -60,7 +62,7 @@ export interface HostRuntime {
 export interface RuntimeStart {
   /** The restart parent started this process after an earlier one asked for a restart (exit 75). */
   readonly afterRestart: boolean;
-  /** This is the one start after a failed start put settings back: it puts nothing back itself. */
+  /** This is the one start after the restart parent undid a failed restart: its own failure ends the command. */
   readonly recovering: boolean;
 }
 
@@ -103,6 +105,11 @@ export interface AppHostOptions {
   readonly watchDir?: () => string | undefined;
   /** Banner lines above the flows (the folder an app opened, say). */
   readonly banner?: readonly string[];
+  /**
+   * Under the restart parent: what it does around a restart a child asks for, so one that fails is
+   * undone (`superviseHost`). Runs in the parent only. Absent: a child that fails ends the command.
+   */
+  readonly restarts?: RestartSupervision;
   /** Resolve the runtime. Called once, in the process that serves, with whether its start follows a restart. */
   readonly runtime: (start: RuntimeStart) => Promise<HostRuntime>;
 }
@@ -175,6 +182,7 @@ export async function runAppHost(options: AppHostOptions): Promise<AppHost> {
         if (options.open !== false) openBrowser(shownUrl(url, host));
       },
       onRestarting: () => process.stderr.write(`\n  Restarting...\n`),
+      ...(options.restarts === undefined ? {} : { restarts: options.restarts }),
     });
     if (watch) process.stderr.write(`\n  Watching: a save to a file the config loaded restarts the server, and open pages reload.\n`);
     return withSignals(supervisor);
@@ -215,7 +223,9 @@ export async function runAppHost(options: AppHostOptions): Promise<AppHost> {
     open: child === undefined && options.open !== false,
     reload,
   });
-  announceReady(child);
+  // The parent's cooperative stop: the same close a signal runs, asked for over the channel.
+  if (child !== undefined) onCloseRequest(() => server.close());
+  announceReady(child, Number(new URL(server.url).port));
   return server;
 }
 

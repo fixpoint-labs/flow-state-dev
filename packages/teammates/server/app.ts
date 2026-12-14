@@ -60,8 +60,8 @@ async function workingRepository(workingRoot: string): Promise<string> {
 }
 
 /**
- * Build the server for `opened`. A restart that fails is undone by the app kit's `start`, which puts
- * back the last good start's settings and records the failure.
+ * Build the server for `opened`. A restart that fails is undone by the app kit's restart parent, which
+ * puts back the enables and settings it copied and records the failure.
  *
  * @throws What building it throws: a `TEAMMATES_*` variable that doesn't read, a folder no repository
  *   holds, a workers' tree that doesn't load.

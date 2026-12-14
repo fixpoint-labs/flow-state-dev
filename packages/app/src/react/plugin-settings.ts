@@ -23,6 +23,7 @@ import {
   APP_ADMIN_SETTINGS_VIEW,
   type LastFailureAnswer,
   type ListedPlugin,
+  type PluginPutBack,
   type saveAnswer,
   type settingsAnswer,
 } from "../admin/contract";
@@ -80,8 +81,8 @@ export interface SettingsStatusProps {
  * The line a Settings screen shows once, above its pages: that a change waits
  * for a restart (with *Restart now*, given `onRestart`), and the last start
  * that failed, with Dismiss. When a failed restart put settings back, it names
- * each setting put back (never its value), when those settings last started,
- * and where the version that failed is kept.
+ * each setting put back (never its value), when those settings were saved,
+ * and where the version that failed is kept; and each plugin it left off.
  */
 export function SettingsStatus({ changed, lastFailure, onCleared, onRestart }: SettingsStatusProps): ReactNode {
   const { execute } = useAction({ flowKind: APP_ADMIN_FLOW, action: APP_ADMIN_CLEAR_FAILURE, result: true });
@@ -124,8 +125,11 @@ export function SettingsStatus({ changed, lastFailure, onCleared, onRestart }: S
             createElement(
               "p",
               { key: file.file, "data-rolled-back": file.scope },
-              `Put back ${file.settings === null ? "the whole file" : file.settings.join(", ")} in ${file.file} to the settings that started at ${file.lastGoodAt}. The version that failed is kept in ${file.failedCopy}.`,
+              `Put back ${file.settings === null ? "the whole file" : file.settings.join(", ")} in ${file.file} to the settings saved when the restart was asked for, at ${file.savedAt}.${file.failedCopy === null ? "" : ` The version that failed is kept in ${file.failedCopy}.`}`,
             ),
+          ),
+          ...(lastFailure.plugins ?? []).map((plugin) =>
+            createElement("p", { key: `${plugin.scope}/${plugin.name}`, "data-plugin-put-back": plugin.outcome }, pluginPutBackLine(plugin)),
           ),
           lastFailure.retry === undefined
             ? null
@@ -133,6 +137,13 @@ export function SettingsStatus({ changed, lastFailure, onCleared, onRestart }: S
           createElement("button", { type: "button", onClick: () => void dismiss() }, "Dismiss"),
         ),
   );
+}
+
+/** One plugin a failed restart left off, as a sentence. */
+function pluginPutBackLine({ scope, name, outcome }: PluginPutBack): string {
+  if (outcome === "off") return `Turned off plugin ${name} (${scope}): it was enabled since the last good start.`;
+  if (outcome === "replaced") return `Left plugin ${name} (${scope}) off: its files changed since the last good start.`;
+  return `Plugin ${name} (${scope}) was removed, not restored: its files are gone.`;
 }
 
 /** Props for {@link PluginSettingsPage}. */

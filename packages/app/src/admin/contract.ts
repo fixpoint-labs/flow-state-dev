@@ -65,20 +65,36 @@ const rolledBackFile = z.object({
   scope: z.enum(["user", "folder"]),
   file: z.string(),
   settings: z.array(z.string()).nullable(),
-  /** When the start that read the text put back came up. */
-  lastGoodAt: z.string(),
-  /** Where the text that failed is kept. */
-  failedCopy: z.string(),
+  /** When the restart was asked for: the text put back is the file as it was then. */
+  savedAt: z.string(),
+  /** Where the text that failed is kept; `null` when the file had become a link, whose target isn't copied. */
+  failedCopy: z.string().nullable(),
 });
 
 /** One settings file a failed restart put back. */
 export type RolledBackFile = z.infer<typeof rolledBackFile>;
+
+/**
+ * A plugin whose enable a failed restart didn't put back: `off`, enabled since the last good
+ * start (the one that failed, say); `replaced`, its files changed since, so it comes back off;
+ * `removed`, its files are gone, so it is removed, not restored.
+ */
+const pluginPutBack = z.object({
+  scope: z.enum(["user", "folder"]),
+  name: z.string(),
+  outcome: z.enum(["off", "replaced", "removed"]),
+});
+
+/** A plugin whose enable a failed restart didn't put back. */
+export type PluginPutBack = z.infer<typeof pluginPutBack>;
 
 /** The last failed start: what failed and when; what a failed restart put back; and the start after that, when it failed too. */
 export const lastFailure = z.object({
   message: z.string(),
   at: z.string(),
   rolledBack: z.array(rolledBackFile).optional(),
+  /** The plugins a failed restart left off, each with why. */
+  plugins: z.array(pluginPutBack).optional(),
   retry: z.object({ message: z.string(), at: z.string() }).optional(),
 });
 

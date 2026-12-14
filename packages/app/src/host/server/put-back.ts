@@ -1,0 +1,221 @@
+// FIX-3227 (ER-3), replacing FIX-3191's last-good record as the put-back's source.
+/**
+ * The put-back of a failed restart, run by the restart parent from copies it
+ * holds in memory: the enables of the app's scopes, taken each time a child
+ * reports ready (so the copy always predates the next Apply), and every
+ * settings file the app's start reads, taken when a restart is asked for (the
+ * asking child is the last good one, so a setting saved since the last ready
+ * is kept). Only the failing child's writes are undone. Never from a file that
+ * child could write: not `trust.json`, not a record in a data folder.
+ *
+ * Enables, not trees: a plugin whose files changed since the copy comes back
+ * off, and one whose files are gone is dropped, "removed, not restored". The
+ * settings files and the enables are written in one turn of the allow file's
+ * lock. The settings view names each file put back, and each plugin left off.
+ */
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { DATA_DIR, flowStateDataPath, PLUGINS_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
+import { errorText, isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
+import { atomicWriteFile } from "@flow-state-dev/engine/host";
+import { treeHash } from "@flow-state-dev/engine/folder";
+import { realOrResolved } from "../../real-path";
+import { resolveScopes } from "../../scopes";
+import { readSettingsText, replaceSettingsText, settingsFileIsLink } from "../../settings";
+import { copyEnables, putBackEnables, type EnablesCopy } from "../../trust";
+import type { SettingsScope } from "../../where";
+import type { PluginPutBack, RolledBackFile } from "../../admin/contract";
+import { recordFailure } from "./last-failure";
+import type { RestartSupervision } from "./restart-parent";
+
+/** How long a child a requested restart started has to report ready: an app's start builds its fills first. */
+const READY_TIMEOUT_MS = 120_000;
+
+/** A settings file a start reads, and where its owner keeps the text a put-back replaced. */
+interface StartSettingsFile {
+  readonly scope: SettingsScope;
+  /** The `.flow-state/` folder holding `settings.json`: the scope's path. */
+  readonly folder: string;
+  /** The owner's data folder for this app: the folder's `data/<app>/`, or the user scope's. */
+  readonly recordDir: string;
+}
+
+/**
+ * The settings files a start of `app` in `workingRoot` reads: the user's then
+ * the folder's on a one-person install, the folder's only on a multi-principal
+ * one (its start reads no principal's file). When the working root is the
+ * home folder both are one file: it is the user's.
+ */
+function startSettingsFiles(app: string, workingRoot: string, principals: "single" | "multi"): StartSettingsFile[] {
+  const scopes = resolveScopes({ workingRoot, ...(principals === "multi" ? { principal: null, principals: "multi" as const } : {}) });
+  // Checks `app` names a data folder, before it is joined under either scope.
+  const folderData = flowStateDataPath(workingRoot, app);
+  const seen = new Set<string>();
+  const files: StartSettingsFile[] = [];
+  for (const { path, scope } of scopes) {
+    const real = realOrResolved(path);
+    if (seen.has(real)) continue;
+    seen.add(real);
+    files.push({ scope, folder: path, recordDir: scope === "folder" ? folderData : join(path, DATA_DIR, app) });
+  }
+  return files;
+}
+
+/** The text that failed, kept in its owner's data folder. */
+const failedFile = (scope: SettingsScope): string => `failed-settings.${scope}.json`;
+
+/** What {@link restartPutBack} needs: the app, the folder it serves, and where its failures are recorded. */
+export interface PutBackOptions {
+  readonly app: string;
+  readonly workingRoot: string;
+  readonly principals: "single" | "multi";
+  /** The app's data folder: the failed start is recorded there. */
+  readonly dataRoot: string;
+}
+
+/** One settings file's copy: its text (`null`: none), or no copy when it was a link or couldn't be read. */
+interface SettingsCopy {
+  readonly file: StartSettingsFile;
+  readonly text: string | null;
+}
+
+/**
+ * The restart parent's put-back for `app` over `workingRoot`: copy the enables
+ * at each ready, every settings file when a restart is asked for, and, when
+ * that restart's child fails, put both back, record the failure with what was
+ * put back, and start once more. A put-back that fails part way is recorded
+ * and starts nothing more.
+ */
+export function restartPutBack(options: PutBackOptions): RestartSupervision {
+  const files = startSettingsFiles(options.app, options.workingRoot, options.principals);
+  let enables: EnablesCopy | undefined;
+  let settings: { copies: SettingsCopy[]; at: string } | undefined;
+
+  return {
+    readyTimeoutMs: READY_TIMEOUT_MS,
+    async onReady() {
+      try {
+        enables = await copyEnables(files.map((file) => file.folder));
+      } catch (error) {
+        // An allow file that doesn't read enables nothing; the copy from the ready before stands.
+        process.stderr.write(`Couldn't copy the enabled plugins this start came up with: ${errorText(error)}\n`);
+      }
+    },
+    onRestartRequested() {
+      const copies: SettingsCopy[] = [];
+      for (const file of files) {
+        // A link gets no copy: its target's bytes are never copied into this scope's records.
+        if (settingsFileIsLink(file.folder)) {
+          process.stderr.write(`No undo for ${join(file.folder, SETTINGS_FILE)}: it is a link\n`);
+          continue;
+        }
+        try {
+          copies.push({ file, text: readSettingsText(file.folder) });
+        } catch (error) {
+          process.stderr.write(`No undo for ${join(file.folder, SETTINGS_FILE)}: ${errorText(error)}\n`);
+        }
+      }
+      settings = { copies, at: new Date().toISOString() };
+    },
+    async onRestartFailed(reason) {
+      const rolledBack: RolledBackFile[] = [];
+      const plugins: PluginPutBack[] = [];
+      const scopeOf = new Map(files.map((file) => [file.folder, file.scope]));
+      let error: unknown;
+      try {
+        const off = await putBackEnables(
+          enables,
+          async (scopePath, name, enable) => {
+            const outcome = await treeOutcome(join(scopePath, PLUGINS_DIR, name), enable);
+            if (outcome !== "kept") plugins.push({ scope: scopeOf.get(scopePath)!, name, outcome });
+            return outcome === "kept";
+          },
+          () => putBackSettings(settings, rolledBack),
+        );
+        for (const [scopePath, names] of off) for (const name of names) plugins.push({ scope: scopeOf.get(scopePath)!, name, outcome: "off" });
+      } catch (caught) {
+        error = caught;
+      }
+      plugins.sort((a, b) => a.scope.localeCompare(b.scope) || a.name.localeCompare(b.name));
+      recordFailure(options.dataRoot, reason, { rolledBack, plugins });
+      if (error !== undefined) {
+        // A put-back cut short: what went back is recorded, and another start on half-restored state isn't tried.
+        process.stderr.write(`${reason}\nPutting back the last good start failed: ${errorText(error)}\n`);
+        return false;
+      }
+      const named = [...rolledBack.map((file) => file.file), ...plugins.map((plugin) => `plugin ${plugin.name} (${plugin.outcome})`)];
+      process.stderr.write(`${reason}\n${named.length === 0 ? "Nothing changed since the last good start" : `Put back the last good start (${named.join(", ")})`}; starting once more.\n`);
+      return true;
+    },
+  };
+}
+
+/** Whether a copied enable still fits its tree: `kept`, `replaced` (other files) or `removed` (none). */
+async function treeOutcome(path: string, enable: { readonly hash: string }): Promise<"kept" | "replaced" | "removed"> {
+  if (!existsSync(path)) return "removed";
+  try {
+    return (await treeHash(path)) === enable.hash ? "kept" : "replaced";
+  } catch {
+    // A tree that can't be read (a link in it, say) is never enabled.
+    return "replaced";
+  }
+}
+
+/**
+ * Write each copied settings file back where it differs, keeping the text it
+ * replaces beside its owner's data (none for a file that became a link: its
+ * target isn't copied, and the link itself is replaced). Pushes each file put
+ * back onto `rolledBack` as it goes, so a failure part way still names them.
+ */
+async function putBackSettings(settings: { copies: SettingsCopy[]; at: string } | undefined, rolledBack: RolledBackFile[]): Promise<void> {
+  for (const { file, text } of settings?.copies ?? []) {
+    const linked = settingsFileIsLink(file.folder);
+    const failedCopy = linked ? null : join(file.recordDir, failedFile(file.scope));
+    let failed: string | null | undefined;
+    await replaceSettingsText(file.folder, async (current) => {
+      if (!linked && current === text) return undefined;
+      failed = linked ? null : current;
+      // The failed copy is written before the settings file is replaced, so its text is never lost.
+      if (failedCopy !== null) {
+        mkdirSync(file.recordDir, { recursive: true });
+        await atomicWriteFile(failedCopy, current ?? "", { mode: 0o600 });
+      }
+      return text;
+    });
+    if (failed === undefined) continue;
+    rolledBack.push({ scope: file.scope, file: join(file.folder, SETTINGS_FILE), settings: linked ? null : changedSettings(failed, text), savedAt: settings!.at, failedCopy });
+  }
+}
+
+type Json = Record<string, unknown>;
+
+/** `text` as a JSON object, or `undefined` when it isn't one. */
+function parseObject(text: string | null): Json | undefined {
+  if (text === null) return {};
+  try {
+    const raw: unknown = JSON.parse(text, (key, value: unknown) => (isUnsafeObjectKey(key) ? undefined : value));
+    return typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Json) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Each leaf's dotted path in `value`, with its JSON text. */
+function leaves(value: unknown, at: string, into: Map<string, string>): Map<string, string> {
+  if (typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length > 0) {
+    for (const [key, inner] of Object.entries(value)) leaves(inner, at === "" ? key : `${at}.${key}`, into);
+  } else if (at !== "") {
+    into.set(at, JSON.stringify(value));
+  }
+  return into;
+}
+
+/** The setting names, as dotted paths, that differ between two texts; `null` when either isn't a JSON object. */
+function changedSettings(failed: string | null, good: string | null): string[] | null {
+  const a = parseObject(failed);
+  const b = parseObject(good);
+  if (a === undefined || b === undefined) return null;
+  const before = leaves(a, "", new Map());
+  const after = leaves(b, "", new Map());
+  return [...new Set([...before.keys(), ...after.keys()])].filter((path) => before.get(path) !== after.get(path)).sort();
+}
