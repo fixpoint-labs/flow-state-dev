@@ -16,7 +16,8 @@
  * It serves one flow of its own, `harnesses`, through workforce's `flows` slot,
  * whose `readiness` view has one entry per harness filled, read with no
  * session; `{ refresh: true }` checks them again. Its `codingBoard` view is a
- * conversation's coding board, at user scope (`codingBoardViewRef`). With `logReadiness`, it checks them at start and logs a table.
+ * conversation's coding board, at user scope (`codingBoardViewRef`). With `logReadiness`, it checks them once the app serves and
+ * logs a table; stopping the app ends those checks.
  *
  * Only this subpath imports workforce: the package root never does.
  */
@@ -44,7 +45,11 @@ import { assertBranchPrefix } from "../workspace";
 
 /** The harness kit's config: where runs work, and the coding worker flow's policy. */
 export type HarnessesConfig = CoderFlowOptions & {
-  /** Check every harness at start and log the rows as a table, never awaited: a missing sign-in never stops the app. Default false. */
+  /**
+   * Check every harness once the app serves and log the rows as a table, never
+   * awaited: a missing sign-in never stops the app. Stopping the app aborts the
+   * checks, and `dispose()` waits for them (the kit's start-up work). Default false.
+   */
   logReadiness?: boolean;
   /**
    * Give the `readiness` view's callers who each harness is signed in as (an
@@ -199,7 +204,16 @@ export const harnesses = defineKit({
     };
   },
   install: ({ config, slots }) => {
-    if (config.logReadiness === true) void readinessOf(slots.harnesses).read().then((entries) => console.log(formatHarnessReadiness(entries)));
-    return { flows: [] };
+    if (config.logReadiness !== true) return { flows: [] };
+    const readiness = readinessOf(slots.harnesses);
+    return {
+      flows: [],
+      // Start-up work, so `dispose()` aborts the checks and waits for them: a real check starts a
+      // process (Claude Code's writes under `$HOME`), which must not outlive the app.
+      onStarted: async ({ signal }) => {
+        const entries = await readiness.read({ signal });
+        if (!signal.aborted) console.log(formatHarnessReadiness(entries));
+      },
+    };
   },
 });

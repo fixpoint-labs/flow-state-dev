@@ -162,6 +162,35 @@ describe("the harness kit", () => {
     expect(table).toContain("CODEX");
     expect(table).toContain("sign cursor in");
   });
+
+  // A real check starts a process (Claude Code's writes under `$HOME`). Stopping the app must end
+  // it, or it outlives the host: a stray process, and writes into a folder the host is done with.
+  it("with logReadiness, stopping the app ends the start check before dispose() returns", async () => {
+    let ended = false;
+    const slow: Harness = {
+      ...harness("claude-code", true),
+      // Answers only when aborted, so nothing but a stop can end it within the test.
+      readiness: ({ signal } = {}) =>
+        new Promise((resolve) => {
+          signal?.addEventListener("abort", () => {
+            ended = true;
+            resolve({ ready: false, reason: "stopped", unanswered: true });
+          });
+        }),
+    };
+    const logged: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => void logged.push(String(line)));
+    try {
+      const state = start([harnesses({ workspace, logReadiness: true }), workforce()], { [harnesses.slots.harnesses]: [slow] }, tree({ "teams/core/workers/lead/WORKER.md": worker("Lead", "") }));
+      await state.ready();
+      await state.dispose();
+      expect(ended).toBe(true);
+      // A stopped app logs no table: it got no answer to give.
+      expect(logged.some((line) => line.includes("CLAUDE-CODE"))).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 // FIX-2794.
