@@ -15,6 +15,8 @@ allowBuilds:
   '@mongodb-js/zstd': false
   better-sqlite3: true
   core-js: false
+  # The desktop app downloads Electron's binary only where it runs (its `start` and `self-check`), not on every install.
+  electron: false
   esbuild: false
   msgpackr-extract: false
   node-liblzma: false

@@ -173,15 +173,52 @@ export function signInFromParent(): Promise<HandedSignIn | undefined> {
 export const LAUNCHER_ENV = "FSDEV_LAUNCHER";
 
 /**
- * What the restart parent tells the process that launched it, as `{ fsdevLauncher: event }`:
- * `ready` with the port the serving child bound, sent once its listen succeeded, on the first
- * start and after each restart; `restarting` when the child it served is going away; `exited`
- * with the command's exit code. The channel closing is the launcher's own signal.
+ * What the command tells the process that launched it, as `{ fsdevLauncher: event }`.
+ * `start`'s restart parent sends `ready` with the port the serving child bound, sent once its
+ * listen succeeded, on the first start and after each restart; `restarting` when the child it
+ * served is going away; `exited` with the command's exit code. The channel closing is the
+ * launcher's own signal. `init` sends `ask` with trust's question and the lines it said before
+ * it, and waits for `{ fsdevLauncherAnswer: string }` ({@link launcherPrompt}).
  */
 export type LauncherEvent =
   | { readonly event: "ready"; readonly port: number; readonly url: string }
   | { readonly event: "restarting" }
-  | { readonly event: "exited"; readonly code: number };
+  | { readonly event: "exited"; readonly code: number }
+  | { readonly event: "ask"; readonly question: string; readonly said: readonly string[] };
+
+/**
+ * A command's io when a launcher started it with {@link LAUNCHER_ENV} and an IPC channel: each
+ * line is written to stdout and kept, and a question goes to the launcher with the lines said
+ * since the last one, so trust's question is put in the launcher's window. A launcher that
+ * closes the channel before it answers has said no. `undefined` without a launcher channel. The
+ * variable stays set, for the restart parent's {@link takeLauncherChannel}.
+ */
+export function launcherPrompt(): { write(line: string): void; prompt(question: string): Promise<string> } | undefined {
+  if (process.env[LAUNCHER_ENV] !== "ipc" || process.send === undefined) return undefined;
+  const said: string[] = [];
+  return {
+    write: (line) => {
+      process.stdout.write(`${line}\n`);
+      said.push(line);
+    },
+    prompt: (question) =>
+      new Promise((resolve) => {
+        const done = (answer: string) => {
+          process.off("message", onMessage);
+          process.off("disconnect", onGone);
+          resolve(answer);
+        };
+        const onMessage = (message: unknown) => {
+          if (typeof message === "object" && message !== null && "fsdevLauncherAnswer" in message) done(String(message.fsdevLauncherAnswer));
+        };
+        const onGone = () => done("");
+        process.on("message", onMessage);
+        process.once("disconnect", onGone);
+        const event: LauncherEvent = { event: "ask", question, said: said.splice(0) };
+        process.send?.({ fsdevLauncher: event }, () => {});
+      }),
+  };
+}
 
 /** The restart parent's side of its launcher's channel. */
 export interface LauncherChannel {

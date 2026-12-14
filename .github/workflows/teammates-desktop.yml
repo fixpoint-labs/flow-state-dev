@@ -1,0 +1,70 @@
+name: Teammates desktop
+
+# The desktop app's self-check (FIX-3156): the real window over this checkout's `teammates start`,
+# driven through its first run, Teammates' page and Quit, on Linux and macOS from the same code.
+# The Linux leg is what keeps the app platform-neutral (D1). The control must fail first: a window
+# that trusts `/healthz` on a port it picked loads a stand-in's page.
+on:
+  pull_request:
+    paths:
+      - "apps/teammates-desktop/**"
+      - "goals/teammates-desktop/**"
+      - "packages/app/**"
+      - "packages/teammates/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/teammates-desktop.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/teammates-desktop/**"
+      - "goals/teammates-desktop/**"
+      - "packages/app/**"
+      - "packages/teammates/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/teammates-desktop.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  self-check:
+    name: Self-check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build Teammates (the command the window runs)
+        run: pnpm turbo run build --filter=@flow-state-dev/teammates
+      - name: The window's own tests
+        run: pnpm --filter @flow-state-dev/teammates-desktop test
+      - name: Let Chromium's sandbox start (Ubuntu restricts unprivileged user namespaces)
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Control (must fail a:never-the-stand-in)
+        shell: bash
+        run: |
+          run="pnpm tsx goals/teammates-desktop/a-clean-machine-opens-the-app/run.mts"
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a $run"; fi
+          set +e
+          GOAL_CONTROL=trust-healthz $run 2>&1 | tee "$RUNNER_TEMP/control.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" = 1
+          grep -q "a:never-the-stand-in" "$RUNNER_TEMP/control.log"
+      - name: Self-check
+        shell: bash
+        run: |
+          run="pnpm tsx goals/teammates-desktop/a-clean-machine-opens-the-app/run.mts"
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a $run"; fi
+          $run
