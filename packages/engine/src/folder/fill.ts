@@ -392,12 +392,13 @@ export async function passedPlugins(sources: FolderSources): Promise<PluginRoot[
 /**
  * The gate's verdict on the plugins in `sources`, for a host that shows it
  * without starting (a Settings list): the plugins it passes, and the ones the
- * install report lists as not enabled, each with the start's reason. It
- * neither hands its verdict to a walk nor takes one.
+ * install report lists as not enabled, each with the start's reason, and the
+ * enabled ones whose files don't read, each with the problem that fails the
+ * start. It neither hands its verdict to a walk nor takes one.
  */
-export async function pluginVerdicts(sources: FolderSources): Promise<{ passed: PluginRoot[]; notEnabled: InstallReport["notEnabled"] }> {
+export async function pluginVerdicts(sources: FolderSources): Promise<{ passed: PluginRoot[]; notEnabled: InstallReport["notEnabled"]; unreadable: GateVerdict["unreadable"] }> {
   const verdict = await gate(sources);
-  return { passed: passedOf(verdict), notEnabled: verdict.notEnabled };
+  return { passed: passedOf(verdict), notEnabled: verdict.notEnabled, unreadable: verdict.unreadable };
 }
 
 /** The plugins among a verdict's roots. */
@@ -411,6 +412,8 @@ interface GateVerdict {
   readonly problems: string[];
   readonly notTrusted: string[];
   readonly notEnabled: InstallReport["notEnabled"][number][];
+  /** The enabled plugins whose files don't read, each also in `problems`. */
+  readonly unreadable: InstallReport["notEnabled"][number][];
   readonly skipped: Map<string, string[]>;
 }
 
@@ -419,7 +422,7 @@ const gated = new WeakMap<FolderSources, GateVerdict>();
 
 /** Run the gate over every scope: each scope's own folder, then each plugin in a read scope, hashed once. */
 async function gate(sources: FolderSources): Promise<GateVerdict> {
-  const verdict: GateVerdict = { roots: [], problems: [], notTrusted: [], notEnabled: [], skipped: new Map() };
+  const verdict: GateVerdict = { roots: [], problems: [], notTrusted: [], notEnabled: [], unreadable: [], skipped: new Map() };
   for (const [scopeIndex, scope] of sources.scopes.entries()) {
     const read = await scopeGate(scope, sources);
     if (read === "absent") continue; // A scope with no folder fills nothing.
@@ -433,7 +436,7 @@ async function gate(sources: FolderSources): Promise<GateVerdict> {
       continue;
     }
     verdict.roots.push({ path: scope.path, scope, scopeIndex, skip: SCOPE_LAYOUT, required: [] });
-    verdict.roots.push(...(await pluginRoots(scope, scopeIndex, sources, verdict.problems, verdict.notEnabled, verdict.skipped)));
+    verdict.roots.push(...(await pluginRoots(scope, scopeIndex, sources, verdict)));
   }
   return verdict;
 }
@@ -450,9 +453,7 @@ async function pluginRoots(
   scope: FolderScope,
   scopeIndex: number,
   sources: FolderSources,
-  problems: string[],
-  notEnabled: InstallReport["notEnabled"][number][],
-  skipped: Map<string, string[]>,
+  { problems, notEnabled, unreadable, skipped }: GateVerdict,
 ): Promise<OpenRoot[]> {
   const dir = path.join(scope.path, PLUGINS_DIR);
   const opened = await openStructuralDirectory(dir, dir);
@@ -500,7 +501,11 @@ async function pluginRoots(
       tree = await readTree(pluginPath, { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => tooLarge });
     } catch (err) {
       if (err === tooLarge) refuse(`its files total more than ${PLUGIN_MAX_BYTES / 1024 / 1024} MB, more than any plugin add enables`);
-      else problems.push(`plugin "${name}": ${(err as Error).message}`);
+      else {
+        const reason = `plugin "${name}": ${(err as Error).message}`;
+        problems.push(reason);
+        unreadable.push({ name, path: pluginPath, scope: scope.scope, reason });
+      }
       continue;
     }
     const hash = tree.hash;

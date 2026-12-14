@@ -3,15 +3,15 @@
 // kitSettings as the plugin reads them. Keys go through a route of their own, which never answers a
 // value and keeps none in the store. Only the folder's operator reaches any of it (FIX-3151's
 // conditions (a)-(d); the key-write limits are ported from #6321's teammates-admin tests).
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createClient, viewRef } from "@flow-state-dev/client";
 import { createFlowState, createInProcessFetch, PrincipalResolutionError } from "@flow-state-dev/engine";
-import { fillSlotsFromFiles, treeHash, type FolderSources } from "@flow-state-dev/engine/folder";
+import { fillSlotsFromFiles, treeHash } from "@flow-state-dev/engine/folder";
 import { APP_ADMIN_FLOW, APP_ADMIN_KEYS_PATH, APP_ADMIN_KEYS_VIEW, APP_ADMIN_SETTINGS_VIEW } from "../src/admin/contract";
-import { appAdmin, checkPlugin, enablePlugin, grantTrust, kitSettings, readEnables, readKeys, resolveScopes, resolveTrust } from "../src/host/index";
+import { appAdmin, enablePlugin, grantTrust, kitSettings, readKeys, resolveTrust, startSources } from "../src/host/index";
 import { recordFailure } from "../src/host/server/last-failure";
 import { trustedOnly } from "../src/kit/index";
 import { useSandbox } from "./helpers";
@@ -177,12 +177,10 @@ describe("a plugin's settings, saved by the operator", () => {
 // FIX-3214: the list and the app's start give one answer per plugin, from the shared walk's gate.
 describe("the plugin list, through the start's gate", () => {
   /** What the app's start walks: the sources a host builds for a trusted folder, as teammates' start does. */
-  async function startsRefusal(): Promise<{ notEnabled: Array<{ name: string; reason: string }> }> {
-    const where = { workingRoot: box.root, trust: await resolveTrust(box.root, []) };
-    const scopes = resolveScopes(where);
-    const folder = scopes.find((scope) => scope.scope === "folder")!.path;
-    const sources: FolderSources = { scopes, trusted: (path) => path === folder && where.trust.trusted, enables: readEnables, plugin: checkPlugin };
-    return { notEnabled: [...(await fillSlotsFromFiles({}, sources)).report.notEnabled] };
+  // The start's own sources (`startSources`, what the Teammates start walks), so a change to them reaches both sides.
+  async function startsRefusal(): Promise<{ notEnabled: Array<{ name: string; reason: string }>; problems: string[] }> {
+    const filled = await fillSlotsFromFiles({}, startSources({ workingRoot: box.root, trust: await resolveTrust(box.root, []) }));
+    return { notEnabled: [...filled.report.notEnabled], problems: [...filled.problems] };
   }
 
   it("lists a plugin the start refuses as refused, with the start's reason, and saves nothing to it", async () => {
@@ -214,6 +212,20 @@ describe("the plugin list, through the start's gate", () => {
       ["Bad Name", "refused", start.notEnabled[0]!.reason],
       ["team-plugin", "ready", null],
     ]);
+  });
+
+  it("lists an enabled plugin whose files don't read as unreadable, with the problem the start fails on", async () => {
+    // A link inside an enabled plugin: the start fails on it, so Settings must still show the plugin, not drop it.
+    await installPlugin(folderScope(), "team-plugin");
+    const dir = join(folderScope(), "plugins", "team-plugin");
+    symlinkSync(join(dir, "plugin.json"), join(dir, "linked.json"));
+    const { as } = await open();
+    const start = await startsRefusal();
+    const failure = start.problems.find((problem) => problem.startsWith('plugin "team-plugin"'));
+    expect(failure).toBeDefined();
+
+    const listed = (await as(OPERATOR).plugins()).plugins;
+    expect(listed.map((entry) => [entry.name, entry.state, entry.problem])).toEqual([["team-plugin", "unreadable", failure]]);
   });
 });
 

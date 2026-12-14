@@ -11,7 +11,8 @@
  * Elsewhere a plugin is `ready` when the gate passes it, and only then is its
  * `plugin.json` read, for `config` and nothing else: the page never loads a
  * plugin's code (the epic's ER-10). One the gate refuses is `refused`, with
- * the reason the start gives.
+ * the reason the start gives; an enabled one whose files don't read is
+ * `unreadable`, with the problem the start fails on.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
@@ -19,10 +20,8 @@ import { join } from "node:path";
 import { PLUGIN_MANIFEST, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, isUnsafeObjectKey, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { pluginVerdicts } from "@flow-state-dev/engine/internal";
-import { checkPlugin } from "../host/plugins/manifest";
-import { resolveScopes } from "../scopes";
+import { startSources } from "../host/plugins/sources";
 import { getAt, readSettingsFile } from "../settings";
-import { readEnables } from "../trust";
 import type { ReadFrom } from "../where";
 import type { ListedPlugin } from "./contract";
 
@@ -60,12 +59,10 @@ function readConfig(pluginDir: string): Record<string, unknown> | null {
 
 /** Every plugin in `from`'s scopes, user scope first, each with where it stands and, once `ready`, its `config` and saved value. */
 export async function listPlugins(from: ReadFrom): Promise<ListedPlugin[]> {
-  const scopes = resolveScopes(from);
-  // The sources a host's start walks: its trust answer, its enables and its manifest check.
-  const folder = scopes.find((entry) => entry.scope === "folder")!.path;
-  const verdict = await pluginVerdicts({ scopes, trusted: (path) => path === folder && from.trust.trusted, enables: readEnables, plugin: checkPlugin });
+  const sources = startSources(from);
+  const verdict = await pluginVerdicts(sources);
   const listed: ListedPlugin[] = [];
-  for (const { path: scopePath, scope } of scopes) {
+  for (const { path: scopePath, scope } of sources.scopes) {
     const entry = (name: string) => ({ name, scope, key: pluginSettingsKey(name), config: null, value: null });
     if (scope === "folder" && !from.trust.trusted) {
       for (const name of await untrustedPluginNames(scopePath)) {
@@ -75,7 +72,8 @@ export async function listPlugins(from: ReadFrom): Promise<ListedPlugin[]> {
     }
     const passed = verdict.passed.filter((root) => root.scope === scope);
     const refused = verdict.notEnabled.filter((root) => root.scope === scope);
-    if (passed.length === 0 && refused.length === 0) continue;
+    const unreadable = verdict.unreadable.filter((root) => root.scope === scope);
+    if (passed.length === 0 && refused.length === 0 && unreadable.length === 0) continue;
     let file: Record<string, unknown> = {};
     let fileProblem: string | null = null;
     try {
@@ -83,7 +81,11 @@ export async function listPlugins(from: ReadFrom): Promise<ListedPlugin[]> {
     } catch (error) {
       fileProblem = errorText(error);
     }
-    const scoped: ListedPlugin[] = refused.map(({ name, reason }) => ({ ...entry(name), state: "refused", problem: reason }));
+    const scoped: ListedPlugin[] = [
+      ...refused.map(({ name, reason }): ListedPlugin => ({ ...entry(name), state: "refused", problem: reason })),
+      // Enabled, but its files don't read: the start fails on it, with this problem.
+      ...unreadable.map(({ name, reason }): ListedPlugin => ({ ...entry(name), state: "unreadable", problem: reason })),
+    ];
     for (const { name, path } of passed) {
       try {
         const config = readConfig(path);
