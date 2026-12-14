@@ -217,11 +217,14 @@ describe("a requested restart whose child fails before it is ready", () => {
   });
 
   it("on a missed readiness timeout: the child is stopped and has exited before the put-back", async () => {
-    const { restarts, calls } = recordingRestarts(300);
+    // Well past the fixture's own start (tsx, then its log line): a child stopped before it logs its turn
+    // leaves the recovery start reading the same turn, so it would hang again instead of serving.
+    const { restarts, calls } = recordingRestarts(3_000);
     await supervise(["serve-then-restart", "hang", "serve"], { restarts, stopTimeoutMs: 200 });
     await until(() => calls.length === 4);
 
-    expect(calls[2]).toBe("failed: It didn't report ready within 300 ms, so it was stopped. (alive: false)");
+    expect(starts().map((start) => start.mode)).toEqual(["serve-then-restart", "hang", "serve"]);
+    expect(calls[2]).toBe("failed: It didn't report ready within 3 s, so it was stopped. (alive: false)");
   });
 
   it("ends the command when the recovery start fails too, putting nothing back again", async () => {
