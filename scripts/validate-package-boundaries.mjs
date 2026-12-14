@@ -55,8 +55,9 @@ const packageRules = {
   // so the UI fills it builds are merged exactly as the running app's slots,
   // and the walk's own listing, tree hash and plugin gate (`engine/folder`), so
   // the tree a plugin's `add` shows and enables is the tree the walk reads.
-  // From the root it takes `PrincipalResolutionError` alone: the guarded admin
-  // flow's resolver refuses a caller with it, and the engine matches it by class.
+  // The root is open to it for `PrincipalResolutionError`, which lives on that
+  // entry alone: the guarded admin flow's resolver refuses a caller with it, and
+  // the engine matches it by class. This check gates the specifier, not the names.
   //
   // The client and React are reached only from its `./react` entry
   // (`src/react/`), the page's half of UI slots, as workforce's are.
