@@ -579,9 +579,9 @@ review notes left for the implementer. Sections, in order:
    where a value lives that more than one app, person or issue reads (a key, a setting, a
    credential, stored data), settle all five rows before the spec goes to review, one answer
    each, under the card that decides it (or the *Decided, not asked* line, when the filters
-   sent it there):
+   sent it there). The model-key case, filled in:
 
-   | Question | Answer (a model key, for example) |
+   | Question | Answer |
    |---|---|
    | **Who owns the value?** | The install: not a user, not an org, not one app |
    | **Where is it persisted?** | One key file in the install folder |
