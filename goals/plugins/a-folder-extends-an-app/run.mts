@@ -15,7 +15,7 @@
  * above it.
  *
  * Run: pnpm tsx goals/plugins/a-folder-extends-an-app/run.mts
- * Controls: GOAL_CONTROL=before-3171 | no-required | no-user-scope | linked-node-modules (see goal.md)
+ * Controls: GOAL_CONTROL=before-shared-walk | no-required | no-user-scope | linked-node-modules (see goal.md)
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -31,20 +31,20 @@ mkdirSync(HOME, { recursive: true });
 
 // The main commit before FIX-3171 first merged (#6342).
 /** The `main` commit before the shared walk first merged: no plugin is read there. */
-const BEFORE_3171 = "662fb3f7b4^";
-const CONTROLS = ["before-3171", "no-required", "no-user-scope", "linked-node-modules"] as const;
+const BEFORE_SHARED_WALK = "662fb3f7b4^";
+const CONTROLS = ["before-shared-walk", "no-required", "no-user-scope", "linked-node-modules"] as const;
 const control = process.env.GOAL_CONTROL as (typeof CONTROLS)[number] | undefined;
 if (control !== undefined && !CONTROLS.includes(control)) throw new Error(`setup: unknown GOAL_CONTROL "${control}"; known: ${CONTROLS.join(", ")}`);
 
-/** The checkout the legs run in: this one, or under `before-3171` a fresh one of that commit with its own install and builds. */
+/** The checkout the legs run in: this one, or under `before-shared-walk` a fresh one of that commit with its own install and builds. */
 function checkout(): string {
-  if (control !== "before-3171") return REPO_ROOT;
-  const at = join(TMP, "before-3171");
+  if (control !== "before-shared-walk") return REPO_ROOT;
+  const at = join(TMP, "before-shared-walk");
   if (!existsSync(join(at, "node_modules"))) {
     rmSync(at, { recursive: true, force: true });
     // A worktree an earlier run left half-removed would refuse the add.
     execFileSync("git", ["-C", REPO_ROOT, "worktree", "prune"], { stdio: "ignore" });
-    execFileSync("git", ["-C", REPO_ROOT, "worktree", "add", "--detach", at, BEFORE_3171], { stdio: "ignore" });
+    execFileSync("git", ["-C", REPO_ROOT, "worktree", "add", "--detach", at, BEFORE_SHARED_WALK], { stdio: "ignore" });
     execFileSync("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], { cwd: at, stdio: "ignore" });
     for (const pkg of ["contracts", "core", "engine", "workspace", "client", "react", "node", "app", "orchestration", "scheduled", "tools", "workforce"]) {
       // A package that isn't on that commit, or doesn't build there, is left: the leg reads what the app does without it.
@@ -55,8 +55,8 @@ function checkout(): string {
 }
 const REPO = checkout();
 // The fixture runs inside the checkout's own goals/, so its imports resolve to that checkout's packages.
-const FIXTURE = control === "before-3171" ? join(REPO, "goals", ".closure-fixture") : join(HERE, "fixture");
-if (control === "before-3171") cpSync(join(HERE, "fixture"), FIXTURE, { recursive: true });
+const FIXTURE = control === "before-shared-walk" ? join(REPO, "goals", ".closure-fixture") : join(HERE, "fixture");
+if (control === "before-shared-walk") cpSync(join(HERE, "fixture"), FIXTURE, { recursive: true });
 const TSX = join(REPO, "packages/fsdev/node_modules/.bin/tsx");
 const FSDEV = join(REPO, "packages/fsdev/bin/fsdev.ts");
 
@@ -204,7 +204,7 @@ await runGoal(async (failures, tell) => {
     if (/no slot reads 1 file in [^\n]*\/\.flow-state: \.gitignore/.test(asked.stderr)) evidence.push("finding: init's .flow-state/.gitignore is reported as a file no slot reads");
   });
 
-  if (control === "before-3171") {
+  if (control === "before-shared-walk") {
     execFileSync("git", ["-C", REPO_ROOT, "worktree", "remove", "--force", REPO], { stdio: "ignore" });
     return done();
   }
@@ -397,7 +397,8 @@ await runGoal(async (failures, tell) => {
     const root = trustedRoot("j-shares");
     const { archive } = packed("helper", "helper-shared");
     const byUrl = closure(["add", `https://127.0.0.1:9/${archive.split("/").at(-1)}`, root], { answer: "y" });
-    if (byUrl.status === 0) failures.push(`j:shares · an archive URL was added: ${tail(byUrl.out)}`);
+    // Refused by its shape, before any fetch: a failed connection to port 9 must not pass as a refusal.
+    if (byUrl.status === 0 || !/an archive is added from a file/.test(byUrl.out)) failures.push(`j:shares · an archive URL should be refused as an archive, not fetched: ${tail(byUrl.out)}`);
     else evidence.push(`j:shares: an archive URL refused: ${byUrl.out.trim().split("\n").at(-1)}`);
     added(archive, root);
     const asked = fsdevRun("j-shares-ask", root, "probe", "ask", { worker: "helper", task: "x" });
