@@ -289,10 +289,11 @@ export interface KitUserCell {
 /** What a kit's {@link KitInstallation.onStarted} reads the app's store through. */
 export interface KitStartedHost {
   /**
-   * Aborts when the app starts to stop (`dispose()`). Start-up work that starts
-   * a process or waits on one ends it then, so it never outlives the app.
+   * Aborts when the app starts to stop (`dispose()`). A kit whose work starts
+   * a process, or waits on one, ends it then, so it never outlives the app.
+   * The engine always passes it.
    */
-  readonly signal: AbortSignal;
+  readonly signal?: AbortSignal;
   /** Every user cell the app's store holds, each user in each organization they have state in. */
   userCells(): Promise<readonly KitUserCell[]>;
   /** One user cell's stored resources whose key starts with `keyPrefix`, by full storage key. */

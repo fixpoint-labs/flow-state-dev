@@ -25,7 +25,6 @@ const schedule = (orgId: string, enabled = true) => ({ state: { orgId, cron: "*/
 
 /** Two users in two organizations, each with a clock routine and a poll; one poll paused. */
 const host: KitStartedHost = {
-  signal: new AbortController().signal,
   userCells: async () => [
     { userId: "ana", orgId: "acme", cell: "ana:~org:acme" },
     { userId: "ben", orgId: "beta", cell: "ben:~org:beta" },

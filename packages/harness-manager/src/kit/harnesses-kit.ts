@@ -128,18 +128,22 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
  * the view `install` serves read the same kept rows.
  */
 const readinessOf = (() => {
-  const reads = new WeakMap<object, HarnessReadinessRead>();
-  return (filled: Readonly<Record<string, Harness>>): HarnessReadinessRead => {
+  const reads = new WeakMap<object, HarnessReadinessRead & { readonly stop: AbortController }>();
+  return (filled: Readonly<Record<string, Harness>>): HarnessReadinessRead & { readonly stop: AbortController } => {
     let read = reads.get(filled);
     if (read === undefined) {
-      read = harnessReadiness(
+      // Aborted when the app stops (the kit's `onStarted`), so no check this read runs outlives it.
+      const stop = new AbortController();
+      const checks = harnessReadiness(
         Object.fromEntries(
           Object.values(filled).map((harness) => [
             harness.id,
 { label: harness.label ?? harness.id, check: harness.readiness },
           ]),
         ),
+        { signal: stop.signal },
       );
+      read = Object.assign(checks, { stop });
       reads.set(filled, read);
     }
     return read;
@@ -204,15 +208,20 @@ export const harnesses = defineKit({
     };
   },
   install: ({ config, slots }) => {
-    if (config.logReadiness !== true) return { flows: [] };
     const readiness = readinessOf(slots.harnesses);
     return {
       flows: [],
-      // Start-up work, so `dispose()` aborts the checks and waits for them: a real check starts a
-      // process (Claude Code's writes under `$HOME`), which must not outlive the app.
+      // The app's stop ends every readiness check, whichever read started it: a real check starts a
+      // process (Claude Code's writes under `$HOME`), which must not outlive the app. The start log
+      // is start-up work, so `dispose()` waits for it.
       onStarted: async ({ signal }) => {
-        const entries = await readiness.read({ signal });
-        if (!signal.aborted) console.log(formatHarnessReadiness(entries));
+        if (signal !== undefined) {
+          if (signal.aborted) readiness.stop.abort();
+          else signal.addEventListener("abort", () => readiness.stop.abort(), { once: true });
+        }
+        if (config.logReadiness !== true) return;
+        const entries = await readiness.read();
+        if (!readiness.stop.signal.aborted) console.log(formatHarnessReadiness(entries));
       },
     };
   },

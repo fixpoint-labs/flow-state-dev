@@ -63,14 +63,14 @@ function start(kits: Parameters<typeof createFlowState>[0]["kits"], fill: Record
 }
 
 /** The readiness view's rows, read as a client reads it: through the router, with no session. */
-async function readinessEntries(state: FlowState): Promise<Array<{ harness: string; label: string; ready: boolean }>> {
+async function readinessEntries(state: FlowState, input: { refresh?: boolean } = {}): Promise<Array<{ harness: string; label: string; ready: boolean }>> {
   const router = await state.getRouter();
   const path = ["harnesses", "views", "readiness"];
   const res = await router.POST(
     new Request(`http://localhost/api/flows/${path.join("/")}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ userId: "alice", input: {} }),
+      body: JSON.stringify({ userId: "alice", input }),
     }),
     { params: { path } },
   );
@@ -191,6 +191,38 @@ describe("the harness kit", () => {
       spy.mockRestore();
     }
   });
+
+  // The same stop reaches a check a reader of the readiness view started: whichever read starts a
+  // check, the app's stop ends it, so a check the screen asked for can't outlive the host either.
+  for (const logReadiness of [false, true]) {
+    it(`stopping the app ends a check the readiness view started (logReadiness: ${logReadiness})`, async () => {
+      let started = 0;
+      let ended = 0;
+      const slow: Harness = {
+        ...harness("claude-code", true),
+        readiness: ({ signal } = {}) =>
+          new Promise((resolve) => {
+            started += 1;
+            signal?.addEventListener("abort", () => {
+              ended += 1;
+              resolve({ ready: false, reason: "stopped", unanswered: true });
+            });
+          }),
+      };
+      const spy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      try {
+        const state = start([harnesses({ workspace, logReadiness }), workforce()], { [harnesses.slots.harnesses]: [slow] }, tree({ "teams/core/workers/lead/WORKER.md": worker("Lead", "") }));
+        await state.ready();
+        // With no start check, the view's refresh starts the check; with one, it joins it. Either way one stop ends it.
+        void readinessEntries(state, { refresh: true }).catch(() => undefined);
+        await vi.waitFor(() => expect(started).toBe(1));
+        await state.dispose();
+        expect(ended).toBe(started);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  }
 });
 
 // FIX-2794.
