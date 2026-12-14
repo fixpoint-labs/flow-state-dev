@@ -124,10 +124,6 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
   .strict() as unknown as z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig>;
 
 /**
- * One readiness read per filled slot: the capability `contributes` adds and
- * the view `install` serves read the same kept rows.
- */
-/**
  * Why there is a stop at all: a real readiness check starts a process (Claude Code writes under
  * `$HOME`), and a check started by any read (the start log, the readiness view, a task's refusal)
  * must end when the app stops. So each read is built with a stop, which `onStarted` links to the
@@ -135,6 +131,10 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
  */
 const stops = new WeakMap<HarnessReadinessRead, AbortController>();
 
+/**
+ * One readiness read per filled slot: the capability `contributes` adds and
+ * the view `install` serves read the same kept rows.
+ */
 const readinessOf = (() => {
   const reads = new WeakMap<object, HarnessReadinessRead>();
   return (filled: Readonly<Record<string, Harness>>): HarnessReadinessRead => {

@@ -16,11 +16,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { request } from "node:http";
 import { createServer } from "node:net";
-import type { LauncherEvent } from "@flow-state-dev/app/host";
+import { LAUNCHER_ENV, type LauncherEvent } from "@flow-state-dev/app/host";
 import { GOAL_CONTROL } from "./control.ts";
-
-/** The variable that asks the command for the launcher channel. The app host's `LAUNCHER_ENV`. */
-export const LAUNCHER_ENV = "FSDEV_LAUNCHER";
 
 /** How long a stop waits for `start` to exit once the channel is closed, before it kills it. */
 const STOP_TIMEOUT_MS = 30_000;

@@ -15,7 +15,7 @@
  */
 // Spec: specs/issues/FIX-3156/ (slice 1: the window, first run and the stop).
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync, type WriteStream } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -23,6 +23,7 @@ import { DEFAULT_FOLDER } from "./default-folder.ts";
 import { platformDecisions } from "./platform.ts";
 import { initFolder, launchEnv, startServer, type RunningServer, type ServerState } from "./server.ts";
 import { SHELL, type FirstRunStep } from "./shell.ts";
+import { pageOnOpen } from "./window-page.ts";
 
 /** This app's folder: `dist/..`. */
 const APP_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -83,25 +84,34 @@ else {
 }
 
 async function launch(): Promise<void> {
+  openLog();
   Menu.setApplicationMenu(Menu.buildFromTemplate(menu()));
   registerShell();
   folder = rememberedFolder();
   showWindow();
-  if (folder === undefined) showPage("first-run.html");
-  else void runServer();
+  if (folder !== undefined) void runServer();
 }
 
 function env(): NodeJS.ProcessEnv {
   return launchEnv(process.env, platform.toolPaths, delimiter);
 }
 
-function log(text: string): void {
+/** The app's log: the server's output and Quit's steps, appended through one stream opened at launch. */
+let logStream: WriteStream | undefined;
+
+function openLog(): void {
   try {
     mkdirSync(dirname(logFile()), { recursive: true });
-    appendFileSync(logFile(), text);
-  } catch {
+    logStream = createWriteStream(logFile(), { flags: "a" });
     // A log that can't be written never stops the app.
+    logStream.on("error", () => (logStream = undefined));
+  } catch {
+    logStream = undefined;
   }
+}
+
+function log(text: string): void {
+  logStream?.write(text);
 }
 
 // --- The window ------------------------------------------------------------------------------------
@@ -125,8 +135,9 @@ function showWindow(): BrowserWindow {
   window = opened;
   guard(opened);
   opened.on("closed", () => (window = undefined));
-  if (serverState.status === "ready") void opened.loadURL(serverState.url);
-  else if (folder !== undefined) showPage("status.html");
+  const page = pageOnOpen({ serverReady: serverState.status === "ready", folderSet: folder !== undefined });
+  if (page === "teammates" && serverState.status === "ready") void opened.loadURL(serverState.url);
+  else if (page !== "teammates") showPage(page);
   return opened;
 }
 
@@ -297,8 +308,10 @@ app.on("before-quit", (event) => {
       step("closing the launcher channel");
       return server?.stop();
     })
-    .finally(() => {
-      step("teammates start has exited");
-      app.quit();
-    });
+    .then(
+      () => step("teammates start has exited"),
+      (error: unknown) => step(`stopping teammates start failed: ${String(error)}`),
+    )
+    // The log's last lines are written before the app leaves.
+    .finally(() => (logStream === undefined ? app.quit() : logStream.end(() => app.quit())));
 });

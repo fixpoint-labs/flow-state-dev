@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LAUNCHER_ENV as APP_LAUNCHER_ENV } from "@flow-state-dev/app/host";
-import { initFolder, LAUNCHER_ENV, launchEnv, reportedPage, startServer, type RunningServer, type ServerState } from "../src/server";
+import { LAUNCHER_ENV } from "@flow-state-dev/app/host";
+import { initFolder, launchEnv, reportedPage, startServer, type RunningServer, type ServerState } from "../src/server";
 
 const FAKE = fileURLToPath(new URL("./fixtures/fake-teammates.mjs", import.meta.url));
 let dir: string;
@@ -47,7 +47,6 @@ describe("starting Teammates", () => {
     const states = await start("ready");
     await until(() => states.some((state) => state.status === "ready"));
     expect(recorded()[0]).toEqual({ argv: ["start", join(dir, "team"), "--port", "0", "--no-open"], launcher: "ipc", electron: null });
-    expect(LAUNCHER_ENV).toBe(APP_LAUNCHER_ENV);
   });
 
   it("is ready only on a loopback page on the port reported", async () => {
