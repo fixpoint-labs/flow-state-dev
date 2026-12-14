@@ -123,6 +123,7 @@ Seeds, not rules. Each binds one child.
 - Apply joins the non-operator suite in `admin.test.ts` (ER-4).
 - No package install: code is bundled against the host's libraries. An import the bundle cannot
   resolve fails with a named error. FIX-3242 needs nothing from this set.
+- Ships with exactly the [three worker skills](#plugin-builders-skills), and the test that holds the set.
 - Reuse: `scratchDiff` and `RunChanges` for the diff; `PluginShown` grows a base and
   `writeShown` renders it; `openBuiltInTeam` for the worker; Chief of Staff routes "change
   Teammates" here.
@@ -163,6 +164,31 @@ Seeds, not rules. Each binds one child.
 - **The children start once this spec merges.** Every piece consumed is Done on `main`.
 - **FIX-3227 blocks FIX-3161** in Linear (flipped 2026-12-13, the owner's order call).
 
+<a name="plugin-builders-skills"></a>
+### Plugin Builder ships with three worker skills
+
+The owner, on #6469: the builder ships with a named set of skills that help it build good
+plugins. Decided, not asked. Each skill is a folder beside the worker,
+`packages/teammates/workforce/teams/teammates/workers/plugin-builder/skills/<name>/SKILL.md`, read
+by Workforce's skill-folder convention (`readSkillFile`), so no other worker sees them. The worker
+loads one with `loadSkill`, on by default for a worker that holds skills, and its instructions say
+when. `WORKER.md` names none: the loader refuses `workerSkills:` there, since a worker's skills are
+the folders it can see.
+
+| Skill | The job it does for the builder | Built by |
+|---|---|---|
+| `plugin-manifest` | Lays out the plugin and writes `plugin.json`: name, version, host range, `required`, and `config` written by hand as JSON Schema that matches the kit's `configSchema` ([D2](#d2)). Fills a slot with files (a `WORKER.md`, a skill) before it reaches for code | FIX-3161 |
+| `plugin-kit` | Writes `kit/index.ts`: one `defineKit` filling Teammates' slots with a tool, a hook or a tab. Imports only the host libraries and Node builtins, never writes `kit/bundle.mjs`, and fixes a bundling error the host's build names. Adapts `.agents/skills/create-block`'s block rules, not its repo layout or test steps | FIX-3161 |
+| `plugin-review` | Before the diff is shown, reads the staged tree against the rules: only the staged copy changed, someone else's plugin copied under a new name, `config` matching `configSchema` in the source, no key or secret, every import one the host resolves. Then says in the diff's summary what the plugin can reach with the operator's rights, and that Apply is the operator's. Reads text only; imports nothing | FIX-3161 |
+
+**Left out: writing and running the plugin's tests.** Running them evaluates plugin modules
+before Apply, which ER-1 forbids, and the builder has no shell. The supervised restart is the
+check ([D2](#d2)), so `write-block-tests` and `tdd` stay the repo's. No skill applies anything:
+the builder still has no apply tool (ER-2, ER-4).
+
+**Done when:** a test in `packages/teammates/test/` reads the built-in team's roster and fails
+unless Plugin Builder's skill set is exactly `plugin-manifest`, `plugin-kit` and `plugin-review`.
+
 ## What the end-state POC showed
 
 None built. #6297 ran a builder's tools end to end on the kit model, and D2 composes the rest.
@@ -193,5 +219,7 @@ superseded, found the same rollback gap.
   taken before the restart would already hold Apply's enable.
 - **Reorder (Dec 13)** — the owner had FIX-3227 go first for testing. It now owns ER-1 to ER-4
   and ER-8 and blocks FIX-3161. ER-3 narrowed to enables only; its mechanism is unchanged.
+- **The owner (Dec 14)** — Plugin Builder ships with three named worker skills, in Workforce's
+  skill folders; running a plugin's tests before Apply is left out (ER-1).
 
 **Open: one** — [reviewed and reversible, or contained](#open-containment).

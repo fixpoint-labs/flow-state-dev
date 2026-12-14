@@ -72,7 +72,7 @@ This table is the reviewed snapshot. Linear holds live state.
 | Issue | What it delivers | Why the set needs it | Status |
 |---|---|---|---|
 | [FIX-3227](https://linear.app/fixpoint-labs/issue/FIX-3227) | `PluginsPage` in the app kit, mounted by Teammates. Admin routes for preview, Apply, toggle, remove and export, and an upload route for pack bytes. Apply and its approve view, a writer that drops an enable, each enable's source, export of the enabled tree as it is, and the supervised restart that puts enables back | The owner needs import and export to test plugins now, and it builds what Plugin Builder applies through | Backlog · spec draft [#6472](https://github.com/fixpoint-labs/flow-state-dev/pull/6472) · blocks FIX-3161 |
-| [FIX-3161](https://linear.app/fixpoint-labs/issue/FIX-3161) | Plugin Builder: a worker Teammates ships on by default, whose tools stage a plugin; the diff, as a base on FIX-3227's approve view; Apply is FIX-3227's action | The substance | Backlog · blocked by FIX-3227 |
+| [FIX-3161](https://linear.app/fixpoint-labs/issue/FIX-3161) | Plugin Builder: a worker Teammates ships on by default, with [three worker skills](DECISIONS.md#plugin-builders-skills), whose tools stage a plugin; the diff, as a base on FIX-3227's approve view; Apply is FIX-3227's action | The substance | Backlog · blocked by FIX-3227 |
 | [FIX-3243](https://linear.app/fixpoint-labs/issue/FIX-3243) · closure · **required** | The QA run: the goal check, each person's journey, each child's goal check, the seams | The only child that proves the whole | Backlog · blocked by FIX-3161, FIX-3227 |
 
 2 children with work, 1 closure. Whether two is really one: the owner settled it on 2026-12-13 by
@@ -125,6 +125,7 @@ not in this set.
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | Plugin Builder, a worker and its staging tools | A coding task (harness-manager); a hire | A coding task makes a branch and a PR for the project; a hire has no code. A worker in Teammates' team, its file tools over `createHostPlace` |
+| Plugin Builder's three worker skills | Workforce's skill folders and `loadSkill`; the repo's `create-block`, `write-block-tests`, `tdd` | **Reuse** the skill-folder convention: folders beside the worker, no new mechanism. `plugin-kit` **adapts** `create-block`'s block rules to a plugin's kit. The test skills are not used: running tests before Apply breaks ER-1 ([the skills](DECISIONS.md#plugin-builders-skills)) |
 | The diff view and Apply | `add`'s show step (`PluginShown`, with the hash it replaces) | Extends it with a base; an install is a diff with no base ([ER-8](DECISIONS.md#who-owns-what)) |
 | Preview and install, tied by the hash; upload and export routes | `addPlugin`'s `allow`; the keys route; `packPlugin` | One call cannot span two requests, so `addPlugin` becomes the two. The routes reuse the keys route's guard. Export archives without the rebuild |
 | The restart parent's copy and its restore | FIX-3191's on-disk record | Not that record: the new child can write it. The parent copies the enable map and the settings text into memory at each ready, and writes enables back through the trust record's lock |
@@ -137,7 +138,7 @@ not in this set.
 | **Adds** | A worker whose output runs with the operator's rights after one Apply, bounded by ER-1 to ER-4. A second record restored on a failed start. Containment is open |
 | **Leaves** | FIX-3225's gap (a kit bundle imported from disk after the gate). Plugin Builder writes only outside `plugins/`, so it opens no new window there |
 
-**Net: up, by one worker, one screen and the parent's copy,** with one action, Apply, and one failed-start path.
+**Net: up, by one worker and its three skills, one screen and the parent's copy,** with one action, Apply, and one failed-start path.
 
 ## Sign off
 
