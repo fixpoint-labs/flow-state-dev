@@ -362,7 +362,10 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             await flowState.dispose().catch(() => {});
             throw new AppHostError(`${app} failed to start: ${errorText(error)}`);
           }
-          started = { serveApp: flowState, flowNames, dataLine: opened.dataRoot, releaseRuntime: () => flowState.dispose() };
+          // The user the app declares for its pages (`createFlowState({ devtool })`): without it a page
+          // names the DevTool's default user, and every per-user route refuses it as someone else's.
+          const devtoolConfig = flowState.meta.devtool;
+          started = { serveApp: flowState, flowNames, dataLine: opened.dataRoot, ...(devtoolConfig === undefined ? {} : { devtoolConfig }), releaseRuntime: () => flowState.dispose() };
         } catch (error) {
           // The next start's Settings screen shows what failed, and when (the admin flow's lastFailure).
           const message = errorText(error);
