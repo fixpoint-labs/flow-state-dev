@@ -14,7 +14,7 @@
  * Platform-neutral: every per-OS decision is a row in `platform.ts`.
  */
 // Spec: specs/issues/FIX-3156/ (slice 1: the window, first run and the stop).
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync, type WriteStream } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -296,14 +296,19 @@ app.on("before-quit", (event) => {
   answerTrust?.(false);
   if (server === undefined) return;
   event.preventDefault();
-  // Leave the page first: its open connections would hold the server's drain. Then close the
-  // launcher channel: `start` stops its server, and the app leaves once it has exited.
+  // Leave the page and close every connection the window holds to the server first: an open one
+  // holds the server's drain. Then close the launcher channel: `start` stops its server, and the
+  // app leaves once it has exited.
   const target = window;
   const step = (what: string) => log(`[desktop] ${new Date().toISOString()} quit: ${what}\n`);
   step("leaving the page");
   const left = pageOrigin !== undefined && target !== undefined ? target.loadFile(join(PAGES, "status.html")).catch(() => undefined) : Promise.resolve();
   pageOrigin = undefined;
   void left
+    // The page is gone, but the network service still holds its sockets to the server (kept alive,
+    // or with a response still coming), and the server's close waits up to 10 s on an open one.
+    .then(() => session.defaultSession.closeAllConnections())
+    .catch(() => undefined)
     .then(() => {
       step("closing the launcher channel");
       return server?.stop();
