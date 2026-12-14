@@ -100,13 +100,14 @@ These hold the direction if the owner builds `when`. As recommended, none applie
   takes. That is a block's `hooks`, a capability preset, a kit slot fill (`HookSlotFill`, so plugin
   `hooks/` files too), `request.hooks` and an entry's `hooks`. A `when` that is not a function is
   refused where the entry is read, naming the fill.
-- **The invariant has two convergence points, and only two.** A fill runs in `hook()` (the hook
-  block's runner in `core/src/blocks/hook-block.ts`, which the default block and every
-  `.handler()` use) or in the engine's lifecycle runner (`runObserver`, through `_runHook`, for
-  `requestStarted`, `requestFinished`, `actionErrored`, `blockCompleted` and `blockErrored`). Both
-  check `when` before the fill starts. FIX-3196 named `hook()` only; the lifecycle runner is the
-  second writer. The resolver carries the `when` with each fill; nothing else runs one.
-- **A `.handler()` sees every fill in `fills`.** `hook(fill, value)` checks that fill's `when`
+- **The invariant has two convergence points, and only two.** A fill runs in the hook block's
+  shared fill runner (`runParsed` in `placementOf`, `core/src/blocks/hook-block.ts`), which the
+  default block calls directly and `hook()` calls after it parses a `.handler()`'s value; or in the
+  engine's lifecycle runner (`runObserver`, through `_runHook`, for `requestStarted`,
+  `requestFinished`, `actionErrored`, `blockCompleted` and `blockErrored`). Both check `when`
+  before the fill starts. FIX-3196 named `hook()`; the default block bypasses it, and the lifecycle
+  runner is the second writer. The resolver carries the `when` with each fill; nothing else runs one.
+- **A `.handler()` sees every fill in `fills`.** `hook(fill, value)`, through the shared runner, checks that fill's `when`
   against that call's value, records the skip and returns without running it. On a watching hook
   `hook()` returns nothing either way, so no handler's types change. A placer that wants to know
   why a fill did not run reads the trace.
@@ -145,6 +146,12 @@ These hold the direction if the owner builds `when`. As recommended, none applie
   `.tapIf` stops both fills, and `tell-other-fill-runs` fails, the only check that does. **Not
   shown:** a skip named in the trace, which only `when` would add; a hook whose fills answer,
   which no code has.
+
+## Notes from review
+
+Recorded for whoever builds `when`, if the owner chooses it; not folded into the design.
+
+- cursor[bot], [`DECISIONS.md` *Decided, not asked*](https://github.com/fixpoint-labs/flow-state-dev/pull/6480#discussion_r4919314231): "Consider compressing to **D2 + 3–5 bullets** and a pointer to FIX-3196 for `hook()`-only baseline, or a one-paragraph 'if revived, reopen with call sites' stub. Not blocking." Kept in full: the coordinator asked that the build path be settled here, so nothing is re-decided if the owner builds it.
 
 ## Analysis
 

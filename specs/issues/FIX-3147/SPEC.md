@@ -46,7 +46,7 @@ condition stops both fills, and the check must fail.
 | **Goal check (as recommended)** | [`poc/wrapped-fill/check.mts`](poc/wrapped-fill/check.mts), run on this spec's head ([output](poc/wrapped-fill/OUTPUT.md)). There is no implementation PR if the owner agrees, so this is the check |
 | **Signal** | **a** on `ask`, the conditional fill and the other fill both complete under the hook block · **b** on `tell`, the conditional fill has no node, the other fill completes, the request completes · **c** on `tell`, the wrapper's node completes under the hook block |
 | **Control that must fail** | `POC_CONTROL=placer`: the condition moves to the placer (`.tapIf(cond, answered.block)`). Must FAIL **`tell-other-fill-runs`** and only that. Seen failing |
-| **If the owner builds `when`** | `goals/hooks/a-fill-runs-only-when/`, the same legs with `{ block, when }` in place of the wrapper, plus a skipped node by name, a lifecycle point's fill, and the D2 refusal. Control `GOAL_CONTROL=ignore-when`: must FAIL `b:conditional-fill-skipped`. The off state (no `when`) is the same run with `when` removed, and must equal today's trace |
+| **Only if the open fork goes to build** (no work is planned otherwise) | `goals/hooks/a-fill-runs-only-when/`, the same legs with `{ block, when }` in place of the wrapper, plus a skipped node by name, a lifecycle point's fill, and the D2 refusal. Control `GOAL_CONTROL=ignore-when`: must FAIL `b:conditional-fill-skipped`. The off state (no `when`) is the same run with `when` removed, and must equal today's trace |
 | **Anti-game** | Read nodes from stored `block_trace` items, never the resolver's list or a spy on `hook()` |
 
 ## What changes
@@ -104,7 +104,7 @@ placement. The filler's condition covers only its own fill, and it rides inside 
 
 - Fill entries stay plain blocks in every source: a block's `hooks`, a capability preset, a kit's
   `slots.hooks`, plugin `hooks/` files, `request.hooks` and an entry's `hooks`.
-- `hook()` and the engine's lifecycle runner, the two places a fill runs. FIX-3196's O1 and O2.
+- The hook block's shared fill runner (`runParsed`, which `hook()` uses) and the engine's lifecycle runner, the two places a fill runs. FIX-3196's O1 and O2.
 - Workforce's `agent-run` (the fold before `answerStarted.block`), Kitchen Sink's `run` sequencer
   (`.sideChainIf` before `answerCompleted.block`), `definePlanning({ afterPlan })` and
   `fitCheck({ onEvaluationFailed })`.
@@ -114,10 +114,10 @@ placement. The filler's condition covers only its own fill, and it rides inside 
 | Already here | What this does with it |
 |---|---|
 | **Other ways to run a block only sometimes** | `sequencer-dsl` (`.stepIf`, `.tapIf`, `.sideChainIf`, `.branch`), the closest; `capability` (a dynamic `uses` entry, which may not carry fills: `capability/types.ts`, tested in `capability-hooks.test.ts`); `resource` (`reactTo`'s `{ block, when }`); and `when` on `selectModel`, a webhook binding and a `.rescue` entry. Searched `when:`, `If(`, `condition` across `packages/*/src`. **`when` on a fill would be a fifth `when` field** beside `reactTo`, `selectModel`, a webhook binding and `.rescue`, and one more way to gate a block beside the sequencer's conditional verbs. As recommended, this adds none and **reuses** `.tapIf` inside the fill |
-| `.tapIf` in a sequencer | **Reused.** A filler's wrapper is one, and the POC shows it on a capability preset fill. A skipped `.tapIf` writes no trace item (`core/src/blocks/sequencer.ts`, `tapIf`) |
+| `.tapIf` in a sequencer | **Reused.** A filler's wrapper is one, and the POC shows it on a capability preset fill. A skipped `.tapIf` step runs no child, so the wrapper completes with nothing under it (`core/src/blocks/sequencer.ts`, `tapIf`; the POC's `tell`) |
 | Memory's capture fill | **Precedent kept.** It gates inside its own pipeline (`.stepIf` on its evaluator head, `memory/src/memory-system-blocks.ts`) |
-| `reactTo`'s `{ block, when }` (`core/src/types/resource-change.ts`) | **Considered.** The closest entry shape if `when` is built. Its `when(change)` reads the value only |
-| [FIX-3196 → Decided, not asked](../FIX-3196/DECISIONS.md#decided-not-asked): "FIX-3147 stays its own issue", and "`when`, if it lands, is checked in `hook()` too" | **Amended in part.** The two-author split stands. A fill also runs in the engine's lifecycle runner (`runObserver`), so a built `when` is checked in both |
+| `reactTo`'s `{ block, when }` (`core/src/types/resource-change.ts`) | **Considered.** The closest entry shape if `when` is built. Its predicate differs: `when(change)` reads a resource change, with no `ctx`. A built fill `when` takes the shape, not those semantics |
+| [FIX-3196 → Decided, not asked](../FIX-3196/DECISIONS.md#decided-not-asked): "FIX-3147 stays its own issue", and "`when`, if it lands, is checked in `hook()` too" | **Amended in part.** The two-author split stands. A fill also runs in the engine's lifecycle runner (`runObserver`), and the default block calls the shared runner (`runParsed`) without `hook()`, so a built `when` is checked in `runParsed` and `runObserver` |
 | [FIX-3196 O1, O2](../FIX-3196/DECISIONS.md#o1) | **Kept.** As recommended, nothing changes. If built, [D2](DECISIONS.md#d2) keeps them unchanged |
 | FIX-3134's reason for keeping two conditions off hooks ("hooks carry no condition") | **Superseded in reason, not in outcome.** The two stay off hooks because the condition is the placer's ([D1](DECISIONS.md#d1)) |
 

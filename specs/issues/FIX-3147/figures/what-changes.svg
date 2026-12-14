@@ -77,7 +77,7 @@
     <text class="t-b" x="646" y="202">D2 · watching hooks only</text>
     <text class="t-s" x="646" y="218">refused where fills answer: O1, O2 stand</text>
     <text class="t-b" x="646" y="244">Checked where every fill runs</text>
-    <text class="t-s" x="646" y="260">hook() and the engine's lifecycle runner</text>
+    <text class="t-s" x="646" y="260">the hook block's fill runner and runObserver</text>
     <text class="t-b" x="646" y="286">when(value, ctx), as .tapIf reads</text>
     <text class="t-s" x="646" y="302">.handler() keeps the fill in fills</text>
     <text class="t-b" x="646" y="328">A skipped fill is recorded</text>
