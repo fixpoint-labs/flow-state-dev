@@ -72,6 +72,12 @@ export interface HarnessReadinessOptions {
 export interface ReadReadinessOptions {
   /** Run the checks again: every harness (`true`), or one by its key. Default: the kept rows. */
   refresh?: boolean | string;
+  /**
+   * Ends the checks this read starts when it aborts: each is aborted and reads
+   * as unanswered once it settles. A check another read started is waited for,
+   * not aborted.
+   */
+  signal?: AbortSignal;
 }
 
 /** The kept readiness of a host's harnesses. */
@@ -109,10 +115,10 @@ export function harnessReadiness(
   const rows = new Map<string, HarnessReadinessView>();
   const once = singleFlight<HarnessReadinessView>();
 
-  const run = (harness: string): Promise<HarnessReadinessView> =>
+  const run = (harness: string, signal?: AbortSignal): Promise<HarnessReadinessView> =>
     once(harness, () => {
       const slot = slots[harness]!;
-      return checkWithin(slot.check, timeoutMs).then((answer) => {
+      return checkWithin(slot.check, timeoutMs, signal).then((answer) => {
         const row = rowOf(harness, slot.label ?? harness, answer, Date.now());
         rows.set(harness, row);
         return row;
@@ -125,7 +131,7 @@ export function harnessReadiness(
       harnesses.map((harness) => {
         const kept = rows.get(harness);
         const again = refresh === true || refresh === harness;
-        return kept !== undefined && !again ? kept : run(harness);
+        return kept !== undefined && !again ? kept : run(harness, asked.signal);
       }),
     );
   };
@@ -161,10 +167,10 @@ function withStop(text: string): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
-/** Run one check, reading a throw, a rejection or a timeout as not ready. */
-function checkWithin(check: HarnessReadinessCheck, timeoutMs: number): Promise<HarnessReadiness> {
+/** Run one check, reading a throw, a rejection or a timeout as not ready. `stop` aborts the check too. */
+function checkWithin(check: HarnessReadinessCheck, timeoutMs: number, stop?: AbortSignal): Promise<HarnessReadiness> {
   return answerWithin<HarnessReadiness>(
-    check,
+    ({ signal }) => check({ signal: stop === undefined ? signal : AbortSignal.any([signal, stop]) }),
     timeoutMs,
     () => ({ ready: false, reason: `The check did not answer within ${timeoutMs / 1000} s`, unanswered: true }),
     (error) => ({ ready: false, reason: `The check failed: ${messageOf(error)}`, unanswered: true }),
