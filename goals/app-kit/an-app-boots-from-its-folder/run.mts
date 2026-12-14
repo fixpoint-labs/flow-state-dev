@@ -473,19 +473,18 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
   })
   .leg("r", "the repository check: the spelling test passes uncached, and an old-layout folder is refused by name with nothing written", ({ home, scratch, control, check, evidence }) => {
     const planted = join(REPO_ROOT, "packages", "app", "src", `goal-planted-old-folder-${STAMP}.ts`);
-    if (control === "planted-fsdev") {
-      // Tracked (intent to add), since the test reads `git ls-files`; removed below, whatever happens.
-      writeFileSync(planted, `export const planted = ".fsdev/data";\n`);
-      git(REPO_ROOT, "add", "-N", relative(REPO_ROOT, planted));
-    }
     let spelling: ReturnType<typeof spawnSync>;
     try {
+      if (control === "planted-fsdev") {
+        // Tracked (intent to add), since the test reads `git ls-files`; removed below, whatever happens.
+        writeFileSync(planted, `export const planted = ".fsdev/data";\n`);
+        git(REPO_ROOT, "add", "-N", relative(REPO_ROOT, planted));
+      }
       spelling = spawnSync("pnpm", ["--filter", "@flow-state-dev/core", "exec", "vitest", "run", "--no-cache", "test/flow-state-spelling.test.ts"], { cwd: REPO_ROOT, encoding: "utf8", timeout: 300_000 });
     } finally {
-      if (existsSync(planted)) {
-        git(REPO_ROOT, "rm", "-q", "--cached", "-f", relative(REPO_ROOT, planted));
-        unlinkSync(planted);
-      }
+      // Unstage whether or not the add landed (`--ignore-unmatch`), then delete: never left in the checkout.
+      spawnSync("git", ["rm", "-q", "--cached", "-f", "--ignore-unmatch", relative(REPO_ROOT, planted)], { cwd: REPO_ROOT });
+      if (existsSync(planted)) unlinkSync(planted);
     }
     const said = `${spelling.stdout}${spelling.stderr}`;
     check("spelling", spelling.status === 0, `the spelling test exited ${spelling.status}:\n${said.slice(-1200)}`);
