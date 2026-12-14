@@ -126,6 +126,14 @@ describe("a shared login probe and its callers' stops", () => {
     expect(probe.seen.calls).toBe(1);
   });
 
+  it("starts no probe for a caller already stopped: nobody would wait on it or stop it", async () => {
+    const probe = heldProbe();
+    const stop = new AbortController();
+    stop.abort();
+    expect(await applyClaudeCodeAuthPreference(WITH_KEY, { preference: "prefer-login", hasLogin: probe.hasLogin, signal: stop.signal })).toEqual(WITH_KEY);
+    expect(probe.seen.calls).toBe(0);
+  });
+
   it("closes the probe when its only caller stops", async () => {
     const probe = heldProbe();
     const stop = new AbortController();
