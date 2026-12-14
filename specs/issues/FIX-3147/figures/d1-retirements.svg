@@ -1,0 +1,94 @@
+<svg viewBox="0 0 940 412" role="img" aria-label="D1: do the issue&#x27;s three hand-placed conditions move to fills. Chosen: no, each stays where it is. Instead of: each becomes a fill with a when. It comes down to the first row: in all three the condition belongs to the block that places the point, Workforce&#x27;s own setting, the app&#x27;s own mode, and Workforce&#x27;s own factory, so a placer&#x27;s conditional step is the right tool and when would only relocate it. The price is the second row: the history summary keeps its fold as a hand-placed step beside its capability. Order is the third row: a fill runs after the app&#x27;s own fills, which changes what an app&#x27;s answerStarted fill sees. Locks in: the issue closes without those retirements. Flips if: a second flow needs the history summary&#x27;s fold."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="412"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
+    <text class="t-q" x="32" y="52">Do the issue's three hand-placed conditions move to fills?</text>
+  </g>
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">No: each stays where it is</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">Yes: each becomes a fill with when</text>
+  </g>
+  <g id="row-0">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">WHO OWNS THE</text>
+    <text class="t-lbl" x="32" y="169">CONDITION</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="163">+</text>
+    <text class="t-b" x="248" y="162">The placer, in all three</text>
+    <text class="t-s" x="248" y="180">Workforce's setting · the app's mode · a factory</text>
+    <text class="mark minus" x="592" y="163">−</text>
+    <text class="t-b" x="612" y="162">when moves it, nothing more</text>
+    <text class="t-s" x="612" y="180">the filler is the placer in every case</text>
+  </g>
+  <g id="row-1">
+    <text class="t-lbl" x="32" y="228">THE SUMMARY'S</text>
+    <text class="t-lbl" x="32" y="241">TWO HALVES</text>
+    <text class="mark minus" x="228" y="231">−</text>
+    <text class="t-b" x="248" y="230">Fold stays a hand-placed step</text>
+    <text class="t-s" x="248" y="248">beside the capability that renders it</text>
+    <text class="mark tie" x="592" y="231">=</text>
+    <text class="t-b" x="612" y="230">Still two halves</text>
+    <text class="t-s" x="612" y="248">its context half is a per-turn uses entry</text>
+    <line class="row" x1="16" y1="258" x2="924" y2="258"/>
+  </g>
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="286">ORDER</text>
+    <text class="mark plus" x="228" y="289">+</text>
+    <text class="t-b" x="248" y="288">Unchanged</text>
+    <text class="t-s" x="248" y="306">the fold runs before any answerStarted fill</text>
+    <text class="mark minus" x="592" y="289">−</text>
+    <text class="t-b" x="612" y="288">The fold runs after the app's fills</text>
+    <text class="t-s" x="612" y="306">an app fill would see unfolded history</text>
+    <line class="row" x1="16" y1="316" x2="924" y2="316"/>
+  </g>
+  <g id="locks-in">
+    <rect class="foot" x="16" y="322" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="343">LOCKS IN</text>
+    <text class="t-b" x="32" y="363">The issue closes without these moves</text>
+    <text class="t-s" x="32" y="381">plan.ts and fit-check.ts keep factory options</text>
+  </g>
+  <g id="flips-if">
+    <rect class="foot" x="478" y="322" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="343">FLIPS IF</text>
+    <text class="t-b" x="494" y="363">A second flow needs the summary's fold</text>
+    <text class="t-s" x="494" y="381">then it becomes a preset fill, gated inside</text>
+  </g>
+</svg>

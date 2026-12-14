@@ -1,0 +1,105 @@
+<svg viewBox="0 0 940 470" role="img" aria-label="Open fork: should a hook fill carry its own when condition. Recommended: no, the filler wraps its fill in a sequencer with .tapIf. The other option: a { block, when } fill entry. It comes down to the first row: no call site needs it, because the issue&#x27;s three conditions are all the placer&#x27;s own. The wrapper costs three lines and an empty node in the trace; when costs a new fill entry shape in five fill sources, two run paths and a new skipped trace status. when matches reactTo and names the skip. Locks in: fill entries stay plain blocks. Flips if: two fillers outside the placer need a condition, or a named skip is wanted in the DevTool."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .rec    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; stroke-dasharray:5 4; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="470"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">OPEN · THE CALL</text>
+    <text class="t-q" x="32" y="52">Should a fill carry its own when condition?</text>
+  </g>
+  <g id="options">
+    <rect class="rec" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">RECOMMENDED</text>
+    <text class="t-h c-code" x="228" y="112">No: the filler wraps its fill</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">THE OTHER OPTION</text>
+    <text class="t-h c-lost" x="592" y="112">Yes: { block, when } on a fill entry</text>
+  </g>
+  <g id="row-0">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">CALL SITES</text>
+    <text class="t-lbl" x="32" y="169">THAT NEED IT</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="163">+</text>
+    <text class="t-b" x="248" y="162">None lost</text>
+    <text class="t-s" x="248" y="180">the issue's three are the placer's own condition</text>
+    <text class="mark minus" x="592" y="163">−</text>
+    <text class="t-b" x="612" y="162">None gained</text>
+    <text class="t-s" x="612" y="180">no fill in the repo needs a condition today</text>
+  </g>
+  <g id="row-1">
+    <text class="t-lbl" x="32" y="228">WHAT IT COSTS</text>
+    <text class="mark minus" x="228" y="231">−</text>
+    <text class="t-b" x="248" y="230">Three lines per conditional fill</text>
+    <text class="t-s" x="248" y="248">a sequencer around it · one more trace node</text>
+    <text class="mark minus" x="592" y="231">−</text>
+    <text class="t-b" x="612" y="230">A new fill entry shape</text>
+    <text class="t-s" x="612" y="248">five fill sources · two run paths · a trace status</text>
+    <line class="row" x1="16" y1="258" x2="924" y2="258"/>
+  </g>
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="286">THE SKIP IN</text>
+    <text class="t-lbl" x="32" y="299">THE TRACE</text>
+    <text class="mark minus" x="228" y="289">−</text>
+    <text class="t-b" x="248" y="288">An empty wrapper node</text>
+    <text class="t-s" x="248" y="306">the fill's node is absent under it</text>
+    <text class="mark plus" x="592" y="289">+</text>
+    <text class="t-b" x="612" y="288">A fill marked skipped</text>
+    <text class="t-s" x="612" y="306">by name, under the hook block</text>
+    <line class="row" x1="16" y1="316" x2="924" y2="316"/>
+  </g>
+  <g id="row-3">
+    <text class="t-lbl" x="32" y="344">MATCHES</text>
+    <text class="mark tie" x="228" y="347">=</text>
+    <text class="t-b" x="248" y="346">Memory's capture today</text>
+    <text class="t-s" x="248" y="364">it gates inside its own sequencer</text>
+    <text class="mark tie" x="592" y="347">=</text>
+    <text class="t-b" x="612" y="346">reactTo's { block, when }</text>
+    <text class="t-s" x="612" y="364">a resource's reactive binding</text>
+    <line class="row" x1="16" y1="374" x2="924" y2="374"/>
+  </g>
+  <g id="locks-in">
+    <rect class="foot" x="16" y="380" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="401">LOCKS IN</text>
+    <text class="t-b" x="32" y="421">Fill entries stay plain blocks</text>
+    <text class="t-s" x="32" y="439">a condition is a block's own step</text>
+  </g>
+  <g id="flips-if">
+    <rect class="foot" x="478" y="380" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="401">FLIPS IF</text>
+    <text class="t-b" x="494" y="421">Two fillers outside the placer need one</text>
+    <text class="t-s" x="494" y="439">or a named skip is wanted in the DevTool</text>
+  </g>
+</svg>

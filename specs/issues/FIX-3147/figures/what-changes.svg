@@ -1,0 +1,86 @@
+<svg viewBox="0 0 940 380" role="img" aria-label="Where each part of FIX-3147 goes. The when field on a fill: recommended not to build, because a filler wraps its own fill in a sequencer with .tapIf today and the placement's other fills still run. The three hand-placed conditions the issue would retire: each stays, because each is the placer's own condition. If the owner chooses to build when anyway, its shape is settled: watching hooks only, checked where every fill runs, read as value then context like .tapIf, and a skipped fill recorded by name."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .ask   { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.2; }
+    .keep  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .maybe { fill:var(--surface); stroke:var(--accent); stroke-width:1.4; stroke-dasharray:5 4; }
+    .arrow { stroke:var(--ink-3); stroke-width:1.3; fill:none; }
+    .head  { fill:var(--ink-3); }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-h   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13.5px; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12px; }
+    .t-s   { fill:var(--ink-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; }
+    .c-code { fill:var(--code); }
+    .c-acc  { fill:var(--accent); }
+    .c-pro  { fill:var(--prose); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="380"/>
+  <g id="asked">
+    <text class="t-lbl" x="16" y="26">FIX-3147 ASKED FOR</text>
+    <rect class="ask" x="16" y="36" width="292" height="64" rx="5"/>
+    <text class="t-tag c-pro" x="30" y="56">A FIELD</text>
+    <text class="t-h" x="30" y="76">when on a fill</text>
+    <text class="t-s" x="30" y="92">a false when skips the fill</text>
+    <rect class="ask" x="324" y="36" width="292" height="64" rx="5"/>
+    <text class="t-tag c-pro" x="338" y="56">THREE RETIREMENTS</text>
+    <text class="t-h" x="338" y="76">Hand-placed conditions become fills</text>
+    <text class="t-s" x="338" y="92">a fold · a capture · two factory slots</text>
+    <rect class="ask" x="632" y="36" width="292" height="64" rx="5"/>
+    <text class="t-tag c-pro" x="646" y="56">OPEN QUESTIONS</text>
+    <text class="t-h" x="646" y="76">How when meets answering hooks</text>
+    <text class="t-s" x="646" y="92">the trace · .handler() · value or ctx</text>
+  </g>
+  <g id="arrows">
+    <path class="arrow" d="M162 100 V126"/><path class="head" d="M157 122 L162 131 L167 122 Z"/>
+    <path class="arrow" d="M470 100 V126"/><path class="head" d="M465 122 L470 131 L475 122 Z"/>
+    <path class="arrow" d="M778 100 V126"/><path class="head" d="M773 122 L778 131 L783 122 Z"/>
+  </g>
+  <g id="field">
+    <rect class="keep" x="16" y="134" width="292" height="230" rx="5"/>
+    <text class="t-tag c-code" x="30" y="154">RECOMMENDED · OPEN FORK</text>
+    <text class="t-h" x="30" y="176">Not built</text>
+    <text class="t-b" x="30" y="200">The filler wraps its own fill:</text>
+    <text class="t-s" x="30" y="220">sequencer({ name, inputSchema })</text>
+    <text class="t-s" x="30" y="236">  .tapIf(cond, fill)</text>
+    <text class="t-b" x="30" y="262">The placement's other fills</text>
+    <text class="t-b" x="30" y="278">still run. Shown on a real host.</text>
+    <text class="t-b" x="30" y="304">A skip reads as an empty</text>
+    <text class="t-b" x="30" y="320">wrapper node in the trace.</text>
+    <text class="t-s" x="30" y="348">poc/wrapped-fill</text>
+  </g>
+  <g id="retirements">
+    <rect class="keep" x="324" y="134" width="292" height="230" rx="5"/>
+    <text class="t-tag c-code" x="338" y="154">D1 · EACH STAYS</text>
+    <text class="t-h" x="338" y="176">The placer owns each condition</text>
+    <text class="t-b" x="338" y="202">History summary fold</text>
+    <text class="t-s" x="338" y="218">Workforce's own setting</text>
+    <text class="t-b" x="338" y="244">Analyst perspective capture</text>
+    <text class="t-s" x="338" y="260">Kitchen Sink's own mode</text>
+    <text class="t-b" x="338" y="286">After-plan and failed-fit slots</text>
+    <text class="t-s" x="338" y="302">factory options, one caller each</text>
+    <text class="t-b" x="338" y="330">A placer's step is the right tool.</text>
+    <text class="t-b" x="338" y="346">when would only move it.</text>
+  </g>
+  <g id="if-built">
+    <rect class="maybe" x="632" y="134" width="292" height="230" rx="5"/>
+    <text class="t-tag c-acc" x="646" y="154">ONLY IF THE OWNER BUILDS IT</text>
+    <text class="t-h" x="646" y="176">Its shape is settled</text>
+    <text class="t-b" x="646" y="202">D2 · watching hooks only</text>
+    <text class="t-s" x="646" y="218">refused where fills answer: O1, O2 stand</text>
+    <text class="t-b" x="646" y="244">Checked where every fill runs</text>
+    <text class="t-s" x="646" y="260">hook() and the engine's lifecycle runner</text>
+    <text class="t-b" x="646" y="286">when(value, ctx), as .tapIf reads</text>
+    <text class="t-s" x="646" y="302">.handler() keeps the fill in fills</text>
+    <text class="t-b" x="646" y="328">A skipped fill is recorded</text>
+    <text class="t-s" x="646" y="344">a new trace status: skipped</text>
+  </g>
+</svg>
