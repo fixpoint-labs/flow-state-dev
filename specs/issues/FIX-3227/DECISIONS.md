@@ -80,8 +80,11 @@ It comes down to another account on your computer: the secret refuses it; the ol
   timeout, or a throw the child catches: the child reports it and restores nothing.
 - **Timeout.** The parent signals the child, waits until it has exited, then writes its copy,
   then starts the next child. A child that keeps rewriting `trust.json` can't outrun the write.
-- **Restore.** The enable map and every settings file come back from those copies, through the
-  trust record's lock. Never from `last-good.*.json` or `trust.json`, which the child can write.
+- **Restore.** Every settings file and the whole allow file come back from those copies, through
+  the trust record's lock: each folder's trust, its confirmed values and its enables (filtered by
+  tree hash), and no folder entry the copy lacks, so a grant the failing child wrote is gone too.
+  A grant or enable written since the last ready by another process is lost with it. Never from
+  `last-good.*.json` or `trust.json`, which the child can write.
   FIX-3240's skip does not apply here: a file the failing child rewrote is not an edit to keep.
   The page names every settings file it restored.
 - **Enables, not trees** (ER-3 at `ed1c88fe`). A plugin replaced since the last good start comes
