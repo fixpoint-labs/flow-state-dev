@@ -272,8 +272,9 @@ export interface KitInstallation {
    * job-queue worker starts processing. Never in a process that only resolves
    * the runtime (`fsdev run`, chat). Not awaited by start-up: a rejection is
    * logged with the kit's name, and the next start runs it again.
-   * Disposal aborts `host.signal`, then gives outstanding start-up work up to
-   * five seconds before closing stores.
+   * Disposal first aborts `host.signal` ({@link KitStartedHost.signal}), so a
+   * hook that started a process ends it, then gives outstanding start-up work
+   * up to five seconds before closing stores.
    */
   readonly onStarted?: (host: KitStartedHost) => Promise<void> | void;
 }
@@ -289,9 +290,10 @@ export interface KitUserCell {
 /** What a kit's {@link KitInstallation.onStarted} reads the app's store through. */
 export interface KitStartedHost {
   /**
-   * Aborts when the app starts to stop (`dispose()`). A kit whose work starts
-   * a process, or waits on one, ends it then, so it never outlives the app.
-   * The engine always passes it.
+   * Aborts as the app starts to stop (`dispose()`), before the five-second
+   * drain of start-up work ({@link KitInstallation.onStarted}). A kit whose
+   * work starts a process, or waits on one, ends it then, so it never outlives
+   * the app. Optional; the engine always passes it.
    */
   readonly signal?: AbortSignal;
   /** Every user cell the app's store holds, each user in each organization they have state in. */
