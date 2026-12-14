@@ -949,6 +949,38 @@ describe("the guarded actions and routes, refused", () => {
     expect((await op.plugins()).plugins.map((p) => p.name)).toEqual(["installed"]);
   });
 
+  // A failed guarded request is retried or continued through the engine's request routes, which hand
+  // the resolver the route's kind, not the action: those need the secret too, or a caller the host
+  // names as the operator could re-run a plugin change, with new input, without it.
+  it("refuses a retry or continue of a failed guarded request without the start secret", async () => {
+    const { as, inProcess } = await open();
+    const sessionId = "s-retry";
+    const requestId = "r-retry";
+    const post = (path: string, secret: string | null, body: unknown = {}) =>
+      inProcess(`/api/flows/${APP_ADMIN_GUARDED_FLOW}/${path}`, {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "content-type": "application/json", "x-user": OPERATOR, ...(secret === null ? {} : { [APP_START_SECRET_HEADER]: secret }) },
+      });
+    expect((await post("sessions", SECRET, { sessionId })).status).toBeLessThan(300);
+    // Apply with a hash no preview showed: it fails, leaving a request to retry.
+    const failed = await post(`${sessionId}/actions/applyPlugin`, SECRET, { userId: OPERATOR, requestId, input: { hash: "nothing-previewed", scope: "folder" } });
+    expect(failed.status).toBeLessThan(300);
+    await failed.text();
+    await as(OPERATOR).plugins();
+    const before = snapshot(folderScope(), userScope());
+    for (const route of ["retry", "continue"]) {
+      for (const secret of [null, "guessed"]) {
+        const answer = await post(`sessions/${sessionId}/requests/${requestId}/${route}`, secret, { inputOverride: { hash: "x", scope: "folder" } });
+        expect([401, 403], `${route} ${String(secret)}`).toContain(answer.status);
+      }
+    }
+    // With the secret the guard lets the retry through to the engine's own checks.
+    const withSecret = await post(`sessions/${sessionId}/requests/${requestId}/retry`, SECRET);
+    expect([401, 403]).not.toContain(withSecret.status);
+    expect(snapshot(folderScope(), userScope())).toEqual(before);
+  });
+
   it("refuses a cross-site upload and export", async () => {
     const { as } = await open();
     const op = as(OPERATOR);

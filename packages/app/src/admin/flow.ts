@@ -139,6 +139,10 @@ const GUARDED: ReadonlySet<string> = new Set([
   APP_PLUGIN_REMOVE,
   UPLOAD_LABEL,
   EXPORT_LABEL,
+  // The engine's request routes hand the resolver the route's kind: a retry or continue re-runs a
+  // guarded action, a retry with new input, so it needs the secret as the action did.
+  "retry_request",
+  "continue_request",
 ]);
 
 /** The most a key's value may be, in bytes. */
@@ -576,7 +580,7 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
               const scope = params.get("scope") ?? "folder";
               if (scope !== "folder" && scope !== "user") return refused(new PluginChangeRefused(`"${scope}" is no scope: it is user or folder.`, 400));
               try {
-                const { fileName, bytes } = await exportPlugin(from, options.principals ?? "single", scope, params.get("name") ?? "");
+                const { fileName, bytes } = await state.pluginTurn(() => exportPlugin(from, options.principals ?? "single", scope, params.get("name") ?? ""));
                 return new Response(new Blob([new Uint8Array(bytes)]), { headers: { "content-type": "application/gzip", "content-disposition": `attachment; filename="${fileName}"`, "cache-control": "no-store" } });
               } catch (error) {
                 return refused(error);
