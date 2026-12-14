@@ -12,7 +12,8 @@ if [ "$#" -gt 0 ]; then exec "$@"; fi
 APP=/data/app
 HASH_FILE=/data/sign-in.hash
 
-# HOME is /data/home (the Dockerfile's), so the trust record and the operator's keys survive a new container.
+# HOME is /data/home (the Dockerfile's), so the trust record survives a new container. Keys saved on the
+# Settings screen go in the folder's $APP/.flow-state/.env, in the volume too.
 mkdir -p "$HOME"
 if [ ! -f "$APP/.flow-state/settings.json" ]; then
   # Made here, so trusted here. `init` makes the folder a git repository when none holds it, and a

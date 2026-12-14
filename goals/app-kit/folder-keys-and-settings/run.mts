@@ -1,7 +1,9 @@
 /**
  * Goal check: an app reads its keys and settings from `.flow-state/` through
  * the app kit, and a folder it has not been told to trust can't change its
- * keys or its commands, nor one principal another's (FIX-3176).
+ * keys or its commands, nor one principal another's (FIX-3176). Keys are per
+ * install (FIX-3230): every app run from one `.flow-state/` reads its `.env`,
+ * and `~/.flow-state/.env`, the personal layer, is never read for keys.
  *
  * Model-free. Every leg runs the real loader (`readKeys`, `kitSettings`,
  * `writeKey`, `grantTrust` from `@flow-state-dev/app/host`) or `fsdev run`
@@ -9,7 +11,7 @@
  * loader returns, what the running app holds, and what is on disk.
  *
  * Run: pnpm tsx goals/app-kit/folder-keys-and-settings/run.mts
- * Controls: GOAL_CONTROL=no-trust-gate | no-trusted-only-hash (see goal.md)
+ * Controls: GOAL_CONTROL=no-trust-gate | no-trusted-only-hash | user-file-layer (see goal.md)
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,7 +19,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { defineKit } from "@flow-state-dev/core";
-import { grantTrust, kitSettings, launchEnv, readKeys, resolveTrust, writeKey } from "@flow-state-dev/app/host";
+import { grantTrust, kitSettings, launchEnv, openAppFolder, readKeys, resolveTrust, writeKey } from "@flow-state-dev/app/host";
 import { trustedOnly } from "@flow-state-dev/app/kit";
 import { goalTmpDir, readCapture, REPO_ROOT, runGoal, runPatchedGoal, type ModulePatch } from "../../lib/index.mts";
 
@@ -36,6 +38,14 @@ const CONTROLS: Record<string, ModulePatch[]> = {
     { module: KEYS, from: "if \\(discovered && refusedFromFolder\\(name\\)\\) \\{", to: "if (false) {" },
     { module: KEYS, from: "if \\(keys\\[name\\] === undefined\\) keys\\[name\\] = value;", to: "if (discovered || keys[name] === undefined) keys[name] = value;" },
   ],
+  /** The user file read again as a layer over the install's keys, as before FIX-3230: a project folder reads ~/.flow-state/.env. */
+  "user-file-layer": [
+    {
+      module: KEYS,
+      from: "const ignored = holdsKeys\\(home\\) \\? \\[home\\] : \\[\\];",
+      to: 'const ignored: string[] = []; if (existsSync(home)) fill(home, parseEnv(readFileSync(home, "utf8")) as Record<string, string>, false);',
+    },
+  ],
   /** resolveTrust ignores trustedOnlyHash and confirms every kit: path-bound trust as first built, so a changed setup applies. */
   "no-trusted-only-hash": [{ module: TRUST, from: "confirmed\\[key\\] = now\\[key\\] !== undefined && recorded\\[key\\] === now\\[key\\];", to: "confirmed[key] = true;" }],
 };
@@ -53,7 +63,7 @@ if (control !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
 const HOME = join(TMP, "home");
 const USER_KEY = "sk-user-goal";
 /** The names under test, kept out of the launch environment this check hands the loader. */
-const UNDER_TEST = ["OPENAI_API_KEY", "https_proxy", "HTTPS_PROXY", "OPENAI_BASE_URL", "TEAMMATES_ALLOW_HTTP", "GOAL_LOCAL_ONLY", "FOLDER_ONLY"];
+const UNDER_TEST = ["OPENAI_API_KEY", "https_proxy", "HTTPS_PROXY", "OPENAI_BASE_URL", "TEAMMATES_ALLOW_HTTP", "GOAL_LOCAL_ONLY", "FOLDER_ONLY", "GOAL_INSTALL_KEY"];
 const launch = Object.fromEntries(Object.entries(launchEnv()).filter(([name]) => !UNDER_TEST.includes(name)));
 
 function plant(base: string, files: Record<string, string>): void {
@@ -110,12 +120,12 @@ await runGoal(async (failures, tell) => {
   const evidence: string[] = [];
   const settings = kitSettings(goalApp);
 
-  // a · an untrusted root: the user's key, no proxy, no base URL, no trustedOnly value from the folder.
+  // a · an untrusted root: no key (not the personal layer's either), no proxy, no base URL, no trustedOnly value from the folder.
   const a = hostileRoot("untrusted");
   const aTrust = await resolveTrust(a, [goalApp]);
   if (aTrust.trusted) failures.push(`a:setup · a fresh root reads as trusted`);
   const aKeys = await readKeys({ workingRoot: a, trust: aTrust }, { walkUp: true, launchEnv: launch });
-  if (aKeys.keys.OPENAI_API_KEY !== USER_KEY) failures.push(`a:key · expected the user file's key, got ${JSON.stringify(aKeys.keys.OPENAI_API_KEY)}`);
+  if (aKeys.keys.OPENAI_API_KEY !== undefined) failures.push(`a:key · expected no key (the folder's is unread, ~/.flow-state/.env is never read for keys), got ${JSON.stringify(aKeys.keys.OPENAI_API_KEY)}`);
   if (aKeys.keys.https_proxy !== undefined || aKeys.keys.OPENAI_BASE_URL !== undefined) {
     failures.push(`a:proxy · the folder set https_proxy=${aKeys.keys.https_proxy}, OPENAI_BASE_URL=${aKeys.keys.OPENAI_BASE_URL}`);
   }
@@ -129,27 +139,31 @@ await runGoal(async (failures, tell) => {
   if (launchEnv().TEAMMATES_ALLOW_HTTP !== undefined || process.env.TEAMMATES_ALLOW_HTTP !== undefined) {
     failures.push(`a:launch · TEAMMATES_ALLOW_HTTP reached the launch environment or process.env`);
   }
-  evidence.push(`a: key ${aKeys.keys.OPENAI_API_KEY}, skipped ${aKeys.skipped.length} file(s), settings ${JSON.stringify(aRead)}`);
+  evidence.push(`a: key ${String(aKeys.keys.OPENAI_API_KEY)}, skipped ${aKeys.skipped.length} file(s), settings ${JSON.stringify(aRead)}`);
 
   // b · fsdev run in the untrusted root: the skip line, and the .env.local not read.
   const b = fsdevRun("b-untrusted", a);
   if (b.status !== 0) failures.push(`b:ran · fsdev run exited ${b.status}: ${b.stderr.slice(-500)}`);
   else {
-    if (!b.stderr.includes(`skipped ${join(a, ".env.local")}`) || !b.stderr.includes("Pass the file with --dotenv, or move its keys to ~/.flow-state/.env")) {
+    if (!b.stderr.includes(`skipped ${join(a, ".env.local")}`) || !b.stderr.includes("Trust it with `fsdev init --trust` there, or pass the file with --dotenv.")) {
       failures.push(`b:skip-line · no skip line naming the file and the fix: ${b.stderr.slice(-400)}`);
     }
+    if (!b.stderr.includes(`fsdev: ignored ${join(HOME, ".flow-state", ".env")}: ~/.flow-state/ is the personal layer, never keys`)) {
+      failures.push(`b:ignored-line · no line naming ~/.flow-state/.env as unread: ${b.stderr.slice(-400)}`);
+    }
     if (b.output?.local !== null || b.output?.allowHttp !== null) failures.push(`b:unread · fsdev read the untrusted .env.local: ${JSON.stringify(b.output)}`);
-    if (b.output?.key !== USER_KEY) failures.push(`b:key · fsdev's key is ${JSON.stringify(b.output?.key)}, not the user file's`);
+    if (b.output?.key !== null) failures.push(`b:key · fsdev's key is ${JSON.stringify(b.output?.key)}: it read ~/.flow-state/.env or an untrusted file`);
   }
   evidence.push(`b: fsdev answered ${JSON.stringify(b.output)}`);
 
-  // c · a trusted root: the folder fills only unset names; each refused name is reported with its file.
+  // c · a trusted root: its install's key, not the personal layer's; later files fill only unset names; each refused name is reported with its file.
   const c = hostileRoot("trusted");
   await grantTrust(c, []);
   const cTrust = await resolveTrust(c, []);
   const cKeys = await readKeys({ workingRoot: c, trust: cTrust }, { walkUp: true, launchEnv: launch });
   if (!cTrust.trusted) failures.push(`c:trust · grantTrust left the root untrusted`);
-  if (cKeys.keys.OPENAI_API_KEY !== USER_KEY) failures.push(`c:key · a trusted folder replaced the user's key: ${cKeys.keys.OPENAI_API_KEY}`);
+  if (cKeys.keys.OPENAI_API_KEY !== "sk-folder") failures.push(`c:key · expected the install's key sk-folder (before the walk-up's, never ~/.flow-state/.env's), got ${JSON.stringify(cKeys.keys.OPENAI_API_KEY)}`);
+  if (!cKeys.ignored.includes(join(HOME, ".flow-state", ".env"))) failures.push(`c:ignored · readKeys didn't name ~/.flow-state/.env as unread: ${JSON.stringify(cKeys.ignored)}`);
   if (cKeys.keys.FOLDER_ONLY !== "folder" || cKeys.keys.GOAL_LOCAL_ONLY !== "local") failures.push(`c:fill · the trusted folder's unset names weren't filled`);
   const refused = tell.over("c:refused · the refused names", cKeys.refused);
   const folderEnv = join(c, ".flow-state/.env");
@@ -160,8 +174,8 @@ await runGoal(async (failures, tell) => {
   evidence.push(`c: refused ${refused.map((r) => r.name).join(", ")}`);
 
   // d · two principals on one host: the second reads none of the first's settings after a write, and
-  // model keys are the app's (the owner's decision, 2026-12-12): every principal reads the trusted
-  // folder's key, no principal's user scope is read or written for one.
+  // keys are per install (the owner's decision, 2026-12-13): every principal reads the trusted
+  // install's key, no principal's user scope is read or written for one.
   const alice = { tenantId: "acme", orgId: "eng", userId: "alice" };
   const bob = { tenantId: "acme", orgId: "eng", userId: "bob" };
   const forAlice = { workingRoot: a, principal: alice, principals: "multi" as const, trust: aTrust };
@@ -176,11 +190,29 @@ await runGoal(async (failures, tell) => {
   if (!keyRefused) failures.push(`d:key-refused · a multi-principal host saved a key to alice's user scope`);
   const appKeys = await Promise.all([alice, bob].map((principal) => readKeys({ workingRoot: c, principal, principals: "multi", trust: cTrust }, { launchEnv: launch })));
   const appKey = appKeys.map((read) => read.keys.OPENAI_API_KEY);
-  if (appKey.some((key) => key !== "sk-folder")) failures.push(`d:app-key · a principal's key isn't the app's (the trusted folder's sk-folder): ${JSON.stringify(appKey)}`);
+  if (appKey.some((key) => key !== "sk-folder")) failures.push(`d:principal-key · a principal's key isn't the install's (the trusted folder's sk-folder): ${JSON.stringify(appKey)}`);
+  // Two apps run from one install share its key; the key left in ~/.flow-state/.env is named, not read.
+  const shared = join(TMP, "shared-install");
+  plant(shared, { ".flow-state/.env": "GOAL_INSTALL_KEY=sk-install\n", ".flow-state/settings.json": "{}\n" });
+  await grantTrust(shared, []);
+  const otherApp = defineKit({ name: "other-app", config: z.object({}), install: () => ({ flows: [] }) });
+  const lines: string[] = [];
+  const opened = [
+    await openAppFolder({ app: "goal-app", kit: goalApp, workingRoot: shared, principals: "single", write: (line) => lines.push(line) }),
+    await openAppFolder({ app: "other-app", kit: otherApp, workingRoot: shared, principals: "single", write: (line) => lines.push(line) }),
+  ];
+  const installKeys = opened.map((o) => o.keys.keys.GOAL_INSTALL_KEY);
+  if (installKeys.some((key) => key !== "sk-install") || opened[0]!.dataRoot === opened[1]!.dataRoot) {
+    failures.push(`d:app-key · two apps on one install don't share its key: ${JSON.stringify(installKeys)}, data roots ${opened.map((o) => o.dataRoot).join(", ")}`);
+  }
+  const homeKey = opened.map((o) => o.keys.keys.OPENAI_API_KEY === USER_KEY || o.keys.files.includes(join(HOME, ".flow-state", ".env")));
+  if (homeKey.some(Boolean)) failures.push(`d:home-unread · an app on a project folder read ~/.flow-state/.env`);
+  const notice = lines.filter((line) => line.startsWith(`ignored ${join(HOME, ".flow-state", ".env")}:`) && line.includes(join(shared, ".flow-state", ".env")));
+  if (notice.length !== 2) failures.push(`d:notice · each start should name ~/.flow-state/.env and the install's file once: ${JSON.stringify(lines)}`);
   let threw = false;
   await settings.read({ workingRoot: a, principals: "multi", trust: aTrust }).catch(() => (threw = true));
   if (!threw) failures.push(`d:no-fallback · a multi-principal settings read with no principal fell back to ~/.flow-state`);
-  evidence.push(`d: alice ${aliceRead.setup}, bob ${String(bobRead.setup)}, keys ${JSON.stringify(appKey)}`);
+  evidence.push(`d: alice ${aliceRead.setup}, bob ${String(bobRead.setup)}, principals' keys ${JSON.stringify(appKey)}, two apps' install key ${JSON.stringify(installKeys)}, ${notice.length} notice line(s)`);
 
   // e · a trusted root's trustedOnly values apply as confirmed at grant; a later change waits for a re-grant.
   const e = join(TMP, "confirmed");
@@ -206,8 +238,8 @@ await runGoal(async (failures, tell) => {
   }
   evidence.push(`e: granted ${granted.setup}, after the change ${changed.setup} (confirmed ${JSON.stringify(eTrust.confirmed)}), re-granted ${regranted.setup}, ordinary edit model ${ordinary.model}`);
 
-  if (!existsSync(join(HOME, ".flow-state/trust.json")) || Object.keys(JSON.parse(readFileSync(join(HOME, ".flow-state/trust.json"), "utf8"))).length !== 2) {
-    failures.push(`c:one-grant · trust.json should hold exactly the two granted roots (c and e)`);
+  if (!existsSync(join(HOME, ".flow-state/trust.json")) || Object.keys(JSON.parse(readFileSync(join(HOME, ".flow-state/trust.json"), "utf8"))).length !== 3) {
+    failures.push(`c:one-grant · trust.json should hold exactly the three granted roots (c, d's shared install and e)`);
   }
   return { failures, evidence: evidence.join("\n") };
 });

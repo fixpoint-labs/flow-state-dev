@@ -10,8 +10,8 @@
  *
  * Every command is the app kit's `createAppCli`: `init`, `start`, `doctor` and `hash-password` its
  * own, `serve` and `--version` mounted as Teammates' `commands`. The folder's settings are
- * `.flow-state/settings.json` → `teammates`, its data `.flow-state/data/teammates/`, and keys the
- * person's own (`~/.flow-state/.env`). With no folder named: this one if it holds
+ * `.flow-state/settings.json` → `teammates`, its data `.flow-state/data/teammates/`, and its keys
+ * `.flow-state/.env`, shared by every app run from it. With no folder named: this one if it holds
  * `.flow-state/settings.json`, else `~/Teammates`. A folder on Teammates' layout from before
  * `.flow-state/` is refused by name. `init` makes a folder no repository holds one (`gitRepository`).
  * `start` binds loopback only unless `TEAMMATES_PASSWORD_HASH` turns the kit's sign-in on; `serve`

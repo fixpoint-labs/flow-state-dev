@@ -14,7 +14,7 @@
  */
 export { resolveScopes, dataDir } from "../scopes";
 export { kitSettings, SettingsError, type KitSettings } from "../settings";
-export { readKeys, writeKey, launchEnv, FOLDER_ENV_REFUSED, type ReadKeysOptions, type ReadKeysResult } from "../keys";
+export { readKeys, writeKey, writeKeys, launchEnv, FOLDER_ENV_REFUSED, type ReadKeysOptions, type ReadKeysResult } from "../keys";
 export { resolveTrust, grantTrust, enablePlugin, readEnables, type PluginEnable, type TrustedKit } from "../trust";
 export type { SettingsScope, SettingsPrincipal, FolderTrust, Where, ReadFrom } from "../where";
 export { buildUiFills, serveUiFills, type UiFills, type BuildUiFillsOptions } from "./ui-fills";

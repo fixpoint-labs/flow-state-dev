@@ -35,7 +35,7 @@ const RECOVERING: RuntimeStart = { afterRestart: true, recovering: true };
 /** The fixture's start hook: rejects the title "bad", as an app's own check would. */
 const start = (opened: { settings: { title: string } }) => {
   if (opened.settings.title === "bad") throw new Error("the start hook rejects this title");
-  return { getRuntime: async () => ({ registry: { list: () => [] } }), dispose: async () => {} } as never;
+  return { meta: {}, getRuntime: async () => ({ registry: { list: () => [] } }), dispose: async () => {} } as never;
 };
 
 const folderFile = () => join(box.root, ".flow-state", "settings.json");

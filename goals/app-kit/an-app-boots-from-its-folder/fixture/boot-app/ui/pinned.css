@@ -1,0 +1,4 @@
+/* The plugin's fill's own stylesheet: the run reads this colour off the drawn line. */
+.pinned-styled {
+  color: rgb(12, 34, 56);
+}
