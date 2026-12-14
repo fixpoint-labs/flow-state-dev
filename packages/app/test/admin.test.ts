@@ -3,15 +3,15 @@
 // kitSettings as the plugin reads them. Keys go through a route of their own, which never answers a
 // value and keeps none in the store. Only the folder's operator reaches any of it (FIX-3151's
 // conditions (a)-(d); the key-write limits are ported from #6321's teammates-admin tests).
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createClient, viewRef } from "@flow-state-dev/client";
 import { createFlowState, createInProcessFetch, PrincipalResolutionError } from "@flow-state-dev/engine";
-import { treeHash } from "@flow-state-dev/engine/internal";
+import { fillSlotsFromFiles, treeHash } from "@flow-state-dev/engine/folder";
 import { APP_ADMIN_FLOW, APP_ADMIN_KEYS_PATH, APP_ADMIN_KEYS_VIEW, APP_ADMIN_SETTINGS_VIEW } from "../src/admin/contract";
-import { appAdmin, enablePlugin, grantTrust, kitSettings, readKeys, resolveTrust } from "../src/host/index";
+import { appAdmin, enablePlugin, grantTrust, kitSettings, readKeys, resolveTrust, startSources } from "../src/host/index";
 import { recordFailure } from "../src/host/server/last-failure";
 import { trustedOnly } from "../src/kit/index";
 import { useSandbox } from "./helpers";
@@ -54,7 +54,7 @@ const pluginKit = (name: string) => ({
 
 /** Put plugin `name` in `scopePath`'s `plugins/`, and enable it there unless `enable` is false. */
 async function installPlugin(scopePath: string, name: string, enable = true): Promise<void> {
-  box.plant(join(scopePath, "plugins", name), { "plugin.json": JSON.stringify({ name, config: CONFIG }) });
+  box.plant(join(scopePath, "plugins", name), { "plugin.json": JSON.stringify({ name, version: "1.0.0", host: { "flow-state-dev": ">=0.0.0" }, config: CONFIG }) });
   // Setup only: the enable a trusted folder's `add` records. The admin flow reads it; it never writes one.
   const scope = scopePath === folderScope() ? "folder" : "user";
   if (enable) await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, scope, name, await treeHash(join(scopePath, "plugins", name)));
@@ -165,12 +165,67 @@ describe("a plugin's settings, saved by the operator", () => {
     expect(readFileSync(folderSettings(), "utf8")).toBe("{}\n");
   });
 
-  it("lists a plugin whose files aren't the ones enabled as not enabled, without its config", async () => {
+  it("lists a plugin whose files aren't the ones enabled as refused, without its config", async () => {
     await installPlugin(folderScope(), "team-plugin");
     box.plant(folderScope(), { "plugins/team-plugin/extra.md": "changed since it was enabled" });
     const { as } = await open();
     const [listed] = (await as(OPERATOR).plugins()).plugins;
-    expect(listed).toMatchObject({ state: "not-enabled", config: null });
+    expect(listed).toMatchObject({ state: "refused", problem: expect.stringContaining("its files changed since it was added"), config: null });
+  });
+});
+
+// FIX-3214: the list and the app's start give one answer per plugin, from the shared walk's gate.
+describe("the plugin list, through the start's gate", () => {
+  /** What the app's start walks: the sources a host builds for a trusted folder, as teammates' start does. */
+  // The start's own sources (`startSources`, what the Teammates start walks), so a change to them reaches both sides.
+  async function startsRefusal(): Promise<{ notEnabled: Array<{ name: string; reason: string }>; problems: string[] }> {
+    const filled = await fillSlotsFromFiles({}, startSources({ workingRoot: box.root, trust: await resolveTrust(box.root, []) }));
+    return { notEnabled: [...filled.report.notEnabled], problems: [...filled.problems] };
+  }
+
+  it("lists a plugin the start refuses as refused, with the start's reason, and saves nothing to it", async () => {
+    // The issue's reproduction: folder `renamed`, its plugin.json names `other`, for >=9.0.0, enabled at its tree hash.
+    const dir = join(folderScope(), "plugins", "renamed");
+    box.plant(dir, { "plugin.json": JSON.stringify({ name: "other", version: "1.0.0", host: { "flow-state-dev": ">=9.0.0" }, config: CONFIG }) });
+    const { as } = await open();
+    await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, "folder", "renamed", await treeHash(dir));
+    const start = await startsRefusal();
+    expect(start.notEnabled).toEqual([expect.objectContaining({ name: "renamed", reason: expect.stringContaining("not compatible") })]);
+
+    const op = as(OPERATOR);
+    const listed = (await op.plugins()).plugins;
+    expect(listed).toEqual([expect.objectContaining({ name: "renamed", scope: "folder", state: "refused", problem: start.notEnabled[0]!.reason, config: null })]);
+    const saved = await op.send("saveSettings", { plugin: "renamed", scope: "folder", value: { greeting: "hi" } });
+    expect(saved.status).toBe("failed");
+    expect(readFileSync(folderSettings(), "utf8")).toBe("{}\n");
+  });
+
+  it("lists a folder whose name no plugin can have as refused, by that name, as the start refuses it", async () => {
+    await installPlugin(folderScope(), "team-plugin");
+    mkdirSync(join(folderScope(), "plugins", "Bad Name"));
+    const { as } = await open();
+    const start = await startsRefusal();
+    expect(start.notEnabled).toEqual([expect.objectContaining({ name: "Bad Name" })]);
+
+    const listed = (await as(OPERATOR).plugins()).plugins;
+    expect(listed.map((entry) => [entry.name, entry.state, entry.problem])).toEqual([
+      ["Bad Name", "refused", start.notEnabled[0]!.reason],
+      ["team-plugin", "ready", null],
+    ]);
+  });
+
+  it("lists an enabled plugin whose files don't read as unreadable, with the problem the start fails on", async () => {
+    // A link inside an enabled plugin: the start fails on it, so Settings must still show the plugin, not drop it.
+    await installPlugin(folderScope(), "team-plugin");
+    const dir = join(folderScope(), "plugins", "team-plugin");
+    symlinkSync(join(dir, "plugin.json"), join(dir, "linked.json"));
+    const { as } = await open();
+    const start = await startsRefusal();
+    const failure = start.problems.find((problem) => problem.startsWith('plugin "team-plugin"'));
+    expect(failure).toBeDefined();
+
+    const listed = (await as(OPERATOR).plugins()).plugins;
+    expect(listed.map((entry) => [entry.name, entry.state, entry.problem])).toEqual([["team-plugin", "unreadable", failure]]);
   });
 });
 

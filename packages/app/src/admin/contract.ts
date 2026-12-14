@@ -35,17 +35,21 @@ export const APP_ADMIN_RESTART = "restart";
 export const APP_ADMIN_KEYS_PATH = "/api/flows/app-admin-keys";
 
 /**
- * Where a plugin is in the read: `ready` (enabled; `config` is its
- * `plugin.json` → `config`, `null` with none), `untrusted` (a folder plugin
- * on a folder the operator hasn't trusted: nothing in it is read),
- * `not-enabled` (its files aren't the ones enabled) or `unreadable`.
+ * Where a plugin is in the read, as the app's start answers it: `ready` (the
+ * start's gate passes it; `config` is its `plugin.json` → `config`, `null`
+ * with none), `untrusted` (a folder plugin on a folder the operator hasn't
+ * trusted: nothing in it is read), `refused` (the gate refuses it: never
+ * added, files changed since, or its `plugin.json` names another plugin or
+ * another FSD; `problem` is the start's reason) or `unreadable` (it is
+ * enabled and its files don't read, so the start fails on it, or the gate
+ * passes it and its `config` is not a JSON Schema object; `problem` says which).
  */
 const listedPlugin = z.object({
   name: z.string(),
   scope: z.enum(["user", "folder"]),
   /** Its settings' key in `settings.json`: `plugins.<name>`. */
   key: z.string(),
-  state: z.enum(["ready", "untrusted", "not-enabled", "unreadable"]),
+  state: z.enum(["ready", "untrusted", "refused", "unreadable"]),
   /** Why it isn't `ready`. */
   problem: z.string().nullable(),
   config: z.record(z.string(), z.unknown()).nullable(),

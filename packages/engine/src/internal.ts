@@ -53,7 +53,7 @@ export { planKits, rootPath, type KitPlan } from "./flowstate/kits";
 export { resolveFlowCaller } from "./resources/scope-address";
 // FIX-3180: the one JSON Schema check, shared by the resume route and the app kit's plugin settings save.
 export { jsonSchemaIssues, type JsonSchemaIssue } from "./utils/json-schema-issues";
-// FIX-3180: the hash a plugin is enabled by, for the app kit's plugin listing (app may import engine only as ./host and ./internal).
-export { treeHash } from "./folder/tree";
+// FIX-3214: the gate's verdict on each plugin, so the app kit's Settings list gives the start's answer.
+export { pluginVerdicts } from "./folder/fill";
 // FIX-3180: the request's tenant, read as every flow route reads it, for the app kit's keys route.
 export { extractTenantId } from "./routes/route-utils";
