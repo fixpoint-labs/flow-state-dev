@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D1, what binds a repo&#x27;s .agents and .claude files. Chosen: bind by hash. Instead of: trust once. It comes down to the first row: with trust once, a change a pull brings loads on the next start without asking; with the hash, it stops until init shows it. The price is the second row: a pull that touches a skill stops that kit&#x27;s files until init. The third row: the hash reuses the plugin enable, trust once needs nothing. Locks in a per-kit hash in trust.json. Flips if the owner judges init after pulls too costly."
+<svg viewBox="0 0 940 418" role="img" aria-label="D1, what binds a repo&#x27;s .agents and .claude files. Chosen: bind by hash. Instead of: trust once. It comes down to the first row: with trust once, a change a pull brings loads on the next start without asking; with the hash, it stops until someone enables it again and sees it. The price is the second row: a pull that touches a skill turns that plugin off until it is enabled again. The third row: the hash is the plugin enable&#x27;s own, trust once needs nothing. Locks in one enable hash over the plugin&#x27;s files and the files it names. Flips if the owner judges re-enabling after pulls too costly."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -49,7 +49,7 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Bind by hash, confirm in init</text>
+    <text class="t-h c-code" x="228" y="112">Under the plugin&#x27;s enable hash</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">Trust once, re-accepted</text>
@@ -61,8 +61,8 @@
     <text class="t-lbl" x="32" y="169">BRINGS</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">Stops until init shows it</text>
-    <text class="t-s" x="248" y="179">the report line names init</text>
+    <text class="t-b" x="248" y="161">Off until enabled again</text>
+    <text class="t-s" x="248" y="179">add or Turn on shows it</text>
     <text class="mark minus" x="592" y="162">−</text>
     <text class="t-b" x="612" y="161">Loads on the next start</text>
     <text class="t-s" x="612" y="179">nobody sees it first</text>
@@ -72,8 +72,8 @@
     <text class="t-lbl" x="32" y="216">AFTER A PULL THAT</text>
     <text class="t-lbl" x="32" y="229">TOUCHES A SKILL</text>
     <text class="mark minus" x="228" y="218">−</text>
-    <text class="t-b" x="248" y="217">The kit&#x27;s files stop</text>
-    <text class="t-s" x="248" y="235">until init records the new hash</text>
+    <text class="t-b" x="248" y="217">The plugin turns off</text>
+    <text class="t-s" x="248" y="235">until someone enables it again</text>
     <text class="mark plus" x="592" y="218">+</text>
     <text class="t-b" x="612" y="217">Nothing to do</text>
     <text class="t-s" x="612" y="235">skills keep loading</text>
@@ -84,8 +84,8 @@
     <text class="t-lbl" x="32" y="274">WHAT IT ADDS</text>
     <text class="t-lbl" x="32" y="287"></text>
     <text class="mark tie" x="228" y="276">=</text>
-    <text class="t-b" x="248" y="275">One record field</text>
-    <text class="t-s" x="248" y="293">the plugin enable&#x27;s check, reused</text>
+    <text class="t-b" x="248" y="275">No new record field</text>
+    <text class="t-s" x="248" y="293">the plugin enable&#x27;s own hash</text>
     <text class="mark tie" x="592" y="276">=</text>
     <text class="t-b" x="612" y="275">Nothing new</text>
     <text class="t-s" x="612" y="293">and the shipped risk</text>
@@ -95,14 +95,14 @@
   <g id="locks-in">
     <rect class="foot" x="16" y="324" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="345">LOCKS IN</text>
-    <text class="t-b" x="32" y="365">A per-kit files hash in trust.json</text>
-    <text class="t-s" x="32" y="383">beside plugins; lands after #6476</text>
+    <text class="t-b" x="32" y="365">One hash: plugin files + named files</text>
+    <text class="t-s" x="32" y="383">in plugins.&lt;name&gt;, as today</text>
   </g>
 
   <g id="flips-if">
     <rect class="foot" x="478" y="324" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="345">FLIPS IF</text>
-    <text class="t-b" x="494" y="365">init after each pull costs more than the risk</text>
+    <text class="t-b" x="494" y="365">re-enabling after pulls costs more than the risk</text>
     <text class="t-s" x="494" y="383">then re-accept trust once, in writing</text>
   </g>
 </svg>

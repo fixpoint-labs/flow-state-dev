@@ -103,6 +103,6 @@
     <rect class="foot" x="478" y="324" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="345">FLIPS IF</text>
     <text class="t-b" x="494" y="365">Workforce gains org-wide instructions</text>
-    <text class="t-s" x="494" y="383">then the kit fills that slot instead</text>
+    <text class="t-s" x="494" y="383">then the plugin fills that slot instead</text>
   </g>
 </svg>
