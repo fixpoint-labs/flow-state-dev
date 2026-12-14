@@ -108,9 +108,9 @@ export async function resolveRuntimeSource(
   const oldLayout = oldLayoutProblem(process.cwd());
   if (oldLayout !== undefined) throw new CliError(oldLayout, EXIT_CONFIG_ERROR);
 
-  // Load keys through the app kit's loader (load-keys.ts): --dotenv first, then
-  // the user's ~/.flow-state/.env, then, in a trusted repository only, the
-  // folder .env and the .env.local walk-up. Must run before importing an
+  // Load keys through the app kit's loader (load-keys.ts): --dotenv first, then,
+  // in a trusted repository only, the folder's .flow-state/.env and the
+  // .env.local walk-up (keys are per install; ~/.flow-state/.env is not read). Must run before importing an
   // fsdev.config.* so the config's providers see the app's env (gateway keys).
   const envFiles = await loadKeys(cwd, params.dotenv);
 

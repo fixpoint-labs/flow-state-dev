@@ -1,6 +1,7 @@
 /**
- * fsdev reads a repository's `.env.local` (and the walk-up) only once the repository is trusted,
- * and always reads `~/.flow-state/.env` and a file named with `--dotenv` (FIX-3176). A fresh
+ * fsdev reads a repository's `.flow-state/.env` and `.env.local` walk-up only once the repository
+ * is trusted, always reads a file named with `--dotenv` (FIX-3176), and never reads
+ * `~/.flow-state/.env` for keys: keys are per install (FIX-3230). A fresh
  * install is never trusted yet, so the report must say the CLI reads the token's file only
  * through `--dotenv`, and the next steps must pass it. Reporting the file as found while fsdev
  * skips it is a "configured" report that is false.
@@ -71,20 +72,31 @@ describe("a fresh repository nobody has trusted", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  it("counts the user's ~/.flow-state/.env, which fsdev reads in every folder", () => {
+  it("does not count ~/.flow-state/.env: the personal layer holds no keys", () => {
     const home = freshHome();
     mkdirSync(join(home, ".flow-state"));
     writeFileSync(join(home, ".flow-state", ".env"), `${KEY}=sk-user\n`);
     const root = makeTree({ "package.json": manifest({ packageManager: "npm@10.0.0" }) });
-    expect(resolveForCli(KEY, root, { HOME: home })).toMatchObject({
-      status: "non-empty",
-      path: join(home, ".flow-state", ".env"),
-    });
+    expect(resolveForCli(KEY, root, { HOME: home })).toMatchObject({ status: "absent", path: null });
     rmSync(home, { recursive: true, force: true });
   });
 });
 
 describe("a trusted repository", () => {
+  it("counts the install's .flow-state/.env before the .env.local walk-up", async () => {
+    const home = freshHome();
+    const root = makeTree({
+      ".flow-state/.env": `${KEY}=sk-install\n`,
+      ".env.local": `${KEY}=sk-local\n`,
+      "package.json": manifest({ packageManager: "npm@10.0.0" }),
+    });
+    initGit(root);
+    vi.stubEnv("HOME", home);
+    await grantTrust(root, []);
+    expect(resolveForCli(KEY, root, { HOME: home })).toMatchObject({ status: "non-empty", path: join(root, ".flow-state", ".env") });
+    rmSync(home, { recursive: true, force: true });
+  });
+
   it("does not walk above the trusted root, nor follow a link out of it", async () => {
     const home = freshHome();
     const top = makeTree({

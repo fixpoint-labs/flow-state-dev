@@ -110,7 +110,7 @@ mechanisms:
 
   # The app kit's readers of an app's .flow-state/ folder (@flow-state-dev/app/host, FIX-3176).
   - id: app-folder-scopes
-    job: Where an app's .flow-state/ folder is read. The user scope (~/.flow-state/, or for settings the principal's own folder on a multi-principal host, where keys are the app's and no user scope is read for them) comes first, then the working root's .flow-state/. dataDir gives each app its data root under data/<app>/.
+    job: Where an app's .flow-state/ folder is read. The user scope (~/.flow-state/, the personal layer, or for settings the principal's own folder on a multi-principal host) comes first, then the working root's .flow-state/, the install. Keys are per install, so no user scope is read for them on any host. dataDir gives each app its data root under data/<app>/.
     package: "@flow-state-dev/app"
     anchor: resolveScopes
     file: packages/app/src/scopes.ts
@@ -133,7 +133,7 @@ mechanisms:
     doc: specs/issues/FIX-3176/SPEC.md
 
   - id: app-keys
-    job: The one .env loader. Highest first, it reads the launch environment (snapshotted before any file is read), --dotenv files, the user .env (never on a multi-principal host, where model keys are the app's), then, only once the folder is trusted, the folder .env and fsdev's .env.local walk-up. A found file fills only unset names and never sets a proxy or a provider base URL. writeKey changes one key in a scope's .env, and refuses the user scope on a multi-principal host. The loader never assigns process.env.
+    job: The one .env loader. Keys are per install, every app run from one .flow-state/ sharing its .env. Highest first, it reads the launch environment (snapshotted before any file is read), --dotenv files, then, only once the folder is trusted, the install's .flow-state/.env and fsdev's .env.local walk-up. ~/.flow-state/.env, the personal layer, is never read for keys; one that holds keys is named in ignored. A found file fills only unset names and never sets a proxy or a provider base URL. writeKey changes one key in the install's .env, and refuses the user scope by name. The loader never assigns process.env.
     package: "@flow-state-dev/app"
     anchor: readKeys
     file: packages/app/src/keys.ts

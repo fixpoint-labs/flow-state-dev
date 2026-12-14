@@ -1,10 +1,12 @@
 /**
- * Opening an app folder for `start`: which keys reach the shared process
- * environment depends on how many principals the host serves (on many, only
- * the app's: no user file is read for keys), and the old
- * `.fsdev/` layout is refused by name.
+ * Opening an app folder for `start`: keys are per install, so the keys that
+ * reach the shared process environment are the install's (its trusted
+ * `.flow-state/.env`), never a user file's, on any host; a key left in
+ * `~/.flow-state/.env` is named, not read. The old `.fsdev/` layout is refused
+ * by name.
  */
 import { existsSync } from "node:fs";
+import { grantTrust } from "../src/trust";
 import { join } from "node:path";
 import { defineKit, slot } from "@flow-state-dev/core";
 import { createFlowState, createInProcessFetch } from "@flow-state-dev/engine";
@@ -24,12 +26,33 @@ afterEach(() => {
 });
 
 describe("openAppFolder", () => {
-  it("single: sets the user's key in process.env, once", async () => {
-    box.plant(box.home, { ".flow-state/.env": `${NAME}=from-user\n` });
+  it("single: sets the trusted install's key in process.env, once", async () => {
+    box.plant(box.root, { ".flow-state/.env": `${NAME}=from-install\n` });
+    await grantTrust(box.root, []);
     const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} });
-    expect(process.env[NAME]).toBe("from-user");
+    expect(process.env[NAME]).toBe("from-install");
     expect(opened.settings).toEqual({ title: "Notes" });
     expect(opened.dataRoot).toBe(join(box.root, ".flow-state", "data", "note-app"));
+  });
+
+  // Keys are per install (the owner's decision, 2026-12-13).
+  it("single: doesn't read a key left in ~/.flow-state/.env, and names the file and where keys go now", async () => {
+    box.plant(box.home, { ".flow-state/.env": `${NAME}=from-user\n` });
+    await grantTrust(box.root, []);
+    const lines: string[] = [];
+    const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: (line) => lines.push(line) });
+    expect(process.env[NAME]).toBeUndefined();
+    expect(opened.keys.files).not.toContain(join(box.home, ".flow-state", ".env"));
+    expect(lines).toEqual([
+      `ignored ${join(box.home, ".flow-state", ".env")}: ~/.flow-state/ is the personal layer, never keys: keys are per install. This folder's keys go in ${join(box.root, ".flow-state", ".env")}, where the Settings screen saves them.`,
+    ]);
+  });
+
+  it("two apps opened on one install read the same key", async () => {
+    box.plant(box.root, { ".flow-state/.env": `${NAME}=from-install\n` });
+    await grantTrust(box.root, []);
+    const opened = await Promise.all(["note-app", "todo-app"].map((app) => openAppFolder({ app, kit, workingRoot: box.root, principals: "single", write: () => {} })));
+    expect(opened.map(({ keys }) => keys.keys[NAME])).toEqual(["from-install", "from-install"]);
   });
 
   it("multi: applies --dotenv and the trusted folder's .env, as start does, and never a user file's key", async () => {

@@ -15,7 +15,8 @@
 # HTTP, on a network you trust). Until then it is installed but not started, and the output says so.
 #
 # Needs: root, Node 24 or later, npm and git. Set model keys after, on the Settings screen, or in the
-# service user's own key file, /var/lib/teammates/.flow-state/.env.
+# app folder's key file, /var/lib/teammates/app/.flow-state/.env (keys are per install; the service
+# user's own ~/.flow-state/ holds no keys).
 set -euo pipefail
 
 PORT=8080
@@ -83,7 +84,7 @@ if [ ! -f "$SERVE_ENV" ]; then
   mkdir -p "$(dirname "$SERVE_ENV")"
   (umask 077 && cat > "$SERVE_ENV" <<'ENV'
 # The teammates service's start-up environment. Teammates reads these only from here, never from a
-# key file (the folder's .env or ~/.flow-state/.env). After a change: systemctl restart teammates (it signs everyone out).
+# key file (the folder's .flow-state/.env). After a change: systemctl restart teammates (it signs everyone out).
 #
 # The sign-in password's hash; the server never holds the password. A new one, from a password of at
 # least 10 characters: teammates hash-password, then replace the TEAMMATES_PASSWORD_HASH line below.
@@ -175,6 +176,6 @@ if [ -n "$PASSWORD" ]; then
   say "  teammates hash-password, replace that file's TEAMMATES_PASSWORD_HASH line, and restart the service."
 fi
 say "  Each restart of the service signs everyone out."
-say "  Add a model key on the Settings screen, or in $HOME_DIR/.flow-state/.env."
+say "  Add a model key on the Settings screen, or in $APP_DIR/.flow-state/.env."
 say "  Reached over the internet? Put HTTPS in front (Caddy, nginx) and set TEAMMATES_SECURE_COOKIE=1 in $SERVE_ENV, with"
 say "  TEAMMATES_TRUST_PROXY=1 when that proxy runs on this machine, so one person's wrong passwords don't lock out everyone."
