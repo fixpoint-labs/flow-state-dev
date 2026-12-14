@@ -1,0 +1,92 @@
+<svg viewBox="0 0 940 360" role="img" aria-label="What changes. Today the shared walk reads only the .flow-state folders, so skills in .agents and .claude, and AGENTS.md, are copied into the workforce folder by hand. After, a kit slot reads from the working root. The walk's gate passes those files only in a trusted folder and only while their hash equals the one init recorded; each reader is handed one file from the bytes hashed; a changed file is a report line naming init; settings files are never listed."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .gonebox{ fill:var(--surface); stroke:var(--gone); stroke-width:1.4; stroke-dasharray:5 4; }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .compbox{ fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.2; }
+    .outbox { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.2; }
+    .plain  { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-gone { fill:var(--gone); }
+    .c-prose{ fill:var(--prose); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="360"/>
+
+  <g id="today">
+    <text class="t-lbl" x="24" y="30">TODAY</text>
+    <rect class="plain" x="24" y="44" width="176" height="96" rx="5"/>
+    <text class="t-h c-lost" x="38" y="68">the repo root</text>
+    <text class="t-s" x="38" y="90">.agents/skills/</text>
+    <text class="t-s" x="38" y="106">AGENTS.md</text>
+    <text class="t-s" x="38" y="122">.claude/skills/</text>
+    <rect class="gonebox" x="24" y="168" width="176" height="58" rx="5"/>
+    <text class="t-tag c-gone" x="38" y="188">COPIED BY HAND</text>
+    <text class="t-s" x="38" y="208">into workforce/org/skills/</text>
+    <path d="M112 140 L112 166" stroke="var(--gone)" stroke-width="1.4" stroke-dasharray="4 3" fill="none"/>
+    <rect class="inbox" x="24" y="254" width="176" height="58" rx="5"/>
+    <text class="t-h c-code" x="38" y="278">the walk</text>
+    <text class="t-s" x="38" y="296">.flow-state roots only</text>
+    <path d="M112 226 L112 252" stroke="var(--ink-3)" stroke-width="1.2" fill="none"/>
+  </g>
+
+  <line class="row" x1="232" y1="20" x2="232" y2="340"/>
+
+  <g id="after">
+    <text class="t-lbl" x="256" y="30">AFTER</text>
+    <rect class="outbox" x="256" y="44" width="196" height="96" rx="5"/>
+    <text class="t-tag c-prose" x="270" y="64">THE WORKING ROOT</text>
+    <text class="t-s" x="270" y="88">.agents/skills/ · AGENTS.md</text>
+    <text class="t-s" x="270" y="104">.claude/skills/</text>
+    <text class="t-s" x="270" y="124">settings files: never listed</text>
+    <rect class="compbox" x="484" y="44" width="200" height="96" rx="5"/>
+    <text class="t-tag c-acc" x="498" y="64">THE WALK'S GATE</text>
+    <text class="t-b" x="498" y="86">folder trusted?</text>
+    <text class="t-b" x="498" y="106">hash = what init recorded?</text>
+    <text class="t-s" x="498" y="126">read once, hashed, kept</text>
+    <path d="M452 92 L482 92" stroke="var(--accent)" stroke-width="1.4" fill="none"/>
+    <rect class="inbox" x="716" y="44" width="200" height="96" rx="5"/>
+    <text class="t-tag c-code" x="730" y="64">A READER, ONE FILE</text>
+    <text class="t-b" x="730" y="86">agents or claude kit</text>
+    <text class="t-s" x="730" y="106">to workforce skills</text>
+    <text class="t-s" x="730" y="122">and references</text>
+    <path d="M684 92 L714 92" stroke="var(--code)" stroke-width="1.4" fill="none"/>
+    <rect class="gonebox" x="484" y="176" width="200" height="66" rx="5"/>
+    <text class="t-tag c-gone" x="498" y="196">CHANGED OR UNTRUSTED</text>
+    <text class="t-s" x="498" y="216">nothing loads from the kit</text>
+    <text class="t-s" x="498" y="232">report line: run init</text>
+    <path d="M584 140 L584 174" stroke="var(--gone)" stroke-width="1.4" stroke-dasharray="4 3" fill="none"/>
+    <rect class="plain" x="256" y="262" width="660" height="58" rx="5"/>
+    <text class="t-lbl" x="270" y="284">INIT</text>
+    <text class="t-b" x="320" y="284">shows the kit's files and hash, records it in trust.json beside plugins</text>
+    <text class="t-s" x="320" y="304">the same confirmation that asks again for each kit not confirmed</text>
+    <path d="M584 260 L584 244" stroke="var(--ink-3)" stroke-width="1.2" fill="none"/>
+  </g>
+</svg>
