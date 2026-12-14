@@ -686,7 +686,7 @@ describe("the start secret", () => {
     expect(restarted).toBe(0);
   });
 
-  it("keeps the settings flow as it was: a save needs no secret (FIX-3246 guards those)", async () => {
+  it("keeps the settings flow as it was: a save needs no secret, as before", async () => {
     const { as } = await open();
     expect((await as(OPERATOR, { secret: null }).send("saveSettings", { scope: "folder", value: { title: "Notes" } })).status).toBe("completed");
   });
@@ -837,7 +837,6 @@ describe("plugins from the page", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-disposition")).toContain("release-notes-1.0.0.fsd-plugin.tgz");
     const download = join(box.root, "downloads", "release-notes-1.0.0.fsd-plugin.tgz");
-    box.plant(join(box.root, "downloads"), {});
     mkdirSync(join(box.root, "downloads"), { recursive: true });
     writeFileSync(download, new Uint8Array(await response.arrayBuffer()));
     expect(snapshot(installed)).toEqual(before);
@@ -871,6 +870,9 @@ describe("plugins from the page", () => {
       const refused = await as(OPERATOR).change("stagePlugin", { git });
       expect(refused.status, git).toBe("failed");
     }
+    // The store keeps an action's input: an address carrying a credential is refused by its shape, before any fetch.
+    const withToken = await as(OPERATOR).change("stagePlugin", { git: "https://someone:ghp_token@example.invalid/p.git" });
+    expect(withToken.error?.message).toMatch(/password|credential/);
     expect(existsSync(stageSlot())).toBe(false);
   });
 

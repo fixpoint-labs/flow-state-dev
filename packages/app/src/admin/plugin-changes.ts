@@ -98,8 +98,8 @@ export async function stageUpload(workingRoot: string, body: ReadableStream<Uint
 }
 
 /**
- * Stage the plugin at git address `remote`: an `https` or `ssh` remote only, judged by its shape
- * before anything runs, cloned with the byte cap applied while its objects arrive.
+ * Stage the plugin at git address `remote`: an `https` or `ssh` remote only (the shape check refuses
+ * one carrying a credential), judged by its shape before anything runs, cloned with the byte cap applied while its objects arrive.
  *
  * @throws Error for a remote `add` doesn't admit, or a clone that fails or passes the cap.
  */

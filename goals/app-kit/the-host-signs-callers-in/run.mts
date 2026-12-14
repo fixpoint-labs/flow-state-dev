@@ -202,8 +202,10 @@ await goal("app-kit › the host signs callers in", { model: "n/a", issue: "FIX-
     check("operator", first.output?.userId === "operator", `signed in, the flow ran as ${JSON.stringify(first)}`);
     const socketIn = await upgradeStatus(port, `/api/flows/users/operator/stream`, cookie);
     check("socket-in", socketIn.includes("101"), `a signed-in WebSocket got ${JSON.stringify(socketIn)}`);
-    // The Settings screen's restart: exit 75, a new child on the same port.
-    await action(origin, "app-admin", "restart", { cookie }, {});
+    // The Settings screen's restart: exit 75, a new child on the same port. A guarded action: it takes
+    // the start secret `start` wrote for this account (FIX-3227), as the page sends it.
+    const secret = readFileSync(join(roots.fixed!, ".flow-state", "data", "fixed-app", "start-secret"), "utf8").trim();
+    await action(origin, "app-admin-guarded", "restart", { cookie, "x-fsd-start-secret": secret }, {});
     const after = await until(
       () => action(origin, "notes", "whoami", { cookie }).catch(() => ({ status: 0 }) as { status: number; output?: Record<string, unknown> }),
       (answer) => answer.output !== undefined && answer.output.pid !== first.output?.pid,

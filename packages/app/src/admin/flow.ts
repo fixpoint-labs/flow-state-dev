@@ -339,14 +339,14 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
   })({ id: APP_ADMIN_GUARDED_FLOW });
 }
 
-
-/** Why a host on the development-default resolver takes no guarded change (b'). */
+// b' (2026-12-14): keyed on the resolver the host runs, not on whether sign-in is on.
+/** Why a host on the development-default resolver takes no guarded change. */
 const DEFAULT_RESOLVER_REFUSED =
   "This server signs nobody in: it runs the framework's development-default resolver, which takes the caller's userId from the request, so it takes no restart or plugin change. Configure the host's resolvePrincipal.";
 
 /**
- * The guarded flow's resolver. A host on the development-default resolver is refused outright
- * (b'): that resolver trusts the body's `userId`, and wrapping it would lose the brand the engine
+ * The guarded flow's resolver. A host on the development-default resolver is refused outright:
+ * that resolver trusts the body's `userId`, and wrapping it would lose the brand the engine
  * reads it by. Any other host's guarded action or route needs the start secret, compared in
  * constant time, before the host's own resolver names the caller. A request that is neither (a
  * session read) is the host resolver's alone.

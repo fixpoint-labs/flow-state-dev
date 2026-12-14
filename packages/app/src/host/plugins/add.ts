@@ -280,7 +280,7 @@ const CLONE_POLL_MS = 50;
  * user's system or global git config: only their credential helpers, read
  * outside any repository (`readCredentialHelpers`), are replayed.
  *
- * Capped at `maxBytes` (FIX-3227): the objects are received with no checkout, measured while they
+ * Capped at `maxBytes` : the objects are received with no checkout, measured while they
  * arrive, and the clone is stopped once they pass the cap; then the tree's files are sized from
  * the received listing, and checked out only when they fit the cap and the file limit, so no tree
  * past the cap is ever written. Exported for its test, which clones over `file`.

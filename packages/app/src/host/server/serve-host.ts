@@ -115,7 +115,7 @@ export interface AppHostOptions {
    */
   readonly restarts?: RestartSupervision;
   /**
-   * Make a start secret (FIX-3227) in the restart parent, once per command: written to `file()` at
+   * Make a start secret in the restart parent, once per command: written to `file()` at
    * 0600 (asked after `check`), put in the address the browser opens and the banner prints, sent in
    * the launcher's `ready`, and handed to each child, whose runtime gets it as `startSecret`.
    * Under the restart parent only; absent, none is made.

@@ -344,7 +344,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       // Every page says whether it sits behind the sign-in, so it can offer Sign out (`POST /sign-out`).
       pageMeta: { ...options.pageMeta?.(), ...(signIn === undefined ? {} : { [signInMeta(app)]: "1" }) },
       check,
-      // The restart parent's put-back of a restart that fails (FIX-3227): its own copies, never a file the child writes.
+      // The restart parent's put-back of a restart that fails : its own copies, never a file the child writes.
       restarts: restartPutBack({ app, workingRoot, principals, dataRoot: flowStateDataPath(workingRoot, app) }),
       // FIX-3227: a secret made once per start, in the app's data root: the admin flow's guarded changes need it.
       startSecret: { file: () => join(dataDir(workingRoot, app), START_SECRET_FILE) },

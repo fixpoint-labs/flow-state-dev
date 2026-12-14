@@ -57,6 +57,20 @@ async function action(origin: string, name: string, input: Record<string, unknow
   return done.output;
 }
 
+/**
+ * The Settings screen's restart: the guarded admin action, with the start secret `start` wrote for this
+ * account in the app's data root, as the page sends it.
+ */
+async function restart(origin: string, secret: string): Promise<void> {
+  const fetcher: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("x-fsd-start-secret", secret);
+    return fetch(input, { ...init, headers });
+  };
+  const done = await (await createClient({ userId: USER, baseUrl: origin, fetcher }).flow("app-admin-guarded").send("restart", {}, { sessionId: oneOffSessionId() })).result({ timeoutMs: 30_000 });
+  if (done.status !== "completed") throw new Error(`restart: ${done.status} ${JSON.stringify(done.error ?? null).slice(0, 600)}`);
+}
+
 type SettingsView = { app: { folder: unknown; user: unknown } | null; changed: boolean; lastFailure: { message: string; rolledBack?: { file: string; settings: string[] | null }[] } | null };
 /** The Settings screen's settings view. */
 const settingsView = async (origin: string) => (((await createClient({ userId: USER, baseUrl: origin }).view(viewRef("app-admin", "settings"), {})) as { value?: SettingsView }).value);
@@ -178,7 +192,7 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
     const waiting = await settingsView(origin);
     check("waits", waiting?.changed === true, `after the saves the screen didn't say a restart applies them: ${JSON.stringify(waiting)}`);
     say("restart from the screen");
-    await action(origin, "restart");
+    await restart(origin, machine.run(`cat ${TEAM}/.flow-state/data/teammates/start-secret`).out.trim());
     const after = await waitFor(async () => {
       const view = await settingsView(origin);
       return view?.changed === false ? view : undefined;
@@ -196,7 +210,7 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
     const good = machine.run(`cat ${TEAM}/.flow-state/settings.json`).out;
     machine.run(`node -e 'const f=process.argv[1],s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.teammates.runTimeoutMs=-5;require("fs").writeFileSync(f,JSON.stringify(s,null,2)+"\\n")' ${TEAM}/.flow-state/settings.json`);
     say("a bad settings file, then the screen's restart");
-    await action(origin, "restart");
+    await restart(origin, machine.run(`cat ${TEAM}/.flow-state/data/teammates/start-secret`).out.trim());
     const fellBack = await waitFor(async () => {
       const view = await settingsView(origin);
       return view?.lastFailure ? view : undefined;

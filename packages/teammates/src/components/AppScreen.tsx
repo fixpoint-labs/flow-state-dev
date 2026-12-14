@@ -6,7 +6,7 @@
  */
 import { useCallback, type ReactNode } from "react";
 import { useAction } from "@flow-state-dev/react";
-import { APP_ADMIN_FLOW, APP_ADMIN_RESTART } from "@flow-state-dev/app/react";
+import { APP_ADMIN_FLOW, APP_ADMIN_GUARDED_FLOW, APP_ADMIN_RESTART } from "@flow-state-dev/app/react";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
 import { adminSettingsView } from "../../server/admin-ref.ts";
@@ -43,19 +43,19 @@ export function ScreenSection({ title, description, children, className }: { tit
 }
 
 /**
- * Action `action` of the admin flow, as a call that resolves with its output. Each run is a request
- * of its own, in no conversation (`oneOffSessionId`). @throws With the action's own error when it
- * doesn't complete.
+ * Action `action` of the admin flow (or of `flowKind`, the guarded one's for restart), as a call that
+ * resolves with its output. Each run is a request of its own, in no conversation (`oneOffSessionId`).
+ * @throws With the action's own error when it doesn't complete.
  */
-export function useAdminAction<O = unknown>(action: string): (input: unknown) => Promise<O> {
-  const { execute } = useAction({ flowKind: APP_ADMIN_FLOW, action, result: true });
+export function useAdminAction<O = unknown>(action: string, flowKind: string = APP_ADMIN_FLOW): (input: unknown) => Promise<O> {
+  const { execute } = useAction({ flowKind, action, result: true });
   return useCallback(
     async (input: unknown) => {
       const result = await execute(input, oneOffSessionId());
-      if (result.status !== "completed") throw new Error(result.error?.message ?? `${APP_ADMIN_FLOW}.${action} ended ${result.status}.`);
+      if (result.status !== "completed") throw new Error(result.error?.message ?? `${flowKind}.${action} ended ${result.status}.`);
       return result.output as O;
     },
-    [execute, action],
+    [execute, action, flowKind],
   );
 }
 
@@ -70,7 +70,7 @@ const RESTART_WAIT_MS = 120_000;
  */
 export function useRestart(): () => Promise<void> {
   const { client } = useAppClient();
-  const restartServer = useAdminAction(APP_ADMIN_RESTART);
+  const restartServer = useAdminAction(APP_ADMIN_RESTART, APP_ADMIN_GUARDED_FLOW);
   return useCallback(async () => {
     const before = (await client.view(adminSettingsView, {} as never)).value as Answer | undefined;
     await restartServer({});

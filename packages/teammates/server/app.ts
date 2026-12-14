@@ -91,7 +91,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   return openTeammates({
     folders,
     kits: plugins,
-    flows: [admin.flow],
+    flows: [...admin.flows],
     adapters: [admin.adapter],
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
     ...(overrides.tree === undefined ? {} : { tree: overrides.tree }),

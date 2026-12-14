@@ -138,7 +138,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   oldLayout?: readonly string[];
   /** Where the skip and refusal lines go. Default stderr. */
   write?: (line: string) => void;
-  /** The start secret the restart parent made (FIX-3227): the admin flow's guarded changes need it. Absent: they are refused. */
+  /** The start secret the restart parent made: the admin flow's guarded changes need it. Absent: they are refused. */
   startSecret?: string;
   /** Whether the admin flow may stage a git address: `start` decides it from where it listens, whom it serves and its proxy setting. Default `false`. */
   gitSources?: boolean;

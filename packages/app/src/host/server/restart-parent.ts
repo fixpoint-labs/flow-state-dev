@@ -212,7 +212,7 @@ export type LauncherEvent =
       readonly event: "ready";
       readonly port: number;
       readonly url: string;
-      /** The secret this command made at its start (FIX-3227): the launcher sends it as the admin flows' start-secret header. Absent when it made none. */
+      /** The secret this command made at its start: the launcher sends it as the admin flows' start-secret header. Absent when it made none. */
       readonly startSecret?: string;
     }
   | { readonly event: "restarting" }

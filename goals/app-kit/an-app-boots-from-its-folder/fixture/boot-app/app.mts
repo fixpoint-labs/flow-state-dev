@@ -63,8 +63,10 @@ export async function bootHost(opened: OpenedFolder<{ title: string }>): Promise
   return createFlowState({
     kits: [...kits, fills.kit],
     adapters: [fills.adapter, admin.adapter],
-    flows: [bootFlow({ title: opened.settings.title, dataRoot: opened.dataRoot, greeting: pinned.greeting }), admin.flow],
+    flows: [bootFlow({ title: opened.settings.title, dataRoot: opened.dataRoot, greeting: pinned.greeting }), ...admin.flows],
     dataRoot: opened.dataRoot,
     stores: sqliteStores({ filename: join(opened.dataRoot, "boot.sqlite") }),
+    // A configured resolver: a host on the development default takes no restart (FIX-3227 b').
+    resolvePrincipal: () => ({ userId: OPERATOR, orgId: "goal-org" }),
   });
 }
