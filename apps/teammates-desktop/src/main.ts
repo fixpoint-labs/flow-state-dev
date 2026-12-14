@@ -202,7 +202,7 @@ async function firstRun(chosen: string): Promise<void> {
     folder: chosen,
     env: env(),
     onOutput: log,
-    ask: (question, said) =>
+    putQuestion: (question, said) =>
       new Promise<boolean>((resolve) => {
         answerTrust = resolve;
         step = { step: "trust", folder: chosen, question, said: [...said] };

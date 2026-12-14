@@ -95,7 +95,7 @@ describe("the first run's trust question", () => {
         command: FAKE,
         folder: join(dir, "team"),
         env: { ...process.env, FAKE_LOG: join(dir, "log") },
-        ask: async (question, said) => (asked.push({ question, said }), yes),
+        putQuestion: async (question, said) => (asked.push({ question, said }), yes),
       });
       expect(result.code).toBe(0);
       expect(asked).toEqual([{ question: expect.stringMatching(/^Trust this folder\?/), said: ["teammates folder: /x"] }]);
