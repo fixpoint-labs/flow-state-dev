@@ -274,7 +274,8 @@ export interface KitInstallation {
    * logged with the kit's name, and the next start runs it again.
    * Disposal first aborts `host.signal` ({@link KitStartedHost.signal}), so a
    * hook that started a process ends it, then gives outstanding start-up work
-   * up to five seconds before closing stores.
+   * up to five seconds before closing stores. A host built without a `signal`
+   * gives its kits no stop: their work is then only bounded by that drain.
    */
   readonly onStarted?: (host: KitStartedHost) => Promise<void> | void;
 }
