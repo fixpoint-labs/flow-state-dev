@@ -29,7 +29,9 @@ Solid edges are what you sign. Dashed edges lost, and the label says why.
 
 **What (b) could do that (a) can't:** read these folders in every folder an app opens with no per-folder enable, and ship without FIX-3227's Turn on. **Would change my mind:** the owner wants an app to read them by default.
 
-**PD-1's "carries a kit in `kit/`" does not apply.** A `kit/` declares slots, hooks and conventions, never where the walk reads. So the working-root read is a `plugin.json` field the gate reads (`workingRoot`), and neither plugin carries a `kit/`. The foundation never names `.agents/` or `.claude/`.
+**PD-1's "carries a kit in `kit/`" does not apply.** A `kit/` declares slots, hooks and conventions, never where the walk reads. So the working-root read is a `plugin.json` field the gate reads (`workingRoot`), and neither plugin carries a `kit/`. The foundation names `.agents/skills/`, `.claude/skills/`
+and `AGENTS.md` only as the gate's allow-list of what `workingRoot` may read; it reads none of
+them unless an enabled plugin names them.
 
 <a name="d1"></a>
 ## D1 · A changed file turns the plugin off until someone enables it again
@@ -96,11 +98,15 @@ It comes down to the new concept: always-on needs a workforce slot; a reference 
   root's `.flow-state/`, which must be trusted. A user-scope enable is one hash for every
   folder, so it would match one repo and refuse the rest; the gate reports one there. Once per
   repo, as trust is.
-- **What `workingRoot` may name.** Fixed paths, no globs, relative, no `..`, nothing under
-  `.flow-state/` (its keys file lives there). Each target is a path in the plugin's tree that
-  its own files don't use. The two plugins name only `.agents/skills/`, `AGENTS.md` and
-  `.claude/skills/`; `settings.json`, `settings.local.json`, `.mcp.json` and hooks are never
-  named, so never listed, read, hashed or reported (FIX-3229).
+- <a name="allow-list"></a>**What `workingRoot` may name: an allow-list, enforced by the gate.**
+  One rule in `pluginRoots` (`fill.ts`), which `add` shares: each target is `.agents/skills/`,
+  a path under it, `.claude/skills/`, a path under it, or `AGENTS.md`. Anything else (no
+  globs, no `..`, no `.flow-state/`, and so never `settings.json`, `settings.local.json`,
+  `.env`, `.mcp.json` or hooks) refuses the whole plugin, naming the path, at `add` and at
+  the gate. So no plugin's manifest, third-party included, can list, read, hash or serve a
+  settings file (FIX-3229). The bound is the field's: a plugin carrying `kit/` code runs with
+  Node's `fs` once enabled, as today, and its enable is its boundary. Each key is a path in
+  the plugin's tree that its own files don't use.
 - **Links are refused, never followed** ([FIX-3166 ER-5](../../epics/FIX-3166/DECISIONS.md#who-owns-what)),
   as the walk refuses them (`walk.ts`, `tree.ts`). Where `.claude/skills` is a link (this repo),
   `claude-skills` fails, naming the link and saying `agents-skills` reads `.agents/skills/`.
@@ -108,9 +114,12 @@ It comes down to the new concept: always-on needs a workforce slot; a reference 
 - <a name="library-skills"></a>**Library skills cross roots.** `assembleRoster` joins a worker's
   skills only from the root its `WORKER.md` came from (`roster.ts`), so today a plugin with
   skills and no workers reaches nobody. New rule: org skills from a plugin that hires no worker
-  reach every worker in the app. It changes only skills that reach no one today. A name that
-  reaches one worker twice is refused, every copy named, as now. So the same skill name in real
-  `.agents/skills/` and `.claude/skills/` folders fails the start, naming both; turn one off.
+  reach every worker in the app. A name that reaches one worker twice is refused, every copy
+  named, as now, and that is intended: a library skill whose name matches one a worker
+  already gets (from its org folder, or the other plugin) fails the start, naming both
+  copies, never picking one silently. Turn one off or rename it. This is new only for an app
+  with a skills-only plugin already enabled, whose skill reached no one; pre-1.0 it is refused
+  by name, with no precedence rule (a second collision behaviour beside the one there is).
 - **Both ship as packs** from `packages/workforce/plugins/`, filling workforce's existing slots.
 
 ## Considered and dropped
@@ -142,6 +151,13 @@ Concern: library skills is a workforce change any skills-only plugin feels.
 - Gitar: `init --trust` re-blessed a change with no prompt. Gone: no no-terminal path enables (D1).
 - Greptile: skills joined by root missed other roots' workers. Library skills rule, goal covers three roots.
 - Cursor: single read, cap, digest, record field, duplicate names. Each in *Decided, not asked*.
+- Gitar (round 2): `workingRoot` could name any path, so a third-party manifest could serve
+  `settings.local.json`. Now an [allow-list](#allow-list) in the one gate, `g:named-secret`.
+- Gitar (round 2): "changes only skills that reach no one" was wrong; a library skill can
+  collide. Kept the refusal as intended, naming both copies; claim fixed ([library skills](#library-skills)).
+- For the implementer: a shape rule (any `skills/` folder or `.md` file) was weighed against the
+  named allow-list and dropped: it admits files like `CLAUDE.local.md`. Widening the list is a
+  one-line change for a later plugin that needs it.
 
 ## How it got here
 
@@ -150,3 +166,5 @@ Concern: library skills is a workforce change any skills-only plugin feels.
 - **Review round 1** — reworked to plugins per the project spec's PD-1, pending the owner (D0);
   renamed for what they read; the working-root read became a manifest field under the plugin's
   own enable hash; library skills added.
+- **Review round 2** — `workingRoot` targets limited to an allow-list in the gate; the library
+  skills collision stated as intended.

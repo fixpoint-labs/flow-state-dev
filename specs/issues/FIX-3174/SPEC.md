@@ -27,7 +27,7 @@ first draft shipped them as kits. Recommended: plugins.
 | **pulls a change that edits a skill** | n/a | That plugin stops loading. The report and the Plugins list say its files changed; turning it on again shows them and asks |
 | **keeps subagents in `.claude/agents/`** | Not read | Still not read |
 | **has a `.claude/skills` link to `.agents/skills`, as this repo does** | n/a | `agents-skills` reads `.agents/skills/` by its real path. `claude-skills` refuses the link and names it. No link is followed |
-| **keeps an API key in `.claude/settings.local.json`** | n/a | Neither plugin names it, so it is never listed, read or hashed |
+| **keeps an API key in `.claude/settings.local.json`** | n/a | No plugin's `workingRoot` may name it: the gate's allow-list refuses the plugin, so it is never listed, read or hashed ([decided](DECISIONS.md#allow-list)) |
 
 An app whose folder enables neither plugin reads nothing new.
 
@@ -40,7 +40,7 @@ An app whose folder enables neither plugin reads nothing new.
 | **The real need** | The owner, 2026-12-10: "Agents/claude plugins are separate kits to support them". The ship gate on this issue: bind the folder content, or put the risk to the owner again |
 | **Smaller, and rejected** | "Read the folders once the repo is trusted." A skill a pull changed would load unasked, which the gate refuses |
 | **Bigger, and not this issue's** | `.claude/agents/` as workers ([D2](DECISIONS.md#d2)). `~/.claude/` and `~/.agents/`. An org-wide instruction ([D3](DECISIONS.md#d3)). A one-click list of bundled plugins on the Plugins screen |
-| **Not done if** | A changed file loads before it is enabled again · what fills is not what was hashed · a settings file is listed or read · a link is followed · an untrusted repo fills anything · a worker from another root misses the skill |
+| **Not done if** | A changed file loads before it is enabled again · what fills is not what was hashed · a settings file is listed or read, by any plugin's manifest · a link is followed · an untrusted repo fills anything · a worker from another root misses the skill |
 
 ```mermaid
 flowchart LR
@@ -61,10 +61,10 @@ The check reads what the running app serves and what `fsdev run` prints, never t
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/plugins/agents-skills/` · model n/a · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | `a:fills` after `add` with a yes on a terminal, a worker in the folder's `workforce/`, one in the user scope and one from another plugin each list the `.agents` skill and the `.claude` skill; the `AGENTS` reference is served. `b:changed` one changed byte in a skill, then a start: no fill from that plugin, stderr names it as changed; `add` with no terminal adds nothing and `init --trust` changes nothing. `b:confirm` after `add` with a yes again, they are back. `c:untrusted` an untrusted repo fills nothing from either. `d:secret` a fake key in `.claude/settings.local.json` is in no served value and no report line. `e:link` with `.claude/skills` a link, `claude-skills` fails naming the link; `agents-skills` alone passes `a:fills`. `f:dup` one skill name in both real folders fails the start naming both |
+| **Signal** | `a:fills` after `add` with a yes on a terminal, a worker in the folder's `workforce/`, one in the user scope and one from another plugin each list the `.agents` skill and the `.claude` skill; the `AGENTS` reference is served. `b:changed` one changed byte in a skill, then a start: no fill from that plugin, stderr names it as changed; `add` with no terminal adds nothing and `init --trust` changes nothing. `b:confirm` after `add` with a yes again, they are back. `c:untrusted` an untrusted repo fills nothing from either. `d:secret` a fake key in `.claude/settings.local.json` is in no served value and no report line. `e:link` with `.claude/skills` a link, `claude-skills` fails naming the link; `agents-skills` alone passes `a:fills`. `f:dup` one skill name in both real folders, or in `.agents/skills/` and the org folder, fails the start naming both. `g:named-secret` a third-party plugin whose `workingRoot` names `.claude/settings.local.json` is refused by `add` and by the gate, naming the path; the key is in no served value |
 | **Input** | A fixture repo with both folders, a key file, workers in three roots, the link variant. A second skill set must pass too |
 | **Anti-game** | Assert on the served workers, the exit code and stderr. Never on the walk's return or a mocked file system |
-| **Control that must fail** | `GOAL_CONTROL=plugin-folder-hash` must fail `b:changed`. `GOAL_CONTROL=same-root-skills` must fail `a:fills`. Today's `main` fails `a:fills` |
+| **Control that must fail** | `GOAL_CONTROL=plugin-folder-hash` must fail `b:changed`. `GOAL_CONTROL=same-root-skills` must fail `a:fills`. `GOAL_CONTROL=no-allow-list` must fail `g:named-secret`. Today's `main` fails `a:fills` |
 
 ## What changes
 
@@ -128,7 +128,7 @@ Searched `fillFromFiles`, `readTree`, `hashFiles`, `enablePlugin`, `treeOutcome`
 | The debt | |
 |---|---|
 | **Removes** | Nothing |
-| **Adds** | One manifest field, a hash part, one roster rule, two packs. Permanent by design |
+| **Adds** | One manifest field and its allow-list, a hash part, one roster rule, two packs. Permanent by design |
 | **Leaves** | `.claude/agents/` unread. No one-click bundled-plugin list on the Plugins screen |
 
 **Net: up, small.** No second walk, hash, record or enable path.
