@@ -48,6 +48,42 @@ describe("checkClaudeCodeReadiness under a host's default auth preference", () =
   });
 });
 
+describe("a stopped check under prefer-login", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetClaudeCodeAuthPreferenceCache();
+  });
+
+  // The login probe `prefer-login` runs first starts Claude Code too: a stop must end it, or it
+  // keeps running, and writing under $HOME, after the host that started it has stopped.
+  it("closes the login probe's Claude Code when the check is stopped", async () => {
+    vi.stubEnv("FSD_CLAUDE_CODE_AUTH", "");
+    const started: Array<{ env: Record<string, string> | undefined; closed: boolean }> = [];
+    const importSdk = async () => ({
+      query: (args: { prompt: AsyncIterable<unknown>; options?: { env?: Record<string, string> } }) => {
+        const run = { env: args.options?.env, closed: false };
+        started.push(run);
+        return {
+          async *[Symbol.asyncIterator]() {},
+          // Never answers: only a stop ends it.
+          accountInfo: () => new Promise<Record<string, unknown>>(() => undefined),
+          close: () => {
+            run.closed = true;
+          },
+        };
+      },
+    });
+    const stop = new AbortController();
+    const answer = checkClaudeCodeReadiness({ env: { ANTHROPIC_API_KEY: "sk-direct" }, defaultAuth: "prefer-login", importSdk, signal: stop.signal, timeoutMs: 60_000 });
+    await vi.waitFor(() => expect(started).toHaveLength(1));
+    // The key-less environment: this is the login probe, not the account probe after it.
+    expect(started[0]!.env?.ANTHROPIC_API_KEY).toBeUndefined();
+    stop.abort();
+    await vi.waitFor(() => expect(started.every((run) => run.closed)).toBe(true), { timeout: 2_000 });
+    await answer;
+  });
+});
+
 /** A scripted SDK whose `query` answers `accountInfo` with `info`, recording what it was handed. */
 function scriptedSdk(info: () => Promise<Record<string, unknown>>) {
   const seen = { env: undefined as unknown, messagesSent: 0, closed: false };

@@ -16,7 +16,8 @@
  * It serves one flow of its own, `harnesses`, through workforce's `flows` slot,
  * whose `readiness` view has one entry per harness filled, read with no
  * session; `{ refresh: true }` checks them again. Its `codingBoard` view is a
- * conversation's coding board, at user scope (`codingBoardViewRef`). With `logReadiness`, it checks them at start and logs a table.
+ * conversation's coding board, at user scope (`codingBoardViewRef`). With `logReadiness`, it checks them once the app serves and
+ * logs a table; stopping the app ends those checks.
  *
  * Only this subpath imports workforce: the package root never does.
  */
@@ -44,7 +45,11 @@ import { assertBranchPrefix } from "../workspace";
 
 /** The harness kit's config: where runs work, and the coding worker flow's policy. */
 export type HarnessesConfig = CoderFlowOptions & {
-  /** Check every harness at start and log the rows as a table, never awaited: a missing sign-in never stops the app. Default false. */
+  /**
+   * Check every harness once the app serves and log the rows as a table, never
+   * awaited: a missing sign-in never stops the app. Stopping the app aborts the
+   * checks, and `dispose()` waits for them (the kit's start-up work). Default false.
+   */
   logReadiness?: boolean;
   /**
    * Give the `readiness` view's callers who each harness is signed in as (an
@@ -122,11 +127,20 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
  * One readiness read per filled slot: the capability `contributes` adds and
  * the view `install` serves read the same kept rows.
  */
+/**
+ * Why there is a stop at all: a real readiness check starts a process (Claude Code writes under
+ * `$HOME`), and a check started by any read (the start log, the readiness view, a task's refusal)
+ * must end when the app stops. So each read is built with a stop, which `onStarted` links to the
+ * engine's `host.signal`.
+ */
+const stops = new WeakMap<HarnessReadinessRead, AbortController>();
+
 const readinessOf = (() => {
   const reads = new WeakMap<object, HarnessReadinessRead>();
   return (filled: Readonly<Record<string, Harness>>): HarnessReadinessRead => {
     let read = reads.get(filled);
     if (read === undefined) {
+      const stop = new AbortController();
       read = harnessReadiness(
         Object.fromEntries(
           Object.values(filled).map((harness) => [
@@ -134,7 +148,9 @@ const readinessOf = (() => {
 { label: harness.label ?? harness.id, check: harness.readiness },
           ]),
         ),
+        { signal: stop.signal },
       );
+      stops.set(read, stop);
       reads.set(filled, read);
     }
     return read;
@@ -199,7 +215,20 @@ export const harnesses = defineKit({
     };
   },
   install: ({ config, slots }) => {
-    if (config.logReadiness === true) void readinessOf(slots.harnesses).read().then((entries) => console.log(formatHarnessReadiness(entries)));
-    return { flows: [] };
+    const readiness = readinessOf(slots.harnesses);
+    const stop = stops.get(readiness)!;
+    return {
+      flows: [],
+      // Start-up work, so `dispose()` waits for the start log.
+      onStarted: async ({ signal }) => {
+        if (signal !== undefined) {
+          if (signal.aborted) stop.abort();
+          else signal.addEventListener("abort", () => stop.abort(), { once: true });
+        }
+        if (config.logReadiness !== true) return;
+        const entries = await readiness.read();
+        if (!stop.signal.aborted) console.log(formatHarnessReadiness(entries));
+      },
+    };
   },
 });
