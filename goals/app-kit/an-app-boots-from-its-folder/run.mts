@@ -180,9 +180,8 @@ const fillJsOnly: Plugin = {
   },
 };
 
-/** Build the app's pages into its `dist/`, which `getAssetPath()` names: its panels and its Settings screen, knowing no fill and no plugin. */
-async function buildPages(control: string): Promise<void> {
-  const dist = join(BOOT, "dist");
+/** Build the app's pages into `dist`, this run's own folder, which `getAssetPath()` names through `GOAL_APP_DIST`: its panels and its Settings screen, knowing no fill and no plugin. */
+async function buildPages(control: string, dist: string): Promise<void> {
   await build({
     entryPoints: [join(BOOT, "page.tsx")],
     bundle: true,
@@ -242,7 +241,9 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
   .leg("a", "a new app on createAppCli alone: init, its folder's settings and data, a plugin's styled fill and settings page, a linked settings file refused, refused env names, and git", async ({ home, scratch, control, host, check, over, evidence, until, defer }) => {
     const root = repository(join(scratch, "work", "boot"));
     const BIN = join(BOOT, "bin.mts");
-    const env = launchEnv(home, { BOOT_APP_DEFAULT_FOLDER: join(home, "BootApp") });
+    // The pages are built per run, under its scratch folder, never in the fixture: a concurrent run serves its own.
+    const dist = join(scratch, `boot-dist-${STAMP}`);
+    const env = launchEnv(home, { BOOT_APP_DEFAULT_FOLDER: join(home, "BootApp"), GOAL_APP_DIST: dist });
     const app = (args: string[], cwd = scratch) => {
       const ran = spawnSync(TSX, [BIN, ...args], { cwd, env, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 60_000 });
       return { status: ran.status ?? 1, out: `${ran.stdout}${ran.stderr}` };
@@ -268,7 +269,7 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     writeFileSync(join(root, ".flow-state", ".env"), `${planted}\nGOAL_FOLDER_ONLY=folder\n`);
     const counted = REFUSED_NAMES.filter((name) => !LAUNCH_KEPT.has(name));
 
-    await buildPages(control);
+    await buildPages(control, dist);
     const port = await freePort();
     const started = await host({ name: "a: boot-app start", command: TSX, args: [BIN, "start", "--port", String(port), "--no-open"], cwd: root, env, port, readyLog: /API:/ });
     const first = (await action(started.origin, "boot", "info", {}, { userId: OPERATOR })).output ?? {};
@@ -412,10 +413,11 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     mkdirSync(root, { recursive: true });
     const endpoint = await modelEndpoint();
     defer(() => endpoint.close());
-    const env = launchEnv(home, { OPENAI_BASE_URL: endpoint.base });
+    const dist = join(scratch, `team-dist-${STAMP}`);
+    const env = launchEnv(home, { OPENAI_BASE_URL: endpoint.base, GOAL_APP_DIST: dist });
     // The app serves no pages of its own; `start` still wants its built index.
-    mkdirSync(join(TEAM, "dist"), { recursive: true });
-    writeFileSync(join(TEAM, "dist", "index.html"), `<!doctype html><html><head><meta charset="utf-8"><title>Team</title></head><body>team app</body></html>`);
+    mkdirSync(dist, { recursive: true });
+    writeFileSync(join(dist, "index.html"), `<!doctype html><html><head><meta charset="utf-8"><title>Team</title></head><body>team app</body></html>`);
     const init = spawnSync(TSX, [join(TEAM, "team-bin.mts"), "init", root, "--trust"], { cwd: scratch, env, encoding: "utf8", timeout: 60_000 });
     if (init.status !== 0) throw new Error(`setup: team-app init exited ${init.status}: ${(init.stdout + init.stderr).slice(-600)}`);
     // The install's key; a different one in ~/.flow-state/.env and in alice's user scope, neither of which may be read.
