@@ -87,7 +87,7 @@ mechanisms:
     doc: docs/architecture/flows-and-actions.md
 
   - id: kit-folder
-    job: Read a folder an app hands a kit without following a symlink, and refuse every entry no reader claimed. The walk primitives (classify, openRoot, openStructuralDirectory and the refusal wordings) on the Node-only engine/folder subpath, and the claim pass createFlowState runs over each kit's folder. Also the shared walk that fills slots from files (fillFromFiles), one walk per scope across a host's trusted scopes and enabled plugins, with treeHash, the hash a plugin is enabled by, listFiles, the listing it hashes, passedPlugins, the gate's verdict a host imports a plugin's code by, and the install report.
+    job: Read the folders an app names without following a symlink. The walk primitives (classify, openRoot, openStructuralDirectory, ignoredName and the refusal wordings) on the Node-only engine/folder subpath, and the shared walk that fills slots from files (fillFromFiles), one walk per scope across a host's trusted scopes and enabled plugins (an app's own folder read only where a slot's pattern reaches), with treeHash, the hash a plugin is enabled by, listFiles, the listing it hashes, passedPlugins, the gate's verdict a host imports a plugin's code by, and the install report.
     package: "@flow-state-dev/engine"
     anchor: openRoot
     file: packages/engine/src/folder/walk.ts
@@ -97,7 +97,7 @@ mechanisms:
     doc: docs/architecture/kits.md
 
   - id: kit
-    job: Install a feature into an app with one config object. A kit declares the kits it requires, the slots other kits fill, an optional folder it owns, and an install that returns flows; createFlowState({ kits }) orders them, merges slots and reads each folder through the claim pass.
+    job: Install a feature into an app with one config object. A kit declares the kits it requires, the slots other kits and files fill, and an install that returns flows; createFlowState({ kits, folders }) orders them, fills slots from the app's folders through the shared walk, and merges slots.
     package: "@flow-state-dev/core"
     anchor: defineKit
     file: packages/core/src/kit/define-kit.ts
@@ -110,7 +110,7 @@ mechanisms:
 
   # The app kit's readers of an app's .flow-state/ folder (@flow-state-dev/app/host, FIX-3176).
   - id: app-folder-scopes
-    job: Where an app's .flow-state/ folder is read. The user scope (~/.flow-state/, or the principal's own folder on a multi-principal host) comes first, then the working root's .flow-state/. dataDir gives each app its data root under data/<app>/.
+    job: Where an app's .flow-state/ folder is read. The user scope (~/.flow-state/, the personal layer, or for settings the principal's own folder on a multi-principal host) comes first, then the working root's .flow-state/, the install. Keys are per install, so no user scope is read for them on any host. dataDir gives each app its data root under data/<app>/.
     package: "@flow-state-dev/app"
     anchor: resolveScopes
     file: packages/app/src/scopes.ts
@@ -128,18 +128,18 @@ mechanisms:
     file: packages/app/src/settings.ts
     builtOn: [kit, app-folder-scopes, app-folder-trust]
     overlaps:
-      - { id: kit, relation: distinct-jobs, note: "A kit's factory checks the config an app passes at install. This reads the same schema (configSchema) from settings.json without installing the kit. Teammates' server/settings.ts does the same job and goes in FIX-3169." }
+      - { id: kit, relation: distinct-jobs, note: "A kit's factory checks the config an app passes at install. This reads the same schema (configSchema) from settings.json without installing the kit. Teammates reads its settings through this (its kit's config, server/kit.ts) and keeps no loader of its own." }
     status: canonical
     doc: specs/issues/FIX-3176/SPEC.md
 
   - id: app-keys
-    job: The one .env loader. Highest first, it reads the launch environment (snapshotted before any file is read), --dotenv files, the user .env, then, only once the folder is trusted, the folder .env and fsdev's .env.local walk-up. A found file fills only unset names and never sets a proxy or a provider base URL. writeKey changes one key in a scope's .env. The loader never assigns process.env.
+    job: The one .env loader. Keys are per install, every app run from one .flow-state/ sharing its .env. Highest first, it reads the launch environment (snapshotted before any file is read), --dotenv files, then, only once the folder is trusted, the install's .flow-state/.env and fsdev's .env.local walk-up. ~/.flow-state/.env, the personal layer, is never read for keys; one that holds keys is named in ignored. A found file fills only unset names and never sets a proxy or a provider base URL. writeKey changes one key in the install's .env, and refuses the user scope by name. The loader never assigns process.env.
     package: "@flow-state-dev/app"
     anchor: readKeys
     file: packages/app/src/keys.ts
     builtOn: [app-folder-scopes, app-folder-trust]
     overlaps:
-      - { id: fsdev, relation: distinct-jobs, note: "fsdev's own loader (load-env.ts, an unrestricted .env.local walk-up) moved here and was deleted. fsdev now applies readKeys' result to process.env at one site. Teammates' server/env-file.ts is the same job as this row and goes in FIX-3169." }
+      - { id: fsdev, relation: distinct-jobs, note: "fsdev's own loader (load-env.ts, an unrestricted .env.local walk-up) moved here and was deleted. fsdev now applies readKeys' result to process.env at one site. Teammates keeps no env-file loader of its own: its keys come through this row." }
       - { id: coding-harness, relation: distinct-jobs, note: "harnessEnv decides which names a harness child sees. This decides which values the host process holds. The proxy names are one list (PROXY_ENV_NAMES) shared by both." }
     status: canonical
     doc: specs/issues/FIX-3176/SPEC.md
@@ -157,7 +157,7 @@ mechanisms:
 
   # The app kit's UI slots (@flow-state-dev/app, FIX-3178).
   - id: app-ui-slots
-    job: A place on an app's screen other kits fill with components. A UI slot is an ordinary keyed kit slot of uiSlotValue (an entry module and a title). The host builds every fill when it starts (bundleEntry, HOST_LIBRARIES left for the page to supply) and lists them through a view; UiSlot imports them all at once and draws each in its own error boundary. Item renderers are one, folded into the registry FlowProvider takes. This row covers every export of the job, uiSlotValue, itemRenderers, bundleEntry and HOST_LIBRARIES (./kit); buildUiFills and serveUiFills (./host), and uiFills on the folder createAppCli opens, which an app's start hook calls with the kits it installs to build them into the app's data folder and serve them; UiSlot, useUiSlot, UiRenderers and provideHostLibraries, which adds a @flow-state-dev/* package to the libraries the page supplies its fills (./react).
+    job: A place on an app's screen other kits fill with components. A UI slot is an ordinary keyed kit slot of uiSlotValue (an entry module and a title). The host builds every fill when it starts (bundleEntry, HOST_LIBRARIES left for the page to supply) and lists them through a view; UiSlot imports them all at once and draws each in its own error boundary. Item renderers are one, folded into the registry FlowProvider takes. A slot's value may add fields of the app's own with uiSlotValueWith (a tab's order, an item's opens), listed with each fill. This row covers every export of the job, uiSlotValue, uiSlotValueWith, itemRenderers, bundleEntry and HOST_LIBRARIES (./kit); buildUiFills and serveUiFills (./host), and uiFills on the folder createAppCli opens, which an app's start hook calls with the kits it installs to build them into the app's data folder and serve them; UiSlot, useUiSlot, UiFill (one fill in its boundary, for a page that lays a slot out itself), UiRenderers and provideHostLibraries, which adds a @flow-state-dev/* package to the libraries the page supplies its fills (./react).
     package: "@flow-state-dev/app"
     anchor: buildUiFills
     file: packages/app/src/host/ui-fills.ts
@@ -170,23 +170,23 @@ mechanisms:
 
   # The app kit's host and command line (@flow-state-dev/app/host, FIX-3181).
   - id: app-host
-    job: Serve an app's runtime (its flow API under /api/flows, its pages at the root, the DevTool beside them) under the one restart parent. The parent re-runs the command as a child on fixed ports, restarts it on exit 75 always (requestRestart) and on a file change only under --watch (fsdev dev, Shift Manager's --dev; an app's start never watches), opens the browser once and drains on SIGTERM. fsdev dev and Shift Manager hand it their runtime; an app's start does through app-cli. AppHostError, reportWatchFiles and resolvePackageExport are its pieces.
+    job: Serve an app's runtime (its flow API under /api/flows, its pages at the root, the DevTool beside them) under the one restart parent. The parent re-runs the command as a child on fixed ports, restarts it on exit 75 always (requestRestart) and on a file change only under --watch (fsdev dev, Shift Manager's --dev; an app's start never watches), opens the browser once, and stops a child by asking it to close over their IPC channel, with SIGTERM only as the fallback. It counts a child ready only on the port it fixed and once it gets an HTTP answer there, and reports that port, its restarts and its exit to a launcher that set FSDEV_LAUNCHER=ipc (LauncherEvent), and stops when that channel closes. With restarts (RestartSupervision) it supervises a restart a child asked for until the next child is ready; one that exits, is signalled, reports a throw or misses the readiness timeout is stopped, put back, and followed by one recovery start. With signIn it signs callers in on every port it opens (sign-in, composed on serve()'s own request path and upgrade handler; GET /healthz and the sign-in routes open), verifying the operator before any flow's resolver names the principal; the parent makes the cookie key once and hands it to each child over IPC, so a restart signs no one out. serve()'s network guard still runs behind it. fsdev dev, fsdev serve (no app, no DevTool, no restart parent, no sign-in) and Shift Manager hand it their runtime; an app's start does through app-cli. AppHostError, reportWatchFiles and resolvePackageExport are its pieces.
     package: "@flow-state-dev/app"
     anchor: runAppHost
     file: packages/app/src/host/server/serve-host.ts
     builtOn: [host]
     overlaps:
       - { id: host, relation: distinct-jobs, note: "host is the process that holds createFlowState and answers a platform; node's serve() is its adapter. This decides which process serves (parent or child), restarts it and serves an app's pages beside the API, through that adapter." }
-      - { id: fsdev, relation: distinct-jobs, note: "fsdev dev was the host; it now resolves only its runtime (a config, or discovered flows) and hands it here. Teammates' server/supervise.ts is a second restart parent and goes in FIX-3169." }
+      - { id: fsdev, relation: distinct-jobs, note: "fsdev dev and fsdev serve were hosts; they now resolve only their runtime (a config, or discovered flows) and hand it here. Teammates' start is createAppCli's, so it runs under this restart parent too, and its serve is that start with the sign-in required." }
     status: canonical
     doc: specs/issues/FIX-3181/SPEC.md
 
   - id: app-cli
-    job: The command line every app on the kit gets, init, start and doctor, from createAppCli. init makes the folder's .flow-state/ and is trust's one confirmation (confirmTrust, which fsdev init calls too, asking through terminalPrompt) - a terminal's yes or --trust, over every kit, asking again for each kit not confirmed. start opens a folder (the one named, this one when it holds settings.json, else the app's own) in the spec's order and serves the app's start hook through app-host; on a multi-principal host each model call resolves with its principal's keys. doctor reads and reports.
+    job: The command line every app on the kit gets, init, start, doctor and hash-password, from createAppCli. init makes the folder's .flow-state/ and is trust's one confirmation (confirmTrust, which fsdev init calls too, asking through terminalPrompt) - a terminal's yes or --trust, over every kit, asking again for each kit not confirmed. start opens a folder (the one named, this one when it holds settings.json, else the app's own) in the spec's order and serves the app's start hook through app-host; on a multi-principal host every principal's model calls use the app's keys. A restart the app asked for that fails, a settings file that fails to load included, is put back by the restart parent from its own copies (put-back.ts, from the enables copied at each ready and every settings file and the whole allow file copied after the old child exits and before the new child exists, written under the trust lock; a plugin whose files changed comes back off, one whose files are gone is named removed), recorded for the settings page, and followed by one recovery start; the failing child only reports its throw and writes nothing. A cold start never rewrites settings. Off loopback start needs <APP>_PASSWORD_HASH (with _SECURE_COOKIE, _ALLOW_HTTP, _TRUST_PROXY, read from the launch environment only, never a folder .env) and serves behind app-host's sign-in; with no hash it binds loopback only (exit 2), whatever the app's resolver, and a hash turns the sign-in on loopback too. A flow serve()'s guard refuses behind the sign-in exits 2. hash-password reads a password on stdin and prints the hash; signInVariables and sessionCookie name the variables and the cookie. doctor reads and reports.
     package: "@flow-state-dev/app"
     anchor: createAppCli
     file: packages/app/src/host/cli/cli.ts
-    builtOn: [app-host, app-folder-scopes, app-kit-settings, app-keys, app-folder-trust]
+    builtOn: [app-host, sign-in, app-folder-scopes, app-kit-settings, app-keys, app-folder-trust]
     overlaps:
       - { id: app-folder-trust, relation: distinct-jobs, note: "app-folder-trust records and reads trust (grantTrust, resolveTrust). This is the one place that asks the operator before grantTrust is called." }
     status: canonical
@@ -509,7 +509,7 @@ mechanisms:
     doc: docs/architecture/authentication.md
 
   - id: sign-in
-    job: A password sign-in in front of a self-hosted server that other machines reach, gating every request behind a signed session cookie, with slow guessing and the start refused off loopback over plain HTTP (`plainHttpRefusal`). It names no principal; the super app and `teammates serve` put it in front of what they proxy.
+    job: A password sign-in in front of a self-hosted server that other machines reach, gating every request behind a signed session cookie, with slow guessing and the start refused off loopback over plain HTTP (`plainHttpRefusal`). It names no principal; the super app puts it in front of what it proxies, and serve({ signIn }) runs it on its own port, which is how app-host signs every kit app's callers in, `teammates serve` included.
     package: "@flow-state-dev/node"
     anchor: createSignIn
     file: packages/node/src/sign-in.ts
@@ -787,10 +787,10 @@ mechanisms:
     doc: docs/architecture/workforce-default-worker-flow.md
 
   - id: worker-loader
-    job: Read a workforce folder (WORKER.md, teams, references, resources) through a kit's folder, every path it reads claimed and every reader problem a refusal, into the records the workforce kit hires. Node-only.
+    job: Read the workforce folder in every folder in scope (WORKER.md, teams, skills, packages, resources, references, and the code fsdev gen registers), one slot per convention filled by the shared walk, each reader handed one file and a rejection failing the install, and assemble the fills into the records the workforce kit hires. Node-only.
     package: "@flow-state-dev/workforce"
-    anchor: readWorkforceFolder
-    file: packages/workforce/src/loader/read-workforce-folder.ts
+    anchor: workforceFileSlots
+    file: packages/workforce/src/loader/slots.ts
     builtOn: [workforce, kit-folder]
     overlaps: []
     status: canonical
@@ -1038,8 +1038,8 @@ mechanisms:
   - id: fsdev
     job: The terminal interface. fsdev run executes a flow, fsdev dev serves it with the DevTool, fsdev gen calls a package's generator hook.
     package: "@flow-state-dev/fsdev"
-    anchor: executeDevCommand
-    file: packages/fsdev/src/commands/dev.ts
+    anchor: loadFsdevConfig
+    file: packages/fsdev/src/load-config.ts
     builtOn: [execution, host]
     overlaps: []
     status: canonical

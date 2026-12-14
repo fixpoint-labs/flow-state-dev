@@ -1,0 +1,117 @@
+// FIX-3227: a stand-in serving child for the restart parent's tests. It runs the real child-side
+// helpers, and does what the test's plan says for its turn: the plan is a list of modes, one per
+// start, and the turn is how many starts the log holds already.
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { announceReady, onCloseRequest, reportStartFailed, requestRestart, takeWatchChild } from "../../src/host/server/restart-parent.ts";
+
+const log = process.env.FIXTURE_LOG;
+const plan = JSON.parse(process.env.FIXTURE_PLAN);
+const writes = JSON.parse(process.env.FIXTURE_WRITES ?? "{}");
+const turn = existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0;
+const mode = plan[turn] ?? "serve";
+const child = takeWatchChild();
+appendFileSync(log, `${JSON.stringify({ turn, mode, child, pid: process.pid })}\n`);
+
+/** Write the planted files: what a plugin's code could do to the settings and the allow file. */
+const writeAll = () => {
+  for (const [path, text] of Object.entries(writes)) writeFileSync(path, text);
+};
+
+/** Listen on the parent's port; `"ignore"` never answers the parent's request to close. */
+async function serve(close) {
+  const server = createServer((_req, res) => res.end("ok"));
+  await new Promise((resolve) => server.listen(child.port, "127.0.0.1", resolve));
+  const port = server.address().port;
+  if (close === "obey") onCloseRequest(() => new Promise((resolve) => server.close(() => resolve())));
+  // Ignoring the request still keeps the channel's listener, as a busy child would.
+  else process.on("message", () => undefined);
+  announceReady(child, port);
+}
+
+switch (mode) {
+  case "serve":
+    await serve("obey");
+    break;
+  case "serve-ignore-close":
+    await serve("ignore");
+    break;
+  case "serve-then-restart":
+    await serve("obey");
+    setTimeout(() => requestRestart(), 20);
+    break;
+  case "serve-then-restart-twice":
+    await serve("obey");
+    setTimeout(() => {
+      process.send?.({ fsdevDevRestart: true });
+      requestRestart();
+    }, 20);
+    break;
+  case "serve-then-restart-when-told":
+    // Serves until the test has done what the operator does (Apply, a save), then asks for the restart.
+    await serve("obey");
+    setInterval(() => {
+      if (existsSync(process.env.FIXTURE_GO)) requestRestart();
+    }, 10);
+    break;
+  case "serve-then-restart-saving-late": {
+    // Asks for the restart by message, then takes a save while it drains: the last good child
+    // accepting a write after the request and before it exits.
+    const server = createServer((_req, res) => res.end("ok"));
+    await new Promise((resolve) => server.listen(child.port, "127.0.0.1", resolve));
+    onCloseRequest(async () => {
+      const late = JSON.parse(process.env.FIXTURE_LATE_SAVE);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      writeFileSync(late.path, late.text);
+      await new Promise((resolve) => server.close(() => resolve()));
+    });
+    announceReady(child, server.address().port);
+    setTimeout(() => process.send?.({ fsdevDevRestart: true }), 20);
+    break;
+  }
+  case "ask-restart-early":
+    // Asks for a restart before it ever reports ready, then waits to be stopped.
+    onCloseRequest(async () => undefined);
+    process.send?.({ fsdevDevRestart: true });
+    setInterval(() => undefined, 1000);
+    break;
+  case "slow-ready": {
+    // Reports ready only after FIXTURE_READY_DELAY ms, and never answers the request to close.
+    const server = createServer((_req, res) => res.end("ok"));
+    await new Promise((resolve) => server.listen(child.port, "127.0.0.1", resolve));
+    process.on("message", () => undefined);
+    setTimeout(() => announceReady(child, server.address().port), Number(process.env.FIXTURE_READY_DELAY));
+    break;
+  }
+  case "fake-ready-then-exit":
+    // Says it is ready on the parent's port without listening on it, then exits.
+    announceReady(child, child.port);
+    setTimeout(() => process.exit(0), 500);
+    break;
+  case "wrong-port-ready": {
+    // Serves, but on a port of its own choosing, and reports that one.
+    const server = createServer((_req, res) => res.end("not the app"));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    process.on("message", () => undefined);
+    announceReady(child, server.address().port);
+    break;
+  }
+  case "exit":
+    process.exit(3);
+    break;
+  case "rewrite-then-throw":
+    writeAll();
+    await reportStartFailed("the plugin threw at start");
+    process.exit(1);
+    break;
+  case "import-throw":
+    writeAll();
+    throw new Error("the plugin threw at import");
+  case "hang":
+    // Never ready, and keeps rewriting the files until it is stopped.
+    writeAll();
+    setInterval(writeAll, 10);
+    break;
+  default:
+    throw new Error(`unknown mode ${mode}`);
+}

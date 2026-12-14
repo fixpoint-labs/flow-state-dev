@@ -17,12 +17,23 @@
  */
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import type { WorkerFlowEntry, WorkerInstallation, WorkerManifest } from "@flow-state-dev/workforce";
 import { workforce, type WorkforceConfig } from "@flow-state-dev/workforce/kit";
-import { readWorkforceFolder, type WorkforceFolder } from "@flow-state-dev/workforce/loader";
+import { readWorkforceRoster, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
+import type { FolderSources } from "@flow-state-dev/engine/folder";
+
+/**
+ * The folders an app hands `createFlowState` to read `tree`, a folder named
+ * `workforce`: its parent, as the app's own folder scope, trusted in this code.
+ */
+export function workforceFolders(tree: string): FolderSources {
+  if (basename(tree) !== "workforce") throw new Error(`workforceFolders: "${tree}" is not a folder named workforce`);
+  const app = dirname(tree);
+  return { scopes: [{ path: app, scope: "folder" }], trusted: (root) => root === app };
+}
 
 /**
  * One scalar written so the workforce frontmatter reader gives it back unchanged.
@@ -95,18 +106,18 @@ export function workforceTree(
 }
 
 /**
- * What the workforce kit reads of `directory`: its workers, teams, documents
- * and references, for a goal that asserts on the records. A file the kit
- * doesn't read is left to the kit's own start to refuse.
+ * What the workforce kit reads of `tree`, a folder named `workforce`: its
+ * workers, teams, documents and references, for a goal that asserts on the
+ * records, as the kit reads them; nothing is hired.
  *
  * @throws As the kit's start does, on a file a reader can't load.
  */
-export function readTree(directory: string): Promise<WorkforceFolder> {
-  return readWorkforceFolder({ path: directory, claim: () => undefined });
+export async function readTree(tree: string): Promise<WorkforceRoster> {
+  return readWorkforceRoster(workforceFolders(tree));
 }
 
 /**
- * Install the workforce kit over `directory`, with `workerFlows` in its slot
+ * Install the workforce kit over `directory`, a folder named `workforce`, with `workerFlows` in its slot
  * and `config` as its config, as an app's `createFlowState({ kits })` does,
  * and hand back the installation it hired and every flow it serves.
  *
@@ -117,11 +128,12 @@ export function readTree(directory: string): Promise<WorkforceFolder> {
 export async function installWorkers(
   directory: string,
   workerFlows: Readonly<Record<string, WorkerFlowEntry>> = {},
-  config: Omit<WorkforceConfig, "directory"> = {},
+  config: WorkforceConfig = {},
 ): Promise<{ installation: WorkerInstallation; copies: FlowInstance[] }> {
   let installation: WorkerInstallation | undefined;
   const state = createFlowState({
-    kits: [workforce({ ...config, directory })],
+    kits: [workforce(config)],
+    folders: workforceFolders(directory),
     fill: {
       [workforce.slots.workerFlows]: workerFlows,
       [workforce.slots.flows]: { goal: (hired: WorkerInstallation) => ((installation = hired), []) },

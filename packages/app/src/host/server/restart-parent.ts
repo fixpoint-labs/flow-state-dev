@@ -1,16 +1,30 @@
 /**
  * The app host's one restart parent: the command re-runs itself as a child on
  * fixed ports, restarts it on exit 75 always and on a file change only under
- * `--watch` (`node --watch`, loopback only), opens the browser once, and drains
- * it on SIGTERM. A `--watch` child's pages reload when the next child answers.
+ * `--watch` (`node --watch`, loopback only), opens the browser once, and stops
+ * a child by asking it to close over their channel, with SIGTERM only as the
+ * fallback. A `--watch` child's pages reload when the next child answers.
+ * A host with a sign-in has the parent make the cookie key once and hand it,
+ * with the password's hash, to each child that asks, over the IPC channel: a
+ * restart signs no one out, and no child's environment holds the hash.
+ *
+ * The parent tells whatever launched it (a desktop window, over its own IPC
+ * channel) the port each serving child bound, when it restarts and when it
+ * ends; the launcher closing that channel stops the command. With
+ * {@link RestartSupervision}, a restart a child asked for is supervised until
+ * the next child is ready, and one that fails is undone from the parent's own
+ * copies (`put-back.ts`).
  */
+// FIX-3227: the supervised restart; the launcher channel and cooperative stop are FIX-3156's seams.
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readdirSync, statSync, watch } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import type { ServerResponse } from "node:http";
 import { extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { errorText } from "@flow-state-dev/core/helpers";
 import type { PageHandler } from "@flow-state-dev/node";
 
 /** The environment variable a parent hands its children their ports in. */
@@ -33,6 +47,15 @@ export interface WatchChild {
   readonly devtoolPort?: number;
   /** Set for a child that runs without `node --watch`, restarted only on exit 75. Absent: a `--watch` child. */
   readonly restartOnly?: boolean;
+  /** Set for every child after the parent's first: its start follows a restart. */
+  readonly restarted?: boolean;
+  /**
+   * Set for the one child the parent starts after it undid a failed restart
+   * ({@link RestartSupervision}). The parent hands it to that child only.
+   */
+  readonly recovering?: boolean;
+  /** Set when the parent holds a sign-in: the child asks for it ({@link takeHandedSignIn}). */
+  readonly signIn?: true;
 }
 
 /**
@@ -58,6 +81,159 @@ export function requestRestart(): never {
   process.exit(RESTART_EXIT_CODE);
 }
 
+/**
+ * Tell the restart parent this start failed with `message`, a throw the start
+ * caught, before the process exits. The parent records it as the failure of a
+ * requested restart; the child itself puts nothing back. Resolves once the
+ * message is sent, or at once outside a supervised child.
+ */
+export function reportStartFailed(message: string): Promise<void> {
+  return new Promise((resolve) => {
+    if (process.send === undefined) return resolve();
+    process.send({ fsdevStartFailed: message }, () => resolve());
+  });
+}
+
+/**
+ * Close this child when its restart parent asks (`fsdevClose`), then exit 0:
+ * the parent's cooperative stop, which drains as SIGTERM would, and works where
+ * a signal is a forced kill. A no-op outside a supervised child.
+ */
+export function onCloseRequest(close: () => Promise<void>): void {
+  if (process.send === undefined) return;
+  let asked = false;
+  process.on("message", (message) => {
+    if (asked || typeof message !== "object" || message === null || !("fsdevClose" in message)) return;
+    asked = true;
+    void close().finally(() => process.exit(0));
+  });
+}
+
+/** How long a child waits for its parent to hand it the sign-in. */
+const SIGN_IN_TIMEOUT_MS = 10_000;
+
+/** What a restart parent hands each child that serves behind its sign-in. */
+export interface HandedSignIn {
+  /** The cookie key: the same for every child, so a cookie one signed survives a restart. */
+  readonly key: string;
+  /** The password's hash, kept out of the child's environment so nothing the child starts inherits it. */
+  readonly hash: string;
+}
+
+/** The parent's one answer to this process: `start` and the host both read it. */
+let handedSignIn: Promise<HandedSignIn> | undefined;
+
+/**
+ * The sign-in, asked of the restart parent over the IPC channel (never the
+ * environment or a file), once per process: a second call gets the same
+ * answer. Node's IPC channel is a pipe on every platform.
+ *
+ * @throws Error when this process has no parent to ask, or it doesn't answer in time.
+ */
+export function takeHandedSignIn(): Promise<HandedSignIn> {
+  handedSignIn ??= readSignInFromParent();
+  return handedSignIn;
+}
+
+function readSignInFromParent(): Promise<HandedSignIn> {
+  return new Promise((resolve, reject) => {
+    if (process.send === undefined) return reject(new Error("No restart parent to hand this server the sign-in."));
+    const onMessage = (message: unknown) => {
+      if (typeof message !== "object" || message === null || !("fsdevSignIn" in message)) return;
+      clearTimeout(timer);
+      process.off("message", onMessage);
+      const handed = message.fsdevSignIn as HandedSignIn;
+      resolve({ key: String(handed.key), hash: String(handed.hash) });
+    };
+    const timer = setTimeout(() => {
+      process.off("message", onMessage);
+      reject(new Error("The restart parent didn't hand this server the sign-in."));
+    }, SIGN_IN_TIMEOUT_MS);
+    process.on("message", onMessage);
+    process.send({ fsdevSignInWanted: true });
+  });
+}
+
+/**
+ * The sign-in this process's restart parent holds, or `undefined` when it is
+ * not a restart child or its parent has no sign-in. Reads the child's mark
+ * without taking it, so the host's {@link takeWatchChild} still finds it.
+ */
+export function signInFromParent(): Promise<HandedSignIn | undefined> {
+  const raw = process.env[CHILD_ENV];
+  if (raw === undefined || (JSON.parse(raw) as WatchChild).signIn !== true) return Promise.resolve(undefined);
+  return takeHandedSignIn();
+}
+
+/**
+ * The environment variable a launcher sets, beside an IPC channel, to hear the
+ * restart parent's {@link LauncherEvent}s: `ipc`. Read once and removed, so no
+ * child inherits it.
+ */
+export const LAUNCHER_ENV = "FSDEV_LAUNCHER";
+
+/**
+ * What the restart parent tells the process that launched it, as `{ fsdevLauncher: event }`:
+ * `ready` with the port the serving child bound, sent once its listen succeeded, on the first
+ * start and after each restart; `restarting` when the child it served is going away; `exited`
+ * with the command's exit code. The channel closing is the launcher's own signal.
+ */
+export type LauncherEvent =
+  | { readonly event: "ready"; readonly port: number; readonly url: string }
+  | { readonly event: "restarting" }
+  | { readonly event: "exited"; readonly code: number };
+
+/** The restart parent's side of its launcher's channel. */
+export interface LauncherChannel {
+  send(event: LauncherEvent): void;
+  /** `listener` runs once when the launcher closes the channel: the command then stops. */
+  onClosed(listener: () => void): void;
+  /** Let go of the channel, so the process can exit. */
+  close(): void;
+}
+
+/**
+ * This process's launcher channel: its IPC channel, when it was started with one and
+ * {@link LAUNCHER_ENV} set to `ipc`; else `undefined`. Removes the variable either way.
+ */
+export function takeLauncherChannel(): LauncherChannel | undefined {
+  const asked = process.env[LAUNCHER_ENV] === "ipc";
+  delete process.env[LAUNCHER_ENV];
+  if (!asked || process.send === undefined) return undefined;
+  return {
+    send: (event) => {
+      if (process.connected) process.send?.({ fsdevLauncher: event }, () => {});
+    },
+    onClosed: (listener) => void process.once("disconnect", listener),
+    close: () => {
+      if (process.connected) process.disconnect();
+    },
+  };
+}
+
+/**
+ * What the restart parent does around a restart a child asked for, so one that
+ * fails is undone. The parent calls these in order, and only these write.
+ */
+export interface RestartSupervision {
+  /** How long a child started by a requested restart has to report ready before it is stopped and counted failed. */
+  readonly readyTimeoutMs: number;
+  /** Each time a child reports ready. */
+  onReady(): void | Promise<void>;
+  /**
+   * Once a restart was asked for and the child that asked has exited, before the next child
+   * exists: every write that last good child accepted has landed, and the failing child can't
+   * have written yet.
+   */
+  onOldChildExited(): void | Promise<void>;
+  /**
+   * The child a requested restart started failed before it was ready (an exit, a signal, a throw it
+   * reported, or the readiness timeout) and has exited. Resolves whether to start once more: that
+   * child is the recovery start, whose own failure ends the command.
+   */
+  onRestartFailed(reason: string): Promise<boolean>;
+}
+
 /** Options for {@link superviseHost}. */
 export interface SuperviseOptions {
   host: string;
@@ -71,6 +247,16 @@ export interface SuperviseOptions {
   onFirstReady(url: string): void;
   /** Called each time a child is started again. */
   onRestarting?(): void;
+  /** The sign-in's cookie key, made once here, and the password's hash: handed to each child that asks ({@link takeHandedSignIn}). */
+  signIn?: HandedSignIn;
+  /** Supervise each restart a child asks for: absent, a child that fails ends the command. */
+  restarts?: RestartSupervision;
+  /** Where to report to the launcher. Default {@link takeLauncherChannel}'s. */
+  launcher?: LauncherChannel;
+  /** The child's node arguments. Default: this process's own entry and arguments, again. */
+  childArgs?: readonly string[];
+  /** How long a stop waits on each step (the close asked, then SIGTERM) before the next. Default 10 s. */
+  stopTimeoutMs?: number;
 }
 
 /** The supervising parent. */
@@ -78,96 +264,251 @@ export interface Supervisor {
   readonly url: string;
   readonly devtoolUrl: string | undefined;
   /**
-   * Settles with the exit code the command should end with: `0` once closed, or,
-   * without `watch`, the code of a child that exited for another reason than a restart.
+   * Settles with the exit code the command should end with: `0` once closed, or
+   * the code of a child that failed for another reason than a restart.
    */
   readonly exited: Promise<number>;
   close(): Promise<void>;
+}
+
+/** A stop's wait on each step. */
+const STOP_TIMEOUT_MS = 10_000;
+
+/** One child the parent started. */
+interface Running {
+  readonly process: ChildProcess;
+  /** Started by a restart a child asked for: a failure before ready is undone. */
+  readonly requested: boolean;
+  /** Started after a failed restart was undone: its failure ends the command. */
+  readonly recovering: boolean;
+  ready: boolean;
+  /** Set once its stop began: a ready it sends after that is ignored. */
+  stopping: boolean;
+  /** Set once it said it was ready: the parent is checking its port answers. */
+  probing?: boolean;
+  /** The throw the child reported, the timeout that stopped it, or a restart it asked for before it was ready. */
+  failure?: string;
+  timer?: NodeJS.Timeout;
+  readonly exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 }
 
 /**
  * Fix the ports, then run this process's entry again as a child with them:
  * under `node --watch` when `watch`, else plainly. Resolves once the child is
  * started; a port that can't be bound rejects first.
+ *
+ * A child asks for a restart with `fsdevDevRestart` or exit 75; the parent stops
+ * it (asking first: {@link stopChild}) and starts the next. With `restarts`, a
+ * child that restart started is supervised until it reports ready: a failure
+ * before then is stopped, put back through `restarts`, and followed by one
+ * recovery start.
  */
 export async function superviseHost(options: SuperviseOptions): Promise<Supervisor> {
   const port = await reservePort(options.host, options.port);
   const devtoolPort = options.devtool ? await reservePort(options.host, 0) : undefined;
-  const child: WatchChild = { port, ...(devtoolPort === undefined ? {} : { devtoolPort }), ...(options.watch ? {} : { restartOnly: true }) };
+  const child: WatchChild = { port, ...(devtoolPort === undefined ? {} : { devtoolPort }), ...(options.watch ? {} : { restartOnly: true }), ...(options.signIn === undefined ? {} : { signIn: true as const }) };
+  const launcher = options.launcher ?? takeLauncherChannel();
+  const restarts = options.restarts;
+  const stopTimeoutMs = options.stopTimeoutMs ?? STOP_TIMEOUT_MS;
   const preload = new URL(`./watch-preload${extname(fileURLToPath(import.meta.url))}`, import.meta.url);
   const watchArgs = options.watch ? ["--watch", "--watch-preserve-output", "--import", preload.href] : [];
-
-  const start = (): ChildProcess =>
-    spawn(
-      process.execPath,
-      [...process.execArgv, ...watchArgs, process.argv[1]!, ...process.argv.slice(2)],
-      { stdio: ["inherit", "inherit", "inherit", "ipc"], env: { ...process.env, [CHILD_ENV]: JSON.stringify(child) } },
-    );
+  const childArgs = options.childArgs ?? [...process.execArgv, ...watchArgs, process.argv[1]!, ...process.argv.slice(2)];
   const host = options.host.includes(":") ? `[${options.host}]` : options.host;
-  const url = `http://${host}:${port}/`;
-  let ready = false;
+  const urlOf = (bound: number) => `http://${host}:${bound}/`;
+  const url = urlOf(port);
+  // Where the parent checks a child's port: the bound host, or loopback for an all-interfaces bind.
+  const probeHost = options.host === "0.0.0.0" ? "127.0.0.1" : options.host === "::" || options.host === "[::]" ? "::1" : options.host;
+  // Every child after the first follows a restart (FIX-3191 D2).
+  let spawned = 0;
+  let firstReady = false;
   let closing = false;
+  // Set from a restart request until its next child is started, the put-back included: a second request is the same restart.
   let restarting = false;
-  let watcher: ChildProcess;
-  let exitedOnce: Promise<void>;
+  let current!: Running;
   let settle!: (code: number) => void;
   const exited = new Promise<number>((resolve) => (settle = resolve));
-  // `node --watch` can miss a SIGTERM that lands while it is restarting its
-  // child (it then waits on an exit that already happened), so send it again
-  // until it exits.
-  const stop = () => {
-    if (watcher.exitCode !== null || watcher.signalCode !== null) return;
-    const current = watcher;
-    current.kill("SIGTERM");
-    const again = setInterval(() => current.kill("SIGTERM"), 2_000);
-    current.once("exit", () => clearInterval(again));
+  const end = (code: number) => {
+    launcher?.send({ event: "exited", code });
+    launcher?.close();
+    settle(code);
   };
-  const again = () => {
-    options.onRestarting?.();
-    run();
-  };
-  const run = () => {
-    watcher = start();
-    exitedOnce = new Promise<void>((resolve) => watcher.once("exit", () => resolve()));
-    watcher.on("message", (message) => {
-      if (typeof message !== "object" || message === null) return;
-      if (!ready && "fsdevDevReady" in message) {
-        ready = true;
-        options.onFirstReady(url);
-      }
-      // A file appeared that `node --watch` can't know of, or the child asked
-      // for a restart: start it over, on the same ports.
-      if ("fsdevDevRestart" in message && !restarting && !closing) {
-        restarting = true;
-        stop();
-        void exitedOnce.then(() => {
-          restarting = false;
-          if (!closing) again();
-        });
-      }
-    });
-    watcher.once("exit", (code, signal) => {
-      if (closing) return settle(0);
-      if (restarting) return;
-      // Exit 75 asks for a new child, under any parent (D2).
-      if (code === RESTART_EXIT_CODE) return again();
-      // `node --watch` exits only when it is stopped; a plain child that failed ends the command.
-      settle(code ?? (signal === null ? 1 : 128));
-    });
-  };
-  run();
 
-  return {
-    url,
-    devtoolUrl: devtoolPort === undefined ? undefined : `http://${host}:${devtoolPort}/`,
-    exited,
-    async close() {
-      closing = true;
-      stop();
-      await exitedOnce;
-      settle(0);
-    },
+  const start = (mark: { requested?: boolean; recovering?: boolean }): void => {
+    const handed: WatchChild = { ...child, ...(spawned > 0 ? { restarted: true } : {}), ...(mark.recovering === true ? { recovering: true } : {}) };
+    spawned += 1;
+    const proc = spawn(process.execPath, [...childArgs], { stdio: ["inherit", "inherit", "inherit", "ipc"], env: { ...process.env, [CHILD_ENV]: JSON.stringify(handed) } });
+    const running: Running = {
+      process: proc,
+      requested: mark.requested === true,
+      recovering: mark.recovering === true,
+      ready: false,
+      stopping: false,
+      exited: new Promise((resolve) => proc.once("exit", (code, signal) => resolve({ code, signal }))),
+    };
+    current = running;
+    proc.on("message", (message) => onMessage(running, message));
+    void running.exited.then((how) => onExit(running, how.code, how.signal));
+    if (running.requested && restarts !== undefined) running.timer = setTimeout(() => void timedOut(running), restarts.readyTimeoutMs);
   };
+
+  /**
+   * Stop `running`: without `watch`, ask it to close over its channel, then SIGTERM after the
+   * timeout, then SIGKILL; under `watch`, SIGTERM until it exits, since `node --watch` can miss
+   * one that lands while it restarts its own child. Resolves once it has exited.
+   */
+  const stopChild = async (running: Running): Promise<void> => {
+    clearTimeout(running.timer);
+    const proc = running.process;
+    if (running.stopping || proc.exitCode !== null || proc.signalCode !== null) return void (await running.exited);
+    running.stopping = true;
+    if (options.watch) {
+      proc.kill("SIGTERM");
+      const again = setInterval(() => proc.kill("SIGTERM"), 2_000);
+      await running.exited;
+      clearInterval(again);
+      return;
+    }
+    // A child gone already can't be answered; its exit is what this waits on.
+    proc.send({ fsdevClose: true }, () => {});
+    const term = setTimeout(() => proc.kill("SIGTERM"), stopTimeoutMs);
+    const kill = setTimeout(() => proc.kill("SIGKILL"), 2 * stopTimeoutMs);
+    await running.exited;
+    clearTimeout(term);
+    clearTimeout(kill);
+  };
+
+  /**
+   * Resolves once an HTTP request to `bound` on this host gets any answer: the parent's own check
+   * that a child which says it is ready serves there. Retries while the child that said so is the
+   * current one and runs; never settles once it doesn't, so a child that exits stays unready.
+   */
+  const answersOn = (bound: number): Promise<void> =>
+    new Promise((resolve) => {
+      const target = current;
+      const attempt = () => {
+        if (target !== current || target.stopping || target.process.exitCode !== null || target.process.signalCode !== null) return;
+        const req = httpRequest({ host: probeHost, port: bound, path: "/healthz", method: "GET", timeout: 2_000 }, (res) => {
+          res.resume();
+          resolve();
+        });
+        req.on("timeout", () => req.destroy());
+        req.on("error", () => setTimeout(attempt, 100));
+        req.end();
+      };
+      attempt();
+    });
+
+  // The restart or put-back under way, if one is: a close waits for it before the command ends.
+  let inFlight: Promise<void> | undefined;
+
+  const askedRestart = (running: Running): void => {
+    if (restarting || closing || running !== current) return;
+    restarting = true;
+    launcher?.send({ event: "restarting" });
+    inFlight = (async () => {
+      await stopChild(running);
+      // The asking child was the last good one, and has exited: what it left is what the next start runs with.
+      await restarts?.onOldChildExited();
+      restarting = false;
+      if (closing) return;
+      options.onRestarting?.();
+      start({ requested: true });
+    })().catch(fail);
+  };
+
+  const failedRestart = (running: Running, reason: string): void => {
+    restarting = true;
+    inFlight = (async () => {
+      const again = await restarts!.onRestartFailed(running.failure ?? reason);
+      restarting = false;
+      if (closing) return;
+      if (!again) return end(1);
+      options.onRestarting?.();
+      start({ recovering: true });
+    })().catch(fail);
+  };
+
+  const timedOut = async (running: Running): Promise<void> => {
+    if (running.ready || running !== current || closing) return;
+    const ms = restarts!.readyTimeoutMs;
+    running.failure ??= `It didn't report ready within ${ms < 1000 ? `${ms} ms` : `${Math.round(ms / 1000)} s`}, so it was stopped.`;
+    // Its exit runs the put-back: only once it has exited, so nothing it writes lands after.
+    await stopChild(running);
+  };
+
+  const onMessage = (running: Running, message: unknown): void => {
+    if (typeof message !== "object" || message === null) return;
+    // A child with a sign-in asks for the one key every child signs cookies with, and the hash.
+    if (options.signIn !== undefined && "fsdevSignInWanted" in message) running.process.send({ fsdevSignIn: options.signIn }, () => {});
+    if ("fsdevStartFailed" in message) running.failure = String(message.fsdevStartFailed);
+    // A ready counts only on the port fixed here, and only once the parent itself has an answer there:
+    // a child's word alone isn't enough. One on another port is ignored, never passed on.
+    if ("fsdevDevReady" in message && "port" in message && message.port === port && !running.probing) {
+      running.probing = true;
+      void answersOn(port).then(() => {
+        // A ready from a child that already failed, or whose stop began, comes too late to count.
+        if (running.ready || running !== current || running.stopping || running.failure !== undefined || running.process.exitCode !== null) return;
+        running.ready = true;
+        clearTimeout(running.timer);
+        if (!firstReady) {
+          firstReady = true;
+          options.onFirstReady(url);
+        }
+        void (async () => {
+          await restarts?.onReady();
+          launcher?.send({ event: "ready", port, url });
+        })().catch(fail);
+      });
+    }
+    if ("fsdevDevRestart" in message) {
+      // A restart asked for by a child a restart started, before it was ready, isn't the operator's:
+      // that start has failed, and is stopped and put back like any other failure.
+      if (!running.ready && (running.requested || running.recovering) && restarts !== undefined) {
+        running.failure ??= "It asked for a restart before it was ready.";
+        void stopChild(running);
+      }
+      // A file appeared that `node --watch` can't know of, or the child asked for a restart.
+      else askedRestart(running);
+    }
+  };
+
+  const onExit = (running: Running, code: number | null, signal: NodeJS.Signals | null): void => {
+    clearTimeout(running.timer);
+    if (closing || running !== current || restarting) return;
+    if (!running.ready && running.requested && restarts !== undefined) {
+      return failedRestart(running, signal === null ? `It exited with code ${code ?? 1} before it was ready.` : `It was stopped by ${signal} before it was ready.`);
+    }
+    // A recovery start that failed ends the command as a failure, even when it was stopped cleanly.
+    if (!running.ready && running.recovering && running.failure !== undefined) return end(code === null || code === 0 ? 1 : code);
+    // Exit 75 asks for a new child, under any parent (D2); a recovery start that failed is not restarted.
+    if (code === RESTART_EXIT_CODE && !(running.recovering && !running.ready)) return askedRestart(running);
+    // `node --watch` exits only when it is stopped; a plain child that failed ends the command.
+    end(code ?? (signal === null ? 1 : 128));
+  };
+
+  /** A put-back or copy that threw: the command ends, saying why. */
+  const fail = (error: unknown): void => {
+    process.stderr.write(`The restart couldn't be supervised: ${errorText(error)}\n`);
+    restarting = false;
+    void stopChild(current).then(() => end(1));
+  };
+
+  start({});
+  launcher?.onClosed(() => void close());
+
+  let closed: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    closed ??= (async () => {
+      closing = true;
+      // A restart or put-back under way finishes first: nothing is left half put back.
+      await inFlight;
+      await stopChild(current);
+      end(0);
+    })();
+    return closed;
+  };
+
+  return { url, devtoolUrl: devtoolPort === undefined ? undefined : urlOf(devtoolPort), exited, close };
 }
 
 /** Bind `port` on `host` and release it, to fix a free port for `0` and fail early on a taken one. */
@@ -259,11 +600,15 @@ export function reportWatchFiles(files: readonly string[]): void {
 /** A database file and its journals: the Lab writes these, so they never restart it. */
 const DATA_FILE = /\.(sqlite3?|db)(-wal|-shm|-journal)?$/i;
 
-/** Tell the supervising parent this `child` is serving. A no-op outside a supervised child, and in a `--watch` child outside `node --watch`. */
-export function announceReady(child: WatchChild | undefined): void {
+/**
+ * Tell the supervising parent this `child` is serving on `port`, the port its
+ * listen returned; call it only once the listen succeeded. A no-op outside a
+ * supervised child, and in a `--watch` child outside `node --watch`.
+ */
+export function announceReady(child: WatchChild | undefined, port: number): void {
   if (child === undefined) return;
   if (child.restartOnly !== true && process.env.WATCH_REPORT_DEPENDENCIES === undefined) return;
-  process.send?.({ fsdevDevReady: true });
+  process.send?.({ fsdevDevReady: true, port });
 }
 
 /** One server's half of the reload signal. */

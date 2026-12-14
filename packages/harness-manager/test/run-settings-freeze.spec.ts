@@ -33,7 +33,7 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import type { CompletionRunContext, PromptRunContext } from "../src/manager";
 import { harnessStub, type HarnessStubOptions } from "../src/harness-stub";
 import { harnesses } from "../src/kit";
-import { seedRepo } from "./fixtures";
+import { seedRepo, workforceFolders } from "./fixtures";
 import { askMarkerPath } from "../src/ask";
 
 const states: FlowState[] = [];
@@ -61,7 +61,7 @@ async function boot(
 ) {
   const root = restart?.root ?? mkdtempSync(join(tmpdir(), "fsd-run-settings-"));
   const repo = join(root, "repo");
-  const directory = join(root, "team");
+  const directory = join(root, "workforce");
   if (restart === undefined) {
     dirs.push(root);
     mkdirSync(repo);
@@ -94,8 +94,9 @@ async function boot(
         modes: { implement: { instructions: brief("implement"), doneWhen: finished, requires: ["issue"] }, answer: { instructions: brief("answer"), doneWhen: finished } },
         defaultMode: "answer",
       }),
-      workforce({ directory }),
+      workforce(),
     ],
+    folders: workforceFolders(directory),
     fill: { [harnesses.slots.harnesses]: [harness("codex", codex, models.codex), harness("cursor", cursor)] },
     stores: { default: { primary } },
   });

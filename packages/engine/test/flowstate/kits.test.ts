@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineFlow, defineHook, defineKit, handler, sequencer, slot, type HookSlotFill, type KitFolder } from "@flow-state-dev/core";
+import { defineFlow, defineHook, defineKit, handler, sequencer, slot, type HookSlotFill } from "@flow-state-dev/core";
 import { SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
 import { createFlowState, inMemoryStores, type FlowState } from "../../src";
 import { resolveSharedUserCellKey } from "../../src/host";
@@ -305,104 +305,17 @@ describe("refused at construction", () => {
 });
 
 describe("a kit's folder", () => {
-  /** A kit `notes` whose reader claims `greeting.txt` and hands its text to install. */
-  function notesKit(onInstall: (text: string) => void = () => undefined) {
-    return defineKit({
-      name: "notes",
-      directory: {
-        path: "notes",
-        read: async (folder: KitFolder) => {
-          const { readFile } = await import("node:fs/promises");
-          folder.claim("greeting.txt");
-          return readFile(join(folder.path, "greeting.txt"), "utf8");
-        },
-      },
-      install: ({ folder }) => {
-        onInstall(folder);
-        return { flows: [flowOf("notes-flow")] };
-      },
-    });
-  }
-
-  it("reads its default folder against the app's root", async () => {
-    const app = tempDir({ "notes/greeting.txt": "hello from the app" });
-    let text = "";
-    const state = track(createFlowState({ kits: [notesKit((t) => (text = t))()], root: app, stores }));
-    await state.ready();
-    expect(text).toBe("hello from the app");
+  it("is not a kit's to own: \`directory\` is refused as config nobody declared, with no alias", () => {
+    const notes = defineKit({ name: "notes", install: () => ({ flows: [] }) });
+    // @ts-expect-error -- `directory` is not a factory input: the app names its folders once, as scopes.
+    expect(() => notes({ directory: "./notes" })).toThrow(/kit "notes" takes no config, but was given "directory"/);
   });
 
-  it("reads a relative path the app gives in config against the working directory", async () => {
-    const elsewhere = tempDir({ "greeting.txt": "hello from elsewhere" });
-    const app = tempDir({ "notes/greeting.txt": "hello from the app" });
-    let text = "";
-    const state = track(
-      createFlowState({
-        kits: [notesKit((t) => (text = t))({ directory: relative(process.cwd(), elsewhere) })],
-        root: app,
-        stores,
-      }),
+  it("is not resolved against an app root: `root` is refused by name, pointing at `folders`", () => {
+    // It only ever told a kit's own folder where to resolve; with no kit owning one, nothing reads it.
+    expect(() => createFlowState({ stores, root: import.meta.url } as never)).toThrow(
+      /createFlowState: the `root` option is gone: no kit reads files by it\. Name the folders kits read in `folders`/,
     );
-    await state.ready();
-    expect(text).toBe("hello from elsewhere");
-  });
-
-  it("refuses to start beside a file no reader used, naming every one, and installs nothing", async () => {
-    const app = tempDir({ "notes/greeting.txt": "hi", "notes/notes.txt": "stray", "notes/old/draft.md": "stray" });
-    let installed = false;
-    const state = track(createFlowState({ kits: [notesKit(() => (installed = true))()], root: app, stores }));
-
-    const failure = state.ready().then(
-      () => "started",
-      (err: Error) => err.message,
-    );
-    const message = await failure;
-    expect(message).toMatch(/kit "notes"/);
-    expect(message).toMatch(/"notes\.txt"/);
-    expect(message).toMatch(/"old"/);
-    expect(installed).toBe(false);
-    // Every later entry point gets the same refusal.
-    await expect(state.getRuntime()).rejects.toThrow(/"notes\.txt"/);
-  });
-
-  it("refuses a folder path spelled with a .. through a symlink, rather than reading where the spelling collapses to", async () => {
-    // `<app>/linked/..` is `<app>` to a lexical join, and `<outside>/..` to the
-    // kernel. Normalizing before the check would read `<app>/notes` and pass.
-    const app = tempDir({ "notes/greeting.txt": "hi" });
-    const outside = tempDir({ "inner/x.txt": "x" });
-    symlinkSync(join(outside, "inner"), join(app, "linked"));
-    const state = track(
-      createFlowState({ kits: [notesKit()({ directory: `${app}/linked/../notes` })], root: app, stores }),
-    );
-    await expect(state.ready()).rejects.toThrow(/spelled with a "\.\." that steps back/);
-
-    // The same through the app's root, which the kit's default folder joins.
-    const viaRoot = track(createFlowState({ kits: [notesKit()()], root: `${app}/linked/..`, stores }));
-    await expect(viaRoot.ready()).rejects.toThrow(/spelled with a "\.\." that steps back/);
-  });
-
-  it("names a missing folder as missing, not as a file nobody used", async () => {
-    const app = tempDir();
-    const state = track(createFlowState({ kits: [notesKit()()], root: app, stores }));
-    const message = await state.ready().then(
-      () => "started",
-      (err: Error) => err.message,
-    );
-    expect(message).toMatch(/kit "notes": Failed to read folder of kit "notes"/);
-    expect(message).not.toMatch(/must be used/);
-  });
-
-  it("refuses two kits on one folder", () => {
-    const app = tempDir({ "shared/greeting.txt": "hi" });
-    const notes = notesKit();
-    const other = defineKit({
-      name: "other",
-      directory: { path: "shared", read: () => undefined },
-      install: () => ({ flows: [] }),
-    });
-    expect(() =>
-      createFlowState({ kits: [notes({ directory: join(app, "shared") }), other()], root: app, stores }),
-    ).toThrow(/kits "notes" and "other" both read the folder/);
   });
 });
 

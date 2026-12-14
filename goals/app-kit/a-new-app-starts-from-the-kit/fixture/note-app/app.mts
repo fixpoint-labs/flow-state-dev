@@ -75,7 +75,6 @@ export async function noteHost(opened: Opened): Promise<FlowState> {
     kits: [...kits, fills.kit],
     adapters: [fills.adapter],
     flows: [notesFlow({ title: opened.settings.title, dataRoot: opened.dataRoot })],
-    root: import.meta.url,
     dataRoot: opened.dataRoot,
     stores: sqliteStores({ filename: join(opened.dataRoot, "notes.sqlite") }),
   });

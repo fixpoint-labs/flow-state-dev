@@ -6,7 +6,8 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { hostGit } from "../src/host-git";
+import { authorEnv, hostGit } from "../src/host-git";
+import type { Git } from "../src/land";
 import { git, tempDir } from "./git-fixtures";
 
 it("runs no planted hook and no planted fsmonitor program", async () => {
@@ -26,4 +27,33 @@ it("runs no planted hook and no planted fsmonitor program", async () => {
   expect(git(repo, "log", "--format=%s")).toBe("x");
   expect(existsSync(hookRan), "a planted hook ran").toBe(false);
   expect(existsSync(fsmonitorRan), "a planted fsmonitor program ran").toBe(false);
+});
+
+/** A `Git` whose `git config <key>` answers from `config`, failing as git does (exit 1) for a key it lacks. */
+const configGit = (config: Record<string, string>): Git => async (_cwd, args) => {
+  const value = args[0] === "config" ? config[args[1] ?? ""] : undefined;
+  if (value === undefined) throw Object.assign(new Error(`git ${args.join(" ")} failed`), { code: 1 });
+  return value;
+};
+
+const HOST_AUTHOR_ENV = {
+  GIT_AUTHOR_NAME: "fsdev host",
+  GIT_AUTHOR_EMAIL: "host@fsdev.invalid",
+  GIT_COMMITTER_NAME: "fsdev host",
+  GIT_COMMITTER_EMAIL: "host@fsdev.invalid",
+};
+
+it("authorEnv leaves the commit to the host's identity only when its git names both user.name and user.email", async () => {
+  expect(await authorEnv(configGit({ "user.name": "Ada", "user.email": "ada@example.com" }), "/repo")).toEqual({});
+  // An email alone would leave git to make up a name, or fail on an empty one.
+  expect(await authorEnv(configGit({ "user.email": "ada@example.com" }), "/repo")).toEqual(HOST_AUTHOR_ENV);
+  expect(await authorEnv(configGit({ "user.name": "Ada" }), "/repo")).toEqual(HOST_AUTHOR_ENV);
+  expect(await authorEnv(configGit({}), "/repo")).toEqual(HOST_AUTHOR_ENV);
+});
+
+it("authorEnv fails when git can't read its config, rather than reading that as no identity", async () => {
+  const broken: Git = async () => {
+    throw Object.assign(new Error("fatal: bad config line 1"), { code: 128 });
+  };
+  await expect(authorEnv(broken, "/repo")).rejects.toThrow(/bad config/);
 });

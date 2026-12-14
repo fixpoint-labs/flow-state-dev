@@ -23,13 +23,13 @@ import { parseEnv } from "node:util";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { analyzeSettingsSchema, type SettingsField } from "@flow-state-dev/contracts/types/suspension";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
-import { ENV_FILE, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
+import { SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
 import { createKeyedAsyncGate, guardSecretRoute, type InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import { extractTenantId, jsonSchemaIssues, type JsonSchemaIssue } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
-import { envLine, launchEnv, readKeys, writeKey } from "../keys";
+import { installKeyFile, launchEnv, readKeys, writeKeys } from "../keys";
 import { clearLastFailure, readLastFailure } from "../host/server/last-failure";
 import { resolveScopes, scopeFolderOf } from "../scopes";
 import { kitSettings } from "../settings";
@@ -44,6 +44,7 @@ import {
   APP_ADMIN_RESTART,
   APP_ADMIN_SAVE,
   APP_ADMIN_SETTINGS_VIEW,
+  keysAnswer,
   listedKey,
   saveAnswer,
   settingsAnswer,
@@ -52,7 +53,9 @@ import { listPlugins, pluginSettingsKey } from "./plugins";
 
 /** What the admin flow needs from the host that serves it. */
 export interface AppAdminOptions {
-  /** The folder the app opened: its `.flow-state/` is the folder scope. */
+  /** The app's command, named in the fix a refused key gives (`<app> init --trust`). */
+  readonly app?: string;
+  /** The folder the app opened: its `.flow-state/` is the folder scope, the install whose `.env` holds the keys. */
   readonly workingRoot: string;
   /**
    * Who may read and change the folder. A `userId` alone on a single-principal
@@ -65,7 +68,10 @@ export interface AppAdminOptions {
   readonly kit?: { readonly kitName: string; readonly configSchema: z.ZodTypeAny; readonly key?: string };
   /** The app's data folder, where a failed start is recorded: the settings view shows it. */
   readonly dataRoot?: string;
-  /** `"multi"` on a host serving many principals: the user scope read is the caller's own. Default `"single"`. */
+  /**
+   * `"multi"` on a host serving many principals: the user scope settings read is the caller's own. Keys
+   * are per install on every host, saved to the folder scope. Default `"single"`.
+   */
   readonly principals?: "single" | "multi";
   /** Keys the app takes beyond every model provider's and gateway's. */
   readonly keys?: readonly string[];
@@ -91,8 +97,7 @@ const MAX_KEY_BYTES = 4096;
 
 /**
  * Who a block's caller is, as the host signed them in: the request's identity, which carries the
- * run's verified user, org and tenant (the user scope's carries no org), so a flow read names the
- * same principal the keys route and the runtime's model resolver do.
+ * run's verified user, org and tenant, so a flow read names that principal's user-scope settings.
  */
 type Caller = { readonly request?: { readonly identity?: { readonly userId?: string; readonly orgId?: string; readonly tenantId?: string } } };
 
@@ -206,11 +211,13 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
             changed: state.changed(),
             canRestart: options.restart !== undefined,
             lastFailure: options.dataRoot === undefined ? null : readLastFailure(options.dataRoot),
+            folderSettingsFile: join(folderOf(from), SETTINGS_FILE),
           };
         },
       ),
-      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value.", z.object({ keys: z.array(listedKey) }), async (from) => ({
+      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
         keys: await keyStates(from, state.keys, options.dotenv ?? []),
+        keyFile: installKeyFile(from) ?? null,
       })),
     },
   })({ id: APP_ADMIN_FLOW });
@@ -220,17 +227,21 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
 async function keyStates(from: ReadFrom, names: readonly string[], dotenv: readonly string[]): Promise<z.infer<typeof listedKey>[]> {
   const launch = launchEnv();
   const { files } = await readKeys(from, { dotenv });
-  const user = scopeFolderOf(from, "user");
-  const userFile = user === undefined ? undefined : join(user, ENV_FILE);
-  // `files` is highest first: the `dotenv` files, the user file, then the folder's.
+  // `files` is highest first: the `dotenv` files, then the install's and the walk-up's.
   const read = files.map((file) => ({ file, vars: parseEnv(readFileSync(file, "utf8")) as Record<string, string> }));
   return names.map((name) => {
     if (launch[name] !== undefined) return { name, from: "environment" as const };
     const holder = read.find((entry) => entry.vars[name] !== undefined);
     if (holder === undefined) return { name, from: null };
-    const where = holder.file === userFile ? ("user" as const) : read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const);
-    return { name, from: where };
+    return { name, from: read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const) };
   });
+}
+
+/** The folder scope's directory, which every read has. @throws Error if a read had none. */
+function folderOf(from: ReadFrom): string {
+  const folder = scopeFolderOf(from, "folder");
+  if (folder === undefined) throw new Error(`The read of ${from.workingRoot} has no folder scope.`);
+  return folder;
 }
 
 /** What the flow and the keys route share. */
@@ -249,10 +260,15 @@ interface AdminState {
 /** The source stamped on the keys route's principal lookups. */
 const KEYS_SOURCE = "app-admin-keys";
 
-/** What the keys route takes: keys to set, or with `null` remove, in one scope (default the user's). */
+/**
+ * What the keys route takes: keys to set, or with `null` remove, in the install's `.env`, the folder
+ * scope (`scope` may name it, and names nothing else). Keys are per install on every host: a `"user"`
+ * scope is refused by name.
+ */
 function keysInput(names: readonly string[]) {
   const value = z.string().refine((v) => Buffer.byteLength(v, "utf8") <= MAX_KEY_BYTES, `A key's value is at most ${MAX_KEY_BYTES} bytes.`);
-  return z.object({ scope: z.enum(["user", "folder"]).default("user"), keys: z.record(z.enum(names as [string, ...string[]]), value.nullable()) }).strict();
+  const scope = z.enum(["folder"], { errorMap: () => ({ message: 'keys are per install: a key is saved to this folder\'s .flow-state/.env, scope "folder". The user scope takes no keys.' }) }).default("folder");
+  return z.object({ scope, keys: z.record(z.enum(names as [string, ...string[]]), value.nullable()) }).strict();
 }
 
 /**
@@ -270,7 +286,11 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
   const writes = createKeyedAsyncGate();
   // The settings and key files as they were when this server started: a later change waits for a restart.
   const startedFrom = new Map<string, string>();
-  const scopeFiles = (from: ReadFrom): string[] => resolveScopes(from).flatMap(({ path }) => [join(path, SETTINGS_FILE), join(path, ENV_FILE)]);
+  // Every scope's settings file, and the install's key file: the only `.env` start-up reads (keys per install).
+  const scopeFiles = (from: ReadFrom): string[] => {
+    const keyFile = installKeyFile(from);
+    return [...resolveScopes(from).map(({ path }) => join(path, SETTINGS_FILE)), ...(keyFile === undefined ? [] : [keyFile])];
+  };
   const startRead: ReadFrom = { workingRoot: options.workingRoot, trust: { trusted: false }, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
   for (const file of scopeFiles(startRead)) startedFrom.set(file, fingerprint(file));
   /** The operator's user, and on a pinned host its org: the part of the check that needs no tenant. */
@@ -317,8 +337,8 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
             });
             if (caller instanceof Response) return caller;
             if (!isOperatorUser(caller)) return Response.json({ error: "forbidden", message: NOT_OPERATOR }, { status: 403 });
-            // The request's tenant, read as every flow route reads it (the resolver's principal carries none),
-            // so a key lands in the principal folder the run's model calls read.
+            // The request's tenant, read as every flow route reads it (the resolver's principal carries none):
+            // a pinned operator's tenant must match it too.
             let tenantId: string | undefined;
             try {
               tenantId = extractTenantId(req);
@@ -331,17 +351,22 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
             } catch {
               return Response.json({ error: "forbidden", message: NOT_OPERATOR }, { status: 403 });
             }
+            // Keys are the install's, so no principal aims a write: on a multi-principal host the read
+            // carries none, and only the folder scope is there.
+            if (multi) from = { ...from, principal: null };
+            const file = installKeyFile(from);
+            if (file !== undefined && !from.trust.trusted) {
+              const fix = `${options.app === undefined ? "" : `${options.app} `}init --trust`;
+              return Response.json({ error: "untrusted", message: `${options.workingRoot} is not a trusted folder, so a key can't be saved to ${file}. Trust it first: ${fix}.` }, { status: 400 });
+            }
             const parsed = input.safeParse(await req.json().catch(() => undefined));
             if (!parsed.success) {
               return Response.json({ error: "invalid-keys", message: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") }, { status: 400 });
             }
             const { scope, keys } = parsed.data;
             try {
-              // Every value is checked before any is written, so a batch lands whole or not at all.
-              for (const [name, value] of Object.entries(keys)) if (value !== null) envLine(name, value);
-              await state.inTurn(from, scope, async () => {
-                for (const [name, value] of Object.entries(keys)) await writeKey(from, scope, name, value);
-              });
+              // One write for the whole batch: it lands whole or not at all.
+              await state.inTurn(from, scope, () => writeKeys(from, keys, scope));
             } catch (error) {
               return Response.json({ error: "invalid-keys", message: errorText(error) }, { status: 400 });
             }

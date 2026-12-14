@@ -31,6 +31,7 @@ import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { filingConversationBoard, workerConfigOf } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { sleep } from "../../../lib/time.mts";
+import { workforceFolders } from "../../../lib/workers.mts";
 
 export const USER = "alice";
 /** The user scope the run records are kept under. */
@@ -99,7 +100,7 @@ const helperModels: ModelResolver = Object.assign(
 export async function boot(options: BootOptions) {
   const root = options.again?.root ?? join(options.dir, `app-${Math.random().toString(36).slice(2, 8)}`);
   const repo = join(root, "repo");
-  const team = join(root, "team");
+  const team = join(root, "workforce");
   if (options.again === undefined) {
     mkdirSync(repo, { recursive: true });
     git(repo, "init", "-q", "--initial-branch=main", ".");
@@ -186,8 +187,9 @@ export async function boot(options: BootOptions) {
         defaultHarness: options.defaultHarness ?? "alpha",
         ...modes,
       }),
-      workforce({ directory: team }),
+      workforce(),
     ],
+    folders: workforceFolders(team),
     fill: { [harnesses.slots.harnesses]: HARNESS_IDS.map(harness) },
     stores: { default: { primary } },
     ...(options.helper === true ? { modelResolver: helperModels } : {}),

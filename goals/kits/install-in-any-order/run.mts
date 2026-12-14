@@ -10,6 +10,7 @@ const CONFIG = join(FIXTURE, "fsdev.config.mts");
 const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
 const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
 const KITS = "packages/engine/src/flowstate/kits.ts";
+const FILL = "packages/engine/src/folder/fill.ts";
 
 /** The environment, without this machine's model overrides (the fixture declares no model) or a leg's own case. */
 const baseEnv = () =>
@@ -35,9 +36,9 @@ await goal("kits › it installs in any order", { model: "n/a", issue: "FIX-2626
     mustFail: ["a:chain"],
     alsoRed: ["a:entries", "a:order", "b:duplicate"],
   })
-  // Pass every entry a reader did not claim, as today's loader passes over a stray file.
+  // List no file a slot does not read: a stray file passes over in silence.
   .control("skip-unknown", {
-    patches: [{ module: KITS, from: "await opened\\.unclaimed\\(\\)", to: "await opened.unclaimed().then(() => [])" }],
+    patches: [{ module: FILL, from: "\\(skipped\\.get\\(folder\\) \\?\\? skipped\\.set\\(folder, \\[\\]\\)\\.get\\(folder\\)!\\)\\.push", to: "[].push" }],
     mustFail: ["b:stray"],
     alsoRed: [],
   })
@@ -53,11 +54,13 @@ await goal("kits › it installs in any order", { model: "n/a", issue: "FIX-2626
       const output = ran.status === 0 ? readCapture(capture).result.output : undefined;
       return { status: ran.status ?? 1, output, stderr: `${ran.stderr ?? ""}${ran.stdout ?? ""}` };
     },
-    /** A folder holding `files`, for a leg that needs one the fixture can't commit. */
+    /** A folder holding `files` (slash paths), for a leg that needs one the fixture can't commit. */
     folderWith(name: string, files: Record<string, string>): string {
       const dir = join(scratch, name);
-      mkdirSync(dir, { recursive: true });
-      for (const [file, body] of Object.entries(files)) writeFileSync(join(dir, file), body);
+      for (const [file, body] of Object.entries(files)) {
+        mkdirSync(join(dir, file, ".."), { recursive: true });
+        writeFileSync(join(dir, file), body);
+      }
       return dir;
     },
   }))
@@ -75,17 +78,19 @@ await goal("kits › it installs in any order", { model: "n/a", issue: "FIX-2626
     equal("order", order, ["c", "d"], "b's list");
     // The chain: c's entry in b is built from c's own slot, which d filled.
     equal("chain", answer.entries?.c, "c carries [from d]", "c's contribution to b, carrying d's fill into c");
-    equal("folder", answer.greeting, "hello from the fixture app", "b's default folder, read beside the config");
+    equal("folder", answer.greeting, "hello from the fixture app", "b's file, read from the app's folder beside the config");
     evidence(`entries ${JSON.stringify(Object.fromEntries(entries))}, order ${JSON.stringify(order)}, greeting ${JSON.stringify(answer.greeting)}`);
   })
-  .leg("b", "three refusals, each named; the app does not start", ({ fsdev, folderWith, fail, check, over, evidence }) => {
+  .leg("b", "a stray file beside b's is a line in the install report and the app starts; two refusals, each named, and the app does not start", ({ fsdev, folderWith, fail, check, over, evidence }) => {
+    const strayFolder = folderWith("stray", { "b/greeting.txt": "hi\n", "b/notes.txt": "an author's note\n" });
+    const stray = fsdev("b-stray", "b-flow", "read", { env: { B_FOLDER: strayFolder } });
+    const reported = new RegExp(`no slot reads 1 file in ${join(strayFolder, "b").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: notes\\.txt`);
+    if (stray.status !== 0) fail("stray", `the app should start beside a stray file (exit ${stray.status}): ${stray.stderr.slice(-400)}`);
+    else if (check("stray", reported.test(stray.stderr), `stderr should list notes.txt under b's folder: ${stray.stderr.slice(-400)}`)) {
+      evidence(`stray: started, "${stray.stderr.match(reported)![0]}"`);
+    }
     const refusals: Array<[string, Run, RegExp]> = [
       ["duplicate", fsdev("b-duplicate", "b-flow", "read", { env: { GOAL_CASE: "duplicate" } }), /slot "b\.entries": the key "c" is filled by kit "c" and by kit "d"/],
-      [
-        "stray",
-        fsdev("b-stray", "b-flow", "read", { env: { B_FOLDER: folderWith("stray", { "greeting.txt": "hi\n", "notes.txt": "an author's note\n" }) } }),
-        /kit "b": "notes\.txt" is not used/,
-      ],
       ["unrequired", fsdev("b-unrequired", "b-flow", "read", { env: { GOAL_CASE: "unrequired" } }), /kit "e" fills slot "b\.order", but does not require kit "b"/],
     ];
     for (const [tag, ran, named] of over("refusals", refusals)) {
@@ -95,8 +100,8 @@ await goal("kits › it installs in any order", { model: "n/a", issue: "FIX-2626
       }
     }
   })
-  .leg("c", "a relative folder path in config, run from another directory, reads that directory's folder", ({ fsdev, folderWith, check, evidence }) => {
-    const elsewhere = join(folderWith("elsewhere/mine", { "greeting.txt": "hello from elsewhere\n" }), "..");
+  .leg("c", "a relative scope path, run from another directory, reads that directory's folder", ({ fsdev, folderWith, check, evidence }) => {
+    const elsewhere = join(folderWith("elsewhere/mine", { "b/greeting.txt": "hello from elsewhere\n" }), "..");
     const relative = fsdev("c-relative", "b-flow", "read", { cwd: elsewhere, env: { B_FOLDER: "mine" } });
     const greeting = (relative.output as { greeting?: string } | undefined)?.greeting;
     check(

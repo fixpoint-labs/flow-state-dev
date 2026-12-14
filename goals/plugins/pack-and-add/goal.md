@@ -42,3 +42,11 @@
 | 2026-12-11 | fix/fix-3173 (round 6, pre-push) | n/a | FAIL (expected) | `host-config`: h (global file, both; `GIT_CONFIG_COUNT`, smudge). `ignore-enable`: d:tamper. `no-remote-shape`: c:hostile. `no-trust-check`: g:untrusted |
 | 2026-12-11 | fix/fix-3173 (main merged, pre-push) | n/a | PASS | every leg; h:host-config two ways (global file, `GIT_CONFIG_COUNT`), no smudge ran, no operator header |
 | 2026-12-11 | fix/fix-3173 (main merged, pre-push) | n/a | FAIL (expected) | `host-config`: h:host-config. `ignore-enable`: d:tamper. `no-remote-shape`: c:hostile. `no-trust-check`: g:untrusted |
+| 2026-12-11 | fix/fix-3173-plugin-commands (pre-push) | n/a | PASS | regression run with `add`, `pack` and `share` mounted on `createAppCli`: every leg as before, through the exported functions |
+| 2026-12-11 | fix/fix-3173-plugin-commands (review round 1, pre-push) | n/a | PASS | every leg, with plugin paths holding a terminal control character refused in `pluginFiles` and `share` quoting the remote it prints |
+| 2026-12-12 | main @ c0aa26a (assembled: #6353, #6359, #6377, #6379) | n/a | PASS | every leg, a through h |
+| 2026-12-12 | main @ c0aa26a | n/a | FAIL (expected) | `ignore-enable`: d:tamper. `no-trust-check`: g:untrusted. `host-config`: h:host-config. `no-remote-shape` (retargeted at `admittedRemote`, which #6377 made the one rule for a git source): c:hostile, a git process started |
+| 2026-12-12 | fix/fix-3190 (pre-push) | n/a | PASS | every leg, a through h, with the gate run once per start (`passedPlugins`' verdict taken by the walk), `add` listing once and hashing from that listing, and `pack` listing once |
+| 2026-12-12 | fix/fix-3190 (pre-push) | n/a | FAIL (expected) | `ignore-enable`: d:tamper. `no-remote-shape`: c:hostile, a git process started. `no-trust-check`: g:untrusted. `host-config`: h:host-config |
+| 2026-12-12 | fix/fix-3190 (review round 1, pre-push) | n/a | PASS | every leg, a through h, with the gate keeping each plugin's hashed bytes and the walk filling from them, and `add`'s size cap checked per file before it is read |
+| 2026-12-12 | fix/fix-3190 (review round 1, pre-push) | n/a | FAIL (expected) | `ignore-enable`: d:tamper. `no-remote-shape`: c:hostile, a git process started. `no-trust-check`: g:untrusted. `host-config`: h:host-config |

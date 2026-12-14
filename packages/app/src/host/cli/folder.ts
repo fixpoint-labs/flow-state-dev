@@ -14,7 +14,7 @@ import { createModelResolver } from "@flow-state-dev/core";
 import type { InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { FLOW_STATE_DIR, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
-import { launchEnv, readKeys, type ReadKeysResult } from "../../keys";
+import { installKeyFile, launchEnv, readKeys, type ReadKeysResult } from "../../keys";
 import { dataDir } from "../../scopes";
 import { kitSettings } from "../../settings";
 import { resolveTrust } from "../../trust";
@@ -23,7 +23,6 @@ import { appAdmin, type AppAdmin, type AppAdminOptions } from "../../admin/flow"
 import { AppHostError } from "../server/host-error";
 import { requestRestart } from "../server/restart-parent";
 import { buildUiFills, serveUiFills, type BuildUiFillsOptions } from "../ui-fills";
-import { principalModelResolver } from "./principal-models";
 
 /** A kit whose `config` is the app's settings. */
 export interface SettingsKit<C extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -33,6 +32,17 @@ export interface SettingsKit<C extends z.ZodTypeAny = z.ZodTypeAny> {
 
 /** Whether one process serves one person (`"single"`) or many (`"multi"`). */
 export type Principals = "single" | "multi";
+
+/** Why `~/.flow-state/.env` went unread, for the start-up line and `doctor`. */
+export const IGNORED_HOME_KEYS = `~/${FLOW_STATE_DIR}/ is the personal layer, never keys: keys are per install.`;
+
+/** Where an app opened on `workingRoot` keeps its keys, for the start-up line and `doctor`. */
+export function keysGoIn(workingRoot: string): string {
+  const file = installKeyFile({ workingRoot });
+  return file === undefined
+    ? "Open the app on its own folder: its keys go in that folder's .flow-state/.env."
+    : `This folder's keys go in ${file}, where the Settings screen saves them.`;
+}
 
 /** Why a command opened the folder it did, for its banner. */
 export type FolderChoice = "named" | "here" | "default";
@@ -44,13 +54,15 @@ function expandHome(path: string): string {
 
 /**
  * The folder a command opens (D1): the one named; else the current directory
- * when it holds `.flow-state/settings.json`; else the app's own default
- * folder. The test is the settings file, not `.flow-state/`: fsdev and every
- * app create `.flow-state/data/` wherever they run.
+ * when it holds `.flow-state/settings.json`, or the old layout (core's
+ * `OLD_LAYOUT` or a path of `oldLayout`), so the command refuses it by name
+ * instead of opening the default past it; else the app's own default folder.
+ * The test is the settings file, not `.flow-state/`: fsdev and every app
+ * create `.flow-state/data/` wherever they run.
  */
-export function resolveFolder(o: { folder?: string; cwd: string; defaultFolder: string }): { workingRoot: string; choice: FolderChoice } {
+export function resolveFolder(o: { folder?: string; cwd: string; defaultFolder: string; oldLayout?: readonly string[] }): { workingRoot: string; choice: FolderChoice } {
   if (o.folder !== undefined) return { workingRoot: resolve(o.cwd, expandHome(o.folder)), choice: "named" };
-  if (existsSync(join(o.cwd, FLOW_STATE_DIR, SETTINGS_FILE))) return { workingRoot: resolve(o.cwd), choice: "here" };
+  if (existsSync(join(o.cwd, FLOW_STATE_DIR, SETTINGS_FILE)) || oldLayoutProblem(o.cwd, o.oldLayout) !== undefined) return { workingRoot: resolve(o.cwd), choice: "here" };
   return { workingRoot: resolve(o.cwd, expandHome(o.defaultFolder)), choice: "default" };
 }
 
@@ -74,8 +86,7 @@ export interface OpenedFolder<S = unknown> {
   readonly launchEnv: Readonly<Record<string, string>>;
   /**
    * The model resolver to build the server with: core's `createModelResolver`
-   * over `process.env` for one principal, or, for many, one that resolves each
-   * call with its principal's own keys and throws on a call with none.
+   * over `process.env`, the install's keys, for every principal the host serves.
    */
   models(options?: CreateModelResolverOptions): ModelResolver;
   /**
@@ -104,12 +115,13 @@ export interface OpenedFolder<S = unknown> {
 /**
  * Open `workingRoot` for `app`.
  *
- * Keys, by `principals`: with one, every key `readKeys` finds (the launch
- * environment, `dotenv`, the user's `~/.flow-state/.env`, the trusted folder's
- * `.env`) is set in `process.env` where it is unset, once. With many, only the
- * launch environment, `dotenv` and the trusted folder's `.env` are: each
- * principal's own keys are read per model call ({@link OpenedFolder.models}).
- * A file skipped for want of trust, or a name refused from one, is named on stderr.
+ * Keys are per install, on any host: every key `readKeys` finds (the launch
+ * environment, `dotenv`, the trusted install's `.flow-state/.env`) is set in
+ * `process.env` where it is unset, once. No user file is read for them:
+ * `~/.flow-state/` is the personal layer, and a key left in its `.env` is
+ * named, not read.
+ * A file skipped for want of trust, a name refused from one, or the ignored
+ * `~/.flow-state/.env`, is named on stderr.
  *
  * @throws AppHostError when the folder holds the old layout: core's `OLD_LAYOUT`, or a path of `oldLayout`.
  * @throws SettingsError when the settings don't validate.
@@ -136,21 +148,21 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   const where = { workingRoot, trust, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
   const keys = await readKeys(where, { dotenv: o.dotenv ?? [] });
   for (const file of keys.skipped) write(`skipped ${file}: ${workingRoot} is not a trusted folder. Trust it with init --trust.`);
-  for (const { name, file } of keys.refused) write(`ignored ${name} in ${file}: a found env file can't set a proxy or a provider base URL.`);
-  // The one place start-up keys reach process.env, never over a launch name. On a multi host these
-  // are only the launch environment, --dotenv and the trusted folder's .env (`principal: null` above),
-  // which FIX-3181 DECISIONS has start apply; no principal's own key is read here.
+  for (const { name, file } of keys.refused) write(`ignored ${name} in ${file}: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs.`);
+  for (const file of keys.ignored) write(`ignored ${file}: ${IGNORED_HOME_KEYS} ${keysGoIn(workingRoot)}`);
+  // The one place start-up keys reach process.env, never over a launch name: the launch environment,
+  // --dotenv and the trusted install's .env, the keys every principal's model calls use (`readKeys`
+  // reads no user scope).
   for (const [name, value] of Object.entries(keys.keys)) if (!(name in launched)) process.env[name] ??= value;
 
   const settings = await kitSettings(o.kit).read(where);
   const dataRoot = dataDir(workingRoot, o.app);
-  const models = (options: CreateModelResolverOptions = {}): ModelResolver =>
-    multi
-      ? principalModelResolver({ workingRoot, trust, launchEnv: launched, dotenv: o.dotenv ?? [], options, build: createModelResolver })
-      : createModelResolver(options);
+  // Model keys are the install's on every host (epic FIX-3165, keys per install): one resolver over the
+  // keys start-up applied, for every principal's calls, generators' and evaluators' alike.
+  const models = (options: CreateModelResolverOptions = {}): ModelResolver => createModelResolver(options);
   const uiFills = async (kits: readonly KitInstance[], options?: BuildUiFillsOptions) =>
     serveUiFills(await buildUiFills(kits, join(dataRoot, "ui-fills"), options));
   const admin = (options: Pick<AppAdminOptions, "operator" | "keys">): AppAdmin =>
-    appAdmin({ ...options, kit: o.kit, dataRoot, workingRoot, principals: o.principals, dotenv: o.dotenv ?? [], restart: requestRestart });
+    appAdmin({ ...options, app: o.app, kit: o.kit, dataRoot, workingRoot, principals: o.principals, dotenv: o.dotenv ?? [], restart: requestRestart });
   return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, models, uiFills, admin };
 }

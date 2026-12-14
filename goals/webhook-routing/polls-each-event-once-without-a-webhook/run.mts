@@ -32,7 +32,7 @@ import {
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { SUBSCRIPTION_POLLS_PATTERN, workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceTree } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
 import { sleep } from "../../lib/time.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -301,7 +301,7 @@ async function boot(options: BootOptions) {
   let ticker: ScheduleTicker | undefined;
   const state = createFlowState({
     scheduler: { start: (t: ScheduleTicker) => ((ticker = t), { stop: async () => undefined }) },
-    kits: [workforce({ directory, routines })],
+    kits: [workforce({ routines })], folders: workforceFolders(directory),
     fill: { [workforce.slots.workerFlows]: { follower }, [workforce.slots.flows]: { service } },
     stores: { default: { primary: stores } },
     modelResolver: createMockModelResolver({}),

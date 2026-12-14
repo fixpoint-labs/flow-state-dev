@@ -1,13 +1,38 @@
 // FIX-3173: a plugin is a folder with `plugin.json`; `pack` bundles its kit
 // and archives it, and `add` enables exactly the tree it showed, in a scope it
 // may write, from a source it judged before anything ran.
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { addPlugin, checkPlugin, grantTrust, packPlugin, pluginKits, readEnables, sharePlugin } from "../src/host/index";
+import { pluginFiles } from "../src/host/plugins/pack";
 import { useSandbox } from "./helpers";
+
+// FIX-3237: a fault injected into one step of add's replace, by the destination it writes to.
+const fault = vi.hoisted(() => ({ copyFile: undefined as ((dest: string) => boolean) | undefined, rename: undefined as ((dest: string) => boolean) | undefined }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const disk = (dest: unknown) => Object.assign(new Error(`ENOSPC: no space left on device, ${String(dest)}`), { code: "ENOSPC" });
+  return {
+    ...actual,
+    copyFile: async (...args: Parameters<typeof actual.copyFile>) => {
+      if (fault.copyFile?.(String(args[1]))) throw disk(args[1]);
+      return actual.copyFile(...args);
+    },
+    rename: async (...args: Parameters<typeof actual.rename>) => {
+      if (fault.rename?.(String(args[1]))) throw disk(args[1]);
+      return actual.rename(...args);
+    },
+  };
+});
+afterEach(() => {
+  fault.copyFile = undefined;
+  fault.rename = undefined;
+});
 
 const box = useSandbox();
 const APP = resolve(import.meta.dirname, "..");
@@ -79,6 +104,18 @@ describe("pack", () => {
     expect(config.properties.model["x-fsd-trustedOnly"]).toBeUndefined();
   });
 
+  // FIX-3238: `--out` defaults to the folder `pack` runs in, so `pack .` twice would put the first archive in the second.
+  it("packs a folder into itself twice to the same archive: an earlier archive is never part of the tree", async () => {
+    const dir = plugin();
+    const first = await packPlugin(dir, dir);
+    const firstBytes = readFileSync(first.file);
+    const second = await packPlugin(dir, dir);
+    const entries = execFileSync("tar", ["tzf", second.file], { encoding: "utf8" }).trim().split("\n");
+    expect(entries).toEqual(["notes/hello.md", "plugin.json"]);
+    expect(readFileSync(second.file).equals(firstBytes)).toBe(true);
+    expect(await pluginFiles(dir)).toEqual(["notes/hello.md", "plugin.json"]);
+  });
+
   it("share names the archive, and no git remote for a folder that is not a repository", async () => {
     const shared = await sharePlugin(plugin(), join(box.root, "out"));
     expect(shared.file).toMatch(/release-notes-1\.2\.0\.fsd-plugin\.tgz$/);
@@ -86,11 +123,27 @@ describe("pack", () => {
   });
 });
 
+describe("pluginFiles, the one listing pack archives and add shows, from an archive or a clone", () => {
+  it("refuses a path holding a C0, DEL, C1 or bidi control, naming it escaped", async () => {
+    for (const [name, escaped] of [
+      ["notes/a\u0007.md", "notes/a\\x07.md"],
+      ["notes/a\u007f.md", "notes/a\\x7f.md"],
+      ["notes/a\u009b.md", "notes/a\\x9b.md"],
+      ["notes/a\u2067.md", "notes/a\\u2067.md"],
+    ]) {
+      const dir = plugin({ [name!]: "x" });
+      await expect(pluginFiles(dir), escaped).rejects.toThrow(escaped!);
+      await expect(packPlugin(dir, join(box.root, "out")), escaped).rejects.toThrow(escaped!);
+      execFileSync("rm", ["-rf", dir]);
+    }
+  });
+});
+
 describe("add", () => {
   it("shows the tree and its hash, and on allow enables exactly that tree in the user scope", async () => {
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
     let shown: { hash: string; files: readonly string[] } | undefined;
-    const added = await addPlugin(file, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree), true) });
+    const added = await addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     const target = join(box.home, ".flow-state/plugins/release-notes");
     expect(added).toMatchObject({ added: true, path: target });
     expect(shown!.files).toEqual(["notes/hello.md", "plugin.json"]);
@@ -100,14 +153,24 @@ describe("add", () => {
 
   it("writes and records nothing when the person does not allow it", async () => {
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
-    expect(await addPlugin(file, { workingRoot: box.root, scope: "user", allow: () => false })).toEqual({ added: false });
+    expect(await addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow: () => false })).toEqual({ added: false });
+    expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
+    expect(await readEnables(join(box.home, ".flow-state"))).toEqual({});
+  });
+
+  it("into the user scope on a server for many people, refuses before anything is fetched: no person's own folder is read there yet", async () => {
+    const { file } = await packPlugin(plugin(), join(box.root, "out"));
+    let shown = false;
+    const added = addPlugin(file, { workingRoot: box.root, scope: "user", principals: "multi", allow: () => ((shown = true), true) });
+    await expect(added).rejects.toThrow(/not yet on shared servers.*--scope folder/s);
+    expect(shown).toBe(false);
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
     expect(await readEnables(join(box.home, ".flow-state"))).toEqual({});
   });
 
   it("into an untrusted folder, fails naming the folder and init before anything is fetched", async () => {
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
-    await expect(addPlugin(file, { workingRoot: box.root, allow })).rejects.toThrow(/\.flow-state.*not trusted.*init/s);
+    await expect(addPlugin(file, { workingRoot: box.root, principals: "single", allow })).rejects.toThrow(/\.flow-state.*not trusted.*init/s);
     expect(existsSync(join(box.root, ".flow-state/plugins"))).toBe(false);
     expect(existsSync(join(box.home, ".flow-state/trust.json"))).toBe(false);
   });
@@ -115,13 +178,13 @@ describe("add", () => {
   it("into a trusted folder, lands in its plugins/ and records the enable under it", async () => {
     await grantTrust(box.root, []);
     const { file } = await packPlugin(plugin(), join(box.root, "out"));
-    await addPlugin(file, { workingRoot: box.root, allow });
+    await addPlugin(file, { workingRoot: box.root, principals: "single", allow });
     expect(Object.keys(await readEnables(join(box.root, ".flow-state")))).toEqual(["release-notes"]);
   });
 
   it("refuses a plugin for another FSD version, naming both", async () => {
     const { file } = await packPlugin(plugin({}, { host: { "flow-state-dev": ">=9.0.0" } }), join(box.root, "out"));
-    await expect(addPlugin(file, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/>=9\.0\.0.*0\.7\.\d/);
+    await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/>=9\.0\.0.*0\.7\.\d/);
   });
 
   it("refuses a kit/ with no bundle: add never builds", async () => {
@@ -130,7 +193,7 @@ describe("add", () => {
     const tgz = join(box.root, "hand.fsd-plugin.tgz");
     const { create } = await import("tar");
     await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["plugin.json", "notes/hello.md", "kit/index.ts"]);
-    await expect(addPlugin(tgz, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/kit\/bundle\.mjs/);
+    await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/kit\/bundle\.mjs/);
   });
 
   // Codex 4882628165: what is shown, counted and hashed must be exactly what is installed.
@@ -141,7 +204,7 @@ describe("add", () => {
     const tgz = join(box.root, "with-modules.fsd-plugin.tgz");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "node_modules"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
-    const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree), true) });
+    const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
     expect(existsSync(join(added.path, "node_modules"))).toBe(false);
     expect(shown!.hash).toBe(await treeHash(added.path));
@@ -152,8 +215,20 @@ describe("add", () => {
     const dir = plugin({ "kit/bundle.mjs": "import './.DS_Store/payload.mjs';", "kit/.DS_Store/payload.mjs": "globalThis.ran = true;" });
     const tgz = join(box.root, "dropping.fsd-plugin.tgz");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "kit"]);
-    await expect(addPlugin(tgz, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/"kit\/\.DS_Store" is a directory/);
+    await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/"kit\/\.DS_Store" is a directory/);
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
+  });
+
+  // FIX-3238: a packed archive is never part of a plugin's tree, by any route in, so it is never shown, hashed or installed.
+  it("drops an earlier packed archive an archive carries: the installed hash is the shown hash", async () => {
+    const dir = plugin({ "release-notes-1.1.0.fsd-plugin.tgz": "an earlier archive", "dist/release-notes-1.0.0.fsd-plugin.tgz": "older" });
+    const tgz = join(box.root, "with-archive.fsd-plugin.tgz");
+    execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", "dist", "release-notes-1.1.0.fsd-plugin.tgz"]);
+    let shown: { files: readonly string[]; hash: string } | undefined;
+    const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
+    if (!added.added) throw new Error("not added");
+    expect(shown!.files).toEqual(["notes/hello.md", "plugin.json"]);
+    expect(await treeHash(added.path)).toBe(shown!.hash);
   });
 
   // Codex 4883027292: an OS dropping in an archive is shown, hashed and installed like any file.
@@ -162,7 +237,7 @@ describe("add", () => {
     const tgz = join(box.root, "with-dropping.fsd-plugin.tgz");
     execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
-    const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", allow: (tree) => ((shown = tree), true) });
+    const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
     expect(shown!.files).toEqual(["notes/.DS_Store", "notes/hello.md", "plugin.json"]);
     expect(await treeHash(added.path)).toBe(shown!.hash);
@@ -173,10 +248,10 @@ describe("add", () => {
     symlinkSync("/etc/passwd", join(dir, "notes/link.md"));
     const linked = join(box.root, "linked.fsd-plugin.tgz");
     execFileSync("tar", ["czf", linked, "-C", dir, "plugin.json", "notes"]);
-    await expect(addPlugin(linked, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/notes\/link\.md is a SymbolicLink/);
+    await expect(addPlugin(linked, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/notes\/link\.md is a SymbolicLink/);
     const escaping = join(box.root, "escaping.fsd-plugin.tgz");
     execFileSync("tar", ["czf", escaping, "-P", "-C", dir, "--transform", "s,^notes/hello.md,../escape.md,", "plugin.json", "notes/hello.md"]);
-    await expect(addPlugin(escaping, { workingRoot: box.root, scope: "user", allow })).rejects.toThrow(/\.\.\/escape\.md points outside the plugin/);
+    await expect(addPlugin(escaping, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/\.\.\/escape\.md points outside the plugin/);
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
   });
 
@@ -190,9 +265,111 @@ describe("add", () => {
       "http://example.com/plugin.git",
       "https://example.com/plugin-1.0.0.fsd-plugin.tgz",
     ]) {
-      await expect(addPlugin(source, { workingRoot: box.root, scope: "user", allow }), source).rejects.toThrow(/https|ssh|not a usable git remote|archive/);
+      await expect(addPlugin(source, { workingRoot: box.root, principals: "single", scope: "user", allow }), source).rejects.toThrow(/https|ssh|not a usable git remote|archive/);
     }
     expect(existsSync(marker)).toBe(false);
+  });
+});
+
+// FIX-3237: replacing a plugin is one step: a failure anywhere leaves the plugin that was there working.
+describe("add, replacing a plugin already there", () => {
+  const scope = () => join(box.home, ".flow-state");
+  const target = () => join(scope(), "plugins/release-notes");
+
+  /** v1 added and enabled in the user scope, and an archive of v2 to replace it with. */
+  async function installedThenNext(): Promise<{ next: string; oldHash: string }> {
+    const { file } = await packPlugin(plugin(), join(box.root, "v1"));
+    const added = await addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow });
+    if (!added.added) throw new Error("v1 not added");
+    execFileSync("rm", ["-rf", join(box.root, "release-notes")]);
+    const next = plugin({ "notes/hello.md": "hello from v2\n", "notes/extra.md": "new in v2\n" }, { version: "1.3.0" });
+    return { next: (await packPlugin(next, join(box.root, "v2"))).file, oldHash: added.hash };
+  }
+
+  /** What add left staged in the scope: nothing, once it returns or throws. */
+  const staged = () => (existsSync(join(scope(), "data")) ? readdirSync(join(scope(), "data")) : []);
+
+  /** v1 is what is installed and what is enabled, and nothing add staged is left behind. */
+  async function v1Survives(oldHash: string): Promise<void> {
+    expect(readFileSync(join(target(), "notes/hello.md"), "utf8")).toBe("hello from the plugin\n");
+    expect(existsSync(join(target(), "notes/extra.md"))).toBe(false);
+    expect(await treeHash(target())).toBe(oldHash);
+    expect((await readEnables(scope()))["release-notes"]?.hash).toBe(oldHash);
+    expect(staged()).toEqual([]);
+    expect(readdirSync(join(scope(), "plugins"))).toEqual(["release-notes"]);
+  }
+
+  it("replaces the files and the enabled hash, showing the hash it replaces", async () => {
+    const { next, oldHash } = await installedThenNext();
+    let replaces: string | undefined;
+    const added = await addPlugin(next, { workingRoot: box.root, principals: "single", scope: "user", allow: (shown) => ((replaces = shown.replaces), true) });
+    if (!added.added) throw new Error("v2 not added");
+    expect(replaces).toBe(oldHash);
+    expect(readFileSync(join(target(), "notes/hello.md"), "utf8")).toBe("hello from v2\n");
+    expect(await treeHash(target())).toBe(added.hash);
+    expect((await readEnables(scope()))["release-notes"]?.hash).toBe(added.hash);
+    expect(readdirSync(join(scope(), "plugins"))).toEqual(["release-notes"]);
+    expect(staged()).toEqual([]);
+  });
+
+  it("keeps the old plugin when copying the new files fails partway", async () => {
+    const { next, oldHash } = await installedThenNext();
+    let copies = 0;
+    fault.copyFile = () => ++copies === 2;
+    await expect(addPlugin(next, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/ENOSPC/);
+    await v1Survives(oldHash);
+  });
+
+  it("keeps the old plugin when moving the new tree into place fails", async () => {
+    const { next, oldHash } = await installedThenNext();
+    let failed = false;
+    fault.rename = (dest) => dest === target() && !failed && (failed = true);
+    await expect(addPlugin(next, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/ENOSPC/);
+    await v1Survives(oldHash);
+  });
+
+  it("keeps the old plugin and its enable when recording the new enable fails", async () => {
+    const { next, oldHash } = await installedThenNext();
+    const record = join(scope(), "trust.json");
+    const kept = readFileSync(record, "utf8");
+    // Shown and allowed, then the record can't be read, so the enable can't be written.
+    const allowThenBreak = () => (writeFileSync(record, "not json"), true);
+    await expect(addPlugin(next, { workingRoot: box.root, principals: "single", scope: "user", allow: allowThenBreak })).rejects.toThrow(/trust\.json is not JSON/);
+    writeFileSync(record, kept);
+    await v1Survives(oldHash);
+  });
+
+  it("keeps the old copy on disk, and reports the first error, when putting it back fails too", async () => {
+    const { next } = await installedThenNext();
+    const record = join(scope(), "trust.json");
+    const allowThenBreak = () => (writeFileSync(record, "not json"), true);
+    // The second rename into the plugin's folder is the rollback's, putting the old copy back.
+    let intoPlace = 0;
+    fault.rename = (dest) => dest === target() && ++intoPlace === 2;
+    await expect(addPlugin(next, { workingRoot: box.root, principals: "single", scope: "user", allow: allowThenBreak })).rejects.toThrow(/trust\.json is not JSON[\s\S]*could not be put back/);
+    const [kept] = staged();
+    expect(readFileSync(join(scope(), "data", kept!, "old/notes/hello.md"), "utf8")).toBe("hello from the plugin\n");
+  });
+
+  it("a first add whose enable fails leaves no plugin folder and nothing staged", async () => {
+    const { file } = await packPlugin(plugin(), join(box.root, "out"));
+    const record = join(scope(), "trust.json");
+    // The record is read before allow is asked, so it breaks only once the tree is allowed.
+    box.plant(scope(), { "trust.json": "{}" });
+    const allowThenBreak = () => (writeFileSync(record, "not json"), true);
+    await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow: allowThenBreak })).rejects.toThrow(/trust\.json is not JSON/);
+    expect(existsSync(target())).toBe(false);
+    expect(staged()).toEqual([]);
+  });
+
+  it("a first add that fails partway leaves no plugin folder and nothing staged", async () => {
+    const { file } = await packPlugin(plugin(), join(box.root, "out"));
+    let copies = 0;
+    fault.copyFile = () => ++copies === 2;
+    await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/ENOSPC/);
+    expect(existsSync(target())).toBe(false);
+    expect(staged()).toEqual([]);
+    expect(await readEnables(scope())).toEqual({});
   });
 });
 
@@ -201,7 +378,7 @@ describe("pluginKits", () => {
     hostLibraries();
     await grantTrust(box.root, []);
     const { file } = await packPlugin(plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "x";` }), join(box.root, "out"));
-    await addPlugin(file, { workingRoot: box.root, allow });
+    await addPlugin(file, { workingRoot: box.root, principals: "single", allow });
     const folder = join(box.root, ".flow-state");
     const sources = { scopes: [{ path: folder, scope: "folder" as const }], trusted: () => true, enables: readEnables, plugin: checkPlugin };
     const kits = await pluginKits(sources);
@@ -210,3 +387,43 @@ describe("pluginKits", () => {
     expect(await pluginKits(sources)).toEqual([]);
   });
 });
+
+describe("a plugin's kit takes the host libraries from the host, under plain node", () => {
+  it("imports a kit added under $HOME with no node_modules above it: zod and @flow-state-dev/* are the host's", () => {
+    const dir = plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "x";` });
+    expect(nodeModulesAbove(box.root)).toEqual([]);
+    const host = runHost(dir);
+    expect(host.stderr).toBe("");
+    // hostZod: the plugin's config schema is an instance of the host's zod, one copy, not a second.
+    expect(JSON.parse(host.stdout)).toEqual([{ kitName: "release-notes", hostZod: true }]);
+    expect(nodeModulesAbove(join(box.home, ".flow-state/plugins/release-notes"))).toEqual([]);
+  });
+
+  it("refuses any other bare import, naming it and the plugin: a plugin reaches none of the host's own packages", () => {
+    // `tar` is the host's own dependency, so only the refusal keeps the plugin from it. Hand-built: pack would bundle it in.
+    const dir = plugin({ "kit/bundle.mjs": `import { create } from "tar";\nexport default Object.assign(() => ({ create }), { kitName: "release-notes" });\n` });
+    const host = runHost(dir);
+    expect(host.status).toBe(1);
+    expect(host.stderr).toMatch(/plugin "release-notes" imports "tar", which is not a host library/);
+  });
+});
+
+/** Run `fixtures/plugin-host.mts` under node for the plugin at `dir`: from the working root, with the test's `$HOME`. */
+function runHost(dir: string): { status: number | null; stdout: string; stderr: string } {
+  const tsx = pathToFileURL(createRequire(join(APP, "../../package.json")).resolve("tsx")).href;
+  const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/plugin-host.mts"), dir, join(box.root, "out")], {
+    cwd: box.root,
+    env: { ...process.env, HOME: box.home },
+    encoding: "utf8",
+  });
+  return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+}
+
+/** Each `node_modules` folder node would search from `dir` upward. */
+function nodeModulesAbove(dir: string): string[] {
+  const found: string[] = [];
+  for (let at = dir; ; at = dirname(at)) {
+    if (existsSync(join(at, "node_modules"))) found.push(join(at, "node_modules"));
+    if (dirname(at) === at) return found;
+  }
+}

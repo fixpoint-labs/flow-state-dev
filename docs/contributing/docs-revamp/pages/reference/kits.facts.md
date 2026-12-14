@@ -1,5 +1,11 @@
 # Facts for Kits and slots (R-11, reference)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line. Sources: the exported surface and its doc comments, tests, `goals/`, one example. No spec is cited and nothing here comes from one. Unlike the concept page's sheet (`../concepts/kits-and-slots.facts.md`), which was written before the kits were built, `workforce`, `harnesses` and `claudeCode` are built now (section 9), so nothing on this sheet is marked for reconciling.
 
 Paths are from the repo root. Abbreviations:

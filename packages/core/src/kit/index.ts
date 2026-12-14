@@ -13,7 +13,6 @@ export {
   type KeyedSlot,
   type KitDefinition,
   type KitFactory,
-  type KitFolder,
   type KitInstallation,
   type KitInstallInput,
   type KitInstance,

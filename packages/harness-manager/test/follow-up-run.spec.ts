@@ -21,7 +21,7 @@ import type { Harness } from "@flow-state-dev/core/harness";
 import { harnessStub } from "../src/harness-stub";
 import type { CompletionRunContext, PromptRunContext } from "../src/manager";
 import { harnesses } from "../src/kit";
-import { seedRepo } from "./fixtures";
+import { seedRepo, workforceFolders } from "./fixtures";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -33,7 +33,7 @@ afterEach(async () => {
 const worker = (name: string, extra: string) => `---\nname: ${name}\ndescription: ${name}.\n${extra}---\nYou are ${name}.`;
 
 function team(root: string): string {
-  const dir = join(root, "team");
+  const dir = join(root, "workforce");
   const files = {
     "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n"),
     "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: stub\n"),
@@ -80,7 +80,7 @@ async function boot(modes: Partial<typeof twoModes> = {}) {
   const directory = team(root);
   const workspace = localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) });
   const state = createFlowState({
-    kits: [harnesses({ workspace, ...modes }), workforce({ directory })],
+    kits: [harnesses({ workspace, ...modes }), workforce()], folders: workforceFolders(directory),
     fill: { [harnesses.slots.harnesses]: [harness, otherHarness] },
     stores: { default: { primary: inMemoryStores() } },
   });

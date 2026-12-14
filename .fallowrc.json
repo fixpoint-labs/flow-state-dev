@@ -29,6 +29,13 @@
     "packages/fsdev/bin/*.ts",
     // The preload the app host's restart parent passes to a `--watch` child with `--import`.
     "packages/app/src/host/server/watch-preload.ts",
+    // The resolve hooks importKit registers with node (`module.register`) by path; node calls their exports.
+    "packages/app/src/host/plugins/host-library-hooks.ts",
+    // The host process the plugin tests run under plain node by path.
+    "packages/app/test/fixtures/*.mts",
+    // Teammates' built-in sidebar tab fills: the teammatesSidebar kit names each by path as a
+    // fill's entry, and the host builds it with bundleEntry at start; nothing imports them.
+    "packages/teammates/src/sidebar-fills/*.ts",
     // Each fixtures* directory is a project the CLI tests load by cwd.
     "packages/fsdev/test/fixtures*/**/*.{ts,mjs}",
     // Fake Codex programs the codex specs spawn by path.
@@ -61,11 +68,8 @@
     "labs/knowledge-hub/test/**/*.spec.ts",
     "labs/knowledge-hub/scripts/**/*.mts",
     "packages/teammates/fsdev.config.mts",
-    // `teammates start` spawns the server process by path; the publish check runs by path.
-    "packages/teammates/server/main.ts",
+    // The publish check runs by path.
     "packages/teammates/scripts/*.mjs",
-    // A preload a start test passes to the server process with `--import`.
-    "packages/teammates/test/app-folder/fail-record.mjs",
 
     // Loaded by `fsdev dev --config`, which no import reaches.
     "labs/claude-code-style/fsdev.config.mts",

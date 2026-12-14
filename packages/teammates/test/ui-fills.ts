@@ -1,0 +1,65 @@
+/**
+ * The UI slots' fills a screen test's page reads, stood in: what the host's fills view lists
+ * (the `teammates` kit's slots, filled by `teammatesSidebar` unless a test says otherwise) and
+ * the modules each listed address imports. The built-in tabs import their real fill modules
+ * (`src/sidebar-fills/`), which re-export the page's bodies; a test's own fills are components it
+ * hands {@link setUiFills}. A real build and a real import are the goal check's
+ * (`goals/app-kit/a-plugin-tab-in-teammates`).
+ *
+ * `setup.ts` stands the page's fill import in with {@link importTestFill}, and the scripted
+ * server answers the fills view with {@link listedFills}.
+ */
+import type { ComponentType } from "react";
+import { BUILT_IN_TABS } from "../kit.mts";
+
+/** One fill a test adds: its slot on the `teammates` kit, key, value fields and component. */
+export interface TestFill {
+  readonly slot: "tabs" | "tabItems" | "sheets";
+  readonly key: string;
+  readonly title?: string;
+  readonly fields?: Readonly<Record<string, string | number | boolean>>;
+  readonly component: ComponentType<any>;
+}
+
+type Listed = { slot: string; key: string; title?: string; fields?: Record<string, string | number | boolean>; url: string };
+
+const ADDRESS = "/test-fills/";
+const builtIn = (without: readonly string[]): Listed[] =>
+  Object.entries(BUILT_IN_TABS)
+    .filter(([key]) => !without.includes(key))
+    .map(([key, tab]) => ({ slot: "teammates.tabs", key, title: tab.title, fields: { order: tab.order }, url: `${ADDRESS}built-in/${key}` }));
+
+let listed: Listed[] = builtIn([]);
+let components = new Map<string, ComponentType<any>>();
+/** Each set's addresses are new, as a rebuilt fill's are: the page imports an address once. */
+let generation = 0;
+
+/** The fills from now on: the built-in tabs but `without`, then `fills`, as a host started with them lists them. */
+export function setUiFills(fills: readonly TestFill[] = [], without: readonly string[] = []): void {
+  generation += 1;
+  const at = (fill: TestFill) => `${ADDRESS}${generation}/${fill.slot}/${fill.key}`;
+  components = new Map(fills.map((fill) => [at(fill), fill.component]));
+  listed = [
+    ...builtIn(without),
+    ...fills.map((fill) => ({
+      slot: `teammates.${fill.slot}`,
+      key: fill.key,
+      ...(fill.title === undefined ? {} : { title: fill.title }),
+      ...(fill.fields === undefined ? {} : { fields: { ...fill.fields } }),
+      url: at(fill),
+    })),
+  ];
+}
+
+/** What the fills view answers for `slot` (`<kit>.<slot>`). */
+export const listedFills = (slot: string): Listed[] => listed.filter((fill) => fill.slot === slot);
+
+/** The module a listed address imports: a built-in's real fill module, or a test's component. */
+export async function importTestFill(url: string): Promise<Record<string, unknown>> {
+  const path = url.replace(/[?&]userId=[^&]*/, "");
+  const builtInKey = path.startsWith(`${ADDRESS}built-in/`) ? path.slice(`${ADDRESS}built-in/`.length) : undefined;
+  if (builtInKey !== undefined) return (await import(`../src/sidebar-fills/${builtInKey}.ts`)) as Record<string, unknown>;
+  const component = components.get(path);
+  if (component === undefined) throw new Error(`no test fill at ${url}`);
+  return { default: component };
+}

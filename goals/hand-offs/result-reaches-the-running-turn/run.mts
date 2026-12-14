@@ -54,7 +54,8 @@ import {
   silentLogger,
   stripIntentOverrides,
   untilIdle,
-  workforceTree
+  workforceTree,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
@@ -245,7 +246,7 @@ async function startApp(resolver: ModelResolver, timing: Timing) {
     resolver
   );
   state = createFlowState({
-    kits: [workforce({ directory: workforceTree(workers) })],
+    kits: [workforce()], folders: workforceFolders(workforceTree(workers)),
     fill: { [workforce.slots.workerFlows]: workerFlows },
     stores: { default: { primary: inMemoryStores() } },
     resolvePrincipal: (context: { request?: Request }) => {

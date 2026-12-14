@@ -20,7 +20,7 @@ import { ClientHttpError } from "@flow-state-dev/client";
 import { harnessModelsViewRef } from "@flow-state-dev/harness-manager/browser";
 import { taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient, ROSTER_FLOW, ROUTINE_VERBS } from "@flow-state-dev/workforce/browser";
-import { goalTmpDir, loadFixture, repoPath, type ModulePatch } from "../../lib/index.mts";
+import { goalTmpDir, loadFixture, repoPath, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { itemsOf, signedInClient, sleep, startTeammates, type Fsd } from "../lab.mts";
 
@@ -175,7 +175,7 @@ await goal("teammates-lab › the coder picked in Code with is the coder the tas
       git("add", "-A");
       git("commit", "-q", "-m", "start");
       const gate = join(dir, "delegate-gate");
-      const lab = await startTeammates(dir, USER, { TEAMMATES_TREE: tree, GOAL_DELEGATE_MARK: DELEGATE_MARK, GOAL_DELEGATE_GATE: gate, GOAL_DELEGATE_ASK: pick(fixture.delegated), GOAL_DELEGATE_TO: fixture.researcher }, workdir, undefined, undefined, CONFIG);
+      const lab = await startTeammates(dir, USER, { GOAL_WORKERS_TREE: tree, GOAL_DELEGATE_MARK: DELEGATE_MARK, GOAL_DELEGATE_GATE: gate, GOAL_DELEGATE_ASK: pick(fixture.delegated), GOAL_DELEGATE_TO: fixture.researcher }, workdir, undefined, undefined, CONFIG);
       try {
         const me = signedInClient(USER, lab.origin);
         const workforce = createWorkforceClient(me);
@@ -348,7 +348,7 @@ await goal("teammates-lab › the coder picked in Code with is the coder the tas
 
         notes.push(`run ${n}: pick ${first.map(names).join(" | ") || "no task"}; reload read ${JSON.stringify(held)}, ${second.length} task(s); words ${worded.length} task(s) ${worded.map((t) => t.report?.harness).join(",")}; routine ${fired.map((t) => `${t.report?.harness}/${t.report?.model}`).join(",") || "no task"}; below ${under[0]?.report?.harness} then ${moved[0]?.report?.harness}; delegated ${lower.map((t) => `${t.report?.harness}/${t.plan.access}`).join(",") || "no task"}; follow-up ${followed}`);
       } finally {
-        lab.stop();
+        stopProcessGroup(lab.child);
       }
     }
     // Pick turns on a real model choosing to file: two runs of three.

@@ -845,8 +845,8 @@ export const ENTRIES = [
   },
   {
     term: "Kit",
-    means: "FSD's own installable unit above a flow: a config, the kits it requires, slots other kits fill, an optional folder it owns in the app, and an install that returns flows (which carry the resources, views and capabilities). Screens use a kit through its package's ordinary exports; a kit has no client half.",
-    decision: "Owner, 2026-11-10 (epic FIX-2618 O1, O5); FIX-2619; FIX-2626 D1 (no kit client runtime)",
+    means: "FSD's own installable unit above a flow: a config, the kits it requires, slots other kits, the app and files fill, and an install that returns flows (which carry the resources, views and capabilities). A kit owns no folder: a slot names the files that fill it, read from every folder the app names as a scope. Screens use a kit through its package's ordinary exports; a kit has no client half.",
+    decision: "Owner, 2026-11-10 (epic FIX-2618 O1, O5); FIX-2619; FIX-2626 D1 (no kit client runtime); FIX-3166 ER-8, FIX-3172 (no folder a kit owns)",
     // Never a session factory (that entry). A third-party ecosystem stays a non-goal (docs/objectives.md).
     retires: [],
   },
@@ -984,8 +984,8 @@ export const ENTRIES = [
   },
   {
     term: "Settings scope",
-    means: "Where a setting or key is read from (`SettingsScope`): `user` (`~/.flow-state/`, or the principal's directory on a multi-principal host, D8) or `folder` (the working root's `.flow-state/`), read user first with the folder winning. Not a state scope. Folder trust is not a settings scope: it lives with the host's OS user.",
-    decision: "Owner, 2026-12-10 (epic FIX-3165 ER-7, D5)",
+    means: "Where a setting or key is read from (`SettingsScope`): `user` (`~/.flow-state/`, the personal layer, or for settings the principal's directory on a multi-principal host, D8) or `folder` (the working root's `.flow-state/`, the install), read user first with the folder winning. Keys are per install: only the `folder` scope holds them, and no user scope is read for keys on any host. Not a state scope. Folder trust is not a settings scope: it lives with the host's OS user.",
+    decision: "Owner, 2026-12-10 (epic FIX-3165 ER-7, D5); keys per install, owner, 2026-12-13",
     published: false,
     retires: [],
   },
@@ -1485,6 +1485,12 @@ const EXEMPTIONS = [
     why: "git's own setting name",
   },
   {
+    path: /^packages\/app\/(src\/keys|test\/keys\.test)\.ts$/,
+    line: /SSH_ASKPASS/,
+    rules: ["ask-symbol"],
+    why: "ssh's and git's own variable name, refused from a found env file",
+  },
+  {
     path: /^packages\/ui\/test\/render\/status-tokens\.test\.tsx$/,
     line: /never as an ask/,
     rules: ["ask-prose"],
@@ -1807,7 +1813,7 @@ export const AREAS = [
     why: "process tooling (this glossary and the guard's own test among them)",
   },
   { id: "goals", scope: false, re: /^goals\//, why: "tests of behaviour: renamed identifiers reach them through typecheck, their words stay" },
-  { id: "config", scope: false, re: /^[^/]+\.(json|ya?ml)$|^\.changeset\/config\.json$|^eslint\.config\.mjs$|^LICENSE$|^\.gitignore$|^\.ignore$|^\.node-version$/, why: "root configuration" },
+  { id: "config", scope: false, re: /^[^/]+\.(json|ya?ml)$|^\.changeset\/config\.json$|^eslint\.config\.mjs$|^LICENSE$|^\.gitignore$|^\.ignore$|^\.node-version$|^\.flow-state\/(settings\.json|\.gitignore)$/, why: "root configuration, and this repository's own Teammates folder" },
   { id: "package-src", scope: true, re: /^packages\/[^/]+\/src\// },
   { id: "package-tests", scope: true, re: /^packages\/[^/]+\/(test|tests|e2e)\// },
   { id: "package-other", scope: true, re: /^packages\// },

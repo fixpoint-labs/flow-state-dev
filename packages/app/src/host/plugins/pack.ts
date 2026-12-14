@@ -32,15 +32,40 @@ export const PLUGIN_ARCHIVE_EXTENSION = ".fsd-plugin.tgz";
 export const NOT_PACKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
 
 /**
- * Every file of the plugin at `dir`, OS droppings included: the set `treeHash`
- * hashes, which `pack` archives and `add` shows and installs.
- * @throws Error naming each link or unreadable entry.
+ * A character a terminal acts on rather than shows: C0 controls, DEL, C1
+ * controls, and the bidi overrides and isolates. A path holding one could
+ * redraw the listing `add` asks about, hiding the files the operator allows.
+ */
+// eslint-disable-next-line no-control-regex
+const TERMINAL_CONTROL = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
+
+/**
+ * Every file of the plugin at `dir`, OS droppings included and packed archives
+ * (`*.fsd-plugin.tgz`) left out: the set `pack` archives and `add` shows,
+ * hashes and installs, so an installed plugin's `treeHash` is the hash shown.
+ * @throws Error naming each link or unreadable entry, and each path holding a
+ *   terminal control character (escaped).
  */
 export async function pluginFiles(dir: string): Promise<readonly string[]> {
   await openRoot(dir, "plugin folder");
-  const { files, refused } = await listFiles(dir, NOT_PACKED, { droppings: true });
+  const { files: listed, refused } = await listFiles(dir, NOT_PACKED, { droppings: true });
   if (refused.length > 0) throw new Error(`${refused.map((entry) => entry.error.message).join("; ")} (${dir})`);
+  // FIX-3238: `--out` defaults to the folder packed, so an earlier archive is often in it; it is never part of the tree.
+  const files = listed.filter((file) => !file.endsWith(PLUGIN_ARCHIVE_EXTENSION));
+  // Refused here, the one listing both an archive and a clone pass through, so no such name is ever shown or enabled.
+  const controlled = files.filter((file) => TERMINAL_CONTROL.test(file));
+  if (controlled.length > 0) {
+    throw new Error(`${controlled.map((file) => `"${escapeControls(file)}"`).join(", ")}: a plugin's paths hold no control or bidi characters (${dir})`);
+  }
   return files;
+}
+
+/** `text` with each terminal control character written as `\xHH`, or `\uHHHH` above 0xFF: safe to print. */
+export function escapeControls(text: string): string {
+  return text.replace(new RegExp(TERMINAL_CONTROL.source, "gu"), (char) => {
+    const code = char.codePointAt(0)!;
+    return code <= 0xff ? `\\x${code.toString(16).padStart(2, "0")}` : `\\u${code.toString(16).toUpperCase().padStart(4, "0")}`;
+  });
 }
 
 /**
@@ -53,11 +78,13 @@ export async function pluginFiles(dir: string): Promise<readonly string[]> {
  */
 export async function packPlugin(dir: string, outDir: string): Promise<{ file: string; name: string; version: string }> {
   let manifest = readPluginManifest(dir, { range: false });
-  if ((await pluginFiles(dir)).includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
-    await buildKit(dir);
+  // Listed once, before the rebuild: it rewrites `plugin.json` and writes only the bundle, which joins the list if it is new.
+  let files = await pluginFiles(dir);
+  if (files.includes(`${PLUGIN_KIT_DIR}/index.ts`)) {
+    await buildKit(dir, manifest.name);
     manifest = readPluginManifest(dir, { range: false });
+    if (!files.includes(PLUGIN_BUNDLE)) files = [...files, PLUGIN_BUNDLE].sort();
   }
-  const files = await pluginFiles(dir);
   const file = join(outDir, `${manifest.name}-${manifest.version}${PLUGIN_ARCHIVE_EXTENSION}`);
   await mkdir(outDir, { recursive: true });
   await create({ gzip: true, file, cwd: dir, portable: true, noMtime: true }, [...files]);
@@ -81,8 +108,8 @@ export async function sharePlugin(dir: string, outDir: string): Promise<{ file: 
   return remote === "" ? { file } : { file, remote: withoutCredential(remote) };
 }
 
-/** Build `kit/index.ts` into `kit/bundle.mjs`, and write `plugin.json`'s `config` from the kit it exports. */
-async function buildKit(dir: string): Promise<void> {
+/** Build plugin `name`'s `kit/index.ts` into `kit/bundle.mjs`, and write `plugin.json`'s `config` from the kit it exports. */
+async function buildKit(dir: string, name: string): Promise<void> {
   const outDir = await mkdtemp(join(tmpdir(), "fsd-plugin-pack-"));
   try {
     const built = await bundleEntry({ entry: join(dir, PLUGIN_KIT_DIR, "index.ts"), platform: "node", outDir });
@@ -91,7 +118,7 @@ async function buildKit(dir: string): Promise<void> {
   } finally {
     await rm(outDir, { recursive: true, force: true });
   }
-  const kit = await importKit(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, join(dir, PLUGIN_KIT_DIR, "index.ts"));
+  const kit = await importKit(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, name, join(dir, PLUGIN_KIT_DIR, "index.ts"));
   if (kit.configSchema === undefined) return;
   const manifestFile = join(dir, PLUGIN_MANIFEST);
   const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as Record<string, unknown>;

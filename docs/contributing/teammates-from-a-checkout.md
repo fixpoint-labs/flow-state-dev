@@ -188,7 +188,7 @@ working folder, the model and the default agent the lab was started with. If the
 line says so too, since a coding task's checkout of it would be refused. An empty conversation offers a few lines to start with, built from who that
 worker hands work to; a click puts one in the box and sends nothing.
 
-There is one working folder, a checkout you name when you start the lab (see [Run it](#run-it)),
+There is one working folder, the repository that holds the folder Teammates opens (see [Run it](#run-it)),
 and every job that needs files works in it. Nothing on the page picks a folder, and no worker can
 name another one.
 
@@ -220,24 +220,51 @@ beside the store.
 
 ## Run it
 
-The lab runs on a real model and a durable SQLite store, served by `fsdev dev`:
+This repository is a Teammates folder: its root holds a committed `.flow-state/`, with the team's
+`name`, the `setup` a coding run's checkout runs first (`pnpm install`) and the `checks` it must
+pass. Run it from the repository root:
+
+```bash
+pnpm teammates start        # opens this repository; the banner says "this folder has .flow-state/settings.json"
+pnpm teammates init         # once: trusts the folder, so the committed setup and checks run
+```
+
+`start` needs no `init` first: untrusted, the folder's `setup`, `checks`, `harness` and `user`
+are left unread, and the rest works. `init` changes no file here: the committed files are the
+ones it writes. Inside a package folder, `pnpm teammates` is not a script; run it from the root.
+`start` needs the pages built (`pnpm --filter @flow-state-dev/teammates build`, or `vite build`
+in the package) and says so when they aren't.
+
+Trust is one record per folder. Trusting the root for Teammates also trusts it for fsdev's keys:
+`pnpm fsdev` then reads the root's `.env.local` and `.flow-state/.env` too.
+
+To work on the pages, run the lab with the DevTool beside them:
 
 ```bash
 pnpm --filter @flow-state-dev/teammates dev
 ```
 
-The command builds the pages and serves them with the lab's server (`fsdev.config.mts`), with the
-DevTool beside them. The server is an app folder, as `teammates start` serves one: `TEAMMATES_APP`
-names it, and it is `packages/teammates` itself when unset. Its settings come from that folder's
-`teammates.json`, if it has one, with these variables over it, and its store, coding runs and own
-workspace go in the folder's `.teammates/`. It reads:
+It builds the pages and serves them with the lab's server (`fsdev.config.mts`), run from the
+repository root, so it opens the same folder, settings and store as `start` (the app kit's
+`openAppFolder`). Settings are `.flow-state/settings.json` → `teammates` (the user file
+`~/.flow-state/settings.json`, then the folder's over it), and the store and coding runs go in
+`.flow-state/data/teammates/`, which git ignores. A store an earlier `dev` made under
+`packages/teammates/.flow-state/` is no longer read; delete it. A leftover `.fsdev/` at the root is
+refused by name; delete it too.
+
+Keep your own coding agent, model and user in `~/.flow-state/settings.json`: the folder's value
+wins over yours, so the repository commits none of them. In a trusted checkout, a setting saved on
+the *Settings* screen rewrites the committed `.flow-state/settings.json`: commit it in a pull
+request or revert it. A coding run starts from the commit, never the changed file, and can't
+change `.flow-state/` itself. Untrusted, *Settings* can't write the folder's file. Keys are per
+install: they come from the trusted folder's `.flow-state/.env`, which the Settings screen writes;
+`~/.flow-state/.env` is not read for keys. These variables, read
+only from where the server was started (never from a key file), are read over the settings:
 
 | Variable | What it sets | Default |
 |---|---|---|
 | `TEAMMATES_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
 | `TEAMMATES_MODELS` | the models a teammate may reply with, comma-separated, for the *Model* field of *Edit teammate* and *Hire a teammate*; each shows where its calls go (a provider's key, Vercel AI Gateway or OpenRouter) or why it can't run, and a pick is saved to that teammate | `TEAMMATES_MODEL` alone |
-| `TEAMMATES_APP` | the app folder the server opens | `packages/teammates` |
-| `TEAMMATES_WORKDIR` | the working folder: an absolute path to a git checkout on this machine | a workspace the app keeps in `.teammates/workspace`; set it to this repository's root to work on the repository |
 | `TEAMMATES_HARNESS` | the lab's default coder: a conversation with no *Code with* pick runs its coding tasks on this harness, and *Code with* starts there: `claude-code`, `codex` or `cursor` | `cursor` |
 | `TEAMMATES_USER` | who the page acts as | `you` |
 | `TEAMMATES_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
@@ -266,7 +293,7 @@ once you are on the trusted-reviewers list.
    with *Contents: Read and write*, *Pull requests: Read and write*, *Issues: Read and write*
    (pull request conversation comments) and *Metadata: Read*. An organization that requires
    approval for fine-grained tokens has to approve it first.
-3. In this folder's `.env.local`, set `TEAMMATES_AGENT_GITHUB_TOKEN` to the token,
+3. Where you start the lab (your shell, never a key file), set `TEAMMATES_AGENT_GITHUB_TOKEN` to the token,
    `TEAMMATES_AGENT_GIT_NAME` to the account's name, and `TEAMMATES_AGENT_GIT_EMAIL` to its
    email or its `<id>+<login>@users.noreply.github.com` address, so commits link to it.
 4. Add your own login to the trusted reviewers: in `GITHUB_REVIEWERS` while the list was never
@@ -280,19 +307,19 @@ own sign-in: Claude Code signed in, or `ANTHROPIC_API_KEY`; Codex signed in (`co
 search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_API_KEY`, or another
 `@flow-state-dev/tools` takes); fetching a page needs none.
 
-The team works in the app's own workspace unless `TEAMMATES_WORKDIR` names a checkout. Naming a
-folder that doesn't exist or isn't a git checkout stops the lab at start with an error that names
-the setting and the path; it never falls back to the current directory. Each coding run works in a
-worktree of the folder, under the app folder's `.teammates/runs/`. A run keeps its own notes under
+The team works in the git repository holding the folder the server opened. A folder no repository
+holds stops the lab at start with an error that names it; it never falls back to another folder.
+Each coding run works in a worktree of the repository, under `.flow-state/data/teammates/runs/`. A run keeps its own notes under
 `.flow-state/data/harness-manager/` in its checkout; the host writes the line that keeps them out of
 git into the repository's `info/exclude`, so the checkout needs no `.gitignore` line, and a branch
 that changes `.flow-state/` is refused when the run settles. The checkout's own branch and working tree are never changed.
 
 ### The host
 
-`host.mts` puts the lab's server together from package pieces, and `fsdev.config.mts` opens the app
-folder with `openTeammatesApp` (`server/open.ts`), which calls its `openTeammates` with the folder's
-settings and the variables above. What each piece is for:
+`host.mts` puts the lab's server together from package pieces. `teammates start` and
+`fsdev.config.mts` open the folder through the app kit, and both build the server with
+`teammatesApp` (`server/app.ts`), which calls `openTeammates` with the `teammates` kit's settings
+(`server/kit.ts`) and the variables above. What each piece is for:
 
 - **Lead, researcher and writer** run on the workforce kit's built-in `agent` flow, so each has
   `sendMessage` and one conversation where messages land. Memory is listed once in `uses`:

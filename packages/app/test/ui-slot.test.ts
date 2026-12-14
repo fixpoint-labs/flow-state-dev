@@ -17,10 +17,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListedUiFill } from "../src/ui/contract";
 
 const pending = new Map<string, { resolve: (module: unknown) => void; reject: (error: unknown) => void }>();
+const pendingSheets = new Map<string, { resolve: () => void; reject: (error: unknown) => void }>();
 vi.mock("../src/react/load-fill", () => ({
   importFill: (url: string) =>
     new Promise((resolve, reject) => {
       pending.set(url, { resolve, reject });
+    }),
+  loadFillStylesheet: (url: string) =>
+    new Promise<void>((resolve, reject) => {
+      pendingSheets.set(url, { resolve, reject });
     }),
 }));
 
@@ -33,7 +38,7 @@ vi.mock("@flow-state-dev/react", async (original) => {
   };
 });
 
-const { UiSlot, UiRenderers } = await import("../src/react/index");
+const { UiSlot, UiRenderers, UiFill, useUiSlot } = await import("../src/react/index");
 
 const fillAt = (slot: string, key: string, extra: Partial<ListedUiFill> = {}): ListedUiFill => ({ slot, key, url: `/f/${key}.js?v=1`, ...extra }) as ListedUiFill;
 
@@ -45,6 +50,7 @@ async function resolveFill(url: string, component: ComponentType<any>) {
 
 beforeEach(() => {
   pending.clear();
+  pendingSheets.clear();
   listed = {};
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -109,6 +115,33 @@ describe("UiSlot", () => {
     expect([...pending.keys()]).toEqual(["/f/as-ada.js?v=1&userId=ada"]);
   });
 
+  it("loads the stylesheet a fill imports, as the page's user, and draws the fill only once both have landed", async () => {
+    listed = { "my-app.panels": [fillAt("my-app.panels", "styled", { css: "/f/styled.css?v=1" }), fillAt("my-app.panels", "plain")] };
+    render(createElement(FlowProvider, { userId: "ada", children: createElement(UiSlot, { kit: "my-app", slot: "panels" }) }));
+    // Started with the module, not after it; and a fill with no stylesheet loads none.
+    expect([...pendingSheets.keys()]).toEqual(["/f/styled.css?v=1&userId=ada"]);
+    await resolveFill("/f/styled.js?v=1&userId=ada", () => createElement("p", null, "styled fill"));
+    // Drawn before its stylesheet lands, the fill would flash unstyled.
+    expect(screen.queryByText("styled fill")).toBeNull();
+    await act(async () => {
+      pendingSheets.get("/f/styled.css?v=1&userId=ada")!.resolve();
+    });
+    expect(screen.getByText("styled fill")).toBeTruthy();
+  });
+
+  it("draws a fill whose stylesheet didn't load as its error, saying so", async () => {
+    listed = { "my-app.panels": [fillAt("my-app.panels", "unstyled", { title: "Styled panel", css: "/f/unstyled.css?v=1" })] };
+    render(createElement(UiSlot, { kit: "my-app", slot: "panels" }));
+    await resolveFill("/f/unstyled.js?v=1", () => createElement("p", null, "drawn unstyled"));
+    await act(async () => {
+      pendingSheets.get("/f/unstyled.css?v=1")!.reject(new Error("The stylesheet /f/unstyled.css?v=1 didn't load."));
+    });
+    expect(screen.queryByText("drawn unstyled")).toBeNull();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Styled panel, in my-app.panels, didn't load.");
+    expect(alert.textContent).toContain("/f/unstyled.css?v=1 didn't load");
+  });
+
   it("forgets an address the view no longer lists: listed again, it is imported again", async () => {
     const at = (v: number) => fillAt("my-app.panels", "rebuilt", { url: `/f/rebuilt.js?v=${v}` });
     const draw = () => createElement(UiSlot, { kit: "my-app", slot: "panels" });
@@ -126,6 +159,39 @@ describe("UiSlot", () => {
     rerender(draw());
     expect([...pending.keys()]).toEqual(["/f/rebuilt.js?v=10"]);
     expect(screen.queryByText("build ten")).toBeNull();
+  });
+});
+
+describe("useUiSlot and UiFill: a page that lays its fills out itself", () => {
+  /** Each fill in a place of the page's own, by its listed fields, drawn through `UiFill`. */
+  function Laid() {
+    const { fills } = useUiSlot("my-app", "tabs");
+    return createElement(
+      "ul",
+      null,
+      [...fills]
+        .sort((a, b) => Number(a.fields?.order ?? 0) - Number(b.fields?.order ?? 0))
+        .map((fill) => createElement("li", { key: fill.key, "data-place": fill.key }, createElement(UiFill, { fill, where: "my-app.tabs", props: { who: "ada" } }))),
+    );
+  }
+
+  it("hands each fill its listed fields, and draws one fill where the page puts it", async () => {
+    listed = { "my-app.tabs": [fillAt("my-app.tabs", "late", { fields: { order: 2 } }), fillAt("my-app.tabs", "early", { fields: { order: 1 } })] };
+    render(createElement(Laid));
+    await resolveFill("/f/late.js?v=1", ({ who }: { who: string }) => createElement("p", null, `late for ${who}`));
+    await resolveFill("/f/early.js?v=1", () => createElement("p", null, "early"));
+    expect([...document.querySelectorAll("[data-place]")].map((place) => place.textContent)).toEqual(["early", "late for ada"]);
+  });
+
+  it("draws a fill that throws, in the page's own layout, as its error in its place", async () => {
+    listed = { "my-app.tabs": [fillAt("my-app.tabs", "broken", { title: "Bad tab" })] };
+    render(createElement(Laid));
+    await resolveFill("/f/broken.js?v=1", () => {
+      throw new Error("tab blew up");
+    });
+    const alert = screen.getByRole("alert");
+    expect(alert.closest("[data-place]")?.getAttribute("data-place")).toBe("broken");
+    expect(alert.textContent).toContain("Bad tab, in my-app.tabs, stopped.");
   });
 });
 

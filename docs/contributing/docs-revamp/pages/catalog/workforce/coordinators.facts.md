@@ -1,5 +1,11 @@
 # Facts for Coordinators (K-06, catalog, kit template)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line. Sources are limited to what a fact sheet may cite: the existing user docs, the exported surface and its doc comments, tests, `goals/`, and one example. No spec, issue, changeset, `docs/internal` or `CLAUDE.md` was read. Every surface named here is built, so no fact is a spec's name marked for reconciling.
 
 Paths are from the repo root. Abbreviations:

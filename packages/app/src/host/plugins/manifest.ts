@@ -15,13 +15,15 @@
  * an app's: a plugin that needs one app's slots says so with `required`.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { register } from "node:module";
+import { extname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { PLUGIN_KIT_DIR, PLUGIN_MANIFEST } from "@flow-state-dev/core/flow-state-dir";
 import { segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { readInstalledSdkVersion, satisfiesSdkRange } from "@flow-state-dev/core/internal";
 import { passedPlugins, type FolderSources, type PluginAnswer, type PluginRoot } from "@flow-state-dev/engine/folder";
+import { PLUGIN_MARK, type HostLibraryHooksData } from "./host-library-hooks";
 
 /** A plugin's built kit, beside its source in `kit/`: what `pack` writes and the host imports. */
 export const PLUGIN_BUNDLE = `${PLUGIN_KIT_DIR}/bundle.mjs`;
@@ -118,20 +120,38 @@ export async function pluginKits(sources: FolderSources): Promise<PluginKit[]> {
   for (const root of await passedPlugins(sources)) {
     const bundle = join(root.path, PLUGIN_BUNDLE);
     if (!existsSync(bundle)) continue;
-    kits.push({ name: root.name, scope: root.scope, kit: await importKit(pathToFileURL(bundle).href, bundle) });
+    kits.push({ name: root.name, scope: root.scope, kit: await importKit(pathToFileURL(bundle).href, root.name, bundle) });
   }
   return kits;
 }
 
 /**
- * The kit a built bundle default-exports, imported from `url`.
+ * The kit a built bundle default-exports, imported from `url` as plugin
+ * `plugin`'s: its host-library imports resolve to the host's own copies, and
+ * any other bare import is refused (`host-library-hooks`).
  *
- * @throws Error naming `file` when its default export is not a kit factory.
+ * @throws Error naming `file` when its default export is not a kit factory,
+ *   or naming the plugin and the specifier of a bare import that is not a host library.
  */
-export async function importKit(url: string, file: string): Promise<PluginKit["kit"]> {
-  const kit = ((await import(url)) as { default?: PluginKit["kit"] }).default;
+export async function importKit(url: string, plugin: string, file: string): Promise<PluginKit["kit"]> {
+  registerHostLibraryHooks();
+  const marked = new URL(url);
+  marked.searchParams.set(PLUGIN_MARK, plugin);
+  const kit = ((await import(marked.href)) as { default?: PluginKit["kit"] }).default;
   if (typeof kit !== "function" || typeof kit.kitName !== "string") {
     throw new Error(`${file}: its default export is not a kit. Export the kit's defineKit() from kit/index.ts, then pack it.`);
   }
   return kit;
+}
+
+let hooksRegistered = false;
+
+/** Register `host-library-hooks` with node, once per process; host libraries resolve from this package. */
+function registerHostLibraryHooks(): void {
+  if (hooksRegistered) return;
+  // `.ts` from source, `.js` once built: the sibling files carry this file's own extension.
+  const ext = extname(fileURLToPath(import.meta.url));
+  const data: HostLibraryHooksData = { hostUrl: import.meta.url, contractUrl: new URL(`../../ui/contract${ext}`, import.meta.url).href };
+  register(new URL(`./host-library-hooks${ext}`, import.meta.url), { data });
+  hooksRegistered = true;
 }

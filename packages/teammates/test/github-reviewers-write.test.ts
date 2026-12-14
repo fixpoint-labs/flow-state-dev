@@ -191,8 +191,10 @@ describe("the trusted GitHub reviewers on the lab's host", () => {
 
   it("bind the tool to the worker the tree grants it, not to whoever delegates to all", async () => {
     // A tree where Lead names its delegates instead of `all`, and writer delegates to all.
-    const tree = mkdtempSync(join(tmpdir(), "teammates-reviewers-tree-"));
-    cleanups.push(() => rmSync(tree, { recursive: true, force: true }));
+    // The host reads the folder that holds the tree, so the copy keeps the tree's name.
+    const folder = mkdtempSync(join(tmpdir(), "teammates-reviewers-folder-"));
+    const tree = join(folder, "workforce");
+    cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
     cpSync(fileURLToPath(new URL("../workforce", import.meta.url)), tree, { recursive: true });
     const workers = join(tree, "teams/teammates/workers");
     // Lead is the worker file that delegates to all.

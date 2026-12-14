@@ -7,9 +7,13 @@
  * the result with the kit's schema. On a folder the operator hasn't trusted,
  * every field marked `trustedOnly` is left out of the folder's value first, so
  * it keeps the user file's value or the schema's default (A1).
+ *
+ * A folder's `settings.json` that is a link is neither read nor written: its
+ * target may be the user's own file, whose values would otherwise be read as
+ * the folder's, and copied into the repository by a folder write.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { z } from "zod";
 import { SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
@@ -38,12 +42,13 @@ export interface KitSettings<C extends z.ZodTypeAny> {
    * @throws SettingsError naming each file and problem.
    */
   read(from: ReadFrom): Promise<z.output<C>>;
-  /** One scope's own value, unmerged and unchecked, for a screen that edits it; the folder's is shown untrusted too. */
+  /** One scope's own value, unmerged and unchecked, for a screen that edits it; the folder's is shown untrusted too, unless its file is a link. */
   readScope(from: ReadFrom, scope: SettingsScope): Promise<z.input<C> | undefined>;
   /**
    * Validate, then replace that key in that scope's file atomically; other keys kept. Never records trust.
    *
    * @throws Error naming the folder for a `"folder"` write to an untrusted folder.
+   * @throws Error naming the file for a `"folder"` write to a `settings.json` that is a link; the link is left as it is.
    * @throws SettingsError when `value` doesn't validate; nothing is written.
    */
   write(from: ReadFrom, scope: SettingsScope, value: z.input<C>): Promise<void>;
@@ -72,6 +77,39 @@ export function readSettingsFile(folder: string): Json {
   }
   if (!isObject(raw)) throw new SettingsError([{ file, message: "it is not a JSON object" }]);
   return raw;
+}
+
+/**
+ * Whether `settings.json` in `folder` is itself a link. Only the leaf counts: a
+ * linked `.flow-state/` folder moves the file and its records together.
+ */
+export function settingsFileIsLink(folder: string): boolean {
+  return lstatSync(join(folder, SETTINGS_FILE), { throwIfNoEntry: false })?.isSymbolicLink() === true;
+}
+
+/** `settings.json`'s text in `folder`, as on disk; `null` when there is none. */
+export function readSettingsText(folder: string): string | null {
+  const file = join(folder, SETTINGS_FILE);
+  return existsSync(file) ? readFileSync(file, "utf8") : null;
+}
+
+/**
+ * Under the settings writer's lock, read `settings.json`'s text in `folder` and
+ * hand it to `replace`; write back what it returns atomically (`null` removes
+ * the file), or nothing when it returns `undefined`. Unchecked: for putting
+ * back text a start read before, never for a new value ({@link KitSettings.write}).
+ */
+export async function replaceSettingsText(folder: string, replace: (current: string | null) => string | null | undefined | Promise<string | null | undefined>): Promise<void> {
+  const file = join(folder, SETTINGS_FILE);
+  await mkdir(folder, { recursive: true });
+  const lease = await acquireLock(`${file}.lock`, SETTINGS_LOCK_BOUNDS, { owner: "kitSettings", what: file });
+  try {
+    const next = await replace(readSettingsText(folder));
+    if (next === null) await rm(file, { force: true });
+    else if (next !== undefined) await atomicWriteFile(file, next);
+  } finally {
+    releaseLock(lease);
+  }
 }
 
 /** The value at a dotted path's parts in `root`; `undefined` when any part is missing. */
@@ -103,7 +141,12 @@ export function kitSettings<C extends z.ZodTypeAny>(
   const scopeValue = (from: ReadFrom, scope: SettingsScope): { file: string; value: unknown } | undefined => {
     const folder = scopeFolderOf(from, scope);
     if (folder === undefined) return undefined;
-    return { file: join(folder, SETTINGS_FILE), value: getAt(readSettingsFile(folder), path) };
+    const file = join(folder, SETTINGS_FILE);
+    if (scope === "folder" && settingsFileIsLink(folder)) {
+      process.stderr.write(`Not reading ${file}: it is a link\n`);
+      return { file, value: undefined };
+    }
+    return { file, value: getAt(readSettingsFile(folder), path) };
   };
 
   return {
@@ -146,6 +189,8 @@ export function kitSettings<C extends z.ZodTypeAny>(
       await mkdir(folder, { recursive: true });
       const lease = await acquireLock(`${file}.lock`, SETTINGS_LOCK_BOUNDS, { owner: "kitSettings", what: file });
       try {
+        // The rename would replace the link with a plain file holding its target's other keys.
+        if (scope === "folder" && settingsFileIsLink(folder)) throw new Error(`Not writing ${file}: it is a link`);
         await atomicWriteFile(file, `${JSON.stringify(setAt(readSettingsFile(folder), path, value), null, 2)}\n`);
       } finally {
         releaseLock(lease);

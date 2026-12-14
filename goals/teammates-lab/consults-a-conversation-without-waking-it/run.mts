@@ -27,7 +27,7 @@
  *
  * Run: pnpm tsx goals/teammates-lab/consults-a-conversation-without-waking-it/run.mts
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,16 +41,15 @@ import {
   intentFreeEnv,
   loadFixture,
   modulePatchEnv,
+  refuseIfAnswering,
   repoPath,
   REPO_ROOT,
   runGoal,
-  startHost,
   stopProcessGroup,
-  type Host,
   type ModulePatch,
 } from "../../lib/index.mts";
 import { startLab as startDesk } from "../../claude-code-style-lab/lab.mts";
-import { signedInClient } from "../lab.mts";
+import { signedInClient, startTeammates as serveTeammates, teammatesStore } from "../lab.mts";
 
 interface Told {
   topic: string;
@@ -67,7 +66,7 @@ const fixture = loadFixture<{
 }>(import.meta.url);
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const RUNS = Number(process.env.GOAL_RUNS ?? 3);
-const LAB = repoPath("labs", "teammates");
+const LAB = repoPath("packages", "teammates");
 /** The lab's host as its config builds it, telling its two users apart (the lab takes every request as one). */
 const CONFIG = repoPath("goals", "teammates-lab", "consults-a-conversation-without-waking-it", "lab.config.mts");
 const USER = "u_goal";
@@ -98,30 +97,9 @@ type Item = {
   content?: { text?: string }[];
 };
 
-/** The teammates lab, served from a copy of its workers' tree with its two users told apart, over an empty scratch checkout as its working folder. */
-async function startTeammates(dir: string, tree: string, env: Record<string, string>): Promise<Host> {
-  const workdir = join(dir, "workdir");
-  mkdirSync(workdir, { recursive: true });
-  execFileSync("git", ["init", "-q", workdir]);
-  const port = 46_000 + randomInt(0, 9_000);
-  let log = "";
-  return startHost({
-    name: "setup: the lab",
-    command: "npx",
-    args: ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", "@flow-state-dev/teammates/app", "--config", CONFIG, "--port", String(port), "--no-open"],
-    cwd: LAB,
-    env: intentFreeEnv(process.env, {
-      GOAL_CONTROL: "",
-      TEAMMATES_STORE: join(dir, "teammates.sqlite"),
-      TEAMMATES_TREE: tree,
-      TEAMMATES_USER: USER,
-      TEAMMATES_WORKDIR: workdir,
-      ...env,
-    }),
-    port,
-    onOutput: (chunk) => writeFileSync(join(dir, "server.log"), (log += chunk)),
-  });
-}
+/** The teammates lab over an empty scratch repository as its folder, on a copy of its workers' tree, with its two users told apart (`lab.config.mts`). */
+const startTeammates = (dir: string, tree: string, env: Record<string, string>) =>
+  serveTeammates(dir, USER, { GOAL_WORKERS_TREE: tree, ...env }, join(dir, "workdir"), undefined, undefined, CONFIG);
 
 /**
  * The models the consult's answer ran on in one request, from the lab's store.
@@ -204,7 +182,7 @@ async function teammatesRun(n: number, tree: string, fail: (what: string) => voi
     if (after.items !== before.items) fail(`leg 1 · writer unchanged: writer's items went ${before.items} → ${after.items}`);
     const rows = await readEveryCollectionPage(me.resources, lead.id, WORKER_MESSAGES_RESOURCE);
     if (rows.length !== 0) fail(`leg 1 · no message: the message log holds ${rows.length} row(s)`);
-    const models = answerModels(join(dir, "teammates.sqlite"), asked.id);
+    const models = answerModels(teammatesStore(join(dir, "workdir")), asked.id);
     if (!models.some((model) => model.includes(UTILITY))) fail(`leg 1 · utility model: no consult answer ran on ${UTILITY}: [${models.join(", ")}]`);
     notes.push(`run ${n} leg 1: "${told.topic}" ${value}, ${asked.consults.length} consult(s) on [${models.join(", ")}], writer ${before.requests}/${before.items} → ${after.requests}/${after.items}`);
 
@@ -220,7 +198,7 @@ async function teammatesRun(n: number, tree: string, fail: (what: string) => voi
     notes.push(`run ${n} leg 2: ${intruded.consults.length} consult(s)`);
     if (CONTROL === "no-owner-check") assertPatched(NO_OWNER_CHECK, REPO_ROOT, mark);
   } finally {
-    lab.stop();
+    stopProcessGroup(lab.child);
   }
 }
 

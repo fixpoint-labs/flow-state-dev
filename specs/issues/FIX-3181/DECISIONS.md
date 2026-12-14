@@ -67,12 +67,17 @@ It comes down to a `git pull` on a running install: it must not restart coding r
   trust })`, plugged into `createModelResolver` as a per-call key source, never written to
   `process.env`. A request with no principal throws (ER-11). `readKeys` takes its process
   environment from `launchEnv`, so the folder values in `process.env` never outrank a user file.
-- **The admin flow is mounted here** (FIX-3180 owns it), and this issue owns its restart (exit 75),
-  the last failed start and the `changed` flag (FIX-3151's condition (c)).
+  *Superseded for keys, 2026-12-12: model keys are per app ([the epic's decision](../../epics/FIX-3165/DECISIONS.md#keys-per-app)).
+  FIX-3212 removed the per-principal resolver, `keyEnv` and the call's `principal`: every
+  principal's model calls, evaluators' included, use the keys `start` applied, and a multi host
+  reads no user scope for keys.*
+- **The admin flow is mounted here** (FIX-3180 owns it): restart only; last-failure/`changed` per
+  [FIX-3180 (c)](../FIX-3180/DECISIONS.md#decided-not-asked).
 - **`init` writes the folder's `.gitignore` of `.env`** (ER-2, review N4), and is the only writer
   of a new `.flow-state/settings.json`. A `dataDir` call before `init` creates `data/` only.
-- **`createAppCli` mounts FIX-3173's `add`, `pack` and `share`**; FIX-3173 owns what they do, from
-  `./host` (`src/host/plugins/`), with no new subpath (the epic's plugin-commands seam).
+- **This issue mounts no plugin command.** FIX-3173 owns `add`, `pack` and `share`, the one
+  mount they go through (`createAppCli({ commands })`) and `createAppCli({ gitRepository })`
+  (#6359; the epic's plugin-commands seam). This issue hosts `createAppCli`.
 - **`createAppCli` takes no `config` and no `pages`**: settings are the kit's `config` (ER-8), and
   the app's pages are its `kit`'s and fsdev's `--app` resolution, as today.
 - **`doctor`** reads `harnessReadiness`, the folder's trust, `readKeys`'s `refused`,
@@ -112,3 +117,6 @@ Manager is a third caller, so the closure's leg a must not be satisfied by fsdev
 - **Round 1** — `principals: "single" | "multi"` with a per-call key resolver (Codex P1, review
   A1); `launchEnv` on the start hook (A5); the admin flow mounted (A4); the full start order (F2);
   D1 tests `settings.json` (F3); `config` and `pages` dropped (F7); `supervise`'s loop named (N2).
+- **Amendment, 2026-12-12** — recorded what shipped: the plugin commands and their mount are
+  FIX-3173's; the last failed start and `changed` are FIX-3180's; a multi-principal host has no
+  `resolveEvaluationModel` (a debt line).

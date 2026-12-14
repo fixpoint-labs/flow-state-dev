@@ -42,12 +42,12 @@ import { narrowToWorkerSelection, workerDiscoverSelection } from "./worker-disco
 
 export interface WorkforceCapabilityOptions {
   /**
-   * What the tree declared, resolved at boot — `readDeclaredRoster(...)`'s
+   * What the tree declared, resolved at boot — `readWorkforceRoster(...)`'s
    * result passes straight in.
    *
-   * Read here rather than on the discover path: `readDeclaredRoster` is a
-   * synchronous filesystem tree walk, and the door sits behind a tool a model
-   * may call on every step.
+   * Read here rather than on the discover path: reading the tree is a walk of
+   * the folders in scope, and the door sits behind a tool a model may call on
+   * every step.
    */
   roster: DeclaredWorkforce;
   /**

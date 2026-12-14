@@ -3,15 +3,17 @@
  * `process.env` here, once, for `run`, `serve`, `dev` and `benchmark`.
  *
  * Precedence, highest first (`readKeys`): the shell environment fsdev was
- * launched with, the `--dotenv` files in the order given, the user's
- * `~/.flow-state/.env`, then — only once the repository is trusted — the
- * working folder's `.flow-state/.env` and every `.env.local` from the working
- * folder up. A found file fills only names still unset and never sets a proxy
- * or a provider base URL. Trust is the repository's: the git root's, or the
- * working folder's outside a repository. Only an explicit grant trusts it.
+ * launched with, the `--dotenv` files in the order given, then — only once the
+ * repository is trusted — the working folder's `.flow-state/.env` (its
+ * install's) and every `.env.local` from the working folder up. A found file
+ * fills only names still unset and never sets a proxy or a provider base URL.
+ * Trust is the repository's: the git root's, or the working folder's outside a
+ * repository. Only an explicit grant trusts it. Keys are per install:
+ * `~/.flow-state/` is the personal layer, never keys, so its `.env` is not read.
  *
- * A found file skipped for want of trust, and a name refused from one, are
- * each named on stderr, so a key that stopped loading says why.
+ * A found file skipped for want of trust, a name refused from one, and a
+ * `~/.flow-state/.env` that holds keys are each named on stderr, so a key that
+ * stopped loading says why.
  */
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -46,12 +48,17 @@ export async function loadKeys(cwd: string, dotenv: readonly string[] = []): Pro
 
   for (const file of read.skipped) {
     process.stderr.write(
-      `fsdev: skipped ${file}: ${root} is not a trusted folder. Trust it with \`fsdev init --trust\` there. ` +
-        `Pass the file with --dotenv, or move its keys to ~/${FLOW_STATE_DIR}/${ENV_FILE}.\n`,
+      `fsdev: skipped ${file}: ${root} is not a trusted folder. Trust it with \`fsdev init --trust\` there, or pass the file with --dotenv.\n`,
     );
   }
   for (const { name, file } of read.refused) {
-    process.stderr.write(`fsdev: ignored ${name} in ${file}: a found env file can't set a proxy or a provider base URL. Set it in the shell or a --dotenv file.\n`);
+    process.stderr.write(`fsdev: ignored ${name} in ${file}: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs. Set it in the shell or a --dotenv file.\n`);
+  }
+  for (const file of read.ignored) {
+    process.stderr.write(
+      `fsdev: ignored ${file}: ~/${FLOW_STATE_DIR}/ is the personal layer, never keys: keys are per install. ` +
+        `Put them in ${join(resolve(cwd), FLOW_STATE_DIR, ENV_FILE)} (trusted with \`fsdev init --trust\`), or pass the file with --dotenv.\n`,
+    );
   }
   // The one place fsdev's keys reach process.env: after the launch snapshot readKeys took, never over a
   // set name, and only the files' names (the launch environment is the process's already).

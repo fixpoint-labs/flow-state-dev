@@ -36,7 +36,7 @@ import { mkdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { FLOW_STATE_DIR, TRUST_FILE } from "@flow-state-dev/core/flow-state-dir";
-import { segmentNameProblem } from "@flow-state-dev/core/helpers";
+import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { acquireLock, releaseLock, type LockBounds } from "@flow-state-dev/workspace";
 import { valueHash } from "./confirmed";
@@ -94,14 +94,25 @@ function readRecord(): TrustRecord {
   return parsed.data;
 }
 
-/** Read, change and write the allow file under its lock. */
-async function updateRecord(change: (record: TrustRecord) => void): Promise<void> {
+/**
+ * Read, change and write the allow file under its lock. `first` runs under the lock before it
+ * is read; `unread`, given, stands in for a record that doesn't read (else that throws).
+ */
+async function updateRecord(change: (record: TrustRecord) => void | Promise<void>, first?: () => Promise<void>, unread?: () => TrustRecord): Promise<void> {
   const file = trustFile();
   await mkdir(dirname(file), { recursive: true });
   const lease = await acquireLock(`${file}.lock`, TRUST_LOCK_BOUNDS, { owner: "trust.json", what: file });
   try {
-    const record = readRecord();
-    change(record);
+    await first?.();
+    let record: TrustRecord;
+    try {
+      record = readRecord();
+    } catch (error) {
+      if (unread === undefined) throw error;
+      record = unread();
+      process.stderr.write(`${errorText(error)}\nPutting it back from the copy taken when this start began.\n`);
+    }
+    await change(record);
     await atomicWriteFile(file, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
   } finally {
     releaseLock(lease);
@@ -224,4 +235,80 @@ export async function enablePlugin(from: ReadFrom, scope: SettingsScope, name: s
 /** The plugins the scope at `scopePath` enables, by name; `{}` when it enables none. */
 export async function readEnables(scopePath: string): Promise<Readonly<Record<string, PluginEnable>>> {
   return readRecord()[recordKey(scopePath)]?.plugins ?? {};
+}
+
+/** The enables a restart parent copies at each ready, by each scope's `.flow-state/` path. */
+export type EnablesCopy = ReadonlyMap<string, Readonly<Record<string, PluginEnable>>>;
+
+/** The whole allow file, as a restart parent copies it when a new server is about to start. Opaque outside this module. */
+export interface AllowFileCopy {
+  readonly record: Readonly<TrustRecord>;
+}
+
+/**
+ * Copy the enables of `scopePaths`, as they are now.
+ *
+ * @throws Error when the allow file can't be read as one.
+ */
+export async function copyEnables(scopePaths: readonly string[]): Promise<EnablesCopy> {
+  const record = readRecord();
+  return new Map(scopePaths.map((path) => [path, record[recordKey(path)]?.plugins ?? {}]));
+}
+
+/**
+ * Copy the whole allow file, as it is now.
+ *
+ * @throws Error when the allow file can't be read as one.
+ */
+export async function copyAllowFile(): Promise<AllowFileCopy> {
+  return { record: structuredClone(readRecord()) };
+}
+
+// FIX-3227 ER-3.
+/** What {@link putBackEnables} found each scope enabling just before, beside its copy: the names it turned off. */
+export type EnablesTurnedOff = ReadonlyMap<string, readonly string[]>;
+
+/**
+ * Put the allow file back after a failed restart. It comes back as it stood when the new server
+ * started (`started`): every folder's entry and trust, its confirmed values and its enables, and
+ * no folder entry that copy lacks, so a grant the failing child wrote is undone and an entry it
+ * deleted comes back; a change another process made before then is kept. The exception is the
+ * app's own scopes' enables (`enables`, the copy at the last ready): each goes back only while
+ * `keep` passes it (its tree still hashes to it), so an enable made since the last good start is
+ * dropped. The same holds when the record no longer reads. With no `started` copy, the copy is
+ * built on the record as it stands; if that record doesn't read either, nothing is written and
+ * the read error is thrown. Runs `first` under the allow file's lock before the record
+ * is read, so writes that belong with the put-back (the settings files) take the same turn.
+ */
+export async function putBackEnables(
+  enables: EnablesCopy | undefined,
+  started: AllowFileCopy | undefined,
+  keep: (scopePath: string, name: string, enable: PluginEnable) => Promise<boolean>,
+  first: () => Promise<void>,
+): Promise<EnablesTurnedOff> {
+  const off = new Map<string, string[]>();
+  await updateRecord(
+    async (record) => {
+      // The record as the child found it, read only to name the enables it turns off.
+      const found = structuredClone(record);
+      if (started !== undefined) {
+        for (const key of Object.keys(record)) delete record[key];
+        Object.assign(record, structuredClone(started.record));
+      }
+      for (const [scopePath, copied] of enables ?? []) {
+        const key = recordKey(scopePath);
+        off.set(scopePath, Object.keys(found[key]?.plugins ?? {}).filter((name) => !Object.hasOwn(copied, name)));
+        const plugins: Record<string, PluginEnable> = {};
+        for (const [name, enable] of Object.entries(copied)) if (await keep(scopePath, name, enable)) plugins[name] = enable;
+        record[key] = { ...(record[key] ?? {}), plugins };
+      }
+    },
+    first,
+    // A record that no longer reads: the same merge, on the copy from when the new server started. With no
+    // such copy it was broken before then, and writing one would erase every folder's trust: it is left as it is.
+    started === undefined
+      ? undefined
+      : () => ({}),
+  );
+  return off;
 }

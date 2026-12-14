@@ -5,8 +5,8 @@
  * background, in the lab's working folder. See goal.md for the contract.
  *
  * Real path, real model, out of CI. The lab's pages are built here and served
- * by `fsdev dev --app` over a fresh SQLite store, with a scratch git checkout
- * made here as its working folder (`TEAMMATES_WORKDIR`). One headless browser drives the
+ * by `teammates start` over a scratch git checkout made here as its folder
+ * (`teammates init --trust`, its store in `.flow-state/data/teammates/`). One headless browser drives the
  * screen as a person would. Graded, per step:
  *
  *   1  lead answers your first line in its conversation.
@@ -35,8 +35,9 @@
  * Run:      pnpm tsx goals/teammates-lab/a-worker-talks-to-another-while-you-talk/run.mts
  * Controls: GOAL_CONTROL=no-model | no-lead-send | no-reply-back | no-summary | no-memory (see goal.md)
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, type ChildProcess } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
@@ -46,18 +47,16 @@ import {
   assertPatched,
   describePatches,
   goalTmpDir,
-  intentFreeEnv,
   loadFixture,
   modulePatchEnv,
-  repoPath,
   REPO_ROOT,
   runGoal,
-  startHost,
-  type Host,
+  stopProcessGroup,
   type ModulePatch,
   type Tell,
 } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { serveTeammatesFolder, teammatesFolder, TEAMMATES_PACKAGE } from "../lab.mts";
 
 interface Fixture {
   port: number;
@@ -83,7 +82,7 @@ interface Fixture {
 }
 
 const fixture = loadFixture<Fixture>(import.meta.url);
-const LAB = repoPath("labs", "teammates");
+const LAB = TEAMMATES_PACKAGE;
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const MODEL = process.env.GOAL_MODEL ?? DEFAULT_MODEL;
 
@@ -194,18 +193,13 @@ function diskOf(checkout: string) {
   };
 }
 
-/** Start the lab's server, refusing a port something already answers on. */
-async function startLab(env: Record<string, string>, log: string): Promise<Host> {
-  let out = "";
-  return startHost({
-    name: "the lab",
-    command: "npx",
-    args: ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", "@flow-state-dev/teammates/app", "--port", String(fixture.port), "--no-open"],
-    cwd: LAB,
-    env,
-    port: fixture.port,
-    onOutput: (chunk) => writeFileSync(log, (out += chunk)),
-  });
+/** Start the lab's server over `checkout` as its folder, refusing a port something already answers on. */
+async function startLab(checkout: string, env: Record<string, string>, log: string): Promise<{ child: ChildProcess; origin: string }> {
+  const config = env.GOAL_WORKERS_TREE === undefined ? {} : { config: fileURLToPath(new URL("./lab.config.mts", import.meta.url)) };
+  const lab = await serveTeammatesFolder({ workdir: checkout, env, port: fixture.port, log, ...config });
+  if (lab.exited !== undefined) throw new Error(`the lab exited (${lab.exited}) before it answered; log: ${log}`);
+  const { child, origin } = lab;
+  return { child, origin };
 }
 
 // ---- reading the screen ----------------------------------------------------
@@ -371,8 +365,8 @@ await runGoal(async (failures, tell_) => {
   const typo = pick(fixture.typos);
   const rest = restWith(date.text);
   const checkout = scratchCheckout(dir, typo, rest);
-  // Where the lab puts runs: beside its store (`fsdev.config.mts`).
-  const runsRoot = join(dir, "teammates-runs");
+  // Where the lab puts runs: in the folder's data root.
+  const runsRoot = join(checkout, ".flow-state", "data", "teammates", "runs");
   const lead = short(fixture.lead);
   const researcher = short(fixture.researcher);
 
@@ -382,7 +376,8 @@ await runGoal(async (failures, tell_) => {
   const mark = join(dir, "patched.txt");
   const patches = control?.patches ?? [];
   if (patches.length > 0) console.error(`GOAL_CONTROL=${CONTROL} patches:\n${describePatches(patches, REPO_ROOT)}`);
-  // A control that edits lead's file does it in a copy of the workers' tree, never the repository's.
+  // A control that edits lead's file does it in a copy of the workers' tree, never the repository's,
+  // and serves it through the goal's own config (`lab.config.mts`), over the same start hook.
   let tree: string | undefined;
   if (control?.leadFile !== undefined) {
     tree = join(dir, "workforce");
@@ -394,21 +389,19 @@ await runGoal(async (failures, tell_) => {
     writeFileSync(file, edited);
     console.error(`GOAL_CONTROL=${CONTROL}: lead's file in ${tree} reads:\n${edited.split("\n---")[0]}`);
   }
-  const env = intentFreeEnv(process.env, {
+  const env = teammatesFolder(checkout, join(dir, "home"), {
     TEAMMATES_MODEL: control?.model ?? MODEL,
-    TEAMMATES_STORE: join(dir, "teammates.sqlite"),
     TEAMMATES_USER: "you",
-    TEAMMATES_WORKDIR: checkout,
-    ...(tree === undefined ? {} : { TEAMMATES_TREE: tree }),
+    ...(tree === undefined ? {} : { GOAL_WORKERS_TREE: tree }),
     ...(patches.length > 0 ? modulePatchEnv(patches, REPO_ROOT, mark) : {}),
   });
   console.error(`goal: launch date ${date.text}; typo "${typo.wrong}"; scratch ${dir}`);
 
   const browser = await launchChromium();
-  let server: Host | undefined;
+  let server: ChildProcess | undefined;
   try {
-    const lab = await startLab(env, join(dir, "server.log"));
-    server = lab;
+    const lab = await startLab(checkout, env, join(dir, "server.log"));
+    server = lab.child;
     const client = createClient({ userId: "you", baseUrl: lab.origin });
     const workforce = createWorkforceClient(client);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -617,7 +610,7 @@ await runGoal(async (failures, tell_) => {
     if (patches.length > 0) assertPatched(patches, REPO_ROOT, mark);
   } finally {
     await browser.close();
-    server?.stop();
+    stopProcessGroup(server);
   }
 
   // A control must redden each step it names, and only those.

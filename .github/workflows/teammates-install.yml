@@ -65,11 +65,13 @@ jobs:
           for _ in $(seq 60); do docker logs teammates 2>&1 | grep -q "made a sign-in password" && break; sleep 1; done
           password="$(docker logs teammates 2>&1 | grep -A1 "made a sign-in password" | tail -1 | tr -d ' ')"
           node packages/teammates/scripts/check-server.mjs http://127.0.0.1:8080/ "$password"
-      - name: The volume holds the app folder and the hash, and no password
+      - name: The volume holds the folder, a repository, its trust and the hash, and no password
         run: |
-          docker exec teammates test -f /data/app/teammates.json
+          docker exec teammates test -f /data/app/.flow-state/settings.json
+          docker exec teammates git -C /data/app log --oneline -1
+          docker exec teammates grep -q /data/app /data/home/.flow-state/trust.json
           docker exec teammates grep -q '^scrypt:' /data/sign-in.hash
-          ! docker exec teammates sh -c 'grep -q TEAMMATES_PASSWORD /data/app/.env.local 2>/dev/null'
+          ! docker exec teammates sh -c 'grep -rqs TEAMMATES_PASSWORD /data/app/.flow-state/.env /data/home/.flow-state/.env'
       - name: Logs
         if: always()
         run: docker logs teammates 2>&1 | tail -100

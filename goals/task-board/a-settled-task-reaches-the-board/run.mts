@@ -69,7 +69,8 @@ import {
   silentLogger,
   sleep,
   type ModulePatch,
-  workforceTree
+  workforceTree,
+  workforceFolders,
 } from "../../lib/index.mts";
 import { AppProvider as TeammatesProvider, useTaskDetail, useTasks } from "../../../packages/teammates/src/app/index.ts";
 import { watchMergedBoard } from "./merged-view.mts";
@@ -249,7 +250,7 @@ function buildHost(name: string, stores: StoreAdapter): FlowState {
   const workspace = localWorkspaceHost({ root: join(tmpdir(), "a-settled-task-runs"), remotes: { allow: [] }, source: () => ({ kind: "repo", repo: tmpdir() }) });
   const coder = { id: "codex", label: "Codex", agent: scriptedHarness({ stepEveryMs: 1 }).slot, readiness: async () => ({ ready: true }), pass: [] };
   return createFlowState({
-    kits: [harnesses({ workspace, logReadiness: false }), workforce({ directory: TREE })],
+    kits: [harnesses({ workspace, logReadiness: false }), workforce()], folders: workforceFolders(TREE),
     fill: {
       [harnesses.slots.harnesses]: [coder],
       [workforce.slots.workerFlows]: {

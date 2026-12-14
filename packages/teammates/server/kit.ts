@@ -1,0 +1,142 @@
+/**
+ * Teammates' settings: the `teammates` kit's `config` (`kit.mts`), read from `.flow-state/settings.json`
+ * → `teammates` (the user file, then the folder's over it) by the app kit (`kitSettings`). The working
+ * root is where `teammates` was started, never a value a folder sets.
+ *
+ * `TEAMMATES_*` variables from the launch environment (`launchEnv`, never a found `.env` file) are
+ * read over the settings, so a container or a service unit can pin a value without editing the folder.
+ */
+import { kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
+import { z } from "zod";
+import { teammates } from "../kit.mts";
+import { HARNESSES } from "./harnesses.ts";
+
+/** The model a new folder answers on. */
+const DEFAULT_MODEL = "openai/gpt-6-luna";
+/** The port `teammates start` listens on when `--port` names none. */
+export const DEFAULT_PORT = 4400;
+
+/**
+ * Teammates' layout before `.flow-state/`, refused by name (BP-034): the settings file, the data
+ * folder, and a draft kit's manifest. Nothing reads, moves or deletes them. A bare `kits/` is ordinary
+ * in a repository, so only a kit manifest under it counts.
+ */
+export const OLD_LAYOUT: readonly string[] = ["teammates.json", ".teammates", "kits/*/kit.json"];
+
+/** `settings.json` → `teammates`, as read. */
+export type TeammatesConfig = z.output<typeof teammates.configSchema>;
+
+/**
+ * Open `workingRoot` for Teammates as `teammates start` opens it: the app kit's `openAppFolder`,
+ * with Teammates' kit and its old layout refused by name. What `fsdev.config.mts` and a goal's own
+ * config hand `teammatesApp`.
+ */
+export function openTeammatesFolder(workingRoot: string = process.cwd()) {
+  return openAppFolder({ app: "teammates", kit: teammates, workingRoot, principals: "single", oldLayout: OLD_LAYOUT });
+}
+
+/** The variable each setting is pinned by. */
+const SETTING_VARIABLES = {
+  name: "TEAMMATES_NAME",
+  model: "TEAMMATES_MODEL",
+  models: "TEAMMATES_MODELS",
+  harness: "TEAMMATES_HARNESS",
+  setup: "TEAMMATES_SETUP",
+  checks: "TEAMMATES_CHECKS",
+  runTimeoutMs: "TEAMMATES_RUN_TIMEOUT_MS",
+  user: "TEAMMATES_USER",
+} as const satisfies Record<keyof TeammatesConfig, string>;
+
+/** A setting a variable pins: the Settings screen shows it and doesn't offer to change it. */
+export interface PinnedSetting {
+  readonly setting: keyof TeammatesConfig;
+  readonly variable: string;
+}
+
+/** The settings the server is built from: the kit's, the variables over them, the defaults under both. */
+export interface ResolvedSettings {
+  readonly name: string;
+  readonly model: string;
+  readonly models: readonly string[];
+  readonly harness: (typeof HARNESSES)[number];
+  readonly setup: string | undefined;
+  readonly checks: readonly string[];
+  readonly runTimeoutMs: number | undefined;
+  readonly user: string;
+  readonly pinned: readonly PinnedSetting[];
+}
+
+/** A `TEAMMATES_*` variable that doesn't read as its setting's value. */
+class VariableError extends Error {
+  constructor(readonly problems: readonly string[]) {
+    super(`Teammates' variables are not valid:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+    this.name = "VariableError";
+  }
+}
+
+/**
+ * `settings` (as `kitSettings(teammates).read` answers them) with each `TEAMMATES_*` variable set in
+ * `launchEnv` over them, then the defaults.
+ *
+ * @throws VariableError naming each variable whose value isn't valid for its setting.
+ */
+export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<Record<string, string | undefined>>): ResolvedSettings {
+  const overrides: Record<string, unknown> = {};
+  const pinned: PinnedSetting[] = [];
+  for (const [setting, variable] of Object.entries(SETTING_VARIABLES) as [keyof TeammatesConfig, string][]) {
+    const value = launchEnv[variable]?.trim();
+    if (value === undefined || value === "") continue;
+    pinned.push({ setting, variable });
+    overrides[setting] = variableValue(setting, value);
+  }
+  // The variables are checked on their own first, so a problem is put to the variable, never the folder's file.
+  const pins = teammates.configSchema.partial().safeParse(overrides);
+  if (!pins.success) {
+    throw new VariableError(pins.error.issues.map((issue) => `${SETTING_VARIABLES[issue.path[0] as keyof TeammatesConfig] ?? issue.path.join(".")}: ${issue.message}`));
+  }
+  const s: TeammatesConfig = { ...settings, ...pins.data };
+  const model = s.model ?? DEFAULT_MODEL;
+  return {
+    name: s.name ?? "Teammates",
+    model,
+    models: [...new Set([model, ...(s.models ?? [])])],
+    harness: s.harness ?? "cursor",
+    setup: s.setup,
+    checks: s.checks ?? [],
+    runTimeoutMs: s.runTimeoutMs,
+    user: s.user ?? "you",
+    pinned,
+  };
+}
+
+/** A variable's text as the value its setting takes: lists split, numbers read. */
+function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
+  switch (setting) {
+    case "models":
+      return value.split(",").map((m) => m.trim()).filter((m) => m !== "");
+    case "checks":
+      return value.split(";").map((c) => c.trim()).filter((c) => c !== "");
+    case "runTimeoutMs":
+      return /^\d+$/.test(value) ? Number(value) : value;
+    default:
+      return value;
+  }
+}
+
+/**
+ * The team's name for `workingRoot`, as `start` resolves it: the kit's settings (the person's, then
+ * the folder's), with `TEAMMATES_NAME` from `launchEnv` over them, as of when `serve` started.
+ * Settings that don't read leave the variable, or the default: `start` refuses them, and says why,
+ * right after.
+ *
+ * @throws VariableError when a `TEAMMATES_*` variable in `launchEnv` isn't valid, as `start` refuses it.
+ */
+export async function teamName(workingRoot: string, launchEnv: Readonly<Record<string, string | undefined>>): Promise<string> {
+  try {
+    const settings = await kitSettings(teammates).read({ workingRoot, trust: await resolveTrust(workingRoot, [teammates]) });
+    return resolveSettings(settings, launchEnv).name;
+  } catch {
+    return resolveSettings({}, launchEnv).name;
+  }
+}
+

@@ -1,5 +1,11 @@
 # Facts for WORKER.md (R-28, reference)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line. Sources are limited to what a fact sheet may cite: existing user docs, the exported surface and its doc comments, tests, `goals/`, and one example that uses it (`examples/`, `labs/`). No spec, no `docs/internal/`, no `CLAUDE.md`, no PR or commit text. **[source]** marks a fact read from code where no test or exported doc comment pins it. **[test]** marks a fact a test pins. **[doc]** marks a fact the existing user docs state and the code agrees with. Nothing here was run.
 
 Paths are from the repo root. Abbreviations:

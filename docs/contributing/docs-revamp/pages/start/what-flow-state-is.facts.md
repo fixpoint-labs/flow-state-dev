@@ -1,5 +1,11 @@
 # Fact sheet: What Flow State is (S-1, `start/what-flow-state-is`)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Pass 1. Every fact the page will state, with file and line. Cites only: existing user docs (root
 `README.md`, `apps/docs/`, package READMEs), the exported surface and its doc comments, tests and
 `goals/`, and one example (`packages/teammates`, `examples/hello-chat`). No `specs/`. Every surface

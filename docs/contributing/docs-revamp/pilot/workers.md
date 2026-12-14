@@ -51,7 +51,9 @@ import { createFlowState } from "@flow-state-dev/engine";
 import { workforce } from "@flow-state-dev/workforce";
 
 export default createFlowState({
-  kits: [workforce({ directory: "./workforce" })],
+  // The app's own folder, which holds workforce/, trusted in its own code.
+  folders: { scopes: [{ path: ".", scope: "folder" }], trusted: (root) => root === "." },
+  kits: [workforce()],
 });
 ```
 

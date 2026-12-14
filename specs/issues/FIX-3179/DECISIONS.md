@@ -50,8 +50,17 @@ It comes down to an app hiding a built-in tab: with a second kit's fills, it's o
   owns its slots and the `teammatesSidebar` kit. Amends the epic's
   seam row ([Epic amendments](../../epics/FIX-3165/DECISIONS.md#coordination-seams)): the epic
   said FIX-3169 declares it, which would block this issue on another epic's child.
-- **A tab with no items and no body is not drawn.** A `tabItems` fill whose tab is withheld is
-  dropped and logged until FIX-3171's install report lands (review N6), never drawn elsewhere.
+- **Every tab has a body.** The `tabs` slot's value requires `entry`, so a listed tab is drawn
+  with or without items. A `tabItems` fill whose tab is withheld is dropped and logged until
+  FIX-3171's install report lands (review N6), never drawn elsewhere.
+- **The slot values carry fields of their own.** `@flow-state-dev/app/kit` gained
+  `uiSlotValueWith(shape)`: a UI slot value with string, number or boolean fields beside `entry`
+  (`tabs` adds `title` and `order`; `tabItems` adds `opens`). The fills view lists them on each
+  fill as `fields`, so the page orders tabs by `order`. `@flow-state-dev/app/react` exports
+  `UiFill`, one fill in its own error boundary, for a page that lays out its fills itself.
+- **Contributors' remembered fold moved** from the `delegates` key to `contributors`, inside
+  `teammates.sidebarSections`, because a tab's frame is keyed by its tab id. No dual read: a
+  fold saved under the old key is no longer read (BP-034).
 - **#6285's teammate-panel tabs** become `tabItems` fills of the `workers` tab.
 
 ## Considered and dropped
@@ -73,3 +82,5 @@ FIX-3178's value; the built-ins reuse today's sections.
 - **Set review** — the kit declaration became "whoever merges first", with an epic amendment.
 - **Round 1** — the built-ins moved to a `teammatesSidebar` kit built through `bundleEntry`: the
   engine refuses a kit filling its own slots, and one draw path is D2's point (review A3).
+- **Amendment, 2026-12-12** — recorded what #6376 shipped: `uiSlotValueWith` and listed `fields`,
+  the `UiFill` export, the fold's new storage key; the empty-tab rule reworded to the schema.

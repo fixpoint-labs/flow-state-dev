@@ -42,13 +42,15 @@ export const ITEM_RENDERERS_SLOT = "renderers";
 
 /**
  * One fill as the view lists it: its slot (`<kit>.<slot>`), its key in the
- * slot and its title, then the address of its built module, carrying the
- * build's hash so a rebuilt fill is never read from a cache, or why it
+ * slot, its title and the value's other fields (`uiSlotValueWith`'s), then the address of its built module, carrying the
+ * build's hash so a rebuilt fill is never read from a cache, and of the
+ * stylesheet it imports when it imports one (`css`, the same hash); or why it
  * didn't build. The view's output schema; {@link ListedUiFill} is its type.
  */
+const listedFields = z.record(z.union([z.string(), z.number(), z.boolean()])).optional();
 export const listedUiFill = z.union([
-  z.object({ slot: z.string(), key: z.string(), title: z.string().optional(), url: z.string() }),
-  z.object({ slot: z.string(), key: z.string(), title: z.string().optional(), error: z.string() }),
+  z.object({ slot: z.string(), key: z.string(), title: z.string().optional(), fields: listedFields, url: z.string(), css: z.string().optional() }),
+  z.object({ slot: z.string(), key: z.string(), title: z.string().optional(), fields: listedFields, error: z.string() }),
 ]);
 
 /** One fill as the view lists it: {@link listedUiFill}'s type. */

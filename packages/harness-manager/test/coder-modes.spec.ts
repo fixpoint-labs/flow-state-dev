@@ -14,7 +14,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handler } from "@flow-state-dev/core";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
@@ -26,6 +26,7 @@ import type { Harness } from "@flow-state-dev/core/harness";
 import type { CompletionRunContext, ModeSpec, PromptRunContext } from "../src/manager";
 import { scriptedHarness } from "../src/scripted-harness";
 import { modeOfTask, resolveCoderModes, runModeOfTask } from "../src/kit/coder-modes";
+import { workforceFolders } from "./fixtures";
 
 /** What each harness manager the kit builds is configured with, and the block it built. */
 const managerConfigs = vi.hoisted(() => [] as Array<Record<string, unknown>>);
@@ -69,8 +70,8 @@ afterEach(async () => {
 });
 
 function team(extra = ""): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-coder-modes-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-coder-modes-")), "workforce");
+  dirs.push(dirname(dir));
   const file = join(dir, "teams/core/workers/codex/WORKER.md");
   mkdirSync(join(file, ".."), { recursive: true });
   writeFileSync(file, `---\nname: Codex\ndescription: Codex.\nflow: coder\nharness: codex\n${extra}---\nYou are Codex.`);
@@ -88,7 +89,7 @@ async function start(config: Partial<Parameters<typeof harnesses>[0]>, extra = "
   let state: FlowState;
   try {
     state = createFlowState({
-      kits: [harnesses({ workspace, ...config }), workforce({ directory: team(extra) })],
+      kits: [harnesses({ workspace, ...config }), workforce()], folders: workforceFolders(team(extra)),
       fill: { [harnesses.slots.harnesses]: [harness] },
       stores: { default: { primary: inMemoryStores() } },
     });

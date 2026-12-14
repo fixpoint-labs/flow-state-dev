@@ -13,9 +13,8 @@ flowchart TD
   D1 -.->|"rejected · any clone of a trusted remote is trusted"| X1["key by repository remote"]
   I --> D2["D2 · launchEnv passed to the app"]
   D2 -.->|"rejected · a core field for two Teammates names"| X2["processEnvOnly on defineKit"]
-  I --> O["Open · fsdev and an untrusted .env.local"]
-  O -.->|"recommended"| O1["skip it, print the fix"]
-  O -.->|"or"| O2["exempt fsdev's walk-up"]
+  I --> D3["D3 · fsdev skips an untrusted .env.local, prints the fix"]
+  D3 -.->|"rejected · a cloned .env.local steers key and proxy"| X3["exempt fsdev's walk-up"]
 ```
 
 <a name="d1"></a>
@@ -25,7 +24,7 @@ flowchart TD
 |---|---|
 | **Instead of** | Keying trust by the repository's identity (its remote URL or first commit), and a second file for FIX-3166's enables |
 | **Because** | A1 binds trust to "the folder, not its content". A remote names every clone, a hostile fork included. A real path (after `realpath`) names this folder on this machine. Trust and a plugin enable are both "allowed by the host's OS user, for a path", so one file holds both, and no enable lives inside the folder it vouches for |
-| **Locks in** | `~/.flow-state/trust.json` of the host's OS user: `{ "<real path>": { trusted?, grantedAt?, trustedOnlyHash?, plugins: { "<name>": { hash, enabledAt } } } }`. `trusted` is optional: the entry for the real path of `~/.flow-state` itself needs no grant. `./host` exports `resolveTrust(workingRoot, kits)`, which reports `trustedOnlyChanged` when the folder's `trustedOnly` values no longer hash to `trustedOnlyHash`, and `grantTrust(workingRoot, kits)`, which records the hash of the values it showed the operator (trust; epic [A1 (b)](../../epics/FIX-3165/DECISIONS.md#decided-trust)), `enablePlugin(scopePath, name, hash)` (FIX-3173's `add` calls it) and `readEnables(scopePath)` (FIX-3171's walk reads it). Moving a folder asks again. A changed `trustedOnly` value is held until `init` confirms again. A trusted record with no `trustedOnlyHash` reads as `trustedOnlyChanged: true` (fails closed), and `grantTrust` always writes the hash, of an empty set too: the rule for a missing field, not a migration, since `trust.json` first ships here (BP-034); unit-tested |
+| **Locks in** | `~/.flow-state/trust.json` of the host's OS user: `{ "<real path>": { trusted?, grantedAt?, trustedOnlyHash?: { "<settings key>": "<hash>" }, plugins: { "<name>": { hash, enabledAt } } } }`. `trusted` is optional: the entry for the real path of `~/.flow-state` itself needs no grant. `trustedOnlyHash` is a map, one hash per kit's settings key, not one hash for the folder. `./host` exports `resolveTrust(workingRoot, kits)`, which reports `confirmed`, by settings key, `true` only while that kit's `trustedOnly` values still hash to what the grant recorded for its key, and `grantTrust(workingRoot, kits)`, which records, for each kit given, the hash of the values it showed the operator, replacing the earlier map (trust; epic [A1 (b)](../../epics/FIX-3165/DECISIONS.md#decided-trust)), `enablePlugin(scopePath, name, hash)` (FIX-3173's `add` calls it) and `readEnables(scopePath)` (FIX-3171's walk reads it). Moving a folder asks again. A changed `trustedOnly` value is held until `init` confirms again. A key the record has no hash for, a trusted record with no `trustedOnlyHash` included, reads as not confirmed (fails closed), and `grantTrust` always writes each kit's hash, of an empty set too: the rule for a missing field, not a migration, since `trust.json` first ships here (BP-034); unit-tested |
 
 ![D1, what a folder's trust attaches to: the folder's real path, chosen, beside the repository's remote URL. Decides it: a new clone of a trusted repository asks again by path and is trusted silently by remote. Price: a moved folder asks again](figures/d1-trust-key.svg)
 
@@ -48,38 +47,18 @@ It comes down to what core's kit carries: nothing new, against a field for two n
 
 **What would change my mind:** many kits needing operator-only names; then a declared list on the host earns its place.
 
-<a name="open"></a>
-## Need your sign-off
+<a name="d3"></a>
+## D3 · fsdev skips a `.env.local` in a repository nobody has trusted
 
-### Does `fsdev run` read a `.env.local` in a repository nobody has trusted?
+**Owner's decision, 2026-12-12: (a).** `fsdev run`, `serve`, `dev` and `benchmark` don't read a
+found `.env.local` until the folder is trusted. Each skipped file gets one line naming it and the
+fix, `fsdev init --trust` at the git root. Keys in `~/.flow-state/.env` keep working everywhere.
 
-**Plain terms.** Today `fsdev run`, `serve`, `dev` and `benchmark` read every `.env.local` from the
-working folder up to the root, in any repository. D7 says no found env file is read until the
-folder is trusted. Once this issue moves the loader, `fsdev run` in a repository where nobody ran
-`init --trust` stops reading its `.env.local`. That includes this repository, where `fsdev run` is
-how contributors check a flow change.
+**Why:** exempting fsdev's walk-up would let a cloned repository's `.env.local` choose fsdev's key
+and every child's proxy again, the hole epic D7 closes. The cost is one `init --trust` per repository
+after the upgrade.
 
-**The trade-off.**
-- **(a) Skip it, and say how to fix it.** fsdev prints one line naming the file and the fix:
-  `fsdev init --trust` at the git root. Keys in `~/.flow-state/.env` keep working everywhere.
-- **(b) Exempt fsdev's walk-up from the trust gate.** Nothing changes for anyone. A cloned
-  repository's `.env.local` sets the key and the proxy fsdev runs with again.
-
-**My recommendation: (a).** (b) reopens the hole the epic's round 2 and Codex's round-3 P1 closed: a
-cloned file steers the key and every child's proxy. The fix is one command, once per repository.
-
-**What would change my mind:** the break costing more than the hole, for example CI jobs that
-can't run `init --trust`. Then (b), written as an exception.
-
-**What being wrong costs:** with (a) wrongly, each fsdev user runs one command after the upgrade,
-or moves keys to `~/.flow-state/.env`. With (b) wrongly, a cloned repository chooses fsdev's key and proxy.
-
-![Open, for the owner: does fsdev read a .env.local in an untrusted folder? Recommended: skip it and print the fix. Or: exempt fsdev's walk-up. Decides it: a cloned repository's .env.local. Price: one init --trust per repository on upgrade](figures/open-fsdev-trust.svg)
-
-It comes down to a cloned repository's `.env.local`: read, it chooses fsdev's key and proxy.
-
-The epic's reopened A1 is **[decided (b)](../../epics/FIX-3165/DECISIONS.md#decided-trust)**
-(the owner, 2026-12-10): D1's entry gains `trustedOnlyHash` and `resolveTrust` checks it.
+**Reopen if** a CI job can't run `init --trust`; then add a written exception, not a general exemption.
 
 ## Decided, not asked
 
@@ -96,8 +75,8 @@ The epic's reopened A1 is **[decided (b)](../../epics/FIX-3165/DECISIONS.md#deci
 - **The trust gate's convergence point is `ReadFrom.trust`.** Every reader of a folder file takes
   it: `kitSettings.read`/`readScope`, `readKeys`, and FIX-3171's walk. On an untrusted folder
   `read` returns the user file plus defaults for every `trustedOnly` field; `readScope` still shows
-  the folder's value, read-only. A trusted folder with `trustedOnlyChanged` set is read the same
-  way for its `trustedOnly` fields only (epic A1 (b)).
+  the folder's value, read-only. A trusted folder's kit not `confirmed` is read the same way for
+  its `trustedOnly` fields only (epic A1 (b)).
 - **`trustedOnly` (was `hostCommand`) marks every field the host acts on with authority**: a
   command it spawns, an identity, a path it edits, the harness it runs. Teammates' `setup`,
   `checks`, `user`, `workdir` and `harness` are `trustedOnly`. This is stricter than A1's wording
@@ -113,7 +92,7 @@ The epic's reopened A1 is **[decided (b)](../../epics/FIX-3165/DECISIONS.md#deci
   `settings.json`, read, replace the one key, `atomicWriteFile`. The read merge is `deepMerge`,
   user then folder, then the kit's schema validates. `write` replaces the key's value in one scope;
   it does not deep-merge a partial value into it (the contract).
-- **The proxy names live once**, a constant in `core/src/helpers/harness-env.ts` that
+- **The proxy names live once**, `PROXY_ENV_NAMES` from `@flow-state-dev/core/harness`, which
   `HARNESS_BASE_PASS` and `FOLDER_ENV_REFUSED.names` both spread.
 - **The names module, `@flow-state-dev/core/flow-state-dir`**, holds `FLOW_STATE_DIR`,
   `SETTINGS_FILE`, `ENV_FILE`, `DATA_DIR`, `TRUST_FILE` and `flowStateDataPath(root, app)`, the pure
@@ -145,7 +124,7 @@ The epic's reopened A1 is **[decided (b)](../../epics/FIX-3165/DECISIONS.md#deci
 **Right approach, with changes.** Reuse: D2 reuses #6322's snapshot rather than a core field; D1
 shares one allow file with FIX-3166; the proxy names reuse `HARNESS_BASE_PASS`. Prior art: direnv
 keys `allow` by path and content hash, which is evidence for the epic's reopened A1 (b). Concerns:
-the `fsdev` upgrade break, now the open ask.
+the `fsdev` upgrade break, answered as D3 (2026-12-12).
 
 ## How it got here
 
@@ -159,3 +138,7 @@ the `fsdev` upgrade break, now the open ask.
 - **Amendment, #6339 (2026-12-10)** — the owner answered the epic's reopened A1 with (b): D1's
   entry gains `trustedOnlyHash`, `resolveTrust` and `grantTrust` take the kits, and the goal check
   gains the changed-`setup` leg and its control.
+- **Amendment, 2026-12-12** — recorded what #6331 shipped: `trustedOnlyHash` is a map by settings
+  key, and `resolveTrust` reports `confirmed` per key rather than one `trustedOnlyChanged`.
+- **Amendment, 2026-12-12** — the owner answered the fsdev `.env.local` ask with (a), as #6331
+  shipped it; recorded as D3, and the open ask and its figure are removed.

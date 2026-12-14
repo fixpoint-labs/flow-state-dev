@@ -8,7 +8,7 @@
  *   (`KITCHEN_SINK_BASE_PATH`), so it serves under the prefix itself. The proxy
  *   passes the path through unchanged. Its sub-route build lives in its own
  *   `distDir`, apart from the root-served `.next`.
- * - `spa`: the `fsdev dev --app` labs. Each serves at the root of its port, so
+ * - `spa`: the labs, on the app host (`fsdev dev --app`, or `teammates start`). Each serves at the root of its port, so
  *   the proxy strips the prefix on the way in, and rewrites the page's
  *   `<base href="/">` to the prefix on the way out: the pages build with
  *   relative asset URLs and read their API's base from that `<base>`
@@ -18,11 +18,15 @@
  */
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { resolveTeammatesFolder } from "./teammates-folder.mjs";
 
 export const REPO = fileURLToPath(new URL("../..", import.meta.url));
 
 const TSX = join(REPO, "node_modules/.bin/tsx");
 const FSDEV = join(REPO, "packages/fsdev/bin/fsdev.ts");
+const TEAMMATES_BIN = join(REPO, "packages/teammates/cli/bin.ts");
+/** The one folder Teammates opens, named: `SUPER_APP_TEAMMATES_FOLDER`, else this checkout, whose `.flow-state/` is committed. */
+const TEAMMATES_FOLDER = resolveTeammatesFolder() ?? REPO;
 const bin = (dir, name) => join(REPO, dir, "node_modules/.bin", name);
 const RECORD_SERVER_INPUTS = join(REPO, "apps/super-app/record-server-inputs.mjs");
 
@@ -35,11 +39,15 @@ const serverInputsDir = (id) => join(REPO, "node_modules/.cache/super-app/server
  *
  * @param {string} id
  * @param {Step} step  Its `cmd` is `tsx`, which passes `--import` to Node.
+ * @param {{ supervised?: boolean }} [options]  `supervised`: the step runs the app kit's restart parent
+ *   (`teammates start`), so the process that loads the server is the child it starts, not the step's own.
  * @returns {Step}
  */
-function recordingServer(id, step) {
+function recordingServer(id, step, { supervised = false } = {}) {
   const dir = serverInputsDir(id);
-  return { ...step, args: ["--import", RECORD_SERVER_INPUTS, ...step.args], env: { ...step.env, SUPER_APP_SERVER_INPUTS: dir }, serverInputs: dir };
+  // A supervised step's first process is the app kit's restart parent: the child it re-runs itself as serves, and records.
+  const env = { ...step.env, SUPER_APP_SERVER_INPUTS: dir, ...(supervised ? { SUPER_APP_SERVER_INPUTS_CHILD: "1" } : {}) };
+  return { ...step, args: ["--import", RECORD_SERVER_INPUTS, ...step.args], env, serverInputs: dir };
 }
 
 /** Kitchen Sink's env for its sub-route build and server: `next.config.mjs` reads both. */
@@ -130,21 +138,21 @@ export const APPS = [
     prefix: "/teammates",
     port: 3130,
     kind: "spa",
+    // `teammates start`, as every route into Teammates runs it, on the one folder named.
     run: (() => {
       const cwd = join(REPO, "packages/teammates");
-      const server = { cmd: TSX, args: [FSDEV, "dev", "--app", "@flow-state-dev/teammates/app", "--port", "3130", "--no-open"], cwd };
+      const server = { cmd: TSX, args: [TEAMMATES_BIN, "start", TEAMMATES_FOLDER, "--port", "3130", "--host", "127.0.0.1", "--no-open"], cwd: REPO };
       const vite = bin("packages/teammates", "vite");
       return {
-        dev: [{ cmd: vite, args: ["build"], cwd }, { cmd: vite, args: ["build"], cwd, background: true, rebuildOnChange: join(cwd, "dist-client") }, recordingServer("teammates", server)],
+        dev: [{ cmd: vite, args: ["build"], cwd }, { cmd: vite, args: ["build"], cwd, background: true, rebuildOnChange: join(cwd, "dist-client") }, recordingServer("teammates", server, { supervised: true })],
         serve: [server],
       };
     })(),
-    // The server alone, on its built pages, with a store of its own: the running server's store is never opened.
+    // The server alone, on its built pages, on a folder of its own: the running server's folder is never opened.
+    // `start` takes a git repository Teammates' settings are in, so the scratch folder is made one, untrusted, first.
     preview: {
       id: "teammates",
-      command: [TSX, FSDEV, "dev", "--app", "@flow-state-dev/teammates/app", "--port", "{port}", "--no-open"],
-      cwd: "packages/teammates",
-      env: { TEAMMATES_APP: "{scratch}" },
+      command: ["sh", "-c", 'git init -q "$2" && "$0" "$1" init "$2" && exec "$0" "$1" start "$2" --port "$3" --no-open', TSX, TEAMMATES_BIN, "{scratch}", "{port}"],
       loaded: "/",
     },
   },

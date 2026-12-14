@@ -9,7 +9,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
@@ -20,6 +20,7 @@ import type { Harness } from "@flow-state-dev/core/harness";
 import { scriptedHarness } from "../src/scripted-harness";
 import { codingDrainBudgetMs, harnesses } from "../src/kit";
 import { z } from "zod";
+import { workforceFolders } from "./fixtures";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -29,8 +30,8 @@ afterEach(async () => {
 });
 
 function tree(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-harness-kit-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-harness-kit-")), "workforce");
+  dirs.push(dirname(dir));
   for (const [file, body] of Object.entries(files)) {
     mkdirSync(join(dir, file, ".."), { recursive: true });
     writeFileSync(join(dir, file), body);
@@ -55,8 +56,8 @@ const harness = (id: string, ready: boolean): Harness => ({
 
 const workspace = localWorkspaceHost({ root: join(tmpdir(), "fsd-harness-kit-runs"), remotes: { allow: [] }, source: () => ({ kind: "repo", repo: tmpdir() }) });
 
-function start(kits: Parameters<typeof createFlowState>[0]["kits"], fill: Record<string, unknown>): FlowState {
-  const state = createFlowState({ kits, fill, stores: { default: { primary: inMemoryStores() } } });
+function start(kits: Parameters<typeof createFlowState>[0]["kits"], fill: Record<string, unknown>, tree?: string): FlowState {
+  const state = createFlowState({ kits, ...(tree === undefined ? {} : { folders: workforceFolders(tree) }), fill, stores: { default: { primary: inMemoryStores() } } });
   states.push(state);
   return state;
 }
@@ -80,9 +81,9 @@ async function readinessEntries(state: FlowState): Promise<Array<{ harness: stri
 describe("the harness kit", () => {
   it("serves one coding worker flow and a readiness view with one row per harness filled", async () => {
     const directory = tree(TEAM);
-    const state = start([harnesses({ workspace }), workforce({ directory })], {
+    const state = start([harnesses({ workspace }), workforce()], {
       [harnesses.slots.harnesses]: [harness("codex", true), harness("cursor", false)],
-    });
+    }, directory);
     await state.ready();
     expect([...state.meta.flowKeys].sort()).toEqual(["agent", "coder", "harnesses", "workforce-roster"]);
     const entries = await readinessEntries(state);
@@ -95,9 +96,9 @@ describe("the harness kit", () => {
 
   it("refuses a coding worker at hire when the kit's coding flow is switched off", async () => {
     const directory = tree(TEAM);
-    const state = start([harnesses({ workspace }).without(workforce.slots.workerFlows, "coder"), workforce({ directory })], {
+    const state = start([harnesses({ workspace }).without(workforce.slots.workerFlows, "coder"), workforce()], {
       [harnesses.slots.harnesses]: [harness("codex", true)],
-    });
+    }, directory);
     const refused = await state.ready().then(
       () => "started",
       (error: Error) => error.message,
@@ -122,7 +123,7 @@ describe("the harness kit", () => {
           },
         }) as never,
     };
-    const state = start([harnesses({ workspace }), workforce({ directory: tree(TEAM) })], { [harnesses.slots.harnesses]: [attached] });
+    const state = start([harnesses({ workspace }), workforce()], { [harnesses.slots.harnesses]: [attached] }, tree(TEAM));
     const refused = await state.ready().then(
       () => "started",
       (error: Error) => error.message,
@@ -132,9 +133,9 @@ describe("the harness kit", () => {
 
   it("refuses a worker that names a harness nobody filled", async () => {
     const directory = tree(TEAM);
-    const state = start([harnesses({ workspace }), workforce({ directory })], {
+    const state = start([harnesses({ workspace }), workforce()], {
       [harnesses.slots.harnesses]: [harness("cursor", true)],
-    });
+    }, directory);
     const refused = await state.ready().then(
       () => "started",
       (error: Error) => error.message,
@@ -149,9 +150,9 @@ describe("the harness kit", () => {
     const logged: string[] = [];
     const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => void logged.push(String(line)));
     try {
-      const state = start([harnesses({ workspace, logReadiness: true }), workforce({ directory: tree(TEAM) })], {
+      const state = start([harnesses({ workspace, logReadiness: true }), workforce()], {
         [harnesses.slots.harnesses]: [harness("codex", true), harness("cursor", false)],
-      });
+      }, tree(TEAM));
       await state.ready();
       await vi.waitFor(() => expect(logged.some((line) => line.includes("CURSOR"))).toBe(true));
     } finally {
@@ -167,9 +168,9 @@ describe("the harness kit", () => {
 describe("the harness kit's cap on run time", () => {
   it("takes runTimeoutMs: 0, which turns the cap off", async () => {
     const directory = tree(TEAM);
-    const state = start([harnesses({ workspace, runTimeoutMs: 0 }), workforce({ directory })], {
+    const state = start([harnesses({ workspace, runTimeoutMs: 0 }), workforce()], {
       [harnesses.slots.harnesses]: [harness("codex", true)],
-    });
+    }, directory);
     await state.ready();
     expect([...state.meta.flowKeys]).toContain("coder");
   });
@@ -198,9 +199,9 @@ describe("the harness kit's cap on run time", () => {
 // FIX-2857.
 describe("the harness kit's branch prefix", () => {
   it("takes an app's own prefix", async () => {
-    const state = start([harnesses({ workspace, branchPrefix: "teammates/" }), workforce({ directory: tree(TEAM) })], {
+    const state = start([harnesses({ workspace, branchPrefix: "teammates/" }), workforce()], {
       [harnesses.slots.harnesses]: [harness("codex", true)],
-    });
+    }, tree(TEAM));
     await state.ready();
     expect([...state.meta.flowKeys]).toContain("coder");
   });

@@ -357,6 +357,7 @@ export function App() {
             onToggle={sidebar.toggle}
             onClose={sidebar.collapse}
             settings={{ open: screen === "settings", onOpen: () => openScreen("settings") }}
+            onOpenSheet={(sheet) => openPopup({ kind: "sheet", sheet })}
           />
           <SessionOverlayArea>
             {screen === "settings" ? (

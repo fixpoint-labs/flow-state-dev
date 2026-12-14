@@ -12,11 +12,19 @@
  * Beside an app the DevTool gets a port of its own over the same runtime, its
  * address handed to every page as the `fsdev-devtool-url` meta. A non-loopback
  * host runs `serve()`'s authentication guard.
+ *
+ * With `signIn`, the host signs callers in on every port it opens (`serve()`'s
+ * `signIn`): the operator who holds the password, verified before any flow's
+ * resolver runs. The restart parent makes the cookie key once and hands it,
+ * with the password's hash, to each child, so a restart signs no one out and
+ * no child's environment holds the hash.
  */
 import { exec } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import type { FlowState } from "./flow-state";
 import type { DevToolConnectionConfig, FlowApiRouter } from "@flow-state-dev/engine/host";
 import { createPageHtmlTransform, isLoopbackHost, serve, type ServeHandle } from "@flow-state-dev/node";
+import { createSignIn, type SignIn, type SignInOptions } from "@flow-state-dev/node/sign-in";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { resolveApp, type AppPages } from "./app-pages";
 import { AppHostError } from "./host-error";
@@ -24,10 +32,13 @@ import {
   announceReady,
   chainPageHandlers,
   createReloadSignal,
+  onCloseRequest,
   superviseHost,
+  takeHandedSignIn,
   takeWatchChild,
   watchLabFiles,
   type ReloadSignal,
+  type RestartSupervision,
 } from "./restart-parent";
 import { createVitePages } from "./vite-pages";
 
@@ -45,6 +56,14 @@ export interface HostRuntime {
   closeStores?(): void;
   /** Release the runtime when a server fails to bind. */
   releaseRuntime(): Promise<void>;
+}
+
+/** What the process that serves knows about its own start, from the restart parent. */
+export interface RuntimeStart {
+  /** The restart parent started this process after an earlier one asked for a restart (exit 75). */
+  readonly afterRestart: boolean;
+  /** This is the one start after the restart parent undid a failed restart: its own failure ends the command. */
+  readonly recovering: boolean;
 }
 
 /** What {@link runAppHost} serves, and how. */
@@ -68,6 +87,14 @@ export interface AppHostOptions {
   readonly open?: boolean;
   /** Bind a network host even if a flow has no authentication. */
   readonly allowUnauthenticated?: boolean;
+  /**
+   * Sign callers in with a password on every port the host opens: a page goes
+   * to `/sign-in`, the API and a WebSocket get 401 without the session cookie,
+   * and `GET /healthz` and the sign-in routes are open. It verifies that the
+   * caller holds the password; the runtime's resolver still names the
+   * principal, and `serve()`'s network guard still runs. Absent: no sign-in.
+   */
+  readonly signIn?: AppHostSignIn;
   /** Extra `<meta name content>` for every page at the root. Written on any host, so never a secret. */
   readonly pageMeta?: Readonly<Record<string, string>>;
   /** Resolve the DevTool's built pages. Absent: no DevTool is served. */
@@ -78,9 +105,20 @@ export interface AppHostOptions {
   readonly watchDir?: () => string | undefined;
   /** Banner lines above the flows (the folder an app opened, say). */
   readonly banner?: readonly string[];
-  /** Resolve the runtime. Called once, in the process that serves. */
-  readonly runtime: () => Promise<HostRuntime>;
+  /**
+   * Under the restart parent: what it does around a restart a child asks for, so one that fails is
+   * undone (`superviseHost`). Runs in the parent only. Absent: a child that fails ends the command.
+   */
+  readonly restarts?: RestartSupervision;
+  /** Resolve the runtime. Called once, in the process that serves, with whether its start follows a restart. */
+  readonly runtime: (start: RuntimeStart) => Promise<HostRuntime>;
 }
+
+/**
+ * What {@link AppHostOptions.signIn} checks: `createSignIn`'s options
+ * (`@flow-state-dev/node/sign-in`) but the key, which the host makes.
+ */
+export type AppHostSignIn = Pick<SignInOptions, "cookie" | "name" | "passwordHash" | "secureCookie" | "trustProxy">;
 
 /** The running host: a server, or the restart parent over one. */
 export interface AppHost {
@@ -137,10 +175,14 @@ export async function runAppHost(options: AppHostOptions): Promise<AppHost> {
       port: options.port,
       devtool,
       watch,
+      // The key is made once, here: every child signs cookies with it, so a restart signs no one out.
+      // The hash goes over the same channel, so no child's environment holds it.
+      ...(options.signIn === undefined ? {} : { signIn: { key: randomBytes(32).toString("hex"), hash: options.signIn.passwordHash() } }),
       onFirstReady: (url) => {
         if (options.open !== false) openBrowser(shownUrl(url, host));
       },
       onRestarting: () => process.stderr.write(`\n  Restarting...\n`),
+      ...(options.restarts === undefined ? {} : { restarts: options.restarts }),
     });
     if (watch) process.stderr.write(`\n  Watching: a save to a file the config loaded restarts the server, and open pages reload.\n`);
     return withSignals(supervisor);
@@ -159,10 +201,17 @@ export async function runAppHost(options: AppHostOptions): Promise<AppHost> {
     reload = createReloadSignal();
   }
 
-  const runtime = await options.runtime();
+  let signIn: SignIn | undefined;
+  if (options.signIn !== undefined) {
+    // A child's key and hash come from its parent, the same for every child; a host with no parent makes its own key.
+    const handed = child === undefined ? undefined : await takeHandedSignIn().catch((err: unknown) => Promise.reject(new AppHostError(errorText(err))));
+    signIn = createSignIn({ ...options.signIn, ...(handed === undefined ? {} : { secret: handed.key, passwordHash: () => handed.hash }) });
+  }
+  const runtime = await options.runtime({ afterRestart: child?.restarted === true, recovering: child?.recovering === true });
   const server = await startListeners({
     ...runtime,
     allowUnauthenticated: options.allowUnauthenticated,
+    signIn,
     host,
     port: child?.port ?? options.port,
     devtool: options.devtool,
@@ -174,13 +223,16 @@ export async function runAppHost(options: AppHostOptions): Promise<AppHost> {
     open: child === undefined && options.open !== false,
     reload,
   });
-  announceReady(child);
+  // The parent's cooperative stop: the same close a signal runs, asked for over the channel.
+  if (child !== undefined) onCloseRequest(() => server.close());
+  announceReady(child, Number(new URL(server.url).port));
   return server;
 }
 
 /** What {@link startListeners} serves, and where. */
 interface ListenerOptions extends HostRuntime {
   allowUnauthenticated?: boolean;
+  signIn: SignIn | undefined;
   host: string;
   port: number;
   devtool: (() => Promise<string>) | undefined;
@@ -255,6 +307,7 @@ async function startListeners(o: ListenerOptions): Promise<AppHost> {
       port: o.devtoolPort,
       host,
       allowUnauthenticated: o.allowUnauthenticated,
+      signIn: o.signIn,
       basePath: "/api/flows",
       staticDir: devtoolAssets,
       devtoolConfig: o.devtoolConfig,
@@ -296,6 +349,7 @@ async function startListeners(o: ListenerOptions): Promise<AppHost> {
       port: o.port,
       host,
       allowUnauthenticated: o.allowUnauthenticated,
+      signIn: o.signIn,
       basePath: "/api/flows",
       staticDir: appPages === undefined ? devtoolAssets : appPages.kind === "built" ? appPages.dir : undefined,
       devtoolConfig: o.devtoolConfig,
@@ -322,7 +376,7 @@ async function startListeners(o: ListenerOptions): Promise<AppHost> {
   const shown = (u: string) => shownUrl(u, host);
   process.stderr.write("\n");
   if (appPages === undefined) {
-    process.stderr.write(`  DevTool server running at ${shown(url)}\n`);
+    process.stderr.write(`  ${devtoolAssets === undefined ? "Server" : "DevTool server"} running at ${shown(url)}\n`);
   } else {
     const from = appPages.kind === "built" ? appPages.dir : `${appPages.root}, through Vite`;
     process.stderr.write(`  App:     ${shown(url)}  (${from})\n`);

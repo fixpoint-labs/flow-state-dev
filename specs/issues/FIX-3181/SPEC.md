@@ -95,7 +95,7 @@ Three copies of the host layer become one, and fsdev, Teammates and Shift Manage
 | `dev-watch.ts`'s parent (fixed ports, `node --watch`, boot-id reload) | **Moved and extended** with `supervise.ts`'s loop: fork, restart on exit 75, the `ready` message, open the browser once, drain on SIGTERM ([D2](DECISIONS.md#d2)) |
 | Teammates `server/init.ts`, `doctor.ts`, `open.ts` | **Extracted** into `createAppCli`; Teammates deletes its copies in FIX-3169 |
 | Teammates `server/supervise.ts` | **Its loop moves into `dev-watch`'s parent**, not a second parent; the file is deleted in FIX-3169 (ER-5) |
-| FIX-3151 D7's `teammates-admin` flow | **Mounted** as the app kit's admin flow (FIX-3180 owns it); this issue owns its restart, last failed start and `changed` flag |
+| FIX-3151 D7's `teammates-admin` flow | **Mounted** as the app kit's admin flow (FIX-3180 owns it, with its last failed start and `changed` flag); this issue owns its restart (exit 75) |
 | `harnessReadiness` (`harness-manager/src/readiness.ts`) | **Reused** by `doctor` |
 | Shift Manager `cli/bin.ts` | **Moves** onto `./host` |
 | Epic ER-5, [A1](../../epics/FIX-3165/DECISIONS.md#decided-trust) | **Kept**: `init` is trust's one confirmation |
@@ -104,14 +104,14 @@ Three copies of the host layer become one, and fsdev, Teammates and Shift Manage
 | Adds | Existing piece considered | Why it doesn't fit, or how composed |
 |---|---|---|
 | `createAppCli`, with `principals` and a `start` hook that receives `launchEnv` | Teammates `cli/index.ts`; #6322's launch snapshot | Extracted from it, app-neutral; `launchEnv` is FIX-3176 D2's |
-| A per-request key source for `createModelResolver` (multi-principal) | `createModelResolver`'s `env` option, which covers intent overrides only; gateway keys read `process.env` (`core/src/models/createModelResolver.ts`) | Extended: one key source, read per call |
+| A per-request key source for `createModelResolver` (multi-principal) | `createModelResolver`'s `env` option, which covers intent overrides only; gateway keys read `process.env` (`core/src/models/createModelResolver.ts`) | Extended: one key source, read per call. *Removed by FIX-3212: keys are per app* |
 | The trust prompt in `init` | `grantTrust` (FIX-3176) | Calls it, after confirmation |
 | `defaultFolder` | Teammates' `~/Teammates` constant | [D1](DECISIONS.md#d1) |
 
 | The debt | |
 |---|---|
 | **Removes** | fsdev's host as fsdev's; Shift Manager's wrapper; through FIX-3169, Teammates' four copies and `supervise.ts` |
-| **Adds** | None: every piece moves |
+| **Adds** | A multi-principal host's per-call resolver (`host/cli/principal-models.ts`) has no `resolveEvaluationModel`, so an evaluator given a model string refuses there; the engine never substitutes the default resolver. Paid by [FIX-3212](https://linear.app/fixpoint-labs/issue/FIX-3212), into which FIX-3204 folded: the resolver is gone, as keys are per app |
 | **Leaves** | The DevTool's own server (the epic's *stays*) |
 
 **Net: down.** Two restart parents and three host entry points become one each.

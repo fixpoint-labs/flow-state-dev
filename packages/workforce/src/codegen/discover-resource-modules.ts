@@ -1,8 +1,8 @@
 /**
  * Door B's walk: the TypeScript a team put in `resources/`, beside the Markdown.
  *
- * A `resources/` folder takes documents and modules both. The Markdown door
- * (`../loader/read-resources-directory`) reads the `.md` files; this reads the
+ * A `resources/` folder takes documents and modules both. The workforce kit's
+ * `resources` slot (`../loader/slots`) reads the `.md` files; this reads the
  * `.ts` ones, under the same refs, from the same four places — the
  * organisation's folder, a team's, and either level's workers' own. Until now a
  * `.ts` file there did nothing at all: no document, no error, no signal.
@@ -36,7 +36,7 @@
 
 import path from "node:path";
 import {
-  IGNORED_ENTRIES,
+  ignoredName,
   classify,
   openStructuralDirectory,
   refusedSymlink,
@@ -44,9 +44,9 @@ import {
 } from "@flow-state-dev/engine/folder";
 import {
   DOCUMENT_EXTENSION,
-  REFERENCES_SLOT,
-  RESOURCES_SLOT,
-  siblingSlotPath,
+  REFERENCES_FOLDER,
+  RESOURCES_FOLDER,
+  siblingFolderPath,
 } from "../loader/readers";
 import { walkResourcePlaces } from "../loader/resource-walk";
 import { moduleSpecifier, typescriptExtension } from "./typescript-module";
@@ -125,7 +125,7 @@ export async function discoverResourceModules(root: string): Promise<ResourceMod
       problems.push(step.refusal(step.path).message);
       continue;
     }
-    await readSlot(path.join(step.dir, RESOURCES_SLOT), `${step.path}/${RESOURCES_SLOT}`, {
+    await readSlot(path.join(step.dir, RESOURCES_FOLDER), `${step.path}/${RESOURCES_FOLDER}`, {
       modules,
       problems,
       claimed,
@@ -185,9 +185,9 @@ async function readSlot(slotDir: string, slotPath: string, ctx: SlotContext): Pr
   // here too would double every entry in a tree with one bad slot. A resources/
   // file wins the map only because it was inserted first; either path names a
   // real claimant, and the pair is refused whichever is quoted.
-  const referenceSlotPath = siblingSlotPath(slotPath, RESOURCES_SLOT, REFERENCES_SLOT);
+  const referenceSlotPath = siblingFolderPath(slotPath, RESOURCES_FOLDER, REFERENCES_FOLDER);
   const siblings = await openStructuralDirectory(
-    path.join(path.dirname(slotDir), REFERENCES_SLOT),
+    path.join(path.dirname(slotDir), REFERENCES_FOLDER),
     referenceSlotPath,
   );
   for (const entry of siblings.entries ?? []) {
@@ -197,7 +197,11 @@ async function readSlot(slotDir: string, slotPath: string, ctx: SlotContext): Pr
   }
 
   for (const entryName of entries) {
-    if (IGNORED_ENTRIES.has(entryName)) continue;
+    const dropping = await ignoredName(slotDir, entryName);
+    if (dropping !== undefined) {
+      if (dropping !== "skip") ctx.problems.push(dropping.message);
+      continue;
+    }
 
     const extension = typescriptExtension(entryName);
     if (extension === undefined) continue;
@@ -218,7 +222,7 @@ async function readSlot(slotDir: string, slotPath: string, ctx: SlotContext): Pr
     if (entry.kind === "directory") {
       ctx.problems.push(
         `"${entryPath}" is a directory — a resource module is a file, one level ` +
-          `deep in a ${RESOURCES_SLOT}/ folder`,
+          `deep in a ${RESOURCES_FOLDER}/ folder`,
       );
       continue;
     }
