@@ -386,6 +386,22 @@ export async function passedPlugins(sources: FolderSources): Promise<PluginRoot[
   const verdict = await gate(sources);
   // Kept for the next walk over these sources, the start this host is booting, which takes it instead of hashing again.
   gated.set(sources, verdict);
+  return passedOf(verdict);
+}
+
+/**
+ * The gate's verdict on the plugins in `sources`, for a host that shows it
+ * without starting (a Settings list): the plugins it passes, and the ones the
+ * install report lists as not enabled, each with the start's reason. It
+ * neither hands its verdict to a walk nor takes one.
+ */
+export async function pluginVerdicts(sources: FolderSources): Promise<{ passed: PluginRoot[]; notEnabled: InstallReport["notEnabled"] }> {
+  const verdict = await gate(sources);
+  return { passed: passedOf(verdict), notEnabled: verdict.notEnabled };
+}
+
+/** The plugins among a verdict's roots. */
+function passedOf(verdict: GateVerdict): PluginRoot[] {
   return verdict.roots.flatMap((root) => (root.plugin === undefined ? [] : [{ name: root.plugin, path: root.path, scope: root.scope.scope }]));
 }
 

@@ -1,21 +1,25 @@
 // FIX-3180 (epic FIX-3165); the untrusted case is FIX-3166 ER-3, the config-only read the epic's ER-10.
+// FIX-3214: listed through the start's own gate, so the list and the start give one answer per plugin.
 /**
- * The plugins a read's scopes hold, for the admin flow's settings page: each
- * `plugins/<name>/` folder in each scope `resolveScopes` names, listed by its
- * folder (the scope listing), not by the slot walk.
+ * The plugins a read's scopes hold, for the admin flow's settings page, each
+ * as the app's start answers it: the shared walk's gate (`pluginVerdicts`),
+ * asked with the sources a host's start asks it with, the enables and
+ * `checkPlugin` included.
  *
  * A folder plugin on a folder the operator hasn't trusted is listed by name
- * only, as `untrusted`: nothing under it is read. Elsewhere a
- * plugin is `ready` only while its tree hashes to what its scope enabled, and
- * only then is its `plugin.json` read, for `config` and nothing else: the
- * page never loads a plugin's code (the epic's ER-10).
+ * only, as `untrusted`: the gate reads nothing there, and neither does this.
+ * Elsewhere a plugin is `ready` when the gate passes it, and only then is its
+ * `plugin.json` read, for `config` and nothing else: the page never loads a
+ * plugin's code (the epic's ER-10). One the gate refuses is `refused`, with
+ * the reason the start gives.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { PLUGIN_MANIFEST, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, isUnsafeObjectKey, segmentNameProblem } from "@flow-state-dev/core/helpers";
-import { treeHash } from "@flow-state-dev/engine/internal";
+import { pluginVerdicts } from "@flow-state-dev/engine/internal";
+import { checkPlugin } from "../host/plugins/manifest";
 import { resolveScopes } from "../scopes";
 import { getAt, readSettingsFile } from "../settings";
 import { readEnables } from "../trust";
@@ -27,8 +31,12 @@ export function pluginSettingsKey(name: string): string {
   return `plugins.${name}`;
 }
 
-/** The names of the plugin folders in `scopePath`'s `plugins/`: real folders with a legal segment name, sorted. */
-async function pluginNames(scopePath: string): Promise<string[]> {
+/**
+ * The names of the plugin folders in an untrusted folder scope's `plugins/`:
+ * real folders with a legal segment name, sorted. Names only: the gate reads
+ * nothing in an untrusted folder, so a page can say only that they are there.
+ */
+async function untrustedPluginNames(scopePath: string): Promise<string[]> {
   const dir = join(scopePath, PLUGINS_DIR);
   if (!existsSync(dir)) return [];
   const entries = await readdir(dir, { withFileTypes: true });
@@ -52,49 +60,41 @@ function readConfig(pluginDir: string): Record<string, unknown> | null {
 
 /** Every plugin in `from`'s scopes, user scope first, each with where it stands and, once `ready`, its `config` and saved value. */
 export async function listPlugins(from: ReadFrom): Promise<ListedPlugin[]> {
+  const scopes = resolveScopes(from);
+  // The sources a host's start walks: its trust answer, its enables and its manifest check.
+  const folder = scopes.find((entry) => entry.scope === "folder")!.path;
+  const verdict = await pluginVerdicts({ scopes, trusted: (path) => path === folder && from.trust.trusted, enables: readEnables, plugin: checkPlugin });
   const listed: ListedPlugin[] = [];
-  for (const { path: scopePath, scope } of resolveScopes(from)) {
-    const names = await pluginNames(scopePath);
-    if (names.length === 0) continue;
-    const readable = scope === "user" || from.trust.trusted;
-    const enables = readable ? await readEnables(scopePath) : {};
+  for (const { path: scopePath, scope } of scopes) {
+    const entry = (name: string) => ({ name, scope, key: pluginSettingsKey(name), config: null, value: null });
+    if (scope === "folder" && !from.trust.trusted) {
+      for (const name of await untrustedPluginNames(scopePath)) {
+        listed.push({ ...entry(name), state: "untrusted", problem: `${scopePath} is not a trusted folder, so its plugins aren't read.` });
+      }
+      continue;
+    }
+    const passed = verdict.passed.filter((root) => root.scope === scope);
+    const refused = verdict.notEnabled.filter((root) => root.scope === scope);
+    if (passed.length === 0 && refused.length === 0) continue;
     let file: Record<string, unknown> = {};
     let fileProblem: string | null = null;
-    if (readable) {
-      try {
-        file = readSettingsFile(scopePath);
-      } catch (error) {
-        fileProblem = errorText(error);
-      }
+    try {
+      file = readSettingsFile(scopePath);
+    } catch (error) {
+      fileProblem = errorText(error);
     }
-    for (const name of names) {
-      const key = pluginSettingsKey(name);
-      const entry = { name, scope, key, config: null, value: null };
-      if (!readable) {
-        listed.push({ ...entry, state: "untrusted", problem: `${scopePath} is not a trusted folder, so its plugins aren't read.` });
-        continue;
-      }
-      const dir = join(scopePath, PLUGINS_DIR, name);
-      const enabled = enables[name]?.hash;
-      let hash: string | undefined;
+    const scoped: ListedPlugin[] = refused.map(({ name, reason }) => ({ ...entry(name), state: "refused", problem: reason }));
+    for (const { name, path } of passed) {
       try {
-        hash = await treeHash(dir);
-      } catch (error) {
-        listed.push({ ...entry, state: "unreadable", problem: errorText(error) });
-        continue;
-      }
-      if (enabled === undefined || enabled !== hash) {
-        listed.push({ ...entry, state: "not-enabled", problem: enabled === undefined ? `${name} is not enabled in ${scopePath}.` : `${name}'s files changed since it was enabled.` });
-        continue;
-      }
-      try {
-        const config = readConfig(dir);
+        const config = readConfig(path);
+        const key = pluginSettingsKey(name);
         const value = fileProblem === null ? getAt(file, key.split(".")) : undefined;
-        listed.push({ ...entry, state: "ready", problem: fileProblem, config, value: value ?? null });
+        scoped.push({ ...entry(name), state: "ready", problem: fileProblem, config, value: value ?? null });
       } catch (error) {
-        listed.push({ ...entry, state: "unreadable", problem: errorText(error) });
+        scoped.push({ ...entry(name), state: "unreadable", problem: errorText(error) });
       }
     }
+    listed.push(...scoped.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)));
   }
   return listed;
 }
