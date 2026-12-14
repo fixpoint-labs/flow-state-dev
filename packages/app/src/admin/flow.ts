@@ -29,7 +29,7 @@ import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models
 import { createKeyedAsyncGate, guardSecretRoute, type InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import { extractTenantId, jsonSchemaIssues, type JsonSchemaIssue } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
-import { envLine, installKeyFile, launchEnv, readKeys, writeKey } from "../keys";
+import { installKeyFile, launchEnv, readKeys, writeKeys } from "../keys";
 import { clearLastFailure, readLastFailure } from "../host/server/last-failure";
 import { resolveScopes, scopeFolderOf } from "../scopes";
 import { kitSettings } from "../settings";
@@ -365,11 +365,8 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
             }
             const { scope, keys } = parsed.data;
             try {
-              // Every value is checked before any is written, so a batch lands whole or not at all.
-              for (const [name, value] of Object.entries(keys)) if (value !== null) envLine(name, value);
-              await state.inTurn(from, scope, async () => {
-                for (const [name, value] of Object.entries(keys)) await writeKey(from, scope, name, value);
-              });
+              // One write for the whole batch: it lands whole or not at all.
+              await state.inTurn(from, scope, () => writeKeys(from, keys, scope));
             } catch (error) {
               return Response.json({ error: "invalid-keys", message: errorText(error) }, { status: 400 });
             }

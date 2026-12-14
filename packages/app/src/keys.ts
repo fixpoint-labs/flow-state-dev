@@ -269,9 +269,18 @@ function walkUp(start: string, root: string): string[] {
 const KEY_LOCK_BOUNDS: LockBounds = { waitMs: 10_000, pollMs: 25, staleAfterMs: 30_000 };
 
 /**
- * Set, or with `null` remove, one key in the install's `.env`, keeping the
- * file's other lines, comments included, in place. Written atomically, mode
- * 0600, under a lock beside it. Never records trust.
+ * Set, or with `null` remove, one key in the install's `.env`: {@link writeKeys}
+ * with one entry, which says what is refused.
+ */
+export async function writeKey(from: ReadFrom, scope: SettingsScope, name: string, value: string | null): Promise<void> {
+  await writeKeys(from, { [name]: value }, scope);
+}
+
+/**
+ * Set, or with `null` remove, every key in `entries` in the install's `.env`,
+ * keeping the file's other lines, comments included, in place. One read and
+ * one atomic write (mode 0600) under a lock beside the file, so the batch
+ * lands whole or not at all. An empty batch does nothing. Never records trust.
  *
  * `scope` is always `"folder"`, the install: keys are per install, so the user
  * scope takes none. The parameter stays so a key source beside the install
@@ -280,38 +289,43 @@ const KEY_LOCK_BOUNDS: LockBounds = { waitMs: 10_000, pollMs: 25, staleAfterMs: 
  * @throws Error naming the user scope for a `"user"` write, and the install's file to use instead.
  * @throws Error for an app opened on the home folder: `~/.flow-state/` is the personal layer, never keys.
  * @throws Error naming the folder and `init --trust` for a write to an untrusted install.
- * @throws Error naming the key when it isn't a variable name, or its value
+ * @throws Error naming a key that isn't a variable name, or whose value
  *   wouldn't read back as written; nothing is written.
  */
-export async function writeKey(from: ReadFrom, scope: SettingsScope, name: string, value: string | null): Promise<void> {
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`"${name}" is not a variable name.`);
+export async function writeKeys(from: ReadFrom, entries: Readonly<Record<string, string | null>>, scope: SettingsScope): Promise<void> {
+  const names = Object.keys(entries);
+  if (names.length === 0) return;
+  for (const name of names) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`"${name}" is not a variable name.`);
+  const named = names.join(", ");
   const file = installKeyFile(from);
   if (file === undefined) {
-    throw new Error(`${name} can't be saved for an app opened on the home folder: ${hostUserFolder()} is the personal layer and holds no keys. Open the app on its own folder and save the key there.`);
+    throw new Error(`${named} can't be saved for an app opened on the home folder: ${hostUserFolder()} is the personal layer and holds no keys. Open the app on its own folder and save the key there.`);
   }
   if (scope === "user") {
-    throw new Error(`${name} can't be saved to the user scope: keys are per install: save it to ${file}, the folder scope.`);
+    throw new Error(`${named} can't be saved to the user scope: keys are per install: save it to ${file}, the folder scope.`);
   }
   if (!from.trust.trusted) {
     throw new Error(`${from.workingRoot} is not a trusted folder, so a key can't be saved to ${file}. Trust it first: init --trust.`);
   }
-  const line = value === null ? undefined : envLine(name, value);
+  // Every value is checked before the file is touched.
+  const lines = new Map(names.map((name) => [name, entries[name] === null ? undefined : envLine(name, entries[name] as string)]));
   await mkdir(dirname(file), { recursive: true });
-  const lease = await acquireLock(`${file}.lock`, KEY_LOCK_BOUNDS, { owner: "writeKey", what: file });
+  const lease = await acquireLock(`${file}.lock`, KEY_LOCK_BOUNDS, { owner: "writeKeys", what: file });
   try {
-    const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
-    if (lines.at(-1) === "") lines.pop();
-    let written = false;
+    const existing = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
+    if (existing.at(-1) === "") existing.pop();
+    const written = new Set<string>();
     const out: string[] = [];
-    for (const existing of lines) {
-      if (/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(existing)?.[1] !== name) {
-        out.push(existing);
-      } else if (line !== undefined && !written) {
-        out.push(line);
-        written = true;
+    for (const kept of existing) {
+      const name = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(kept)?.[1];
+      if (name === undefined || !lines.has(name)) {
+        out.push(kept);
+      } else if (lines.get(name) !== undefined && !written.has(name)) {
+        out.push(lines.get(name) as string);
+        written.add(name);
       }
     }
-    if (line !== undefined && !written) out.push(line);
+    for (const [name, line] of lines) if (line !== undefined && !written.has(name)) out.push(line);
     await atomicWriteFile(file, `${out.join("\n")}\n`, { mode: 0o600 });
   } finally {
     releaseLock(lease);
@@ -319,12 +333,12 @@ export async function writeKey(from: ReadFrom, scope: SettingsScope, name: strin
 }
 
 /**
- * `name=value`, the line an `.env` keeps a key as. The admin flow's keys route
- * checks every value with it before it writes any.
+ * `name=value`, the line an `.env` keeps a key as. {@link writeKeys} checks
+ * every value with it before it writes any.
  *
  * @throws Error naming `name` when `parseEnv` would read the value back as something else.
  */
-export function envLine(name: string, value: string): string {
+function envLine(name: string, value: string): string {
   const line = `${name}=${value}`;
   if (parseEnv(line)[name] !== value) {
     throw new Error(
