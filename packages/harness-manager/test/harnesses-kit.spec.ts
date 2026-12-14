@@ -54,6 +54,23 @@ const harness = (id: string, ready: boolean): Harness => ({
   pass: [],
 });
 
+/** A Claude Code harness whose check answers only when aborted, so only a stop ends it; counts its checks. */
+function stopOnlyHarness() {
+  const counts = { started: 0, ended: 0 };
+  const slow: Harness = {
+    ...harness("claude-code", true),
+    readiness: ({ signal } = {}) =>
+      new Promise((resolve) => {
+        counts.started += 1;
+        signal?.addEventListener("abort", () => {
+          counts.ended += 1;
+          resolve({ ready: false, reason: "stopped", unanswered: true });
+        });
+      }),
+  };
+  return { slow, counts };
+}
+
 const workspace = localWorkspaceHost({ root: join(tmpdir(), "fsd-harness-kit-runs"), remotes: { allow: [] }, source: () => ({ kind: "repo", repo: tmpdir() }) });
 
 function start(kits: Parameters<typeof createFlowState>[0]["kits"], fill: Record<string, unknown>, tree?: string): FlowState {
@@ -166,25 +183,14 @@ describe("the harness kit", () => {
   // A real check starts a process (Claude Code's writes under `$HOME`). Stopping the app must end
   // it, or it outlives the host: a stray process, and writes into a folder the host is done with.
   it("with logReadiness, stopping the app ends the start check before dispose() returns", async () => {
-    let ended = false;
-    const slow: Harness = {
-      ...harness("claude-code", true),
-      // Answers only when aborted, so nothing but a stop can end it within the test.
-      readiness: ({ signal } = {}) =>
-        new Promise((resolve) => {
-          signal?.addEventListener("abort", () => {
-            ended = true;
-            resolve({ ready: false, reason: "stopped", unanswered: true });
-          });
-        }),
-    };
+    const { slow, counts } = stopOnlyHarness();
     const logged: string[] = [];
     const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => void logged.push(String(line)));
     try {
       const state = start([harnesses({ workspace, logReadiness: true }), workforce()], { [harnesses.slots.harnesses]: [slow] }, tree({ "teams/core/workers/lead/WORKER.md": worker("Lead", "") }));
       await state.ready();
       await state.dispose();
-      expect(ended).toBe(true);
+      expect(counts.ended).toBe(1);
       // A stopped app logs no table: it got no answer to give.
       expect(logged.some((line) => line.includes("CLAUDE-CODE"))).toBe(false);
     } finally {
@@ -196,28 +202,16 @@ describe("the harness kit", () => {
   // check, the app's stop ends it, so a check the screen asked for can't outlive the host either.
   for (const logReadiness of [false, true]) {
     it(`stopping the app ends a check the readiness view started (logReadiness: ${logReadiness})`, async () => {
-      let started = 0;
-      let ended = 0;
-      const slow: Harness = {
-        ...harness("claude-code", true),
-        readiness: ({ signal } = {}) =>
-          new Promise((resolve) => {
-            started += 1;
-            signal?.addEventListener("abort", () => {
-              ended += 1;
-              resolve({ ready: false, reason: "stopped", unanswered: true });
-            });
-          }),
-      };
+      const { slow, counts } = stopOnlyHarness();
       const spy = vi.spyOn(console, "log").mockImplementation(() => undefined);
       try {
         const state = start([harnesses({ workspace, logReadiness }), workforce()], { [harnesses.slots.harnesses]: [slow] }, tree({ "teams/core/workers/lead/WORKER.md": worker("Lead", "") }));
         await state.ready();
         // With no start check, the view's refresh starts the check; with one, it joins it. Either way one stop ends it.
         void readinessEntries(state, { refresh: true }).catch(() => undefined);
-        await vi.waitFor(() => expect(started).toBe(1));
+        await vi.waitFor(() => expect(counts.started).toBe(1));
         await state.dispose();
-        expect(ended).toBe(started);
+        expect(counts.ended).toBe(counts.started);
       } finally {
         spy.mockRestore();
       }
