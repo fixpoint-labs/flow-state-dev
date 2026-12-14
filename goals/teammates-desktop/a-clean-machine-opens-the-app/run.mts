@@ -101,6 +101,17 @@ function survivors(pids: readonly number[]): string {
   }
 }
 
+/** The TCP connections on `port` and the processes holding them, for the log. */
+function connections(port: number): string {
+  try {
+    return process.platform === "linux"
+      ? execFileSync("ss", ["-tanp", `( sport = :${port} or dport = :${port} )`], { encoding: "utf8" })
+      : execFileSync("lsof", ["-nP", `-iTCP:${port}`], { encoding: "utf8" });
+  } catch (error) {
+    return `(couldn't read them: ${String(error).split("\n")[0]})`;
+  }
+}
+
 /** The app's own log (the server's output and its Quit steps), last lines. */
 function logTail(home: string): string {
   // Linux keeps logs in the app-data folder; macOS in the account's real ~/Library/Logs.
@@ -168,12 +179,20 @@ async function oneLaunch(leg: string, failures: string[], home: string, folder: 
     if (!existsSync(settings)) failures.push(`${leg} b:folder · no ${settings}`);
     if (!(await trustedUnder(home, folder))) failures.push(`${leg} b:trusted · ${folder} isn't trusted after the first run`);
     const pids = descendants(app.process().pid!);
+    const started = Date.now();
     pids.push(app.process().pid!);
     const result = await quit(app, pids, port);
     if (result.left.length > 0) {
       failures.push(`${leg} e:no-process · still running ${result.ms} ms after Quit: ${result.left.join(", ")}`);
       // What survived, and how far the app's Quit got: a reader's evidence, never graded.
-      process.stderr.write(`${leg}: still running after Quit:\n${survivors(result.left)}\n${leg}: the app's log, last lines:\n${logTail(home)}\n`);
+      process.stderr.write(`${leg}: still running after Quit:\n${survivors(result.left)}\n${leg}: connections on ${port}:\n${connections(port)}\n${leg}: the app's log, last lines:\n${logTail(home)}\n`);
+      // And when each one did exit, if it did: which wait held it.
+      const gone = new Map<number, number>();
+      for (const until = Date.now() + 30_000; gone.size < result.left.length && Date.now() < until; ) {
+        for (const pid of result.left) if (!gone.has(pid) && !alive(pid)) gone.set(pid, Date.now() - started);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      process.stderr.write(`${leg}: exits after Quit (ms): ${result.left.map((pid) => `${pid}=${gone.get(pid) ?? "still running"}`).join(", ")}\n`);
     }
     if (result.answers) failures.push(`${leg} e:port-closed · ${url} still answers ${result.ms} ms after Quit`);
     return `${leg}: page ${url}, ${pids.length} processes gone and the port closed ${result.ms} ms after Quit`;
