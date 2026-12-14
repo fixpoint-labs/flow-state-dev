@@ -288,7 +288,17 @@ app.on("before-quit", (event) => {
   // Leave the page first: its open connections would hold the server's drain. Then close the
   // launcher channel: `start` stops its server, and the app leaves once it has exited.
   const target = window;
+  const step = (what: string) => log(`[desktop] ${new Date().toISOString()} quit: ${what}\n`);
+  step("leaving the page");
   const left = pageOrigin !== undefined && target !== undefined ? target.loadFile(join(PAGES, "status.html")).catch(() => undefined) : Promise.resolve();
   pageOrigin = undefined;
-  void left.then(() => server?.stop()).finally(() => app.quit());
+  void left
+    .then(() => {
+      step("closing the launcher channel");
+      return server?.stop();
+    })
+    .finally(() => {
+      step("teammates start has exited");
+      app.quit();
+    });
 });

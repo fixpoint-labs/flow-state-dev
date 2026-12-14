@@ -9,10 +9,10 @@
  * (on Linux under a display: `xvfb-run -a pnpm tsx …`). See goal.md.
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { _electron, type ElectronApplication, type Page } from "playwright";
@@ -47,10 +47,11 @@ function freshHome(): string {
 /** Launch the app as a person opens it, with `home` as their home folder. */
 function launch(home: string, extra: NodeJS.ProcessEnv = {}): Promise<ElectronApplication> {
   const env: NodeJS.ProcessEnv = { ...intentFreeEnv(), HOME: home, USERPROFILE: home, ...extra };
-  // The app-data folder follows the home folder, as on a machine where nobody set it elsewhere.
-  delete env.XDG_CONFIG_HOME;
+  // The app-data folder in the fresh home, so no launch reads another's. On macOS Chromium puts it
+  // under the account's real home whatever HOME says, so the run names it.
+  const appData = join(home, "app-data");
   // Chromium refuses its sandbox as root (a container): the run's environment, not the product's.
-  const args = process.getuid?.() === 0 ? ["--no-sandbox", APP] : [APP];
+  const args = [...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), `--user-data-dir=${appData}`, APP];
   return _electron.launch({ executablePath: ELECTRON, args, env: env as Record<string, string>, timeout: 60_000 });
 }
 
@@ -86,6 +87,25 @@ function descendants(root: number): number[] {
     frontier = next;
   }
   return found;
+}
+
+/** The surviving processes, for the log: pid, parent, elapsed seconds and command. */
+function survivors(pids: readonly number[]): string {
+  try {
+    return execFileSync("ps", ["-o", "pid=,ppid=,etime=,args=", "-p", pids.join(",")], { encoding: "utf8" })
+      .split("\n")
+      .map((line) => line.slice(0, 200))
+      .join("\n");
+  } catch {
+    return "(ps read nothing)";
+  }
+}
+
+/** The app's own log (the server's output and its Quit steps), last lines. */
+function logTail(home: string): string {
+  // Linux keeps logs in the app-data folder; macOS in the account's real ~/Library/Logs.
+  const file = [join(home, "app-data", "logs", "teammates.log"), join(userInfo().homedir, "Library", "Logs", "Teammates", "teammates.log")].find(existsSync);
+  return file === undefined ? "(no log)" : readFileSync(file, "utf8").split("\n").slice(-40).join("\n");
 }
 
 const alive = (pid: number) => {
@@ -150,7 +170,11 @@ async function oneLaunch(leg: string, failures: string[], home: string, folder: 
     const pids = descendants(app.process().pid!);
     pids.push(app.process().pid!);
     const result = await quit(app, pids, port);
-    if (result.left.length > 0) failures.push(`${leg} e:no-process · still running ${result.ms} ms after Quit: ${result.left.join(", ")}`);
+    if (result.left.length > 0) {
+      failures.push(`${leg} e:no-process · still running ${result.ms} ms after Quit: ${result.left.join(", ")}`);
+      // What survived, and how far the app's Quit got: a reader's evidence, never graded.
+      process.stderr.write(`${leg}: still running after Quit:\n${survivors(result.left)}\n${leg}: the app's log, last lines:\n${logTail(home)}\n`);
+    }
     if (result.answers) failures.push(`${leg} e:port-closed · ${url} still answers ${result.ms} ms after Quit`);
     return `${leg}: page ${url}, ${pids.length} processes gone and the port closed ${result.ms} ms after Quit`;
   } finally {
