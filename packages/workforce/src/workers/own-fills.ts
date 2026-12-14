@@ -6,13 +6,15 @@
  *
  * - `requestStarted`: the user-turn mark on the flow's door (`workforce-mark-user-turn`).
  * - `requestFinished`: the seed of the app's declared routines (`workforce-seed-routines`).
+ * - The undeliverable report and the midway question message on the ledger.
  * - `orchestration.taskSettled`: a final failure's report (`workforce-report-task-failure`),
  *   then a failed or cancelled task's subscriptions ending (`workforce-end-task-subscriptions`).
  */
 import type { HookSlotFill } from "@flow-state-dev/core";
 import { REQUEST_FINISHED, REQUEST_STARTED } from "@flow-state-dev/core/internal";
-import { taskSettledHook } from "@flow-state-dev/orchestration/internal";
-import { reportTaskFailureFill } from "../error-reporter/task-failure-fill";
+import { midwayQuestionAsked, taskUndeliverable, taskSettledHook } from "@flow-state-dev/orchestration/internal";
+import { midwayQuestionFill } from "../messages/midway-question";
+import { reportTaskFailureFill, reportUndeliverableFill } from "../error-reporter/task-failure-fill";
 import { routineSeedFill } from "../routines/seed-fill";
 import { markUserTurnFill } from "../standing-rules/user-turn";
 import { endTaskSubscriptionsFill } from "../subscriptions/task-teardown-fill";
@@ -22,6 +24,7 @@ import type { WorkerInstallation } from "./installation";
 export const WORKFORCE_HOOK_POINTS = {
   requestStarted: REQUEST_STARTED.hook,
   requestFinished: REQUEST_FINISHED.hook,
+  midwayQuestionAsked,
   taskSettled: taskSettledHook
 } as const;
 
@@ -31,6 +34,8 @@ export function workforceOwnFills(installation: WorkerInstallation): HookSlotFil
     { hook: WORKFORCE_HOOK_POINTS.requestStarted, block: markUserTurnFill },
     { hook: WORKFORCE_HOOK_POINTS.requestFinished, block: routineSeedFill(installation) },
     { hook: WORKFORCE_HOOK_POINTS.taskSettled, block: reportTaskFailureFill },
-    { hook: WORKFORCE_HOOK_POINTS.taskSettled, block: endTaskSubscriptionsFill }
+    { hook: WORKFORCE_HOOK_POINTS.taskSettled, block: endTaskSubscriptionsFill },
+    { hook: taskUndeliverable, block: reportUndeliverableFill },
+    { hook: midwayQuestionAsked, block: midwayQuestionFill(installation) }
   ];
 }

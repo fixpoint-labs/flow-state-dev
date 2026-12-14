@@ -39,7 +39,7 @@
  *   client reads it off the session. Every field is visible to the session's
  *   browser: never put a secret here.
  * - `hooks` (one key per point): blocks to run at `requestStarted`,
- *   `requestFinished` and `taskSettled` (`orchestration.taskSettled`) on
+ *   `requestFinished`, `midwayQuestionAsked` and `taskSettled` on
  *   every worker flow, built-in or the app's: `[workforce.slots.hooks.taskSettled]: [notify]`.
  *   `.at("<block>")` before the point fills only the one declaring block with
  *   that name. They run after Workforce's own fills on the same point (the

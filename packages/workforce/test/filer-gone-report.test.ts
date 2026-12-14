@@ -1,20 +1,17 @@
-// FIX-3145.
+// FIX-3143, FIX-3145.
 /**
- * Deleting a conversation deletes its board and the tasks on it, so a task
- * that fails for good after the delete has no row to end and nothing to
- * report: the Error Reporter is not told. Deleted the way the engine's
- * `DELETE /sessions/:id` does it, never by hand-deleting the record alone.
- *
- * A filer whose record is gone while its board remains is reported from the
- * ending's write (`conversation-board-notices.test.ts`, "a notice that can't land").
+ * A failed task still needs one report if its notice ages out or a store
+ * delete removes only its filer. The engine deletes the board too, leaving
+ * no task to end and nothing to report.
  */
+import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { describe, expect, it, vi } from "vitest";
 
-const reports = vi.hoisted(() => [] as Array<{ taskId: string; from: string }>);
+const reports = vi.hoisted(() => [] as Array<{ taskId: string; from: string; session: string }>);
 vi.mock("../src/error-reporter/report-owed", async (original) => ({
   ...(await original<typeof import("../src/error-reporter/report-owed")>()),
-  sendTaskReport: async (_ctx: unknown, task: { id: string }, _failure: unknown, _board: unknown, from: string) => {
-    reports.push({ taskId: task.id, from });
+  sendTaskReport: async (_ctx: unknown, task: { id: string }, _failure: unknown, board: { session: string }, from: string) => {
+    reports.push({ taskId: task.id, from, session: board.session });
     return "taken" as const;
   }
 }));
@@ -28,8 +25,38 @@ const deleteSession = async (host: BoardHost, userId: string, sessionId: string)
   return (await (await host.router()).DELETE(request, { params: { path } })) as Response;
 };
 
-describe("a task that fails for good after its conversation was deleted", () => {
-  it("is not reported: the delete discarded its board and the task with it", async () => {
+describe("a failure the conversation cannot hear", () => {
+  it("reports an aged-out notice once from the filing conversation's pass", async () => {
+    reports.length = 0;
+    const host = bootBoardHost();
+    try {
+      const conv = await host.conversation("alice", "desk");
+      const filing = await host.filingOf("alice", conv);
+      const lost = await host.loseDispatches("onTaskSettled");
+      const filed = await host.act("alice", conv, "createTask_tasks", { goal: "unheard [fail]", assignee: "eng.tasker", maxAttempts: 1 });
+      expect(filed.error, messageOf(filed.error)).toBeUndefined();
+      const { taskId } = filed.output as { taskId: string };
+      await host.settled();
+      lost.restore();
+      const { partition: _partition, ...taskEntry } = (await host.row("alice", filing, taskId))!;
+      const key = "noticeOwed:1:errored";
+      expect(taskEntry.metadata?.[key]).toMatchObject({ ending: "errored" });
+      await host.writeRow("alice", filing, {
+        ...(taskEntry as Task),
+        metadata: { ...taskEntry.metadata, [key]: { attempt: 1, ending: "errored", due: 1 } }
+      });
+      for (let touch = 0; touch < 2; touch++) {
+        expect((await host.act("alice", conv, "listTasks_tasks", {})).error).toBeUndefined();
+        await host.settled();
+      }
+      expect((await host.row("alice", filing, taskId))?.metadata?.[key]).toBeNull();
+      expect(reports).toEqual([{ taskId, from: "conversation-board-undeliverable", session: conv }]);
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it.each(["record", "conversation"])("reports only if the board survives deletion of the %s", async (deleted) => {
     reports.length = 0;
     const host = bootBoardHost();
     try {
@@ -38,16 +65,22 @@ describe("a task that fails for good after its conversation was deleted", () => 
       expect(filed.error, messageOf(filed.error)).toBeUndefined();
       for (let i = 0; i < 100 && host.runs.length === 0; i += 1) await new Promise((r) => setTimeout(r, 10));
       expect(host.runs).toHaveLength(1);
-      expect((await deleteSession(host, "alice", conv)).status).toBe(204);
+      const stores = (await host.state.getRuntime()).stores;
+      if (deleted === "record") await stores.session.delete(conv);
+      else expect((await deleteSession(host, "alice", conv)).status).toBe(204);
       await host.settled();
       // The task's run went on and failed for good...
       const run = (await host.requestsOf(host.runs[0]!.sessionId)).find((request) => request.actionName === "work");
       expect(run?.status).toBe("failed");
-      // ...with its row gone, and no report made.
       const taskId = (filed.output as { taskId: string }).taskId;
-      const stores = (await host.state.getRuntime()).stores;
-      expect(await stores.resourceState.get("session", conv, `tasks/${taskId}`)).toBeUndefined();
-      expect(reports).toEqual([]);
+      const taskEntry = await stores.resourceState.get("session", conv, `tasks/${taskId}`);
+      if (deleted === "record") {
+        expect(taskEntry?.state.status).toBe("errored");
+        expect(reports).toEqual([{ taskId, from: "conversation-board-undeliverable", session: conv }]);
+      } else {
+        expect(taskEntry).toBeUndefined();
+        expect(reports).toEqual([]);
+      }
     } finally {
       await host.dispose();
     }

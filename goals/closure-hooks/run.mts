@@ -92,7 +92,7 @@ function boardImports(src: string): { ok: boolean; detail: string } {
   const it = (_name: string, body: () => void) => {
     try {
       body();
-      result = { ok: true, detail: "only delivery.ts → ../error-reporter/report-owed" };
+      result = { ok: true, detail: "no reporter or subscription imports" };
     } catch (error) {
       result = { ok: false, detail: errorText(error) };
     }

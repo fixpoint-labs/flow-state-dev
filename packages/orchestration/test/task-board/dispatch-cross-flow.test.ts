@@ -15,6 +15,8 @@
  * does, while the sender's assignee names `flowKind: "task-recipient"`.
  */
 import { describe, expect, it } from "vitest";
+import { SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
+import { midwayQuestionAsked } from "../../src/internal";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { defineFlow, dispatcher, handler } from "@flow-state-dev/core";
 import type { CapabilityRef } from "@flow-state-dev/core";
@@ -223,11 +225,15 @@ const told: Array<{ taskId: string; filer: string | undefined; questions: string
 const perSessionLedger = defineTaskCollection({
   id: PARTITION_LEDGER,
   scope: "session",
-  // The board's default delivery, plus a declared telling of midway questions.
-  delivery: {
-    onMidwayQuestion: async (_ctx, row, holds) => {
-      told.push({ taskId: row.id, filer: row.filer?.sessionId, questions: holds.map((h) => h.id), prompts: holds.map((h) => h.ask.prompt) });
-    },
+  delivery: {},
+});
+
+const tellFiler = handler({
+  name: "tell-filer",
+  inputSchema: midwayQuestionAsked.inputSchema,
+  execute: async ({ task: row, holds }) => {
+    told.push({ taskId: row.id, filer: row.filer?.sessionId, questions: holds.map((h) => h.id), prompts: holds.map((h) => h.ask.prompt) });
+    return {};
   },
 });
 
@@ -385,6 +391,7 @@ function conversationAgent() {
 
   return defineFlow({ internal: { actions: { ...heard } },
     kind: AGENT,
+    session: { [SESSION_HOOK_FILLS]: [{ hook: midwayQuestionAsked, block: tellFiler }] },
     actions: { drain: { block: board.drain } },
     task: { actions: { work: { block: worker } } },
   })({ id: AGENT });

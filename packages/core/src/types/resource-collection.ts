@@ -295,6 +295,8 @@ export type DefinedResourceCollection<
 > =
   ResourceCollectionConfig & {
     readonly __brand: "ResourceCollection";
+    /** @internal Hook placements run by the collection's operations. */
+    readonly __hookBlocks?: readonly import("./block").BlockDefinition[];
     StateType: TState;
     ClientType: TClient;
   };

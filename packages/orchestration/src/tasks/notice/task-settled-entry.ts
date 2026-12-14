@@ -43,6 +43,7 @@ import type { TaskCollectionRef } from "../collection/types";
 import { readCommittedTask } from "../collection/read-committed";
 import { decideTake, requestStates } from "../helpers/request-states";
 import { cancelledDependents, clearNotice, deferredNoticePatch, isNoticeOwed, noticeTakenBy, type TaskNotice } from "./task-notice";
+import { taskData } from "./delivery-points";
 import { taskFiler, TASK_SETTLED_ENTRY, type DeclaredDelivery } from "./delivery";
 import { delegatingBoardsOf, payBoardDebts, settlePassWake, type BoardDebts } from "./pass";
 import { requestHostOf } from "@flow-state-dev/core/internal";
@@ -96,7 +97,7 @@ export function taskSettledValue(input: {
   const { cancelled, ...notice } = input.notice;
   return {
     notice: { ...notice, ...(cancelled !== undefined ? { cancelled: [...cancelled] } : {}) },
-    task: JSON.parse(JSON.stringify(input.task)) as Task,
+    task: taskData(input.task),
     board: { boardId: input.boardId, session: input.session }
   };
 }

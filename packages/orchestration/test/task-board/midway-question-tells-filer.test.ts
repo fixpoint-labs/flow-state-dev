@@ -12,11 +12,12 @@ import { openWorkerClaimScope, stampCurrentClaim } from "../../src/task-board/fl
 import type { TaskClaimTicket } from "../../src/tasks/claim-ticket";
 import type { TaskCollectionRef } from "../../src/tasks";
 import { newOwnHolds } from "../../src/tasks/collection/holds";
-import { createDelivery } from "../../src/tasks/notice/delivery";
+import { handler } from "@flow-state-dev/core";
+import { midwayQuestionAsked } from "../../src/tasks/notice/delivery-points";
 import type { Task } from "../../src/tasks/schema/task";
 
 const ticket: TaskClaimTicket = { collectionId: "board", taskId: "t1", attempt: 1, createdAt: 1, turn: 2 };
-const ctx = { request: { identity: { id: "r_worker" }, incarnation: "i1" } } as unknown as BlockContext;
+const base = { request: { identity: { id: "r_worker" }, incarnation: "i1" } } as unknown as BlockContext;
 
 /** A held row with one open midway question, opened in `questionTurn`; `null` files it with no filer. */
 function heldRow(questionTurn: number, filer: string | null = "conv_a"): Task {
@@ -39,13 +40,23 @@ function fakeLedger(outcome: Awaited<ReturnType<NonNullable<TaskCollectionRef["a
     ask: async () => outcome,
     get: () => row,
     getCommitted: async () => row,
-    tellMidwayQuestions: async (r: Task) => void told.push(r),
+    filerOf: (task: Task) => task.filer?.sessionId,
   } as unknown as TaskCollectionRef;
-  return { ledger, told };
+  const tell = vi.fn((task: Task) => { told.push(task); });
+  const fill = handler({
+    name: "test-tell",
+    inputSchema: midwayQuestionAsked.inputSchema,
+    execute: async ({ task }) => {
+      tell(task);
+      return {};
+    }
+  });
+  const ctx = { ...base, _hookFills: () => ({ fills: [fill] }) };
+  return { ledger, told, ctx, tell };
 }
 
 /** Put the question from a request holding `ticket`, in an async context of its own so the stamp can't leak. */
-function questionAsWorker(ledger: TaskCollectionRef) {
+function questionAsWorker(ledger: TaskCollectionRef, ctx: BlockContext) {
   return new Promise<Awaited<ReturnType<typeof askMidway>>>((resolve, reject) => {
     setImmediate(() => {
       openWorkerClaimScope();
@@ -57,21 +68,21 @@ function questionAsWorker(ledger: TaskCollectionRef) {
 
 describe("askMidway tells the filer only the asking turn's questions", () => {
   it("tells after the question is recorded", async () => {
-    const { ledger, told } = fakeLedger({ outcome: "recorded", questions: ["hold_1"] } as never, heldRow(2));
-    expect((await questionAsWorker(ledger)).ok).toBe(true);
+    const { ledger, told, ctx } = fakeLedger({ outcome: "recorded", questions: ["hold_1"] } as never, heldRow(2));
+    expect((await questionAsWorker(ledger, ctx)).ok).toBe(true);
     expect(told).toHaveLength(1);
   });
 
   it("tells again when a replay of the same turn is declined after its question was recorded", async () => {
-    const { ledger, told } = fakeLedger({ outcome: "declined", reason: "lost-claim", status: "held" } as never, heldRow(2));
-    expect((await questionAsWorker(ledger)).ok).toBe(false);
+    const { ledger, told, ctx } = fakeLedger({ outcome: "declined", reason: "lost-claim", status: "held" } as never, heldRow(2));
+    expect((await questionAsWorker(ledger, ctx)).ok).toBe(false);
     expect(told).toHaveLength(1);
   });
 
   it("tells nothing when declined and the row's questions were asked by another turn", async () => {
     // The open question is turn 1's; this request holds turn 2's ticket.
-    const { ledger, told } = fakeLedger({ outcome: "declined", reason: "lost-claim", status: "held" } as never, heldRow(1));
-    expect((await questionAsWorker(ledger)).ok).toBe(false);
+    const { ledger, told, ctx } = fakeLedger({ outcome: "declined", reason: "lost-claim", status: "held" } as never, heldRow(1));
+    expect((await questionAsWorker(ledger, ctx)).ok).toBe(false);
     expect(told).toHaveLength(0);
   });
 });
@@ -81,13 +92,13 @@ describe("askMidway keeps the question when the telling's row read fails", () =>
 
   it("answers the recorded question and logs the failed read", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { ledger, told } = fakeLedger({ outcome: "recorded", questions: ["hold_1"] } as never, heldRow(2));
+    const { ledger, told, ctx } = fakeLedger({ outcome: "recorded", questions: ["hold_1"] } as never, heldRow(2));
     (ledger as { getCommitted: unknown }).getCommitted = async () => {
       throw new Error("store unavailable");
     };
-    expect(await questionAsWorker(ledger)).toEqual({ ok: true, questions: ["hold_1"] });
+    expect(await questionAsWorker(ledger, ctx)).toEqual({ ok: true, questions: ["hold_1"] });
     expect(told).toHaveLength(0);
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/couldn't be read.*store unavailable/));
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/couldn't tell.*store unavailable/));
   });
 });
 
@@ -96,17 +107,15 @@ describe("a board's telling of midway questions", () => {
 
   it("logs a throwing hook and never fails the question", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const hooks = createDelivery(ctx, { onMidwayQuestion: async () => { throw new Error("send failed"); } }, { collectionId: "board" });
-    await expect(hooks.tellMidwayQuestions!(heldRow(2))).resolves.toBeUndefined();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("couldn't be told"), expect.objectContaining({ taskId: "t1", error: "send failed" }));
+    const { ledger, ctx, tell } = fakeLedger({ outcome: "recorded", questions: ["hold_1"] } as never, heldRow(2));
+    tell.mockImplementation(() => { throw new Error("send failed"); });
+    expect((await questionAsWorker(ledger, ctx)).ok).toBe(true);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/couldn't tell.*send failed/));
   });
 
-  it("skips a row with no known filer, with a debug line", async () => {
-    const debug = vi.spyOn(console, "debug").mockImplementation(() => undefined);
-    const hook = vi.fn(async () => undefined);
-    const hooks = createDelivery(ctx, { onMidwayQuestion: hook }, { collectionId: "board" });
-    await hooks.tellMidwayQuestions!(heldRow(2, null));
-    expect(hook).not.toHaveBeenCalled();
-    expect(debug).toHaveBeenCalledWith(expect.stringContaining("no filer to tell"), expect.objectContaining({ taskId: "t1" }));
+  it("skips a row with no known filer", async () => {
+    const { ledger, ctx, tell } = fakeLedger({ outcome: "recorded", questions: ["hold_1"] } as never, heldRow(2, null));
+    expect((await questionAsWorker(ledger, ctx)).ok).toBe(true);
+    expect(tell).not.toHaveBeenCalled();
   });
 });

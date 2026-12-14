@@ -7,11 +7,11 @@
  *
  * The reach is today's: conversation-board failures only. A refused turn
  * reports through the same {@link reportTaskFailure} (`./refused-failures`);
- * an ending no conversation hears is reported by the board's `onUndeliverable`.
+ * an ending no conversation hears is reported by the undeliverable fill.
  */
 import { handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration/internal";
+import { taskUndeliverable, taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration/internal";
 import { CONVERSATION_LEDGER_ID } from "../conversation-board/ledger";
 import { sendTaskReport } from "./report-owed";
 
@@ -39,6 +39,22 @@ export const reportTaskFailureFill = handler({
   inputSchema: taskSettledHook.inputSchema,
   execute: async (value: TaskSettledValue, ctx) => {
     await reportTaskFailure(ctx, value);
+    return {};
+  }
+});
+
+/** The refusal is already recorded. A missing filer cannot retry the notice. */
+export const reportUndeliverableFill = handler({
+  name: "workforce-report-undeliverable",
+  inputSchema: taskUndeliverable.inputSchema,
+  execute: async ({ task, notice, session }, ctx) => {
+    await sendTaskReport(
+      ctx,
+      task,
+      { attempt: notice.attempt, error: notice.error ?? "" },
+      { boardId: notice.boardId, session },
+      "conversation-board-undeliverable"
+    );
     return {};
   }
 });

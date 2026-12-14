@@ -25,8 +25,6 @@
 import { requestHostOf, dispatchThroughSeam, onRequestEnded, REQUEST_END_SEAM } from "@flow-state-dev/core/internal";
 import type { BlockContext, DispatchOutcome, SessionTarget } from "@flow-state-dev/core/types";
 import type { Task } from "../schema/task";
-import type { OwnHold } from "../schema/hold";
-import { openOwnHolds } from "../collection/holds";
 import { clearNotice, NOTICE_DUE_MS, owedNotices, UNDELIVERABLE_PREFIX, type TaskNotice } from "./task-notice";
 
 /** The internal entry a notice arrives on in the filer's session, unless a board names another. Pinned. */
@@ -61,13 +59,6 @@ export interface DeclaredDelivery {
   /** A notice settled undeliverable: its filer's session is gone. */
   readonly onUndeliverable?: (ctx: BlockContext, row: Task, notice: TaskNotice, detail: string) => Promise<void>;
   /**
-   * A task on this ledger asked its filer questions midway: told with the row's open midway
-   * questions, from the asking request. Not the notice pipeline (no marker, no wake). Must be
-   * idempotent per hold, since a replayed turn asks again. Runs inline after the lease is dropped;
-   * a throw is logged, never fails the question.
-   */
-  readonly onMidwayQuestion?: (ctx: BlockContext, row: Task, questions: readonly OwnHold[]) => Promise<void>;
-  /**
    * `false`: an ending owes its filer no notice, only the resume of a request
    * parked on it. A plan board's ledger: its drain waits on every
    * row, so nobody else is told how one ended. Default: every ending owes one.
@@ -90,11 +81,6 @@ export function taskFiler(row: Task): string | undefined {
 
 /** What a backing runs around an ending's write, bound to the running request. */
 export interface DeliveryHooks {
-  /**
-   * Tell the filer of `row` its open midway questions, through the ledger's
-   * {@link DeclaredDelivery.onMidwayQuestion}. Absent when the ledger declares none.
-   */
-  tellMidwayQuestions?(row: Task): Promise<void>;
   /** `false` when an ending owes no notice, only a parked wait's resume ({@link DeclaredDelivery.notices}). */
   readonly notices?: false;
   /** The session that filed `row`, or `undefined` when none is known. */
@@ -183,29 +169,8 @@ export function createDelivery(
     beforeEnding: (row) => owePassAt(row, Date.now() + NOTICE_DUE_MS),
     owePassAt,
     afterEnding,
-    whenRequestEnds,
-    ...(declared.onMidwayQuestion !== undefined ? { tellMidwayQuestions } : {})
+    whenRequestEnds
   };
-
-  async function tellMidwayQuestions(row: Task): Promise<void> {
-    const holds = openOwnHolds(row).filter((hold) => hold.midway === true);
-    if (holds.length === 0) return;
-    if (filerOf(row) === undefined) {
-      // A screen's or a schedule's filing, or a filer no longer known: the Inbox has it.
-      console.debug("[orchestration] a midway question has no filer to tell: it is in the Inbox only", { boardId: board.collectionId, taskId: row.id });
-      return;
-    }
-    try {
-      await declared.onMidwayQuestion!(ctx, row, holds);
-    } catch (error) {
-      // The question stands on the row and in the Inbox; only the filer's telling failed.
-      console.warn("[orchestration] a midway question couldn't be told to its filer: it stays in the Inbox", {
-        boardId: board.collectionId,
-        taskId: row.id,
-        error: (error as Error).message
-      });
-    }
-  }
 
   function whenRequestEnds(send: () => Promise<void>): void {
     // Only on a host that records running requests; elsewhere a hook would be owed for nothing (a

@@ -246,10 +246,21 @@ tool observer and no execution seam.
 package's prefix. Workforce fills it with a final failure's report
 (`workforce-report-task-failure`) and a failed or cancelled task's subscriptions
 ending (`workforce-end-task-subscriptions`), so the board's own settle paths
-call neither. An ending no conversation hears (a filer that is gone while its
-board remains, a notice aged out) raises nothing: the board's `onUndeliverable`
-reports it (`conversation-board/delivery.ts`, still importing the report until
-the ledger is built per installation). Deleting a conversation deletes its board
+call neither.
+
+Task collections declare the delivery hook blocks they run (`__hookBlocks`).
+The block graph walk includes these placements wherever the collection is
+declared, including claim gates. Workforce supplies both fills through
+`installation.session()`. The ledger holds no installation state.
+
+- `orchestration.taskUndeliverable` runs for a final failure after the board
+  records a missing filer or an aged-out notice. The reporter receives the
+  failure once. There is no settlement or subscription teardown.
+- `orchestration.midwayQuestionAsked` carries the board id, committed task
+  and open midway holds. A replay of the asking turn sends the same hold ids.
+  The message is best effort. The question stays in the Inbox on failure.
+
+Deleting a conversation deletes its board
 and the tasks on it, so a task that fails after the delete has no row to end and
 is not reported. A refused turn's failures are reported through the
 same report function before its notices are settled

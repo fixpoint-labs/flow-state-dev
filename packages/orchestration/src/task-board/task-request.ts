@@ -46,7 +46,8 @@ import { readCommittedTask } from "../tasks/collection/read-committed";
 import { requestStates } from "../tasks/helpers/request-states";
 import { takenByRequest, untakenBy, untakenSteers } from "../tasks/steers";
 import { ticketStillRunsTask } from "../tasks/collection/internal";
-import { askedOnTicket, suspensionHoldOf } from "../tasks/collection/holds";
+import { deliverQuestion } from "../tasks/notice/delivery-points";
+import { askedOnTicket, openOwnHolds, suspensionHoldOf } from "../tasks/collection/holds";
 import { isTerminalStatus } from "../tasks/schema/task-status";
 import { advisoryCancel, advisoryComplete, advisoryFail } from "../tasks/collection/advisory-write-back";
 import { settleAtRequestEnd } from "./blocks/record-result";
@@ -868,8 +869,8 @@ export type MidwayAsk =
 /**
  * Ask questions midway from the turn holding the task's claim (server-set, never input): one
  * write opens them, drops the lease and ends the turn unsettled. The next turn starts on the same
- * attempt once every question is answered (or a host deadline passes). A ledger declaring
- * `onMidwayQuestion` is then told the row's open midway questions (a declined replay tells again;
+ * attempt once every question is answered (or a host deadline passes). `orchestration.midwayQuestionAsked`
+ * then carries the row's open midway questions (a declined replay tells again;
  * implementers dedupe per hold). Once per request per turn (`ctx.runOnce`).
  *
  * @param ledger The board the task is on.
@@ -897,13 +898,18 @@ export async function askMidway(
   }
   // Tell the filer from the committed row; a replay declined because its lease is gone still tells
   // this turn's questions. Outside `runOnce`, so a durable replay tells again by the same hold ids.
-  if (ledger.tellMidwayQuestions !== undefined) {
+  if (ledger.filerOf !== undefined) {
     try {
       const task = await readCommittedTask(ledger, claim.taskId);
-      if (task !== undefined && (asked.ok || askedOnTicket(task, claim))) await ledger.tellMidwayQuestions(task);
+      if (task !== undefined && (asked.ok || askedOnTicket(task, claim))) {
+        const holds = openOwnHolds(task).filter((hold) => hold.midway === true);
+        if (holds.length && ledger.filerOf(task) !== undefined) {
+          await deliverQuestion(ctx, { boardId: ledger.collectionId, task, holds });
+        }
+      }
     } catch (error) {
       // Best effort: the question stands on the row and in the Inbox either way.
-      console.warn(`[task-board] task "${claim.taskId}" couldn't be read to tell the filer its question; it stays in the Inbox: ${(error as Error).message}`);
+      console.warn(`[task-board] task "${claim.taskId}" couldn't tell the filer its question; it stays in the Inbox: ${(error as Error).message}`);
     }
   }
   return asked;

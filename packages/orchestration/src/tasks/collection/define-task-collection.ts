@@ -25,6 +25,7 @@ import { taskSchema, type Task } from "../schema/task";
 import type { TaskEnding, TaskEndingRecorder } from "./ending";
 import type { TaskSettingsSupport } from "./filing";
 import { assertSafeCollectionId } from "./safe-key";
+import { deliveryBlocks } from "../notice/delivery-points";
 import type { DeclaredDelivery } from "../notice/delivery";
 
 /**
@@ -176,6 +177,7 @@ export function defineTaskCollection<
   });
 
   return Object.assign(collection, {
+    __hookBlocks: deliveryBlocks,
     __taskCollection: {
       id: options.id,
       ...(options.recordEnding !== undefined ? { recordEnding: options.recordEnding } : {}),

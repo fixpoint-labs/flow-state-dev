@@ -49,9 +49,9 @@ export const CONTROLS: Record<ControlName, Control> = {
     assertion: "e:filer-hears",
     patches: [
       {
-        module: "packages/workforce/src/conversation-board/delivery.ts",
-        from: String.raw`const tell = midwayQuestionTellerOf\(`,
-        to: "const tell = undefined && midwayQuestionTellerOf(",
+        module: "packages/workforce/src/messages/midway-question.ts",
+        from: String.raw`await sendQuestionToFiler\(`,
+        to: "false && await sendQuestionToFiler(",
       },
     ],
     does: "a board tells no filer its task's midway question",

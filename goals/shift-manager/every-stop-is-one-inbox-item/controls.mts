@@ -64,9 +64,9 @@ export const CONTROLS: Record<string, Control> = {
     mustFail: ["j1:filer-hears", "j1b:coder-heard"],
     patches: [
       {
-        module: "packages/workforce/src/conversation-board/delivery.ts",
-        from: String.raw`const tell = midwayQuestionTellerOf\(`,
-        to: "const tell = undefined && midwayQuestionTellerOf(",
+        module: "packages/workforce/src/messages/midway-question.ts",
+        from: String.raw`await sendQuestionToFiler\(`,
+        to: "false && await sendQuestionToFiler(",
       },
     ],
   }),

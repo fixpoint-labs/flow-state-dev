@@ -60,6 +60,11 @@ export function walkBlockGraph(roots: readonly BlockDefinition[]): BlockDefiniti
     // `childBlocks` by `buildBlock`.
     queue.push(...(block.childBlocks ?? []));
     queue.push(...staticTools(block));
+    // Collection writes can run hook blocks even when the writer is a claim
+    // gate or a wake. Discover those placements alongside the collection.
+    for (const resource of Object.values(block.declaredResources ?? {})) {
+      if ("__hookBlocks" in resource) queue.push(...(resource.__hookBlocks ?? []));
+    }
   }
   return [...seen];
 }
