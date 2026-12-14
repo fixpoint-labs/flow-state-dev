@@ -262,12 +262,13 @@ export async function copyEnables(scopePaths: readonly string[]): Promise<Enable
 export type EnablesTurnedOff = ReadonlyMap<string, readonly string[]>;
 
 /**
- * Put each copied scope's enables back: the restart parent's put-back of a failed restart. An enable in the copy goes back only while `keep` passes it (its tree still
- * hashes to it); every enable the record holds now and the copy doesn't is dropped. Nothing
- * else in the record changes, other scopes and these scopes' trust included; but an allow file
- * that no longer reads (a failing start can corrupt it) is replaced by the whole copy. Runs
- * `first` under the allow file's lock before the record is read, so writes that belong with
- * the put-back (the settings files) take the same turn.
+ * Put the allow file back to the copy taken at the last ready: the restart parent's put-back of
+ * a failed restart. Every entry comes from the copy, whether the record reads now or not: each
+ * folder's trust, its confirmed values and its enables, and no entry the copy lacks, so a grant
+ * the failing child wrote is undone. In each copied scope, an enable goes back only while `keep`
+ * passes it (its tree still hashes to it). Runs `first` under the allow file's lock before the
+ * record is read, so writes that belong with the put-back (the settings files) take the same turn.
+ * With no copy (no child was ever ready), the record is left as it is.
  */
 export async function putBackEnables(
   copy: EnablesCopy | undefined,
@@ -277,10 +278,16 @@ export async function putBackEnables(
   const off = new Map<string, string[]>();
   await updateRecord(
     async (record) => {
-      for (const [scopePath, enables] of copy?.enables ?? []) {
+      if (copy === undefined) return;
+      // The record as the child found it, read only to name the enables it turns off.
+      const found = structuredClone(record);
+      // Every entry comes back from the copy: trust, its confirmed values and other folders' entries
+      // included, so a grant the failing child wrote is gone too. Then each copied scope's enables, filtered.
+      for (const key of Object.keys(record)) delete record[key];
+      Object.assign(record, structuredClone(copy.record));
+      for (const [scopePath, enables] of copy.enables) {
         const key = recordKey(scopePath);
-        const now = record[key]?.plugins ?? {};
-        off.set(scopePath, Object.keys(now).filter((name) => !Object.hasOwn(enables, name)));
+        off.set(scopePath, Object.keys(found[key]?.plugins ?? {}).filter((name) => !Object.hasOwn(enables, name)));
         const plugins: Record<string, PluginEnable> = {};
         for (const [name, enable] of Object.entries(enables)) if (await keep(scopePath, name, enable)) plugins[name] = enable;
         record[key] = { ...(record[key] ?? {}), plugins };

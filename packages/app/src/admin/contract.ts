@@ -65,7 +65,7 @@ const rolledBackFile = z.object({
   scope: z.enum(["user", "folder"]),
   file: z.string(),
   settings: z.array(z.string()).nullable(),
-  /** When the restart was asked for: the text put back is the file as it was then. */
+  /** When the file was copied, after the old child exited and before the new one existed: the text put back is the file as it was then. */
   savedAt: z.string(),
   /** Where the text that failed is kept; `null` when the file had become a link, whose target isn't copied. */
   failedCopy: z.string().nullable(),

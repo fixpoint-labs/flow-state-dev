@@ -177,7 +177,7 @@ function recordingRestarts(readyTimeoutMs = 5_000) {
   const restarts: RestartSupervision = {
     readyTimeoutMs,
     onReady: () => void calls.push("ready"),
-    onRestartRequested: () => void calls.push("requested"),
+    onOldChildExited: () => void calls.push("copied"),
     onRestartFailed: async (reason) => {
       // The failed child has exited by now: nothing it does can land after the put-back.
       const failed = starts().at(-1)!;
@@ -200,7 +200,7 @@ describe("a requested restart whose child fails before it is ready", () => {
     await supervise(["serve-then-restart", "exit", "serve"], { restarts });
     await until(() => calls.length === 4);
 
-    expect(calls).toEqual(["ready", "requested", "failed: It exited with code 3 before it was ready. (alive: false)", "ready"]);
+    expect(calls).toEqual(["ready", "copied", "failed: It exited with code 3 before it was ready. (alive: false)", "ready"]);
     expect(starts().map((start) => [start.child.restarted === true, start.child.recovering === true])).toEqual([
       [false, false],
       [true, false],
@@ -241,7 +241,7 @@ describe("a requested restart whose child fails before it is ready", () => {
     await until(() => calls.length === 3);
     await new Promise((resolve) => setTimeout(resolve, 300));
 
-    expect(calls).toEqual(["ready", "requested", "ready"]);
+    expect(calls).toEqual(["ready", "copied", "ready"]);
     expect(starts()).toHaveLength(2);
   });
 });
@@ -277,7 +277,7 @@ describe("a requested restart that fails, put back by start's own hooks", () => 
       mkdirSync(dataRoot(), { recursive: true });
       vi.stubEnv("FIXTURE_GO", join(dir, "go"));
       const launcher = fakeLauncher();
-      const restarts = { ...restartPutBack({ app: "note-app", workingRoot: box.root, principals: "single", dataRoot: dataRoot() }), readyTimeoutMs: 1_000 };
+      const restarts = { ...restartPutBack({ app: "note-app", workingRoot: box.root, principals: "single", dataRoot: dataRoot() }), readyTimeoutMs: 3_000 };
       await supervise(["serve-then-restart-when-told", mode, "serve"], { launcher: launcher.channel, restarts, writes, stopTimeoutMs: 300 });
       await until(() => launcher.events.length === 1);
       // After that ready, the operator applies a plugin and saves a setting, then asks for the restart.
@@ -293,7 +293,102 @@ describe("a requested restart that fails, put back by start's own hooks", () => 
       const failure = readLastFailure(dataRoot())!;
       expect(failure.plugins).toEqual([{ scope: "folder", name: "applied", outcome: "off" }]);
       if (mode !== "exit") expect(failure.rolledBack?.map((file) => file.file)).toEqual([settingsFile()]);
+      // Each start took its own turn: none was stopped before it logged, which would replay a mode.
+      expect(starts().map((start) => start.mode)).toEqual(["serve-then-restart-when-told", mode, "serve"]);
       expect(starts().at(-1)!.child.recovering).toBe(true);
     });
   }
+});
+
+describe("review round 1: the restart's edges", () => {
+  const box = useSandbox();
+  const flowState = () => join(box.root, ".flow-state");
+  const settingsFile = () => join(flowState(), "settings.json");
+  const dataRoot = () => join(flowState(), "data", "note-app");
+  const putBack = () => restartPutBack({ app: "note-app", workingRoot: box.root, principals: "single", dataRoot: dataRoot() });
+
+  it("keeps a save the last good child took after the restart was asked for and before it exited", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    const late = `{"note-app":{"title":"saved while draining"}}\n`;
+    vi.stubEnv("FIXTURE_LATE_SAVE", JSON.stringify({ path: settingsFile(), text: late }));
+    const launcher = fakeLauncher();
+    await supervise(["serve-then-restart-saving-late", "exit", "serve"], { launcher: launcher.channel, restarts: putBack() });
+
+    await until(() => launcher.events.filter((event) => event.event === "ready").length === 2);
+
+    expect(starts().at(-1)!.child.recovering).toBe(true);
+    expect(readFileSync(settingsFile(), "utf8")).toBe(late);
+  });
+
+  it("counts a restart asked for before the child was ready as that restart's failure: put back, then one recovery start", async () => {
+    const { restarts, calls } = recordingRestarts();
+    await supervise(["serve-then-restart", "ask-restart-early", "serve"], { restarts });
+    await until(() => calls.length === 4);
+
+    expect(calls).toEqual(["ready", "copied", "failed: It asked for a restart before it was ready. (alive: false)", "ready"]);
+    expect(starts().map((start) => [start.mode, start.child.recovering === true])).toEqual([
+      ["serve-then-restart", false],
+      ["ask-restart-early", false],
+      ["serve", true],
+    ]);
+  });
+
+  it("ignores a ready that comes once the child has failed and its stop began: no copy, no launcher ready, and recovery still runs", async () => {
+    vi.stubEnv("FIXTURE_READY_DELAY", "3000");
+    const { restarts, calls } = recordingRestarts(1_500);
+    const launcher = fakeLauncher();
+    await supervise(["serve-then-restart", "slow-ready", "serve"], { restarts, launcher: launcher.channel, stopTimeoutMs: 3_000 });
+    await until(() => calls.length === 4);
+
+    expect(starts().map((start) => start.mode)).toEqual(["serve-then-restart", "slow-ready", "serve"]);
+    expect(calls).toEqual(["ready", "copied", "failed: It didn't report ready within 2 s, so it was stopped. (alive: false)", "ready"]);
+    expect(launcher.events.map((event) => event.event)).toEqual(["ready", "restarting", "ready"]);
+  });
+
+  it("waits for a put-back in flight before it closes: the put-back finishes and the failure is recorded", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    const real = putBack();
+    let inPutBack = false;
+    const order: string[] = [];
+    const restarts: RestartSupervision = {
+      ...real,
+      onRestartFailed: async (reason) => {
+        inPutBack = true;
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const again = await real.onRestartFailed(reason);
+        order.push("put back");
+        return again;
+      },
+    };
+    const parent = await supervise(["serve-then-restart", "exit", "serve"], { restarts });
+    await until(() => inPutBack);
+
+    await parent.close();
+    order.push("closed");
+
+    expect(order).toEqual(["put back", "closed"]);
+    expect(readLastFailure(dataRoot())?.message).toContain("exited with code 3");
+    expect(starts()).toHaveLength(2);
+  });
+
+  it("doesn't take a ready the parent can't get an answer for on its port: the child that exits after it is a failed restart", async () => {
+    const { restarts, calls } = recordingRestarts();
+    await supervise(["serve-then-restart", "fake-ready-then-exit", "serve"], { restarts });
+    await until(() => calls.length === 4);
+
+    expect(starts().map((start) => start.mode)).toEqual(["serve-then-restart", "fake-ready-then-exit", "serve"]);
+    expect(calls).toEqual(["ready", "copied", "failed: It exited with code 0 before it was ready. (alive: false)", "ready"]);
+  });
+
+  it("ignores a ready on another port than the one it fixed: never told to the launcher, and the timeout's put-back still runs", async () => {
+    const { restarts, calls } = recordingRestarts(3_000);
+    const launcher = fakeLauncher();
+    const parent = await supervise(["serve-then-restart", "wrong-port-ready", "serve"], { restarts, launcher: launcher.channel, stopTimeoutMs: 300 });
+    await until(() => calls.length === 4);
+
+    const port = Number(new URL(parent.url).port);
+    expect(starts().map((start) => start.mode)).toEqual(["serve-then-restart", "wrong-port-ready", "serve"]);
+    expect(calls[2]).toBe("failed: It didn't report ready within 3 s, so it was stopped. (alive: false)");
+    expect(launcher.events).toEqual([{ event: "ready", port, url: parent.url }, { event: "restarting" }, { event: "ready", port, url: parent.url }]);
+  });
 });

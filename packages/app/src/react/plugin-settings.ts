@@ -125,7 +125,7 @@ export function SettingsStatus({ changed, lastFailure, onCleared, onRestart }: S
             createElement(
               "p",
               { key: file.file, "data-rolled-back": file.scope },
-              `Put back ${file.settings === null ? "the whole file" : file.settings.join(", ")} in ${file.file} to the settings saved when the restart was asked for, at ${file.savedAt}.${file.failedCopy === null ? "" : ` The version that failed is kept in ${file.failedCopy}.`}`,
+              `Put back ${file.settings === null ? "the whole file" : file.settings.join(", ")} in ${file.file} to the settings as they were when the restart began, at ${file.savedAt}.${file.failedCopy === null ? "" : ` The version that failed is kept in ${file.failedCopy}.`}`,
             ),
           ),
           ...(lastFailure.plugins ?? []).map((plugin) =>
@@ -133,7 +133,7 @@ export function SettingsStatus({ changed, lastFailure, onCleared, onRestart }: S
           ),
           lastFailure.retry === undefined
             ? null
-            : createElement("p", { "data-retry-failed": "" }, `Starting again with them failed too, at ${lastFailure.retry.at}: ${lastFailure.retry.message}`),
+            : createElement("p", { "data-retry-failed": "" }, `Starting once more failed too, at ${lastFailure.retry.at}: ${lastFailure.retry.message}`),
           createElement("button", { type: "button", onClick: () => void dismiss() }, "Dismiss"),
         ),
   );

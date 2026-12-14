@@ -19,6 +19,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readdirSync, statSync, watch } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import type { ServerResponse } from "node:http";
 import { extname, join, sep } from "node:path";
@@ -219,8 +220,12 @@ export interface RestartSupervision {
   readonly readyTimeoutMs: number;
   /** Each time a child reports ready. */
   onReady(): void | Promise<void>;
-  /** Once a restart is asked for and the asking child has exited, before the next child starts. */
-  onRestartRequested(): void | Promise<void>;
+  /**
+   * Once a restart was asked for and the child that asked has exited, before the next child
+   * exists: every write that last good child accepted has landed, and the failing child can't
+   * have written yet.
+   */
+  onOldChildExited(): void | Promise<void>;
   /**
    * The child a requested restart started failed before it was ready (an exit, a signal, a throw it
    * reported, or the readiness timeout) and has exited. Resolves whether to start once more: that
@@ -277,7 +282,11 @@ interface Running {
   /** Started after a failed restart was undone: its failure ends the command. */
   readonly recovering: boolean;
   ready: boolean;
-  /** The throw the child reported, or the timeout that stopped it. */
+  /** Set once its stop began: a ready it sends after that is ignored. */
+  stopping: boolean;
+  /** Set once it said it was ready: the parent is checking its port answers. */
+  probing?: boolean;
+  /** The throw the child reported, the timeout that stopped it, or a restart it asked for before it was ready. */
   failure?: string;
   timer?: NodeJS.Timeout;
   readonly exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
@@ -307,6 +316,8 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
   const host = options.host.includes(":") ? `[${options.host}]` : options.host;
   const urlOf = (bound: number) => `http://${host}:${bound}/`;
   const url = urlOf(port);
+  // Where the parent checks a child's port: the bound host, or loopback for an all-interfaces bind.
+  const probeHost = options.host === "0.0.0.0" ? "127.0.0.1" : options.host === "::" || options.host === "[::]" ? "::1" : options.host;
   // Every child after the first follows a restart (FIX-3191 D2).
   let spawned = 0;
   let firstReady = false;
@@ -331,6 +342,7 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
       requested: mark.requested === true,
       recovering: mark.recovering === true,
       ready: false,
+      stopping: false,
       exited: new Promise((resolve) => proc.once("exit", (code, signal) => resolve({ code, signal }))),
     };
     current = running;
@@ -347,29 +359,56 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
   const stopChild = async (running: Running): Promise<void> => {
     clearTimeout(running.timer);
     const proc = running.process;
-    if (proc.exitCode !== null || proc.signalCode !== null) return;
-    const timers: NodeJS.Timeout[] = [];
+    if (running.stopping || proc.exitCode !== null || proc.signalCode !== null) return void (await running.exited);
+    running.stopping = true;
     if (options.watch) {
       proc.kill("SIGTERM");
-      timers.push(setInterval(() => proc.kill("SIGTERM"), 2_000));
-    } else {
-      // A child gone already can't be answered; its exit is what this waits on.
-      proc.send({ fsdevClose: true }, () => {});
-      timers.push(setTimeout(() => proc.kill("SIGTERM"), stopTimeoutMs));
-      timers.push(setTimeout(() => proc.kill("SIGKILL"), 2 * stopTimeoutMs));
+      const again = setInterval(() => proc.kill("SIGTERM"), 2_000);
+      await running.exited;
+      clearInterval(again);
+      return;
     }
+    // A child gone already can't be answered; its exit is what this waits on.
+    proc.send({ fsdevClose: true }, () => {});
+    const term = setTimeout(() => proc.kill("SIGTERM"), stopTimeoutMs);
+    const kill = setTimeout(() => proc.kill("SIGKILL"), 2 * stopTimeoutMs);
     await running.exited;
-    for (const timer of timers) clearTimeout(timer);
+    clearTimeout(term);
+    clearTimeout(kill);
   };
+
+  /**
+   * Resolves once an HTTP request to `bound` on this host gets any answer: the parent's own check
+   * that a child which says it is ready serves there. Retries while the child that said so is the
+   * current one and runs; never settles once it doesn't, so a child that exits stays unready.
+   */
+  const answersOn = (bound: number): Promise<void> =>
+    new Promise((resolve) => {
+      const target = current;
+      const attempt = () => {
+        if (target !== current || target.stopping || target.process.exitCode !== null || target.process.signalCode !== null) return;
+        const req = httpRequest({ host: probeHost, port: bound, path: "/healthz", method: "GET", timeout: 2_000 }, (res) => {
+          res.resume();
+          resolve();
+        });
+        req.on("timeout", () => req.destroy());
+        req.on("error", () => setTimeout(attempt, 100));
+        req.end();
+      };
+      attempt();
+    });
+
+  // The restart or put-back under way, if one is: a close waits for it before the command ends.
+  let inFlight: Promise<void> | undefined;
 
   const askedRestart = (running: Running): void => {
     if (restarting || closing || running !== current) return;
     restarting = true;
     launcher?.send({ event: "restarting" });
-    void (async () => {
+    inFlight = (async () => {
       await stopChild(running);
-      // The asking child is the last good one: what it left is what the next start should run with.
-      await restarts?.onRestartRequested();
+      // The asking child was the last good one, and has exited: what it left is what the next start runs with.
+      await restarts?.onOldChildExited();
       restarting = false;
       if (closing) return;
       options.onRestarting?.();
@@ -377,14 +416,16 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
     })().catch(fail);
   };
 
-  const failedRestart = async (running: Running, reason: string): Promise<void> => {
+  const failedRestart = (running: Running, reason: string): void => {
     restarting = true;
-    const again = await restarts!.onRestartFailed(running.failure ?? reason);
-    restarting = false;
-    if (closing) return;
-    if (!again) return end(1);
-    options.onRestarting?.();
-    start({ recovering: true });
+    inFlight = (async () => {
+      const again = await restarts!.onRestartFailed(running.failure ?? reason);
+      restarting = false;
+      if (closing) return;
+      if (!again) return end(1);
+      options.onRestarting?.();
+      start({ recovering: true });
+    })().catch(fail);
   };
 
   const timedOut = async (running: Running): Promise<void> => {
@@ -400,31 +441,45 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
     // A child with a sign-in asks for the one key every child signs cookies with, and the hash.
     if (options.signIn !== undefined && "fsdevSignInWanted" in message) running.process.send({ fsdevSignIn: options.signIn }, () => {});
     if ("fsdevStartFailed" in message) running.failure = String(message.fsdevStartFailed);
-    if ("fsdevDevReady" in message && !running.ready && running === current) {
-      running.ready = true;
-      clearTimeout(running.timer);
-      // The port the child's listen returned: the one it serves, never only the one fixed here.
-      const bound = "port" in message && typeof message.port === "number" ? message.port : port;
-      if (!firstReady) {
-        firstReady = true;
-        options.onFirstReady(urlOf(bound));
-      }
-      void (async () => {
-        await restarts?.onReady();
-        launcher?.send({ event: "ready", port: bound, url: urlOf(bound) });
-      })().catch(fail);
+    // A ready counts only on the port fixed here, and only once the parent itself has an answer there:
+    // a child's word alone isn't enough. One on another port is ignored, never passed on.
+    if ("fsdevDevReady" in message && "port" in message && message.port === port && !running.probing) {
+      running.probing = true;
+      void answersOn(port).then(() => {
+        // A ready from a child that already failed, or whose stop began, comes too late to count.
+        if (running.ready || running !== current || running.stopping || running.failure !== undefined || running.process.exitCode !== null) return;
+        running.ready = true;
+        clearTimeout(running.timer);
+        if (!firstReady) {
+          firstReady = true;
+          options.onFirstReady(url);
+        }
+        void (async () => {
+          await restarts?.onReady();
+          launcher?.send({ event: "ready", port, url });
+        })().catch(fail);
+      });
     }
-    // A file appeared that `node --watch` can't know of, or the child asked for a restart.
-    if ("fsdevDevRestart" in message) askedRestart(running);
+    if ("fsdevDevRestart" in message) {
+      // A restart asked for by a child a restart started, before it was ready, isn't the operator's:
+      // that start has failed, and is stopped and put back like any other failure.
+      if (!running.ready && (running.requested || running.recovering) && restarts !== undefined) {
+        running.failure ??= "It asked for a restart before it was ready.";
+        void stopChild(running);
+      }
+      // A file appeared that `node --watch` can't know of, or the child asked for a restart.
+      else askedRestart(running);
+    }
   };
 
   const onExit = (running: Running, code: number | null, signal: NodeJS.Signals | null): void => {
     clearTimeout(running.timer);
     if (closing || running !== current || restarting) return;
     if (!running.ready && running.requested && restarts !== undefined) {
-      void failedRestart(running, signal === null ? `It exited with code ${code ?? 1} before it was ready.` : `It was stopped by ${signal} before it was ready.`).catch(fail);
-      return;
+      return failedRestart(running, signal === null ? `It exited with code ${code ?? 1} before it was ready.` : `It was stopped by ${signal} before it was ready.`);
     }
+    // A recovery start that failed ends the command as a failure, even when it was stopped cleanly.
+    if (!running.ready && running.recovering && running.failure !== undefined) return end(code === null || code === 0 ? 1 : code);
     // Exit 75 asks for a new child, under any parent (D2); a recovery start that failed is not restarted.
     if (code === RESTART_EXIT_CODE && !(running.recovering && !running.ready)) return askedRestart(running);
     // `node --watch` exits only when it is stopped; a plain child that failed ends the command.
@@ -445,6 +500,8 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
   const close = (): Promise<void> => {
     closed ??= (async () => {
       closing = true;
+      // A restart or put-back under way finishes first: nothing is left half put back.
+      await inFlight;
       await stopChild(current);
       end(0);
     })();

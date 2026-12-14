@@ -121,7 +121,7 @@ describe("SettingsStatus", () => {
       "Left plugin updated (folder) off: its files changed since the last good start.",
       "Plugin gone (user) was removed, not restored: its files are gone.",
     ]);
-    expect(container.querySelector("[data-retry-failed]")!.textContent).toContain("port taken");
+    expect(container.querySelector("[data-retry-failed]")!.textContent).toBe("Starting once more failed too, at 2026-12-12T10:00:01.000Z: port taken");
   });
 
   it("offers Restart now only with the app's restart, calls it, and shows why it failed", async () => {

@@ -18,7 +18,7 @@ const writeAll = () => {
   for (const [path, text] of Object.entries(writes)) writeFileSync(path, text);
 };
 
-/** Listen on the parent's port; `"ignore"` never answers the parent's ask to close. */
+/** Listen on the parent's port; `"ignore"` never answers the parent's request to close. */
 async function serve(close) {
   const server = createServer((_req, res) => res.end("ok"));
   await new Promise((resolve) => server.listen(child.port, "127.0.0.1", resolve));
@@ -54,6 +54,48 @@ switch (mode) {
       if (existsSync(process.env.FIXTURE_GO)) requestRestart();
     }, 10);
     break;
+  case "serve-then-restart-saving-late": {
+    // Asks for the restart by message, then takes a save while it drains: the last good child
+    // accepting a write after the request and before it exits.
+    const server = createServer((_req, res) => res.end("ok"));
+    await new Promise((resolve) => server.listen(child.port, "127.0.0.1", resolve));
+    onCloseRequest(async () => {
+      const late = JSON.parse(process.env.FIXTURE_LATE_SAVE);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      writeFileSync(late.path, late.text);
+      await new Promise((resolve) => server.close(() => resolve()));
+    });
+    announceReady(child, server.address().port);
+    setTimeout(() => process.send?.({ fsdevDevRestart: true }), 20);
+    break;
+  }
+  case "ask-restart-early":
+    // Asks for a restart before it ever reports ready, then waits to be stopped.
+    onCloseRequest(async () => undefined);
+    process.send?.({ fsdevDevRestart: true });
+    setInterval(() => undefined, 1000);
+    break;
+  case "slow-ready": {
+    // Reports ready only after FIXTURE_READY_DELAY ms, and never answers the request to close.
+    const server = createServer((_req, res) => res.end("ok"));
+    await new Promise((resolve) => server.listen(child.port, "127.0.0.1", resolve));
+    process.on("message", () => undefined);
+    setTimeout(() => announceReady(child, server.address().port), Number(process.env.FIXTURE_READY_DELAY));
+    break;
+  }
+  case "fake-ready-then-exit":
+    // Says it is ready on the parent's port without listening on it, then exits.
+    announceReady(child, child.port);
+    setTimeout(() => process.exit(0), 500);
+    break;
+  case "wrong-port-ready": {
+    // Serves, but on a port of its own choosing, and reports that one.
+    const server = createServer((_req, res) => res.end("not the app"));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    process.on("message", () => undefined);
+    announceReady(child, server.address().port);
+    break;
+  }
   case "exit":
     process.exit(3);
     break;

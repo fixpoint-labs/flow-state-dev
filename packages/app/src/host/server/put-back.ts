@@ -3,17 +3,20 @@
  * The put-back of a failed restart, run by the restart parent from copies it
  * holds in memory: the enables of the app's scopes, taken each time a child
  * reports ready (so the copy always predates the next Apply), and every
- * settings file the app's start reads, taken when a restart is asked for (the
- * asking child is the last good one, so a setting saved since the last ready
- * is kept). Only the failing child's writes are undone. Never from a file that
+ * settings file the app's start reads, taken after the old child exits and
+ * before the new child exists (that child was the last good one, so every
+ * save it accepted is kept, and the failing child can't have written yet).
+ * Only the failing child's writes are undone. Never from a file that
  * child could write: not `trust.json`, not a record in a data folder.
  *
- * Enables, not trees: a plugin whose files changed since the copy comes back
- * off, and one whose files are gone is dropped, "removed, not restored". The
- * settings files and the enables are written in one turn of the allow file's
- * lock. The settings view names each file put back, and each plugin left off.
+ * The allow file comes back whole from the copy, so trust the failing child
+ * granted is undone too. Enables, not trees: a plugin whose files changed
+ * since the copy comes back off, and one whose files are gone is dropped,
+ * "removed, not restored". The settings files and the allow file are written
+ * in one turn of the allow file's lock. The settings view names each file put back, and each plugin left off.
  */
 import { existsSync, mkdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DATA_DIR, flowStateDataPath, PLUGINS_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
@@ -81,7 +84,8 @@ interface SettingsCopy {
 
 /**
  * The restart parent's put-back for `app` over `workingRoot`: copy the enables
- * at each ready, every settings file when a restart is asked for, and, when
+ * at each ready, every settings file between the old child's exit and the
+ * new child's start, and, when
  * that restart's child fails, put both back, record the failure with what was
  * put back, and start once more. A put-back that fails part way is recorded
  * and starts nothing more.
@@ -101,7 +105,7 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
         process.stderr.write(`Couldn't copy the enabled plugins this start came up with: ${errorText(error)}\n`);
       }
     },
-    onRestartRequested() {
+    onOldChildExited() {
       const copies: SettingsCopy[] = [];
       for (const file of files) {
         // A link gets no copy: its target's bytes are never copied into this scope's records.
@@ -121,7 +125,7 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
       const rolledBack: RolledBackFile[] = [];
       const plugins: PluginPutBack[] = [];
       const scopeOf = new Map(files.map((file) => [file.folder, file.scope]));
-      let error: unknown;
+      const errors: unknown[] = [];
       try {
         const off = await putBackEnables(
           enables,
@@ -130,17 +134,17 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
             if (outcome !== "kept") plugins.push({ scope: scopeOf.get(scopePath)!, name, outcome });
             return outcome === "kept";
           },
-          () => putBackSettings(settings, rolledBack),
+          () => putBackSettings(settings, rolledBack, errors),
         );
         for (const [scopePath, names] of off) for (const name of names) plugins.push({ scope: scopeOf.get(scopePath)!, name, outcome: "off" });
       } catch (caught) {
-        error = caught;
+        errors.push(caught);
       }
       plugins.sort((a, b) => a.scope.localeCompare(b.scope) || a.name.localeCompare(b.name));
       recordFailure(options.dataRoot, reason, { rolledBack, plugins });
-      if (error !== undefined) {
+      if (errors.length > 0) {
         // A put-back cut short: what went back is recorded, and another start on half-restored state isn't tried.
-        process.stderr.write(`${reason}\nPutting back the last good start failed: ${errorText(error)}\n`);
+        process.stderr.write(`${reason}\nPutting back the last good start failed: ${errors.map(errorText).join("; ")}\n`);
         return false;
       }
       const named = [...rolledBack.map((file) => file.file), ...plugins.map((plugin) => `plugin ${plugin.name} (${plugin.outcome})`)];
@@ -163,27 +167,35 @@ async function treeOutcome(path: string, enable: { readonly hash: string }): Pro
 
 /**
  * Write each copied settings file back where it differs, keeping the text it
- * replaces beside its owner's data (none for a file that became a link: its
- * target isn't copied, and the link itself is replaced). Pushes each file put
- * back onto `rolledBack` as it goes, so a failure part way still names them.
+ * replaces beside its owner's data. A file that became a link is unlinked and
+ * written fresh: its target is never read, copied or written, whatever it is
+ * (a directory, a file nobody can read). Pushes each file put back onto
+ * `rolledBack` as it goes, and each file that fails onto `errors`, so one file
+ * stops neither the others nor the enables.
  */
-async function putBackSettings(settings: { copies: SettingsCopy[]; at: string } | undefined, rolledBack: RolledBackFile[]): Promise<void> {
+async function putBackSettings(settings: { copies: SettingsCopy[]; at: string } | undefined, rolledBack: RolledBackFile[], errors: unknown[]): Promise<void> {
   for (const { file, text } of settings?.copies ?? []) {
-    const linked = settingsFileIsLink(file.folder);
-    const failedCopy = linked ? null : join(file.recordDir, failedFile(file.scope));
-    let failed: string | null | undefined;
-    await replaceSettingsText(file.folder, async (current) => {
-      if (!linked && current === text) return undefined;
-      failed = linked ? null : current;
-      // The failed copy is written before the settings file is replaced, so its text is never lost.
-      if (failedCopy !== null) {
-        mkdirSync(file.recordDir, { recursive: true });
-        await atomicWriteFile(failedCopy, current ?? "", { mode: 0o600 });
-      }
-      return text;
-    });
-    if (failed === undefined) continue;
-    rolledBack.push({ scope: file.scope, file: join(file.folder, SETTINGS_FILE), settings: linked ? null : changedSettings(failed, text), savedAt: settings!.at, failedCopy });
+    try {
+      const linked = settingsFileIsLink(file.folder);
+      // The link itself goes, never its target; what is read below is then no file, never the target's bytes.
+      if (linked) await rm(join(file.folder, SETTINGS_FILE), { force: true });
+      const failedCopy = linked ? null : join(file.recordDir, failedFile(file.scope));
+      let failed: string | null | undefined;
+      await replaceSettingsText(file.folder, async (current) => {
+        if (!linked && current === text) return undefined;
+        failed = linked ? null : current;
+        // The failed copy is written before the settings file is replaced, so its text is never lost.
+        if (failedCopy !== null) {
+          mkdirSync(file.recordDir, { recursive: true });
+          await atomicWriteFile(failedCopy, current ?? "", { mode: 0o600 });
+        }
+        return text;
+      });
+      if (failed === undefined) continue;
+      rolledBack.push({ scope: file.scope, file: join(file.folder, SETTINGS_FILE), settings: linked ? null : changedSettings(failed, text), savedAt: settings!.at, failedCopy });
+    } catch (error) {
+      errors.push(error);
+    }
   }
 }
 

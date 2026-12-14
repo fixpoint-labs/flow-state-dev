@@ -72,9 +72,10 @@ It comes down to another account on your computer: the secret refuses it; the ol
 
 - **Two copies, taken at different times.** The restart parent copies the **enable map** each
   time a child reports ready, so that copy always predates Apply's enable. It copies **every
-  settings file** when the restart is requested. The child asking is the last good one, so its
-  files are the operator's intended state, a setting saved since the last ready included. Only
-  the failing new child's writes are undone.
+  settings file** after the old child exits, before the new child exists. The old child was the
+  last good one, so its files are the operator's intended state: every save it accepted, one
+  made after the restart was asked for included. The new child can't have written yet. Only the
+  failing new child's writes are undone.
 - **Failure.** A requested restart fails on an exit before ready, a signal, a missed readiness
   timeout, or a throw the child catches: the child reports it and restores nothing.
 - **Timeout.** The parent signals the child, waits until it has exited, then writes its copy,
