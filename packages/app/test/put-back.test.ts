@@ -204,6 +204,23 @@ describe("a failed restart's enables", () => {
     expect((await resolveTrust(box.root, [])).trusted).toBe(true);
   });
 
+  it("leaves an allow file that already didn't read before this start as it is, and puts back nothing more", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    await grantTrust(box.root, []);
+    await installPlugin("kept", `{"v":1}`);
+    const hooks = putBack();
+    await hooks.onReady();
+    // Broken before the new server started: there is no copy of it to put back, so writing one would erase every folder's trust.
+    const broken = `{"half": `;
+    writeFileSync(join(box.home, ".flow-state", "trust.json"), broken);
+    await hooks.onOldChildExited();
+
+    expect(await hooks.onRestartFailed("failed")).toBe(false);
+
+    expect(readFileSync(join(box.home, ".flow-state", "trust.json"), "utf8")).toBe(broken);
+  });
+
   it("takes a new copy at each ready, so an enable a good start came up with is kept", async () => {
     box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
     await grantTrust(box.root, []);

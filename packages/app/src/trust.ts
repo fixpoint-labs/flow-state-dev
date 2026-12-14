@@ -109,8 +109,8 @@ async function updateRecord(change: (record: TrustRecord) => void | Promise<void
       record = readRecord();
     } catch (error) {
       if (unread === undefined) throw error;
-      process.stderr.write(`${errorText(error)}\nPutting it back from the copy taken when this start began.\n`);
       record = unread();
+      process.stderr.write(`${errorText(error)}\nPutting it back from the copy taken when this start began.\n`);
     }
     await change(record);
     await atomicWriteFile(file, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
@@ -276,7 +276,8 @@ export type EnablesTurnedOff = ReadonlyMap<string, readonly string[]>;
  * app's own scopes' enables (`enables`, the copy at the last ready): each goes back only while
  * `keep` passes it (its tree still hashes to it), so an enable made since the last good start is
  * dropped. The same holds when the record no longer reads. With no `started` copy, the copy is
- * built on the record as it stands. Runs `first` under the allow file's lock before the record
+ * built on the record as it stands; if that record doesn't read either, nothing is written and
+ * the read error is thrown. Runs `first` under the allow file's lock before the record
  * is read, so writes that belong with the put-back (the settings files) take the same turn.
  */
 export async function putBackEnables(
@@ -303,8 +304,11 @@ export async function putBackEnables(
       }
     },
     first,
-    // A record that no longer reads: the same merge, on the copy from when the new server started, else on nothing.
-    () => ({}),
+    // A record that no longer reads: the same merge, on the copy from when the new server started. With no
+    // such copy it was broken before then, and writing one would erase every folder's trust: it is left as it is.
+    started === undefined
+      ? undefined
+      : () => ({}),
   );
   return off;
 }
