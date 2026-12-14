@@ -72,15 +72,22 @@ It comes down to another account on your computer: the secret refuses it; the ol
 
 - **Two copies, taken at different times.** The restart parent copies the **enable map** each
   time a child reports ready, so that copy always predates Apply's enable. It copies **every
-  settings file** when the restart is requested. The child asking is the last good one, so its
-  files are the operator's intended state, a setting saved since the last ready included. Only
-  the failing new child's writes are undone.
+  settings file** after the old child exits, before the new child exists. The old child was the
+  last good one, so its files are the operator's intended state: every save it accepted, one
+  made after the restart was asked for included. The new child can't have written yet. Only the
+  failing new child's writes are undone.
 - **Failure.** A requested restart fails on an exit before ready, a signal, a missed readiness
   timeout, or a throw the child catches: the child reports it and restores nothing.
 - **Timeout.** The parent signals the child, waits until it has exited, then writes its copy,
   then starts the next child. A child that keeps rewriting `trust.json` can't outrun the write.
-- **Restore.** The enable map and every settings file come back from those copies, through the
-  trust record's lock. Never from `last-good.*.json` or `trust.json`, which the child can write.
+- **Restore.** Every settings file comes back from its copy, through the trust record's lock. The
+  allow file is copied whole at the same point as the settings (after the old child exits, before
+  the new child exists) and comes back as it stood then: each folder's trust, its confirmed values
+  and its enables, and no folder entry that copy lacks, so a grant the failing child wrote is gone
+  and an entry it deleted comes back. The exception is this app's own enables, which come back as
+  they stood at the last ready (filtered by tree hash), so Apply's enable is dropped. A grant
+  another process wrote before the new child started is kept. Never from `last-good.*.json` or
+  `trust.json` as the child left them.
   FIX-3240's skip does not apply here: a file the failing child rewrote is not an edit to keep.
   The page names every settings file it restored.
 - **Enables, not trees** (ER-3 at `ed1c88fe`). A plugin replaced since the last good start comes
