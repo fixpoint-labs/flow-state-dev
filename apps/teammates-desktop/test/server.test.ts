@@ -81,7 +81,9 @@ describe("starting Teammates", () => {
     await until(() => states.some((state) => state.status === "ready"));
     await running!.stop();
     expect(recorded().some((line) => line.closed === true)).toBe(true);
-    expect(states.at(-1)?.status).toBe("stopped");
+    // The page is left when the channel closes; the exit's own code comes after it.
+    expect(states.map((state) => state.status).slice(-2)).toEqual(["stopping", "stopped"]);
+    expect(states.at(-1)).toMatchObject({ status: "stopped", code: 0 });
   });
 });
 

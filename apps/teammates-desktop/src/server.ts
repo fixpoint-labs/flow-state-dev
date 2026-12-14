@@ -30,6 +30,8 @@ export type ServerState =
   | { readonly status: "starting" }
   | { readonly status: "ready"; readonly url: string; readonly origin: string }
   | { readonly status: "restarting" }
+  /** The channel closed before `start` exited: the page is left now, and its exit code comes with `stopped`. */
+  | { readonly status: "stopping" }
   | { readonly status: "stopped"; readonly code: number | null; readonly log: string };
 
 /** How to run the command. */
@@ -209,9 +211,10 @@ export async function startServer(o: CommandOptions & { readonly onChange: (stat
       else if (event.event === "exited") set({ status: "stopped", code: event.code, log: log.text });
     });
   }
-  // The channel closed before the exit: the server can stop answering, so the page goes now.
+  // The channel closed before the exit: the server can stop answering, so the page goes now. The
+  // exit that follows says how it ended.
   child.once("disconnect", () => {
-    if (!exited && state.status !== "stopped") set({ status: "stopped", code: null, log: log.text });
+    if (!exited && state.status !== "stopped") set({ status: "stopping" });
   });
   return {
     get state() {
