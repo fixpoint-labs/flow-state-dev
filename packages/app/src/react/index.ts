@@ -11,7 +11,10 @@
  * restart (with the app's own restart, given one) and the last failed start. The admin flow's names and the keys
  * route's address are here too, for a screen that draws its own keys or
  * settings over them, and `signInMeta`, the meta a page served behind the
- * host's sign-in carries, for a screen that offers Sign out.
+ * host's sign-in carries, for a screen that offers Sign out. The guarded flow's
+ * names (restart and the plugin changes), the upload and export routes, and
+ * `withStartSecret`, the fetch the page's one client takes so every admin
+ * request carries the start secret `start` opened the page with.
  */
 export { UiSlot, UiFill, useUiSlot, UiRenderers, type UiSlotProps, type UiFillProps, type UiRenderersProps, type UiSlotFill } from "./ui-slot";
 export { provideHostLibraries } from "./host-libraries";
@@ -23,8 +26,24 @@ export {
   APP_ADMIN_SAVE,
   APP_ADMIN_RESTART,
   APP_ADMIN_KEYS_PATH,
+  APP_ADMIN_GUARDED_FLOW,
+  APP_PLUGIN_STAGE,
+  APP_PLUGIN_PREVIEW,
+  APP_PLUGIN_APPLY,
+  APP_PLUGIN_ON,
+  APP_PLUGIN_OFF,
+  APP_PLUGIN_REMOVE,
+  APP_PLUGIN_UPLOAD_PATH,
+  APP_PLUGIN_EXPORT_PATH,
+  APP_START_SECRET_HEADER,
+  APP_START_SECRET_PARAM,
   type KeysAnswer,
   type ListedKey,
   type SaveAnswer,
+  type StagedAnswer,
+  type PreviewAnswer,
+  type AppliedAnswer,
+  type TurnOnAnswer,
 } from "../admin/contract";
+export { withStartSecret, readStartSecret } from "../page/start-secret";
 export { signInMeta } from "../sign-in-meta";

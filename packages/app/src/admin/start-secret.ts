@@ -12,7 +12,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
-import { APP_START_SECRET_HEADER } from "./contract";
+import { APP_START_SECRET_HEADER, APP_START_SECRET_PARAM } from "./contract";
 
 /** The file in the app's data root the start secret is written to, at mode 0600. */
 export const START_SECRET_FILE = "start-secret";
@@ -38,4 +38,11 @@ export function carriesStartSecret(headers: Headers | undefined, secret: string 
   if (secret === undefined || secret === "" || sent === null) return false;
   const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
   return timingSafeEqual(digest(sent), digest(secret));
+}
+
+/** `url` with `secret` as the address parameter the page reads ({@link APP_START_SECRET_PARAM}): the address `start` opens or prints. */
+export function startAddress(url: string, secret: string): string {
+  const address = new URL(url);
+  address.searchParams.set(APP_START_SECRET_PARAM, secret);
+  return address.href;
 }

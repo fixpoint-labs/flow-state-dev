@@ -37,6 +37,8 @@ import { recordFailure, recordRetryFailure } from "../server/last-failure";
 import { restartPutBack } from "../server/put-back";
 import { reportStartFailed, signInFromParent } from "../server/restart-parent";
 import { DEFAULT_HOST, runAppHost, type AppHostSignIn } from "../server/serve-host";
+import { START_SECRET_FILE } from "../../admin/start-secret";
+import { dataDir } from "../../scopes";
 import { isLoopbackHost } from "@flow-state-dev/node/sign-in";
 
 /** The banner line of a `start` behind the sign-in. A restart keeps sessions: the restart parent holds the cookie key. */
@@ -344,11 +346,25 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       check,
       // The restart parent's put-back of a restart that fails (FIX-3227): its own copies, never a file the child writes.
       restarts: restartPutBack({ app, workingRoot, principals, dataRoot: flowStateDataPath(workingRoot, app) }),
-      runtime: async ({ afterRestart, recovering }) => {
+      // FIX-3227: a secret made once per start, in the app's data root: the admin flow's guarded changes need it.
+      startSecret: { file: () => join(dataDir(workingRoot, app), START_SECRET_FILE) },
+      runtime: async ({ afterRestart, recovering, startSecret }) => {
         check();
         const dataRoot = flowStateDataPath(workingRoot, app);
         try {
-          const opened = await openAppFolder({ app, kit: options.kit, workingRoot, principals, dotenv: values.dotenv ?? [], oldLayout: options.oldLayout ?? [] });
+          // A git address is staged only where the server is this machine's own (open 1, decided): from
+          // the host's own bind, principals and proxy setting, never a request (BP-031).
+          const gitSources = isLoopbackHost(host) && principals === "single" && launched[signInVariables(app).trustProxy] !== "1";
+          const opened = await openAppFolder({
+            app,
+            kit: options.kit,
+            workingRoot,
+            principals,
+            dotenv: values.dotenv ?? [],
+            oldLayout: options.oldLayout ?? [],
+            ...(startSecret === undefined ? {} : { startSecret }),
+            gitSources,
+          });
           const flowState = await options.start(opened);
           let flowNames: string[];
           try {

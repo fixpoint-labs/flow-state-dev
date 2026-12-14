@@ -122,7 +122,7 @@ async function open({ trusted = true, restart, dataRoot, workingRoot = box.root,
     const flow = client.flow(APP_ADMIN_FLOW);
     const guarded = client.flow(APP_ADMIN_GUARDED_FLOW);
     return {
-      plugins: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW))).value as { app: { key: string; user: unknown; folder: unknown } | null; plugins: Array<Record<string, unknown>>; changed: boolean; canRestart: boolean; lastFailure: { message: string; at: string } | null; folderSettingsFile: string },
+      plugins: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW))).value as { app: { key: string; user: unknown; folder: unknown } | null; plugins: Array<Record<string, unknown>>; changed: boolean; canRestart: boolean; lastFailure: { message: string; at: string } | null; folderSettingsFile: string; canStageGit: boolean },
       keys: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: Array<{ name: string; from: string | null }>; keyFile: string | null },
       send: async (action: string, input: unknown) => {
         const { id: sessionId } = await flow.createSession();
@@ -143,7 +143,7 @@ async function open({ trusted = true, restart, dataRoot, workingRoot = box.root,
         fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", body: JSON.stringify(body), ...init, headers: { "content-type": "application/json", ...init.headers } }),
       viewFails: () => client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW)),
       upload: (bytes: Uint8Array, name = "release-notes-1.0.0.fsd-plugin.tgz", headers: Record<string, string> = {}) =>
-        fetcher(`${APP_PLUGIN_UPLOAD_PATH}?name=${encodeURIComponent(name)}`, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream", ...headers } }),
+        fetcher(`${APP_PLUGIN_UPLOAD_PATH}?name=${encodeURIComponent(name)}`, { method: "POST", body: bytes as unknown as BodyInit, headers: { "content-type": "application/octet-stream", ...headers } }),
       exported: (scope: string, name: string, headers: Record<string, string> = {}) => fetcher(`${APP_PLUGIN_EXPORT_PATH}?scope=${scope}&name=${encodeURIComponent(name)}`, { headers }),
     };
   };
@@ -553,7 +553,7 @@ describe("a multi-principal host", () => {
             return { status: "refused" };
           }
         },
-        upload: (bytes: Uint8Array) => fetcher(`${APP_PLUGIN_UPLOAD_PATH}?name=p.fsd-plugin.tgz`, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } }),
+        upload: (bytes: Uint8Array) => fetcher(`${APP_PLUGIN_UPLOAD_PATH}?name=p.fsd-plugin.tgz`, { method: "POST", body: bytes as unknown as BodyInit, headers: { "content-type": "application/octet-stream" } }),
         exported: (name: string) => fetcher(`${APP_PLUGIN_EXPORT_PATH}?scope=folder&name=${name}`),
         saveUser: async (value: unknown) => {
           const { id: sessionId } = await flow.createSession();

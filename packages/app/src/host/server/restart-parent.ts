@@ -56,6 +56,8 @@ export interface WatchChild {
   readonly recovering?: boolean;
   /** Set when the parent holds a sign-in: the child asks for it ({@link takeHandedSignIn}). */
   readonly signIn?: true;
+  /** Set when the parent made a start secret: the child asks for it ({@link takeStartSecret}). */
+  readonly startSecret?: true;
 }
 
 /**
@@ -136,22 +138,49 @@ export function takeHandedSignIn(): Promise<HandedSignIn> {
 }
 
 function readSignInFromParent(): Promise<HandedSignIn> {
+  return askParent("fsdevSignInWanted", "fsdevSignIn", "the sign-in").then((handed) => {
+    const { key, hash } = handed as HandedSignIn;
+    return { key: String(key), hash: String(hash) };
+  });
+}
+
+/**
+ * Ask the restart parent, over the IPC channel, for what it holds: send `{ [wanted]: true }` and
+ * resolve with the `answer` field of its reply.
+ *
+ * @throws Error naming `what` when this process has no parent to ask, or it doesn't answer in time.
+ */
+function askParent(wanted: string, answer: string, what: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    if (process.send === undefined) return reject(new Error("No restart parent to hand this server the sign-in."));
+    if (process.send === undefined) return reject(new Error(`No restart parent to hand this server ${what}.`));
     const onMessage = (message: unknown) => {
-      if (typeof message !== "object" || message === null || !("fsdevSignIn" in message)) return;
+      if (typeof message !== "object" || message === null || !(answer in message)) return;
       clearTimeout(timer);
       process.off("message", onMessage);
-      const handed = message.fsdevSignIn as HandedSignIn;
-      resolve({ key: String(handed.key), hash: String(handed.hash) });
+      resolve((message as Record<string, unknown>)[answer]);
     };
     const timer = setTimeout(() => {
       process.off("message", onMessage);
-      reject(new Error("The restart parent didn't hand this server the sign-in."));
+      reject(new Error(`The restart parent didn't hand this server ${what}.`));
     }, SIGN_IN_TIMEOUT_MS);
     process.on("message", onMessage);
-    process.send({ fsdevSignInWanted: true });
+    process.send({ [wanted]: true });
   });
+}
+
+/** The parent's one start secret for this process: `start` and the host both read it. */
+let handedStartSecret: Promise<string> | undefined;
+
+// FIX-3227.
+/**
+ * The start secret the restart parent made for this command, asked over the IPC channel (never the
+ * environment), once per process: a second call gets the same answer.
+ *
+ * @throws Error when this process has no parent to ask, or it doesn't answer in time.
+ */
+export function takeStartSecret(): Promise<string> {
+  handedStartSecret ??= askParent("fsdevStartSecretWanted", "fsdevStartSecret", "the start secret").then(String);
+  return handedStartSecret;
 }
 
 /**
@@ -175,11 +204,17 @@ export const LAUNCHER_ENV = "FSDEV_LAUNCHER";
 /**
  * What the restart parent tells the process that launched it, as `{ fsdevLauncher: event }`:
  * `ready` with the port the serving child bound, sent once its listen succeeded, on the first
- * start and after each restart; `restarting` when the child it served is going away; `exited`
+ * start and after each restart, and the command's start secret when it made one; `restarting` when the child it served is going away; `exited`
  * with the command's exit code. The channel closing is the launcher's own signal.
  */
 export type LauncherEvent =
-  | { readonly event: "ready"; readonly port: number; readonly url: string }
+  | {
+      readonly event: "ready";
+      readonly port: number;
+      readonly url: string;
+      /** The secret this command made at its start (FIX-3227): the launcher sends it as the admin flows' start-secret header. Absent when it made none. */
+      readonly startSecret?: string;
+    }
   | { readonly event: "restarting" }
   | { readonly event: "exited"; readonly code: number };
 
@@ -251,6 +286,8 @@ export interface SuperviseOptions {
   signIn?: HandedSignIn;
   /** Supervise each restart a child asks for: absent, a child that fails ends the command. */
   restarts?: RestartSupervision;
+  /** The secret this command made at its start: carried by every launcher `ready`, and handed to each child that asks ({@link takeStartSecret}). */
+  startSecret?: string;
   /** Where to report to the launcher. Default {@link takeLauncherChannel}'s. */
   launcher?: LauncherChannel;
   /** The child's node arguments. Default: this process's own entry and arguments, again. */
@@ -306,7 +343,7 @@ interface Running {
 export async function superviseHost(options: SuperviseOptions): Promise<Supervisor> {
   const port = await reservePort(options.host, options.port);
   const devtoolPort = options.devtool ? await reservePort(options.host, 0) : undefined;
-  const child: WatchChild = { port, ...(devtoolPort === undefined ? {} : { devtoolPort }), ...(options.watch ? {} : { restartOnly: true }), ...(options.signIn === undefined ? {} : { signIn: true as const }) };
+  const child: WatchChild = { port, ...(devtoolPort === undefined ? {} : { devtoolPort }), ...(options.watch ? {} : { restartOnly: true }), ...(options.signIn === undefined ? {} : { signIn: true as const }), ...(options.startSecret === undefined ? {} : { startSecret: true as const }) };
   const launcher = options.launcher ?? takeLauncherChannel();
   const restarts = options.restarts;
   const stopTimeoutMs = options.stopTimeoutMs ?? STOP_TIMEOUT_MS;
@@ -440,6 +477,8 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
     if (typeof message !== "object" || message === null) return;
     // A child with a sign-in asks for the one key every child signs cookies with, and the hash.
     if (options.signIn !== undefined && "fsdevSignInWanted" in message) running.process.send({ fsdevSignIn: options.signIn }, () => {});
+    // And for the start secret, the same for every child: a restart keeps the page's.
+    if (options.startSecret !== undefined && "fsdevStartSecretWanted" in message) running.process.send({ fsdevStartSecret: options.startSecret }, () => {});
     if ("fsdevStartFailed" in message) running.failure = String(message.fsdevStartFailed);
     // A ready counts only on the port fixed here, and only once the parent itself has an answer there:
     // a child's word alone isn't enough. One on another port is ignored, never passed on.
@@ -456,7 +495,7 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
         }
         void (async () => {
           await restarts?.onReady();
-          launcher?.send({ event: "ready", port, url });
+          launcher?.send({ event: "ready", port, url, ...(options.startSecret === undefined ? {} : { startSecret: options.startSecret }) });
         })().catch(fail);
       });
     }

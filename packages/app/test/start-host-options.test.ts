@@ -273,3 +273,69 @@ describe("start in the repository that holds $HOME", () => {
     expect(lines.join("\n")).toContain(`git init ${folder}`);
   });
 });
+
+// FIX-3227: `start` has the host make the start secret into the app's data root, and hands the
+// secret a child was given, with whether git may be staged, to the admin flow it serves.
+describe("start's secret", () => {
+  /** The admin flow the app's start hook built over the opened folder, served in process. */
+  async function served(args: string[] = [], startSecret: string | undefined = "handed-secret") {
+    box.plant(box.root, { ".flow-state/settings.json": "{}" });
+    const { createFlowState, createInProcessFetch } = await import("@flow-state-dev/engine");
+    const { createClient, viewRef } = await import("@flow-state-dev/client");
+    const contract = await import("../src/admin/contract");
+    let state: ReturnType<typeof createFlowState> | undefined;
+    await createAppCli({
+      app: "note-app",
+      kit,
+      defaultFolder: box.root,
+      start: (opened) => {
+        const admin = opened.admin({ operator: "op" });
+        state = createFlowState({ flows: [...admin.flows], adapters: [admin.adapter], resolvePrincipal: () => ({ userId: "op", orgId: "org" }) });
+        return state as never;
+      },
+    }).run(["start", box.root, ...args], io());
+    await given!.runtime({ afterRestart: false, recovering: false, ...(startSecret === undefined ? {} : { startSecret }) }).catch(() => undefined);
+    const fetcher = createInProcessFetch(state as never) as unknown as typeof fetch;
+    const as = (secret: string | null) =>
+      createClient({ userId: "op", baseUrl: "", fetcher: (input, init) => {
+        const headers = new Headers(init?.headers);
+        if (secret !== null) headers.set(contract.APP_START_SECRET_HEADER, secret);
+        return fetcher(input, { ...init, headers });
+      } });
+    const preview = async (secret: string | null) => {
+      const flow = as(secret).flow(contract.APP_ADMIN_GUARDED_FLOW);
+      try {
+        const { id } = await flow.createSession();
+        return (await (await flow.send(contract.APP_PLUGIN_PREVIEW as never, {} as never, { sessionId: id })).result()).status;
+      } catch {
+        return "refused";
+      }
+    };
+    const canStageGit = async () => ((await as(null).view(viewRef(contract.APP_ADMIN_FLOW, contract.APP_ADMIN_SETTINGS_VIEW))).value as { canStageGit: boolean }).canStageGit;
+    return { preview, canStageGit, dispose: () => state!.dispose() };
+  }
+
+  it("is written to the app's data root, where the host makes it", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}" });
+    await createAppCli({ app: "note-app", kit, defaultFolder: box.root, start: vi.fn() }).run(["start", box.root], io());
+    expect(given?.startSecret?.file()).toBe(join(box.root, ".flow-state", "data", "note-app", "start-secret"));
+  });
+
+  it("reaches the admin flow: a guarded action takes the handed secret, and nothing else", async () => {
+    const app = await served();
+    expect(await app.preview("handed-secret")).toBe("completed");
+    expect(await app.preview("another")).toBe("refused");
+    expect(await app.preview(null)).toBe("refused");
+    await app.dispose();
+  });
+
+  it("offers git only on loopback, for one person, with no trusted proxy", async () => {
+    const local = await served();
+    expect(await local.canStageGit()).toBe(true);
+    await local.dispose();
+    launched = { NOTE_APP_TRUST_PROXY: "1" };
+    const proxied = await served();
+    expect(await proxied.canStageGit()).toBe(false);
+    await proxied.dispose();
+  });
+});
