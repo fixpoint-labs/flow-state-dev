@@ -45,5 +45,5 @@ export {
   type AppliedAnswer,
   type TurnOnAnswer,
 } from "../admin/contract";
-export { withStartSecret, readStartSecret } from "../page/start-secret";
+export { withStartSecret, readStartSecret } from "./start-secret";
 export { signInMeta } from "../sign-in-meta";

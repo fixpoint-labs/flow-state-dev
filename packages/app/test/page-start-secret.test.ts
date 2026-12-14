@@ -4,7 +4,7 @@
 // flows' requests through the one client every admin hook shares, and on no other request.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { APP_ADMIN_KEYS_PATH, APP_PLUGIN_UPLOAD_PATH, APP_START_SECRET_HEADER, APP_START_SECRET_PARAM } from "../src/admin/contract";
-import { withStartSecret } from "../src/page/start-secret";
+import { withStartSecret } from "../src/react/start-secret";
 
 /** A fetch that records the secret header each request carried. */
 function recording() {
