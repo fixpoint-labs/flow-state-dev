@@ -279,6 +279,8 @@ class InternalFlowState<TSettings extends object>
   #kitStarts: InstalledKits["started"] = [];
   /** In-flight start-up hooks use the stores too; drain them before the adapters close. */
   #kitStartWork: Promise<void> | undefined;
+  /** The kits' `host.signal`: aborted as `dispose()` begins, so start-up work that runs a process ends it. */
+  readonly #kitStop = new AbortController();
   readonly #profileKeys: string[];
   readonly #allAdapters: StoreAdapter[];
   #resolvedProfile: string | undefined;
@@ -502,6 +504,7 @@ class InternalFlowState<TSettings extends object>
   async dispose(): Promise<void> {
     if (this.#disposed) return;
     this.#disposed = true;
+    this.#kitStop.abort();
 
     // The schedule tick dispatches through the router and writes the stores:
     // stop it, and let a running tick settle, before either closes.
@@ -1516,7 +1519,7 @@ class InternalFlowState<TSettings extends object>
     const starts = this.#kitStarts;
     if (starts.length === 0) return;
     this.#kitStarts = [];
-    const host = kitStartedHost(stores);
+    const host = kitStartedHost(stores, this.#kitStop.signal);
     this.#kitStartWork = Promise.all(starts.map(({ kitName, onStarted }) =>
       Promise.resolve()
         .then(() => onStarted(host))

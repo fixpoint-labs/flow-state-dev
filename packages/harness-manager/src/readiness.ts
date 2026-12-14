@@ -66,6 +66,12 @@ export type HarnessReadinessView = z.infer<typeof harnessReadinessViewSchema>;
 export interface HarnessReadinessOptions {
   /** How long one check may take. Default {@link READINESS_CHECK_TIMEOUT_MS}. */
   timeoutMs?: number;
+  /**
+   * The host's stop. Once it aborts, every check running is aborted, whichever
+   * read started it, and reads as unanswered once it settles; a check started
+   * after it reads that way at once.
+   */
+  signal?: AbortSignal;
 }
 
 /** What {@link HarnessReadinessRead.read} is asked for. */
@@ -112,7 +118,7 @@ export function harnessReadiness(
   const run = (harness: string): Promise<HarnessReadinessView> =>
     once(harness, () => {
       const slot = slots[harness]!;
-      return checkWithin(slot.check, timeoutMs).then((answer) => {
+      return checkWithin(slot.check, timeoutMs, options.signal).then((answer) => {
         const row = rowOf(harness, slot.label ?? harness, answer, Date.now());
         rows.set(harness, row);
         return row;
@@ -161,10 +167,10 @@ function withStop(text: string): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
-/** Run one check, reading a throw, a rejection or a timeout as not ready. */
-function checkWithin(check: HarnessReadinessCheck, timeoutMs: number): Promise<HarnessReadiness> {
+/** Run one check, reading a throw, a rejection or a timeout as not ready. `stop` aborts the check too. */
+function checkWithin(check: HarnessReadinessCheck, timeoutMs: number, stop?: AbortSignal): Promise<HarnessReadiness> {
   return answerWithin<HarnessReadiness>(
-    check,
+    ({ signal }) => check({ signal: stop === undefined ? signal : AbortSignal.any([signal, stop]) }),
     timeoutMs,
     () => ({ ready: false, reason: `The check did not answer within ${timeoutMs / 1000} s`, unanswered: true }),
     (error) => ({ ready: false, reason: `The check failed: ${messageOf(error)}`, unanswered: true }),

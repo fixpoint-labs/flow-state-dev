@@ -92,15 +92,20 @@ describe("SettingsStatus", () => {
     expect(container.querySelector("[data-last-failure]")!.textContent).toContain("settings.json doesn't read");
   });
 
-  it("names each setting a failed restart put back, when it last started and where the failed version is kept, never a value (D3)", () => {
+  it("names each setting a failed restart put back, when it was saved and where the failed version is kept, never a value, and each plugin it left off (D3)", () => {
     status = {
       changed: false,
       lastFailure: {
         message: "the start hook rejects this title",
         at: "2026-12-12T10:00:00.000Z",
         rolledBack: [
-          { scope: "folder", file: "/w/.flow-state/settings.json", settings: ["note-app.title"], lastGoodAt: "2026-12-12T09:00:00.000Z", failedCopy: "/w/.flow-state/data/note-app/failed-settings.json" },
-          { scope: "user", file: "/h/.flow-state/settings.json", settings: null, lastGoodAt: "2026-12-12T08:00:00.000Z", failedCopy: "/h/.flow-state/data/note-app/failed-settings.json" },
+          { scope: "folder", file: "/w/.flow-state/settings.json", settings: ["note-app.title"], savedAt: "2026-12-12T09:00:00.000Z", failedCopy: "/w/.flow-state/data/note-app/failed-settings.json" },
+          { scope: "user", file: "/h/.flow-state/settings.json", settings: null, savedAt: "2026-12-12T08:00:00.000Z", failedCopy: null },
+        ],
+        plugins: [
+          { scope: "folder", name: "broken", outcome: "off" },
+          { scope: "folder", name: "updated", outcome: "replaced" },
+          { scope: "user", name: "gone", outcome: "removed" },
         ],
         retry: { message: "port taken", at: "2026-12-12T10:00:01.000Z" },
       },
@@ -111,7 +116,12 @@ describe("SettingsStatus", () => {
     expect(folder).toContain("2026-12-12T09:00:00.000Z");
     expect(folder).toContain("/w/.flow-state/data/note-app/failed-settings.json");
     expect(container.querySelector('[data-rolled-back="user"]')!.textContent).toContain("the whole file");
-    expect(container.querySelector("[data-retry-failed]")!.textContent).toContain("port taken");
+    expect([...container.querySelectorAll("[data-plugin-put-back]")].map((line) => line.textContent)).toEqual([
+      "Turned off plugin broken (folder): it was enabled since the last good start.",
+      "Left plugin updated (folder) off: its files changed since the last good start.",
+      "Plugin gone (user) was removed, not restored: its files are gone.",
+    ]);
+    expect(container.querySelector("[data-retry-failed]")!.textContent).toBe("Starting once more failed too, at 2026-12-12T10:00:01.000Z: port taken");
   });
 
   it("offers Restart now only with the app's restart, calls it, and shows why it failed", async () => {

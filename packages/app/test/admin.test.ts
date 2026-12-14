@@ -3,22 +3,36 @@
 // kitSettings as the plugin reads them. Keys go through a route of their own, which never answers a
 // value and keeps none in the store. Only the folder's operator reaches any of it (FIX-3151's
 // conditions (a)-(d); the key-write limits are ported from #6321's teammates-admin tests).
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createClient, viewRef } from "@flow-state-dev/client";
 import { createFlowState, createInProcessFetch, PrincipalResolutionError } from "@flow-state-dev/engine";
-import { treeHash } from "@flow-state-dev/engine/internal";
+import { fillSlotsFromFiles, treeHash } from "@flow-state-dev/engine/folder";
 import { APP_ADMIN_FLOW, APP_ADMIN_KEYS_PATH, APP_ADMIN_KEYS_VIEW, APP_ADMIN_SETTINGS_VIEW } from "../src/admin/contract";
-import { appAdmin, enablePlugin, grantTrust, kitSettings, readKeys, resolveTrust } from "../src/host/index";
+import { appAdmin, enablePlugin, grantTrust, kitSettings, readKeys, resolveTrust, startSources } from "../src/host/index";
 import { recordFailure } from "../src/host/server/last-failure";
 import { trustedOnly } from "../src/kit/index";
 import { useSandbox } from "./helpers";
 
+// The atomic write, still run, unless a test arms `writeFault` to fail the write whose content it matches.
+const writeFault = vi.hoisted(() => ({ when: undefined as ((content: string) => boolean) | undefined }));
+vi.mock("@flow-state-dev/engine/host", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@flow-state-dev/engine/host")>();
+  return {
+    ...actual,
+    atomicWriteFile: vi.fn(async (...args: Parameters<typeof actual.atomicWriteFile>) => {
+      if (writeFault.when?.(String(args[1])) === true) throw new Error("disk full");
+      return actual.atomicWriteFile(...args);
+    }),
+  };
+});
+
 const box = useSandbox();
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
+  writeFault.when = undefined;
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -54,7 +68,7 @@ const pluginKit = (name: string) => ({
 
 /** Put plugin `name` in `scopePath`'s `plugins/`, and enable it there unless `enable` is false. */
 async function installPlugin(scopePath: string, name: string, enable = true): Promise<void> {
-  box.plant(join(scopePath, "plugins", name), { "plugin.json": JSON.stringify({ name, config: CONFIG }) });
+  box.plant(join(scopePath, "plugins", name), { "plugin.json": JSON.stringify({ name, version: "1.0.0", host: { "flow-state-dev": ">=0.0.0" }, config: CONFIG }) });
   // Setup only: the enable a trusted folder's `add` records. The admin flow reads it; it never writes one.
   const scope = scopePath === folderScope() ? "folder" : "user";
   if (enable) await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, scope, name, await treeHash(join(scopePath, "plugins", name)));
@@ -63,10 +77,10 @@ async function installPlugin(scopePath: string, name: string, enable = true): Pr
 /** The app's own kit: `setup` marked trustedOnly, as a host command is. */
 const appKit = { kitName: "note-app", configSchema: z.object({ title: z.string().min(1).optional(), setup: trustedOnly(z.string()).optional() }).strict() };
 
-async function open({ trusted = true, restart, dataRoot }: { trusted?: boolean; restart?: () => void; dataRoot?: string } = {}) {
-  box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
-  if (trusted) await grantTrust(box.root, []);
-  const admin = appAdmin({ workingRoot: box.root, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }) });
+async function open({ trusted = true, restart, dataRoot, workingRoot = box.root }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string } = {}) {
+  box.plant(workingRoot, { ".flow-state/settings.json": "{}\n" });
+  if (trusted) await grantTrust(workingRoot, []);
+  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }) });
   const state = createFlowState({
     flows: [admin.flow],
     adapters: [admin.adapter],
@@ -165,12 +179,67 @@ describe("a plugin's settings, saved by the operator", () => {
     expect(readFileSync(folderSettings(), "utf8")).toBe("{}\n");
   });
 
-  it("lists a plugin whose files aren't the ones enabled as not enabled, without its config", async () => {
+  it("lists a plugin whose files aren't the ones enabled as refused, without its config", async () => {
     await installPlugin(folderScope(), "team-plugin");
     box.plant(folderScope(), { "plugins/team-plugin/extra.md": "changed since it was enabled" });
     const { as } = await open();
     const [listed] = (await as(OPERATOR).plugins()).plugins;
-    expect(listed).toMatchObject({ state: "not-enabled", config: null });
+    expect(listed).toMatchObject({ state: "refused", problem: expect.stringContaining("its files changed since it was added"), config: null });
+  });
+});
+
+// FIX-3214: the list and the app's start give one answer per plugin, from the shared walk's gate.
+describe("the plugin list, through the start's gate", () => {
+  /** What the app's start walks: the sources a host builds for a trusted folder, as teammates' start does. */
+  // The start's own sources (`startSources`, what the Teammates start walks), so a change to them reaches both sides.
+  async function startsRefusal(): Promise<{ notEnabled: Array<{ name: string; reason: string }>; problems: string[] }> {
+    const filled = await fillSlotsFromFiles({}, startSources({ workingRoot: box.root, trust: await resolveTrust(box.root, []) }));
+    return { notEnabled: [...filled.report.notEnabled], problems: [...filled.problems] };
+  }
+
+  it("lists a plugin the start refuses as refused, with the start's reason, and saves nothing to it", async () => {
+    // The issue's reproduction: folder `renamed`, its plugin.json names `other`, for >=9.0.0, enabled at its tree hash.
+    const dir = join(folderScope(), "plugins", "renamed");
+    box.plant(dir, { "plugin.json": JSON.stringify({ name: "other", version: "1.0.0", host: { "flow-state-dev": ">=9.0.0" }, config: CONFIG }) });
+    const { as } = await open();
+    await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, "folder", "renamed", await treeHash(dir));
+    const start = await startsRefusal();
+    expect(start.notEnabled).toEqual([expect.objectContaining({ name: "renamed", reason: expect.stringContaining("not compatible") })]);
+
+    const op = as(OPERATOR);
+    const listed = (await op.plugins()).plugins;
+    expect(listed).toEqual([expect.objectContaining({ name: "renamed", scope: "folder", state: "refused", problem: start.notEnabled[0]!.reason, config: null })]);
+    const saved = await op.send("saveSettings", { plugin: "renamed", scope: "folder", value: { greeting: "hi" } });
+    expect(saved.status).toBe("failed");
+    expect(readFileSync(folderSettings(), "utf8")).toBe("{}\n");
+  });
+
+  it("lists a folder whose name no plugin can have as refused, by that name, as the start refuses it", async () => {
+    await installPlugin(folderScope(), "team-plugin");
+    mkdirSync(join(folderScope(), "plugins", "Bad Name"));
+    const { as } = await open();
+    const start = await startsRefusal();
+    expect(start.notEnabled).toEqual([expect.objectContaining({ name: "Bad Name" })]);
+
+    const listed = (await as(OPERATOR).plugins()).plugins;
+    expect(listed.map((entry) => [entry.name, entry.state, entry.problem])).toEqual([
+      ["Bad Name", "refused", start.notEnabled[0]!.reason],
+      ["team-plugin", "ready", null],
+    ]);
+  });
+
+  it("lists an enabled plugin whose files don't read as unreadable, with the problem the start fails on", async () => {
+    // A link inside an enabled plugin: the start fails on it, so Settings must still show the plugin, not drop it.
+    await installPlugin(folderScope(), "team-plugin");
+    const dir = join(folderScope(), "plugins", "team-plugin");
+    symlinkSync(join(dir, "plugin.json"), join(dir, "linked.json"));
+    const { as } = await open();
+    const start = await startsRefusal();
+    const failure = start.problems.find((problem) => problem.startsWith('plugin "team-plugin"'));
+    expect(failure).toBeDefined();
+
+    const listed = (await as(OPERATOR).plugins()).plugins;
+    expect(listed.map((entry) => [entry.name, entry.state, entry.problem])).toEqual([["team-plugin", "unreadable", failure]]);
   });
 });
 
@@ -222,6 +291,17 @@ describe("what the settings view says about the server", () => {
     box.plant(box.root, { ".flow-state/settings.json": '{ "note-app": { "title": "by hand" } }\n' });
     expect((await op.plugins()).changed).toBe(true);
   });
+
+  // Keys are per install: ~/.flow-state/.env is read for no key, so editing it changes nothing a restart applies.
+  it("says changed when the install's key file is edited by hand, and not for ~/.flow-state/.env", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    box.plant(box.home, { ".flow-state/.env": "OPENAI_API_KEY=sk-home\n" });
+    expect((await op.plugins()).changed).toBe(false);
+    box.plant(box.root, { ".flow-state/.env": "OPENAI_API_KEY=sk-install\n" });
+    expect((await op.plugins()).changed).toBe(true);
+  });
 });
 
 // A page can't join these paths itself: the `.flow-state` names live server side only (FIX-3165 ER-1).
@@ -230,20 +310,21 @@ describe("where the views say things are saved", () => {
     const { as } = await open();
     const op = as(OPERATOR);
     expect((await op.plugins()).folderSettingsFile).toBe(folderSettings());
-    expect((await op.keys()).keyFile).toBe(join(userScope(), ".env"));
+    expect((await op.keys()).keyFile).toBe(join(folderScope(), ".env"));
   });
 });
 
 describe("the keys route", () => {
-  it("sets a key in the user's .env at 0600 and the view says where from, never sending a value back", async () => {
+  it("sets a key in the install's .env at 0600 and the view says where from, never sending a value back", async () => {
     const { as } = await open();
     const op = as(OPERATOR);
     expect((await op.setKeys({ keys: { [KEY]: "sk-secret 'quoted'" } })).status).toBe(200);
-    const file = join(userScope(), ".env");
+    const file = join(folderScope(), ".env");
+    expect(existsSync(join(userScope(), ".env"))).toBe(false);
     expect(readFileSync(file, "utf8")).toContain(`${KEY}=sk-secret 'quoted'\n`);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     const view = await op.keys();
-    expect(view.keys.find((k) => k.name === KEY)).toEqual({ name: KEY, from: "user" });
+    expect(view.keys.find((k) => k.name === KEY)).toEqual({ name: KEY, from: "folder" });
     expect(JSON.stringify(view)).not.toContain("sk-secret");
     expect(JSON.stringify(await op.plugins())).not.toContain("sk-secret");
     expect((await op.setKeys({ keys: { [KEY]: null } })).status).toBe(200);
@@ -253,7 +334,7 @@ describe("the keys route", () => {
   it("refuses a name off the allowlist, a value over 4096 bytes, one that doesn't read back, a cross-site and a non-JSON request, writing nothing", async () => {
     const { as } = await open();
     const op = as(OPERATOR);
-    const file = join(userScope(), ".env");
+    const file = join(folderScope(), ".env");
     const refused = await op.setKeys({ keys: { HOME: "/" } });
     expect(refused.status).toBe(400);
     expect(((await refused.json()) as { message: string }).message).toContain("HOME");
@@ -270,11 +351,55 @@ describe("the keys route", () => {
     expect(readFileSync(file, "utf8")).toBe(kept);
   });
 
-  it("refuses a folder .env write on a folder nobody trusted", async () => {
-    const { as } = await open({ trusted: false });
-    const answer = await as(OPERATOR).setKeys({ scope: "folder", keys: { [KEY]: "sk-folder" } });
+  // FIX-3239: a batch is saved in one write, so a write that fails leaves the file as it was.
+  it("saves a batch whole or not at all: when the write carrying the second key fails, no key from it lands", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    expect((await op.setKeys({ keys: { [KEY]: "sk-before" } })).status).toBe(200);
+    const file = join(folderScope(), ".env");
+    const kept = readFileSync(file, "utf8");
+    writeFault.when = (content) => content.includes("OPENAI_API_KEY=sk-second");
+    const answer = await op.setKeys({ keys: { [KEY]: "sk-first", OPENAI_API_KEY: "sk-second" } });
     expect(answer.status).toBe(400);
-    expect(((await answer.json()) as { message: string }).message).toContain("not a trusted folder");
+    expect(((await answer.json()) as { message: string }).message).toContain("disk full");
+    expect(readFileSync(file, "utf8")).toBe(kept);
+  });
+
+  it("answers an empty batch with a no-op, even for an app opened on the home folder, which holds no keys", async () => {
+    const { as } = await open({ workingRoot: box.home });
+    expect((await as(OPERATOR).setKeys({ keys: {} })).status).toBe(200);
+    expect(existsSync(join(box.home, ".flow-state/.env"))).toBe(false);
+  });
+
+  it("refuses a key on an install nobody trusted, naming the app's init --trust, writing nothing", async () => {
+    const { as } = await open({ trusted: false });
+    for (const body of [{ keys: { [KEY]: "sk-folder" } }, { scope: "folder", keys: { [KEY]: "sk-folder" } }]) {
+      const answer = await as(OPERATOR).setKeys(body);
+      expect(answer.status).toBe(400);
+      const { message } = (await answer.json()) as { message: string };
+      expect(message).toContain("not a trusted folder");
+      expect(message).toContain("note-app init --trust");
+    }
+    expect(existsSync(join(folderScope(), ".env"))).toBe(false);
+    expect(existsSync(join(userScope(), ".env"))).toBe(false);
+  });
+
+  // The screen offers Remove for a "folder" key, and a removal edits only the install's .env: so a key
+  // only fsdev's .env.local walk-up holds must never be labelled "folder" (the view reads no walk-up).
+  it("never labels a key only a .env.local holds as the install's", async () => {
+    box.plant(box.root, { ".env.local": `${KEY}=from-walk-up\n` });
+    const { as } = await open();
+    expect((await as(OPERATOR).keys()).keys.find((k) => k.name === KEY)).toEqual({ name: KEY, from: null });
+  });
+
+  // Keys are per install (the owner's decision, 2026-12-13): the user scope takes no key, on any host.
+  it("refuses a key aimed at the user scope by name, writing nothing", async () => {
+    const { as } = await open();
+    const answer = await as(OPERATOR).setKeys({ scope: "user", keys: { [KEY]: "sk-mine" } });
+    expect(answer.status).toBe(400);
+    expect(((await answer.json()) as { message: string }).message).toContain("keys are per install");
+    expect(existsSync(join(userScope(), ".env"))).toBe(false);
+    expect(existsSync(join(folderScope(), ".env"))).toBe(false);
   });
 
   it("refuses a signed-out caller with the sign-in's status, before a malformed tenant header", async () => {
@@ -299,7 +424,7 @@ describe("saves at the same time", () => {
     expect([a.status, b.status]).toEqual(["completed", "completed"]);
     expect(JSON.parse(readFileSync(folderSettings(), "utf8")).plugins).toEqual({ one: { greeting: "one" }, two: { greeting: "two" } });
     await Promise.all([op.setKeys({ keys: { [KEY]: "sk-one" } }), op.setKeys({ keys: { OPENAI_API_KEY: "sk-two" } })]);
-    const keys = readFileSync(join(userScope(), ".env"), "utf8");
+    const keys = readFileSync(join(folderScope(), ".env"), "utf8");
     expect(keys).toMatch(new RegExp(`^${KEY}=sk-one$`, "m"));
     expect(keys).toMatch(/^OPENAI_API_KEY=sk-two$/m);
   });
@@ -327,7 +452,8 @@ describe("a signed-in caller who isn't the operator", () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(restarted).toBe(0);
     expect(readFileSync(folderSettings(), "utf8")).toBe(settingsBefore);
-    expect(() => readFileSync(join(userScope(), ".env"), "utf8")).toThrow();
+    expect(existsSync(join(folderScope(), ".env"))).toBe(false);
+    expect(existsSync(join(userScope(), ".env"))).toBe(false);
   });
 
   it("restarts for the operator through the host's hook", async () => {
@@ -341,7 +467,7 @@ describe("a signed-in caller who isn't the operator", () => {
 
 // Codex P2 and Cursor's security review on #6358: on a multi-principal host the operator is one full
 // principal (user, org, tenant), checked on every path (the views, the actions, the keys route). Settings
-// saved to the user scope land in that principal's folder; keys are the app's and land in the folder's.
+// saved to the user scope land in that principal's folder; keys are the install's and land in the folder's.
 describe("a multi-principal host", () => {
   const PIN = { userId: OPERATOR, orgId: "acme" };
 
@@ -422,7 +548,7 @@ describe("a multi-principal host", () => {
     expect(await answer(as({ tenant: "t1" }).setKey("sk-ok"))).toEqual([200, undefined]);
   });
 
-  it("stores the principal's user settings in its own cell, tenant included, and a key as the app's, in the folder", async () => {
+  it("stores the principal's user settings in its own cell, tenant included, and a key as the install's, in the folder", async () => {
     const { as } = await multiHost({ ...PIN, tenantId: "t1" });
     const op = as({ tenant: "t1" });
     expect((await op.setKey("sk-app")).status).toBe(200);
@@ -438,7 +564,7 @@ describe("a multi-principal host", () => {
     expect(keys[KEY]).toBe("sk-app");
   });
 
-  it("refuses a key aimed at the user scope: keys are the app's, never a principal's", async () => {
+  it("refuses a key aimed at the user scope: keys are the install's, never a principal's", async () => {
     const { as } = await multiHost({ ...PIN, tenantId: "t1" });
     const response = await as({ tenant: "t1" }).setKey("sk-mine", {}, "user");
     expect(response.status).toBe(400);

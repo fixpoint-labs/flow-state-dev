@@ -1,10 +1,10 @@
 /**
- * On a host that serves more than one principal, model calls use the app's
- * keys: the launch environment, `--dotenv` and the trusted folder's `.env`.
- * A generator's call and an evaluator's model string both resolve with them,
- * for every principal, and neither refuses. Model keys are the app's, not each
- * person's (the owner's decision), so neither the
- * operator's user `.env` nor a principal's own folder is read for a key.
+ * On a host that serves more than one principal, model calls use the
+ * install's keys: the launch environment, `--dotenv` and the trusted folder's
+ * `.flow-state/.env`. A generator's call and an evaluator's model string both
+ * resolve with them, for every principal, and neither refuses. Keys are per
+ * install, not each person's (the owner's decision), so neither the
+ * operator's `~/.flow-state/.env` nor a principal's own folder is read for a key.
  */
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -102,7 +102,7 @@ function runAs(models: ModelResolver) {
 }
 
 describe("model keys on a multi-principal host", () => {
-  it("a generator and an evaluator both resolve with the app's key, and never refuse", async () => {
+  it("a generator and an evaluator both resolve with the install's key, and never refuse", async () => {
     box.plant(box.root, { ".flow-state/.env": "OPENAI_API_KEY=sk-app\n" });
     // Keys a per-principal path would pick: the operator's user file and alice's own folder.
     box.plant(box.home, { ".flow-state/.env": "OPENAI_API_KEY=sk-user\n" });

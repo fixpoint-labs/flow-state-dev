@@ -2,19 +2,27 @@
 /**
  * Keys: the one `.env` loader.
  *
- * Highest first, a name set by one source is never replaced by a later one:
+ * Keys are per install: every app run from one `.flow-state/` folder shares
+ * its `.env`. Highest first, a name set by one source is never replaced by a
+ * later one:
  *
  * 1. the launch environment ({@link launchEnv}), the operator's;
  * 2. the `dotenv` files the operator named (fsdev's `--dotenv`);
- * 3. the user scope's `.env` (`~/.flow-state/.env`), never on a host that
- *    serves more than one principal: model keys are the app's, not a person's;
- * 4. the files found by searching, read only once the folder is trusted: the
- *    folder's `.flow-state/.env`, then, with `walkUp`, every `.env.local`
- *    from the working root up to the granted root (`trust.root`, from
- *    `resolveTrust`; the working root itself when the trust names none).
- *    A found file whose real path is outside that root is never read, so
- *    neither a folder above the root nor a link inside it pointing out can
- *    supply one.
+ * 3. the files found by searching, read only once the folder is trusted: the
+ *    install's `.flow-state/.env` (the working root's), then, with `walkUp`,
+ *    every `.env.local` from the working root up to the granted root
+ *    (`trust.root`, from `resolveTrust`; the working root itself when the
+ *    trust names none). A found file whose real path is outside that root is
+ *    never read, so neither a folder above the root nor a link inside it
+ *    pointing out can supply one.
+ *
+ * `~/.flow-state/` is the personal layer (settings, plugins, workers,
+ * trust), never keys: its `.env` is not read for keys, whatever folder the app
+ * is opened on, and an app opened on the home folder itself has no key file
+ * ({@link installKeyFile}). A `~/.flow-state/.env` that holds keys is named in
+ * `ignored`, so a key left there says why it stopped loading. A key source
+ * above the install (an org's, for example) would be a source between 2 and
+ * 3; there is none today.
  *
  * A found file only fills names still unset, and never sets a
  * {@link FOLDER_ENV_REFUSED} name: a cloned repository must not choose the
@@ -34,7 +42,7 @@ import { PROXY_ENV_NAMES } from "@flow-state-dev/core/harness";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { acquireLock, releaseLock, type LockBounds } from "@flow-state-dev/workspace";
 import { inside, realOrResolved } from "./real-path";
-import { scopeFolderOf } from "./scopes";
+import { hostUserFolder } from "./scopes";
 import type { FolderTrust, ReadFrom, SettingsScope } from "./where";
 
 /** The file the walk-up looks for in each directory (fsdev's, today). */
@@ -113,7 +121,7 @@ const launch: Readonly<Record<string, string>> = Object.freeze(definedOnly(proce
  * The process environment as it was when the app kit was first loaded, before
  * any env file was read in this process: the only process environment
  * {@link readKeys} honours. A value a host later writes into `process.env` (a
- * folder's key, applied) never outranks a user file, and no `.env` file the
+ * folder's key, applied) never outranks an env file, and no `.env` file the
  * app finds can set an operator-only name read from here.
  */
 export function launchEnv(): Readonly<Record<string, string>> {
@@ -147,6 +155,8 @@ export interface ReadKeysResult {
   readonly files: readonly string[];
   /** The discovered files not read because the folder isn't trusted. */
   readonly skipped: readonly string[];
+  /** `~/.flow-state/.env` when it holds keys: the personal layer holds none, so it is not read. */
+  readonly ignored: readonly string[];
 }
 
 /** Options for {@link readKeys}. */
@@ -163,8 +173,8 @@ export interface ReadKeysOptions {
  * The keys for a read, from the one loader, in the order the module header
  * gives.
  *
- * @throws Error naming the file when a `dotenv` file is missing, or a user or
- *   `dotenv` file can't be read. A discovered file that can't be read is skipped.
+ * @throws Error naming the file when a `dotenv` file is missing or can't be
+ *   read. A discovered file that can't be read is skipped.
  */
 export async function readKeys(from: ReadFrom, options: ReadKeysOptions = {}): Promise<ReadKeysResult> {
   const keys: Record<string, string> = { ...definedOnly(options.launchEnv ?? launchEnv()) };
@@ -188,17 +198,15 @@ export async function readKeys(from: ReadFrom, options: ReadKeysOptions = {}): P
     fill(file, parseEnv(readFileSync(file, "utf8")) as Record<string, string>, false);
   }
 
-  // Keys are per app: a multi-principal host reads no user scope for them, a principal's or the process's.
-  const user = from.principals === "multi" ? undefined : scopeFolderOf(from, "user");
-  if (user !== undefined) {
-    const file = join(user, ENV_FILE);
-    if (existsSync(file)) fill(file, parseEnv(readFileSync(file, "utf8")) as Record<string, string>, false);
-  }
+  // Keys are per install: no user scope is read for them, a principal's or the host user's.
+  const home = join(hostUserFolder(), ENV_FILE);
+  const ignored = holdsKeys(home) ? [home] : [];
+  const installFile = installKeyFile(from);
 
   // Only files inside the folder the trust covers: `resolveTrust`'s real `root`, or the working root.
   const root = from.trust.root ?? realOrResolved(from.workingRoot);
   const contained = (file: string): boolean => inside(root, realOrResolved(file));
-  const discovered = [join(from.workingRoot, FLOW_STATE_DIR, ENV_FILE)].filter((file) => existsSync(file) && contained(file));
+  const discovered = (installFile === undefined ? [] : [installFile]).filter((file) => existsSync(file) && contained(file));
   const walked = options.walkUp === true ? walkUp(from.workingRoot, root).filter(contained) : [];
   if (from.trust.trusted) {
     for (const file of discovered) readDiscovered(file, fill);
@@ -211,7 +219,26 @@ export async function readKeys(from: ReadFrom, options: ReadKeysOptions = {}): P
     skipped.push(...walked);
   }
 
-  return { keys, refused, files, skipped };
+  return { keys, refused, files, skipped, ignored };
+}
+
+/**
+ * The install's key file: `<workingRoot>/.flow-state/.env`, the folder scope's. `undefined` when the
+ * working root is the home folder, whose `.flow-state/` is the personal layer and holds no keys.
+ * Compared by real path, so a working root that links to `$HOME` (or a `$HOME` that is a link) is still the home folder.
+ */
+export function installKeyFile(from: Pick<ReadFrom, "workingRoot">): string | undefined {
+  const install = join(from.workingRoot, FLOW_STATE_DIR);
+  return realOrResolved(install) === realOrResolved(hostUserFolder()) ? undefined : join(install, ENV_FILE);
+}
+
+/** Whether `file` exists and sets at least one name. */
+function holdsKeys(file: string): boolean {
+  try {
+    return Object.keys(parseEnv(readFileSync(file, "utf8"))).length > 0;
+  } catch {
+    return false;
+  }
 }
 
 function readDiscovered(file: string, fill: (file: string, vars: Record<string, string>, discovered: boolean) => void): void {
@@ -242,44 +269,63 @@ function walkUp(start: string, root: string): string[] {
 const KEY_LOCK_BOUNDS: LockBounds = { waitMs: 10_000, pollMs: 25, staleAfterMs: 30_000 };
 
 /**
- * Set, or with `null` remove, one key in that scope's `.env`, keeping the
- * file's other lines, comments included, in place. Written atomically, mode
- * 0600, under a lock beside it. Never records trust.
- *
- * @throws Error naming the folder for a `"folder"` write to an untrusted folder.
- * @throws Error naming the key when it isn't a variable name, or its value
- *   wouldn't read back as written; nothing is written.
- * @throws Error for a `"user"` write on a host that serves more than one principal: keys are per app.
- * @throws Error when the read has no user scope and `scope` is `"user"`.
+ * Set, or with `null` remove, one key in the install's `.env`: {@link writeKeys}
+ * with one entry, which says what is refused.
  */
 export async function writeKey(from: ReadFrom, scope: SettingsScope, name: string, value: string | null): Promise<void> {
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`"${name}" is not a variable name.`);
-  if (scope === "user" && from.principals === "multi") {
-    throw new Error(`${name} can't be saved to a person's own key file on a host that serves more than one principal: model keys are the app's. Save it to the folder scope.`);
+  await writeKeys(from, { [name]: value }, scope);
+}
+
+/**
+ * Set, or with `null` remove, every key in `entries` in the install's `.env`,
+ * keeping the file's other lines, comments included, in place. One read and
+ * one atomic write (mode 0600) under a lock beside the file, so the batch
+ * lands whole or not at all. An empty batch does nothing. Never records trust.
+ *
+ * `scope` is always `"folder"`, the install: keys are per install, so the user
+ * scope takes none. The parameter stays so a key source beside the install
+ * (an org's) can be named here later.
+ *
+ * @throws Error naming the user scope for a `"user"` write, and the install's file to use instead.
+ * @throws Error for an app opened on the home folder: `~/.flow-state/` is the personal layer, never keys.
+ * @throws Error naming the folder and `init --trust` for a write to an untrusted install.
+ * @throws Error naming a key that isn't a variable name, or whose value
+ *   wouldn't read back as written; nothing is written.
+ */
+export async function writeKeys(from: ReadFrom, entries: Readonly<Record<string, string | null>>, scope: SettingsScope): Promise<void> {
+  const names = Object.keys(entries);
+  if (names.length === 0) return;
+  for (const name of names) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`"${name}" is not a variable name.`);
+  const named = names.join(", ");
+  const file = installKeyFile(from);
+  if (file === undefined) {
+    throw new Error(`${named} can't be saved for an app opened on the home folder: ${hostUserFolder()} is the personal layer and holds no keys. Open the app on its own folder and save the key there.`);
   }
-  const folder = scopeFolderOf(from, scope);
-  if (folder === undefined) throw new Error(`This read has no user scope to write ${name} to.`);
-  if (scope === "folder" && !from.trust.trusted) {
-    throw new Error(`${folder} is not a trusted folder, so its keys can't be written. Trust it with \`init\` first.`);
+  if (scope === "user") {
+    throw new Error(`${named} can't be saved to the user scope: keys are per install: save it to ${file}, the folder scope.`);
   }
-  const line = value === null ? undefined : envLine(name, value);
-  const file = join(folder, ENV_FILE);
-  await mkdir(folder, { recursive: true });
-  const lease = await acquireLock(`${file}.lock`, KEY_LOCK_BOUNDS, { owner: "writeKey", what: file });
+  if (!from.trust.trusted) {
+    throw new Error(`${from.workingRoot} is not a trusted folder, so a key can't be saved to ${file}. Trust it first: init --trust.`);
+  }
+  // Every value is checked before the file is touched.
+  const lines = new Map(names.map((name) => [name, entries[name] === null ? undefined : envLine(name, entries[name] as string)]));
+  await mkdir(dirname(file), { recursive: true });
+  const lease = await acquireLock(`${file}.lock`, KEY_LOCK_BOUNDS, { owner: "writeKeys", what: file });
   try {
-    const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
-    if (lines.at(-1) === "") lines.pop();
-    let written = false;
+    const existing = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
+    if (existing.at(-1) === "") existing.pop();
+    const written = new Set<string>();
     const out: string[] = [];
-    for (const existing of lines) {
-      if (/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(existing)?.[1] !== name) {
-        out.push(existing);
-      } else if (line !== undefined && !written) {
-        out.push(line);
-        written = true;
+    for (const kept of existing) {
+      const name = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(kept)?.[1];
+      if (name === undefined || !lines.has(name)) {
+        out.push(kept);
+      } else if (lines.get(name) !== undefined && !written.has(name)) {
+        out.push(lines.get(name) as string);
+        written.add(name);
       }
     }
-    if (line !== undefined && !written) out.push(line);
+    for (const [name, line] of lines) if (line !== undefined && !written.has(name)) out.push(line);
     await atomicWriteFile(file, `${out.join("\n")}\n`, { mode: 0o600 });
   } finally {
     releaseLock(lease);
@@ -287,12 +333,12 @@ export async function writeKey(from: ReadFrom, scope: SettingsScope, name: strin
 }
 
 /**
- * `name=value`, the line an `.env` keeps a key as. The admin flow's keys route
- * checks every value with it before it writes any.
+ * `name=value`, the line an `.env` keeps a key as. {@link writeKeys} checks
+ * every value with it before it writes any.
  *
  * @throws Error naming `name` when `parseEnv` would read the value back as something else.
  */
-export function envLine(name: string, value: string): string {
+function envLine(name: string, value: string): string {
   const line = `${name}=${value}`;
   if (parseEnv(line)[name] !== value) {
     throw new Error(

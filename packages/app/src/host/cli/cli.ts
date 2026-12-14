@@ -28,15 +28,15 @@ import { SettingsError, kitSettings } from "../../settings";
 import { resolveTrust, type TrustedKit } from "../../trust";
 import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
-import { folderLine, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
+import { folderLine, IGNORED_HOME_KEYS, keysGoIn, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
 import { pluginCommands } from "./plugin-commands";
 import { hashPasswordCommand, hostSignIn, signInVariables } from "./sign-in";
 import { signInMeta } from "../../sign-in-meta";
 import { AppHostError } from "../server/host-error";
 import { recordFailure, recordRetryFailure } from "../server/last-failure";
-import { readStartTexts, recordGoodStart, rollBackSettings, startSettingsFiles, type StartSettingsFile } from "../server/last-good";
-import { requestRecoveryRestart, signInFromParent } from "../server/restart-parent";
-import { DEFAULT_HOST, runAppHost, type AppHostSignIn, type HostRuntime } from "../server/serve-host";
+import { restartPutBack } from "../server/put-back";
+import { reportStartFailed, signInFromParent } from "../server/restart-parent";
+import { DEFAULT_HOST, runAppHost, type AppHostSignIn } from "../server/serve-host";
 import { isLoopbackHost } from "@flow-state-dev/node/sign-in";
 
 /** The banner line of a `start` behind the sign-in. A restart keeps sessions: the restart parent holds the cookie key. */
@@ -78,8 +78,8 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
   /**
    * `"single"` (default): one person's install; start-up applies the keys to
    * `process.env`. `"multi"`: a server for many; user-scope settings are each
-   * principal's own, and model keys are the app's (no user `.env` is read for
-   * them), which every principal's calls use.
+   * principal's own. Model keys are per install on either (no user `.env` is
+   * read for them), and every principal's calls use them.
    */
   readonly principals?: Principals;
   /** For `doctor`: each coding harness's readiness, from `harnessReadiness`. */
@@ -342,17 +342,12 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       // Every page says whether it sits behind the sign-in, so it can offer Sign out (`POST /sign-out`).
       pageMeta: { ...options.pageMeta?.(), ...(signIn === undefined ? {} : { [signInMeta(app)]: "1" }) },
       check,
+      // The restart parent's put-back of a restart that fails (FIX-3227): its own copies, never a file the child writes.
+      restarts: restartPutBack({ app, workingRoot, principals, dataRoot: flowStateDataPath(workingRoot, app) }),
       runtime: async ({ afterRestart, recovering }) => {
         check();
         const dataRoot = flowStateDataPath(workingRoot, app);
-        // The settings files this start reads, and their text before it reads them: a good start records that text.
-        // Read inside the guard: a settings file that can't be read is a failed start too.
-        let settingsFiles: StartSettingsFile[] = [];
-        let started: HostRuntime;
-        let texts: Map<string, string | null>;
         try {
-          settingsFiles = startSettingsFiles(app, workingRoot, principals);
-          texts = readStartTexts(settingsFiles);
           const opened = await openAppFolder({ app, kit: options.kit, workingRoot, principals, dotenv: values.dotenv ?? [], oldLayout: options.oldLayout ?? [] });
           const flowState = await options.start(opened);
           let flowNames: string[];
@@ -362,31 +357,21 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             await flowState.dispose().catch(() => {});
             throw new AppHostError(`${app} failed to start: ${errorText(error)}`);
           }
-          started = { serveApp: flowState, flowNames, dataLine: opened.dataRoot, releaseRuntime: () => flowState.dispose() };
+          // The user the app declares for its pages (`createFlowState({ devtool })`): without it a page
+          // names the DevTool's default user, and every per-user route refuses it as someone else's.
+          const devtoolConfig = flowState.meta.devtool;
+          return { serveApp: flowState, flowNames, dataLine: opened.dataRoot, ...(devtoolConfig === undefined ? {} : { devtoolConfig }), releaseRuntime: () => flowState.dispose() };
         } catch (error) {
           // The next start's Settings screen shows what failed, and when (the admin flow's lastFailure).
           const message = errorText(error);
-          if (recovering) {
-            // The start with the settings put back failed too: recorded beside the first; nothing goes back again (D2).
-            recordRetryFailure(dataRoot, message);
-            throw error;
-          }
-          // Only a restart the app asked for is undone; a cold start follows the person's own edit (D1, D2).
-          const undo = afterRestart ? await rollBackSettings(settingsFiles, await folderTrusted(workingRoot, options.kit)) : { rolledBack: [] };
-          recordFailure(dataRoot, message, undo.rolledBack);
-          if (undo.error !== undefined) {
-            // A put-back cut short: what went back is recorded, and another start on half-restored settings isn't tried.
-            process.stderr.write(`Putting back the last good settings failed: ${errorText(undo.error)}\n`);
-            throw error;
-          }
-          if (undo.rolledBack.length === 0) throw error;
-          process.stderr.write(`${message}\nPut back the settings of the last good start (${undo.rolledBack.map((file) => file.file).join(", ")}); starting once more.\n`);
-          return requestRecoveryRestart();
+          // The start after a failed restart was put back failed too: recorded beside the first, and the command ends (D2).
+          if (recovering) recordRetryFailure(dataRoot, message);
+          // A restart the app asked for is undone by the restart parent, which records it: this child writes nothing.
+          else if (afterRestart) await reportStartFailed(message);
+          // A cold start follows the person's own edit: recorded, never undone (D1).
+          else recordFailure(dataRoot, message);
+          throw error;
         }
-        // A good start is one whose runtime came up: a port that fails to bind after this is not undone.
-        // Best effort, per scope (`recordGoodStart`): a record that can't be written never fails this start.
-        await recordGoodStart(settingsFiles, texts);
-        return started;
       },
     }).catch((error: unknown) => {
       // serve()'s guard, which runs behind the sign-in too: a flow on the default resolver would
@@ -429,6 +414,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     const keys = await readKeys(where);
     for (const { name, file } of keys.refused) line("warn", "Keys", `${name} in ${file} is ignored: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs`, "Set it in the shell, or remove it");
     if (keys.refused.length === 0) line("ok", "Keys", `${keys.files.length} env file${keys.files.length === 1 ? "" : "s"} read`);
+    for (const file of keys.ignored) line("off", "Keys", `${file} is not read: ${IGNORED_HOME_KEYS}`, keysGoIn(workingRoot));
     for (const harness of (await options.readiness?.()) ?? []) {
       if (harness.ready) line("ok", harness.label, "ready");
       else line("off", harness.label, `not set up: ${harness.reason ?? "unknown"}`, harness.remedy ?? undefined);
@@ -606,15 +592,6 @@ function pathTaken(path: string): boolean {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
-  }
-}
-
-/** Whether the folder is trusted now; a trust record that doesn't read is no trust. */
-async function folderTrusted(workingRoot: string, kit: TrustedKit): Promise<boolean> {
-  try {
-    return (await resolveTrust(workingRoot, [kit])).trusted;
-  } catch {
-    return false;
   }
 }
 

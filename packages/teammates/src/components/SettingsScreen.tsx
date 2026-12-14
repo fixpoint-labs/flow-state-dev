@@ -1,10 +1,10 @@
 /**
  * The Settings screen, over the app kit's admin flow: the folder's settings (`.flow-state/settings.json`
- * → `teammates`) and the person's own keys (`~/.flow-state/.env`), changed in place. Each group saves
+ * → `teammates`) and the folder's keys (`.flow-state/.env`, the kit's `keyFile`), changed in place. Each group saves
  * on its own *Save*, writing only what changed: a field emptied goes back to its default. A setting a
  * variable pins (`TEAMMATES_*` where Teammates was started) is shown but not offered, naming the
  * variable. A key is shown as set or not and where from, never its value; one set where Teammates was
- * started, or in a `--dotenv` file, wins over the person's file, so the screen says so instead of
+ * started, or in a `--dotenv` file, wins over the folder's file, so the screen says so instead of
  * offering to change it. Every change applies on a restart (`AppScreen`'s banner). Behind
  * the kit's sign-in it also offers Sign out.
  */
@@ -203,7 +203,7 @@ function KeysGroup({ onSaved }: { onSaved: () => void }) {
       title="Keys"
       description={
         <>
-          Saved in your own key file{file ? <>, <code className="font-mono text-xs">{file}</code>,</> : null} so they work in every folder and never sit in a repository. Teammates never shows a key once it is saved.
+          Saved in this folder's key file{file ? <>, <code className="font-mono text-xs">{file}</code>,</> : null} which every app opened on this folder shares. Teammates never shows a key once it is saved.
         </>
       }
     >
@@ -228,14 +228,14 @@ function KeysGroup({ onSaved }: { onSaved: () => void }) {
 }
 
 /**
- * Set key `name` in the person's own key file, or remove it with `null`, through the app kit's keys
+ * Set key `name` in the folder's key file, or remove it with `null`, through the app kit's keys
  * route: a key's value is never an action's input, which the server keeps. Rejects with the server's reason.
  */
 async function writeKey({ basePath = "", fetcher = (input, init) => fetch(input, init) }: AppConnection, name: string, value: string | null): Promise<void> {
   const response = await fetcher(`${basePath.replace(/\/+$/, "")}${APP_ADMIN_KEYS_PATH}`, {
     method: "POST",
     headers: { accept: "application/json", "content-type": "application/json" },
-    body: JSON.stringify({ scope: "user", keys: { [name]: value } }),
+    body: JSON.stringify({ keys: { [name]: value } }),
   });
   if (response.ok) return;
   const body = (await response.json().catch(() => undefined)) as { message?: unknown } | undefined;
@@ -246,8 +246,7 @@ async function writeKey({ basePath = "", fetcher = (input, init) => fetch(input,
 const KEY_STATUS: Readonly<Record<NonNullable<ListedKey["from"]> | "none", { text: string; editable: boolean }>> = {
   environment: { text: "Set where Teammates was started", editable: false },
   dotenv: { text: "Set in a --dotenv file", editable: false },
-  user: { text: "Set", editable: true },
-  folder: { text: "Set in this folder's .env", editable: true },
+  folder: { text: "Set", editable: true },
   none: { text: "Not set", editable: true },
 };
 
@@ -285,10 +284,10 @@ function KeyRow({ entry, onSaved }: { entry: ListedKey; onSaved: () => void }) {
         </span>
         {!status.editable || editing ? null : (
           <>
-            <button type="button" className={cn(plain, "text-xs")} onClick={() => setEditing(true)} aria-label={`${entry.from === "user" ? "Replace" : "Add"} ${label} key`}>
-              {entry.from === "user" ? "Replace" : "Add"}
+            <button type="button" className={cn(plain, "text-xs")} onClick={() => setEditing(true)} aria-label={`${entry.from === "folder" ? "Replace" : "Add"} ${label} key`}>
+              {entry.from === "folder" ? "Replace" : "Add"}
             </button>
-            {entry.from === "user" ? (
+            {entry.from === "folder" ? (
               <button type="button" className={cn(plain, "text-xs")} disabled={busy} onClick={() => void save(null)} aria-label={`Remove ${label} key`}>
                 Remove
               </button>

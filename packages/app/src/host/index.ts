@@ -14,7 +14,7 @@
  */
 export { resolveScopes, dataDir } from "../scopes";
 export { kitSettings, SettingsError, type KitSettings } from "../settings";
-export { readKeys, writeKey, launchEnv, FOLDER_ENV_REFUSED, type ReadKeysOptions, type ReadKeysResult } from "../keys";
+export { readKeys, writeKey, writeKeys, launchEnv, FOLDER_ENV_REFUSED, type ReadKeysOptions, type ReadKeysResult } from "../keys";
 export { resolveTrust, grantTrust, enablePlugin, readEnables, type PluginEnable, type TrustedKit } from "../trust";
 export type { SettingsScope, SettingsPrincipal, FolderTrust, Where, ReadFrom } from "../where";
 export { buildUiFills, serveUiFills, type UiFills, type BuildUiFillsOptions } from "./ui-fills";
@@ -24,7 +24,7 @@ export { pluginSettingsKey } from "../admin/plugins";
 // The app host (mechanism row app-host): serve a runtime under the one restart parent.
 export { AppHostError } from "./server/host-error";
 export { runAppHost, DEFAULT_HOST, type AppHostOptions, type AppHostSignIn, type HostRuntime } from "./server/serve-host";
-export { requestRestart, reportWatchFiles } from "./server/restart-parent";
+export { requestRestart, reportWatchFiles, LAUNCHER_ENV, type LauncherEvent, type RestartSupervision } from "./server/restart-parent";
 export { resolvePackageExport } from "./server/package-export";
 // The app CLI (mechanism row app-cli): init, start, doctor, hash-password, and trust's one confirmation.
 export { createAppCli, repositoryTop, workingRepositoryTop, type AppCliIo, type AppCommand, type AppCommandArgs } from "./cli/cli";
@@ -36,5 +36,6 @@ export { openAppFolder, resolveFolder, type OpenedFolder } from "./cli/folder";
 export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
 // Plugins (FIX-3173): plugin.json and the walk's plugin answer, the bundled kits the gate passed, and pack, share and add.
 export { checkPlugin, pluginKits, type PluginKit } from "./plugins/manifest";
+export { startSources } from "./plugins/sources";
 export { packPlugin, sharePlugin } from "./plugins/pack";
 export { addPlugin, type AddPluginOptions, type PluginShown } from "./plugins/add";

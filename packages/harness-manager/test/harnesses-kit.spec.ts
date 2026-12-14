@@ -54,6 +54,23 @@ const harness = (id: string, ready: boolean): Harness => ({
   pass: [],
 });
 
+/** A Claude Code harness whose check answers only when aborted, so only a stop ends it; counts its checks. */
+function stopOnlyHarness() {
+  const counts = { started: 0, ended: 0 };
+  const slow: Harness = {
+    ...harness("claude-code", true),
+    readiness: ({ signal } = {}) =>
+      new Promise((resolve) => {
+        counts.started += 1;
+        signal?.addEventListener("abort", () => {
+          counts.ended += 1;
+          resolve({ ready: false, reason: "stopped", unanswered: true });
+        });
+      }),
+  };
+  return { slow, counts };
+}
+
 const workspace = localWorkspaceHost({ root: join(tmpdir(), "fsd-harness-kit-runs"), remotes: { allow: [] }, source: () => ({ kind: "repo", repo: tmpdir() }) });
 
 function start(kits: Parameters<typeof createFlowState>[0]["kits"], fill: Record<string, unknown>, tree?: string): FlowState {
@@ -63,14 +80,14 @@ function start(kits: Parameters<typeof createFlowState>[0]["kits"], fill: Record
 }
 
 /** The readiness view's rows, read as a client reads it: through the router, with no session. */
-async function readinessEntries(state: FlowState): Promise<Array<{ harness: string; label: string; ready: boolean }>> {
+async function readinessEntries(state: FlowState, input: { refresh?: boolean } = {}): Promise<Array<{ harness: string; label: string; ready: boolean }>> {
   const router = await state.getRouter();
   const path = ["harnesses", "views", "readiness"];
   const res = await router.POST(
     new Request(`http://localhost/api/flows/${path.join("/")}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ userId: "alice", input: {} }),
+      body: JSON.stringify({ userId: "alice", input }),
     }),
     { params: { path } },
   );
@@ -162,6 +179,44 @@ describe("the harness kit", () => {
     expect(table).toContain("CODEX");
     expect(table).toContain("sign cursor in");
   });
+
+  // A real check starts a process (Claude Code's writes under `$HOME`). Stopping the app must end
+  // it, or it outlives the host: a stray process, and writes into a folder the host is done with.
+  it("with logReadiness, stopping the app ends the start check before dispose() returns", async () => {
+    const { slow, counts } = stopOnlyHarness();
+    const logged: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => void logged.push(String(line)));
+    try {
+      const state = start([harnesses({ workspace, logReadiness: true }), workforce()], { [harnesses.slots.harnesses]: [slow] }, tree({ "teams/core/workers/lead/WORKER.md": worker("Lead", "") }));
+      await state.ready();
+      await state.dispose();
+      expect(counts.ended).toBe(1);
+      // A stopped app logs no table: it got no answer to give.
+      expect(logged.some((line) => line.includes("CLAUDE-CODE"))).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  // The same stop reaches a check a reader of the readiness view started: whichever read starts a
+  // check, the app's stop ends it, so a check the screen asked for can't outlive the host either.
+  for (const logReadiness of [false, true]) {
+    it(`stopping the app ends a check the readiness view started (logReadiness: ${logReadiness})`, async () => {
+      const { slow, counts } = stopOnlyHarness();
+      const spy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      try {
+        const state = start([harnesses({ workspace, logReadiness }), workforce()], { [harnesses.slots.harnesses]: [slow] }, tree({ "teams/core/workers/lead/WORKER.md": worker("Lead", "") }));
+        await state.ready();
+        // With no start check, the view's refresh starts the check; with one, it joins it. Either way one stop ends it.
+        void readinessEntries(state, { refresh: true }).catch(() => undefined);
+        await vi.waitFor(() => expect(counts.started).toBe(1));
+        await state.dispose();
+        expect(counts.ended).toBe(counts.started);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  }
 });
 
 // FIX-2794.

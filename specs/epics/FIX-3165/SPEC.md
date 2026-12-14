@@ -2,7 +2,7 @@
 
 **Spec** · [Decisions](DECISIONS.md)
 
-*Amended 2026-12-12: model keys are per app, the owner's decision ([keys per app](DECISIONS.md#keys-per-app)); D8 and ER-11 narrow to settings; FIX-3212 removes the per-principal key path; the closure's controls are FIX-3182's, per leg.*
+*Amended 2026-12-13: keys per install, the owner's decision ([keys per install](DECISIONS.md#keys-per-install)), replacing 2026-12-12's per-app wording; `~/.flow-state/` is the personal layer, never keys (FIX-3230). Amended 2026-12-12: D8 and ER-11 narrow to settings; FIX-3212 removes the per-principal key path; the closure's controls are FIX-3182's, per leg.*
 
 ## Five teams, before and after
 
@@ -69,7 +69,8 @@ A dated snapshot; live state is Linear.
 | [FIX-3179](https://linear.app/fixpoint-labs/issue/FIX-3179) · Teammates' first slots | Sidebar tabs, their items and sheets, on Teammates' kit ([D5](DECISIONS.md#d5)) | Backlog · blocked by 3178; after #6282 |
 | [FIX-3180](https://linear.app/fixpoint-labs/issue/FIX-3180) · plugin settings | A page per plugin from `plugin.json` → `config` | Backlog · blocked by 3176 |
 | [FIX-3181](https://linear.app/fixpoint-labs/issue/FIX-3181) · host and CLI | The host and one restart parent; `init`, `start`, `doctor`, `open`; fsdev, Teammates and Shift Manager call it | Backlog · blocked by 3176; after #6282 |
-| [FIX-3212](https://linear.app/fixpoint-labs/issue/FIX-3212) · keys per app *(added 2026-12-12)* | Removes the per-principal key path FIX-3181 shipped; FIX-3204 folds in ([keys per app](DECISIONS.md#keys-per-app)) | Backlog |
+| [FIX-3212](https://linear.app/fixpoint-labs/issue/FIX-3212) · keys per app *(added 2026-12-12)* | Removes the per-principal key path FIX-3181 shipped; FIX-3204 folds in ([keys per install](DECISIONS.md#keys-per-install)) | Backlog |
+| [FIX-3230](https://linear.app/fixpoint-labs/issue/FIX-3230) · keys per install *(added 2026-12-13)* | One key file per install, shared by every app run from it; `~/.flow-state/.env` is not read for keys ([keys per install](DECISIONS.md#keys-per-install)) | In Development |
 | [FIX-3182](https://linear.app/fixpoint-labs/issue/FIX-3182) · closure · **required** | Four legs, every child's check, the seams | Backlog · blocked by 3176–3181, 3169, 3212 |
 
 Teammates' move, and deleting its copy, is FIX-3169's ([D1](DECISIONS.md#d1)). FIX-3179 folds
@@ -127,7 +128,7 @@ FIX-3169 is FIX-3151's child, and the closure waits for it.
 | `resolveScopes`, `dataDir`, names module | Kit `directory`; scattered `.fsdev` joins | **New** |
 | `kitSettings` | Kit `config` (`core/src/kit/define-kit.ts:234`); Teammates' `settings.ts` | **Extend** ([D5](DECISIONS.md#d5)) |
 | `readKeys`, `writeKey` | fsdev `load-env.ts` (`applyEnvFile`); Teammates' `env-file.ts` | **Extend** `load-env.ts`, moved in; discovered files (folder `.env`, `.env.local` walk-up) trust-gated, fill-only, deny-list ([D7](DECISIONS.md#d7)) |
-| Per-principal user-scope settings (keys are per app) | `scopeFolder`'s segment encoder | **Extend** ([D8](DECISIONS.md#d8)) |
+| Per-principal user-scope settings (keys are per install) | `scopeFolder`'s segment encoder | **Extend** ([D8](DECISIONS.md#d8)) |
 | UI slot value; fill loading | `slot.keyed`; `defineView` | **Reuse** |
 | `bundleEntry`, `HOST_LIBRARIES` | #6285 `buildKitScreens`, `KIT_RUNTIME_MODULES` | **Extend**; `defineScreens` goes |
 | Item renderers as a slot | `RendererRegistry` | **Extend** |
@@ -152,7 +153,7 @@ boots from the folder, and Teammates keeps no copy. If wrong: a kit only one app
 
 **Not put to you:** [D1](DECISIONS.md#d1) to [D8](DECISIONS.md#d8), engineering calls inside your
 decisions of Dec 10; D6 to D8 fold round 2's security review. D8's keys half is replaced by
-[your decision of Dec 12](DECISIONS.md#keys-per-app): model keys are per app. Open with you: whether
+[your decision of Dec 13](DECISIONS.md#keys-per-install): keys per install, replacing Dec 12's per app. Open with you: whether
 per-principal settings stay.
 
 **Analysis:** right approach, with changes ([analysis](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596279032), [reuse-review](https://github.com/fixpoint-labs/flow-state-dev/pull/6320#issuecomment-7596266789)); round 1 folded it ([Decided in review](DECISIONS.md#decided-in-review)).
