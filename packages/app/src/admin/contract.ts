@@ -1,8 +1,9 @@
-// FIX-3180 (epic FIX-3165).
+// FIX-3180 (epic FIX-3165); the guarded flow, the plugin actions and routes and the start secret: FIX-3227.
 /**
- * What the app kit's admin flow and the page agree on: the flow's name, its
- * views' and actions' names, the keys route's address, and the shapes the
- * views answer. A leaf that imports only zod (a host library), so the host
+ * What the app kit's admin flows and the page agree on: the flows' names, their
+ * views' and actions' names, the keys, upload and export routes' addresses, the
+ * start secret's header and address parameter, and the shapes the views and
+ * actions answer. A leaf that imports only zod (a host library), so the host
  * (`flow.ts`) and the page (`PluginSettingsPage`) read the same names.
  */
 import { z } from "zod";
@@ -24,8 +25,60 @@ export const APP_ADMIN_KEYS_VIEW = "keys";
 export const APP_ADMIN_SAVE = "saveSettings";
 /** The action that forgets the last failed start once it has been read. */
 export const APP_ADMIN_CLEAR_FAILURE = "clearFailure";
-/** The action that asks the restart parent for a new server. */
+/**
+ * The app kit's guarded admin flow: restart and every plugin change. Each of its actions, and
+ * the upload and export routes, needs the operator *and* the secret made at this start, sent as
+ * {@link APP_START_SECRET_HEADER}; a host on the development-default resolver, which trusts the
+ * body's `userId`, refuses them all.
+ */
+export const APP_ADMIN_GUARDED_FLOW = "app-admin-guarded";
+/** The guarded action that asks the restart parent for a new server. Input `{}`. */
 export const APP_ADMIN_RESTART = "restart";
+/**
+ * The guarded action that stages a plugin from a git address into the folder's one preview slot,
+ * replacing what was staged. Input `{ git }`, an `https` or `ssh` remote. Only where the server is
+ * this machine's own: loopback, one principal, no trusted proxy (the settings view's `canStageGit`).
+ * Answers {@link stagedAnswer}.
+ */
+export const APP_PLUGIN_STAGE = "stagePlugin";
+/** The guarded action that shows what is staged: its files, hash and name, or why it can't be applied. Input `{}`. Answers {@link previewAnswer}. */
+export const APP_PLUGIN_PREVIEW = "previewPlugin";
+/**
+ * The guarded action that installs and enables what is staged, through `addPlugin`, only while it
+ * still hashes to `hash`, the hash its preview showed. Input `{ hash, scope? }` (`scope` default
+ * `"folder"`). Answers {@link appliedAnswer}. A restart applies it.
+ */
+export const APP_PLUGIN_APPLY = "applyPlugin";
+/**
+ * The guarded action that turns an installed plugin on: input `{ scope, name, hash? }`. Without
+ * `hash` it shows the tree as it is now and enables nothing; with it, it enables the plugin only
+ * while its tree still hashes to `hash`. Answers {@link turnOnAnswer}.
+ */
+export const APP_PLUGIN_ON = "turnPluginOn";
+/** The guarded action that drops a plugin's enable, keeping its files: input `{ scope, name }`. Answers `{ ok: true }`. */
+export const APP_PLUGIN_OFF = "turnPluginOff";
+/** The guarded action that drops a plugin's enable, then deletes its folder: input `{ scope, name }`. Answers `{ ok: true }`. */
+export const APP_PLUGIN_REMOVE = "removePlugin";
+/**
+ * Where a plugin pack is staged: a route of its own, since an action's input is kept in the
+ * store. `POST` the archive's bytes (`content-type: application/octet-stream`), at most
+ * `PLUGIN_MAX_BYTES`, with `?name=<file name>` naming the pack it came from. Answers
+ * {@link stagedAnswer}; then preview it.
+ */
+export const APP_PLUGIN_UPLOAD_PATH = "/api/flows/app-admin-plugin-upload";
+/**
+ * Where an installed plugin is exported: `GET ?scope=<user|folder>&name=<plugin>` answers its
+ * enabled tree as one `.fsd-plugin.tgz` (`content-disposition: attachment`), unbuilt, so the pack
+ * added in another folder enables the same hash. A tree that no longer matches its enable is refused.
+ */
+export const APP_PLUGIN_EXPORT_PATH = "/api/flows/app-admin-plugin-export";
+/** The request header that carries the start secret on every guarded action and route. */
+export const APP_START_SECRET_HEADER = "x-fsd-start-secret";
+/**
+ * The address parameter `start` opens the page with: the page keeps its value for the session,
+ * sends it as {@link APP_START_SECRET_HEADER}, and takes it off the address bar.
+ */
+export const APP_START_SECRET_PARAM = "fsd-start-secret";
 /**
  * Where a key is set: a route of its own, so a key's value is never an
  * action's input, which the store keeps. `POST` `{ scope?, keys: { NAME: value | null } }`.
@@ -113,6 +166,8 @@ export const settingsAnswer = z.object({
   lastFailure: lastFailure.nullable(),
   /** Where the folder's settings are saved: its `settings.json`, as a path a page shows as given. */
   folderSettingsFile: z.string(),
+  /** Whether a git address may be staged here: the server is this machine's own (loopback, one principal, no trusted proxy). */
+  canStageGit: z.boolean(),
 });
 
 /** What a save answers: `needsInit` when it set a field that runs on this machine in the folder, which applies only once `init` confirms it there. */
@@ -137,3 +192,42 @@ export type SaveAnswer = z.infer<typeof saveAnswer>;
 export type ListedKey = z.infer<typeof listedKey>;
 /** The keys view's answer. */
 export type KeysAnswer = z.infer<typeof keysAnswer>;
+
+/** What staging answers: the slot holds a tree now, from `source`; preview it next. */
+export const stagedAnswer = z.object({ ok: z.literal(true), source: z.string() });
+
+/**
+ * What a preview answers: the staged tree, as `add` shows it before it enables anything (its
+ * files, its hash, its name and version, where it lands in each scope, the hash it replaces
+ * there, and where it came from); or, with `ok: false`, why it can't be applied (nothing staged,
+ * a link in it, past the limits, `plugin.json` doesn't read or names another FSD, a kit without
+ * its bundle).
+ */
+export const previewAnswer = z.discriminatedUnion("ok", [
+  z.object({
+    ok: z.literal(true),
+    name: z.string(),
+    version: z.string(),
+    files: z.array(z.string()),
+    hash: z.string(),
+    source: z.string(),
+    /** The hash enabled now under this name, by scope; absent where none is. */
+    replaces: z.object({ user: z.string().optional(), folder: z.string().optional() }),
+  }),
+  z.object({ ok: z.literal(false), reason: z.string() }),
+]);
+
+/** What Apply answers: the plugin installed and enabled at `hash`, applied by the next restart. */
+export const appliedAnswer = z.object({ ok: z.literal(true), name: z.string(), hash: z.string(), scope: z.enum(["user", "folder"]) });
+
+/** What turning a plugin on answers: the tree shown (`enabled: false`), or enabled at `hash`. */
+export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), files: z.array(z.string()), hash: z.string() });
+
+/** What staging answers. */
+export type StagedAnswer = z.infer<typeof stagedAnswer>;
+/** What a preview answers. */
+export type PreviewAnswer = z.infer<typeof previewAnswer>;
+/** What Apply answers. */
+export type AppliedAnswer = z.infer<typeof appliedAnswer>;
+/** What turning a plugin on answers. */
+export type TurnOnAnswer = z.infer<typeof turnOnAnswer>;

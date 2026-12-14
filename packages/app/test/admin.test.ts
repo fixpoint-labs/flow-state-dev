@@ -3,15 +3,24 @@
 // kitSettings as the plugin reads them. Keys go through a route of their own, which never answers a
 // value and keeps none in the store. Only the folder's operator reaches any of it (FIX-3151's
 // conditions (a)-(d); the key-write limits are ported from #6321's teammates-admin tests).
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createClient, viewRef } from "@flow-state-dev/client";
 import { createFlowState, createInProcessFetch, PrincipalResolutionError } from "@flow-state-dev/engine";
 import { fillSlotsFromFiles, treeHash } from "@flow-state-dev/engine/folder";
-import { APP_ADMIN_FLOW, APP_ADMIN_KEYS_PATH, APP_ADMIN_KEYS_VIEW, APP_ADMIN_SETTINGS_VIEW } from "../src/admin/contract";
-import { appAdmin, enablePlugin, grantTrust, kitSettings, readKeys, resolveTrust, startSources } from "../src/host/index";
+import {
+  APP_ADMIN_FLOW,
+  APP_ADMIN_GUARDED_FLOW,
+  APP_ADMIN_KEYS_PATH,
+  APP_ADMIN_KEYS_VIEW,
+  APP_ADMIN_SETTINGS_VIEW,
+  APP_PLUGIN_EXPORT_PATH,
+  APP_PLUGIN_UPLOAD_PATH,
+  APP_START_SECRET_HEADER,
+} from "../src/admin/contract";
+import { addPlugin, appAdmin, enablePlugin, grantTrust, kitSettings, packPlugin, readEnables, readKeys, resolveTrust, startSources } from "../src/host/index";
 import { recordFailure } from "../src/host/server/last-failure";
 import { trustedOnly } from "../src/kit/index";
 import { useSandbox } from "./helpers";
@@ -77,29 +86,41 @@ async function installPlugin(scopePath: string, name: string, enable = true): Pr
 /** The app's own kit: `setup` marked trustedOnly, as a host command is. */
 const appKit = { kitName: "note-app", configSchema: z.object({ title: z.string().min(1).optional(), setup: trustedOnly(z.string()).optional() }).strict() };
 
-async function open({ trusted = true, restart, dataRoot, workingRoot = box.root }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string } = {}) {
+/** The start secret the tests' host was handed, as `start` hands it to the admin flow. */
+const SECRET = "the-start-secret";
+
+async function open({ trusted = true, restart, dataRoot, workingRoot = box.root, defaultResolver = false, startSecret = SECRET, gitSources }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string; defaultResolver?: boolean; startSecret?: string | null; gitSources?: boolean } = {}) {
   box.plant(workingRoot, { ".flow-state/settings.json": "{}\n" });
   if (trusted) await grantTrust(workingRoot, []);
-  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }) });
+  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }), ...(startSecret === null ? {} : { startSecret }), ...(gitSources === undefined ? {} : { gitSources }) });
   const state = createFlowState({
-    flows: [admin.flow],
+    flows: [...admin.flows],
     adapters: [admin.adapter],
-    resolvePrincipal: ({ request }) => {
-      const who = request?.headers.get("x-user");
-      if (who === undefined || who === null) throw new PrincipalResolutionError("Sign in.", { status: 401 });
-      return { userId: who, orgId: "test-org" };
-    },
+    // A host on the framework's development default names nobody: the body's userId is the caller.
+    ...(defaultResolver
+      ? {}
+      : {
+          resolvePrincipal: ({ request }: { request?: Request }) => {
+            const who = request?.headers.get("x-user");
+            if (who === undefined || who === null) throw new PrincipalResolutionError("Sign in.", { status: 401 });
+            return { userId: who, orgId: request?.headers.get("x-org") ?? "test-org" };
+          },
+        }),
   });
   cleanups.push(() => state.dispose());
   const inProcess = createInProcessFetch(state as never) as unknown as typeof fetch;
-  const as = (userId: string) => {
+  const as = (userId: string, { secret = SECRET, org, tenant }: { secret?: string | null; org?: string; tenant?: string } = {}) => {
     const fetcher = ((input, init) => {
       const headers = new Headers(init?.headers);
       headers.set("x-user", userId);
+      if (secret !== null) headers.set(APP_START_SECRET_HEADER, secret);
+      if (org !== undefined) headers.set("x-org", org);
+      if (tenant !== undefined) headers.set("x-tenant-id", tenant);
       return inProcess(input, { ...init, headers });
     }) as typeof fetch;
     const client = createClient({ userId, baseUrl: "", fetcher });
     const flow = client.flow(APP_ADMIN_FLOW);
+    const guarded = client.flow(APP_ADMIN_GUARDED_FLOW);
     return {
       plugins: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW))).value as { app: { key: string; user: unknown; folder: unknown } | null; plugins: Array<Record<string, unknown>>; changed: boolean; canRestart: boolean; lastFailure: { message: string; at: string } | null; folderSettingsFile: string },
       keys: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: Array<{ name: string; from: string | null }>; keyFile: string | null },
@@ -107,9 +128,23 @@ async function open({ trusted = true, restart, dataRoot, workingRoot = box.root 
         const { id: sessionId } = await flow.createSession();
         return (await (await flow.send(action as never, input as never, { sessionId })).result()) as { status: string; output?: { needsInit?: boolean }; error?: { message: string } };
       },
+      /** An action of the guarded flow (restart, the plugin actions); a refusal before it runs answers `failed` with the reason. */
+      change: async (action: string, input: unknown): Promise<{ status: string; output?: Record<string, unknown>; error?: { message: string } }> => {
+        try {
+          const { id: sessionId } = await guarded.createSession();
+          return (await (await guarded.send(action as never, input as never, { sessionId })).result()) as { status: string; output?: Record<string, unknown>; error?: { message: string } };
+        } catch (error) {
+          // The resolver's refusal: its status and its words, as the page gets them.
+          const body = (error as { body?: { message?: string; error?: { message?: string } } }).body;
+          return { status: "refused", error: { message: `${(error as Error).message} ${body?.message ?? body?.error?.message ?? JSON.stringify(body)}` } };
+        }
+      },
       setKeys: (body: unknown, init: RequestInit = {}) =>
         fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", body: JSON.stringify(body), ...init, headers: { "content-type": "application/json", ...init.headers } }),
       viewFails: () => client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW)),
+      upload: (bytes: Uint8Array, name = "release-notes-1.0.0.fsd-plugin.tgz", headers: Record<string, string> = {}) =>
+        fetcher(`${APP_PLUGIN_UPLOAD_PATH}?name=${encodeURIComponent(name)}`, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream", ...headers } }),
+      exported: (scope: string, name: string, headers: Record<string, string> = {}) => fetcher(`${APP_PLUGIN_EXPORT_PATH}?scope=${scope}&name=${encodeURIComponent(name)}`, { headers }),
     };
   };
   return { as, inProcess };
@@ -442,11 +477,14 @@ describe("a signed-in caller who isn't the operator", () => {
 
     const bob = as("bob");
     await expect(bob.viewFails()).rejects.toThrow();
-    for (const [action, input] of [["saveSettings", { plugin: "team-plugin", scope: "folder", value: { greeting: "bob" } }], ["clearFailure", {}], ["restart", {}]] as const) {
+    for (const [action, input] of [["saveSettings", { plugin: "team-plugin", scope: "folder", value: { greeting: "bob" } }], ["clearFailure", {}]] as const) {
       const result = await bob.send(action, input);
       expect(result.status, action).toBe("failed");
       expect(result.error?.message, action).toContain("Only this folder's operator");
     }
+    const restart = await bob.change("restart", {});
+    expect(restart.status).toBe("failed");
+    expect(restart.error?.message).toContain("Only this folder's operator");
     expect((await bob.setKeys({ keys: { [KEY]: "sk-bob" } })).status).toBe(403);
 
     await new Promise((resolve) => setTimeout(resolve, 400));
@@ -459,7 +497,7 @@ describe("a signed-in caller who isn't the operator", () => {
   it("restarts for the operator through the host's hook", async () => {
     let restarted = 0;
     const { as } = await open({ restart: () => (restarted += 1) });
-    expect((await as(OPERATOR).send("restart", {})).status).toBe("completed");
+    expect((await as(OPERATOR).change("restart", {})).status).toBe("completed");
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(restarted).toBe(1);
   });
@@ -471,12 +509,14 @@ describe("a signed-in caller who isn't the operator", () => {
 describe("a multi-principal host", () => {
   const PIN = { userId: OPERATOR, orgId: "acme" };
 
+  const restarts = { count: 0 };
   async function multiHost(pin: unknown) {
+    restarts.count = 0;
     box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
     await grantTrust(box.root, []);
-    const admin = appAdmin({ workingRoot: box.root, operator: pin as never, keys: [KEY], kit: appKit, principals: "multi" });
+    const admin = appAdmin({ workingRoot: box.root, operator: pin as never, keys: [KEY], kit: appKit, principals: "multi", startSecret: SECRET, restart: () => (restarts.count += 1) });
     const state = createFlowState({
-      flows: [admin.flow],
+      flows: [...admin.flows],
       adapters: [admin.adapter],
       resolvePrincipal: ({ request }) => ({ userId: request?.headers.get("x-user") ?? "", orgId: request?.headers.get("x-org") ?? "acme" }),
     });
@@ -486,6 +526,7 @@ describe("a multi-principal host", () => {
       const fetcher = ((input, init) => {
         const headers = new Headers(init?.headers);
         headers.set("x-user", who.user ?? OPERATOR);
+        headers.set(APP_START_SECRET_HEADER, SECRET);
         if (who.org !== undefined) headers.set("x-org", who.org);
         if (who.tenant !== undefined) headers.set("x-tenant-id", who.tenant);
         return inProcess(input, { ...init, headers });
@@ -503,6 +544,17 @@ describe("a multi-principal host", () => {
           const { id: sessionId } = await flow.createSession();
           return (await (await flow.send("saveSettings" as never, { scope: "folder", value } as never, { sessionId })).result()) as { status: string };
         },
+        change: async (action: string, input: unknown) => {
+          try {
+            const guarded = client.flow(APP_ADMIN_GUARDED_FLOW);
+            const { id: sessionId } = await guarded.createSession();
+            return ((await (await guarded.send(action as never, input as never, { sessionId })).result()) as { status: string; output?: Record<string, unknown> });
+          } catch {
+            return { status: "refused" };
+          }
+        },
+        upload: (bytes: Uint8Array) => fetcher(`${APP_PLUGIN_UPLOAD_PATH}?name=p.fsd-plugin.tgz`, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } }),
+        exported: (name: string) => fetcher(`${APP_PLUGIN_EXPORT_PATH}?scope=folder&name=${name}`),
         saveUser: async (value: unknown) => {
           const { id: sessionId } = await flow.createSession();
           return (await (await flow.send("saveSettings" as never, { scope: "user", value } as never, { sessionId })).result()) as { status: string };
@@ -518,6 +570,38 @@ describe("a multi-principal host", () => {
 
   const cellOf = async (principal: { userId: string; orgId: string; tenantId?: string }) =>
     (await import("@flow-state-dev/workspace/internal")).principalFolder(join(userScope(), "principals"), principal);
+
+  // FIX-3227: the guarded actions and routes too, and nothing on disk changes.
+  it("refuses the operator's userId in another org, and in another tenant, every guarded action and route", async () => {
+    const { as } = await multiHost({ ...PIN, tenantId: "t1" });
+    const op = as({ tenant: "t1" });
+    expect((await op.upload((await packed("installed")).bytes)).status).toBe(200);
+    const hash = (await op.change("previewPlugin", {})).output!.hash;
+    expect((await op.change("applyPlugin", { hash })).status).toBe("completed");
+    expect((await op.upload((await packed()).bytes)).status).toBe(200);
+    const staged = (await op.change("previewPlugin", {})).output!.hash;
+    const before = snapshot(folderScope(), userScope());
+    for (const who of [{ org: "other-org", tenant: "t1" }, { tenant: "t2" }, {}]) {
+      const caller = as(who);
+      const label = JSON.stringify(who);
+      for (const [action, input] of [
+        ["restart", {}],
+        ["previewPlugin", {}],
+        ["applyPlugin", { hash: staged }],
+        ["stagePlugin", { git: "https://example.invalid/p.git" }],
+        ["turnPluginOn", { scope: "folder", name: "installed", hash }],
+        ["turnPluginOff", { scope: "folder", name: "installed" }],
+        ["removePlugin", { scope: "folder", name: "installed" }],
+      ] as const) {
+        expect((await caller.change(action, input)).status, `${label} ${action}`).not.toBe("completed");
+      }
+      expect((await caller.upload((await packed("other")).bytes)).status, `${label} upload`).toBe(403);
+      expect((await caller.exported("installed")).status, `${label} export`).toBe(403);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(restarts.count).toBe(0);
+    expect(snapshot(folderScope(), userScope())).toEqual(before);
+   }, 30_000);
 
   it("refuses the operator's userId in another org, and in another tenant, every view, save and key", async () => {
     const { as } = await multiHost(PIN);
@@ -570,5 +654,304 @@ describe("a multi-principal host", () => {
     expect(response.status).toBe(400);
     expect(((await response.json()) as { error: string }).error).toBe("invalid-keys");
     expect(existsSync(join(await cellOf({ userId: OPERATOR, orgId: "acme", tenantId: "t1" }), ".env"))).toBe(false);
+  });
+});
+
+// FIX-3227: the guarded actions (restart and every plugin change) need the secret made at this start,
+// compared constant-time, on top of the operator check; and a host on the development-default
+// resolver, which trusts the body's userId, refuses them all (b'), while its views and saves work.
+describe("the start secret", () => {
+  it("refuses restart without the secret, or with another one, and restarts with it", async () => {
+    let restarted = 0;
+    const { as } = await open({ restart: () => (restarted += 1) });
+    for (const secret of [null, "not-the-secret", `${SECRET}x`]) {
+      const refused = await as(OPERATOR, { secret }).change("restart", {});
+      expect(refused.status, String(secret)).not.toBe("completed");
+      expect(refused.error?.message, String(secret)).toContain("start secret");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(restarted).toBe(0);
+    expect((await as(OPERATOR).change("restart", {})).status).toBe("completed");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(restarted).toBe(1);
+  });
+
+  it("refuses every guarded action on a host that was handed no secret", async () => {
+    let restarted = 0;
+    const { as } = await open({ restart: () => (restarted += 1), startSecret: null });
+    const refused = await as(OPERATOR).change("restart", {});
+    expect(refused.status).not.toBe("completed");
+    expect(refused.error?.message).toContain("start secret");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(restarted).toBe(0);
+  });
+
+  it("keeps the settings flow as it was: a save needs no secret (FIX-3246 guards those)", async () => {
+    const { as } = await open();
+    expect((await as(OPERATOR, { secret: null }).send("saveSettings", { scope: "folder", value: { title: "Notes" } })).status).toBe("completed");
+  });
+
+  it("refuses restart on a host running the development-default resolver, secret or not, and still serves its views and saves (b')", async () => {
+    let restarted = 0;
+    const { as } = await open({ restart: () => (restarted += 1), defaultResolver: true });
+    const op = as(OPERATOR);
+    const refused = await op.change("restart", {});
+    expect(refused.status).not.toBe("completed");
+    expect(refused.error?.message).toContain("signs nobody in");
+    expect((await op.plugins()).canRestart).toBe(true);
+    expect((await op.send("saveSettings", { scope: "folder", value: { title: "Notes" } })).status).toBe("completed");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(restarted).toBe(0);
+  });
+});
+
+/** A plugin folder as its author lays it out, packed: what a person is sent. */
+async function packed(name = "release-notes", extra: Record<string, string> = {}): Promise<{ file: string; bytes: Uint8Array }> {
+  const dir = join(box.root, "authoring", name);
+  box.plant(dir, { "plugin.json": JSON.stringify({ name, version: "1.0.0", host: { "flow-state-dev": ">=0.0.0" } }), "notes/hello.md": "hello\n", ...extra });
+  const { file } = await packPlugin(dir, join(box.root, "authoring", "out"));
+  return { file, bytes: new Uint8Array(readFileSync(file)) };
+}
+
+/** Every file under `dir` with its bytes, so a refusal can be shown to have changed nothing. */
+function snapshot(...dirs: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (at: string) => {
+    if (!existsSync(at)) return;
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      const path = join(at, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (!entry.name.endsWith(".lock")) out[path] = readFileSync(path, "utf8");
+    }
+  };
+  for (const dir of dirs) walk(dir);
+  return out;
+}
+
+const stageSlot = () => join(folderScope(), "data", ".plugin-stage");
+
+// FIX-3227: a plugin comes in as a pack's bytes (or a git address on this machine's own server),
+// is staged outside plugins/, previewed (its files and hash), and enabled only by Apply naming
+// that hash; it is turned off, on and removed, and exported as the tree enabled.
+describe("plugins from the page", () => {
+  it("stages an upload outside plugins/, enabling nothing, previews its files and hash, and Apply enables exactly that tree", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const { bytes } = await packed();
+    const staged = await op.upload(bytes);
+    expect(staged.status).toBe(200);
+    expect(await staged.json()).toEqual({ ok: true, source: "release-notes-1.0.0.fsd-plugin.tgz" });
+    expect(existsSync(join(folderScope(), "plugins"))).toBe(false);
+    expect(await readEnables(folderScope())).toEqual({});
+
+    const preview = await op.change("previewPlugin", {});
+    expect(preview.status).toBe("completed");
+    expect(preview.output).toMatchObject({ ok: true, name: "release-notes", version: "1.0.0", files: ["notes/hello.md", "plugin.json"], source: "release-notes-1.0.0.fsd-plugin.tgz", replaces: {} });
+    const hash = preview.output!.hash as string;
+
+    const applied = await op.change("applyPlugin", { hash });
+    expect(applied.output).toEqual({ ok: true, name: "release-notes", hash, scope: "folder" });
+    const installed = join(folderScope(), "plugins", "release-notes");
+    expect(await treeHash(installed)).toBe(hash);
+    expect(await readEnables(folderScope())).toMatchObject({ "release-notes": { hash, source: "release-notes-1.0.0.fsd-plugin.tgz" } });
+    // The slot is used up: a second Apply has nothing to apply.
+    expect(existsSync(stageSlot())).toBe(false);
+    expect((await op.plugins()).plugins.map((p) => [p.name, p.state])).toEqual([["release-notes", "ready"]]);
+  });
+
+  it("refuses Apply once the staged tree changed after its preview, or for a hash the preview didn't show, installing nothing", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    await op.upload((await packed()).bytes);
+    const hash = (await op.change("previewPlugin", {})).output!.hash as string;
+    const wrong = await op.change("applyPlugin", { hash: "0".repeat(64) });
+    expect(wrong.status).toBe("failed");
+    box.plant(join(stageSlot(), "tree"), { "notes/hello.md": "rewritten after the preview\n" });
+    const changed = await op.change("applyPlugin", { hash });
+    expect(changed.status).toBe("failed");
+    expect(changed.error?.message).toContain("changed since its preview");
+    expect(existsSync(join(folderScope(), "plugins"))).toBe(false);
+    expect(await readEnables(folderScope())).toEqual({});
+  });
+
+  it("answers a preview's refusal as a reason: nothing staged, and a staged plugin for another FSD", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    expect((await op.change("previewPlugin", {})).output).toEqual({ ok: false, reason: expect.stringContaining("Nothing is staged") });
+    const dir = join(box.root, "authoring", "future");
+    box.plant(dir, { "plugin.json": JSON.stringify({ name: "future", version: "1.0.0", host: { "flow-state-dev": ">=99.0.0" } }) });
+    const { file } = await packPlugin(dir, join(box.root, "authoring", "out"));
+    expect((await op.upload(new Uint8Array(readFileSync(file)))).status).toBe(200);
+    expect((await op.change("previewPlugin", {})).output).toEqual({ ok: false, reason: expect.stringContaining(">=99.0.0") });
+  });
+
+  it("stops reading an upload past the plugin cap, keeps no partial file, and stages nothing; a non-pack upload is refused too", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const over = await op.upload(new Uint8Array(20 * 1024 * 1024 + 1));
+    expect(over.status).toBe(413);
+    expect(existsSync(stageSlot())).toBe(false);
+    const notPack = await op.upload(new TextEncoder().encode("not an archive"));
+    expect(notPack.status).toBe(400);
+    expect(existsSync(stageSlot())).toBe(false);
+  });
+
+  it("turns a plugin off and on, by the hash shown at the time, and removes it, its enable first", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    await op.upload((await packed()).bytes);
+    const hash = (await op.change("previewPlugin", {})).output!.hash as string;
+    await op.change("applyPlugin", { hash });
+    const folder = join(folderScope(), "plugins", "release-notes");
+
+    expect((await op.change("turnPluginOff", { scope: "folder", name: "release-notes" })).status).toBe("completed");
+    expect(await readEnables(folderScope())).toEqual({});
+    expect(existsSync(folder)).toBe(true);
+
+    const shown = await op.change("turnPluginOn", { scope: "folder", name: "release-notes" });
+    expect(shown.output).toEqual({ enabled: false, name: "release-notes", files: ["notes/hello.md", "plugin.json"], hash });
+    expect(await readEnables(folderScope())).toEqual({});
+    // Its files changed since it was shown: the hash named is no longer the tree's.
+    box.plant(folder, { "notes/extra.md": "added by hand\n" });
+    expect((await op.change("turnPluginOn", { scope: "folder", name: "release-notes", hash })).status).toBe("failed");
+    expect(await readEnables(folderScope())).toEqual({});
+    rmSync(join(folder, "notes/extra.md"));
+    expect((await op.change("turnPluginOn", { scope: "folder", name: "release-notes", hash })).output).toMatchObject({ enabled: true, hash });
+    expect(await readEnables(folderScope())).toMatchObject({ "release-notes": { hash } });
+
+    expect((await op.change("removePlugin", { scope: "folder", name: "release-notes" })).status).toBe("completed");
+    expect(await readEnables(folderScope())).toEqual({});
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  it("exports the enabled tree unbuilt: added in a second folder it enables the same hash, and the installed hash doesn't change", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    await op.upload((await packed()).bytes);
+    const hash = (await op.change("previewPlugin", {})).output!.hash as string;
+    await op.change("applyPlugin", { hash });
+    const installed = join(folderScope(), "plugins", "release-notes");
+    const before = snapshot(installed);
+
+    const response = await op.exported("folder", "release-notes");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-disposition")).toContain("release-notes-1.0.0.fsd-plugin.tgz");
+    const download = join(box.root, "downloads", "release-notes-1.0.0.fsd-plugin.tgz");
+    box.plant(join(box.root, "downloads"), {});
+    mkdirSync(join(box.root, "downloads"), { recursive: true });
+    writeFileSync(download, new Uint8Array(await response.arrayBuffer()));
+    expect(snapshot(installed)).toEqual(before);
+    expect(await treeHash(installed)).toBe(hash);
+
+    const second = join(box.root, "..", "second");
+    box.plant(second, { ".flow-state/settings.json": "{}\n" });
+    await grantTrust(second, []);
+    const added = await addPlugin(download, { workingRoot: second, principals: "single", allow: () => true });
+    expect(added).toMatchObject({ added: true, hash });
+
+    // A tree that no longer matches its enable isn't exported.
+    box.plant(installed, { "notes/hello.md": "edited by hand\n" });
+    expect((await op.exported("folder", "release-notes")).status).toBe(409);
+  });
+
+  it("stages a git address only where the server is this machine's own, and judges its shape before anything runs", async () => {
+    const { as } = await open();
+    const hidden = await as(OPERATOR).change("stagePlugin", { git: "https://example.invalid/plugin.git" });
+    expect(hidden.status).toBe("failed");
+    expect(hidden.error?.message).toContain("this machine's own");
+    expect((await as(OPERATOR).plugins()).canStageGit).toBe(false);
+    expect(existsSync(stageSlot())).toBe(false);
+  });
+
+  it("refuses a git source that isn't an https or ssh remote even where git is offered: a path names no archive here", async () => {
+    const { as } = await open({ gitSources: true });
+    expect((await as(OPERATOR).plugins()).canStageGit).toBe(true);
+    const { file } = await packed();
+    for (const git of [file, "file:///etc", "-uhack", "ext::sh -c touch% /tmp/x"]) {
+      const refused = await as(OPERATOR).change("stagePlugin", { git });
+      expect(refused.status, git).toBe("failed");
+    }
+    expect(existsSync(stageSlot())).toBe(false);
+  });
+
+  it("sweeps the slot a previous start left: each start begins with nothing staged", async () => {
+    box.plant(stageSlot(), { "tree/plugin.json": "{}", "source.json": "{}" });
+    const { as } = await open();
+    expect(existsSync(stageSlot())).toBe(false);
+    expect((await as(OPERATOR).change("previewPlugin", {})).output).toEqual({ ok: false, reason: expect.stringContaining("Nothing is staged") });
+  });
+});
+
+// FIX-3227: every new action and route, and restart, refused for anyone but the operator holding this
+// start's secret, on a host that signs callers in; and nothing on disk changes on any refusal.
+describe("the guarded actions and routes, refused", () => {
+  /** Each guarded action and route, as one call by `who`. */
+  const calls = (hash: string) => [
+    ["restart", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("restart", {})],
+    ["previewPlugin", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("previewPlugin", {})],
+    ["applyPlugin", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("applyPlugin", { hash })],
+    ["stagePlugin", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("stagePlugin", { git: "https://example.invalid/p.git" })],
+    ["turnPluginOn", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("turnPluginOn", { scope: "folder", name: "installed", hash: "x" })],
+    ["turnPluginOff", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("turnPluginOff", { scope: "folder", name: "installed" })],
+    ["removePlugin", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("removePlugin", { scope: "folder", name: "installed" })],
+  ] as const;
+
+  async function refusedEverywhere(as: Awaited<ReturnType<typeof open>>["as"], who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>, label: string, restarted: () => number) {
+    const op = as(OPERATOR);
+    // The operator stages a pack and installs one plugin, so each refused call has something to change.
+    const { bytes } = await packed("installed");
+    await op.upload(bytes);
+    await op.change("applyPlugin", { hash: (await op.change("previewPlugin", {})).output!.hash });
+    await op.upload((await packed()).bytes);
+    const hash = (await op.change("previewPlugin", {})).output!.hash as string;
+    const before = snapshot(folderScope(), userScope());
+    for (const [name, call] of calls(hash)) {
+      const result = await call(who);
+      expect(result.status, `${label}: ${name}`).not.toBe("completed");
+    }
+    const upload = await who.upload((await packed("other")).bytes);
+    expect(upload.status, `${label}: upload`).toBeGreaterThanOrEqual(400);
+    const exported = await who.exported("folder", "installed");
+    expect(exported.status, `${label}: export`).toBeGreaterThanOrEqual(400);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(restarted(), `${label}: restarted`).toBe(0);
+    expect(snapshot(folderScope(), userScope()), label).toEqual(before);
+  }
+
+  it("refuses another user", async () => {
+    let restarted = 0;
+    const { as } = await open({ restart: () => (restarted += 1), gitSources: true });
+    await refusedEverywhere(as, as("bob"), "another user", () => restarted);
+  });
+
+  it("refuses the operator without the start secret, and with another one", async () => {
+    let restarted = 0;
+    const { as } = await open({ restart: () => (restarted += 1), gitSources: true });
+    await refusedEverywhere(as, as(OPERATOR, { secret: null }), "no secret", () => restarted);
+    await refusedEverywhere(as, as(OPERATOR, { secret: "guessed" }), "another secret", () => restarted);
+  });
+
+  it("refuses everything on a host running the development-default resolver (b'), its views and saves still served", async () => {
+    let restarted = 0;
+    const { as } = await open({ restart: () => (restarted += 1), defaultResolver: true, gitSources: true });
+    const op = as(OPERATOR);
+    box.plant(join(folderScope(), "plugins", "installed"), { "plugin.json": JSON.stringify({ name: "installed", version: "1.0.0", host: { "flow-state-dev": ">=0.0.0" } }) });
+    await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, "folder", "installed", await treeHash(join(folderScope(), "plugins", "installed")));
+    const before = snapshot(folderScope(), userScope());
+    for (const [name, call] of calls("x")) expect((await call(op)).status, name).not.toBe("completed");
+    expect((await op.upload((await packed("other")).bytes)).status).toBe(403);
+    expect((await op.exported("folder", "installed")).status).toBe(403);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(restarted).toBe(0);
+    expect(snapshot(folderScope(), userScope())).toEqual(before);
+    expect((await op.plugins()).plugins.map((p) => p.name)).toEqual(["installed"]);
+  });
+
+  it("refuses a cross-site upload and export", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    expect((await op.upload((await packed()).bytes, undefined, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect(existsSync(stageSlot())).toBe(false);
+    expect((await op.exported("folder", "x", { "sec-fetch-site": "cross-site" })).status).toBe(403);
   });
 });

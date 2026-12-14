@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { addPlugin, checkPlugin, grantTrust, packPlugin, pluginKits, readEnables, sharePlugin } from "../src/host/index";
 import { pluginFiles } from "../src/host/plugins/pack";
+import { clone } from "../src/host/plugins/add";
 import { useSandbox } from "./helpers";
 
 // FIX-3237: a fault injected into one step of add's replace, by the destination it writes to.
@@ -268,6 +269,53 @@ describe("add", () => {
       await expect(addPlugin(source, { workingRoot: box.root, principals: "single", scope: "user", allow }), source).rejects.toThrow(/https|ssh|not a usable git remote|archive/);
     }
     expect(existsSync(marker)).toBe(false);
+  });
+});
+
+// FIX-3227: a git source gets the pack's byte cap before its tree is written: the objects are
+// measured while they arrive, and the files are sized from them before any is checked out.
+describe("add's clone, capped", () => {
+  /** A repository holding `files`, served to the clone over `file` (the only scheme a test reaches). */
+  function repository(files: Record<string, string | Buffer>): string {
+    const dir = join(box.root, "remote");
+    mkdirSync(dir, { recursive: true });
+    for (const [path, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), body);
+    }
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+    git("init", "--quiet");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "plugin");
+    return pathToFileURL(dir).href;
+  }
+  const KB = 1024;
+
+  it("clones a tree under the cap, its files checked out", async () => {
+    const url = repository({ "plugin.json": "{}", "notes/a.md": "a\n" });
+    const tree = join(box.root, "work", "tree");
+    mkdirSync(join(box.root, "work"));
+    await clone(url, "file", join(box.root, "work"), tree, 64 * KB);
+    expect(readFileSync(join(tree, "notes/a.md"), "utf8")).toBe("a\n");
+  });
+
+  it("stops a clone whose objects pass the cap while they arrive, checking nothing out", async () => {
+    const { randomBytes } = await import("node:crypto");
+    const url = repository({ "plugin.json": "{}", "blob.bin": randomBytes(512 * KB) });
+    const tree = join(box.root, "work", "tree");
+    mkdirSync(join(box.root, "work"));
+    await expect(clone(url, "file", join(box.root, "work"), tree, 64 * KB)).rejects.toThrow(/holds more than/);
+    expect(existsSync(join(tree, "blob.bin"))).toBe(false);
+    expect(existsSync(join(tree, "plugin.json"))).toBe(false);
+  });
+
+  it("refuses a tree whose files pass the cap though its objects don't, before any file is written", async () => {
+    // Zeros pack small and check out large: sized from the objects, never written.
+    const url = repository({ "plugin.json": "{}", "zeros.bin": Buffer.alloc(2048 * KB) });
+    const tree = join(box.root, "work", "tree");
+    mkdirSync(join(box.root, "work"));
+    await expect(clone(url, "file", join(box.root, "work"), tree, 256 * KB)).rejects.toThrow(/holds more than/);
+    expect(existsSync(join(tree, "zeros.bin"))).toBe(false);
   });
 });
 
