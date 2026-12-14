@@ -949,10 +949,10 @@ describe("the guarded actions and routes, refused", () => {
     expect((await op.plugins()).plugins.map((p) => p.name)).toEqual(["installed"]);
   });
 
-  // A failed guarded request is retried or continued through the engine's request routes, which hand
-  // the resolver the route's kind, not the action: those need the secret too, or a caller the host
-  // names as the operator could re-run a plugin change, with new input, without it.
-  it("refuses a retry or continue of a failed guarded request without the start secret", async () => {
+  // A failed guarded request is retried, continued or aborted through the engine's request routes,
+  // which hand the resolver the route's kind, not the action: every write needs the secret, or a
+  // caller the host names as the operator could re-run a plugin change, with new input, without it.
+  it("refuses a retry, continue or abort of a failed guarded request without the start secret, to a host naming every caller the operator", async () => {
     const { as, inProcess } = await open();
     const sessionId = "s-retry";
     const requestId = "r-retry";
@@ -969,10 +969,10 @@ describe("the guarded actions and routes, refused", () => {
     await failed.text();
     await as(OPERATOR).plugins();
     const before = snapshot(folderScope(), userScope());
-    for (const route of ["retry", "continue"]) {
+    for (const path of [`sessions/${sessionId}/requests/${requestId}/retry`, `sessions/${sessionId}/requests/${requestId}/continue`, `requests/${requestId}/abort`]) {
       for (const secret of [null, "guessed"]) {
-        const answer = await post(`sessions/${sessionId}/requests/${requestId}/${route}`, secret, { inputOverride: { hash: "x", scope: "folder" } });
-        expect([401, 403], `${route} ${String(secret)}`).toContain(answer.status);
+        const answer = await post(path, secret, { inputOverride: { hash: "x", scope: "folder" } });
+        expect([401, 403], `${path} ${String(secret)}`).toContain(answer.status);
       }
     }
     // With the secret the guard lets the retry through to the engine's own checks.

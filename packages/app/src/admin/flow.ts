@@ -139,11 +139,19 @@ const GUARDED: ReadonlySet<string> = new Set([
   APP_PLUGIN_REMOVE,
   UPLOAD_LABEL,
   EXPORT_LABEL,
-  // The engine's request routes hand the resolver the route's kind: a retry or continue re-runs a
-  // guarded action, a retry with new input, so it needs the secret as the action did.
-  "retry_request",
-  "continue_request",
 ]);
+
+/**
+ * Whether a request to the guarded flow needs the start secret: a guarded action or route, and any
+ * other write. The engine's own routes (retry, continue, abort, a session change) hand the resolver
+ * the route's kind, not an action, and a retry re-runs a plugin change with new input; only a plain
+ * read is left to the host's resolver alone.
+ */
+function needsStartSecret(context: PrincipalResolutionContext): boolean {
+  if (GUARDED.has(context.envelope.action)) return true;
+  const method = context.request?.method ?? "POST";
+  return method !== "GET" && method !== "HEAD";
+}
 
 /** The most a key's value may be, in bytes. */
 const MAX_KEY_BYTES = 4096;
@@ -351,15 +359,15 @@ const DEFAULT_RESOLVER_REFUSED =
 /**
  * The guarded flow's resolver. A host on the development-default resolver is refused outright:
  * that resolver trusts the body's `userId`, and wrapping it would lose the brand the engine
- * reads it by. Any other host's guarded action or route needs the start secret, compared in
- * constant time, before the host's own resolver names the caller. A request that is neither (a
- * session read) is the host resolver's alone.
+ * reads it by. Any other host's guarded action or route, and any write to this flow, needs the
+ * start secret, compared in constant time, before the host's own resolver names the caller. A
+ * plain read is the host resolver's alone.
  */
 async function guardResolver(state: AdminState, secret: string | undefined, context: PrincipalResolutionContext) {
   const host = state.hostResolver;
   if (host === undefined) throw new PrincipalResolutionError("This server's admin routes aren't bound, so it takes no change.", { status: 503 });
   if (isDefaultBodyUserIdPrincipalResolver(host)) throw new PrincipalResolutionError(DEFAULT_RESOLVER_REFUSED, { status: 403 });
-  if (GUARDED.has(context.envelope.action)) {
+  if (needsStartSecret(context)) {
     if (secret === undefined) throw new PrincipalResolutionError("This server was started without a start secret, so it takes no restart or plugin change. Start it with its app's start command.", { status: 403 });
     if (!carriesStartSecret(context.request?.headers, secret)) {
       throw new PrincipalResolutionError("This change needs the start secret: open the app from the address its start command opened or printed.", { status: 401 });
