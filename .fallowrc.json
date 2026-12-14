@@ -58,6 +58,10 @@
     "apps/build-site/api/*.js",
     // The preload the super app's lab servers load with `tsx --import <path>`.
     "apps/super-app/record-server-inputs.mjs",
+    // The desktop app's preload (`webPreferences.preload`) and its own pages' scripts and styles,
+    // which Electron loads by path (`dist/preload.cjs`, and `<script>`/`<link>` in pages/*.html).
+    "apps/teammates-desktop/src/preload.ts",
+    "apps/teammates-desktop/pages/*.{js,css}",
 
     "examples/*/test/**/*.{test,spec}.ts",
     // Neither a package.json entry nor seeded by the Next plugin.
