@@ -26,7 +26,7 @@ import { DEFAULT_FOLDER } from "./default-folder.ts";
 import { willNavigate } from "./navigation.ts";
 import { PACK_EXTENSION, packName, packPath, packsInArgv, picked } from "./packs.ts";
 import { platformDecisions } from "./platform.ts";
-import { serverCommand } from "./server-command.ts";
+import { nodeFirstOnPath, serverCommand } from "./server-command.ts";
 import { initFolder, launchEnv, startServer, type RunningServer, type ServerState } from "./server.ts";
 import { PAGE_PACK, SHELL, type FirstRunStep } from "./shell.ts";
 import { withStartSecretHeader, type GrantedSecret } from "./start-secret.ts";
@@ -109,7 +109,7 @@ async function launch(): Promise<void> {
 }
 
 function env(): NodeJS.ProcessEnv {
-  return launchEnv(process.env, platform.toolPaths, delimiter);
+  return launchEnv(process.env, platform.toolPaths, delimiter, nodeFirstOnPath(serverRun(), app.isPackaged));
 }
 
 /** The app's log: the server's output and Quit's steps, appended through one stream opened at launch. */

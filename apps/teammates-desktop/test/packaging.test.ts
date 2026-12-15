@@ -2,10 +2,14 @@
 // the package declares the plugin pack's extension so the OS opens a pack with it; and without
 // signing credentials it is ad-hoc signed.
 import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { builderConfig, checkNodeArchive, isAgentBinary, NODE_RELEASE, nodeArchiveName } from "../scripts/packaging.mts";
+import { applyPublishConfig, builderConfig, checkNodeArchive, goalDistArgs, isAgentBinary, lockedPackages, NODE_RELEASE, nodeArchiveName, pruneAgentBinaries, stagedPackages, unlockedPackages } from "../scripts/packaging.mts";
 import { PLATFORMS } from "../src/platform";
-import { serverCommand } from "../src/server-command";
+import { nodeFirstOnPath, serverCommand } from "../src/server-command";
+import { launchEnv } from "../src/server";
 
 const COMMAND_IN = (root: string) => `${root}/node_modules/@flow-state-dev/teammates/bin/teammates.mjs`;
 
@@ -15,7 +19,7 @@ describe("the Node and command the server runs on", () => {
   it("is the Node packaged with the app, whatever PATH or the environment says", () => {
     expect(serverCommand({ ...base, packaged: true, env: { TEAMMATES_DESKTOP_NODE: "/usr/bin/node", PATH: "/usr/bin" } })).toEqual({
       node: "/Apps/Teammates.app/Contents/Resources/node/bin/node",
-      command: COMMAND_IN("/Apps/Teammates.app/Contents/Resources/teammates"),
+      command: "/Apps/Teammates.app/Contents/Resources/teammates/bin/teammates.mjs",
     });
   });
 
@@ -70,5 +74,110 @@ describe("the package", () => {
   it("is ad-hoc signed: no Developer ID, so nothing to notarize", () => {
     const config = builderConfig();
     expect(config.mac).toMatchObject({ identity: "-", notarize: false });
+  });
+});
+
+describe("the server's PATH", () => {
+  // macOS adds where Homebrew installs to the server's PATH, and a system Node can live there: the
+  // bundled Node's folder goes first, so any `node` the server or its children run is the bundled one.
+  it("starts with the bundled Node's folder in the packaged app, then the person's, then the OS's tool folders", () => {
+    const first = nodeFirstOnPath({ node: "/Apps/Teammates.app/Contents/Resources/node/bin/node" }, true);
+    expect(first).toEqual(["/Apps/Teammates.app/Contents/Resources/node/bin"]);
+    expect(launchEnv({ PATH: "/usr/bin:/bin" }, ["/opt/homebrew/bin", "/usr/local/bin"], ":", first).PATH).toBe("/Apps/Teammates.app/Contents/Resources/node/bin:/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin");
+  });
+
+  it("puts nothing first outside a package, or in the system-node control build (whose `node` is the PATH's)", () => {
+    expect(nodeFirstOnPath({ node: "/opt/node24/bin/node" }, false)).toEqual([]);
+    expect(nodeFirstOnPath({ node: "node" }, true)).toEqual([]);
+  });
+});
+
+describe("what the goal packages", () => {
+  // A plain self-check stages Teammates afresh, so it never passes on a stale copy; only a control
+  // build, made after that fresh staging in the same run, reuses it.
+  it("stages afresh for the app, and reuses the staging only for a control build", () => {
+    expect(goalDistArgs({ control: "", staged: true })).toEqual(["--dir"]);
+    expect(goalDistArgs({ control: "leave-host", staged: true })).toEqual(["--dir", "--control", "leave-host", "--reuse-bundle"]);
+    expect(goalDistArgs({ control: "leave-host", staged: false })).toEqual(["--dir", "--control", "leave-host"]);
+  });
+});
+
+/** A package folder at `dir`, named `name` at `version`, with `extra` in its package.json. */
+function pkg(dir: string, name: string, version: string, extra: Record<string, unknown> = {}): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version, ...extra }));
+}
+
+const LOCK = `lockfileVersion: '9.0'
+
+importers:
+
+  .: {}
+
+packages:
+
+  '@anthropic-ai/claude-agent-sdk@0.3.316':
+    resolution: {integrity: sha512-x}
+
+  '@openai/codex@0.164.0-linux-x64':
+    resolution: {integrity: sha512-y}
+
+  better-sqlite3@11.10.0:
+    resolution: {integrity: sha512-z}
+
+snapshots:
+
+  better-sqlite3@99.0.0: {}
+`;
+
+describe("what Teammates is staged from", () => {
+  // The DMG carries what the lockfile and allowBuilds checked: every staged package's version is the
+  // lockfile's (workspace packages aside), whatever layout the install wrote.
+  it("reads the lockfile's packages, not its snapshots", () => {
+    expect([...lockedPackages(LOCK)].sort()).toEqual(["@anthropic-ai/claude-agent-sdk@0.3.316", "@openai/codex@0.164.0-linux-x64", "better-sqlite3@11.10.0"]);
+  });
+
+  it("finds a staged package at a version the lockfile doesn't hold, in npm's layout and in pnpm's", () => {
+    const npm = mkdtempSync(join(tmpdir(), "fsd-stage-npm-"));
+    pkg(join(npm, "node_modules", "@anthropic-ai", "claude-agent-sdk"), "@anthropic-ai/claude-agent-sdk", "0.3.320");
+    pkg(join(npm, "node_modules", "better-sqlite3"), "better-sqlite3", "11.10.0");
+    pkg(join(npm, "node_modules", "@flow-state-dev", "app"), "@flow-state-dev/app", "0.0.0");
+    expect(unlockedPackages(stagedPackages(npm), lockedPackages(LOCK), new Set(["@flow-state-dev/app"]))).toEqual(["@anthropic-ai/claude-agent-sdk@0.3.320"]);
+
+    const pnpm = mkdtempSync(join(tmpdir(), "fsd-stage-pnpm-"));
+    const store = join(pnpm, "node_modules", ".pnpm");
+    pkg(join(store, "@anthropic-ai+claude-agent-sdk@0.3.316", "node_modules", "@anthropic-ai", "claude-agent-sdk"), "@anthropic-ai/claude-agent-sdk", "0.3.316");
+    pkg(join(store, "better-sqlite3@11.10.0", "node_modules", "better-sqlite3"), "better-sqlite3", "11.10.0");
+    mkdirSync(join(pnpm, "node_modules", "@anthropic-ai"), { recursive: true });
+    symlinkSync(join(store, "@anthropic-ai+claude-agent-sdk@0.3.316", "node_modules", "@anthropic-ai", "claude-agent-sdk"), join(pnpm, "node_modules", "@anthropic-ai", "claude-agent-sdk"));
+    expect(unlockedPackages(stagedPackages(pnpm), lockedPackages(LOCK), new Set())).toEqual([]);
+  });
+
+  it("drops a coding agent's binary package and every link to it, by the name its SDK depends on it by", () => {
+    const root = mkdtempSync(join(tmpdir(), "fsd-stage-prune-"));
+    const store = join(root, "node_modules", ".pnpm");
+    const binary = join(store, "@openai+codex@0.164.0-linux-x64", "node_modules", "@openai", "codex");
+    pkg(binary, "@openai/codex", "0.164.0-linux-x64");
+    const sdk = join(store, "@openai+codex@0.164.0", "node_modules", "@openai");
+    pkg(join(sdk, "codex"), "@openai/codex", "0.164.0");
+    symlinkSync(binary, join(sdk, "codex-linux-x64"));
+    mkdirSync(join(store, "node_modules", "@openai"), { recursive: true });
+    symlinkSync(binary, join(store, "node_modules", "@openai", "codex-linux-x64"));
+    expect(pruneAgentBinaries(root)).toEqual(["@openai/codex-linux-x64"]);
+    expect(existsSync(join(store, "@openai+codex@0.164.0-linux-x64"))).toBe(false);
+    expect(existsSync(join(sdk, "codex"))).toBe(true);
+    expect(stagedPackages(root).map((staged) => `${staged.name}@${staged.version}`)).toEqual(["@openai/codex@0.164.0"]);
+  });
+
+  // pnpm deploy copies a workspace package with its development exports; packing applies its
+  // publishConfig, and so does staging.
+  it("gives each workspace package its published fields", () => {
+    const root = mkdtempSync(join(tmpdir(), "fsd-stage-publish-"));
+    const app = join(root, "node_modules", ".pnpm", "@flow-state-dev+app@file+app", "node_modules", "@flow-state-dev", "app");
+    pkg(app, "@flow-state-dev/app", "0.0.0", { exports: { "./host": "./src/host/index.ts" }, publishConfig: { access: "public", exports: { "./host": "./dist/host/index.js" } } });
+    pkg(root, "@flow-state-dev/teammates", "0.0.0", { bin: "./src/bin.ts", publishConfig: { bin: "./bin/teammates.mjs" } });
+    expect(applyPublishConfig(root)).toBe(2);
+    expect(JSON.parse(readFileSync(join(app, "package.json"), "utf8")).exports).toEqual({ "./host": "./dist/host/index.js" });
+    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).bin).toBe("./bin/teammates.mjs");
   });
 });
