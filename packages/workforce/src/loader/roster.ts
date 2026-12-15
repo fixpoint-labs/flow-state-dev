@@ -27,6 +27,8 @@ import { pluginOfRoot } from "./tree-path";
 /** What the workforce kit's convention slots hold once merged. */
 export interface WorkforceFills {
   readonly workers: Readonly<Record<string, WorkerEntry>>;
+  /** The root of every `WORKER.md` read, before a later scope won its id. */
+  readonly hirers: readonly string[];
   readonly teams: Readonly<Record<string, TeamEntry>>;
   readonly skills: readonly SkillFileEntry[];
   readonly packages: readonly PackageEntry[];
@@ -58,22 +60,30 @@ export function assembleRoster(fills: WorkforceFills): WorkforceRoster {
   const problems: string[] = [];
 
   // Each skill folder's files, put back together: by root, then level.
-  const folders = new Map<string, { root: string; level: string; skill: string; files: SkillFile[] }>();
+  const folders = new Map<string, { root: string; level: string; skill: string; files: SkillFile[]; fromWorkingRoot: boolean }>();
   for (const file of fills.skills) {
     const key = `${file.root}\0${file.level}\0${file.skill}`;
-    const folder = folders.get(key) ?? { root: file.root, level: file.level, skill: file.skill, files: [] };
+    const folder = folders.get(key) ?? { root: file.root, level: file.level, skill: file.skill, files: [], fromWorkingRoot: false };
     folder.files.push({ path: file.path, content: file.content });
+    folder.fromWorkingRoot ||= file.fromWorkingRoot === true;
     folders.set(key, folder);
   }
-  // A plugin that hires no worker: its org skills are every worker's (library skills).
-  const hiring = new Set(Object.values(fills.workers).map((entry) => entry.root));
-  const libraryRoots = new Set([...folders.values()].filter(({ root, level }) => level === "org" && pluginOfRoot(root) !== undefined && !hiring.has(root)).map(({ root }) => root));
+  // Library skills: the org skills a plugin that hires no worker reads from the working root
+  // (its `workingRoot`), lent to every worker. Only those: their enable hash covers the named
+  // files, so no plugin enabled before lending existed starts lending unasked. Hiring is read off
+  // every WORKER.md, not the merged workers: a worker a later scope overrode was still hired here.
+  const hiring = new Set(fills.hirers);
+  const lends = ({ root, level, fromWorkingRoot }: { root: string; level: string; fromWorkingRoot: boolean }) =>
+    fromWorkingRoot && level === "org" && pluginOfRoot(root) !== undefined && !hiring.has(root);
+  const libraryRoots = new Set([...folders.values()].filter(lends).map(({ root }) => root));
   const skillsAt = new Map<string, { skill: InitialSkill; at: string }[]>();
-  for (const { root, level, skill, files } of folders.values()) {
+  for (const folder of folders.values()) {
+    const { root, level, skill, files } = folder;
+    const lent = libraryRoots.has(root) && lends(folder);
     // A library skill is named with its plugin, so a clash with a worker's own names both copies apart.
-    const at = `${libraryRoots.has(root) ? `plugin "${pluginOfRoot(root)}"'s ` : ""}${level}/skills/${skill}`;
+    const at = `${lent ? `plugin "${pluginOfRoot(root)}"'s ` : ""}${level}/skills/${skill}`;
     try {
-      const key = `${root}\0${level}`;
+      const key = lent ? `${root}\0library` : `${root}\0${level}`;
       skillsAt.set(key, [...(skillsAt.get(key) ?? []), { skill: skillFromFiles(skill, files), at }]);
     } catch (err) {
       problems.push(`skill ${at}: ${(err as Error).message}`);
@@ -88,7 +98,7 @@ export function assembleRoster(fills: WorkforceFills): WorkforceRoster {
     const levels = team === undefined ? ["org", own] : ["org", `teams/${team}`, own];
     // Org first, then its team, then its own folder, then the library; a name seen twice is left out, every copy named.
     const byName = new Map<string, { skill: InitialSkill; at: string }[]>();
-    const reached = [...levels.map((level) => `${root}\0${level}`), ...[...libraryRoots].sort().map((library) => `${library}\0org`)];
+    const reached = [...levels.map((level) => `${root}\0${level}`), ...[...libraryRoots].sort().map((library) => `${library}\0library`)];
     for (const key of reached) {
       for (const found of skillsAt.get(key) ?? []) byName.set(found.skill.name, [...(byName.get(found.skill.name) ?? []), found]);
     }

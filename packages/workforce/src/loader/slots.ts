@@ -16,7 +16,7 @@ import { readPackageFile, type PackageEntry } from "./read-package";
 import { readSkillFile, type SkillFileEntry } from "./read-skill";
 import { readTeam, type TeamEntry } from "./read-team";
 import { readWorker, type WorkerEntry } from "./read-worker";
-import { LEVELS, WORKFORCE_FOLDER } from "./tree-path";
+import { LEVELS, WORKFORCE_FOLDER, placeOf } from "./tree-path";
 
 /** Accepts any object: what a reader returned is already checked. */
 const record = <T>() => z.custom<T>((value) => typeof value === "object" && value !== null);
@@ -50,6 +50,11 @@ const under = (pattern: string): string => `${WORKFORCE_FOLDER}/${pattern}`;
 export const workforceFileSlots = {
   /** Each `WORKER.md`, by worker id. */
   workers: slot.keyed(record<WorkerEntry>(), { files: under("{org,teams/*}/workers/*/WORKER.md"), read: readWorker }),
+  /**
+   * The root of each `WORKER.md`, one entry per file: a list, so a root whose worker a later
+   * scope overrides still counts as one that hires (the roster's library-skills rule).
+   */
+  hirers: slot.list(z.string(), { files: under("{org,teams/*}/workers/*/WORKER.md"), read: (file) => placeOf(file).root }),
   /** Each `TEAM.md`, by its root and team: a worker is told only its own root's. */
   teams: slot.keyed(record<TeamEntry>(), { files: under("teams/*/TEAM.md"), read: readTeam }),
   /** Every file of every skill folder, at every level. */

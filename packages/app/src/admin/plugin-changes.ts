@@ -193,7 +193,7 @@ function installed(from: ReadFrom, principals: Principals, scope: SettingsScope,
 export async function turnOn(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string, hash: string | undefined): Promise<TurnOnAnswer> {
   const dir = installed(from, principals, scope, name);
   if (hash === undefined) {
-    const shown = await inspectPluginTree(dir, `"${name}"`, workingRootOf(from, scope));
+    const shown = await inspectPluginTree(dir, `"${name}"`, workingRootFor(from, scope));
     if (shown.manifest.name !== name) throw new Error(`plugins/${name}/plugin.json names "${shown.manifest.name}", not "${name}".`);
     return { enabled: false, name, files: [...shown.files], workingRootFiles: [...shown.workingRootFiles], hash: shown.hash };
   }
@@ -217,7 +217,7 @@ export async function turnOn(from: ReadFrom, principals: Principals, scope: Sett
 }
 
 /** The working root a plugin in `scope` reads named files of: the read's, in the folder scope only. */
-function workingRootOf(from: ReadFrom, scope: SettingsScope): { workingRoot: string | undefined } {
+function workingRootFor(from: ReadFrom, scope: SettingsScope): { workingRoot: string | undefined } {
   return { workingRoot: scope === "folder" ? from.workingRoot : undefined };
 }
 
@@ -252,7 +252,7 @@ export async function exportPlugin(from: ReadFrom, principals: Principals, scope
   if (enabled === undefined) throw new PluginChangeRefused(`"${name}" isn't enabled in the ${scope} scope, so there is no enabled tree to export.`, 404);
   let shown;
   try {
-    shown = await inspectPluginTree(dir, `"${name}"`, workingRootOf(from, scope));
+    shown = await inspectPluginTree(dir, `"${name}"`, workingRootFor(from, scope));
   } catch (error) {
     throw new PluginChangeRefused(errorText(error), 409);
   }

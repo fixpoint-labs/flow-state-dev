@@ -34,7 +34,7 @@ function workingRoot(files: Record<string, string>): string {
 const SKILLS_MANIFEST = JSON.stringify({ name: "skills", workingRoot: { "notes/skills/": ".agents/skills/", "notes/AGENTS.md": "AGENTS.md" } });
 
 /** One slot that keeps every file under `notes/`, by path, with its text. */
-const notes: FileSlot = { key: "notes", files: slot.list(z.unknown(), { files: "notes/**", read: (file: SlotFile) => ({ path: file.path, text: file.text }) }).files! };
+const notes: FileSlot = { key: "notes", files: slot.list(z.unknown(), { files: "notes/**", read: (file: SlotFile) => ({ path: file.path, text: file.text, ...(file.workingRoot === undefined ? {} : { workingRoot: file.workingRoot }) }) }).files! };
 
 /** The folder scope at `root`, trusted, with `name` enabled at `hash`. */
 function sources(root: string, name: string, hash: string, scope: "folder" | "user" = "folder"): FolderSources {
@@ -63,8 +63,8 @@ describe("a plugin's workingRoot", () => {
     const { fills, problems } = await fillFromFiles([notes], sources(root, "skills", tree.hash));
     expect(problems).toEqual([]);
     expect(fills.get("notes")!.map((fill) => fill.value)).toEqual([
-      { path: "notes/AGENTS.md", text: "house rules" },
-      { path: "notes/skills/review/SKILL.md", text: "review skill" },
+      { path: "notes/AGENTS.md", text: "house rules", workingRoot: "AGENTS.md" },
+      { path: "notes/skills/review/SKILL.md", text: "review skill", workingRoot: ".agents/skills/review/SKILL.md" },
     ]);
     expect(JSON.stringify([...fills.values()])).not.toContain("sk-secret");
   });

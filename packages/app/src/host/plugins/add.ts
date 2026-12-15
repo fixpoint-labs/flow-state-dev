@@ -35,13 +35,13 @@ import { copyFile, cp, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { extract, list } from "tar";
-import { DATA_DIR, PLUGIN_KIT_DIR, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
+import { DATA_DIR, PLUGIN_KIT_DIR, PLUGIN_MANIFEST, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { readPluginTree } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, readCredentialHelpers, remoteCallConfig, withoutCredential } from "@flow-state-dev/workspace/internal";
 import { resolveScopes } from "../../scopes";
 import { enablePlugin, readEnables, resolveTrust } from "../../trust";
-import { PLUGIN_BUNDLE, readPluginManifest, type PluginManifest } from "./manifest";
+import { PLUGIN_BUNDLE, checkPluginManifest, readPluginManifest, type PluginManifest } from "./manifest";
 import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
 import { NOT_PACKED, pluginFiles, refuseControls } from "./pack";
 
@@ -234,7 +234,8 @@ export async function inspectPluginTree(
   }
   const { hash, workingRootFiles } = read;
   refuseControls(workingRootFiles, at.workingRoot ?? tree);
-  const manifest = readPluginManifest(tree);
+  // Checked from the parse the hash was read with; a plugin.json that doesn't parse is read again only to name why.
+  const manifest = read.manifest === undefined ? readPluginManifest(tree) : checkPluginManifest(read.manifest, join(tree, PLUGIN_MANIFEST));
   if (files.some((file) => file.startsWith(`${PLUGIN_KIT_DIR}/`)) && !files.includes(PLUGIN_BUNDLE)) {
     throw new Error(`${label} has a kit/ with no ${PLUGIN_BUNDLE}. add never builds a plugin: its author packs it, which builds the bundle.`);
   }

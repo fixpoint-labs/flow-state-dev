@@ -1,15 +1,16 @@
 /**
- * Library skills: a plugin that hires no worker lends its org skills to every
- * worker in the app, whichever root the worker came from (the folder's own
- * `workforce/`, the user scope, another plugin). Otherwise a skills-only
- * plugin would reach nobody. A name that reaches one worker twice fails the
- * start, naming both copies, never picking one.
+ * Library skills: a plugin that hires no worker lends the org skills its
+ * `workingRoot` reads to every worker in the app, whichever root the worker
+ * came from (the folder's own `workforce/`, the user scope, another plugin).
+ * Only those: their enable hash covers the named files, so no plugin enabled
+ * before lending existed starts lending unasked. A name that reaches one
+ * worker twice fails the start, naming both copies, never picking one.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { treeHash } from "@flow-state-dev/engine/folder";
+import { readPluginTree } from "@flow-state-dev/engine/folder";
 import { readWorkforceRoster } from "../src/loader";
 
 const dirs: string[] = [];
@@ -20,20 +21,34 @@ afterEach(() => {
 const worker = (description: string) => `---\ndescription: ${description}\n---\nYou are ${description}.\n`;
 const skill = (name: string) => `---\nname: ${name}\ndescription: The ${name} skill.\n---\n\nDo ${name}.\n`;
 
-/** A `.flow-state/` holding `files`, under a temp folder. */
-function flowState(files: Record<string, string>): string {
-  const dir = join(mkdtempSync(join(tmpdir(), "fsd-library-skills-")), ".flow-state");
-  dirs.push(dirname(dir));
+/** `files` under `dir`. */
+function plant(dir: string, files: Record<string, string>): void {
   for (const [file, body] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, file)), { recursive: true });
     writeFileSync(join(dir, file), body);
   }
+}
+
+/** A `.flow-state/` holding `files`, under a temp folder: its working root. */
+function flowState(files: Record<string, string>): string {
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-library-skills-")), ".flow-state");
+  dirs.push(dirname(dir));
+  plant(dir, files);
   return dir;
 }
 
-/** The roster of a user scope and a folder scope, with every plugin in the folder enabled at its tree hash. */
+/** A plugin `name` in `folder` that reads `.agents/skills/` of its working root, which holds `skills`. */
+function lender(folder: string, name: string, skills: readonly string[]): Record<string, string> {
+  for (const found of skills) {
+    mkdirSync(join(dirname(folder), ".agents/skills", found), { recursive: true });
+    writeFileSync(join(dirname(folder), ".agents/skills", found, "SKILL.md"), skill(found));
+  }
+  return { [`plugins/${name}/plugin.json`]: JSON.stringify({ name, workingRoot: { "workforce/org/skills/": ".agents/skills/" } }) };
+}
+
+/** The roster of a user scope and a folder scope, with every plugin in the folder enabled at the gate's hash. */
 async function roster(user: string, folder: string, plugins: readonly string[]) {
-  const enables = Object.fromEntries(await Promise.all(plugins.map(async (name) => [name, { hash: await treeHash(join(folder, "plugins", name)) }])));
+  const enables = Object.fromEntries(await Promise.all(plugins.map(async (name) => [name, { hash: (await readPluginTree(join(folder, "plugins", name), { workingRoot: dirname(folder) })).hash }])));
   return readWorkforceRoster({
     scopes: [
       { path: user, scope: "user" },
@@ -50,12 +65,24 @@ describe("library skills", () => {
     const user = flowState({ "workforce/org/workers/mine/WORKER.md": worker("my own worker") });
     const folder = flowState({
       "workforce/org/workers/desk/WORKER.md": worker("the front desk"),
-      "plugins/library/workforce/org/skills/review/SKILL.md": skill("review"),
       "plugins/hires/workforce/org/workers/helper/WORKER.md": worker("a plugin's helper"),
     });
+    plant(folder, lender(folder, "library", ["review"]));
     const { workers } = await roster(user, folder, ["library", "hires"]);
     const skills = Object.fromEntries(workers.map((entry) => [entry.id, entry.skills.map((found) => found.name)]));
     expect(skills).toEqual({ mine: ["review"], desk: ["review"], helper: ["review"] });
+  });
+
+  // A skills-only plugin enabled before lending existed keeps its hash: it must not start reaching every prompt unasked.
+  it("never lend a plugin's own org skills, only the ones its workingRoot reads", async () => {
+    const user = flowState({ "workforce/org/workers/mine/WORKER.md": worker("my own worker") });
+    const folder = flowState({
+      "workforce/org/workers/desk/WORKER.md": worker("the front desk"),
+      "plugins/library/plugin.json": JSON.stringify({ name: "library" }),
+      "plugins/library/workforce/org/skills/review/SKILL.md": skill("review"),
+    });
+    const { workers } = await roster(user, folder, ["library"]);
+    expect(Object.fromEntries(workers.map((entry) => [entry.id, entry.skills.map((found) => found.name)]))).toEqual({ mine: [], desk: [] });
   });
 
   it("fails the start when a worker already gets a skill by that name, naming both copies", async () => {
@@ -63,9 +90,32 @@ describe("library skills", () => {
     const folder = flowState({
       "workforce/org/workers/desk/WORKER.md": worker("the front desk"),
       "workforce/org/skills/review/SKILL.md": skill("review"),
-      "plugins/library/workforce/org/skills/review/SKILL.md": skill("review"),
     });
+    plant(folder, lender(folder, "library", ["review"]));
     await expect(roster(user, folder, ["library"])).rejects.toThrow(/Skill "review" reaches worker "desk" from 2 levels — org\/skills\/review and plugin "library"'s org\/skills\/review/);
+  });
+
+  // A later scope wins a worker id, so the user-scope plugin's own worker is replaced; the plugin still hired one.
+  it("stays with a plugin that hired a worker the folder overrides", async () => {
+    const user = flowState({
+      "plugins/hires/workforce/org/workers/helper/WORKER.md": worker("a plugin's helper"),
+      "plugins/hires/workforce/org/skills/private/SKILL.md": skill("private"),
+    });
+    const folder = flowState({
+      "workforce/org/workers/helper/WORKER.md": worker("the folder's own helper"),
+      "workforce/org/workers/desk/WORKER.md": worker("the front desk"),
+    });
+    const enables = { hires: { hash: (await readPluginTree(join(user, "plugins/hires"))).hash } };
+    const { workers } = await readWorkforceRoster({
+      scopes: [
+        { path: user, scope: "user" },
+        { path: folder, scope: "folder" },
+      ],
+      trusted: () => true,
+      enables: (scope) => (scope === user ? enables : {}),
+      plugin: () => ({ fills: true }),
+    });
+    expect(Object.fromEntries(workers.map((entry) => [entry.id, entry.skills.map((found) => found.name)]))).toEqual({ helper: [], desk: [] });
   });
 
   it("stays with a plugin's own workers when it hires any", async () => {

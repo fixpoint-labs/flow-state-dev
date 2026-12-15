@@ -55,7 +55,7 @@ import {
   SETTINGS_FILE,
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
-import { listFiles, PluginRefused, readPluginTree, type ReadTree } from "./tree";
+import { listFiles, PluginRefused, readPluginTree, type PluginTree } from "./tree";
 import { classify, ignoredEntry, openRoot, openStructuralDirectory, refusedIgnoredName, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
@@ -152,6 +152,8 @@ interface OpenRoot {
   readonly required: readonly string[];
   /** A plugin's files as the gate read and hashed them: the walk fills from these bytes, never from disk again. */
   readonly contents?: ReadonlyMap<string, Buffer>;
+  /** The files of `contents` its `workingRoot` named, each with its path from the working root. */
+  readonly named?: ReadonlyMap<string, string>;
 }
 
 /** Whether a scope's folder is a `.flow-state/`, the host's layout, rather than an app's own folder. */
@@ -240,8 +242,10 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
         const label = labelOf(root, file);
         try {
           const origin = { path: file, scope: root.scope.scope, ...(root.plugin !== undefined ? { plugin: root.plugin } : {}) };
+          const fromWorkingRoot = root.named?.get(file);
           const handed: SlotFile = {
             ...origin,
+            ...(fromWorkingRoot === undefined ? {} : { workingRoot: fromWorkingRoot }),
             text: await textOf(file),
             neighbour: async (asked) => {
               try {
@@ -502,7 +506,7 @@ async function pluginRoots(
     // No larger tree was ever enabled (`add` refuses one), so reading stops at the cap.
     // A plugin whose plugin.json names working-root paths takes them in here, under the same hash and cap: the folder holding this `.flow-state/`.
     const tooLarge = new Error("over the cap");
-    let tree: ReadTree;
+    let tree: PluginTree;
     try {
       tree = await readPluginTree(pluginPath, {
         ...(scope.scope === "folder" ? { workingRoot: path.dirname(scope.path) } : {}),
@@ -528,7 +532,7 @@ async function pluginRoots(
       refuse(answer.reason ?? "the host refused its manifest");
       continue;
     }
-    roots.push({ path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [], contents: tree.contents });
+    roots.push({ path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [], contents: tree.contents, named: tree.named });
   }
   return roots;
 }

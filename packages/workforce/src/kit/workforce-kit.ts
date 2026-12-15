@@ -9,7 +9,8 @@
  * hires: those are this kit's install.
  *
  * One slot per file convention is filled from those folders by the engine's
- * shared walk (`workforceFileSlots`): `workers` (each `WORKER.md`), `teams`,
+ * shared walk (`workforceFileSlots`): `workers` (each `WORKER.md`), `hirers`
+ * (each `WORKER.md`'s root, kept past the merge for library skills), `teams`,
  * `skills`, `packages`, `resources`, `references`, and `code`, the files
  * `fsdev gen` registers, checked against `generated`. On one worker id, a
  * later scope's file wins, so the repo's folder wins over the user's. A file

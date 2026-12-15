@@ -176,6 +176,10 @@ export function workingRootRefusal(target: string): string | undefined {
 export interface PluginTree extends ReadTree {
   /** The named working-root files, by path from the working root, sorted; empty for a plugin with no `workingRoot`. */
   readonly workingRootFiles: readonly string[];
+  /** Each named file in `contents`, by its plugin path, mapped to its path from the working root. */
+  readonly named: ReadonlyMap<string, string>;
+  /** Its `plugin.json`, parsed from the bytes hashed; `undefined` when there is none or it isn't JSON. For the host's manifest check, so it isn't read again. */
+  readonly manifest: unknown;
 }
 
 /**
@@ -199,8 +203,9 @@ export async function readPluginTree(
 ): Promise<PluginTree> {
   const { cap } = options;
   const own = options.files === undefined ? await readTree(pluginPath, cap) : await hashFiles(pluginPath, options.files, cap);
-  const named = workingRootOf(own.contents.get(PLUGIN_MANIFEST));
-  if (named === undefined) return { ...own, workingRootFiles: [] };
+  const manifest = parsedJson(own.contents.get(PLUGIN_MANIFEST));
+  const named = workingRootOf(manifest);
+  if (named === undefined) return { ...own, workingRootFiles: [], named: new Map(), manifest };
   if (options.workingRoot === undefined) {
     throw new PluginRefused("its plugin.json's workingRoot reads files of the folder it is added to, so it is added to a folder scope's .flow-state/ only, never the user scope");
   }
@@ -225,22 +230,25 @@ export async function readPluginTree(
   const contents = new Map(own.contents);
   for (const [at, file] of [...mapped].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) contents.set(at, namedTree.contents.get(file)!);
   const hash = createHash("sha256").update(`${own.hash}\n${namedTree.hash}`).digest("hex");
-  return { hash, bytes: own.bytes + namedTree.bytes, contents, workingRootFiles: files };
+  return { hash, bytes: own.bytes + namedTree.bytes, contents, workingRootFiles: files, named: mapped, manifest };
 }
 
-/**
- * The `workingRoot` map of a plugin's `plugin.json` bytes, or `undefined` when
- * it names none or doesn't read (the host's manifest check refuses that one).
- *
- * @throws PluginRefused when `workingRoot` is there but not an object of paths.
- */
-function workingRootOf(manifest: Buffer | undefined): Readonly<Record<string, string>> | undefined {
-  let parsed: unknown;
+/** `bytes` parsed as JSON, or `undefined` when absent or not JSON (the host's manifest check refuses that one). */
+function parsedJson(bytes: Buffer | undefined): unknown {
   try {
-    parsed = manifest === undefined ? undefined : JSON.parse(manifest.toString("utf8"));
+    return bytes === undefined ? undefined : JSON.parse(bytes.toString("utf8"));
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The `workingRoot` map of a plugin's parsed `plugin.json`, or `undefined`
+ * when it names none or doesn't read.
+ *
+ * @throws PluginRefused when `workingRoot` is there but not an object of paths.
+ */
+function workingRootOf(parsed: unknown): Readonly<Record<string, string>> | undefined {
   if (typeof parsed !== "object" || parsed === null || !Object.hasOwn(parsed, "workingRoot")) return undefined;
   const named = (parsed as { workingRoot: unknown }).workingRoot;
   if (typeof named !== "object" || named === null || Array.isArray(named) || Object.values(named).some((target) => typeof target !== "string")) {

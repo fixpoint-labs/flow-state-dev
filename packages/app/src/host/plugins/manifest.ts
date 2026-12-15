@@ -71,6 +71,16 @@ export function readPluginManifest(dir: string, { range: checkRange = true }: { 
   } catch (error) {
     throw new Error(`${file} does not read: ${(error as Error).message}`);
   }
+  return checkPluginManifest(raw, file, { range: checkRange });
+}
+
+/**
+ * Check a `plugin.json` already parsed (`raw`, from `file`), as {@link readPluginManifest} does:
+ * for a caller that read it once with the plugin's files (`add`, through `readPluginTree`).
+ *
+ * @throws Error naming the file and every problem, or the range and this version.
+ */
+export function checkPluginManifest(raw: unknown, file: string, { range: checkRange = true }: { range?: boolean } = {}): PluginManifest {
   const parsed = pluginManifestSchema.safeParse(raw);
   if (!parsed.success) {
     const problems = parsed.error.issues.map((issue) =>

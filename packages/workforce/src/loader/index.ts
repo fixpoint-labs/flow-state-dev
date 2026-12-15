@@ -3,7 +3,7 @@
  * the workforce kit reads them.
  *
  * The kit declares one slot per convention (`workforceFileSlots`: workers,
- * teams, skills, packages, resources, references, and the `code` `fsdev gen`
+ * hirers (each `WORKER.md`'s root), teams, skills, packages, resources, references, and the `code` `fsdev gen`
  * registers), each with the files it reads and a reader handed one file at a
  * time by the engine's shared walk, from every folder in scope.
  * `assembleRoster` puts the fills back together into workers carrying their

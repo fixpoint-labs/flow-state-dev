@@ -25,6 +25,7 @@ async function readBuiltInTeam(tree: string): Promise<BuiltInTeam> {
   const each = <T extends { readonly root: string }>(record: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, rooted(entry)]));
   const fills: WorkforceFills = {
     workers: each(read.workers),
+    hirers: read.hirers.map(() => BUILT_IN_ROOT),
     // A team's instructions reach only workers of its own root, so its key moves with them.
     teams: Object.fromEntries(Object.values(read.teams).map((team) => [teamKey(BUILT_IN_ROOT, team.id), rooted(team)])),
     skills: read.skills.map(rooted),
@@ -36,6 +37,7 @@ async function readBuiltInTeam(tree: string): Promise<BuiltInTeam> {
     roster: assembleRoster(fills),
     fill: {
       [workforce.slots.workers]: fills.workers,
+      [workforce.slots.hirers]: fills.hirers,
       [workforce.slots.teams]: fills.teams,
       [workforce.slots.skills]: fills.skills,
       [workforce.slots.packages]: fills.packages,
