@@ -45,6 +45,8 @@ Written by `docs-writer` (sonnet), 1396 words. Scenario: fix-cart-test, filed fo
 
 - After the release docs pass for 2026-12-07, page sha256 ab608e5c86ac: exit 0.
 
+- After the mixins rename (capabilities became mixins), page sha256 36814db4d676: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 e3a8d98af8a0, and the 17 Reference row(s) pass 6 moved.
@@ -58,6 +60,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 e3a
 - Re-run after the review edit: `DEFAULT_IDLE_TIMEOUT_MS` is 20 minutes (packages/harness-manager/src/run-stops.ts:24); unset cap is 4 hours and `0` turns it off (run-stops.ts:31, :40-43); the kit schema accepts `idleTimeoutMs` positive and `runTimeoutMs` nonnegative and is strict (harnesses-kit.ts:62-67); `codingDrainBudgetMs` picks `idleTimeoutMs` (coder-flow.ts:167, :174).
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 ab608e5c86ac): every line the pass added or changed was checked against packages/ by a read-only code reader, about 35 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 36814db4d676): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

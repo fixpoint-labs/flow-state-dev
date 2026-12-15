@@ -53,6 +53,8 @@ Cutover, 2026-11-24, after the move to `apps/docs/docs/reference/workforce.md`: 
 
 - After the release docs pass for 2026-12-07, page sha256 6ea7a8506dbc: exit 0.
 
+- After the mixins rename (capabilities became mixins), page sha256 e8a737fb17bd: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 b11c4addd897, and the 48 Reference row(s) pass 6 moved.
@@ -74,6 +76,8 @@ Final fact check of the page as it closed, sha256 059c25a7fa08: 2 untrue, fixed 
 Cutover, 2026-11-24: "without handing off" reads "without delegating" (a word the published-docs vocabulary sweep retires, replaced at the move). No claim is added; the edit changes wording or a link target only. Checked by the cutover pass against this record's earlier entries, not by a fresh `code-reader` run.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 6ea7a8506dbc): every line the pass added or changed was checked against packages/ by a read-only code reader, about 120 claims. 2 untrue, corrected on the page before commit: `settingsOnSave` was marked "`workerFlow` only"; the object entry form takes it too (packages/workforce/src/hire.ts:134-144). Every refusal was said to start `Refused: `; a turn send's field refusals are input-validation errors without the prefix (packages/workforce/src/workers/session-fields.ts:99-129,198-216). Fixed. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 e8a737fb17bd): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

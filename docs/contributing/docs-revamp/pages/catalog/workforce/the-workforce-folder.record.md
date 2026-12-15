@@ -48,6 +48,8 @@ Written by `docs-writer` (sonnet), 1102 words. Scenario: One app with a `support
 
 - After the release docs pass for 2026-12-07, page sha256 4128a5f70087: exit 0.
 
+- After the mixins rename (capabilities became mixins), page sha256 5226140f62cd: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 28c2778c0c22, and the 16 Reference row(s) pass 6 moved.
@@ -61,6 +63,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 28c
 - Re-run after the review edit: the edit checked against the code, true. References are walled by place (`workers/hire.ts:922-949`, `worker-references.ts:16,101`) and skills by team (`loader/read-worker-skills.ts:224-227`); every `resources/` document is an org-scoped resource on the flow (`resources-from-docs.ts:68-82`, `kit/workforce-kit.ts:263-264`) and a worker with no `resources:` line keeps all of them (`workers/hire.ts:880-895`).
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 4128a5f70087): every line the pass added or changed was checked against packages/ by a read-only code reader, about 4 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 5226140f62cd): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

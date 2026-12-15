@@ -151,7 +151,7 @@ Construction throws from `createFlowState(...)`. A failure while building the ru
 | Passing `worker`, which is not a field | construction | `FlowStateConfigError` | `` Pass the same adapter as `jobQueue`. `` |
 | Passing `dispatcher`, which is not a field | construction | plain `Error` | `` Pass the same FlowRunner as `runner`. `` |
 | `FSD_ENV` names an undeclared profile | start, and the `activeProfile` getter | `FlowStateConfigError` | `FSD_ENV="nope" but no profile "nope" is declared. Declared profiles: ...` |
-| A profile slot whose adapter does not declare that mixin | start | `FlowStateConfigError` | the profile, the slot and what the adapter declares |
+| A profile slot whose adapter does not declare that capability | start | `FlowStateConfigError` | the profile, the slot and what the adapter declares |
 | `userDeadlineMs` outside 1000 to 31536000000, or not a whole number | start | plain `Error` | `userDeadlineMs must be a whole number of milliseconds from 1000 to 31536000000` |
 | `noticeIds` with a key other than `session`, `user`, `org`, or a non-boolean | start | plain `Error` | the refused keys |
 | `maxChildSessionListLimit` not a positive safe integer | start | plain `Error` | the value |

@@ -36,6 +36,8 @@ Skipped: K-37 is kept in the sitemap, and the page was already at `relations.md`
 - After the loop (review): link pass. Repointed links that led to old-site pages or to pages outside the sitemap: `../resources/edges` to `../../build/link-records.md`. Every link on the page now resolves to a sitemap page. No prose or example changed. Page sha256 b89104c48e7d.
 - After the loop (review): owner review on the PR asked for a different example than the spouse one. The semantic-fact example is now "the user works at Acme" and the edge example is `user --works at--> acme` (relations.md:9, :36); `works at` is one of the relation types the extraction prompt names and `acme` is a subject the tests use (relations.facts.md E4, line 117). No other claim changed. Page sha256 33d5fd6de0f3.
 
+- After the mixins rename (capabilities became mixins), page sha256 3893cdb9bf69: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 446eacd4591d, and the 6 Reference row(s) pass 6 moved.
@@ -48,6 +50,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Reference row 4: Superseded edges: history is kept (the guarantee the page may keep as one sentence). Untrue: Superseded edges are kept until maxEdges overflow, where they are culled before any active edge. (/home/user/flow-state-dev/packages/core/src/graph/resource-edges.ts:70-109) The row is recorded corrected.
 - Re-run after the review edit: the edit changed link targets only, so no claim changed. Each new target is a sitemap entry (specs/epics/FIX-2696/SITEMAP/*.md) that covers what the link text names.
 - Re-run after the review edit: the edge shape `<from> --<type>--> <to>` and the `works at` type are unchanged claims (facts E4, F3). Hold.
+
+- Re-run on the mixins rename (page sha256 3893cdb9bf69): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

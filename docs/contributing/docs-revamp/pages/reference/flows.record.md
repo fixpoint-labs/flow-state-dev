@@ -55,6 +55,8 @@ Written by `docs-writer` (sonnet), 5910 words. Scenario: A support desk: flow `s
 
 - After the release docs pass for 2026-12-07, page sha256 b0d8650b6625: exit 0.
 
+- After the mixins rename (capabilities became mixins), page sha256 c748e5f20fb8: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 e66f59aaf521, and the 29 Reference row(s) pass 6 moved.
@@ -73,6 +75,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 e66
 - Re-run after the 2026-11-24 release docs pass: the writer checked each new claim and name against the package entries and source it describes. This was the writer's check, not a separate code-reader pass.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 b0d8650b6625): every line the pass added or changed was checked against packages/ by a read-only code reader, about 8 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 c748e5f20fb8): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

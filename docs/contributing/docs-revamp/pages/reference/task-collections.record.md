@@ -36,6 +36,8 @@ Written by `docs-writer` (sonnet), 8368 words. Scenario: The research flow: a bo
 
 - After the release docs pass for 2026-12-07, page sha256 8a9ec712ae88: exit 0.
 
+- After the mixins rename (capabilities became mixins), page sha256 65276214debc: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 2f6d31f63dd2, and the 60 Reference row(s) pass 6 moved.
@@ -65,6 +67,8 @@ Final fact check of the page as it closed, sha256 407102d3d3be: 7 untrue, fixed 
 - Pattern table: `planAndExecute`, `supervisor` and `parallelTasks` file "The planner's `title`, `context`, `deps`, `input`, `maxAttempts`" as `TaskInit` fields. Untrue: The shared seed also files the planner's `assignee` and `priority` when present, and a generated `id` (`step-N` or `task-N`). The list is incomplete. `maxAttempts` is also always set on `supervisor` (default 3) and on the replan path. (docs/contributing/docs-revamp/pages/reference/task-collections.md:463 (code: packages/patterns/src/shared/planning-entry.ts:142-157))
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 8a9ec712ae88): every line the pass added or changed was checked against packages/ by a read-only code reader, about 48 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 65276214debc): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

@@ -44,6 +44,8 @@ Written by `docs-writer` (sonnet), 1881 words. Scenario: The support flow's draf
 
 - After the loop (owner's example review): the owner found examples contrived (made-up return values, declared pieces nothing used). docs-writer revised them: `format_usd` is no longer registered for nothing: `prompts.ts` registers it on a `refund-offer.md` prompt, shown right after, whose template formats `input.refundAmount` with it. The opening `draft-reply` example is untouched, since it loads its file without `filters` and an unknown filter is a parse error. Each changed TypeScript example type-checks under `tsc --strict` against the workspace packages, and fails when a changed accessor is broken on purpose. 2046 words. Page sha256 0c8000317183.
 
+- After the mixins rename (capabilities became mixins), page sha256 ebb83a787102: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 714e309f09f4, and the 3 Reference row(s) pass 6 moved.
@@ -58,6 +60,8 @@ Final fact check of the page as it closed, sha256 7004c52f61bd: 1 untrue, fixed 
 - Re-run after the review edit: each changed claim was checked by the writer against the code it cites; the read path was re-read in review. No untrue claim remains open.
 
 - Re-run after the owner's example review: the changed examples were type-checked and read against the APIs they use; stand-in functions from `src/lib/` are app code the page doesn't show. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 ebb83a787102): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

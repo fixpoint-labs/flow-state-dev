@@ -42,6 +42,8 @@ Written by `docs-writer` (sonnet), 896 words. Scenario: Support desk: a customer
 - After the owner-approved edits, page sha256 5a7ef2ccee22: exit 0.
 - After the review fixes, page sha256 e6d180a2f0f9: exit 0.
 
+- After the mixins rename (capabilities became mixins), page sha256 cd13c2671f31: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 f9d8a3520962, and the 4 Reference row(s) pass 6 moved.
@@ -51,6 +53,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 f9d
 - Page lines 138-146: the contextFn schema `{ session: z.object({ plan: z.string().default("free") }) }` supplies the 'free' default, so the model is told 'The customer is on the free plan' when no plan is set Untrue: contextFn ignores its schemas argument at runtime (it is `_schemas`, used only for types). It passes ctx.session.state straight to the function, so the .default("free") is never applied by contextFn. A missing plan gives 'undefined plan' unless the flow's own session state schema sets the default. (/home/user/flow-state-dev/packages/core/src/context.ts:84-103)
 - After the owner-approved edits, page sha256 5a7ef2ccee22: Security review (Cursor, Codex), owner approved 2026-11-13. The check now runs before the refund in both composed versions and reads the amount from the order system, not from the model; in the first version the model holds only `lookUpOrder`. Checked: a block that throws stops its sequencer (composition fact sheet). `context: { plan: customerPlan }` puts the plan in an escaped `<plan>` tag, while a bare string or function goes in as instructions (`prompt/xml.ts:134`, `escapeXmlText`; `generator-object-context.test.ts:246` for function values). Declaring `tools` replaces mixin tools, but control tools still reach the model (`core/README.md:245`, `generator.ts` `controlTools`). The samples were type-checked merged into one file, which hid a missing import (see the next entry).
 - After the review fixes, page sha256 e6d180a2f0f9: Gitar review: `handle-ticket.ts` used `issueRefund` without importing it; the import is added. "The model picks the order" now reads "which order to refund", on the page and in the figure. Each sample was type-checked as its own file at its titled path against the workspace packages: no errors. With the import removed, the same check fails with `Cannot find name 'issueRefund'`, so it reaches the samples.
+
+- Re-run on the mixins rename (page sha256 cd13c2671f31): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

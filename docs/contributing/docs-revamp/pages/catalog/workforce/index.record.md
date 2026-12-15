@@ -43,6 +43,8 @@ Written by `docs-writer` (sonnet), 1258 words. Scenario: support.billing, a work
 
 - After the release docs pass for 2026-12-07, page sha256 98f04d7897a5: exit 0.
 
+- After the mixins rename (capabilities became mixins), page sha256 815b12c2e82c: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 862399e1c3cd, and the 13 Reference row(s) pass 6 moved.
@@ -54,6 +56,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 862
 - Re-run after the review edit: view names `workerSessions`, `sessionTurns`, `workerMessages`, `inbox` (packages/workforce/src/workers/keys.ts:157-177) and `delegates` (packages/workforce/src/delegates/delegate-keys.ts:18); what each answers from its definition's doc comment (workers/session-views.ts:173-181, :224-232; messages/worker-messages-view.ts:70; workers/inbox-view.ts:141-145).
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 98f04d7897a5): every line the pass added or changed was checked against packages/ by a read-only code reader, about 30 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 815b12c2e82c): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

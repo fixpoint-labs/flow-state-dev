@@ -38,6 +38,8 @@ Skipped: B-21 is kept in the sitemap, and the page was already at `write-a-patte
 
 - After the release docs pass for 2026-12-07, page sha256 4dfe127b033e: exit 0.
 
+- After the mixins rename (capabilities became mixins), page sha256 9527433afb7c: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 ae7d0ad1f83d, and the 5 Reference row(s) pass 6 moved.
@@ -47,6 +49,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Re-run after the review edit: an action entry is a block or `{ block, ... }` (packages/core/src/types/flow.ts:749, `TActions[K] | TActions[K]["block"]`).
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 4dfe127b033e): every line the pass added or changed was checked against packages/ by a read-only code reader, about 1 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 9527433afb7c): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 
