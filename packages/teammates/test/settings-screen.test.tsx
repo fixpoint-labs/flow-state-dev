@@ -216,6 +216,8 @@ describe("the Settings screen", () => {
       );
       const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
       await waitFor(() => expect(plugins.querySelector("[data-plugin-problem]")).not.toBeNull(), LOAD);
+      // The guarded flow's refusal, not the remount's aborted first wait.
+      expect(plugins.querySelector("[data-plugin-problem]")?.textContent).not.toMatch(/abort/i);
       expect(new URLSearchParams(window.location.search).get("plugins")).toBeNull();
     } finally {
       window.history.replaceState(null, "", "/");
