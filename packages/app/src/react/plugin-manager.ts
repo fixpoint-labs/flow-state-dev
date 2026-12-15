@@ -13,6 +13,7 @@ import { createElement, useEffect, useRef, useState, type ReactNode } from "reac
 import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useAction, useFlowContext } from "@flow-state-dev/react";
 import {
+  PLUGIN_PACK_EXTENSION,
   APP_ADMIN_GUARDED_FLOW,
   APP_PLUGIN_APPLY,
   APP_PLUGIN_OFF,
@@ -274,7 +275,7 @@ export function PluginManager({ settings, onRestart, openPreview = false }: Plug
       const named = /filename="([^"]+)"/.exec(got.headers.get("content-disposition") ?? "")?.[1];
       const link = document.createElement("a");
       link.href = URL.createObjectURL(await got.blob());
-      link.download = named ?? `${listed.name}.fsd-plugin.tgz`;
+      link.download = named ?? `${listed.name}${PLUGIN_PACK_EXTENSION}`;
       link.click();
       // The download has its own copy once clicked.
       setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
@@ -359,7 +360,7 @@ export function PluginManager({ settings, onRestart, openPreview = false }: Plug
             type: "file",
             hidden: true,
             "aria-label": "Plugin pack",
-            accept: ".tgz,application/gzip",
+            accept: PLUGIN_PACK_EXTENSION,
             disabled: busy,
             onChange: (event: { currentTarget: HTMLInputElement }) => {
               const file = event.currentTarget.files?.[0];

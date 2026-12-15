@@ -42,6 +42,7 @@ export {
   APP_START_SECRET_PARAM,
   APP_DESKTOP_BRIDGE,
   type DesktopBridge,
+  PLUGIN_PACK_EXTENSION,
   type KeysAnswer,
   type ListedKey,
   type SaveAnswer,

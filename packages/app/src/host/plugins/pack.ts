@@ -9,7 +9,7 @@
  * `plugin.json`'s `config` from the kit's `configSchema`, as JSON Schema,
  * each `trustedOnly` field marked `"x-fsd-trustedOnly": true`, so a settings
  * page labels it without loading the plugin's code. Then it archives the
- * folder as `<name>-<version>.fsd-plugin.tgz`.
+ * folder as `<name>-<version>.fsd-plugin`.
  */
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -22,11 +22,9 @@ import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { withoutCredential } from "@flow-state-dev/workspace/internal";
 import { TRUSTED_ONLY_MARK } from "@flow-state-dev/contracts/types/suspension";
+import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
 import { bundleEntry } from "../../ui/bundle-entry";
 import { PLUGIN_BUNDLE, importKit, readPluginManifest } from "./manifest";
-
-/** The extension of a packed plugin, the file you send. */
-export const PLUGIN_ARCHIVE_EXTENSION = ".fsd-plugin.tgz";
 
 /** A plugin's own top-level entries that are never part of its tree: its repository, and installed packages. */
 export const NOT_PACKED: ReadonlySet<string> = new Set([".git", "node_modules"]);
@@ -41,7 +39,7 @@ const TERMINAL_CONTROL = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]
 
 /**
  * Every file of the plugin at `dir`, OS droppings included and packed archives
- * (`*.fsd-plugin.tgz`) left out: the set `pack` archives and `add` shows,
+ * (`*.fsd-plugin`) left out: the set `pack` archives and `add` shows,
  * hashes and installs, so an installed plugin's `treeHash` is the hash shown.
  * @throws Error naming each link or unreadable entry, and each path holding a
  *   terminal control character (escaped).
@@ -51,7 +49,7 @@ export async function pluginFiles(dir: string): Promise<readonly string[]> {
   const { files: listed, refused } = await listFiles(dir, NOT_PACKED, { droppings: true });
   if (refused.length > 0) throw new Error(`${refused.map((entry) => entry.error.message).join("; ")} (${dir})`);
   // FIX-3238: `--out` defaults to the folder packed, so an earlier archive is often in it; it is never part of the tree.
-  const files = listed.filter((file) => !file.endsWith(PLUGIN_ARCHIVE_EXTENSION));
+  const files = listed.filter((file) => !file.endsWith(PLUGIN_PACK_EXTENSION));
   // Refused here, the one listing both an archive and a clone pass through, so no such name is ever shown or enabled.
   const controlled = files.filter((file) => TERMINAL_CONTROL.test(file));
   if (controlled.length > 0) {
@@ -69,7 +67,7 @@ export function escapeControls(text: string): string {
 }
 
 /**
- * Pack the plugin at `dir` into `<outDir>/<name>-<version>.fsd-plugin.tgz`,
+ * Pack the plugin at `dir` into `<outDir>/<name>-<version>.fsd-plugin`,
  * rebuilding `kit/bundle.mjs` and `plugin.json`'s `config` first when it has a
  * `kit/index.ts`.
  *
@@ -91,9 +89,9 @@ export async function packPlugin(dir: string, outDir: string): Promise<{ file: s
   return { file, name: manifest.name, version: manifest.version };
 }
 
-/** The file name a plugin is packed and exported as: `<name>-<version>.fsd-plugin.tgz`. */
+/** The file name a plugin is packed and exported as: `<name>-<version>.fsd-plugin`. */
 export function archiveName(manifest: { readonly name: string; readonly version: string }): string {
-  return `${manifest.name}-${manifest.version}${PLUGIN_ARCHIVE_EXTENSION}`;
+  return `${manifest.name}-${manifest.version}${PLUGIN_PACK_EXTENSION}`;
 }
 
 /**

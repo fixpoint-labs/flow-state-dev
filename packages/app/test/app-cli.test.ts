@@ -854,7 +854,7 @@ describe("add, pack and share", () => {
         const trustBefore = readFileSync(join(box.home, ".flow-state/trust.json"), "utf8");
         const dir = pluginDir();
         box.plant(dir, { "kit/bundle.mjs": "export default {};\n", [name]: "hidden\n" });
-        const tgz = join(box.home, "hostile.fsd-plugin.tgz");
+        const tgz = join(box.home, "hostile.fsd-plugin");
         const { create } = await import("tar");
         await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["plugin.json", "notes", "kit", ...(name.includes("/") ? [] : [name])]);
         const out = io("y");
@@ -908,7 +908,7 @@ describe("add, pack and share", () => {
     pluginDir();
     const out = { ...io(), cwd: box.home };
     expect(await cli().run(["pack", "release-notes", "--out", "dist"], out)).toBe(0);
-    const file = join(box.home, "dist/release-notes-1.2.0.fsd-plugin.tgz");
+    const file = join(box.home, "dist/release-notes-1.2.0.fsd-plugin");
     expect(existsSync(file)).toBe(true);
     expect(out.lines).toEqual([`Packed release-notes 1.2.0: ${file}`]);
     expect(execFileSync("tar", ["tzf", file], { encoding: "utf8" }).split("\n").filter(Boolean).sort()).toEqual(["notes/hello.md", "plugin.json"]);
@@ -920,7 +920,7 @@ describe("add, pack and share", () => {
     execFileSync("git", ["remote", "add", "origin", "https://someone:secret@example.com/release-notes.git"], { cwd: dir });
     const out = { ...io(), cwd: box.home };
     expect(await cli().run(["share", dir], out)).toBe(0);
-    const file = join(box.home, "release-notes-1.2.0.fsd-plugin.tgz");
+    const file = join(box.home, "release-notes-1.2.0.fsd-plugin");
     expect(existsSync(file)).toBe(true);
     expect(out.lines).toEqual([
       `Packed: ${file}`,

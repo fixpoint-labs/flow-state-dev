@@ -108,12 +108,12 @@ describe("PluginManager", () => {
   });
 
   it("stages a picked pack through the upload route, shows its files and hash, applies nothing until approved, then one Apply by that hash and one restart", async () => {
-    const preview = { ok: true, name: "release-notes", version: "1.2.0", files: ["kit/bundle.mjs", "plugin.json"], hash: "h-shown", source: "release-notes-1.2.0.fsd-plugin.tgz", replaces: { folder: "h-old" } };
+    const preview = { ok: true, name: "release-notes", version: "1.2.0", files: ["kit/bundle.mjs", "plugin.json"], hash: "h-shown", source: "release-notes-1.2.0.fsd-plugin", replaces: { folder: "h-old" } };
     answers = { previewPlugin: preview, applyPlugin: { ok: true, name: "release-notes", hash: "h-shown", scope: "folder" } };
-    routeAnswer = () => new Response(JSON.stringify({ ok: true, source: "release-notes-1.2.0.fsd-plugin.tgz" }), { status: 200 });
+    routeAnswer = () => new Response(JSON.stringify({ ok: true, source: "release-notes-1.2.0.fsd-plugin" }), { status: 200 });
     const onRestart = vi.fn(async () => {});
     const { container } = render(createElement(PluginManager, { settings: settings(), onRestart }));
-    const pack = new File([new Uint8Array([1, 2, 3])], "release-notes-1.2.0.fsd-plugin.tgz");
+    const pack = new File([new Uint8Array([1, 2, 3])], "release-notes-1.2.0.fsd-plugin");
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [pack] } });
 
     const approval = await vi.waitFor(() => {
@@ -122,7 +122,7 @@ describe("PluginManager", () => {
       return found as HTMLElement;
     });
     expect(fetched).toHaveLength(1);
-    expect(fetched[0]!.url).toBe("/base/api/flows/app-admin-plugin-upload?name=release-notes-1.2.0.fsd-plugin.tgz");
+    expect(fetched[0]!.url).toBe("/base/api/flows/app-admin-plugin-upload?name=release-notes-1.2.0.fsd-plugin");
     expect(fetched[0]!.init?.method).toBe("POST");
     expect(approval.textContent).toContain("h-shown");
     expect(approval.textContent).toContain("h-old");
@@ -173,13 +173,13 @@ describe("PluginManager", () => {
   });
 
   it("stops at a change the server refuses, says why, keeps what wasn't made, and restarts nothing", async () => {
-    answers = { previewPlugin: { ok: true, name: "p", version: "1.0.0", files: ["plugin.json"], hash: "h1", source: "p.tgz", replaces: {} }, applyPlugin: new Error("The staged tree changed since its preview.") };
-    routeAnswer = () => new Response(JSON.stringify({ ok: true, source: "p.tgz" }), { status: 200 });
+    answers = { previewPlugin: { ok: true, name: "p", version: "1.0.0", files: ["plugin.json"], hash: "h1", source: "p.fsd-plugin", replaces: {} }, applyPlugin: new Error("The staged tree changed since its preview.") };
+    routeAnswer = () => new Response(JSON.stringify({ ok: true, source: "p.fsd-plugin" }), { status: 200 });
     const onRestart = vi.fn(async () => {});
     const listed = settings({ plugins: [plugin("noisy", "ready")] });
     const { container } = render(createElement(PluginManager, { settings: listed, onRestart }));
     fireEvent.click([...drawnPlugin(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Turn off")!);
-    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File([new Uint8Array([1])], "p.tgz")] } });
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File([new Uint8Array([1])], "p.fsd-plugin")] } });
     await vi.waitFor(() => expect(container.querySelector('[data-change-kind="install"]')).not.toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Approve and restart" }));
     await vi.waitFor(() => expect(container.querySelector("[data-approval-problem]")?.textContent).toContain("changed since its preview"));
@@ -189,14 +189,14 @@ describe("PluginManager", () => {
   });
 
   it("exports an enabled plugin through the export route as a download named by the server, changing nothing", async () => {
-    routeAnswer = () => new Response(new Uint8Array([9, 9]), { status: 200, headers: { "content-disposition": 'attachment; filename="noisy-1.0.0.fsd-plugin.tgz"' } });
+    routeAnswer = () => new Response(new Uint8Array([9, 9]), { status: 200, headers: { "content-disposition": 'attachment; filename="noisy-1.0.0.fsd-plugin"' } });
     const saved: string[] = [];
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
       saved.push(this.download);
     });
     const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [plugin("noisy", "ready", "user")] }) }));
     fireEvent.click([...drawnPlugin(container, "noisy").querySelectorAll("button")].find((b) => b.textContent === "Export")!);
-    await vi.waitFor(() => expect(saved).toEqual(["noisy-1.0.0.fsd-plugin.tgz"]));
+    await vi.waitFor(() => expect(saved).toEqual(["noisy-1.0.0.fsd-plugin"]));
     expect(fetched.map((f) => [f.url, f.init?.method ?? "GET"])).toEqual([["/base/api/flows/app-admin-plugin-export?scope=user&name=noisy", "GET"]]);
     expect(ran).toEqual([]);
     expect(container.querySelector("[data-plugin-approval]")).toBeNull();
@@ -287,7 +287,7 @@ describe("PluginManager", () => {
   // Another window (the desktop's drop) stages a pack and opens this screen on it: the screen previews
   // what is staged and offers it behind the same one Approve, so nothing installs without the operator.
   it("opened at a preview, shows what is staged as the batch's install and runs nothing more", async () => {
-    answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["plugin.json"], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin.tgz", replaces: {} } };
+    answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["plugin.json"], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin", replaces: {} } };
     const { container } = render(createElement(PluginManager, { settings: settings(), openPreview: true }));
     await vi.waitFor(() => expect(container.querySelector('[data-plugin-approval] [data-plugin="dropped"] [data-hash]')?.getAttribute("data-hash")).toBe("h-dropped"));
     expect(ran).toEqual([{ action: "previewPlugin", input: {} }]);
@@ -295,7 +295,7 @@ describe("PluginManager", () => {
 
   // Teammates renders under StrictMode: its remount aborts the first preview's wait, so the remounted effect must ask again.
   it("opened at a preview under StrictMode, still shows the staged install and no problem", async () => {
-    answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["plugin.json"], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin.tgz", replaces: {} } };
+    answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["plugin.json"], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin", replaces: {} } };
     const { container } = render(createElement(StrictMode, null, createElement(PluginManager, { settings: settings(), openPreview: true })));
     await vi.waitFor(() => expect(container.querySelector('[data-plugin-approval] [data-plugin="dropped"] [data-hash]')?.getAttribute("data-hash")).toBe("h-dropped"));
     expect(container.querySelector("[data-plugin-problem]")).toBeNull();

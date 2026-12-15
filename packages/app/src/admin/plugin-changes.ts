@@ -26,9 +26,9 @@ import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { dataFolder, resolveScopes, scopeFolderOf } from "../scopes";
 import { disablePlugin, readEnables } from "../trust";
 import { addPlugin, admittedRemote, fetchPluginTree, inspectPluginTree } from "../host/plugins/add";
-import { archiveName, archivePlugin, escapeControls, PLUGIN_ARCHIVE_EXTENSION } from "../host/plugins/pack";
+import { archiveName, archivePlugin, escapeControls } from "../host/plugins/pack";
 import type { ReadFrom, SettingsScope } from "../where";
-import type { AppliedAnswer, PreviewAnswer, TurnOnAnswer } from "./contract";
+import { PLUGIN_PACK_EXTENSION, type AppliedAnswer, type PreviewAnswer, type TurnOnAnswer } from "./contract";
 
 /** The preview slot's folder, under the folder scope's `data/`: a name no app's data folder can have. */
 const SLOT = ".plugin-stage";
@@ -80,7 +80,7 @@ async function freshSlot(workingRoot: string): Promise<string> {
 export async function stageUpload(workingRoot: string, body: ReadableStream<Uint8Array> | null, name: string): Promise<string> {
   const source = packLabel(name);
   const slot = await freshSlot(workingRoot);
-  const archive = join(slot, `upload${PLUGIN_ARCHIVE_EXTENSION}`);
+  const archive = join(slot, `upload${PLUGIN_PACK_EXTENSION}`);
   try {
     await writeCapped(body, archive, PLUGIN_MAX_BYTES);
     try {
@@ -266,7 +266,7 @@ export async function exportPlugin(from: ReadFrom, principals: Principals, scope
 function packLabel(name: string): string {
   const base = name.split(/[\\/]/).at(-1) ?? "";
   const label = escapeControls(base).slice(0, 200);
-  return label === "" ? `upload${PLUGIN_ARCHIVE_EXTENSION}` : label;
+  return label === "" ? `upload${PLUGIN_PACK_EXTENSION}` : label;
 }
 
 /**

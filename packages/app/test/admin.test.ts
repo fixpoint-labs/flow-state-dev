@@ -156,7 +156,7 @@ async function open({ trusted = true, restart, dataRoot, workingRoot = box.root,
       setKeys: (body: unknown, init: RequestInit = {}) =>
         fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", body: JSON.stringify(body), ...init, headers: { "content-type": "application/json", ...init.headers } }),
       viewFails: () => client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW)),
-      upload: (bytes: Uint8Array, name = "release-notes-1.0.0.fsd-plugin.tgz", headers: Record<string, string> = {}) =>
+      upload: (bytes: Uint8Array, name = "release-notes-1.0.0.fsd-plugin", headers: Record<string, string> = {}) =>
         fetcher(`${APP_PLUGIN_UPLOAD_PATH}?name=${encodeURIComponent(name)}`, { method: "POST", body: bytes as unknown as BodyInit, headers: { "content-type": "application/octet-stream", ...headers } }),
       exported: (scope: string, name: string, headers: Record<string, string> = {}) => fetcher(`${APP_PLUGIN_EXPORT_PATH}?scope=${scope}&name=${encodeURIComponent(name)}`, { headers }),
     };
@@ -567,7 +567,7 @@ describe("a multi-principal host", () => {
             return { status: "refused" };
           }
         },
-        upload: (bytes: Uint8Array) => fetcher(`${APP_PLUGIN_UPLOAD_PATH}?name=p.fsd-plugin.tgz`, { method: "POST", body: bytes as unknown as BodyInit, headers: { "content-type": "application/octet-stream" } }),
+        upload: (bytes: Uint8Array) => fetcher(`${APP_PLUGIN_UPLOAD_PATH}?name=p.fsd-plugin`, { method: "POST", body: bytes as unknown as BodyInit, headers: { "content-type": "application/octet-stream" } }),
         exported: (name: string) => fetcher(`${APP_PLUGIN_EXPORT_PATH}?scope=folder&name=${name}`),
         saveUser: async (value: unknown) => {
           const { id: sessionId } = await flow.createSession();
@@ -754,20 +754,20 @@ describe("plugins from the page", () => {
     const { bytes } = await packed();
     const staged = await op.upload(bytes);
     expect(staged.status).toBe(200);
-    expect(await staged.json()).toEqual({ ok: true, source: "release-notes-1.0.0.fsd-plugin.tgz" });
+    expect(await staged.json()).toEqual({ ok: true, source: "release-notes-1.0.0.fsd-plugin" });
     expect(existsSync(join(folderScope(), "plugins"))).toBe(false);
     expect(await readEnables(folderScope())).toEqual({});
 
     const preview = await op.change("previewPlugin", {});
     expect(preview.status).toBe("completed");
-    expect(preview.output).toMatchObject({ ok: true, name: "release-notes", version: "1.0.0", files: ["notes/hello.md", "plugin.json"], source: "release-notes-1.0.0.fsd-plugin.tgz", replaces: {} });
+    expect(preview.output).toMatchObject({ ok: true, name: "release-notes", version: "1.0.0", files: ["notes/hello.md", "plugin.json"], source: "release-notes-1.0.0.fsd-plugin", replaces: {} });
     const hash = preview.output!.hash as string;
 
     const applied = await op.change("applyPlugin", { hash });
     expect(applied.output).toEqual({ ok: true, name: "release-notes", hash, scope: "folder" });
     const installed = join(folderScope(), "plugins", "release-notes");
     expect(await treeHash(installed)).toBe(hash);
-    expect(await readEnables(folderScope())).toMatchObject({ "release-notes": { hash, source: "release-notes-1.0.0.fsd-plugin.tgz" } });
+    expect(await readEnables(folderScope())).toMatchObject({ "release-notes": { hash, source: "release-notes-1.0.0.fsd-plugin" } });
     // The slot is used up: a second Apply has nothing to apply.
     expect(existsSync(stageSlot())).toBe(false);
     expect((await op.plugins()).plugins.map((p) => [p.name, p.state])).toEqual([["release-notes", "ready"]]);
@@ -849,8 +849,8 @@ describe("plugins from the page", () => {
 
     const response = await op.exported("folder", "release-notes");
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-disposition")).toContain("release-notes-1.0.0.fsd-plugin.tgz");
-    const download = join(box.root, "downloads", "release-notes-1.0.0.fsd-plugin.tgz");
+    expect(response.headers.get("content-disposition")).toBe(`attachment; filename="release-notes-1.0.0.fsd-plugin"`);
+    const download = join(box.root, "downloads", "release-notes-1.0.0.fsd-plugin");
     mkdirSync(join(box.root, "downloads"), { recursive: true });
     writeFileSync(download, new Uint8Array(await response.arrayBuffer()));
     expect(snapshot(installed)).toEqual(before);

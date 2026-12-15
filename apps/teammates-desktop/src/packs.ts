@@ -6,19 +6,16 @@
  */
 import { statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { PLUGIN_PACK_EXTENSION } from "@flow-state-dev/app/host";
 
 /** Reads what a path is (`statSync` outside a test). */
 type Stat = (path: string) => { isFile(): boolean };
 
-/**
- * A pack's file name ends in this: the app kit's `PLUGIN_ARCHIVE_EXTENSION` (what `pack` writes and
- * the upload route takes). The desktop goal packs one with the command, so a drift fails it.
- */
-// TODO(FIX-3156 D3): becomes `.fsd-plugin` with the app kit's rename.
-export const PACK_EXTENSION = ".fsd-plugin.tgz";
+/** A pack's file name ends in this, the app kit's one pack extension (what `pack` writes). */
+export const PACK_EXTENSION = PLUGIN_PACK_EXTENSION;
 
-/** Whether `path` names a pack, by its file name alone; {@link packPath} is the whole check. */
-export const isPack = (path: string) => path.toLowerCase().endsWith(PACK_EXTENSION);
+/** Whether `path` names a pack, by its file name alone, case and all as the kit checks it; {@link packPath} is the whole check. */
+export const isPack = (path: string) => path.endsWith(PACK_EXTENSION);
 
 /**
  * The one door every pack comes through (argv, macOS's `open-file`, a drop, the picker): `path`
@@ -33,6 +30,12 @@ export function packPath(path: string, stat: Stat = statSync): string | undefine
   } catch {
     return undefined;
   }
+}
+
+/** A file the person chose in Install Plugin…: the pack to open, or what to tell them instead. */
+export function picked(path: string, stat: Stat = statSync): { readonly pack: string } | { readonly refusal: string } {
+  const pack = packPath(path, stat);
+  return pack === undefined ? { refusal: `${packName(path)} isn't a plugin pack.` } : { pack };
 }
 
 /** The packs among a process's arguments. */

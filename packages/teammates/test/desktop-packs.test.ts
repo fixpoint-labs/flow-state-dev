@@ -6,7 +6,7 @@ import { APP_PLUGIN_UPLOAD_PATH, type PreviewAnswer } from "@flow-state-dev/app/
 import { ONE_PACK_AT_A_TIME, oneAtATime, stageOpenedPack } from "../src/lib/desktop-packs";
 
 const bytes = new Uint8Array([31, 139, 8]);
-const okPreview: PreviewAnswer = { ok: true, name: "standup", version: "0.1.0", files: ["plugin.json"], hash: "h", source: "standup-0.1.0.fsd-plugin.tgz", replaces: {} };
+const okPreview: PreviewAnswer = { ok: true, name: "standup", version: "0.1.0", files: ["plugin.json"], hash: "h", source: "standup-0.1.0.fsd-plugin", replaces: {} };
 
 function io(upload: Response | Error, preview: PreviewAnswer | Error = okPreview) {
   const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => {
@@ -22,12 +22,12 @@ function io(upload: Response | Error, preview: PreviewAnswer | Error = okPreview
 
 describe("a pack the desktop hands the page", () => {
   it("is sent as bytes to the upload route under its file name, then opens the Plugins screen's preview", async () => {
-    const calls = io(Response.json({ ok: true, source: "standup-0.1.0.fsd-plugin.tgz" }));
+    const calls = io(Response.json({ ok: true, source: "standup-0.1.0.fsd-plugin" }));
     // The page's own place is kept: closing Settings goes back to the teammate that was open.
-    expect(await stageOpenedPack(calls, "standup 0.1.0.fsd-plugin.tgz", bytes)).toEqual({ kind: "preview", address: "/?worker=teammates.chief-of-staff&screen=settings&plugins=preview" });
+    expect(await stageOpenedPack(calls, "standup 0.1.0.fsd-plugin", bytes)).toEqual({ kind: "preview", address: "/?worker=teammates.chief-of-staff&screen=settings&plugins=preview" });
     expect(calls.fetcher).toHaveBeenCalledTimes(1);
     const [url, init] = calls.fetcher.mock.calls[0]!;
-    expect(url).toBe(`/lab${APP_PLUGIN_UPLOAD_PATH}?name=standup%200.1.0.fsd-plugin.tgz`);
+    expect(url).toBe(`/lab${APP_PLUGIN_UPLOAD_PATH}?name=standup%200.1.0.fsd-plugin`);
     expect(init).toMatchObject({ method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } });
     expect(calls.preview).toHaveBeenCalledTimes(1);
   });
@@ -40,7 +40,7 @@ describe("a pack the desktop hands the page", () => {
   ] as const) {
     it(`shows the server's reason on ${status}, sends once, and previews nothing`, async () => {
       const calls = io(Response.json({ error: "refused", message }, { status }));
-      expect(await stageOpenedPack(calls, "x.fsd-plugin.tgz", bytes)).toEqual({ kind: "refused", reason: message });
+      expect(await stageOpenedPack(calls, "x.fsd-plugin", bytes)).toEqual({ kind: "refused", reason: message });
       expect(calls.fetcher).toHaveBeenCalledTimes(1);
       expect(calls.preview).not.toHaveBeenCalled();
     });
@@ -48,12 +48,12 @@ describe("a pack the desktop hands the page", () => {
 
   it("shows why a staged pack can't be applied, and opens nothing", async () => {
     const calls = io(Response.json({ ok: true, source: "x" }), { ok: false, reason: "plugin.json names another FSD" });
-    expect(await stageOpenedPack(calls, "x.fsd-plugin.tgz", bytes)).toEqual({ kind: "refused", reason: "plugin.json names another FSD" });
+    expect(await stageOpenedPack(calls, "x.fsd-plugin", bytes)).toEqual({ kind: "refused", reason: "plugin.json names another FSD" });
   });
 
   it("says the pack wasn't sent when the request itself fails, and an answer with no reason by its status", async () => {
-    expect(await stageOpenedPack(io(new Error("offline")), "x.fsd-plugin.tgz", bytes)).toEqual({ kind: "refused", reason: "Teammates couldn't send x.fsd-plugin.tgz: offline" });
-    expect(await stageOpenedPack(io(new Response("", { status: 500 })), "x.fsd-plugin.tgz", bytes)).toEqual({ kind: "refused", reason: "x.fsd-plugin.tgz wasn't taken (500)." });
+    expect(await stageOpenedPack(io(new Error("offline")), "x.fsd-plugin", bytes)).toEqual({ kind: "refused", reason: "Teammates couldn't send x.fsd-plugin: offline" });
+    expect(await stageOpenedPack(io(new Response("", { status: 500 })), "x.fsd-plugin", bytes)).toEqual({ kind: "refused", reason: "x.fsd-plugin wasn't taken (500)." });
   });
 });
 
@@ -65,13 +65,13 @@ describe("packs that arrive together", () => {
     let finish: (value: { kind: "preview"; address: string }) => void = () => {};
     const stage = vi.fn((_name: string, _bytes: Uint8Array) => new Promise<{ kind: "preview"; address: string }>((resolve) => (finish = resolve)));
     const take = oneAtATime(stage);
-    const first = take("a.fsd-plugin.tgz", bytes);
-    expect(await take("b.fsd-plugin.tgz", bytes)).toEqual({ kind: "refused", reason: ONE_PACK_AT_A_TIME });
+    const first = take("a.fsd-plugin", bytes);
+    expect(await take("b.fsd-plugin", bytes)).toEqual({ kind: "refused", reason: ONE_PACK_AT_A_TIME });
     expect(stage).toHaveBeenCalledTimes(1);
-    expect(stage.mock.calls[0]![0]).toBe("a.fsd-plugin.tgz");
+    expect(stage.mock.calls[0]![0]).toBe("a.fsd-plugin");
     finish({ kind: "preview", address: "/?screen=settings&plugins=preview" });
     expect(await first).toEqual({ kind: "preview", address: "/?screen=settings&plugins=preview" });
-    const later = take("c.fsd-plugin.tgz", bytes);
+    const later = take("c.fsd-plugin", bytes);
     finish({ kind: "preview", address: "/x" });
     await later;
     expect(stage).toHaveBeenCalledTimes(2);
@@ -82,8 +82,8 @@ describe("packs that arrive together", () => {
       throw new Error("boom");
     });
     const take = oneAtATime(stage);
-    await expect(take("a.fsd-plugin.tgz", bytes)).rejects.toThrow("boom");
-    await expect(take("b.fsd-plugin.tgz", bytes)).rejects.toThrow("boom");
+    await expect(take("a.fsd-plugin", bytes)).rejects.toThrow("boom");
+    await expect(take("b.fsd-plugin", bytes)).rejects.toThrow("boom");
     expect(stage).toHaveBeenCalledTimes(2);
   });
 });
