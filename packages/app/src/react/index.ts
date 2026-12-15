@@ -46,4 +46,5 @@ export {
   type TurnOnAnswer,
 } from "../admin/contract";
 export { withStartSecret, readStartSecret } from "./start-secret";
+export { PluginManager, type PluginManagerProps } from "./plugin-manager";
 export { signInMeta } from "../sign-in-meta";

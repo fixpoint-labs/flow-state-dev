@@ -179,4 +179,11 @@ describe("the Settings screen", () => {
       meta.remove();
     }
   });
+
+  // FIX-3227: the Plugins screen is the app kit's, over the plugin list this screen already reads.
+  it("shows a Plugins section that offers an install on a trusted folder", async () => {
+    await drawn(<SettingsScreen />);
+    const plugins = await screen.findByRole("region", { name: "Plugins" }, LOAD);
+    await waitFor(() => expect(plugins.querySelector('input[type="file"]')).not.toBeNull(), LOAD);
+  });
 });

@@ -6,11 +6,12 @@
  * variable. A key is shown as set or not and where from, never its value; one set where Teammates was
  * started, or in a `--dotenv` file, wins over the folder's file, so the screen says so instead of
  * offering to change it. Every change applies on a restart (`AppScreen`'s banner). Behind
- * the kit's sign-in it also offers Sign out.
+ * the kit's sign-in it also offers Sign out. Its Plugins section is the app kit's `PluginManager`, over
+ * the same read: an approved plugin change ends in the screen's restart.
  */
 import { useMemo, useState, type FormEvent } from "react";
 import { useView } from "@flow-state-dev/react";
-import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, SettingsStatus, signInMeta, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
+import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, PluginManager, SettingsStatus, signInMeta, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
@@ -71,6 +72,9 @@ export function SettingsScreen() {
             <SettingsGroup key={group.title} group={group} saved={isRecord(app?.folder) ? app.folder : {}} context={context} onSaved={settings.refresh} />
           ))}
           <KeysGroup onSaved={settings.refresh} />
+          <ScreenSection title="Plugins" description="What extends this team, from this folder and your own. A change applies on the restart you approve.">
+            <PluginManager settings={settings} onRestart={restart} />
+          </ScreenSection>
           {behindSignIn() ? <SignOut /> : null}
         </>
       )}
